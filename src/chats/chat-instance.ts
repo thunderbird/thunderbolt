@@ -26,11 +26,13 @@ import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
 import { isAgentActive as defaultIsAgentActive } from '@/dal/agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
-import { isModelReady, matchesThreadConfidentiality } from '@/settings/models/model-policy'
+import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
 import { getDb as defaultGetDb } from '@/db/database'
+import { getChatMessages } from '@/dal/chat-messages'
 import {
   beginDebugTranscriptTurn,
   finishDebugTranscriptTurn,
@@ -57,10 +59,12 @@ import {
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
 import type { HttpClient } from '@/lib/http'
-import { hasAssistantContent } from '@/lib/message-utils'
+import { hasAssistantContent, withoutPendingPiHeaders } from '@/lib/message-utils'
 import { trackEvent as defaultTrackEvent } from '@/lib/posthog'
+import { collectThreadSources } from '@/lib/source-utils'
 import type { FetchFn } from '@/lib/proxy-fetch'
-import type { Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
+import type { ChatMessage, Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
+import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
 import { Chat } from '@ai-sdk/react'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -69,6 +73,13 @@ import { v7 as uuidv7 } from 'uuid'
 import { z } from 'zod'
 import { deriveToolKey, findAllowOption, useChatStore } from './chat-store'
 import { withStoppedReplyMarkers } from './stopped-prompts'
+import {
+  endsWithEmptyReply,
+  mergeSyncedMessages,
+  replacesTrailingTurn,
+  toSavedSnapshot,
+  withSavedMessages,
+} from './synced-messages'
 import { applyAcpSessionEvent, getAcpCompactions } from './acp-session-events'
 
 export const maxRetries = 3
@@ -251,6 +262,7 @@ export type CreateChatInstanceDeps = {
   wakeAdapterReconnect?: typeof defaultWakeAdapterReconnect
   createTurnTelemetry?: typeof defaultCreateTurnTelemetry
   trackEvent?: typeof defaultTrackEvent
+  getSavedMessages?: (threadId: string) => Promise<ChatMessage[]>
 }
 
 export type AgentRoutingState = {
@@ -316,6 +328,9 @@ export const createAgentRoutingFetch = (
     }
   }
 
+  /** The call cap is per turn, but citation numbering is per thread: the budget is
+   *  seeded with earlier turns' sources so a follow-up's `[N]` keeps pointing at
+   *  the page the model saw labelled `[Source N]`. */
   const getWebToolBudget = (messages: ThunderboltUIMessage[]): WebToolBudget | undefined => {
     const lastUserMessage = messages.findLast((message) => message.role === 'user')
     if (!lastUserMessage) {
@@ -329,6 +344,7 @@ export const createAgentRoutingFetch = (
       resolveWebToolIntent(extractLastUserText(messages)),
       undefined,
       webBudgetExhaustedMessage,
+      collectThreadSources(messages),
     )
     routingState.webToolBudgetState = { key, budget }
     return budget
@@ -337,6 +353,8 @@ export const createAgentRoutingFetch = (
   /** Resolve user-skill (`/slug`) instructions from the latest user message, so
    *  ACP agents can receive them in the prompt (the built-in pipeline injects
    *  these itself in `ai/fetch.ts`, so this only runs for non-built-in agents).
+   *  The Office skills are left out by default: they teach the app's
+   *  `run_office_script`, which neither an ACP agent nor the hosted agent has.
    *  Cheap-exits before touching the DB when there's no message or no `/` token. */
   const resolveAcpSkillInstructions = async (messages: ThunderboltUIMessage[] | undefined): Promise<string[]> => {
     if (!messages?.length) {
@@ -346,12 +364,9 @@ export const createAgentRoutingFetch = (
     if (!lastUserText.includes('/')) {
       return []
     }
-    const instructionBySlug = new Map<string, string>()
-    for (const skill of await getAllSkills(getDb())) {
-      if (skill.enabled === 1 && skill.name && skill.instruction) {
-        instructionBySlug.set(skill.name, skill.instruction)
-      }
-    }
+    const instructionBySlug = new Map(
+      selectEnabledSkillDefinitions(await getAllSkills(getDb())).map(({ name, instruction }) => [name, instruction]),
+    )
     return resolveSkillTokenInstructions(lastUserText, instructionBySlug)
   }
 
@@ -438,7 +453,7 @@ export const createAgentRoutingFetch = (
       // Hydration supplies a durable prefix, and historical edits save themselves.
       // Keep the predecessor too: the SDK does not await the previous onFinish,
       // so its assistant row may still need inserting before the new user's parent is set.
-      await saveMessages({ id, messages: requestMessages.slice(-2) })
+      await saveMessages({ id, messages: requestMessages.slice(-2).map(withoutPendingPiHeaders) })
       telemetry?.endPhase('persist_user_message')
     }
 
@@ -522,9 +537,6 @@ export const createAgentRoutingFetch = (
     }
     const runnableModel = requireRunnableModel(selectedAgent, selectedModel)
     const currentThread = useChatStore.getState().sessions.get(id)?.chatThread ?? chatThread
-    if (isBuiltInAgent(selectedAgent) && !matchesThreadConfidentiality(runnableModel, currentThread)) {
-      throw new ModelAccessError(t`This model no longer matches the conversation’s privacy setting.`)
-    }
     const context: AgentAdapterContext = {
       threadId: id,
       chatThread: currentThread,
@@ -759,11 +771,18 @@ const getTurnContextProperties = (
 export const createChatInstance = (
   id: string,
   messages: ThunderboltUIMessage[],
-  saveMessages: SaveMessagesFunction,
+  persistMessages: SaveMessagesFunction,
   httpClient: HttpClient,
   getProxyFetch: () => FetchFn,
   deps: CreateChatInstanceDeps = {},
 ) => {
+  /** The saved messages as of the last merge, starting with the ones the chat opened with. */
+  let savedBase = toSavedSnapshot(messages)
+  /** Save, and record what this device saved, so a row it later replaces counts as removed here. */
+  const saveMessages: SaveMessagesFunction = async (params) => {
+    await persistMessages(params)
+    savedBase = withSavedMessages(savedBase, params.messages)
+  }
   const createTurnBudget = deps.createTurnBudget ?? defaultCreateTurnBudget
   const createTurnTelemetry = deps.createTurnTelemetry ?? defaultCreateTurnTelemetry
   const trackEvent = deps.trackEvent ?? defaultTrackEvent
@@ -822,6 +841,12 @@ export const createChatInstance = (
   let retryCount = 0
   let retryTimeout: ReturnType<typeof setTimeout> | null = null
   let lastError: Error | null = null
+  /** Whether saved rows arrived while work was in flight, to re-read once it settles. */
+  let hasSkippedRows = false
+  /** Counts watch results, so a re-read that a newer result overtook is dropped. */
+  let syncedRowsVersion = 0
+  const getSavedMessages: (threadId: string) => Promise<ChatMessage[]> =
+    deps.getSavedMessages ?? (async (threadId: string) => getChatMessages((deps.getDb ?? defaultGetDb)(), threadId))
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
   const routingState: AgentRoutingState = {
     regenerationRevision: 0,
@@ -1014,6 +1039,7 @@ export const createChatInstance = (
           }
         } finally {
           pendingFinishes.delete(finishing)
+          void applySkippedSyncedMessages()
         }
       })
       pendingFinishes.add(finishing)
@@ -1411,9 +1437,6 @@ export const createChatInstance = (
     if (!lastMessage) {
       throw new Error('Nothing to compact')
     }
-    if (session.chatThread && !matchesThreadConfidentiality(session.selectedModel, session.chatThread)) {
-      throw new Error('The selected model does not match the conversation confidentiality')
-    }
     const controller = new AbortController()
     compaction.controller = controller
     useChatStore.getState().updateSession(id, { compactionStatus: 'compacting' })
@@ -1440,7 +1463,7 @@ export const createChatInstance = (
 
   const originalSendMessage = instance.sendMessage.bind(instance)
 
-  // Override the sendMessage method to check if the model is available for the chat thread
+  // Override sendMessage to start a fresh turn and check that the selected model can still run
   instance.sendMessage = async function (message, options) {
     assertNotCompacting()
     await waitForSessionUpdates()
@@ -1456,21 +1479,13 @@ export const createChatInstance = (
       throw new Error('No session found')
     }
 
-    const { chatThread, selectedAgent, selectedModel } = session
+    const { selectedAgent, selectedModel } = session
 
     if (!selectedModel) {
       throw new Error('No selected model')
     }
 
     requireRunnableModel(selectedAgent, selectedModel)
-
-    // The hosted agent doesn't use the selected model, and its threads are never
-    // private, so the model/thread confidentiality lock doesn't apply to it.
-    if (chatThread && !isHostedAgent(selectedAgent) && !matchesThreadConfidentiality(selectedModel, chatThread)) {
-      throw new Error(
-        `This model is not available for ${chatThread.isEncrypted === 1 ? 'encrypted' : 'unencrypted'} conversations.`,
-      )
-    }
 
     const telemetry = getOrCreateTurnTelemetry()
     getOrCreateDebugTranscriptTraceId()
@@ -1552,7 +1567,78 @@ export const createChatInstance = (
     }
   }
 
+  /**
+   * Work in flight on this device: a live request (including one unwinding after
+   * Stop), a turn still finishing, an auto-retry that has not settled, or a
+   * compaction. A settled turn, stopped or failed for good, is not.
+   */
+  const hasWorkInFlight = () => {
+    const session = useChatStore.getState().sessions.get(id)
+    // From the first retry until the turn succeeds or gives up, including the gap
+    // between the retry timer firing and the next request starting.
+    const isRetrying = retryCount > 0 && !session?.retriesExhausted
+    return (
+      instance.status === 'submitted' ||
+      instance.status === 'streaming' ||
+      pendingFinishes.size > 0 ||
+      isRetrying ||
+      session?.compactionStatus === 'compacting'
+    )
+  }
+
+  /**
+   * Bring the chat up to date with its saved rows: turns another device runs, or
+   * messages that finished downloading after the chat opened. Skipped while this
+   * device has work in flight, since it owns the messages until that settles.
+   */
+  const applySyncedMessages = (savedRows: ChatMessage[]): void => {
+    syncedRowsVersion++
+    if (hasWorkInFlight()) {
+      hasSkippedRows = true
+      return
+    }
+    hasSkippedRows = false
+    const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
+    const next = mergeSyncedMessages({ current: instance.messages, base: savedBase, saved })
+    savedBase = toSavedSnapshot(saved)
+    if (!next) {
+      return
+    }
+    // Retry and error state describe the trailing turn; reset them only when another turn replaces it.
+    if (replacesTrailingTurn(instance.messages, next)) {
+      resetRetryStateForNewTurn()
+      instance.clearError()
+      if (endsWithEmptyReply(next)) {
+        useChatStore.getState().updateSession(id, { retriesExhausted: true })
+      }
+    }
+    instance.messages = next
+  }
+
+  /**
+   * Once settled, merge what was skipped while busy. Re-reads the thread: the
+   * skipped rows predate this device's final save, so merging them would roll
+   * its reply back.
+   */
+  const applySkippedSyncedMessages = async (): Promise<void> => {
+    if (!hasSkippedRows || hasWorkInFlight()) {
+      return
+    }
+    hasSkippedRows = false
+    const version = syncedRowsVersion
+    const savedRows = await getSavedMessages(id).catch((error: unknown) => {
+      hasSkippedRows = true
+      console.error('Could not re-read synced chat messages:', error)
+      return null
+    })
+    if (savedRows && version === syncedRowsVersion) {
+      applySyncedMessages(savedRows)
+    }
+  }
+
   return Object.assign(instance, {
+    applySkippedSyncedMessages,
+    applySyncedMessages,
     compactContext,
     getAcpCompactions: () => getAcpCompactions(instance.messages),
     onAcpSessionEvent,

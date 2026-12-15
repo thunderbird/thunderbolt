@@ -20,6 +20,8 @@ For a public deployment where visitors chat anonymously with one hosted agent, a
 
 The app is the chat interface, served to a browser as a static site. The API behind it handles sign-in, authorizes each device for sync, fetches link previews, runs web search, and makes the outbound calls to AI providers.
 
+The admin server serves the organization admin screens' API (members, groups, sign-in methods, the audit log) from a second process that should be reachable only from your private network; see [Admin server](./configuration.md#admin-server).
+
 Three more pieces run alongside them. PostgreSQL holds accounts, sessions, and the server-side copy of synced data. PowerSync keeps every signed-in device holding the same data and streams changes as they happen; it is part of the stack and needs no external service. Keycloak, the identity provider, arrives preloaded with a realm and a demo user, so sign-in works on first boot.
 
 Only the database and the identity provider can be replaced. Any OIDC or SAML identity provider can stand in for Keycloak. The database can be replaced on Docker Compose: drop the bundled PostgreSQL and point `DATABASE_URL` at a managed service such as Amazon RDS, after creating the replication role and publication the sync service needs. That value is written into `deploy/docker-compose.yml` rather than read from `deploy/.env`, so it has to be changed in the compose file. The Kubernetes chart and the AWS project do not offer that; both always run the PostgreSQL they deploy.

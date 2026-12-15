@@ -17,6 +17,7 @@ import { bundledManagedCatalog } from './catalog.ts'
 import type { createManagedDirectBinding } from './direct.ts'
 import type { createTinfoilBinding } from './tinfoil.ts'
 import type { ProviderStageContext, ProviderStageEntry } from './provider-stage.ts'
+import { isSessionRejection } from './session-rejection.ts'
 import { isProviderRuntimeError, providerRuntimeError } from './types.ts'
 import type {
   AccountActions,
@@ -645,11 +646,11 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         )
       } catch (error) {
         const failure = toError(error)
+        // After these two failures the stored session is gone, so show it as signed out. Other
+        // failures leave the status as it is.
         if (
           isProviderRuntimeError(failure) &&
-          (failure.code === 'authentication-required' ||
-            failure.code === 'authentication-rejected' ||
-            failure.code === 'device-disconnected')
+          (failure.code === 'authentication-required' || failure.code === 'device-disconnected')
         ) {
           if (accountStateIsCurrent()) {
             sessionStatus = 'authentication required'
@@ -704,7 +705,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
             }
             return
           }
-          if (response.status !== 401 && response.status !== 403) return
+          if (!(await isSessionRejection(response))) return
           if (registeredCredential.type === 'session') {
             await onStoredSessionRejected()
             return

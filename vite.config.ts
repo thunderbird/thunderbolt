@@ -17,12 +17,21 @@ import { exaRelayPlugin, exaRelayProxies } from './scripts/exa-relay'
 import { tinfoilSearchRelayPlugin, tinfoilSearchProxy } from './scripts/tinfoil-search-relay'
 import { copyPowerSyncAssets } from './scripts/copy-powersync-assets'
 import {
+  e2eSourceEntries,
+  e2eSourceModulesPlugin,
+  findE2eSourceModules,
+  isE2eSourceEntry,
+} from './scripts/e2e-source-modules'
+import { officeSandboxScriptPlugin } from './scripts/office-sandbox-script'
+import { stripDanglingSourceMapsPlugin } from './scripts/strip-dangling-source-maps'
+import {
   addWebKitCompatToAsset,
+  resolvePreloadDependencies,
   webkitCompatAssetFileNames,
   webkitCompatPlugin,
   webkitCompatScript,
 } from './scripts/webkit-compat'
-const dirname = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url))
+const dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 const host = process.env.TAURI_DEV_HOST
@@ -37,6 +46,10 @@ const shouldAnalyze = process.env.ANALYZE?.toLowerCase() === 'true' || process.a
 // Source maps are disabled by default so forks don't accidentally expose proprietary code.
 // Enable with ENABLE_SOURCEMAP=true (e.g. in CI) to upload maps to PostHog for error tracking.
 const sourcemap = process.env.ENABLE_SOURCEMAP?.toLowerCase() === 'true' ? 'hidden' : false
+
+// Set by playwright.config.ts for its prebuilt app servers, so specs that import app modules by dev-server URL
+// still reach the running app's instances.
+const e2eSourceModules = process.env.E2E_SOURCE_MODULES === 'true' ? findE2eSourceModules(dirname) : []
 
 /** Response headers for the dev and preview servers, matching deploy/config/security-headers.conf. */
 const setResponseHeaders: Connect.NextHandleFunction = (req, res, next) => {
@@ -66,11 +79,15 @@ export default defineConfig({
   },
   build: {
     sourcemap,
+    modulePreload: { resolveDependencies: resolvePreloadDependencies },
     rolldownOptions: {
       input: {
         app: path.resolve(dirname, 'index.html'),
         recovery: path.resolve(dirname, 'webview-recovery.html'),
+        ...e2eSourceEntries(dirname, e2eSourceModules),
       },
+      // Vite drops entry exports nothing else imports; the e2e source entries need theirs under their own names.
+      preserveEntrySignatures: e2eSourceModules.length > 0 ? 'allow-extension' : undefined,
       external: ['bun:sqlite'],
       treeshake: {
         moduleSideEffects: [
@@ -89,14 +106,20 @@ export default defineConfig({
         assetFileNames: webkitCompatAssetFileNames,
         // Distinct prefix for the entry chunk so size-limit can track the
         // FCP-blocking bytes separately from on-demand route chunks.
-        entryFileNames: (chunk) => (chunk.name === 'recovery' ? 'assets/recovery-[hash].js' : 'assets/entry-[hash].js'),
+        entryFileNames: (chunk) => {
+          if (isE2eSourceEntry(chunk.name)) return '[name].js'
+          return chunk.name === 'recovery' ? 'assets/recovery-[hash].js' : 'assets/entry-[hash].js'
+        },
       },
     },
   },
   plugins: [
     webkitCompatPlugin(),
+    // The dev server runs the app's plugins on Worker modules too; a build uses `worker.plugins` below.
+    officeSandboxScriptPlugin(),
     tinfoilSearchRelayPlugin(),
     exaRelayPlugin(),
+    e2eSourceModulesPlugin(e2eSourceModules),
     {
       name: 'copy-powersync-assets',
       // `vite preview` serves the built dist/, so it has no reason to touch public/.
@@ -193,6 +216,10 @@ export default defineConfig({
       // Exposes PowerSync's internal lib/ so our sync worker can extend SharedSyncImplementation and
       // import WorkerClient and SharedWorkerConnectionRequest (none is in the public exports map).
       'powersync-web-internal': path.resolve(__dirname, 'node_modules/@powersync/web/lib'),
+      // The Office sandbox (`src/office/office-script.worker.ts`) evaluates each library's own browser build,
+      // which sets one global. The packages' `exports` maps don't list those files, so these aliases reach them.
+      'office-sandbox-docx': path.resolve(__dirname, 'node_modules/docx/dist'),
+      'office-sandbox-pptxgenjs': path.resolve(__dirname, 'node_modules/pptxgenjs/dist'),
       // ---- In-browser Pi harness (lazy `@shared/agent-core` chunk) Node shims ----
       // The harness runs `@earendil-works/pi-agent-core` + `pi-ai` + `just-bash` +
       // ZenFS in the browser. The four coding tools are now plain `AgentTool`s over
@@ -253,13 +280,14 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      // 3. tell vite to ignore watching `src-tauri`, and the QA agent's output (Playwright traces would reload the page)
-      ignored: ['**/src-tauri/**', '**/qa-out*/**'],
+      // 3. tell vite to ignore watching `src-tauri`, the e2e builds, and the QA agent's output (Playwright traces would reload the page)
+      ignored: ['**/src-tauri/**', '**/qa-out*/**', '**/dist-e2e/**'],
     },
     fs: {
       strict: true,
       allow: [
         path.resolve(__dirname, 'src'),
+        path.resolve(__dirname, 'admin'),
         path.resolve(__dirname, 'shared'),
         path.resolve(__dirname, 'public'),
         path.resolve(__dirname, 'node_modules'),
@@ -272,10 +300,25 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ['@journeyapps/wa-sqlite', '@powersync/web'],
+    // The Office sandbox Worker loads these on first use. Pre-bundling found them only then and reloaded the
+    // page mid-run, and it also wrapped the library files' `?url` imports as modules. The PPTX preview's
+    // renderer is the same case: its browser build is one self-contained module, loaded when a deck opens.
+    exclude: [
+      '@journeyapps/wa-sqlite',
+      '@powersync/web',
+      'quickjs-wasi',
+      'office-sandbox-docx',
+      'office-sandbox-pptxgenjs',
+      'excelize-wasm',
+      '@ironcalc/wasm',
+      '@aiden0z/pptx-renderer',
+    ],
   },
   worker: {
     format: 'es',
+    // The worker's `?url` import of pptxgenjs copies a script naming a map the build never emits, and PostHog's
+    // source map upload fails on it.
+    plugins: () => [officeSandboxScriptPlugin(), stripDanglingSourceMapsPlugin()],
     // Workers have their own intrinsics; a page polyfill does not protect them.
     rolldownOptions: { output: { banner: webkitCompatScript } },
   },

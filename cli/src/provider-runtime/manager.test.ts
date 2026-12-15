@@ -76,7 +76,6 @@ const preparedBinding = (providerId: string): PreparedPiBinding => ({
   piModel: { provider: providerId, id: 'validated-model' } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose: async () => {},
 })
 

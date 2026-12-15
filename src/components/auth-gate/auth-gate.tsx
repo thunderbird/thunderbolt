@@ -51,7 +51,10 @@ export const AuthGate = ({ require }: AuthGateProps) => {
 const ConnectedAuthGate = ({ require }: AuthGateProps) => {
   const state = useAuthGate(require, useLocation().search)
 
-  if (state.status === 'loading') {
+  // The first standalone email submission creates a client whose session starts pending.
+  // Keep its form mounted while that initial check runs or it cancels its own request.
+  const connecting = useLocalSettingsStore((state) => state.localMode && !state.serverHasAuthenticated)
+  if (state.status === 'loading' && !(require === 'unauthenticated' && connecting)) {
     return <Loading />
   }
   if (state.status === 'verifying') {

@@ -7,6 +7,7 @@ import { buildOpenAiCompatModel } from '../../../shared/agent-core/openai-compat
 import type { CredentialedFetch, CredentialResponseObserver } from '../agent/credentialed-fetch.ts'
 import { createCredentialedFetch, getUncredentialedFetch } from '../agent/credentialed-fetch.ts'
 import { apiBaseUrl, backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
+import { translateAppVersionRejection } from '../update/version-gate.ts'
 import { noopBindingLifecycle, providerRuntimeError } from './types.ts'
 import type { AccountFetch, PreparedPiBinding, ProviderRuntimeError, ResolvedAccountCredential } from './types.ts'
 
@@ -52,7 +53,7 @@ const authenticatedFetch =
       headers.set('x-api-key', credential.token)
     }
 
-    return request(input, { ...init, headers })
+    return translateAppVersionRejection(await request(input, { ...init, headers }))
   }
 
 /** Prepare a generic public managed-direct catalog row for the Pi runtime. */

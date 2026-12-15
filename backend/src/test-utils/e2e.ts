@@ -33,6 +33,8 @@ export type TestAppHandle = {
     listen: (port: number | { port: number; hostname?: string }, callback?: () => void) => unknown
     stop: () => Promise<void> | void
     server: { port: number; hostname: string } | null
+    /** The routes it serves, as Elysia lists them. */
+    routes: { method: string; path: string }[]
   }
   db: typeof DbType
   bearerToken: string
@@ -57,6 +59,7 @@ export const createTestApp = async (
     proxyObservability?: import('@/proxy/observability').ObservabilityRecorder
     dnsLookup?: DnsLookup
     searchExaClient?: SearchExaClient | null
+    previewFetchTimeoutMs?: number
     /** Inject an ISOLATED PGlite DB (own connection, committed rows) for tests
      *  that bind a real `.listen()` server. Without this, the server-side
      *  getSession read runs through the shared BEGIN/ROLLBACK singleton and can
@@ -91,6 +94,7 @@ export const createTestApp = async (
     proxyObservability: options.proxyObservability,
     dnsLookup: options.dnsLookup ?? e2eDnsLookup,
     searchExaClient: options.searchExaClient,
+    previewFetchTimeoutMs: options.previewFetchTimeoutMs,
   })
 
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })

@@ -22,7 +22,6 @@ import {
   saveStreamingAssistantMessage,
 } from '@/dal'
 import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
-import { isHostedAgent } from '@/defaults/agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
 import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
 import { markChatReady } from '@/lib/init-timing'
@@ -30,17 +29,13 @@ import { useMCP } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
 import { generateTitle, titleSourceText } from '@/lib/title-generator'
 import { convertDbChatMessageToUIMessage } from '@/lib/utils'
-import type {
-  ChatMessage,
-  Model,
-  SaveMessagesFunction,
-  SaveStreamingMessageFunction,
-  ThunderboltUIMessage,
-} from '@/types'
+import type { Model, SaveMessagesFunction, SaveStreamingMessageFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent } from '@/types/acp'
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { type ChatSession, useChatStore } from './chat-store'
+import { useChatStore } from './chat-store'
+import { endsWithEmptyReply } from './synced-messages'
+import { getOpeningPromptId } from './use-chat-automation'
 import { withChatThreadWrite } from './chat-thread-write'
 import { createChatInstance } from './chat-instance'
 import { resolveSessionAgent } from './resolve-session-agent'
@@ -89,31 +84,6 @@ const trackChatReadyOnce = () => {
   if (chatReadyMs !== null) {
     trackEvent('app_chat_ready', { chat_ready_ms: Math.round(chatReadyMs) })
   }
-}
-
-/**
- * A saved empty reply is a turn that already failed. The session marks its retries
- * exhausted so it shows as failed rather than as a recovery still in progress.
- */
-const endsWithEmptyReply = (messages: ThunderboltUIMessage[]): boolean => {
-  const last = messages.at(-1)
-  return last?.role === 'assistant' && !last.parts?.length
-}
-
-/**
- * The saved messages that follow the ones the session holds. Null while the chat is
- * busy, or once it no longer matches the start of the saved list, so nothing the user
- * did meanwhile is overwritten.
- */
-const getSyncedTail = (session: ChatSession, saved: ChatMessage[]): ThunderboltUIMessage[] | null => {
-  if (session.stopping || session.compactionStatus === 'compacting' || session.chatInstance.status !== 'ready') {
-    return null
-  }
-  const current = session.chatInstance.messages
-  if (saved.length <= current.length || current.some((message, index) => message.id !== saved[index].id)) {
-    return null
-  }
-  return saved.slice(current.length).map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
 }
 
 /**
@@ -185,9 +155,6 @@ export const useHydrateChatStore = ({
         // on this first save, so both must ride the session to reach it.
         projectId: session.projectId,
         miniAppId: session.miniAppId,
-        // The hosted agent sends the chat to the backend unencrypted, so its threads
-        // are never private chats, whatever the (unused) selected model is.
-        isEncrypted: isHostedAgent(session.selectedAgent) ? 0 : undefined,
       })
       return { session, thread }
     })
@@ -229,25 +196,14 @@ export const useHydrateChatStore = ({
   )
 
   /**
-   * A chat opened before its messages finished downloading read only part of them, and
-   * the session keeps that copy. Append what has landed once the sync completes, then
-   * stop showing the chat as waiting.
+   * A chat opened before its messages finished downloading read only part of them.
+   * Merge what has landed once the sync completes, then stop showing the chat as waiting.
    */
-  const appendMessagesSyncedAfterOpen = async (syncCatchUp: Promise<void>) => {
+  const mergeMessagesSyncedAfterOpen = async (syncCatchUp: Promise<void>) => {
     await syncCatchUp
-    const saved = await getChatMessages(db, id)
-    const session = useChatStore.getState().sessions.get(id)
-    if (!session) {
-      return
-    }
-    const synced = getSyncedTail(session, saved)
-    if (synced) {
-      session.chatInstance.messages = [...session.chatInstance.messages, ...synced]
-    }
-    useChatStore.getState().updateSession(id, {
-      awaitingSyncedMessages: false,
-      retriesExhausted: session.retriesExhausted || (synced !== null && endsWithEmptyReply(synced)),
-    })
+    const savedRows = await getChatMessages(db, id)
+    useChatStore.getState().sessions.get(id)?.chatInstance.applySyncedMessages?.(savedRows)
+    useChatStore.getState().updateSession(id, { awaitingSyncedMessages: false })
   }
 
   const hydrateChatStore = async (signal?: AbortSignal) => {
@@ -340,7 +296,7 @@ export const useHydrateChatStore = ({
       hasModelPick: !!settings.selectedModel,
       discoveredDefaultAgent,
     })
-    const selectedModel = resolveSessionModel(selectedAgent, chatThread, defaultModel, models)
+    const selectedModel = resolveSessionModel(selectedAgent, defaultModel, models)
 
     // A persisted thread owns its project; a brand-new chat started from a
     // project carries it in the URL (`/chats/new?projectId=…`), which is the only
@@ -369,6 +325,7 @@ export const useHydrateChatStore = ({
       miniAppApprovalQueue: [],
       retryCount: 0,
       retriesExhausted: hydratedTrailingEmptyTurn,
+      openingPromptId: getOpeningPromptId(initialUiMessages),
       // A saved thread always has messages, so none here means they are still downloading.
       awaitingSyncedMessages: syncCatchUp !== null && initialMessages.length === 0,
       stopping: false,
@@ -395,7 +352,7 @@ export const useHydrateChatStore = ({
     maybePrewarmBuiltInAgent(selectedAgent, selectedModel)
 
     if (syncCatchUp) {
-      void appendMessagesSyncedAfterOpen(syncCatchUp)
+      void mergeMessagesSyncedAfterOpen(syncCatchUp)
     }
   }
 

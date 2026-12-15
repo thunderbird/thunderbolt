@@ -22,7 +22,6 @@ export const preparedBinding = (
   piModel: { provider: `profile-${id}`, id: `model-${id}` } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose,
 })
 

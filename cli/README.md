@@ -28,6 +28,21 @@ Set `THUNDERBOLT_VERSION` to install a specific release, for example:
 curl -fsSL https://raw.githubusercontent.com/thunderbird/thunderbolt/main/install.sh | THUNDERBOLT_VERSION=v0.1.107 sh
 ```
 
+### Updating
+
+A release binary updates itself with `thunderbolt update`. It downloads the newest stable
+release for your platform, checks it against the release's `SHA256SUMS`, and atomically
+replaces the binary it is running from. Nothing is installed if the checksum does not match.
+
+When a Thunderbolt server requires a newer CLI (it answers `426 Upgrade Required`), the CLI
+names the version it needs. In a terminal, when a published release meets that version, it also
+asks whether to update now. If you say yes, it updates and re-runs your command, unless the
+session had already run a tool or finished a turn: then it updates without restarting, so that
+work is not repeated or lost, and asks you to run the command again. When no release is new
+enough yet, it says so and asks you to contact the server's administrator. Builds from source
+cannot replace themselves; update them by pulling and rebuilding, or switch to the installer
+above.
+
 ### From source
 
 Requires [Bun](https://bun.sh):
@@ -263,14 +278,15 @@ cross-account and CI peers.
 Same-account auto-trust activates when the CLI has a stored web session or a
 `THUNDERBOLT_TOKEN`. The bridge registers its own NodeId with the backend as an
 account device named after the host, primes an allowlist from
-`GET /devices/allowlist` before accepting any connection, and admits any NodeId
-on it with no `iroh allow` step. A 45s heartbeat refreshes that list and closes
-any live session whose peer has since been revoked, so revoking a device in the
-app takes effect within one interval. If the refreshed list no longer contains
-the bridge's own NodeId, the account has revoked this device: auto-trust turns
-off and same-account sessions are torn down, while manually allowed peers
-survive. Pairing that bridge again means removing it in Settings → Devices
-first.
+`GET /devices/allowlist` before accepting any connection, and admits the account's
+app devices with no `iroh allow` step. Another CLI's bridge identity is listed but
+never auto-admitted, so it needs `thunderbolt iroh allow <nodeid>`. A 45s heartbeat
+refreshes that list and closes any live session whose peer has since been revoked,
+so revoking a device in the app takes effect within one interval. If the refreshed
+list no longer contains the bridge's own NodeId, the account has revoked this
+device: auto-trust turns off and same-account sessions are torn down, while
+manually allowed peers survive. Pairing that bridge again means removing it in
+Settings → Devices first.
 
 Auto-trust is best-effort. A missing credential, a cloud URL that is not a
 secure transport, or a failed registration or allowlist fetch disables it for

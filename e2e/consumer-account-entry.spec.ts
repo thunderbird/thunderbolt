@@ -95,6 +95,19 @@ for (const viewport of [
   })
 }
 
+test('the first email submission from a standalone sign-in link survives connecting the server', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
+    )
+  })
+  await page.goto('/sign-in')
+  await page.getByPlaceholder('Email', { exact: true }).fill('standalone-' + crypto.randomUUID() + '@thunderbolt.test')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+})
+
 test('old entry links redirect to the shared email screen', async ({ page }) => {
   for (const route of ['/waitlist', '/signed-out']) {
     await page.goto(route)

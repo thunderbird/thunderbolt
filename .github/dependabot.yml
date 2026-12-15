@@ -1,0 +1,73 @@
+# Docker base images pinned in deploy/docker. Nightly rebuilds already
+# pick up patch releases on floating tags; this opens a PR when a new
+# tag line ships (for example Keycloak 26.9).
+#
+# Dependabot allows one docker entry per directory, and patterns on that
+# entry are the only images it updates. /deploy/docker therefore includes
+# every image and joins the base-images group with the PowerSync Compose
+# files and Helm values. A PowerSync bump updates the Dockerfile, both
+# Compose files, and values.yaml in one PR. Other base-image bumps share
+# that PR: leaving PowerSync out of this entry's patterns would drop it,
+# and a second entry for the directory is rejected.
+#
+# The Compose and Helm entries match powersync-service only, so Postgres
+# 17 and Keycloak stay out. Compose and Helm run Postgres 17 on purpose
+# (docs/self-hosting/requirements.md). Keycloak's Compose pin and Postgres
+# 18 in powersync-service/docker-compose.yml are left for a team decision.
+# tests/powersync-config_test.yaml and deploy/docker/README.md are not
+# image manifests, so they still need a manual update when PowerSync moves.
+# npm, cargo, and scripts/thunderbot/Dockerfile.dev are out of scope.
+# oven/bun is ignored: Bun moves everywhere at once (CI setup-bun,
+# Dockerfile.dev, Render's BUN_VERSION), never in the Dockerfiles alone.
+# Postgres major bumps are ignored because 19 cannot open an 18 data
+# directory without pg_upgrade.
+version: 2
+
+multi-ecosystem-groups:
+  base-images:
+    schedule:
+      interval: weekly
+    # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
+    # For entries in this group, commit-message is valid only here.
+    commit-message:
+      prefix: chore
+      include: scope
+
+updates:
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    patterns:
+      - "*"
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "oven/bun"
+    multi-ecosystem-group: base-images
+    # Wait a week before proposing a tag published in the last few days.
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: base-images
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: /powersync-service
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: base-images
+    cooldown:
+      default-days: 7
+
+  # values.yaml pins PowerSync as image.repository plus image.tag.
+  - package-ecosystem: docker
+    directory: /deploy/k8s
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: base-images
+    cooldown:
+      default-days: 7

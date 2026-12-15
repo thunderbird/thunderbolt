@@ -22,13 +22,14 @@ COPY --chown=1000:1000 backend/tsconfig.json ./
 COPY --chown=1000:1000 backend/drizzle ./drizzle
 COPY --chown=1000:1000 shared /app/shared
 
-# Entrypoint: wait for Postgres, then start the server, which applies pending migrations
+# Entrypoint: wait for Postgres, then start the server, which applies pending migrations.
+# With the argument `admin` it starts the admin server on ADMIN_PORT (8001) instead.
 COPY --chmod=755 --chown=1000:1000 deploy/docker/backend-entrypoint.sh ./entrypoint.sh
 
 ENV NODE_ENV=production
 ENV PORT=8000
 
-EXPOSE 8000
+EXPOSE 8000 8001
 
 USER 1000
 

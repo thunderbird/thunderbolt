@@ -34,6 +34,8 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { getTransformer } from '@/files/transformers'
 import { defaultSkillResearch } from '@/defaults/skills'
+import * as officeWorker from '@/office/run-in-worker'
+import { stubAppServer } from '@/test-utils/app-server'
 import * as realAgentCore from '@shared/agent-core'
 import { tool } from 'ai'
 import { z } from 'zod'
@@ -61,6 +63,8 @@ import type { AppHarness } from '@shared/agent-core'
 import { prepareBuiltInConversation, type BuiltInConversationDeps } from './built-in-conversation'
 import type { BuildAppHarnessOptions, PiModelDescriptor } from '@shared/agent-core'
 import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
+import { askStorageKeys } from '@/widgets/ask/lib'
+import { collectMessageAsks } from '@/widgets/ask/message-asks'
 import { createPromptParts, type PromptParams } from '@/ai/prompt'
 import {
   FileError,
@@ -200,7 +204,15 @@ describe('composeAppHarnessSystemPrompt', () => {
       supportsTools,
     })
 
-    for (const text of ['# Environment', '`bash`', '`read`', '`write`', '`edit`', '`render_html`']) {
+    for (const text of [
+      '# Environment',
+      '`bash`',
+      '`read`',
+      '`write`',
+      '`edit`',
+      '`render_html`',
+      '`run_office_script`',
+    ]) {
       expect(composed.includes(text)).toBe(supportsTools)
     }
     expect(composed.startsWith('Stable instructions\n\n')).toBe(true)
@@ -735,6 +747,7 @@ describe('resolvePiModel — Tinfoil', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -788,6 +801,7 @@ describe('createBuiltInAdapter engine telemetry', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -828,6 +842,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -896,6 +911,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: { weather: {} as never },
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -943,6 +959,214 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(aiFetch).toHaveBeenCalledTimes(0)
   })
 
+  it('keeps connection tools inactive until load_tools loads them, in history or mid-turn', async () => {
+    const model = tinfoilModel({ toolUsage: 1 })
+    const toolNames = ['weather', 'load_tools', 'notion_search', 'notion_fetch', 'notion_create']
+    const config = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: Object.fromEntries(toolNames.map((name) => [name, {} as never])),
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set(['notion_search', 'notion_fetch', 'notion_create']),
+      stableSystemPrompt: 'stable',
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+    } satisfies PreparedAiRequestConfig
+    const active = { names: [] as string[] }
+    const activeCalls: string[][] = []
+    let toolResult: ((event: unknown) => Promise<unknown>) | undefined
+    const harness = {
+      ...compactionStub,
+      getTools: () => [{ name: 'read' } as AgentTool],
+      getActiveTools: () => active.names.map((name) => ({ name }) as AgentTool),
+      setTools: async (_tools: AgentTool[], names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      setActiveTools: async (names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      prompt: async () => {
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_fetch', 'nope'] }, isError: false })
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_create'] }, isError: true })
+      },
+      waitForIdle: async () => {},
+      on: (type: string, handler: (event: unknown) => Promise<unknown>) => {
+        if (type === 'tool_result') {
+          toolResult = handler
+        }
+        return () => {
+          toolResult = undefined
+        }
+      },
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    }
+    const agentCore = {
+      ...tinfoilAgentCore,
+      buildAppHarness: async () => harness as never,
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => toolNames.map((name) => ({ name }) as AgentTool),
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: async (controller) => {
+            await runPrompt()
+            controller.close()
+          },
+        }),
+    } as never
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      aiFetch: mock(async () => new Response('legacy')),
+      loadAgentCore: async () => agentCore,
+      prepareConfig: async () => config,
+      getSystemTinfoilClient: async () => createAttestedClient(),
+    })
+    const loadPart = {
+      type: 'tool-load_tools',
+      toolCallId: 'call-1',
+      state: 'output-available',
+      input: { names: ['notion_search'] },
+      output: { loaded: ['notion_search'], notFound: [] },
+    }
+
+    const response = await adapter.fetch(
+      {
+        body: JSON.stringify({
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'search notion' }] },
+            { id: 'a1', role: 'assistant', parts: [loadPart, { type: 'text', text: 'found it' }] },
+            { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'open it' }] },
+          ],
+        }),
+      },
+      tinfoilContext(model),
+    )
+    await response.text()
+
+    expect(activeCalls).toEqual([
+      ['read', 'weather', 'load_tools', 'notion_search'],
+      ['read', 'weather', 'load_tools', 'notion_search', 'notion_fetch'],
+    ])
+    expect(toolResult).toBeUndefined()
+  })
+
+  it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {
+    const model = {
+      id: 'model-1',
+      name: 'Claude',
+      provider: 'anthropic',
+      model: 'claude-opus-4-8',
+      apiKey: 'sk-a',
+      toolUsage: 1,
+    } as Model
+    const config = (index: number): PreparedAiRequestConfig => ({
+      model,
+      profile: null,
+      supportsTools: false,
+      sourceCollector: [],
+      toolset: {},
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
+      stableSystemPrompt: 'stable prompt',
+      volatileSystemPrompt: `timestamp ${index}`,
+      embeddedSurface: null,
+    })
+    let sends = 0
+    const prepareConfig = mock(async () => config(++sends))
+    let systemPrompt: (() => string) | undefined
+    const harness: AppHarness = {
+      ...compactionStub,
+      getTools: () => [],
+      getActiveTools: () => [],
+      steer: async () => {},
+      setTools: async () => {},
+      setActiveTools: async () => {},
+      prompt: async () => {},
+      waitForIdle: async () => {},
+      on: () => () => {},
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    } as never
+    const agentCore = {
+      isKnownAnthropicModel: () => true,
+      buildAppHarness: async (options: BuildAppHarnessOptions) => {
+        systemPrompt = options.systemPrompt as () => string
+        return harness
+      },
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => [],
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            void runPrompt().then(() => controller.close())
+          },
+        }),
+    } as never
+    const quiz = `<widget:ask mode="single" prompt="Which protocol sends mail?" options='[{"id":"a","text":"SMTP","isCorrect":true},{"id":"b","text":"IMAP"}]' />`
+    const [quizKey] = askStorageKeys(collectMessageAsks([quiz]).asks)
+    const caches: Record<string, Record<string, unknown>> = {}
+    const readMessageCache = mock(async (messageId: string) => caches[messageId])
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      loadAgentCore: async () => agentCore,
+      prepareConfig: prepareConfig as NonNullable<BuiltInAdapterOptions['prepareConfig']>,
+      readMessageCache,
+    })
+    const context: AgentAdapterContext = {
+      threadId: 'thread-ask',
+      selectedModel: model,
+      mcpClients: [],
+      reconnectClient: async () => null,
+      httpClient: {},
+      getProxyFetch: () => noopFetch,
+      onAcpSessionId: async () => {},
+      regenerationRevision: 0,
+      webToolBudget: createWebToolBudget('auto'),
+    } as never
+    const send = async (messages: unknown[]) => {
+      const response = await adapter.fetch({ body: JSON.stringify({ messages }) }, context)
+      await response.text()
+    }
+    const quizMessage = { id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: quiz }] }
+
+    // A thread without asks reads no cache and gets no note.
+    await send([{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] }])
+    expect(readMessageCache).not.toHaveBeenCalled()
+    expect(systemPrompt?.()).not.toContain('## Interactive questions')
+
+    await send([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+      quizMessage,
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'what did I answer?' }] },
+    ])
+    expect(systemPrompt?.()).toContain('1. "Which protocol sends mail?" — not answered yet')
+
+    caches.quiz = {
+      [quizKey]: {
+        prompt: 'Which protocol sends mail?',
+        mode: 'single',
+        selectedIds: ['a'],
+        chosen: ['SMTP'],
+        matched: true,
+      },
+    }
+    await send([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+      quizMessage,
+      { id: 'u3', role: 'user', parts: [{ type: 'text', text: 'what did I put for question 1?' }] },
+    ])
+    const prompt = systemPrompt?.() ?? ''
+    expect(prompt).toContain('1. "Which protocol sends mail?" — answered "SMTP" (matches the designated answer)')
+    // After the timestamp, so the cacheable prefix stays put.
+    expect(prompt.indexOf('timestamp 3')).toBeLessThan(prompt.indexOf('## Interactive questions'))
+  })
+
   it('refreshes prompt/tools, rebuilds for regeneration, and applies the Pi web-budget floor', async () => {
     const model = {
       id: 'model-1',
@@ -967,12 +1191,14 @@ describe('createBuiltInAdapter persistent harness', () => {
         toolset,
         skills: [
           {
+            id: 'review',
             name: 'review',
             description: 'Use for reviews.',
             instruction: 'Follow project style.',
           },
         ],
         mcpToolsMetadata: undefined,
+        connectionToolNames: new Set<string>(),
         stableSystemPrompt: 'stable prompt',
         volatileSystemPrompt: `timestamp ${index + 1}`,
         embeddedSurface: null,
@@ -1114,7 +1340,7 @@ describe('createBuiltInAdapter persistent harness', () => {
 
 type ProviderToolCall = { name: string; args: Record<string, unknown> }
 type ProviderRequest = {
-  tools?: Array<{ function: { name: string } }>
+  tools?: Array<{ function: { name: string; description?: string } }>
   messages: Array<{
     role: string
     content: unknown
@@ -1198,12 +1424,27 @@ const createBudgetAdapter = (
           },
         }),
       },
-      [{ name: 'research', description: 'Research', instruction: 'Research within the current web budget.' }],
+      [
+        {
+          id: 'research',
+          name: 'research',
+          description: 'Research',
+          instruction: 'Research within the current web budget.',
+        },
+      ],
       true,
       webToolBudget,
     ),
-    skills: [{ name: 'research', description: 'Research', instruction: 'Research within the current web budget.' }],
+    skills: [
+      {
+        id: 'research',
+        name: 'research',
+        description: 'Research',
+        instruction: 'Research within the current web budget.',
+      },
+    ],
     mcpToolsMetadata: undefined,
+    connectionToolNames: new Set<string>(),
     stableSystemPrompt: 'Complete the report.',
     volatileSystemPrompt: 'Now.',
     embeddedSurface: null,
@@ -1477,11 +1718,45 @@ it.each([
     expect(system.includes('### weather')).toBe(!offered)
     expect(system.includes('- research:')).toBe(offered)
     expect(system.includes('### research')).toBe(false)
+    // The Office skills ride the same rule, and the Office tool names them only when they can be loaded.
+    const officeTool = request.tools?.find(({ function: { name } }) => name === 'run_office_script')
+    expect(officeTool).toBeDefined()
+    expect(officeTool?.function.description?.includes('load the listed Office skill')).toBe(offered)
+    expect(system.includes('- office-xlsx:')).toBe(offered)
+    expect(system.includes('# Excel workbooks with run_office_script')).toBe(false)
   } finally {
     run.adapter.disconnect()
     await teardownTestDatabase()
   }
 })
+
+it.each([
+  [true, false],
+  [false, true],
+])(
+  'through Pi, a failed Excel script after the skill tool loaded office-xlsx (%s) asks to load it: %s',
+  async (loads, asks) => {
+    await setupTestDatabase()
+    spyOn(officeWorker, 'runInSandboxWorker').mockResolvedValue({ ok: false, error: 'TypeError: x is null', logs: '' })
+    stubAppServer()
+    const script = [{ name: 'run_office_script', args: { script: 'const f = excelize.NewFile()' } }]
+    const run = createBudgetAdapter(
+      [...(loads ? [[{ name: 'skill', args: { name: 'office-xlsx' } }]] : []), script, 'Done.'],
+      prepareAiRequestConfig,
+    )
+    try {
+      await insertModel(getDb(), { ...run.context.selectedModel, enabled: 1 })
+      await run.send()
+      const results = JSON.stringify(run.requests.at(-1)?.messages.filter(({ role }) => role === 'tool'))
+      expect(results).toContain('TypeError: x is null')
+      expect(results.includes('load the Office skill for this format')).toBe(asks)
+    } finally {
+      mock.restore()
+      run.adapter.disconnect()
+      await teardownTestDatabase()
+    }
+  },
+)
 
 it('keeps real adapter citation metadata across a below-cap harness rebuild', async () => {
   await setupTestDatabase()
@@ -1595,6 +1870,7 @@ describe('createBuiltInAdapter stop', () => {
       toolset: {} as PreparedAiRequestConfig['toolset'],
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: 'volatile prompt',
       embeddedSurface: null,
@@ -1855,6 +2131,7 @@ describe('Mini App reads on the persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: 'mini-app',
@@ -1947,6 +2224,7 @@ describe('attachments in the harness workspace', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -2015,14 +2293,14 @@ describe('attachments in the harness workspace', () => {
         },
       ],
     ])
-    expect(prompts[0]).toContain(`[Attachment: spend.csv — saved as attachments/${localFileId}/spend.tsv]`)
+    expect(prompts[0]).toContain(`[Attachment: "spend.csv" — saved as attachments/${localFileId}/spend.tsv]`)
   })
 
   it('inlines the attachment whole and writes nothing when tools are inactive', async () => {
     const { written, prompts } = await runWithCsvAttachment(0)
 
     expect(written).toEqual([[]])
-    expect(prompts[0]).toBe(`[Attachment: spend.csv]\n\n${csv}\ntotal?`)
+    expect(prompts[0]).toBe(`[Attachment: "spend.csv"]\n\n${csv}\ntotal?`)
   })
 
   it('still prompts, naming and logging the failed path, when a workspace write fails', async () => {
@@ -2077,6 +2355,7 @@ describe('built-in adapter lifetime ownership', () => {
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
     }
     const listeners = new Set<(event: AgentHarnessEvent) => void>()
     const run = Promise.withResolvers<void>()

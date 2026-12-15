@@ -72,6 +72,24 @@ export class BlockedUrlError extends Error {}
 /** A URL whose redirects run past the hop limit: a loop, which no retry escapes. */
 export class TooManyRedirectsError extends Error {}
 
+/**
+ * A hostname DNS answers does not exist (`ENOTFOUND`), as for an invented domain. A DNS timeout or a
+ * failing resolver is a different error, since the next try may succeed.
+ */
+export class UnresolvableHostError extends Error {}
+
+/** Look `hostname` up, reporting a domain that does not exist as `UnresolvableHostError`. */
+const lookupHost = async (hostname: string, dnsLookup: DnsLookup) => {
+  try {
+    return await dnsLookup(hostname)
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOTFOUND') {
+      throw new UnresolvableHostError(`${hostname} does not resolve`)
+    }
+    throw error
+  }
+}
+
 /** Permit one exact local proxy fixture only while the backend runs tests. */
 export const isAllowedTestProxyTarget = (url: URL): boolean =>
   process.env.NODE_ENV === 'test' &&
@@ -118,7 +136,7 @@ export const validateAndPin = async (
     return [parsed.toString(), new Headers(extraHeaders), undefined]
   }
 
-  const addresses = await dnsLookup(hostname)
+  const addresses = await lookupHost(hostname, dnsLookup)
   if (!addresses.length) {
     throw new Error(`DNS resolution returned no addresses for ${hostname}`)
   }

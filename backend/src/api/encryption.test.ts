@@ -2,8 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { insertTestUsers } from '@/test-utils/identity'
 import { createAuth } from '@/auth/auth'
-import { session as sessionTable, user as userTable } from '@/db/auth-schema'
+import { maxActiveDevicesPerUser } from '@/dal'
+import { session as sessionTable } from '@/db/auth-schema'
 import { encryptionMetadataTable, envelopesTable } from '@/db/encryption-schema'
 import { devicesTable } from '@/db/schema'
 import { createApp } from '@/index'
@@ -48,7 +50,7 @@ describe('Encryption API', () => {
     email = `${userId}@test.com`,
     deviceId?: string,
   ) => {
-    await db.insert(userTable).values({
+    await insertTestUsers(db, {
       id: userId,
       name: 'Test User',
       email,
@@ -237,6 +239,34 @@ describe('Encryption API', () => {
       expect(response.status).toBe(200)
       const body = await response.json()
       expect(body.trusted).toBe(false)
+    })
+
+    it('registers a new device as pending when the account is at the device cap', async () => {
+      // Lost devices still count and only a trusted device can revoke them, so
+      // capping here would stop recovery before the phrase is ever entered.
+      await createUserAndSession(p('u-cap'), p('tok-u-cap'))
+      for (let i = 0; i < maxActiveDevicesPerUser; i++) {
+        await insertDevice(p(`d-cap-${i}`), p('u-cap'), { trusted: true })
+      }
+
+      const response = await app.handle(
+        new Request(`${baseUrl}/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${signToken(p('tok-u-cap'))}`,
+          },
+          body: JSON.stringify({ deviceId: p('d-cap-new'), publicKey: 'pk-cap', mlkemPublicKey: 'mlkem-pk-cap' }),
+        }),
+      )
+
+      expect(response.status).toBe(200)
+      expect((await response.json()).trusted).toBe(false)
+      const [device] = await db
+        .select()
+        .from(devicesTable)
+        .where(eq(devicesTable.id, p('d-cap-new')))
+      expect(device).toMatchObject({ trusted: false, approvalPending: true })
     })
 
     it('returns trusted with envelope for already-trusted device', async () => {
@@ -476,9 +506,11 @@ describe('Encryption API', () => {
       expect(body.error).toBe('Device not found')
     })
 
-    it('returns 403 when device is revoked', async () => {
+    it('returns 403 when device is revoked, even while its envelope still exists', async () => {
       await createUserAndSession(p('u-me4'), p('tok-me4'), undefined, p('d-me4'))
       await insertDevice(p('d-me4'), p('u-me4'), { revokedAt: now })
+      // A SCIM DELETE revokes the device in its transaction and deletes the envelope just after.
+      await insertEnvelope(p('d-me4'), p('u-me4'))
 
       const response = await app.handle(
         new Request(`${baseUrl}/devices/me/envelope`, {
@@ -744,12 +776,31 @@ describe('Encryption API', () => {
       expect(response.status).toBe(200)
       const body = await response.json()
       const nodeIds = (body.nodeIds as Array<{ nodeId: string; deviceType: string }>).map((n) => n.nodeId).sort()
-      expect(nodeIds).toEqual(['node-bridge', 'node-trusted'])
+      expect(nodeIds).toEqual(['node-trusted'])
 
-      const bridge = (body.nodeIds as Array<{ nodeId: string; deviceType: string }>).find(
-        (n) => n.nodeId === 'node-bridge',
+      // Bridge rows are reported apart from the dialers: a bridge's NodeId must never admit a peer.
+      const bridgeNodeIds = body.bridgeNodeIds as Array<{ nodeId: string; deviceType: string }>
+      expect(bridgeNodeIds).toEqual([{ nodeId: 'node-bridge', deviceType: 'bridge' }])
+    })
+
+    it('never lists a NodeId registered through POST /devices/bridge among the dialers', async () => {
+      // A session alone can register a bridge, so a NodeId planted that way must not end up
+      // where a bridge reads the peers it admits — only under bridgeNodeIds.
+      await createUserAndSession(p('u-al-planted'), p('tok-al-planted'))
+      const planted = await app.handle(
+        new Request(`${baseUrl}/devices/bridge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${signToken(p('tok-al-planted'))}` },
+          body: JSON.stringify({ nodeId: 'node-planted' }),
+        }),
       )
-      expect(bridge?.deviceType).toBe('bridge')
+      expect(planted.status).toBe(200)
+
+      const response = await getAllowlist(p('tok-al-planted'))
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.nodeIds).toEqual([])
+      expect((body.bridgeNodeIds as Array<{ nodeId: string }>).map((n) => n.nodeId)).toEqual(['node-planted'])
     })
 
     it("excludes a denied device's node_id (trusted=false, approvalPending=false)", async () => {
@@ -876,6 +927,17 @@ describe('Encryption API', () => {
       expect(await response.json()).toEqual({ error: 'Device limit reached' })
     })
 
+    it('still caps bridges by every trusted row, bridges included', async () => {
+      await createUserAndSession(p('u-br-cap-all'), p('tok-br-cap-all'))
+      for (let i = 0; i < 10; i++) {
+        await insertDevice(p(`d-br-cap-all-${i}`), p('u-br-cap-all'), { trusted: true, deviceType: 'bridge' })
+      }
+
+      const response = await registerBridge(p('tok-br-cap-all'), { nodeId: bridgeNodeId })
+
+      expect(response.status).toBe(422)
+    })
+
     it('allows re-registration of an existing bridge when the account is at the device cap', async () => {
       await createUserAndSession(p('u-br-cap-existing'), p('tok-br-cap-existing'))
       const first = await registerBridge(p('tok-br-cap-existing'), {
@@ -970,7 +1032,7 @@ describe('Bridge device lifecycle API through full app', () => {
   const createFullAppUserAndSession = async (label: string) => {
     const userId = testId(`user-${label}`)
     const token = testId(`token-${label}`)
-    await fullAppDb.insert(userTable).values({
+    await insertTestUsers(fullAppDb, {
       id: userId,
       name: label,
       email: `${userId}@test.com`,

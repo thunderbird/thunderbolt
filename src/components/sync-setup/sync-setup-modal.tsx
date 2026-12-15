@@ -18,6 +18,7 @@ import { dispatchE2eeProvisioningSettled } from '@/hooks/use-e2ee-ready'
 import { usePasskeyAvailable } from '@/lib/passkey'
 import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { IconCircle } from '@/components/onboarding/icon-circle'
+import { StepUpCodeDialog } from '@/components/step-up-code-dialog'
 import { useYieldToMigration } from '@/hooks/use-yield-to-migration'
 import { Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
@@ -65,24 +66,19 @@ export const SyncSetupModal = ({
 
   // Closing mid-enrollment would hide its result, success or failure.
   const [isPasskeyEnrolling, setIsPasskeyEnrolling] = useState(false)
-  const [isClosing, setIsClosing] = useState(false)
   const isRecoveryKeyStep = setup.step === 'recovery-key-display'
   const preparing = checking || (setup.step === 'intro' && !setup.entryChecked)
   const canDismiss =
-    !preparing &&
-    !isClosing &&
-    !isRecoveryKeyStep &&
-    setup.step !== 'passkey-enroll' &&
-    !setup.isLoading &&
-    !isPasskeyEnrolling
+    !preparing && !isRecoveryKeyStep && setup.step !== 'passkey-enroll' && !setup.isLoading && !isPasskeyEnrolling
   const { completeMigration } = setup
   const yieldToMigration = useCallback(async () => {
     if (hasYieldedRef.current) {
       return
     }
     hasYieldedRef.current = true
-    await completeMigration()
-    onOpenChange(false)
+    if (await completeMigration()) {
+      onOpenChange(false)
+    }
   }, [completeMigration, onOpenChange])
 
   // Only one recovery-phrase surface at a time: if the init-time migration lands
@@ -106,15 +102,27 @@ export const SyncSetupModal = ({
     setup.deviceDenied()
   }
 
-  const stepsAfterRegistration: readonly string[] = ['intro', 'approval-waiting', 'recovery-key-entry', 'denied']
+  const stepsAfterRegistration: readonly string[] = [
+    'intro',
+    'approval-waiting',
+    'recovery-key-entry',
+    'recovery-step-up',
+    'denied',
+  ]
 
-  const handleClose = async () => {
-    setIsClosing(true)
-    // Finish cancelling before allowing another enrollment to open.
-    if (setup.approvalFingerprint && stepsAfterRegistration.includes(setup.step)) {
-      await cancelPending(httpClient).catch(() => {})
+  const cancelRegistration = async () => {
+    try {
+      await cancelPending(httpClient)
+    } catch (error) {
+      console.warn('[sync-setup] Unable to cancel the pending registration', error)
     }
-    setIsClosing(false)
+  }
+
+  const handleClose = () => {
+    // The server matches pendingSince, so a late cancellation cannot affect a retry.
+    if (setup.approvalFingerprint && stepsAfterRegistration.includes(setup.step)) {
+      void cancelRegistration()
+    }
     dispatchE2eeProvisioningSettled()
     onOpenChange(false)
   }
@@ -194,6 +202,12 @@ export const SyncSetupModal = ({
           {setup.step === 'recovery-key-display' && (
             <RecoveryKeyDisplayStep
               recoveryKey={setup.recoveryKey}
+              title={setup.migratedRecoveryKey ? t`Save your new recovery phrase` : undefined}
+              description={
+                setup.migratedRecoveryKey
+                  ? t`Your encryption was upgraded and a new 24-word recovery phrase was generated. Write it down in order and store it somewhere safe. This phrase won't be shown again.`
+                  : undefined
+              }
               onDone={setup.acknowledgeRecoveryKey}
               isLoading={setup.isLoading}
               layout="wizard"
@@ -208,7 +222,7 @@ export const SyncSetupModal = ({
               onUseRecoveryKey={setup.goToRecoveryKeyEntry}
               onBack={handleClose}
               onUnlockWithPasskey={canUnlockWithPasskey ? setup.unlockWithPasskey : undefined}
-              isLoading={setup.isLoading || isClosing}
+              isLoading={setup.isLoading}
             />
           )}
 
@@ -222,7 +236,7 @@ export const SyncSetupModal = ({
             />
           )}
 
-          {setup.step === 'recovery-key-entry' && (
+          {(setup.step === 'recovery-key-entry' || setup.step === 'recovery-step-up') && (
             <RecoveryKeyEntryStep
               value={setup.recoveryKeyInput}
               error={setup.recoveryKeyError}
@@ -239,6 +253,22 @@ export const SyncSetupModal = ({
           {setup.step === 'setup-complete' && <SetupCompleteStep onDone={() => onOpenChange(false)} />}
         </>
       )}
+      {/* A v1 phrase upgrades the account from this untrusted device, which
+            the server allows only with the code emailed to the account. */}
+      <StepUpCodeDialog
+        open={setup.step === 'recovery-step-up'}
+        otp={setup.stepUpOtp}
+        isBusy={setup.isLoading}
+        error={setup.stepUpError}
+        description={t`We sent an 8-digit code to your account email. Enter it to generate your new recovery phrase.`}
+        submitLabel={t`Generate new phrase`}
+        submitLoadingLabel={t`Generating…`}
+        submitOnComplete
+        onOtpChange={setup.setStepUpOtp}
+        onResend={setup.resendRecoveryStepUp}
+        onSubmit={setup.submitRecoveryStepUp}
+        onCancel={setup.cancelRecoveryStepUp}
+      />
     </ResponsiveModal>
   )
 }

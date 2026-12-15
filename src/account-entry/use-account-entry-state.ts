@@ -105,6 +105,8 @@ type UseAccountEntryStateOptions = {
  * State hook for the shared email and passkey sign-in flow.
  * Handles email submission via the waitlist API, then OTP verification for approved users.
  * The caller reacts to the authenticated session; post-sign-in work can finish after the form unmounts.
+ * After a successful sign-in the status stays `verifying` (or `passkey`), which keeps the form locked until its host
+ * redirects, closes or moves to the next step. A host that outlives the form must not treat that status as busy.
  *
  * Every submission shows the same check-email flow; access and waitlist details stay in email.
  */
@@ -186,6 +188,7 @@ export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: U
         otp: value,
         challengeToken: state.challengeToken,
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: attempt.commit,
       })
 
@@ -229,6 +232,7 @@ export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: U
       }
       await signInWithPasskey(authClient, {
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: attempt.commit,
       })
 

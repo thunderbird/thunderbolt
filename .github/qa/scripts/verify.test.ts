@@ -12,17 +12,20 @@ import { lintReproSpec, type RawFinding } from './findings'
 import type { TranscriptMessage } from './report'
 import { checkMaestroFlow } from './maestro-flow'
 import { measureNative, parseInspectScreen } from '../native-layout'
+import { DeviceLost } from './replay-native'
 import {
   groupFindings,
   judge,
   legStartOf,
   nativeExitCode,
   nativeJobMinutes,
+  nativeVerdictLine,
   oracleOf,
   replay,
   replayEnv,
   screenshotTaken,
   verifyNativeFix,
+  withProgress,
   worstJudgeCost,
   type CreateMessage,
   type FlowRun,
@@ -177,16 +180,18 @@ const droppedAt = (result: Verified, gate: Verified['dropped'][number]['gate']) 
   result.dropped.filter((entry) => entry.gate === gate)
 
 describe('replay', () => {
-  test('a probe line filed as a console error is an observation, as a layout finding it replays', async () => {
+  test('a probe line or axe failure filed as a console error is an observation, as a layout finding it replays', async () => {
     await Bun.write(join(qaDir, 'noise.txt'), await Bun.file(join(import.meta.dir, '../noise.txt')).text())
     const evidence = '[ERROR] [qa-layout] covered button "Continue" @ http://localhost:1424/layout-probe.js:209'
+    const axeFailed = '[ERROR] layout-probe.js: the axe-core name check failed: Error: boom'
     await writeFinding(makeFinding('mislabeled', { type: 'console-error', evidence }))
+    await writeFinding(makeFinding('axe-failed', { type: 'console-error', evidence: axeFailed }))
     await writeFinding(makeFinding('layout', { type: 'layout', evidence }))
     const calls: string[][] = []
 
     const result = await replay(outDir, fakeRunner({}, calls), qaDir)
 
-    expect(titles(result.observations)).toEqual(['mislabeled'])
+    expect(titles(result.observations)).toEqual(['axe-failed', 'mislabeled'])
     expect(calls[0]).toEqual([controlSpec(), join(outDir, 'c2-chat-desktop/repro/layout.spec.ts')])
   })
 
@@ -296,6 +301,89 @@ describe('replay', () => {
     expect(titles(result.confirmed)).toEqual(['always', 'twice'])
     expect(titles(result.flaky)).toEqual(['fake-twice', 'once'])
     expect(droppedAt(result, 'replay').map((entry) => entry.file.id)).toEqual(['never'])
+  })
+
+  test('a fake-provider gap logged during a counted spec run becomes its provider_gaps, once per request', async () => {
+    for (const title of ['chat', 'other']) await writeFinding(makeFinding(title, pageError))
+    const failing = ['failed', 'failed', 'failed']
+    const base = fakeRunner(
+      {
+        'c2-chat-desktop/repro/chat.spec.ts': failing,
+        'c2-chat-desktop/repro/other.spec.ts': ['failed', ...failing],
+      },
+      [],
+    )
+    const runner: RunReplay = async (specs, dir) => {
+      const report = await base(specs, dir)
+      const ran = report.suites.flatMap((suite) => suite.specs)
+      for (const spec of ran) {
+        for (const result of spec.tests[0].results) {
+          result.startTime = spec.file.endsWith('chat.spec.ts')
+            ? '2026-11-04T10:00:00.000Z'
+            : '2026-11-04T11:00:00.000Z'
+          result.duration = 60_000
+        }
+      }
+      // The other spec's first run failed in its sign-in, during the chat spec's window: it does not count.
+      const unreached = ran.find((spec) => spec.file.endsWith('other.spec.ts'))!.tests[0].results[0]
+      unreached.startTime = '2026-11-04T10:00:00.000Z'
+      unreached.steps = []
+      return report
+    }
+    const stackLog = join(outDir, 'qa-stack.log')
+    await Bun.write(
+      stackLog,
+      [
+        '[fake-provider] unsupported 2026-11-04T10:00:30.000Z POST /v1/responses',
+        '<-- POST /v1/chat/completions 404',
+        '[fake-provider] unsupported 2026-11-04T10:00:40.000Z POST /v1/responses',
+        '[fake-provider] unsupported 2026-11-04T10:30:00.000Z GET /v1/files',
+      ].join('\n'),
+    )
+
+    const result = await replay(outDir, runner, qaDir, undefined, Date.now, Date.now(), stackLog)
+
+    const replayOf = (title: string) => [...result.confirmed, ...result.flaky].find((file) => file.id === title)?.replay
+    expect(replayOf('chat')?.provider_gaps).toEqual(['[fake-provider] unsupported POST /v1/responses'])
+    expect(replayOf('other')).toMatchObject({ runs: 3, inconclusive: 1 })
+    expect(replayOf('other')?.provider_gaps).toBeUndefined()
+  })
+
+  test("a gap logged during two specs' counted runs reaches both, marked as shared; the control's runs share none", async () => {
+    for (const title of ['chat', 'other']) await writeFinding(makeFinding(title, pageError))
+    const failing = ['failed', 'failed', 'failed']
+    const base = fakeRunner(
+      { 'c2-chat-desktop/repro/chat.spec.ts': failing, 'c2-chat-desktop/repro/other.spec.ts': failing },
+      [],
+    )
+    // The control runs alongside the chat spec; the other spec starts 20 seconds later.
+    const runner: RunReplay = async (specs, dir) => {
+      const report = await base(specs, dir)
+      for (const spec of report.suites.flatMap((suite) => suite.specs)) {
+        for (const result of spec.tests[0].results) {
+          result.startTime = spec.file.endsWith('other.spec.ts')
+            ? '2026-11-04T10:00:20.000Z'
+            : '2026-11-04T10:00:00.000Z'
+          result.duration = 60_000
+        }
+      }
+      return report
+    }
+    const stackLog = join(outDir, 'qa-stack.log')
+    await Bun.write(
+      stackLog,
+      [
+        '[fake-provider] unsupported 2026-11-04T10:00:10.000Z GET /v1/messages',
+        '[fake-provider] unsupported 2026-11-04T10:00:30.000Z POST /v1/responses',
+      ].join('\n'),
+    )
+
+    const result = await replay(outDir, runner, qaDir, undefined, Date.now, Date.now(), stackLog)
+
+    const gapsOf = (title: string) => result.confirmed.find((file) => file.id === title)?.replay.provider_gaps
+    const shared = "[fake-provider] unsupported POST /v1/responses (also during another spec's run)"
+    expect(gapsOf('chat')).toEqual(['[fake-provider] unsupported GET /v1/messages', shared])
+    expect(gapsOf('other')).toEqual([shared])
   })
 
   test('a layout finding on a web viewport still needs 3/3 failures: only native layout measurements vary', async () => {
@@ -884,6 +972,41 @@ describe('replay of native flows', () => {
     ])
   })
 
+  test('a fake-provider gap in a run of the flow becomes its provider_gaps', async () => {
+    await writeNative(makeNative('chat', assertFailed))
+    const gap = 'backend: [fake-provider] unsupported 2026-11-04T10:00:30.000Z POST /v1/responses'
+    const failed = { passed: false, error: 'Assertion is false: "chat" is visible' }
+
+    const result = await nativeReplay({ chat: [{ ...failed, logs: [gap] }, failed, { ...failed, logs: [gap] }] })
+
+    expect(result.confirmed[0].replay.provider_gaps).toEqual(['[fake-provider] unsupported POST /v1/responses'])
+  })
+
+  test('a run that does not count adds no fake-provider gap', async () => {
+    await writeNative(makeNative('chat', assertFailed))
+    const gap = 'backend: [fake-provider] unsupported 2026-11-04T10:00:30.000Z POST /v1/responses'
+    const failed = { passed: false, error: 'Assertion is false: "chat" is visible' }
+
+    const result = await nativeReplay({
+      chat: [{ ...failed, signInFailed: true, logs: [gap] }, failed, failed, failed],
+    })
+
+    expect(result.confirmed[0].replay).toMatchObject({ failed: 3, runs: 3, inconclusive: 1 })
+    expect(result.confirmed[0].replay.provider_gaps).toBeUndefined()
+  })
+
+  test('only a backend line that starts with the marker is a fake-provider gap, never a webview console line', async () => {
+    await writeNative(makeNative('chat', assertFailed))
+    const marker = '[fake-provider] unsupported 2026-11-04T10:00:30.000Z POST /v1/responses'
+    const logs = [`webview: ${marker}`, `backend: <-- GET /v1/chat?q=${marker}`]
+    const failed = { passed: false, error: 'Assertion is false: "chat" is visible', logs }
+
+    const result = await nativeReplay({ chat: [failed, failed, failed] })
+
+    expect(result.confirmed[0].replay.failed).toBe(3)
+    expect(result.confirmed[0].replay.provider_gaps).toBeUndefined()
+  })
+
   test('replay waits for the chat landing text where a flow waited for the greeting it saw', async () => {
     // Recorded in the evening, replayed in the small hours, when the greeting reads "Up late?".
     const recorded =
@@ -1082,6 +1205,182 @@ describe('replay of native flows', () => {
 
       expect(result.stack_unhealthy).toBe(`control flow failed 1/3 runs: ${failed.error}`)
       expect(result.confirmed).toEqual([])
+    })
+  })
+
+  test('only a layout finding asks the device for its tree, never the control or another oracle', async () => {
+    await writeNative(makeNative('laid-out', layout))
+    await writeNative(makeNative('asserted', assertFailed))
+    const asked = new Set<string>()
+    const flow = fakeFlow({}, [])
+
+    await replay(outDir, fakeRunner({}, []), qaDir, async (...args) => {
+      asked.add(`${/assertVisible: "?([^"\n]+)/.exec(args[0])?.[1]}: ${args[6]}`)
+      return flow(...args)
+    })
+
+    expect(asked).toEqual(new Set(['stack control: false', 'asserted: false', 'laid-out: true']))
+  })
+
+  test('prints one start and one end line per device run, naming it as a lost run is named', async () => {
+    // File names the explorer took from the app: a number (an account id), then words.
+    await Bun.write(join(outDir, session, 'findings/4821.json'), JSON.stringify(makeNative('numbered', assertFailed)))
+    await Bun.write(join(outDir, session, 'repro/numbered.yaml'), flowOf('numbered'))
+    await writeNative(makeNative('welcome-back-alice', assertFailed))
+    const driver = { passed: false, error: 'Unable to launch app: iOS driver not ready in time' }
+    const lines: string[] = []
+
+    await replay(
+      outDir,
+      fakeRunner({}, []),
+      qaDir,
+      withProgress(fakeFlow({ numbered: [driver] }, []), (line) => lines.push(line)),
+    )
+
+    // The driver's retry is a new run, and so a new video, within the same attempt.
+    const runs = [
+      ...[1, 2, 3].map((attempt) => `control, attempt ${attempt}`),
+      ...[1, 1, 2, 3].map((attempt) => `${session}/#1, attempt ${attempt}`),
+      ...[1, 2, 3].map((attempt) => `${session}/#2, attempt ${attempt}`),
+    ]
+    expect(lines.map((line) => line.replace(/after \d+ s/, 'after N s'))).toEqual(
+      runs.flatMap((label, index) => [
+        `run ${index + 1} started: ${label}`,
+        `run ${index + 1} ended after N s: ${label}`,
+      ]),
+    )
+    expect(lines.join('\n')).not.toMatch(/4821|alice/)
+  })
+
+  describe('a run whose emulator dropped off adb', () => {
+    const failed = { passed: false, error: 'Assertion is false: "always" is visible' }
+    const again = new DeviceLost('emulator dropped off adb', true)
+    const final = new DeviceLost('emulator dropped off adb a second time in this leg')
+    /**
+     * Throws the loss queued for each call number, as `createRunFlow` does, and otherwise answers as `fakeFlow`. A lost
+     * call is recorded with the label the run got.
+     */
+    const losing = (
+      losses: Map<number, DeviceLost>,
+      calls: FlowCall[],
+      results: Record<string, Partial<FlowRun>[]> = { always: [failed, failed, failed] },
+    ): RunFlow => {
+      const flow = fakeFlow(results, calls)
+      const counted = { n: 0 }
+      return async (...args) => {
+        const loss = losses.get(++counted.n)
+        if (!loss) return flow(...args)
+        calls.push({ title: `lost: ${args[5]}`, run: args[2], session: args[3] })
+        throw loss
+      }
+    }
+    test('names a lost finding in the job log by its place in the replay, never by its file name', async () => {
+      // File names the explorer took from the app: a number (an account id), then words.
+      await Bun.write(join(outDir, session, 'findings/4821.json'), JSON.stringify(makeNative('numbered', assertFailed)))
+      await Bun.write(join(outDir, session, 'repro/numbered.yaml'), flowOf('numbered'))
+      await writeNative(makeNative('welcome-back-alice', assertFailed))
+      const calls: FlowCall[] = []
+
+      await replay(outDir, fakeRunner({}, []), qaDir, losing(new Map([4, 5].map((n) => [n, again])), calls, {}))
+
+      const lost = calls.map((call) => call.title).filter((title) => title.startsWith('lost'))
+      expect(lost).toEqual([`lost: ${session}/#1, attempt 1`, `lost: ${session}/#2, attempt 1`])
+      expect(lost.join('\n')).not.toMatch(/4821|alice/)
+    })
+
+    test('moves on to the next finding once the emulator is back, keeping the runs the lost one counted', async () => {
+      for (const title of ['a-lost', 'b-next']) await writeNative(makeNative(title, assertFailed))
+      const calls: FlowCall[] = []
+      const results = { 'a-lost': [failed], 'b-next': [failed, failed, failed] }
+
+      const result = await replay(outDir, fakeRunner({}, []), qaDir, losing(new Map([[5, again]]), calls, results))
+
+      // The flow that was running when the emulator went down never runs again.
+      expect(calls.map((call) => call.title)).toEqual([
+        ...Array(3).fill('stack control'),
+        'a-lost',
+        `lost: ${session}/#1, attempt 2`,
+        ...Array(3).fill('b-next'),
+      ])
+      expect(result.stack_unhealthy).toBeUndefined()
+      expect(result.confirmed.map(({ id, replay }) => [id, replay])).toEqual([
+        ['b-next', { failed: 3, runs: 3, error: failed.error }],
+      ])
+      const reason = 'the emulator was lost while this flow ran'
+      expect(result.flaky.map(({ id, replay }) => [id, replay])).toEqual([
+        ['a-lost', { failed: 1, runs: 1, inconclusive: 1, error: failed.error, reason }],
+      ])
+    })
+
+    test('starts a control run it lost over, and the control still needs 3 passing runs', async () => {
+      await writeNative(makeNative('always', assertFailed))
+      const calls: FlowCall[] = []
+      const failure = 'Assertion is false: "Ask anything" is visible'
+      const results = { 'stack control': [{}, { passed: false, error: failure }], always: [failed, failed, failed] }
+
+      const result = await replay(outDir, fakeRunner({}, []), qaDir, losing(new Map([[2, again]]), calls, results))
+
+      expect(calls.map((call) => call.title)).toEqual([
+        'stack control',
+        'lost: control, attempt 2',
+        'stack control',
+        'stack control',
+      ])
+      expect(result.stack_unhealthy).toBe(`control flow failed 1/3 runs: ${failure}`)
+      expect(result.confirmed).toEqual([])
+    })
+
+    test('marks the stack unhealthy when it is lost for good, and no finding counts', async () => {
+      await writeNative(makeNative('always', assertFailed))
+      const calls: FlowCall[] = []
+
+      const result = await replay(
+        outDir,
+        fakeRunner({}, []),
+        qaDir,
+        losing(
+          new Map([
+            [1, again],
+            [6, final],
+          ]),
+          calls,
+        ),
+      )
+
+      // The control run it lost starts over and the control still counts 3 runs; the second loss ends the leg.
+      expect(calls.map((call) => call.title)).toEqual([
+        'lost: control, attempt 1',
+        ...Array(3).fill('stack control'),
+        'always',
+        `lost: ${session}/#1, attempt 2`,
+      ])
+      expect(result.stack_unhealthy).toBe('emulator dropped off adb a second time in this leg')
+      expect(result.confirmed).toEqual([])
+      expect(result.dropped.map((entry) => [entry.file.id, entry.gate, entry.reason])).toEqual([
+        ['always', 'replay', 'stack unhealthy'],
+      ])
+    })
+
+    test('counts a run adb never answered about as inconclusive, and the leg keeps its findings', async () => {
+      for (const title of ['a-early', 'b-late']) await writeNative(makeNative(title, assertFailed))
+      const silent = { passed: false, inconclusive: true, error: 'adb gave no clear answer about the emulator' }
+      const flow = fakeFlow({ 'a-early': [failed, failed, failed], 'b-late': [failed, failed, silent] }, [])
+      const clock = { now: 10 * 60_000 }
+      const slow: RunFlow = async (...args) => {
+        clock.now += 8 * 60_000
+        return flow(...args)
+      }
+
+      const result = await replay(outDir, fakeRunner({}, []), qaDir, slow, () => clock.now, ninetyMinuteLeg)
+
+      expect(result.stack_unhealthy).toBeUndefined()
+      expect(result.confirmed.map(({ id, replay }) => [id, replay])).toEqual([
+        ['a-early', { failed: 3, runs: 3, error: failed.error }],
+      ])
+      // The extra run that would replace it does not fit the leg.
+      expect(result.flaky.map(({ id, replay }) => [id, replay])).toEqual([
+        ['b-late', { failed: 2, runs: 2, inconclusive: 1, error: failed.error, reason: outOfTime }],
+      ])
     })
   })
 
@@ -1314,7 +1613,10 @@ describe('replay of native flows', () => {
     expect(asWritten(stack)).toEqual([...(await readSignIn()), landing('Ask me anything…')])
     const calibration = asWritten(await Bun.file(join(import.meta.dir, '../control/native-control.yaml')).text())
     const signIn = await readSignIn()
-    const enterEmail = signIn.findIndex((command) => z.object({ retry: z.unknown() }).safeParse(command).success)
+    const enterEmail = signIn.findIndex(
+      (command) =>
+        z.object({ retry: z.unknown() }).safeParse(command).success && JSON.stringify(command).includes('"Email"'),
+    )
     // Calibration must reach the same email screen through the real setup chooser before focusing the field.
     expect(calibration.slice(0, -2)).toEqual(signIn.slice(0, enterEmail))
   })
@@ -1698,6 +2000,29 @@ describe('native fix verification', () => {
     expect([fixed, stillBroken, neverBroken].map(nativeExitCode)).toEqual([0, 4, 3])
   })
 
+  // The job log is public, and a failed run's error can quote the patched app's text.
+  test('the command prints the verdict without its error', async () => {
+    const shown = { layout: ['[qa-layout] ready', nameLine] }
+    const verdict = await verifyNativeFix({
+      ...base,
+      oracle: layout,
+      patched: device([shown]),
+      original: device([shown, shown, shown]),
+    })
+
+    expect(verdict.error).toContain('Enter your name')
+    expect(JSON.parse(nativeVerdictLine(verdict))).toEqual({
+      fp: 'ab12cd34',
+      platform: 'ios',
+      runs: 3,
+      failed: 1,
+      passed: false,
+      inconclusive: false,
+      failsWithout: true,
+      passesWith: false,
+    })
+  })
+
   test('passes only when no patched run shows the bug, and replaces a run that never reached the screen', async () => {
     const clean = await verifyNativeFix({ ...base, oracle: layout, patched: device([]) })
     expect(clean).toEqual({ fp: 'ab12cd34', platform: 'ios', runs: 3, failed: 0, passed: true, inconclusive: false })
@@ -1714,6 +2039,108 @@ describe('native fix verification', () => {
     const replaced = await verifyNativeFix({ ...base, oracle: layout, patched: device([failed], runs) })
     expect(replaced).toMatchObject({ runs: 3, failed: 0, passed: true })
     expect(runs).toEqual([1, 2, 3, 4])
+  })
+
+  test('a fix check whose session is named control does not start a lost run over', async () => {
+    const runs: number[] = []
+    const lostOnce: RunFlow = async (...args) => {
+      if (runs.length === 0) {
+        runs.push(args[2])
+        throw new DeviceLost('emulator dropped off adb', true)
+      }
+      return device([], runs)(...args)
+    }
+
+    const result = await verifyNativeFix({ ...base, session: 'control', oracle: layout, patched: lostOnce })
+
+    expect(runs).toEqual([1])
+    expect(result).toMatchObject({ runs: 0, failed: 0, passed: false, inconclusive: true })
+    expect(result.error).toBe('the emulator was lost while this flow ran')
+  })
+
+  /** Each run takes the next queued result; once none is left, adb loses the emulator for good. */
+  const losesAfter = (results: Partial<FlowRun>[], runs: number[] = []): RunFlow => {
+    const queue = [...results]
+    return async (_yaml, _outDir, run) => {
+      runs.push(run)
+      const next = queue.shift()
+      if (!next) throw new DeviceLost('emulator dropped off adb')
+      return { passed: true, layout: ['[qa-layout] ready'], logs: [], ...next }
+    }
+  }
+  const lost = 'the emulator was lost while this flow ran'
+
+  test('a lost emulator stops the check on both apps, and the check is inconclusive', async () => {
+    const asserted = { type: 'assert-failed', evidence: 'the name step never shows' }
+    const patchedRuns: number[] = []
+    const originalRuns: number[] = []
+    const onPatched = await verifyNativeFix({
+      ...base,
+      oracle: asserted,
+      patched: losesAfter([{}], patchedRuns),
+      original: device([], originalRuns),
+    })
+    expect(onPatched).toMatchObject({ runs: 1, failed: 0, passed: false, inconclusive: true, error: lost })
+    expect(nativeExitCode(onPatched)).toBe(3)
+    expect(patchedRuns).toEqual([1, 2])
+    expect(originalRuns).toEqual([])
+
+    const unpatchedRuns: number[] = []
+    const onOriginal = await verifyNativeFix({
+      ...base,
+      oracle: asserted,
+      patched: device([]),
+      original: losesAfter([failed], unpatchedRuns),
+    })
+    expect(onOriginal).toMatchObject({
+      runs: 3,
+      failed: 0,
+      passesWith: true,
+      failsWithout: false,
+      passed: false,
+      inconclusive: true,
+      error: lost,
+    })
+    expect(nativeExitCode(onOriginal)).toBe(3)
+    expect(unpatchedRuns).toEqual([4, 5])
+
+    // The patched app's shortfall is not why the check stopped: the loss on the original app is.
+    const unclear = { inconclusive: true }
+    const shortThenLost = await verifyNativeFix({
+      ...base,
+      oracle: asserted,
+      patched: device([{}, {}, unclear, unclear, unclear, unclear]),
+      original: losesAfter([failed]),
+    })
+    expect(shortThenLost).toMatchObject({ runs: 2, failed: 0, passed: false, inconclusive: true, error: lost })
+    expect(nativeExitCode(shortThenLost)).toBe(3)
+  })
+
+  test('a lost emulator keeps a failure that a counted run already showed', async () => {
+    const asserted = { type: 'assert-failed', evidence: 'the name step never shows' }
+    const originalRuns: number[] = []
+    const shown = await verifyNativeFix({
+      ...base,
+      oracle: asserted,
+      patched: losesAfter([failed]),
+      original: device([], originalRuns),
+    })
+    expect(shown).toMatchObject({ runs: 1, failed: 1, inconclusive: false, error: failed.error })
+    expect(originalRuns).toEqual([])
+    // Without the patch the fix agent's visual check passed once, so it proves nothing.
+    const checkPassed = await verifyNativeFix({ ...base, patched: device([]), original: losesAfter([{}]) })
+    expect(checkPassed).toMatchObject({ failsWithout: false, passed: false, inconclusive: false })
+    // The check passing without the patch decided it: not the loss after it, nor a short patched leg.
+    const checkPassedLine = 'the visual check passed on the app without the patch'
+    expect(checkPassed.error).toBe(checkPassedLine)
+    const unclear = { inconclusive: true }
+    const shortThenCheckPassed = await verifyNativeFix({
+      ...base,
+      patched: device([{}, {}, unclear, unclear, unclear, unclear]),
+      original: losesAfter([{}]),
+    })
+    expect(shortThenCheckPassed).toMatchObject({ runs: 2, inconclusive: false, error: checkPassedLine })
+    expect([shown, checkPassed, shortThenCheckPassed].map(nativeExitCode)).toEqual([4, 4, 4])
   })
 
   test('a failure-oracle flow failing before its last command is replaced, and never shows the bug without it', async () => {
@@ -2158,6 +2585,22 @@ describe('judge', () => {
     expect(calls).toEqual([])
   })
 
+  test("the judge sees the replay's AI provider and the fake's gaps, with no gaps block without any", async () => {
+    const gap = '[fake-provider] unsupported POST /v1/responses'
+    const gapped = { ...candidate('gapped'), replay: { ...candidate('gapped').replay, provider_gaps: [gap] } }
+    const real = { ...candidate('real'), charterDir: 'c3-models-providers-desktop' }
+    await writeCandidates({ confirmed: [gapped, real], flaky: [], observations: [], dropped: [] })
+    const calls: Anthropic.MessageCreateParamsNonStreaming[] = []
+
+    await judge(outDir, recordingCreate(calls), qaDir)
+
+    const prompts = calls.map((call) => String(call.messages[0].content))
+    expect(prompts[0]).toEndWith(
+      `</replay_failure>\n\n<replay_provider>fake</replay_provider>\n\n<fake_provider>\n${gap}\n</fake_provider>`,
+    )
+    expect(prompts[1]).toEndWith('</replay_failure>\n\n<replay_provider>real</replay_provider>')
+  })
+
   test('an image counts toward the judge spend ceiling', async () => {
     expect(worstJudgeCost('s', 'u', 1) - worstJudgeCost('s', 'u', 0)).toBeCloseTo((1_600 * 4) / 1_000_000)
     // Text that fits under the ceiling with room to spare, so only the image pushes it over.
@@ -2347,7 +2790,9 @@ describe('judge', () => {
     const written = async (): Promise<Verified> => Bun.file(join(outDir, 'verified.json')).json()
 
     test('on a rate limit defers only its own finding, and the rest keep their verdicts', async () => {
-      await writeBoth()
+      // A file name the explorer picked, which the warning must not repeat: it names the finding's place instead.
+      const numbered = { ...candidate('broken'), id: '4821' }
+      await writeCandidates({ confirmed: [candidate('fine'), numbered], flaky: [], observations: [], dropped: [] })
       const lines: string[] = []
 
       const result = await judge(outDir, failing(apiError(429, 'rate limited\n::error::injected')), qaDir, (line) =>
@@ -2355,9 +2800,9 @@ describe('judge', () => {
       )
 
       expect(result.confirmed.map((file) => file.id)).toEqual(['fine'])
-      expect(result.deferred).toEqual([brokenDeferred])
+      expect(result.deferred).toEqual([{ ...brokenDeferred, file: numbered }])
       expect(lines).toEqual([
-        '::warning::the judge call for c2-chat-desktop/broken failed: 429 rate limited ::error::injected',
+        '::warning::the judge call for c2-chat-desktop/#2 failed: 429 rate limited ::error::injected',
       ])
       expect((await written()).confirmed).toHaveLength(1)
     })
@@ -2523,6 +2968,29 @@ describe('grouping', () => {
     expect(prompt).toStartWith('<findings>\n')
     expect(prompt).toEndWith('\n</findings>')
     expect(prompt).toContain('arrow-left icon after Connect Google')
+    // What the explorer did and saw, so overlapping reports of one panel can be told apart from look-alikes.
+    const [first] = await findings()
+    for (const field of [first.finding.steps[0], first.finding.expected, first.finding.actual])
+      expect(prompt).toContain(JSON.stringify(field))
+    expect(String(calls[0].system)).toContain('Download and Close buttons have no name')
+  })
+
+  test('keeps a group whose findings two sessions filed under different areas', async () => {
+    const result = await groupFindings(await findings(), answer(reply([...backButton, ...codeField])), 2, () => {})
+    expect(result).toMatchObject({ groups: [[...backButton, ...codeField]] })
+  })
+
+  test('refuses a group that joins a security finding with another area, whose PR would show the finding', async () => {
+    const lines: string[] = []
+    const asSecurity = (await findings()).map(
+      (v): VerifiedFinding =>
+        codeField.includes(`${v.charterDir}/${v.id}`) ? { ...v, finding: { ...v.finding, area: 'security' } } : v,
+    )
+    const result = await groupFindings(asSecurity, answer(reply([...backButton, ...codeField])), 2, (line) =>
+      lines.push(line),
+    )
+    expect(result).toEqual({ usage: { input_tokens: 500, output_tokens: 50 } })
+    expect(lines[0]).toContain('a group joins a security finding with another area')
   })
 
   const rejected: [string, string, string][] = [
@@ -2531,7 +2999,6 @@ describe('grouping', () => {
       'Sure! {"groups": [',
       'malformed grouping reply (stop_reason: end_turn)',
     ],
-    ['a group that joins two areas', reply([...backButton, ...codeField]), 'a group joins the areas'],
     [
       'an id that is not a confirmed finding',
       reply(backButton, codeField, ['c9/1']),

@@ -81,6 +81,8 @@ export type Formatters = {
   weekdayDate: (value: DateInput) => string
   /** Abbreviated weekday on its own: "Wed". */
   weekday: (value: DateInput) => string
+  /** A calendar month heading: "August 2026". */
+  monthYear: (value: DateInput) => string
   /** "2 hours ago", "yesterday", "in 3 days". Past is negative, i.e. before `now`. */
   relativeTime: (value: DateInput, now?: Date) => string
   /**
@@ -97,17 +99,37 @@ export type Formatters = {
   compactNumber: (value: number) => string
   /** Grouped in full: "1,234" / "1.234". */
   number: (value: number) => string
+  /** A whole number with no grouping, for positions such as a spreadsheet row: "5000" in every locale. */
+  ungroupedInteger: (value: number) => string
   /** A fraction rendered as a locale-aware whole percentage. */
   percent: (value: number) => string
   /** An elapsed span, sub-second in milliseconds: "800ms", "1.5s", "1,5s" —
    *  only the number is localized, the unit is the SI symbol. */
   duration: (ms: number) => string
+  /** A size in bytes, in the largest of byte, kilobyte, megabyte and gigabyte (powers of 1000) that keeps it at
+   *  least 1, with at most one fraction digit, as the locale writes units. */
+  fileSize: (bytes: number) => string
+  /** Items joined as the locale writes a list of all of them. */
+  list: (items: string[]) => string
+}
+
+/** Units for {@link Formatters.fileSize}, smallest first. */
+const fileSizeUnits = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const
+
+/** The unit {@link Formatters.fileSize} shows a size in, and the size in that unit. */
+export const fileSizeIn = (bytes: number): { unit: (typeof fileSizeUnits)[number]; value: number } => {
+  const last = fileSizeUnits.length - 1
+  const picked = Math.min(last, Math.max(0, Math.floor(Math.log10(Math.max(bytes, 1)) / 3)))
+  // A size that rounds up to 1000 of its unit (999,950 bytes) reads better as 1 of the next one.
+  const index = picked < last && Math.round((bytes / 1000 ** picked) * 10) / 10 >= 1000 ? picked + 1 : picked
+  return { unit: fileSizeUnits[index], value: bytes / 1000 ** index }
 }
 
 const createFormatters = (locale: AppLocale): Formatters => {
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
   const weekdayDateFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'short', day: 'numeric' })
   const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+  const monthYearFormat = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' })
   // `numeric: 'auto'` is what buys "yesterday" and "last month" over the
   // literal "1 day ago" — CLDR carries those phrasings per locale.
   const relativeFormat = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
@@ -135,15 +157,23 @@ const createFormatters = (locale: AppLocale): Formatters => {
     maximumFractionDigits: 1,
     useGrouping: false,
   })
-  const millisecondsFormat = new Intl.NumberFormat(locale, {
+  const ungroupedIntegerFormat = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 0,
     useGrouping: false,
   })
+  const fileSizeFormats = Object.fromEntries(
+    fileSizeUnits.map((unit) => [
+      unit,
+      new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }),
+    ]),
+  ) as Record<(typeof fileSizeUnits)[number], Intl.NumberFormat>
+  const listFormat = new Intl.ListFormat(locale, { type: 'conjunction' })
 
   return {
     date: (value) => dateFormat.format(toDate(value)),
     weekdayDate: (value) => weekdayDateFormat.format(toDate(value)),
     weekday: (value) => weekdayFormat.format(toDate(value)),
+    monthYear: (value) => monthYearFormat.format(toDate(value)),
     relativeTime: (value, now = new Date()) => {
       const { value: amount, unit } = selectRelativeUnit(toDate(value).getTime() - now.getTime())
       return relativeFormat.format(amount, unit)
@@ -151,11 +181,17 @@ const createFormatters = (locale: AppLocale): Formatters => {
     time: (value, { hour12 }) => timeFormats[hour12 ? 'true' : 'false'].format(toDate(value)),
     compactNumber: (value) => compactFormat.format(value),
     number: (value) => numberFormat.format(value),
+    ungroupedInteger: (value) => ungroupedIntegerFormat.format(value),
     percent: (value) => percentFormat.format(value),
     // Rounded before the branch is chosen, for the same reason `selectRelativeUnit`
     // promotes: 999.6ms rounds to 1000 and would otherwise print `1000ms`, not `1.0s`.
     duration: (ms) =>
-      Math.round(ms) < second ? `${millisecondsFormat.format(ms)}ms` : `${secondsFormat.format(ms / second)}s`,
+      Math.round(ms) < second ? `${ungroupedIntegerFormat.format(ms)}ms` : `${secondsFormat.format(ms / second)}s`,
+    fileSize: (bytes) => {
+      const { unit, value } = fileSizeIn(bytes)
+      return fileSizeFormats[unit].format(value)
+    },
+    list: (items) => listFormat.format(items),
   }
 }
 

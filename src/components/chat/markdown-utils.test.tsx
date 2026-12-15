@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 
 import { ContentViewProvider, useContentView } from '@/content-view/context'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -311,6 +312,43 @@ describe('SafeLink contact and unsupported links', () => {
     expect(container.textContent).toContain('click')
   })
 
+  test('a source-chat link navigates inside the app without the external-link dialog', () => {
+    const path = '/chats/019a79a1-e000-7000-8000-000000000001'
+    const router = createMemoryRouter(
+      [
+        {
+          path: '*',
+          element: (
+            <ExternalLinkDialogProvider>
+              <ReactMarkdown
+                components={markdownComponents}
+                urlTransform={markdownUrlTransform}
+              >{`[Earlier planning](${path})`}</ReactMarkdown>
+            </ExternalLinkDialogProvider>
+          ),
+        },
+      ],
+      { initialEntries: ['/chats/new'] },
+    )
+    const { container } = render(<RouterProvider router={router} />)
+    const link = container.querySelector('a')!
+    expect(link.getAttribute('href')).toBe(path)
+    expect(link.hasAttribute('target')).toBe(false)
+    fireEvent.click(link)
+    expect(router.state.location.pathname).toBe(path)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  test.each([
+    '/settings/account',
+    '//evil.example/chats/019a79a1-e000-7000-8000-000000000001',
+    '/chats/not-an-id',
+    '/chats/019a79a1-e000-7000-8000-000000000001?delete=true',
+  ])('does not enable arbitrary internal navigation for %s', (path) => {
+    const { container } = renderMarkdown(`[untrusted](${path})`)
+    expect(container.querySelector('a')).toBeNull()
+  })
+
   test('no anchor carries a node attribute', () => {
     const { container } = renderMarkdown('help@example.com and [site](https://example.com)')
     container.querySelectorAll('a').forEach((a) => expect(a.hasAttribute('node')).toBe(false))
@@ -326,16 +364,29 @@ describe('SafeLink contact and unsupported links', () => {
 })
 
 describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
+  test.each(['ask', 'sidebar'] as const)(
+    'without the browser panel (Linux, or an unpatched engine), %s keeps confirmation and opens the system browser',
+    async (behavior) => {
+      useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', behavior)
+      const open = stubWindowOpen()
+      fireEvent.click(renderLink('https://example.com', { canUseSidePanel: () => false }))
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Open in Sidebar' })).not.toBeInTheDocument()
+      expect(screen.getByTestId('preview-state')).toHaveTextContent('none')
+      expect(open).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Link' }))
+      await act(async () => {})
+      expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
+    },
+  )
+
   const renderLink = (
     url = 'https://example.com',
-    {
-      withContentView = true,
-      isDesktopPlatform,
-    }: { withContentView?: boolean; isDesktopPlatform?: () => boolean } = {},
+    { withContentView = true, canUseSidePanel }: { withContentView?: boolean; canUseSidePanel?: () => boolean } = {},
   ) => {
     const markdown = `[link](${url})`
     const content = (
-      <ExternalLinkDialogProvider isDesktopPlatform={isDesktopPlatform}>
+      <ExternalLinkDialogProvider canUseSidePanel={canUseSidePanel}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
           {markdown}
         </ReactMarkdown>
@@ -442,7 +493,7 @@ describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
     useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', 'sidebar')
     const windowOpen = stubWindowOpen()
 
-    fireEvent.click(renderLink('https://example.com', { isDesktopPlatform: () => true }))
+    fireEvent.click(renderLink('https://example.com', { canUseSidePanel: () => true }))
 
     // The side panel is the only thing that should have happened.
     expect(screen.getByTestId('preview-state')).toHaveTextContent('https://example.com')

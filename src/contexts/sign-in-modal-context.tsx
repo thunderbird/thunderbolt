@@ -19,6 +19,8 @@ import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-
 type SignInModalContextValue = {
   openSignInModal: () => void
   syncSetupActive: boolean
+  /** Pages close their own modal dialog while this is true: Radix stacks modals in mount order, so a later one would cover the sign-in modal. */
+  isSignInModalOpen: boolean
 }
 
 export type ReEnrollmentCheckDeps = {
@@ -86,6 +88,8 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   useEffect(() => {
     const handler = () => {
       dismissRedirectsToLoggedOutRef.current = true
+      setSyncSetupOpen(false)
+      useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
       setSignInOpen(true)
     }
     window.addEventListener(showSignInModalEvent, handler)
@@ -164,16 +168,16 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   }
 
   return (
-    <SignInModalContext.Provider value={{ openSignInModal, syncSetupActive }}>
+    <SignInModalContext.Provider value={{ openSignInModal, syncSetupActive, isSignInModalOpen: signInOpen }}>
       {children}
-      {(syncSetupPending || syncSetupOpen) && (
+      {syncSetupActive && (
         <div data-testid="sync-setup-backdrop" aria-hidden="true" className="fixed inset-0 z-40 bg-background" />
       )}
       {!syncSetupActive && (
         <SignInModal open={signInOpen} onOpenChange={handleOpenChange} onSuccess={handleSignInSuccess} />
       )}
       <SyncSetupModal
-        open={syncSetupOpen || syncSetupPending}
+        open={syncSetupActive}
         checking={syncSetupPending && !syncSetupOpen}
         onOpenChange={setSyncSetupOpen}
         onComplete={handleSyncSetupComplete}

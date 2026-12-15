@@ -3,9 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { clearAdapterCache } from '@/acp/adapter-cache'
-import { useChatStore } from '@/chats/chat-store'
-import { builtInAgent, isHostedAgent } from '@/defaults/agents'
-import { matchesThreadConfidentiality } from '@/settings/models/model-policy'
+import { type ChatSession, useChatStore } from '@/chats/chat-store'
+import { getOpeningPromptId } from '@/chats/use-chat-automation'
+import { builtInAgent } from '@/defaults/agents'
 import type { AutomationRun, ChatThread, Model, ThunderboltUIMessage } from '@/types'
 import { type Chat } from '@ai-sdk/react'
 import { mock } from 'bun:test'
@@ -54,7 +54,7 @@ export const createMockAutomationRun = (overrides?: Partial<AutomationRun>): Aut
 export const createMockChatInstance = (
   messages: ThunderboltUIMessage[] = [],
   status: 'ready' | 'streaming' | 'submitted' | 'error' = 'ready',
-): Chat<ThunderboltUIMessage> => {
+): ChatSession['chatInstance'] => {
   const sendMessage = mock(async (_params: { text: string; metadata?: Record<string, unknown> }) => {
     // Mock implementation
   })
@@ -67,12 +67,14 @@ export const createMockChatInstance = (
     status,
     regenerate,
     stop: mock(),
+    applySyncedMessages: mock(),
+    applySkippedSyncedMessages: mock(),
     append: mock(),
     reload: mock(),
     setMessages: mock(),
     setData: mock(),
     setStatus: mock(),
-  } as unknown as Chat<ThunderboltUIMessage>
+  } as unknown as ChatSession['chatInstance']
 }
 
 /**
@@ -117,14 +119,6 @@ export const createMockChatInstanceWithValidation = (
       throw new Error('No selected model')
     }
 
-    const { chatThread, selectedAgent, selectedModel } = session
-
-    if (chatThread && !isHostedAgent(selectedAgent) && !matchesThreadConfidentiality(selectedModel, chatThread)) {
-      throw new Error(
-        `This model is not available for ${chatThread.isEncrypted === 1 ? 'encrypted' : 'unencrypted'} conversations.`,
-      )
-    }
-
     return originalSendMessage(params)
   }
 
@@ -162,7 +156,7 @@ const defaultTestModel: Model = {
  * Hydrates the store with a session for testing
  */
 export const hydrateStore = (state: {
-  chatInstance: Chat<ThunderboltUIMessage> | null
+  chatInstance: ChatSession['chatInstance'] | null
   chatThread: ChatThread | null
   id: string
   mcpClients?: unknown[]
@@ -196,6 +190,8 @@ export const hydrateStore = (state: {
       miniAppApprovalQueue: [],
       retryCount: 0,
       retriesExhausted: false,
+      // Mirrors hydration, which records the prompt a chat opens on.
+      openingPromptId: getOpeningPromptId(state.chatInstance.messages),
       stopping: false,
       selectedAgent: builtInAgent,
       agentChosenByUser: false,

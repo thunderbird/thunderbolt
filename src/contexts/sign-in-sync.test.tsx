@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import 'fake-indexeddb/auto'
+import { showSignInModalEvent } from '@/hooks/use-credential-events'
 import { getClock } from '@/testing-library'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
@@ -86,6 +87,21 @@ describe('automatic sync after account connection', () => {
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
     expect(useLocalSettingsStore.getState().syncSetupPending).toBe(true)
     expect(screen.getByRole('status', { name: 'Preparing sync setup' })).toBeInTheDocument()
+  })
+
+  it('lets an expired session interrupt setup so the user can sign in again', async () => {
+    useLocalSettingsStore.setState({ syncSetupPending: true })
+    await act(async () => {
+      renderSession()
+    })
+    await act(async () => getClock().runAllAsync())
+    expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeVisible()
+    act(() => {
+      window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+    })
+    await act(async () => getClock().runAllAsync())
+    expect(screen.queryByTestId('sync-setup-backdrop')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeVisible()
   })
 
   it('abandons a key-store check when its session surface unmounts', async () => {

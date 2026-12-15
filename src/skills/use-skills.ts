@@ -2,7 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useConfigStore } from '@/api/config-store'
 import { useDatabase } from '@/contexts'
+import { selectListedSkillRows } from '@/defaults/skills'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import {
   createSkill,
   getAllSkills,
@@ -31,18 +34,23 @@ import { useMemo } from 'react'
 const skillsQueryKey = ['skills']
 
 /**
- * Read-only subscription to all non-deleted skills. Shared by
+ * Read-only subscription to all non-deleted skills a deployment lists (see `selectListedSkillRows`). Shared by
  * {@link useLibrarySkills} and {@link useEnabledSkills} so co-located callers
  * don't register duplicate `useMutation`s for create/update/remove they won't
  * use — React Query already deduplicates the underlying query by key.
  */
 const useSkillsQuery = () => {
   const db = useDatabase()
-  const { data: skills = [], isLoading } = useQuery({
+  const { data = [], isLoading } = useQuery({
     queryKey: skillsQueryKey,
     query: toCompilableQuery(getAllSkills(db)),
   })
-  return { skills: skills as Skill[], isLoading }
+  const keepsThunderboltName = useConfigStore((state) => selectOperatorAppName(state.config) === undefined)
+  const skills = useMemo(
+    () => selectListedSkillRows(data as Skill[], keepsThunderboltName) as Skill[],
+    [data, keepsThunderboltName],
+  )
+  return { skills, isLoading }
 }
 
 /**

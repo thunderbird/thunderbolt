@@ -107,6 +107,8 @@ for (const viewport of [
       await expect(page.getByRole('dialog', { name: 'Onboarding Wizard' })).toHaveCount(0)
       expect(await trace.evaluate((probe) => probe.stop())).toEqual(['Check your email', 'Set up sync'])
       await trace.dispose()
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Connect Google' })).toBeVisible()
     })
 
     test('hides Skip on email entry and allows skipping AI setup afterward', async ({ page }) => {
@@ -130,6 +132,8 @@ for (const viewport of [
         await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Skip', exact: true }).click()
       }
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'A little continuity' })).toBeVisible()
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Onboarding Wizard' })).toBeHidden()
@@ -309,6 +313,8 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Skip', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'What should we call you?', exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'Skip', exact: true }).click()
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'A little continuity' })).toBeVisible()
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Onboarding Wizard' })).toBeHidden()

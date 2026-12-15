@@ -2,7 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import {
+  aboutThunderboltManualLength,
+  aboutThunderboltSkillName,
+  loadAboutThunderboltManual,
+  thunderboltDocsUrl,
+  thunderboltIdentity,
+} from '@/about-thunderbolt'
 import { hashValues } from '@/lib/utils'
+import { officeSkillNames } from '@/office/constants'
+import { loadOfficeSkillBody, officeSkillLengths, type OfficeSkillFormat } from '@/office/skills'
 import type { Skill, SkillRow } from '@/types'
 import { instructions as askWidgetInstruction } from '@/widgets/ask/instructions'
 import { instructions as connectIntegrationWidgetInstruction } from '@/widgets/connect-integration/instructions'
@@ -11,7 +20,7 @@ import { instructions as mapWidgetInstruction } from '@/widgets/map/instructions
 import { instructions as weatherForecastWidgetInstruction } from '@/widgets/weather-forecast/instructions'
 
 /**
- * Hash of reconciled skill fields. Widget contracts hash only their locked
+ * Hash of reconciled skill fields. Contract skills hash only their locked
  * content so enabled or legacy pinned state cannot block contract updates.
  * Editable task defaults also include state and `deletedAt`, so those user
  * changes remain protected from reconciliation.
@@ -27,7 +36,7 @@ export const hashSkill = (
 ): string => {
   const contentFields = [skill.name, skill.label, skill.description, skill.instruction]
   return hashValues(
-    isWidgetSkillId(skill.id) ? contentFields : [...contentFields, skill.enabled, skill.pinnedOrder, skill.deletedAt],
+    isContractSkillId(skill.id) ? contentFields : [...contentFields, skill.enabled, skill.pinnedOrder, skill.deletedAt],
   )
 }
 
@@ -118,9 +127,9 @@ Do not add a Sources or References section; inline citations are sufficient.`
  *
  * New users get Search, Research, and Weather pinned (in that order) as their
  * starter chips; Daily Brief ships enabled but unpinned, and Important Emails
- * ships disabled. Additional model-facing widget contracts ship enabled and
- * unpinned. Task skills may be edited or soft-deleted; widget contracts only
- * expose enabled state.
+ * ships disabled. Additional model-facing widget contracts and the Office
+ * format skills ship enabled and unpinned. Task skills may be edited or
+ * soft-deleted; contract skills only expose enabled state.
  */
 export const defaultSkillDailyBrief: Skill = {
   id: '01996330-0000-7000-8000-000000000001',
@@ -237,8 +246,80 @@ export const defaultSkillMap: Skill = {
   name: 'map',
   label: 'Map',
   description:
-    'Use this skill when the user asks to see locations, routes, regions, or other geographic results on an interactive map.',
+    'Use this skill when the user asks to see locations, routes, regions, or other geographic results on an interactive map. Load it instead of drawing a map with render_html.',
   instruction: mapWidgetInstruction,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
+/**
+ * The whole `instruction` of an Office row. Builds older than the Office tool get these rows through sync but have no
+ * `run_office_script`, so the row says only what is true there, also for an external agent that can write the file
+ * with its own tools. A build with the tool serves its own manual through {@link skillManual}, so the text always
+ * matches the sandbox it runs in.
+ */
+const officeSkillStub =
+  'If run_office_script is not one of your tools, this version of the app cannot run it. Create the file with your own tools if you have them; otherwise tell the user to update the app to create or edit Word, Excel or PowerPoint files.'
+
+export const defaultSkillOfficeDocx: Skill = {
+  id: '01996330-0000-7000-8000-000000000010',
+  name: officeSkillNames.docx,
+  label: 'Word documents',
+  description:
+    'Load before using run_office_script to create or edit a Word document (.docx), including an attached template.',
+  instruction: officeSkillStub,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
+export const defaultSkillOfficeXlsx: Skill = {
+  id: '01996330-0000-7000-8000-000000000011',
+  name: officeSkillNames.xlsx,
+  label: 'Excel workbooks',
+  description:
+    'Load before using run_office_script to create or edit an Excel workbook (.xlsx or .xlsm), including formulas, charts and conditional formatting.',
+  instruction: officeSkillStub,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
+export const defaultSkillOfficePptx: Skill = {
+  id: '01996330-0000-7000-8000-000000000012',
+  name: officeSkillNames.pptx,
+  label: 'PowerPoint presentations',
+  description:
+    'Load before using run_office_script to create or edit a PowerPoint deck (.pptx), including slide layouts, animations and transitions.',
+  instruction: officeSkillStub,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
+/**
+ * The whole `instruction` of the About Thunderbolt row. This build serves `docs/faq.md` in its place through
+ * {@link skillManual}, so editing the FAQ needs no `defaultSkillsVersion` bump. The row's own text is what reaches an
+ * external agent and an older build, so it carries the facts that never change and where to read the rest.
+ */
+const aboutThunderboltStub = `${thunderboltIdentity} Answer questions about it from its documentation, starting with the FAQ at ${thunderboltDocsUrl}/faq: read the page if you can, and say you cannot check if you cannot. Never answer product details from memory.`
+
+export const defaultSkillAboutThunderbolt: Skill = {
+  id: '01996330-0000-7000-8000-000000000013',
+  name: aboutThunderboltSkillName,
+  label: 'About Thunderbolt',
+  description:
+    'Load before answering a question about Thunderbolt itself: what it is, who makes it, features, cost, privacy and encryption, models, platforms or self-hosting.',
+  instruction: aboutThunderboltStub,
   enabled: 1,
   pinnedOrder: null,
   deletedAt: null,
@@ -254,8 +335,87 @@ const widgetSkillIds = new Set([
   defaultSkillMap.id,
 ])
 
+const officeSkillIds = new Set([defaultSkillOfficeDocx.id, defaultSkillOfficeXlsx.id, defaultSkillOfficePptx.id])
+
+/** A manual this build serves in place of a row's stubbed `instruction`, and its length known without loading it. */
+type ShippedManual = { readonly load: () => Promise<string>; readonly length: number }
+
+const officeManual = (format: OfficeSkillFormat): ShippedManual => ({
+  load: () => loadOfficeSkillBody(format),
+  length: officeSkillLengths[format],
+})
+
+/**
+ * The manuals this build serves, by stable row id. Changing one needs no `defaultSkillsVersion` bump. A row with a
+ * manual owns its name (see {@link selectOfferedSkillRows}) and is a contract the user may only toggle.
+ */
+const shippedManuals = new Map<string, ShippedManual>([
+  [defaultSkillOfficeDocx.id, officeManual('docx')],
+  [defaultSkillOfficeXlsx.id, officeManual('xlsx')],
+  [defaultSkillOfficePptx.id, officeManual('pptx')],
+  [defaultSkillAboutThunderbolt.id, { load: loadAboutThunderboltManual, length: aboutThunderboltManualLength }],
+])
+
 /** Whether a skill id belongs to a model-facing widget rendering contract. */
 export const isWidgetSkillId = (id: string): boolean => widgetSkillIds.has(id)
+
+/** Whether a skill id is an Office format skill, which only a request with `run_office_script` may offer. */
+export const isOfficeSkillId = (id: string): boolean => officeSkillIds.has(id)
+
+/**
+ * The manual this build serves in place of a row's stubbed `instruction` (an Office row's, or the About Thunderbolt
+ * FAQ), or undefined for any other row. Each loads from its own chunk on first use, so it stays out of the entry
+ * bundle and out of every request that does not use it. The promise is the same on every call, which React's `use()`
+ * can read.
+ */
+export const skillManual = (id: string): Promise<string> | undefined => shippedManuals.get(id)?.load()
+
+/**
+ * The instructions a skill gives the model and the user on this build: its {@link skillManual} when it has one, and
+ * otherwise the row's own `instruction`.
+ */
+export const skillInstruction = async (skill: Pick<Skill, 'id' | 'instruction'>): Promise<string> =>
+  skillManual(skill.id) ?? skill.instruction
+
+/** The length of {@link skillInstruction}'s text, known without loading a manual (the FAQ's only roughly). */
+export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>): number =>
+  shippedManuals.get(skill.id)?.length ?? skill.instruction.length
+
+/**
+ * The skill rows a deployment shows anywhere, Settings included: every row, less About Thunderbolt on a rebranded
+ * deployment, where Thunderbolt's FAQ does not describe the operator's product.
+ */
+export const selectListedSkillRows = <T extends Pick<Skill, 'id'>>(
+  skills: readonly T[],
+  keepsThunderboltName: boolean,
+): readonly T[] => (keepsThunderboltName ? skills : skills.filter(({ id }) => id !== defaultSkillAboutThunderbolt.id))
+
+/**
+ * The skill rows one surface may offer, whole and disabled ones included. The Office skills teach the built-in
+ * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
+ * `skill` tool; a user row sharing an Office name keeps it then. Every offered row with a shipped manual, even a
+ * disabled one, owns its name and drops every other row that has it, so a user's own `about-thunderbolt` is never
+ * read as product docs. A rebranded deployment (`offersAboutThunderbolt` false) drops the About Thunderbolt row before
+ * that, so it neither speaks for the operator's product nor holds its name. Names are not unique in the table: a row created on a build without these skills, or a
+ * reconcile insert, skips the DAL's name check, and name lookups take the first or last match.
+ */
+export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
+  skills: readonly T[],
+  offersOfficeSkills = false,
+  offersAboutThunderbolt = true,
+): T[] => {
+  const offered = selectListedSkillRows(skills, offersAboutThunderbolt).filter(
+    ({ id }) => offersOfficeSkills || !isOfficeSkillId(id),
+  )
+  const ownedNames = new Set(offered.filter(({ id }) => shippedManuals.has(id)).map(({ name }) => name))
+  return offered.filter(({ id, name }) => shippedManuals.has(id) || !ownedNames.has(name))
+}
+
+/**
+ * Whether a skill id is a shipped, read-only contract: a widget rendering contract or a row with a shipped manual (the
+ * Office format skills and About Thunderbolt). Its content is locked and reconciled; the user may only toggle it.
+ */
+export const isContractSkillId = (id: string): boolean => isWidgetSkillId(id) || shippedManuals.has(id)
 
 export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillDailyBrief,
@@ -267,6 +427,10 @@ export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillConnectIntegration,
   defaultSkillAsk,
   defaultSkillMap,
+  defaultSkillOfficeDocx,
+  defaultSkillOfficeXlsx,
+  defaultSkillOfficePptx,
+  defaultSkillAboutThunderbolt,
 ] as const
 
 /**
@@ -280,4 +444,4 @@ export const defaultSkills: ReadonlyArray<Skill> = [
  * The paired snapshot test in `skills.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSkillsVersion = 9
+export const defaultSkillsVersion = 15

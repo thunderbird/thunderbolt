@@ -5,11 +5,23 @@
 // The workflow's trust boundaries, read from the resolved YAML, and the steps that gate a fix PR.
 
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import platforms from '../platforms.json'
-import { isDenied, prChecks } from './fix'
+import { conventionalTitle, isDenied, prChecks } from './fix'
+import { bugStep } from './findings'
 import {
   nativeDriverStartupMinutes,
   nativeJobMinutes,
@@ -34,7 +46,7 @@ type Step = {
 type Job = {
   steps?: Step[]
   uses?: string
-  'timeout-minutes'?: number
+  'timeout-minutes'?: number | string
   if?: string
   needs?: string | string[]
   permissions?: unknown
@@ -60,6 +72,12 @@ const step = (job: string, name: string) => {
   return found
 }
 const indexOf = (job: string, name: string) => steps(job).findIndex((s) => s.name === name)
+/** The minutes a `matrix.check.platform == 'ios' && <ios> || <other>` expression gives on `platform`; a number as is. */
+const minutesOn = (minutes: Job['timeout-minutes'], platform: 'android' | 'ios') => {
+  const split = /^\$\{\{ matrix\.check\.platform == 'ios' && (\d+) \|\| (\d+) \}\}$/.exec(String(minutes))
+  if (!split) return Number(minutes ?? 0)
+  return Number(platform === 'ios' ? split[1] : split[2])
+}
 /** The steps of `job` whose text mentions `needle`, with the key it sits under. */
 const mentions = (job: string, needle: string) =>
   steps(job).flatMap((s) =>
@@ -112,7 +130,7 @@ describe('secrets', () => {
   })
 
   test('the jobs that build, check or calibrate native apps hold no secret and no environment', () => {
-    for (const job of ['build-native', 'verify-native-build', 'verify-native-run', 'native-control']) {
+    for (const job of ['build-native', 'verify-native-build', 'verify-native-run', 'native-control', 'desktop-shell']) {
       expect({ job, hits: JSON.stringify(jobs[job]).match(/secrets\./g) ?? [] }).toEqual({ job, hits: [] })
       expect(jobs[job].environment).toBeUndefined()
     }
@@ -159,10 +177,35 @@ describe('secrets', () => {
     }
   })
 
-  test("the fix job's key leaves with the scan right after the session, before any agent code runs outside it", () => {
+  test("the fix job's key leaves with the scan right after the sessions, before any agent code runs outside them", () => {
     const fix = indexOf('fix', 'Fix')
-    expect(steps('fix')[fix + 1].name).toBe("Check the agent's output for the key")
-    expect(mentions('fix', 'secrets.').filter((m) => !m.startsWith('Fix:'))).toEqual([
+    const sessions = ['Fix', 'Review the fix', 'Correct the fix', 'Review the corrected fix']
+    // Between the sessions only steps that run no code of the agent's, with the key scan's cleared variables.
+    const between = steps('fix').slice(fix, indexOf('fix', "Check the agent's output for the key"))
+    expect(between.map((s) => s.name)).toEqual([
+      'Fix',
+      "Keep the fix session's execution file",
+      'Record the tree the review reads',
+      'Review the fix',
+      "Keep the review session's execution file",
+      'Build the correction prompt',
+      'Correct the fix',
+      "Keep the correction session's execution file",
+      'Record the tree the second review reads',
+      'Review the corrected fix',
+      "Keep the second review session's execution file",
+      'Decide the review',
+    ])
+    for (const plain of between.filter((s) => s.run)) {
+      expect({ name: plain.name, shell: plain.shell }).toEqual({
+        name: plain.name,
+        shell: '/bin/bash --noprofile --norc -e {0}',
+      })
+      expect(plain.env).toMatchObject({ PATH: '/usr/bin:/bin', BASH_ENV: '', ENV: '', LD_PRELOAD: '' })
+      // A call in any command position, by name or path; a `.git` path, which the tree record skips, is no call.
+      expect(plain.run).not.toMatch(/(^|[\s;|&(/"'`])(bun|bunx|git)($|[\s;|&)"'`])/m)
+    }
+    expect(mentions('fix', 'secrets.').filter((m) => !sessions.some((name) => m.startsWith(`${name}:`)))).toEqual([
       "Check the agent's output for the key:env",
     ])
     // node_modules too: the agent can write it and the real-AI build bundles it. Only .git, which it may not edit.
@@ -239,6 +282,28 @@ describe('fix job', () => {
     const stop = step('fix', 'Stop the stack').run ?? ''
     expect(stop).toContain('echo "::error::The servers of $user did not stop."\n  exit 1')
     expect(stop).not.toMatch(/kill -TERM -1[^\n]*\|\| true/)
+  })
+
+  test('a stop gives a server that ignores TERM a deadline, then KILL, and finishes', () => {
+    const temp = mkdtempSync(join(work, 'stop-'))
+    // Started from a shell that exits, so the server is not this test's child and leaves no zombie behind.
+    const server = Bun.spawnSync([
+      'bash',
+      '-c',
+      `bash -c 'trap "" TERM; exec sleep 30' > /dev/null 2>&1 < /dev/null & echo $!`,
+    ])
+    const pid = server.stdout.toString().trim()
+    writeFileSync(join(temp, 'qa-stack.pids'), pid)
+    const run = step('fix', 'Stop the stack').run ?? ''
+    expect(run).toContain('if [ "$SECONDS" -ge 30 ]')
+    const stop = Bun.spawnSync(['bash', '-e', '-c', run.replace('-ge 30', '-ge 1')], {
+      env: { PATH: process.env.PATH, RUNNER_TEMP: temp },
+      timeout: 4000,
+    })
+    expect(stop.exitCode).toBe(0)
+    const alive = () => Bun.spawnSync(['kill', '-0', pid]).exitCode === 0
+    for (let tries = 0; tries < 20 && alive(); tries++) Bun.sleepSync(50)
+    expect(alive()).toBe(false)
   })
 
   test('stack.sh lets the job user signal the dev user after the lock, and nothing more', async () => {
@@ -335,20 +400,57 @@ describe('fix job', () => {
     expect(args).not.toContain('"Skill"')
   })
 
-  const collect = (env: Record<string, string>) => {
+  type Checkout = { dir: string; temp: string; git: (...args: string[]) => void }
+  /** A checkout with one commit and a repro spec, with `files` committed, and the runner's temp dir beside it. */
+  const checkout = (files: Record<string, string> = {}): Checkout => {
     const dir = mkdtempSync(join(work, 'collect-'))
-    const git = (...args: string[]) => Bun.spawnSync(['git', '-C', dir, ...args])
+    const git = (...args: string[]) => {
+      Bun.spawnSync(['git', '-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+    }
     git('init', '-q')
-    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base')
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true })
+      writeFileSync(join(dir, path), text)
+    }
+    git('add', '--all', '--force')
+    git('commit', '-q', '--allow-empty', '-m', 'base')
     mkdirSync(join(dir, 'qa-out/c2/repro'), { recursive: true })
     writeFileSync(join(dir, 'qa-out/c2/repro/1.spec.ts'), 'spec')
+    return { dir, temp: mkdtempSync(join(work, 'runner-')), git }
+  }
+  // The runner's sha256sum; macOS keeps it in /sbin.
+  const sha256sum = existsSync('/usr/bin/sha256sum') ? '/usr/bin/sha256sum' : '/sbin/sha256sum'
+  /** Records the tree a review reads, as the step before each review does, and returns the record's hash. */
+  const recordTree = ({ dir, temp }: Checkout) => {
+    const run = (step('fix', 'Record the tree the review reads').run ?? '').replaceAll('/usr/bin/sha256sum', sha256sum)
+    const proc = Bun.spawnSync(['bash', '-e', '-c', run], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: temp, GITHUB_OUTPUT: join(temp, 'output'), QA_FP: 'fp1' },
+    })
+    expect(proc.exitCode).toBe(0)
+    return readFileSync(join(temp, 'output'), 'utf8').replace(/^sha=/, '').trim()
+  }
+  /** Runs "Collect the patch" in `checkout` with `env`, and returns the diagnosis it wrote. */
+  const collectIn = ({ dir, temp }: Checkout, env: Record<string, string>) => {
     const proc = Bun.spawnSync(['bash', '-e', '-c', step('fix', 'Collect the patch').run ?? ''], {
       cwd: dir,
-      env: { PATH: process.env.PATH, QA_FP: 'fp1', FIX_OUTCOME: 'success', ...env },
+      env: {
+        PATH: `${dirname(sha256sum)}:${process.env.PATH}`,
+        RUNNER_TEMP: temp,
+        QA_FP: 'fp1',
+        FIX_OUTCOME: 'success',
+        REVIEWED: 'true',
+        ...env,
+      },
     })
     expect(proc.exitCode).toBe(0)
     const diagnosis = join(dir, 'qa-out/fix/fp1.diagnosis.md')
     return existsSync(diagnosis) ? readFileSync(diagnosis, 'utf8') : undefined
+  }
+  /** "Collect the patch" on a tree unchanged since the review read it. */
+  const collect = (env: Record<string, string>) => {
+    const tree = checkout()
+    return collectIn(tree, { REVIEWED_TREE: recordTree(tree), ...env })
   }
   const spec = { SPEC: 'qa-out/c2/repro/1.spec.ts', NEEDS_REPLAY: 'true' }
 
@@ -358,6 +460,256 @@ describe('fix job', () => {
     expect(collect({ NEEDS_VISUAL: 'true', VISUAL: 'skipped' })).toContain('The visual check did not pass')
     expect(collect({ NEEDS_REAL_BUILD: 'true', REAL_BUILD: 'failure' })).toContain('did not build')
     expect(collect({ ...spec, REPLAY: 'success', FIX_OUTCOME: 'failure' })).toContain('did not finish')
+  })
+
+  describe('the independent review', () => {
+    /** Runs a plain step of the review with `env`, and returns its exit code and what it wrote to its output. */
+    const runPlain = (name: string, env: Record<string, string>) => {
+      const dir = mkdtempSync(join(work, 'review-'))
+      const proc = Bun.spawnSync(['bash', '-e', '-c', step('fix', name).run ?? ''], {
+        cwd: dir,
+        env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: dir, GITHUB_OUTPUT: join(dir, 'output'), ...env },
+      })
+      return {
+        code: proc.exitCode,
+        output: existsSync(join(dir, 'output')) ? readFileSync(join(dir, 'output'), 'utf8') : '',
+      }
+    }
+    type Resolved = { problem: number; where: string }
+    const verdict = (approved: boolean, problems: string[] = [], resolved: Resolved[] = []) =>
+      JSON.stringify({ approved, problems, resolved })
+
+    test('a fresh session that can read the patch and change nothing, before any agent code runs outside a sandbox', () => {
+      const review = step('fix', 'Review the fix')
+      const args = review.with?.claude_args ?? ''
+      expect(args).toContain('--tools "Read,Glob,Grep,Bash"')
+      expect(args).toContain(
+        '--allowedTools "Read,Glob,Grep,Bash(git diff HEAD),Bash(git status --short --untracked-files=all)"',
+      )
+      const schema = JSON.parse(/--json-schema '([^']+)'/.exec(args)?.[1] ?? '{}')
+      expect(schema.required).toEqual(['approved', 'problems', 'resolved'])
+      expect(schema.properties.resolved.items.required).toEqual(['problem', 'where'])
+      expect(review.with?.prompt).toBe('${{ env.QA_REVIEW_PROMPT }}')
+      expect(review.env).toEqual({
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1',
+        QA_REVIEW_PROMPT: '${{ steps.prompt.outputs.review }}',
+      })
+      // The second review is the same session, on the review prompt the first review's problems extend.
+      const again = step('fix', 'Review the corrected fix')
+      expect(again.with).toEqual(review.with)
+      expect(again.env?.QA_REVIEW_PROMPT).toBe('${{ steps.correction-prompt.outputs.review }}')
+      // The correction is the fix session again, on the prompt the review's problems extend.
+      expect(step('fix', 'Correct the fix').with).toEqual(step('fix', 'Fix').with)
+      expect(step('fix', 'Fix').with?.prompt).toBe('${{ env.QA_FIX_PROMPT }}')
+      expect(step('fix', 'Fix').env?.QA_FIX_PROMPT).toBe('${{ steps.prompt.outputs.text }}')
+      expect(step('fix', 'Correct the fix').env?.QA_FIX_PROMPT).toBe('${{ steps.correction-prompt.outputs.text }}')
+      // review.md is read before Fix, whose commands could rewrite it.
+      expect(step('fix', 'Build the prompt').run).toContain('cat .github/qa/review.md')
+    })
+
+    test('a rejection extends the fix and review prompts with its numbered problems, one line each; nothing else does', () => {
+      const prompt = { PROMPT: '# Fix agent\n## Task', REVIEW_PROMPT: '# Fix reviewer\n## Task' }
+      const rejected = runPlain('Build the correction prompt', {
+        ...prompt,
+        REVIEW: verdict(false, ['Fix the caller,\n  not the primitive (src/a.tsx:3).', 'Also the Close button.']),
+      })
+      expect(rejected.output).toBe(
+        'text<<QA_PROMPT_EOF\n# Fix agent\n## Task\n\n<review>\n' +
+          '1. Fix the caller, not the primitive (src/a.tsx:3).\n2. Also the Close button.\n</review>\nQA_PROMPT_EOF\n' +
+          'review<<QA_PROMPT_EOF\n# Fix reviewer\n## Task\n\n<first-review>\n' +
+          '1. Fix the caller, not the primitive (src/a.tsx:3).\n2. Also the Close button.\n</first-review>\nQA_PROMPT_EOF\n',
+      )
+      for (const REVIEW of [verdict(true), verdict(false), 'not json'])
+        expect(runPlain('Build the correction prompt', { ...prompt, REVIEW })).toEqual({ code: 0, output: '' })
+      // An approval that still lists a problem is a rejection, so the fixer gets the problem.
+      const approvedWithProblem = runPlain('Build the correction prompt', {
+        ...prompt,
+        REVIEW: verdict(true, ['The Close button too.']),
+      })
+      expect(approvedWithProblem.output).toContain('<review>\n1. The Close button too.\n</review>')
+    })
+
+    test("the verdict is the second review's when it ran, else the first's, and approves only with no problems", () => {
+      const decide = (FIRST: string, SECOND = '', SECOND_OUTCOME = 'skipped') =>
+        runPlain('Decide the review', { FIRST, SECOND, SECOND_OUTCOME }).output
+      expect(decide(verdict(true))).toBe('approved=true\n')
+      expect(decide(verdict(false), verdict(true), 'success')).toBe('approved=true\n')
+      expect(decide(verdict(false), verdict(false), 'success')).toBe('')
+      // An approval that still lists a problem.
+      expect(decide(verdict(true, ['The Close button too.']))).toBe('')
+      // A second review that failed, a correction that gave up, or a first review that never answered.
+      expect(decide(verdict(false), '', 'failure')).toBe('')
+      expect(decide(verdict(false))).toBe('')
+      expect(decide('')).toBe('')
+    })
+
+    test('a second approval counts only when it names where each earlier problem was settled', () => {
+      const decide = (second: string) =>
+        runPlain('Decide the review', {
+          FIRST: verdict(false, ['Wrong path in the test.', 'The Close button too.']),
+          SECOND: second,
+          SECOND_OUTCOME: 'success',
+        }).output
+      const shown = (problem: number): Resolved => ({ problem, where: 'src/content-view/sideview.test.tsx:42' })
+      expect(decide(verdict(true, [], [shown(1), { ...shown(2), where: 'src/a.tsx:3-9' }]))).toBe('approved=true\n')
+      // An approval that barely read anything, one that skips a problem, and one whose place is no `file:line`
+      // (prose, a time of day, line 0).
+      expect(decide(verdict(true))).toBe('')
+      expect(decide(verdict(true, [], [shown(1)]))).toBe('')
+      for (const where of ['the sideview test', 'I checked it at 12:30 today', 'src/a.ts:0'])
+        expect({ where, approved: decide(verdict(true, [], [shown(1), { ...shown(2), where }])) }).toEqual({
+          where,
+          approved: '',
+        })
+    })
+
+    test("a patch the review did not approve becomes a diagnosis with the review's problems", () => {
+      const problems = verdict(false, ['Fix the caller (src/a.tsx:3).'])
+      expect(collect({ REVIEWED: '', REVIEW: problems })).toBe(
+        'The independent review did not approve the patch, after one correction pass when it found problems, so ' +
+          'the patch is not published.\n- Fix the caller (src/a.tsx:3).\n',
+      )
+      // A second approval without that evidence leaves the first review's problems standing.
+      expect(collect({ REVIEWED: '', FIRST_REVIEW: problems, REVIEW: verdict(true) })).toContain(
+        '- Fix the caller (src/a.tsx:3).',
+      )
+    })
+  })
+
+  describe('the tree the approving review read', () => {
+    test('a file git would publish that changed, appeared or went away since rejects the approval', () => {
+      const tree = checkout({ 'src/a.ts': 'reviewed', 'src/gone.ts': 'reviewed' })
+      const reviewed = recordTree(tree)
+      writeFileSync(join(tree.dir, 'src/a.ts'), 'written by a step after the review')
+      writeFileSync(join(tree.dir, 'src/new.ts'), 'new')
+      // Named like the ignored qa-out*/ directories, but a file, so git publishes it.
+      writeFileSync(join(tree.dir, 'src/qa-output.ts'), 'new')
+      rmSync(join(tree.dir, 'src/gone.ts'))
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toBe(
+        'Files changed after the review read them (src/a.ts src/gone.ts src/new.ts src/qa-output.ts), so the patch ' +
+          'is not published.\n',
+      )
+    })
+
+    test('a change only in an ignored path keeps the approval, unless git tracks the file there', () => {
+      const tree = checkout({ '.gitignore': 'cache/\ndist/\n', 'dist/index.js': 'built' })
+      const reviewed = recordTree(tree)
+      mkdirSync(join(tree.dir, 'cache'))
+      writeFileSync(join(tree.dir, 'cache/run.json'), '{}')
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toBeUndefined()
+      writeFileSync(join(tree.dir, 'dist/index.js'), 'rebuilt')
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toContain('(dist/index.js)')
+    })
+
+    test('the visual check, which becomes the e2e spec, rejects the approval when it changed, though qa-out/ is ignored', () => {
+      const tree = checkout({ '.gitignore': 'qa-out*/\n' })
+      const check = join(tree.dir, 'qa-out/fix-fp1/repro/check.spec.ts')
+      mkdirSync(dirname(check), { recursive: true })
+      writeFileSync(check, 'reviewed')
+      const reviewed = recordTree(tree)
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toBeUndefined()
+      writeFileSync(check, 'rewritten by the visual check run')
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toBe(
+        'Files changed after the review read them (qa-out/fix-fp1/repro/check.spec.ts), so the patch is not published.\n',
+      )
+    })
+
+    test('an executable bit set or cleared since rejects the approval, as git publishes it; one left alone does not', () => {
+      const tree = checkout({ 'src/a.ts': 'reviewed', 'scripts/run.sh': '#!/bin/sh\n' })
+      chmodSync(join(tree.dir, 'scripts/run.sh'), 0o755)
+      tree.git('add', '--all')
+      tree.git('commit', '-q', '-m', 'executable')
+      const reviewed = recordTree(tree)
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toBeUndefined()
+      chmodSync(join(tree.dir, 'src/a.ts'), 0o755)
+      chmodSync(join(tree.dir, 'scripts/run.sh'), 0o644)
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toContain('(scripts/run.sh src/a.ts)')
+    })
+
+    // The job runs on Ubuntu, whose GNU sha256sum writes a name with a newline escaped. macOS's writes it raw.
+    const gnuSha256sum = Bun.spawnSync([sha256sum, '--version']).stdout.toString().includes('GNU coreutils')
+    test.skipIf(!gnuSha256sum)('a path with a newline cannot forge a line of the record, since it is escaped', () => {
+      const tree = checkout({ '.gitignore': 'dist/\n', 'src/bar.ts': 'reviewed' })
+      const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+      // Two empty files in an ignored path, each named so that a raw name reads as a line for src/bar.ts.
+      const carrier = (name: string, text: string) => {
+        const path = join(tree.dir, `dist/${name}\n${sha(text)}  ./src/bar.ts`)
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, '')
+        return path
+      }
+      const after = carrier('x', 'rewritten')
+      const before = carrier('y', 'reviewed')
+      chmodSync(after, 0o755)
+      const reviewed = recordTree(tree)
+      // A step after the review rewrites the file and swaps the bits, so the forged and real lines trade places.
+      writeFileSync(join(tree.dir, 'src/bar.ts'), 'rewritten')
+      chmodSync(after, 0o644)
+      chmodSync(before, 0o755)
+      const diagnosis = collectIn(tree, { REVIEWED_TREE: reviewed })
+      expect(diagnosis).toStartWith('Files changed after the review read them (')
+      expect(diagnosis).toContain('src/bar.ts')
+    })
+
+    test('a missing or rewritten record rejects the approval, and a rejected patch needs none', () => {
+      const tree = checkout()
+      const reviewed = recordTree(tree)
+      appendFileSync(join(tree.temp, `qa-tree-${reviewed}.txt`), 'x  ./src/a.ts\n')
+      expect(collectIn(tree, { REVIEWED_TREE: reviewed })).toContain('The record of the tree the review read')
+      expect(collectIn(checkout(), { REVIEWED_TREE: '' })).toContain('The record of the tree the review read')
+      expect(collectIn(checkout(), { REVIEWED: '', REVIEW: '{"approved":false,"problems":["x"]}' })).not.toContain(
+        'record',
+      )
+    })
+
+    test("each review's record is taken right before it, and the verdict's review picks the record", () => {
+      const first = step('fix', 'Record the tree the review reads')
+      const second = step('fix', 'Record the tree the second review reads')
+      expect(first.if).toBe(step('fix', 'Review the fix').if)
+      expect(second.if).toBe(step('fix', 'Review the corrected fix').if)
+      expect(second.run).toBe(first.run)
+      expect(indexOf('fix', 'Review the fix')).toBe(indexOf('fix', 'Record the tree the review reads') + 1)
+      expect(indexOf('fix', 'Review the corrected fix')).toBe(
+        indexOf('fix', 'Record the tree the second review reads') + 1,
+      )
+      expect(step('fix', 'Collect the patch').env?.REVIEWED_TREE).toBe(
+        "${{ steps.review-again.outcome != 'skipped' && steps.review-again-tree.outputs.sha || " +
+          'steps.review-tree.outputs.sha }}',
+      )
+    })
+  })
+
+  test('the metrics list each review or correction session that ran, also one cut at its step cap', () => {
+    const dir = mkdtempSync(join(work, 'metrics-'))
+    writeFileSync(join(dir, 'bun'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/bun.log"\n`, { mode: 0o755 })
+    const proc = Bun.spawnSync(['bash', '-e', '-c', step('fix', 'Record the session metrics').run ?? ''], {
+      cwd: dir,
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        RUNNER_TEMP: '/runner',
+        QA_FP: 'fp1',
+        QA_FIX_TIMEOUT_MINUTES: '60',
+        QA_REVIEW_TIMEOUT_MINUTES: '20',
+        START: '1000',
+        END: '1600',
+        // The review ran its whole 20 minutes; the correction pass, 59 of its 60.
+        SESSIONS: 'review=failure:1600:2800 correct=failure:2800:6340 review-again=skipped::',
+      },
+    })
+    expect(proc.exitCode).toBe(0)
+    const session = (name: string, charter: string) =>
+      `.github/qa/scripts/report.ts session --execution-file /runner/qa-execution-${name}.json --charter ${charter} ` +
+      '--out qa-out'
+    expect(readFileSync(join(dir, 'bun.log'), 'utf8')).toBe(
+      `${session('fix', 'fix-fp1')}\n${session('review', 'fix-fp1-review')} --timed-out\n` +
+        `${session('correct', 'fix-fp1-correct')}\n`,
+    )
+    expect(step('fix', 'Record the session metrics').env?.SESSIONS).toBe(
+      'review=${{ steps.review.outcome }}:${{ steps.keep-fix.outputs.end }}:${{ steps.keep-review.outputs.end }} ' +
+        'correct=${{ steps.correct.outcome }}:${{ steps.keep-review.outputs.end }}:${{ steps.keep-correct.outputs.end }} ' +
+        'review-again=${{ steps.review-again.outcome }}:${{ steps.keep-correct.outputs.end }}:' +
+        '${{ steps.keep-review-again.outputs.end }}',
+    )
   })
 
   test('a fix step that never started still leaves a diagnosis, which only the fix status overrides', () => {
@@ -370,14 +722,56 @@ describe('fix job', () => {
     expect(collect({ REPLAY: 'skipped', VISUAL: 'skipped' })).toBeUndefined()
   })
 
+  /** Runs a replay step with a stand-in Playwright and `present` of `specs` on disk; returns its exit code and args. */
+  const runReplay = (job: string, name: string, specs: string[], present: string[]) => {
+    const dir = mkdtempSync(join(work, 'replay-'))
+    writeFileSync(join(dir, 'bunx'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${dir}/args"\n`, { mode: 0o755 })
+    for (const spec of present) {
+      mkdirSync(dirname(join(dir, spec)), { recursive: true })
+      writeFileSync(join(dir, spec), 'spec')
+    }
+    const proc = Bun.spawnSync(['bash', '-e', '-c', step(job, name).run ?? ''], {
+      cwd: dir,
+      env: { PATH: `${dir}:${process.env.PATH}`, SPECS: JSON.stringify(specs) },
+    })
+    const args = existsSync(join(dir, 'args')) ? readFileSync(join(dir, 'args'), 'utf8').trim().split('\n') : []
+    return { code: proc.exitCode, args }
+  }
+
+  test("the replay after the fix runs every fake-AI repro of the bug's group, from the fresh download", () => {
+    const specs = ['qa-out/c2/repro/1.spec.ts', 'qa-out/c6/repro/2.spec.ts']
+    const downloaded = ['qa-out-verify/c2/repro/1.spec.ts', 'qa-out-verify/c6/repro/2.spec.ts']
+    const replay = runReplay('fix', 'Replay the spec on the patched code', specs, downloaded)
+    expect(replay.code).toBe(0)
+    expect(replay.args.slice(-2)).toEqual(downloaded)
+  })
+
+  test('a replay of several specs fails before Playwright when one is missing, which Playwright would skip', () => {
+    const specs = ['qa-out/c2/repro/1.spec.ts', 'qa-out/c6/repro/2.spec.ts']
+    const patched = runReplay('fix', 'Replay the spec on the patched code', specs, ['qa-out-verify/c2/repro/1.spec.ts'])
+    expect(patched.code).not.toBe(0)
+    expect(patched.args).toEqual([])
+    const real = runReplay('verify-real', 'Replay the spec on the patched frontend', specs, [specs[0]])
+    expect(real.code).not.toBe(0)
+    expect(real.args).toEqual([])
+    expect(runReplay('verify-real', 'Replay the spec on the patched frontend', specs, specs).args.slice(-2)).toEqual(
+      specs,
+    )
+  })
+
   describe('the repro check before the session', () => {
     const before = step('fix', 'Replay the spec before the fix')
 
     test('runs only in a fix-only run, on the tasks and with the Playwright run of the replay after the fix', () => {
       const after = step('fix', 'Replay the spec on the patched code')
-      // A fake-AI web spec, so no real-AI, visual or native task; a weekly run's replay just reproduced the bug.
-      expect(before.if).toBe('inputs.fix_from_run && matrix.task.spec && !matrix.task.real')
-      expect(after.if).toBe("steps.fix.outcome == 'success' && matrix.task.spec && !matrix.task.real")
+      // A fake-AI web spec, so no real-AI, visual or native task; a weekly run's replay just reproduced the bug. A
+      // group with a real-AI repro or a native flow too, whose bug a fake-AI pass cannot show gone, runs the session.
+      expect(before.if).toBe(
+        'inputs.fix_from_run && matrix.task.spec && !matrix.task.real && !matrix.task.realSpecs[0] && ' +
+          '!contains(fromJSON(needs.file.outputs.plan).verifyNative.*.fp, matrix.task.fp)',
+      )
+      // After the fix, every fake-AI repro of the bug's group, whatever the task's own proof.
+      expect(after.if).toBe("steps.fix.outcome == 'success' && matrix.task.specs[0]")
       // Any failed run of the three fails it.
       const command = /bunx playwright test [^"]*/.exec(after.run ?? '')?.[0] ?? '?'
       expect(command).toContain('--repeat-each=3 --retries=0')
@@ -387,9 +781,14 @@ describe('fix job', () => {
     })
 
     /** The step's output, exit code and sudo calls, with stand-ins for sudo, timeout and Playwright. */
-    const replay = ({ code = 0, browsers = true } = {}) => {
+    const specs = ['qa-out/c2/repro/1.spec.ts', 'qa-out/c6/repro/1.spec.ts']
+    const replay = ({ code = 0, browsers = true, present = specs } = {}) => {
       const dir = mkdtempSync(join(work, 'unpatched-'))
       if (browsers) mkdirSync(join(dir, '.cache/ms-playwright'), { recursive: true })
+      for (const spec of present) {
+        mkdirSync(dirname(join(dir, spec)), { recursive: true })
+        writeFileSync(join(dir, spec), 'spec')
+      }
       writeFileSync(join(dir, 'sudo'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${dir}/sudo.log"\nshift 3\nexec "$@"\n`, {
         mode: 0o755,
       })
@@ -402,7 +801,7 @@ describe('fix job', () => {
           HOME: dir,
           QA_TEST_USER: 'qa-test',
           GITHUB_OUTPUT: join(dir, 'output'),
-          SPEC: 'qa-out/c2/repro/1.spec.ts',
+          SPECS: JSON.stringify(specs),
         },
       })
       const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '')
@@ -414,15 +813,18 @@ describe('fix job', () => {
       expect(passed).toMatchObject({ exitCode: 0, output: 'passes=true\n' })
       const [mktemp, run] = passed.sudo.trim().split('\n')
       expect(mktemp).toBe('-n -u qa-test mktemp -d')
-      expect(run).toStartWith('-n -u qa-test timeout --kill-after=10s 5m env PATH=')
+      expect(run).toStartWith('-n -u qa-test timeout --kill-after=10s 10m env PATH=')
       expect(run).toContain('bunx playwright test')
-      expect(run).toMatch(/--output \/\S+ qa-out\/c2\/repro\/1\.spec\.ts$/)
+      // Every fake-AI repro of the bug's group must pass.
+      expect(run).toMatch(/--output \/\S+ qa-out\/c2\/repro\/1\.spec\.ts qa-out\/c6\/repro\/1\.spec\.ts$/)
     })
 
     // The usual case sets nothing and fails nothing, so a normal run shows no error annotation, and the session runs.
-    test('a failed or timed-out run, or a browser cache it cannot read, sets nothing and fails nothing', () => {
+    test('a failed or timed-out run, a missing spec or a browser cache it cannot read, sets nothing and fails nothing', () => {
       expect(replay({ code: 1 })).toMatchObject({ exitCode: 0, output: '' })
       expect(replay({ code: 124 })).toMatchObject({ exitCode: 0, output: '' })
+      // Playwright would pass on the spec that is there and skip the other.
+      expect(replay({ present: [specs[0]] })).toMatchObject({ exitCode: 0, output: '', sudo: '' })
       expect(replay({ browsers: false })).toMatchObject({ exitCode: 0, output: '', sudo: '' })
     })
 
@@ -454,8 +856,20 @@ describe('fix job', () => {
     expect(at('Build the patched frontend for the real-AI check')).toBeLessThan(at('Collect the patch'))
   })
 
-  // By default the check always fails, as it should without the patch.
-  const baseline = ({ edits = true, failStart = false, stashed = false, checkPasses = false } = {}) => {
+  type RunStep = { title: string; duration: number; error?: { message: string } }
+  const failedInBugCheck: RunStep[] = [
+    { title: 'sign in', duration: 900 },
+    { title: bugStep, duration: 40, error: { message: 'expected no layout problems' } },
+  ]
+  // By default the check always fails in its bug check step, as it should without the patch. `ran` holds the steps of
+  // each failed run in the check's JSON report.
+  const baseline = ({
+    edits = true,
+    failStart = false,
+    stashed = false,
+    checkPasses = false,
+    ran = failedInBugCheck,
+  } = {}) => {
     const dir = mkdtempSync(join(work, 'baseline-'))
     const bin = mkdtempSync(join(work, 'bin-'))
     const git = (...args: string[]) =>
@@ -477,7 +891,10 @@ describe('fix job', () => {
       writeFileSync(join(dir, 'backend/index.ts'), 'patched')
       writeFileSync(join(dir, 'backend/new.ts'), 'new')
     }
-    writeFileSync(join(bin, 'bunx'), `#!/bin/sh\nexit ${checkPasses ? 0 : 1}\n`, { mode: 0o755 })
+    const report = { suites: [{ specs: [{ tests: [{ results: [{ status: 'failed', steps: ran }] }] }] }], errors: [] }
+    writeFileSync(join(bin, 'report.json'), JSON.stringify(report))
+    const bunx = `#!/bin/sh\ncp '${join(bin, 'report.json')}' "$PLAYWRIGHT_JSON_OUTPUT_FILE"\nexit ${checkPasses ? 0 : 1}\n`
+    writeFileSync(join(bin, 'bunx'), bunx, { mode: 0o755 })
     const proc = Bun.spawnSync(['bash', '-e', '-c', step('fix', 'Run the visual check without the patch').run ?? ''], {
       cwd: dir,
       env: { PATH: `${bin}:${process.env.PATH}`, QA_FP: 'fp1', HOME: dir },
@@ -506,6 +923,17 @@ describe('fix job', () => {
     for (const check of [withRun, step('fix', 'Run the visual check without the patch')])
       expect(check['continue-on-error']).toBe(true)
     expect(step('fix', 'Run the visual check without the patch').if).toBe("steps.visual-with.outcome == 'success'")
+    expect(step('fix', 'Run the visual check without the patch').run).toContain('--reporter=list,json')
+  })
+
+  test('a run that failed outside its bug check step shows no bug, so the baseline fails', () => {
+    const signIn = baseline({ ran: [{ title: 'sign in', duration: 900, error: { message: 'no code arrived' } }] })
+    expect(signIn.code).not.toBe(0)
+    expect(signIn.read('backend/index.ts')).toBe('patched')
+    // A check that never loaded ran no step.
+    expect(baseline({ ran: [] }).code).not.toBe(0)
+    // A run that timed out while the step still ran (duration -1) did reach the bug.
+    expect(baseline({ ran: [{ title: bugStep, duration: -1 }] }).code).toBe(0)
   })
 
   test('a failed baseline still puts the patch back, and an agent that edited nothing pops no older stash', () => {
@@ -527,7 +955,7 @@ describe("CI's check of the fix job's dev stack", () => {
   const check = ci.jobs.qa.steps.find((s) => s.name === 'Start the dev stack as another user')
   const ports = JSON.parse(readFileSync(join(import.meta.dir, '../ports.json'), 'utf8')) as Record<string, number>
 
-  const runCheck = (log: string, fail: { page?: boolean; stop?: boolean } = {}) => {
+  const runCheck = (log: string, fail: { page?: boolean; control?: boolean; stop?: boolean } = {}) => {
     const dir = mkdtempSync(join(work, 'dev-check-'))
     mkdirSync(join(dir, '.github/qa/scripts'), { recursive: true })
     const stack = `echo "stack $*" >> "$RUNNER_TEMP/calls"\n[ "$1" = start ] && cat "$RUNNER_TEMP/log" > "$RUNNER_TEMP/qa-stack.log"\n[ "$1" = stop ] && [ -n "$FAIL_STOP" ] && exit 1\nexit 0\n`
@@ -538,6 +966,11 @@ describe("CI's check of the fix job's dev stack", () => {
       '#!/bin/sh\nfor arg; do url=$arg; done\necho "load $url" >> "$RUNNER_TEMP/calls"\n[ -n "$FAIL_PAGE" ] && exit 1\nexit 0\n',
       { mode: 0o755 },
     )
+    writeFileSync(
+      join(dir, 'bunx'),
+      '#!/bin/sh\necho "bunx $*" >> "$RUNNER_TEMP/calls"\n[ -n "$FAIL_CONTROL" ] && exit 1\nexit 0\n',
+      { mode: 0o755 },
+    )
     writeFileSync(join(dir, 'log'), log)
     const proc = Bun.spawnSync(['bash', '-e', '-c', check?.run ?? 'exit 99'], {
       cwd: dir,
@@ -545,6 +978,7 @@ describe("CI's check of the fix job's dev stack", () => {
         PATH: `${dir}:${process.env.PATH}`,
         RUNNER_TEMP: dir,
         FAIL_PAGE: fail.page ? '1' : '',
+        FAIL_CONTROL: fail.control ? '1' : '',
         FAIL_STOP: fail.stop ? '1' : '',
       },
     })
@@ -563,6 +997,8 @@ describe("CI's check of the fix job's dev stack", () => {
     expect(calls.at(-1)).toBe('stack stop')
     for (const name of ['QA_FRONTEND_PORT', 'QA_ONBOARDING_PORT'])
       expect(calls).toContain(`load http://localhost:${ports[name]}`)
+    // The weekly guard runs before the stack stops. It records video, so a missing FFmpeg fails the PR.
+    expect(calls.at(-2)).toBe('bunx playwright test --config .github/qa/playwright.config.ts --project control')
     // The job installs only Chrome for Testing, not Playwright's bundled Chromium.
     expect(check?.run).toContain('chromium.launch(getChromeLaunchOptions())')
   })
@@ -579,8 +1015,8 @@ describe("CI's check of the fix job's dev stack", () => {
     }
   })
 
-  test('fails when a page does not load or the stack does not stop, still stops it and prints the log', () => {
-    for (const fail of [{ page: true }, { stop: true }]) {
+  test('fails when a page does not load, the guard fails or the stack does not stop, still stops it and prints the log', () => {
+    for (const fail of [{ page: true }, { control: true }, { stop: true }]) {
       const { code, calls, out } = runCheck('VITE ready\nstack ready\n', fail)
       expect(code).not.toBe(0)
       expect(calls.at(-1)).toBe('stack stop')
@@ -640,6 +1076,8 @@ describe('passes', () => {
       // Before Fix, and only once no process of the test user that ran the check is left.
       'fix unpatched': pass(`steps.unpatched.outputs.passes == 'true' && ${outcome('stop-tests')}`),
       'fix session': pass(fixScans + outcome('fix')),
+      // The verdict of the second review when it ran, else the first's.
+      'fix review': pass(`${fixScans}steps.review-verdict.outputs.approved == 'true'`),
       'fix replay': pass(fixScans + outcome('verify')),
       'fix visual': pass(fixScans + outcome('visual')),
       // The native platform is the matrix's, so the check is an expression.
@@ -829,18 +1267,20 @@ describe('verify-tests', () => {
     expect(stopTests(1000)).toMatchObject({ code: 1, kills: 50 })
   })
 
-  test("checks every web task of the plan and no native one, from route's output", () => {
+  test("checks every task of the plan that needs a unit test, from route's output", () => {
     const route = step('file', 'Route fixable tickets').run ?? ''
     const filter = /tests=\$\(jq --compact-output '([^']+)' qa-out\/fix-plan\.json\)/.exec(route)?.[1] ?? ''
     const plan = {
       fixes: [
-        { fp: 'web', kind: 'spec', spec: 'x' },
-        { fp: 'visual', kind: 'visual' },
-        { fp: 'ios', flow: 'f' },
+        { fp: 'web', kind: 'spec', spec: 'x', unitTest: true },
+        { fp: 'layout', kind: 'spec', spec: 'y', unitTest: false },
+        { fp: 'visual', kind: 'visual', unitTest: false },
+        { fp: 'onboarding-visual', kind: 'visual', unitTest: true },
+        { fp: 'ios', flow: 'f', unitTest: false },
       ],
     }
     const proc = Bun.spawnSync(['jq', '--compact-output', filter], { stdin: Buffer.from(JSON.stringify(plan)) })
-    expect(JSON.parse(proc.stdout.toString()).map((t: { fp: string }) => t.fp)).toEqual(['web', 'visual'])
+    expect(JSON.parse(proc.stdout.toString()).map((t: { fp: string }) => t.fp)).toEqual(['web', 'onboarding-visual'])
     expect(jobs['verify-tests'].strategy).toEqual({
       'fail-fast': false,
       matrix: { task: '${{ fromJSON(needs.file.outputs.tests) }}' },
@@ -947,6 +1387,17 @@ describe('verify-checks', () => {
       expect({ name, run: source?.run?.trim() }).toEqual({ name, run: script.trim() })
     }
   })
+
+  test("leaves out ci.yml's Docker-backed test steps, since stack.sh lock removes Docker", () => {
+    const typescript =
+      (Bun.YAML.parse(readFileSync(ciWorkflow, 'utf8')) as { jobs: Record<string, Job> }).jobs.typescript.steps ?? []
+    expect(
+      ['Run Docker-backed tests', 'Re-run changed Docker-backed tests (5x)'].map(
+        (name) => typescript.find((s) => s.name === name)?.run,
+      ),
+    ).toEqual(['bun run test:docker', 'bun scripts/rerun-changed-tests.ts docker'])
+    expect(prChecks.filter((c) => c.run.includes('docker'))).toEqual([])
+  })
 })
 
 describe('publish', () => {
@@ -1026,12 +1477,14 @@ describe('publish', () => {
     })
 
     test('the status goes up with every fix outcome, before agent code runs outside the sandbox', () => {
-      // Fix, then the key scan (no agent code), then these two: every later step may run code the agent wrote.
-      const fix = indexOf('fix', 'Fix')
-      expect(steps('fix')[fix + 1].id).toBe('key-scan')
-      const record = steps('fix')[fix + 2]
-      const upload = steps('fix')[fix + 3]
+      // The sessions, then the key scan (no agent code), then these two: every later step may run agent code.
+      const scan = indexOf('fix', "Check the agent's output for the key")
+      expect(steps('fix')[scan].id).toBe('key-scan')
+      const record = steps('fix')[scan + 1]
+      const upload = steps('fix')[scan + 2]
       expect(record.name).toBe('Record whether the fix session began')
+      // The fix session's own file, moved aside before a review session could write the shared one.
+      expect(record.env?.EXECUTION_FILE).toBe('${{ runner.temp }}/qa-execution-fix.json')
       expect(record.if).toBe('always()')
       expect(record.env?.PATH).toBe('/usr/bin:/bin')
       expect(upload.with?.name).toBe(`qa-fix-status-\${{ matrix.task.fp }}${attempt}`)
@@ -1109,6 +1562,18 @@ describe('publish', () => {
     ])
       expect(step('verify-real', name).if).toBe(present)
   })
+
+  test("a fix agent's PR title may use exactly the types Title Lint accepts", () => {
+    const lint = Bun.YAML.parse(readFileSync(join(import.meta.dir, '../../workflows/lint-pr-title.yml'), 'utf8')) as {
+      jobs: Record<string, Job>
+    }
+    const types = lint.jobs.lint.steps?.find((s) => s.uses?.startsWith('amannn/action-semantic-pull-request@'))?.with
+      ?.types
+    const accepted = (types ?? '').split('\n').filter(Boolean)
+    const alternatives = /^\^\(([^)]+)\)/.exec(conventionalTitle.source)?.[1].split('|') ?? []
+    expect(accepted).toContain('fix')
+    expect(alternatives.sort()).toEqual(accepted.sort())
+  })
 })
 
 test("a native replay leg's base runs fit its timeout, since a timeout loses every finding of the leg", () => {
@@ -1124,19 +1589,22 @@ test("a native replay leg's base runs fit its timeout, since a timeout loses eve
   expect(steps('replay-native')[0].run).toBe('echo "QA_LEG_START=$(date +%s)" >> "$GITHUB_ENV"')
 })
 
-test('a native fix check outlasts a driver retry and a replaced run, since a timeout leaves its ticket without a PR', () => {
-  // The slowest check: boot, install and three runs of the iOS onboarding flow, about 6 minutes a run.
-  const checkMinutes = 26
-  const runMinutes = 6
-  expect(jobs['verify-native-run']['timeout-minutes']).toBeGreaterThan(
-    checkMinutes + runMinutes + nativeDriverStartupMinutes,
-  )
+test('a native fix check outlasts a driver retry and replaced runs, since a timeout leaves its ticket without a PR', () => {
+  const timeout = jobs['verify-native-run']['timeout-minutes']
+  expect(minutesOn(timeout, 'android')).toBe(60)
+  expect(minutesOn(timeout, 'ios')).toBe(90)
+  // One app's 3 runs and 3 replacements on a slow macOS runner (run 46118924495): about 9 minutes of setup, 16 for
+  // the cold first run, 8.5 for each run after it, and one driver retry. They must end before the run step's
+  // 82-minute deadline. A check that also runs the app without the patch has 3 runs on each app, about the same sum,
+  // but its 6 tries on each app (about 119 minutes) do not fit, so on a slow runner it can still end inconclusive.
+  const [setup, firstRun, laterRun] = [9, 16, 8.5]
+  expect(setup + firstRun + 5 * laterRun + nativeDriverStartupMinutes).toBeLessThan(82)
 })
 
 test("the iOS log stream outlasts a replay leg, since a run after it ends sees no line and can't prove a bug", () => {
   const nativeSh = readFileSync(join(import.meta.dir, 'native.sh'), 'utf8')
   const hours = Number(/log stream .* --timeout (\d+)h/.exec(nativeSh)?.[1])
-  expect(hours * 60).toBeGreaterThan(jobs['replay-native']['timeout-minutes'] ?? 0)
+  expect(hours * 60).toBeGreaterThan(minutesOn(jobs['replay-native']['timeout-minutes'], 'ios'))
 })
 
 describe('native jobs', () => {
@@ -1188,11 +1656,162 @@ describe('native jobs', () => {
       '${{ runner.temp }}/qa-webview.log',
       '${{ runner.temp }}/qa-logcat.log',
       '${{ runner.temp }}/qa-adb.log',
+      '${{ runner.temp }}/qa-emulator-*.log',
       '${{ runner.temp }}/qa-maestro/',
     ])
     expect(indexOf('replay-native', save)).toBeGreaterThan(indexOf('replay-native', 'Replay the repro flows and specs'))
     expect(indexOf('replay-native', upload)).toBeGreaterThan(indexOf('replay-native', save))
   })
+
+  test("the real Android leg uploads each boot's exit status and a filtered emulator log, nothing else of its logs", () => {
+    const save = "Save the emulator's diagnostics"
+    const uploadName = "Upload the emulator's diagnostics"
+    const upload = step('replay-native', uploadName)
+    const realAndroid = "always() && matrix.leg.platform == 'android' && matrix.leg.real"
+    expect(step('replay-native', save).if).toBe(realAndroid)
+    expect(upload.if).toBe(realAndroid)
+    expect(upload.with?.name).toBe('qa-emulator-replay-${{ matrix.leg.name }}')
+    const paths = upload.with?.path?.split('\n').filter(Boolean) ?? []
+    expect(paths).toEqual([
+      '${{ runner.temp }}/qa-emulator-diagnostics/qa-emulator-*.status',
+      '${{ runner.temp }}/qa-emulator-diagnostics/qa-emulator-*.filtered.log',
+    ])
+    expect(indexOf('replay-native', save)).toBeGreaterThan(indexOf('replay-native', 'Replay the repro flows and specs'))
+    expect(indexOf('replay-native', uploadName)).toBeGreaterThan(indexOf('replay-native', save))
+    // The replay's own folder, sanitized, is the only other upload the real leg runs.
+    const onReal = steps('replay-native').filter(
+      (s) => s.uses?.startsWith('actions/upload-artifact@') && !s.if?.includes('!matrix.leg.real'),
+    )
+    expect(onReal.map(label)).toEqual(['Upload the replay', uploadName])
+
+    const temp = mkdtempSync(join(work, 'diagnostics-'))
+    mkdirSync(join(temp, 'tmp'))
+    // Shaped on run 46041417363's first boot, which segfaulted, with made-up text that must not leave the log: a
+    // crash line quoting the guest, an environment value and an adb key wrapped over two lines, each holding crash
+    // signatures, and a Vulkan instance whose guest-given names hold them too.
+    const log = [
+      'INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)',
+      'INFO         | Graphics backend: gfxstream',
+      'INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader',
+      'INFO         | Storing crashdata in: /tmp/android-runner/emu-crash-37.3.10.db, detection is enabled for process: 3178',
+      'INFO         | Sending adb public key [QAAAAFakeKeyKvmErrorAbortFakeKey',
+      'FakeKeyFatalFakeKey== runner@fv-az1]',
+      'INFO         | Userspace boot properties:',
+      'INFO         |   androidboot.hardware.vulkan=ranchu',
+      'WARNING      | Error reading QA_PROVIDER_KEY=sk-fake-provider-secret from the environment',
+      'INFO         | Boot completed in 42209 ms',
+      "INFO         | Created VkInstance:0x55a03678f000 for application:'Crash Reporter' engine:'Fatal Engine'.",
+      "FATAL        | Abort: the guest said 'my private chat message'",
+      '.github/qa/scripts/native.sh: line 235:  3178 Segmentation fault      (core dumped) "$@"',
+    ]
+    writeFileSync(join(temp, 'tmp/qa-emulator-1.log'), `${log.join('\n')}\n`)
+    writeFileSync(join(temp, 'tmp/qa-emulator-1.status'), 'was killed by signal 11 (SIGSEGV)\n')
+    // A boot whose emulator still runs has no status yet, and a log with nothing to report does not fail the step.
+    // Without its start-up records, a guest-given name shaped like them is not taken for the version or renderer.
+    const second = [
+      'INFO         | Increasing RAM size to 2560MB',
+      "INFO         | Created VkInstance:0x1 for application:'vulkan_mode_selected:guesttext Android emulator version 9' engine:'x'.",
+    ]
+    writeFileSync(join(temp, 'tmp/qa-emulator-2.log'), `${second.join('\n')}\n`)
+    // From the repo root, where the step reads native.sh's crash signatures.
+    const proc = Bun.spawnSync(['bash', '-e', '-c', step('replay-native', save).run ?? ''], {
+      cwd: join(import.meta.dir, '../../..'),
+      env: { PATH: process.env.PATH, RUNNER_TEMP: temp, TMPDIR: join(temp, 'tmp') },
+    })
+
+    expect(proc.stderr.toString()).toBe('')
+    expect(proc.exitCode).toBe(0)
+    const out = join(temp, 'qa-emulator-diagnostics')
+    expect(readdirSync(out).sort()).toEqual([
+      'qa-emulator-1.filtered.log',
+      'qa-emulator-1.status',
+      'qa-emulator-2.filtered.log',
+    ])
+    // No text of the log, and no line device-lost leaves out: the crash reporter's, the Vulkan instance's and bash's.
+    expect(readFileSync(join(out, 'qa-emulator-1.filtered.log'), 'utf8')).toBe(
+      [
+        'Android emulator version 37.3.10.0',
+        'vulkan_mode_selected:swiftshader',
+        'gles_mode_selected:swiftshader',
+        'line 6: fatal',
+        'line 12: fatal',
+        'line 5: error',
+        'line 9: error',
+        'line 5: abort',
+        'line 12: abort',
+        'line 5: kvm',
+        '',
+      ].join('\n'),
+    )
+    expect(readFileSync(join(out, 'qa-emulator-1.status'), 'utf8')).toBe('was killed by signal 11 (SIGSEGV)\n')
+    expect(readFileSync(join(out, 'qa-emulator-2.filtered.log'), 'utf8')).toBe(
+      'no exit status: the emulator still ran, or its watcher was stopped too\n',
+    )
+    const globs = paths.map((path) => new Bun.Glob(path.replace('${{ runner.temp }}/qa-emulator-diagnostics/', '')))
+    expect(readdirSync(out).every((file) => globs.some((glob) => glob.match(file)))).toBe(true)
+    expect(globs.some((glob) => glob.match('qa-emulator-1.log'))).toBe(false)
+
+    // A native.sh whose signatures the step cannot read fails the step instead of reporting no crash.
+    const unreadable = mkdtempSync(join(work, 'diagnostics-unreadable-'))
+    mkdirSync(join(unreadable, '.github/qa/scripts'), { recursive: true })
+    writeFileSync(join(unreadable, '.github/qa/scripts/native.sh'), 'signatures=(crash)\n')
+    const failed = Bun.spawnSync(['bash', '-e', '-c', step('replay-native', save).run ?? ''], {
+      cwd: unreadable,
+      env: { PATH: process.env.PATH, RUNNER_TEMP: temp, TMPDIR: join(temp, 'tmp') },
+    })
+    expect(failed.exitCode).toBe(1)
+    expect(failed.stderr.toString()).toContain('could not read crash_signatures and routine_lines from native.sh')
+  })
+
+  test('a replay or fix check uploads its folder without a video simctl is still writing', () => {
+    const replayPaths = ['${{ matrix.leg.out }}/', '!${{ matrix.leg.out }}/videos/*.mp4.sb-*']
+    for (const job of ['replay', 'replay-native']) {
+      expect({ job, paths: step(job, 'Upload the replay').with?.path?.split('\n').filter(Boolean) }).toEqual({
+        job,
+        paths: replayPaths,
+      })
+    }
+    const verify = steps('verify-native-run').find((s) => s.with?.name?.startsWith('qa-verify-'))
+    expect(verify?.with?.path?.split('\n').filter(Boolean)).toEqual([
+      'qa-out/verify/',
+      '!qa-out/verify/videos/*.mp4.sb-*',
+    ])
+    // The file whose rename failed run 46041417363's upload, and the video it became.
+    const excluded = new Bun.Glob(replayPaths[1].slice(1).replace('${{ matrix.leg.out }}', 'qa-out'))
+    expect(excluded.match('qa-out/videos/ios-c2-chat-power-user-ios-run-18.mp4.sb-641e2350-4gJpmI')).toBe(true)
+    expect(excluded.match('qa-out/videos/ios-c2-chat-power-user-ios-run-18.mp4')).toBe(false)
+  })
+
+  test.skipIf(Bun.which('timeout') === null)(
+    "a logcat dump from a device that is gone stops at its deadline and keeps what it read, then copies each boot's log",
+    () => {
+      const temp = mkdtempSync(join(work, 'logcat-'))
+      mkdirSync(join(temp, 'bin'))
+      mkdirSync(join(temp, 'tmp'))
+      // Stands in for adb waiting on a device that never comes back.
+      writeFileSync(join(temp, 'bin/adb'), '#!/bin/bash\necho "first line"\nexec sleep 30\n', { mode: 0o755 })
+      for (const boot of [1, 2]) writeFileSync(join(temp, `tmp/qa-emulator-${boot}.log`), `boot ${boot}\n`)
+      const run = step('replay-native', "Save the emulator's, adb's and Maestro's logs").run ?? ''
+      expect(run).toContain('timeout -k 10s 120s adb')
+      const save = Bun.spawnSync(['bash', '-e', '-c', run.replace('-k 10s 120s', '-k 1s 1s')], {
+        env: {
+          PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+          RUNNER_TEMP: temp,
+          HOME: temp,
+          TMPDIR: join(temp, 'tmp'),
+          QA_DEVICE_ID: 'e-1',
+        },
+        timeout: 4000,
+      })
+      expect(save.exitCode).toBe(0)
+      expect(save.stdout.toString()).toContain('::warning::The logcat dump ended early (exit 124)')
+      expect(readFileSync(join(temp, 'qa-logcat.log'), 'utf8')).toBe('first line\n')
+      expect([1, 2].map((boot) => readFileSync(join(temp, `qa-emulator-${boot}.log`), 'utf8'))).toEqual([
+        'boot 1\n',
+        'boot 2\n',
+      ])
+    },
+  )
 
   test("Android's replay and fix check start Maestro's driver once, before the console stream a reset would end", () => {
     const warmUp = "Start Maestro's driver on the emulator"
@@ -1214,7 +1833,7 @@ describe('native jobs', () => {
       run: 'cp -R ~/.maestro/tests qa-out/verify/maestro || true',
     })
     const upload = steps('verify-native-run').findIndex((s) => s.with?.name?.startsWith('qa-verify-'))
-    expect(steps('verify-native-run')[upload].with?.path).toBe('qa-out/verify/')
+    expect(steps('verify-native-run')[upload].with?.path?.split('\n')[0]).toBe('qa-out/verify/')
     expect(indexOf('verify-native-run', keep)).toBe(upload - 1)
     expect(indexOf('verify-native-run', keep)).toBeGreaterThan(
       indexOf('verify-native-run', 'Run the flow on the patched app'),
@@ -1225,8 +1844,12 @@ describe('native jobs', () => {
     )
   })
 
-  /** Runs the fix check's run step with `native.sh` replaced by `script`, the job having started `startedAgo` s ago. */
-  const runStepWith = (script: string, startedAgo = 0) => {
+  /**
+   * Runs the fix check's run step on `platform` with `native.sh` replaced by `script`, the job having started
+   * `startedAgo` s ago.
+   */
+  const runStepWith = (script: string, startedAgo = 0, platform: 'android' | 'ios' = 'android') => {
+    const run = step('verify-native-run', 'Run the flow on the patched app')
     const now = 1_700_000_000
     const temp = mkdtempSync(join(work, 'verify-run-'))
     mkdirSync(join(temp, '.github/qa/scripts'), { recursive: true })
@@ -1244,19 +1867,17 @@ describe('native jobs', () => {
     })
     const output = join(temp, 'output')
     writeFileSync(output, '')
-    const proc = Bun.spawnSync(
-      ['bash', '-e', '-c', step('verify-native-run', 'Run the flow on the patched app').run ?? ''],
-      {
-        cwd: temp,
-        env: {
-          PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
-          RUNNER_TEMP: temp,
-          GITHUB_OUTPUT: output,
-          QA_FP: 'fp1',
-          QA_LEG_START: String(now - startedAgo),
-        },
+    const proc = Bun.spawnSync(['bash', '-e', '-c', run.run ?? ''], {
+      cwd: temp,
+      env: {
+        PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+        RUNNER_TEMP: temp,
+        GITHUB_OUTPUT: output,
+        QA_FP: 'fp1',
+        QA_LEG_START: String(now - startedAgo),
+        JOB_TIMEOUT_MINUTES: String(minutesOn(run.env?.JOB_TIMEOUT_MINUTES, platform)),
       },
-    )
+    })
     return { code: proc.exitCode, output: readFileSync(output, 'utf8'), dir: temp }
   }
 
@@ -1286,18 +1907,28 @@ describe('native jobs', () => {
     )
   })
 
-  test("the fix check's run stops, every process of it, 52 minutes into the job, and counts as inconclusive", () => {
-    // The deadline counts from the job's first step, so the setup before the run is on the clock.
-    expect(steps('verify-native-run')[0].run).toBe('echo "QA_LEG_START=$(date +%s)" >> "$GITHUB_ENV"')
-    const started = performance.now()
-    const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait', 52 * 60 - 1)
-    expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
-    expect(performance.now() - started).toBeLessThan(4000)
-    const child = Number(readFileSync(join(dir, 'child.pid'), 'utf8'))
-    expect(() => process.kill(child, 0)).toThrow()
-    // A run that ends in time keeps its own verdict, the deadline long ahead of it.
-    expect(runStepWith('exit 0', 52 * 60 - 30).code).toBe(0)
-  })
+  test.each([
+    ['android', 52],
+    ['ios', 82],
+  ] as const)(
+    "on %s the fix check's run stops, every process of it, %d minutes in, as inconclusive",
+    (platform, minutes) => {
+      // The deadline counts from the job's first step, so the setup before the run is on the clock.
+      expect(steps('verify-native-run')[0].run).toBe('echo "QA_LEG_START=$(date +%s)" >> "$GITHUB_ENV"')
+      // ...and back from the job's timeout, which the step gets as its own copy.
+      expect(jobs['verify-native-run']['timeout-minutes']).toBe(
+        step('verify-native-run', 'Run the flow on the patched app').env?.JOB_TIMEOUT_MINUTES,
+      )
+      const started = performance.now()
+      const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait', minutes * 60 - 1, platform)
+      expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
+      expect(performance.now() - started).toBeLessThan(4000)
+      const child = Number(readFileSync(join(dir, 'child.pid'), 'utf8'))
+      expect(() => process.kill(child, 0)).toThrow()
+      // A run that ends in time keeps its own verdict, the deadline long ahead of it.
+      expect(runStepWith('exit 0', minutes * 60 - 30, platform).code).toBe(0)
+    },
+  )
 
   test("the fix check's run stops at once when the deadline has already passed", () => {
     // performance.now, since Date.now stays frozen while a synchronous spawn blocks the test.
@@ -1378,7 +2009,7 @@ describe('caches', () => {
       .map((s) => JSON.stringify({ path: s.with?.path, key: s.with?.key }))
   const saving = /^actions\/cache(\/save)?@/
 
-  test('only build and cache-system-image save caches, and every cache another job restores is one of theirs', () => {
+  test('only build and cache-system-image save with actions/cache, and every restored cache is one of theirs', () => {
     const savers = ['build', 'cache-system-image']
     expect(Object.keys(jobs).filter((job) => cacheSteps(job, saving).length > 0)).toEqual(savers)
     const saved = savers.flatMap((job) => cacheSteps(job, saving))
@@ -1395,6 +2026,16 @@ describe('caches', () => {
     )
     expect(setups.length).toBeGreaterThan(0)
     for (const { job, noCache } of setups) expect({ job, noCache: String(noCache) }).toEqual({ job, noCache: 'true' })
+  })
+
+  test("setup-java's Gradle cache, also saved in a post step, is on only in the Android build-native job", () => {
+    const gradle = "${{ github.job == 'build-native' && env.QA_PLATFORM == 'android' && 'gradle' || '' }}"
+    const setups = Object.entries(jobs).flatMap(([job, { steps = [] }]) =>
+      steps.filter((s) => s.uses?.startsWith('actions/setup-java@')).map((s) => ({ job, cache: s.with?.cache })),
+    )
+    expect(setups.map(({ job }) => job)).toContain('build-native')
+    for (const { job, cache } of setups) expect({ job, cache }).toEqual({ job, cache: gradle })
+    expect(jobs['build-native'].env?.QA_PLATFORM).toBe('${{ matrix.target.platform }}')
   })
 
   test('cache-system-image caches the image native.sh installs, before untrusted code, and device jobs restore it', async () => {
@@ -1637,10 +2278,13 @@ test('every job but the reusable notify call has a timeout and read-only permiss
     if (name === 'file') return { actions: 'read', contents: 'read', 'pull-requests': 'read' }
     // Publish lists the run's artifacts, whose names carry the checks' passes.
     if (name === 'publish') return { actions: 'read', contents: 'read' }
+    // Report reads how the bot's recent fix PRs ended.
+    if (name === 'report') return { contents: 'read', 'pull-requests': 'read' }
     return { contents: 'read' }
   }
   for (const [name, job] of Object.entries(jobs).filter(([, job]) => !job.uses)) {
-    expect({ name, timeout: (job['timeout-minutes'] ?? 0) > 0 }).toEqual({ name, timeout: true })
+    const timeout = Math.min(minutesOn(job['timeout-minutes'], 'android'), minutesOn(job['timeout-minutes'], 'ios'))
+    expect({ name, timeout: timeout > 0 }).toEqual({ name, timeout: true })
     // app-check gets its token from the app, so it asks the runner for no permissions at all (see the next test).
     if (name === 'app-check') continue
     const permissions = permissionsOf(name)

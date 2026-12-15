@@ -50,6 +50,7 @@ import * as encryption from '@/services/encryption'
 import { spyOn } from 'bun:test'
 import { createElement } from 'react'
 import { createAuthClient } from 'better-auth/react'
+import { requestSyncOnSignIn } from './auth-context'
 import { getClock } from '@/testing-library'
 
 const authTokenKey = 'thunderbolt_auth_token'
@@ -817,11 +818,13 @@ describe('Better Auth response ownership', () => {
     const observations: boolean[] = []
     const unsubscribe = subscribeAuthToken(() => observations.push(useLocalSettingsStore.getState().syncSetupPending))
     try {
+      const signIn = { ...request(null), url: 'https://api.test/v1/api/auth/sign-in/email-otp' }
+      requestSyncOnSignIn(() => observations.push(useLocalSettingsStore.getState().syncSetupPending))(signIn)
       buildFetchOptions('web').onSuccess({
-        request: { ...request(null), url: 'https://api.test/v1/api/auth/sign-in/email-otp' },
+        request: signIn,
         response: new Response(null, { headers: { 'set-auth-token': 'new' } }),
       })
-      expect(observations).toEqual([true])
+      expect(observations).toEqual([false, true])
     } finally {
       unsubscribe()
       useLocalSettingsStore.setState({ syncSetupPending: false })

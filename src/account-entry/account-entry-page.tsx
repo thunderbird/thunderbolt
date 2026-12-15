@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { AccountEntryForm } from '@/account-entry/account-entry-form'
-import { AccountEntryCard } from './account-entry-card'
+import { AuthCard } from '@/components/auth-screen'
 import { useAccountConnectionState } from './use-account-connection-state'
 
 /** Unified early-access entry point; approved users sign in through the same form. */
@@ -11,11 +11,11 @@ export const AccountEntryPage = () => {
   const serverState = useAccountConnectionState()
 
   return (
-    <AccountEntryCard>
+    <AuthCard>
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-6 py-8">
         <AccountEntryForm serverState={serverState} embedded={false} />
       </div>
-    </AccountEntryCard>
+    </AuthCard>
   )
 }
 

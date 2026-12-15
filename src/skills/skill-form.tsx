@@ -110,8 +110,9 @@ export const SkillForm = ({
   }
 
   return (
-    // No background of its own: inherits the hosting detail panel's surface.
-    <section className="flex min-h-full flex-col text-foreground md:h-full md:min-h-0 md:flex-1">
+    // No background of its own: inherits the hosting detail panel's surface. The desktop gap keeps the
+    // Instructions box off the footer's hairline, as the other panel forms' gap-5 does.
+    <section className="flex min-h-full flex-col text-foreground md:h-full md:min-h-0 md:flex-1 md:gap-5">
       <div className="flex flex-col gap-5 md:min-h-0 md:flex-1">
         <div className="flex flex-col gap-2">
           <label htmlFor="skill-label" className="text-base text-foreground">

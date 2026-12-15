@@ -36,7 +36,7 @@ import {
 } from '@/lib/session-cache'
 import { resolveAbsoluteBackendUrl } from '@/lib/url-utils'
 import { signOutAndLeave } from '@/lib/sign-out'
-import { anonymousClient, emailOTPClient } from 'better-auth/client/plugins'
+import { anonymousClient, emailOTPClient, inferAdditionalFields } from 'better-auth/client/plugins'
 import { createAuthClient } from 'better-auth/react'
 import { consumePendingSsoPromotion } from '@/lib/analytics/anonymous-promotion-sso-bridge'
 import { LocalDataSwitchScreen } from '@/components/local-data-switch-screen'
@@ -72,7 +72,12 @@ export const createAuthClientInstance = (cloudUrl: string, ssoMode = isSsoMode()
   const client = createAuthClient({
     baseURL,
     basePath: '/v1/api/auth',
-    plugins: [emailOTPClient(), anonymousClient()],
+    plugins: [
+      emailOTPClient(),
+      anonymousClient(),
+      // The backend adds the caller's org roles to every session read over HTTP.
+      inferAdditionalFields({ user: { roles: { type: 'string[]', required: false, input: false } } }),
+    ],
     fetchOptions: cloudUrl ? buildFetchOptions(platform, ssoMode, cloudUrl) : { customFetchImpl: standaloneAuthFetch },
     // Skip focus refetches to avoid spending rate-limit budget on every tab switch.
     // The refresh manager skips offline checks, but still refetches on reconnect
@@ -240,6 +245,14 @@ const signInPaths = ['/sign-in/email-otp', '/passkey/verify-authentication']
 const isSignInRequest = (url: URL | string | undefined): boolean =>
   url !== undefined && signInPaths.some((path) => new URL(url, 'http://localhost').pathname.endsWith(path))
 
+// Only account entry requests sync. Identity confirmation uses the same OTP endpoint.
+const syncRequests = new WeakMap<Headers, () => void>()
+
+/** Associate the account-entry attempt with the exact request Better Auth will validate. */
+export const requestSyncOnSignIn = (commit: () => void) => (request: { headers: Headers }) => {
+  syncRequests.set(request.headers, commit)
+}
+
 type AuthRequest = { headers: Headers; url?: URL | string; signal?: AbortSignal }
 
 export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloudUrl = getLocalSetting('cloudUrl')) => {
@@ -280,9 +293,11 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
       assertCurrentRequest(ctx.request)
       const token = ctx.response.headers.get('set-auth-token')
       if (token) {
-        // Provider availability reacts synchronously to token publication. Claim
-        // the sync surface first so onboarding cannot switch to its next screen.
-        if (isSignInRequest(ctx.request.url)) {
+        // Both sync setup and token observers can unmount the form. Commit first
+        // so that cleanup cannot abort an already accepted passkey or email code.
+        const commit = syncRequests.get(ctx.request.headers)
+        if (commit) {
+          commit()
           useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
         }
         setAuthToken(token, cloudUrl)

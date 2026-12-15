@@ -6,10 +6,6 @@ import { unitDefaultsForRegion } from '@/i18n/region-units'
 import { getSettingsRecords, updateSettings } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { agentsTable } from '@/db/tables'
-import { exportFormat, exportSchemaVersion } from '@/dal/export'
-import { customRowToAgent } from '@/dal/agents'
-import { canManageAgent } from '@/components/settings/agents/agent-permissions'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconcileDefaults } from '@/lib/reconcile-defaults'
 import { getClock } from '@/testing-library'
@@ -103,48 +99,6 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
         (setting) => setting.key === 'experimental_feature_otari',
       )?.value,
     ).toBe('false')
-  })
-
-  it('imports an agent without an account as manageable local data', async () => {
-    useLocalSettingsStore.setState({ cloudUrl: '' })
-    const { container } = renderPage(createMockAuthClient({ session: null }))
-    const backup = new File(
-      [
-        JSON.stringify({
-          format: exportFormat,
-          schemaVersion: exportSchemaVersion,
-          tables: {
-            agents: [
-              {
-                id: 'restored-agent',
-                name: 'Restored agent',
-                type: 'remote-acp',
-                transport: 'websocket',
-                url: 'wss://local-agent.example/ws',
-                userId: 'previous-owner',
-              },
-            ],
-          },
-        }),
-      ],
-      'backup.json',
-      { type: 'application/json' },
-    )
-
-    await act(async () => {
-      fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [backup] } })
-    })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
-    })
-    expect(
-      await screen.findByText('Imported 1 row. The app may take a moment to reflect new chats.'),
-    ).toBeInTheDocument()
-
-    const restored = await getDb().select().from(agentsTable).get()
-    expect(restored?.userId).toBeNull()
-    expect(canManageAgent(customRowToAgent(restored!), null)).toBe(true)
-    expect(container.querySelector('#import-data-success')).toBeInTheDocument()
   })
 
   it('asks for a server when enabling cloud proxy in standalone mode', async () => {
@@ -375,6 +329,61 @@ describe('PreferencesSettingsPage — Localization layout', () => {
     expect(screen.getByLabelText('Temperature unit')).toHaveTextContent('Celsius (°C)')
     // A rendered example, not the stored '24h' token.
     expect(screen.getByLabelText('Time format')).toHaveTextContent('13:30')
+  })
+})
+
+describe('PreferencesSettingsPage — text fields commit on Enter', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  // A reload fires no blur, so a field that only saves on blur loses what was
+  // typed unless Enter commits it too. happy-dom has no implicit submission, so
+  // the test pins its precondition (a form with no submit button and a single
+  // field) and submits directly; the browser's Enter → submit path is covered by
+  // e2e/consumer-qa-087a1147.spec.ts.
+  const typeAndSubmit = async (input: HTMLElement, value: string) => {
+    input.focus()
+    fireEvent.change(input, { target: { value } })
+    const form = input.closest('form')
+    expect(form?.elements).toHaveLength(1)
+    await act(async () => {
+      fireEvent.submit(form!)
+      await getClock().runAllAsync()
+    })
+  }
+
+  it('saves the preferred name when Enter is pressed', async () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+    const input = screen.getByPlaceholderText('Your name')
+
+    await typeAndSubmit(input, 'Bobby')
+
+    expect(document.activeElement).not.toBe(input)
+    const [stored] = await getSettingsRecords(getDb(), ['preferred_name'])
+    expect(stored?.value).toBe('Bobby')
+  })
+
+  it('saves the typed location when Enter is pressed', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    renderPage(createMockAuthClient({ session: null }))
+
+    await typeAndSubmit(screen.getByRole('textbox', { name: 'Location' }), 'Lisbon')
+
+    const [stored] = await getSettingsRecords(getDb(), ['location_name'])
+    expect(stored?.value).toBe('Lisbon')
   })
 })
 

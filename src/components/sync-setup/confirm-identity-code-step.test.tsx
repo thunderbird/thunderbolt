@@ -22,7 +22,7 @@ describe('OTP resend controls', () => {
         onCancel: mock(),
       }
       const { rerender } = render(<ConfirmIdentityCodeStep {...props} status="resending" />)
-      expect(screen.getByRole('textbox')).toBeDisabled()
+      expect(screen.getByRole('textbox', { name: 'Verification code' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Resend Email' })).toBeDisabled()
       if (variant !== 'modal') {
         expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
@@ -33,7 +33,7 @@ describe('OTP resend controls', () => {
         expect(screen.getByRole('button', { name: 'Go back' })).toBeDisabled()
       }
       rerender(<ConfirmIdentityCodeStep {...props} status="sent" otp="" errorMessage="Try again later" />)
-      expect(screen.getByRole('textbox')).toBeEnabled()
+      expect(screen.getByRole('textbox', { name: 'Verification code' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Resend Email' })).toBeEnabled()
       expect(screen.getByText('Try again later')).toBeInTheDocument()
     },

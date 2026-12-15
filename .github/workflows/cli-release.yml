@@ -65,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: v${{ inputs.version }}
 
       - name: Install Bun
@@ -118,6 +119,7 @@ jobs:
             --target="bun-${{ matrix.target }}" \
             --define "process.env.THUNDERBOLT_BUILD_CLOUD_URL=\"$THUNDERBOLT_BUILD_CLOUD_URL\"" \
             --define "process.env.THUNDERBOLT_BUILD_APP_URL=\"$THUNDERBOLT_BUILD_APP_URL\"" \
+            --define 'process.env.THUNDERBOLT_BUILD_RELEASE="1"' \
             src/index.ts \
             --outfile "dist/thunderbolt-cli-${{ matrix.target }}"
 

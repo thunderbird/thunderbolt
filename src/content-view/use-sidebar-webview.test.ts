@@ -4,7 +4,8 @@
 
 import { getClock } from '@/testing-library'
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import * as browserPanel from '@/lib/browser-panel'
 import { type RefObject } from 'react'
 import { borderOffset, coordinateOffset, previewHeaderHeight } from './constants'
 import { useSidebarWebview, type SidebarWebviewConfig } from './use-sidebar-webview'
@@ -53,7 +54,13 @@ mock.module('@tauri-apps/api/webviewWindow', () => ({
 }))
 
 describe('useSidebarWebview', () => {
+  // Which platforms and OS versions block previews is pinned in `src/lib/browser-panel.test.ts`.
+  let blockedSpy: ReturnType<typeof spyOn<typeof browserPanel, 'previewsBlockedByEngine'>>
+  afterEach(() => blockedSpy.mockRestore())
+
   beforeEach(() => {
+    blockedSpy = spyOn(browserPanel, 'previewsBlockedByEngine').mockReturnValue(false)
+    createWebview.mockClear()
     // Reset all mocks before each test
     mockWebview.setPosition.mockClear()
     mockWebview.setSize.mockClear()
@@ -63,6 +70,34 @@ describe('useSidebarWebview', () => {
     mockWebview.once.mockClear()
     mockWindow.onResized.mockClear()
     mockWindow.onMoved.mockClear()
+  })
+
+  it.each([
+    'http://example.com',
+    'https://example.com',
+    'HTTPS://example.com',
+    'http://127.0.0.1:8000',
+    '/index.html',
+    'tauri://localhost/index.html',
+  ])('never creates a native preview for %s where the engine blocks previews', async (url) => {
+    blockedSpy.mockReturnValue(true)
+    const { result } = renderHook(() => useSidebarWebview({ url }, { current: document.createElement('div') }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(createWebview).not.toHaveBeenCalled()
+    expect(result.current.webview).toBeNull()
+    expect(result.current.isInitialized).toBe(false)
+  })
+
+  it('creates external native previews where the engine allows them', async () => {
+    const containerRef = { current: document.createElement('div') }
+    const { result } = renderHook(() => useSidebarWebview({ url: 'https://example.com' }, containerRef))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(createWebview).toHaveBeenCalledTimes(1)
+    expect(result.current.isInitialized).toBe(true)
   })
 
   it.each(['resize', 'move'])('unsubscribes a %s listener that registers after unmount', async (stage) => {

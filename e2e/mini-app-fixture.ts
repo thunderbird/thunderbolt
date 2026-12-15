@@ -20,6 +20,8 @@ export const miniAppOrigin = 'http://localhost:4599'
 /** Sent to the composer; the fake provider answers it by reading an email and handing its body to the app. */
 export const miniAppTransferPrompt = 'Show my latest email in the open app.'
 export const protectedEmailId = 'e2e-protected-message'
+/** The email read, as the model sees it: the stubbed Gmail MCP server's `get_message`, prefixed with the server's name. */
+export const emailReadTool = 'gmail_get_message'
 export const protectedEmailBody = 'Synthetic protected email body PROTECTED-7Q2X'
 
 /** Declared read-only by the app. The approval prompt must appear anyway. */

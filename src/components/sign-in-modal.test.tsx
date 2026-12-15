@@ -5,6 +5,7 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useConfigStore } from '@/api/config-store'
+import * as passkeys from '@/lib/passkey'
 import { thunderboltCloudUrl } from '@/lib/constants'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
@@ -15,7 +16,7 @@ import type { HttpClient } from '@/lib/http'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
 import { SignInModal } from './sign-in-modal'
 
@@ -84,6 +85,17 @@ describe('SignInModal', () => {
   }
 
   describe('rendering', () => {
+    it('offers passkeys when a configured self-hosted server and the runtime support them', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://chosen.example/v1' })
+      const available = spyOn(passkeys, 'usePasskeyAvailable').mockReturnValue(true)
+      try {
+        renderModal()
+        expect(await screen.findByRole('button', { name: 'Sign in with passkey' })).toBeVisible()
+      } finally {
+        available.mockRestore()
+      }
+    })
+
     it('offers organization sign-in for a server that advertises SSO', async () => {
       useConfigStore.setState({ config: { authMode: 'oidc' } })
       renderModal()

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { createHash } from 'node:crypto'
 import * as http from 'node:http'
 import * as zlib from 'node:zlib'
 import * as samlify from 'samlify'
@@ -15,6 +16,24 @@ const testUser = {
   surname: 'SAML User',
 }
 
+/** The claims for one login: the shared test user, or with `uniqueUsers` one derived from its AuthnRequest ID. */
+const userFor = (requestId: string, uniqueUsers: boolean) => {
+  if (!uniqueUsers) {
+    return testUser
+  }
+  const suffix = createHash('sha256').update(requestId).digest('hex').slice(0, 16)
+  return { ...testUser, email: `e2e-saml-${suffix}@thunderbolt.test` }
+}
+
+/**
+ * The user named by a `<sub>|<email>` login hint, as the admin specs' `routeIdpIdentity` adds it,
+ * or undefined without one. The email is the NameID.
+ */
+const userFromLoginHint = (hint: string | null) => {
+  const email = hint?.split('|')[1]
+  return email ? { ...testUser, email, displayName: email.split('@')[0] } : undefined
+}
+
 /**
  * Create and start a mock SAML Identity Provider.
  *
@@ -22,10 +41,12 @@ const testUser = {
  * 1. Decodes the AuthnRequest to extract the ACS URL and request ID
  * 2. Generates a signed SAMLResponse using samlify
  * 3. Returns an HTML page that auto-submits the response to the ACS URL
+ *
+ * With `uniqueUsers`, each login gets its own account so parallel specs never share one.
  */
-export const createMockSamlIdp = async (port: number) => {
+export const createMockSamlIdp = async (port: number, { uniqueUsers = false } = {}) => {
   const issuer = `http://localhost:${port}`
-  const { cert, privateKey } = getTestCerts()
+  const { cert, certSingleLine, privateKey } = getTestCerts()
 
   // Disable samlify's built-in schema validation — we're the IdP, not validating inbound
   samlify.setSchemaValidator({ validate: async () => 'skipped' })
@@ -65,6 +86,8 @@ export const createMockSamlIdp = async (port: number) => {
         const idMatch = xml.match(/ID="([^"]+)"/)
         const acsUrl = acsMatch?.[1] ?? ''
         const requestId = idMatch?.[1] ?? '_unknown'
+        // The requester's entity ID, so a connection an admin adds may name its own.
+        const spEntityId = xml.match(/<(?:\w+:)?Issuer[^>]*>([^<]+)</)?.[1] ?? 'e2e-saml-sp'
 
         if (!acsUrl) {
           res.writeHead(400, { 'Content-Type': 'text/plain' })
@@ -75,7 +98,7 @@ export const createMockSamlIdp = async (port: number) => {
         // Create a temporary SP representing the requester so samlify can generate
         // a properly addressed response
         const sp = samlify.ServiceProvider({
-          entityID: 'e2e-saml-sp',
+          entityID: spEntityId,
           assertionConsumerService: [{ Binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST', Location: acsUrl }],
         })
 
@@ -84,7 +107,7 @@ export const createMockSamlIdp = async (port: number) => {
           sp,
           { extract: { request: { id: requestId } } },
           'post',
-          testUser,
+          userFromLoginHint(url.searchParams.get('login_hint')) ?? userFor(requestId, uniqueUsers),
         )
 
         // Return an auto-submitting HTML form (standard SAML HTTP-POST binding)
@@ -104,6 +127,14 @@ export const createMockSamlIdp = async (port: number) => {
         res.writeHead(500, { 'Content-Type': 'text/plain' })
         res.end(`Mock SAML IdP error: ${err}`)
       }
+      return
+    }
+
+    // The signing certificate, for a spec that registers a connection: workers can't share the
+    // keypair `getTestCerts` makes in this process.
+    if (url.pathname === '/cert') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end(certSingleLine)
       return
     }
 

@@ -66,6 +66,7 @@ export const MagicLinkVerify = () => {
           email,
           otp,
           challengeToken: challengeToken || undefined,
+          onSyncSignIn: () => {},
           onAuthenticated: () => {
             if (getLocalDataStatus() === 'switching') {
               // The switch reloads the page after unmounting this route; never redeem the same link again.

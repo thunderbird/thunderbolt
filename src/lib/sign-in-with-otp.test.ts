@@ -78,6 +78,23 @@ describe('OTP authentication cancellation', () => {
     },
   )
 
+  it.each([true, false])('requests sync for account entry only (account entry: %s)', async (isAccountEntry) => {
+    spyOn(onboarding, 'markOnboardedForReturningUser').mockResolvedValue()
+    const client = createClient(async () =>
+      Response.json(accepted, { headers: { 'set-auth-token': 'accepted.signature' } }),
+    )
+    const commit = mock(() => {})
+    await signInWithOtp(client, {
+      email: 'test@example.com',
+      otp: '12345678',
+      onSyncSignIn: isAccountEntry ? commit : undefined,
+    })
+    expect(commit).toHaveBeenCalledTimes(isAccountEntry ? 1 : 0)
+    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(isAccountEntry)
+    clearAuthToken()
+    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+  })
+
   it('commits before housekeeping and still finishes it if navigation aborts the signal', async () => {
     const housekeeping = Promise.withResolvers<void>()
     const controller = new AbortController()

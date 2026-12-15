@@ -78,7 +78,10 @@ const makeHttpClient = (impl: () => unknown): HttpClient => {
   }
   return {
     get,
+    head: get,
     post: get,
+    put: get,
+    patch: get,
     delete: get,
   }
 }

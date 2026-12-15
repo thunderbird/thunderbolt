@@ -14,6 +14,12 @@ import { createServices } from './src/services'
 import { createDns } from './src/dns'
 import { createSharedStack, loadSharedStackOutputs } from './src/shared'
 import { createPerPrStack } from './src/per-pr-stack'
+import {
+  cloudflareOnlyStack,
+  cloudflareProxiedStack,
+  requireCompleteServiceHostnames,
+  requirePreviewCloudflareConfig,
+} from './src/alb-ingress'
 
 const config = new pulumi.Config()
 const stackName = pulumi.getStack()
@@ -23,7 +29,12 @@ const version = config.require('version')
 const minAppVersion = config.get('minAppVersion') ?? ''
 const cliDeviceRegistrationEnabled = config.getBoolean('cliDeviceRegistrationEnabled') ?? false
 const confidentialApiKeysEnabled = config.getBoolean('confidentialApiKeysEnabled') ?? false
+const forkPreview = config.getBoolean('forkPreview') ?? false
 const branding = config.get('branding') ?? ''
+const email = {
+  from: config.get('emailFrom'),
+  resendApiKey: config.getSecret('resendApiKey'),
+}
 
 // --- Shared-stack architecture (Phase 1 scaffolding) ---
 //
@@ -48,6 +59,9 @@ if (isSharedStack) {
   // Keycloak, PowerSync, AI provider secrets. Per-PR stacks consume these via
   // StackReference.
   const imagePrefix = 'ghcr.io/thunderbird/thunderbolt'
+  const cloudflareZoneId = config.get('cloudflareZoneId')
+  const cloudflareApiToken = config.getSecret('cloudflareApiToken')
+  requirePreviewCloudflareConfig(cloudflareZoneId, cloudflareApiToken)
 
   // Random secrets for the shared stack — persisted in Pulumi state.
   const postgresPassword =
@@ -69,8 +83,8 @@ if (isSharedStack) {
     imagePrefix,
     ghcrToken: config.getSecret('ghcrToken'),
     authHostname: config.require('authHostname'),
-    cloudflareZoneId: config.get('cloudflareZoneId'),
-    cloudflareApiToken: config.getSecret('cloudflareApiToken'),
+    cloudflareZoneId: cloudflareZoneId!,
+    cloudflareApiToken: cloudflareApiToken!,
     aiSecrets: {
       anthropicApiKey: config.getSecret('anthropicApiKey') ?? pulumi.output(''),
       fireworksApiKey: config.getSecret('fireworksApiKey') ?? pulumi.output(''),
@@ -126,6 +140,7 @@ if (isSharedStack) {
       app: config.require('appHostname'),
       api: config.require('apiHostname'),
       powersync: config.require('powersyncHostname'),
+      admin: config.require('adminHostname'),
     },
     cloudflareZoneId: cloudflareZoneIdInput,
     cloudflareApiToken: cloudflareApiTokenInput,
@@ -136,7 +151,9 @@ if (isSharedStack) {
     minAppVersion,
     cliDeviceRegistrationEnabled,
     confidentialApiKeysEnabled,
+    forkPreview,
     branding,
+    email,
   })
 
   module.exports = {
@@ -195,6 +212,9 @@ if (isSharedStack) {
     auth: authHostname || legacyHostnames[0],
     powersync: powersyncHostname || legacyHostnames[0],
   } as const
+  requireCompleteServiceHostnames(platform, hasSubdomainRouting, resolvedHostnames)
+  const cloudflareOnly = cloudflareOnlyStack(platform, Object.values(resolvedHostnames))
+  const behindCloudflareProxy = cloudflareProxiedStack(platform, hasSubdomainRouting)
 
   // Dedupe for DNS creation (legacy mode may reuse the same hostname for multiple services)
   const uniqueHostnamesForDns = hasSubdomainRouting
@@ -253,11 +273,22 @@ if (isSharedStack) {
   // Tinfoil confidential-inference enclave URL (not a secret; set per-stack)
   const tinfoilEnclaveUrl = config.get('tinfoilEnclaveUrl') ?? ''
 
-  // Shared: VPC (both platforms need this)
-  const { vpc, publicSubnets, privateSubnets, albSg, servicesSg } = createVpc(name)
+  // The admin server is private. `adminApiUrl` is the address admins' browsers use, and
+  // `adminTrustedProxy` describes whatever proxy fronts it, which is not the API's.
+  // On Fargate only `adminAllowedCidrs` (a VPN or peered network) reach the admin port,
+  // and none do by default; on EKS it is a ClusterIP Service and the list means nothing.
+  const adminAllowedCidrs = config.getObject<string[]>('adminAllowedCidrs')
+  const admin = { apiUrl: config.get('adminApiUrl') ?? '', trustedProxy: config.get('adminTrustedProxy') ?? '' }
 
   if (platform === 'k8s') {
     // ---------- Kubernetes (EKS) ----------
+    if (adminAllowedCidrs !== undefined) {
+      throw new Error(
+        'adminAllowedCidrs applies to Fargate only: on EKS the admin server is a ClusterIP Service, ' +
+          'so reach it over the cluster network (see docs/self-hosting/kubernetes.md#admin-server)',
+      )
+    }
+    const { vpc, publicSubnets, privateSubnets } = createVpc(name, behindCloudflareProxy)
     const appUrl = config.get('appUrl') || 'http://localhost'
     const { cluster } = createEksCluster({
       name,
@@ -270,12 +301,13 @@ if (isSharedStack) {
       ghcrToken: config.getSecret('ghcrToken'),
       betterAuthSecretBase64: secrets.betterAuthSecret.apply((s) => Buffer.from(s).toString('base64')),
       branding,
+      admin,
     })
 
     module.exports = {
       platform: 'k8s',
       kubeconfig: cluster.kubeconfigJson,
-      note: 'Run: kubectl get svc -n ingress-nginx ingress-nginx-controller -o jsonpath="{.status.loadBalancer.ingress[0].hostname}" to get the URL',
+      note: 'Run: kubectl get svc -n traefik traefik -o jsonpath="{.status.loadBalancer.ingress[0].hostname}" to get the URL',
       stackInfo: {
         name: stackName,
         destroy: `pulumi destroy -s ${stackName} -y`,
@@ -283,6 +315,11 @@ if (isSharedStack) {
     }
   } else {
     // ---------- Fargate (ECS) ----------
+    const { vpc, publicSubnets, privateSubnets, albSg, servicesSg, adminSg } = createVpc(
+      name,
+      behindCloudflareProxy,
+      adminAllowedCidrs ?? [],
+    )
     const storage = createStorage(
       name,
       vpc.id,
@@ -299,6 +336,7 @@ if (isSharedStack) {
       publicSubnetIds: publicSubnets.map((s) => s.id),
       albSgId: albSg.id,
       hostnames: hasSubdomainRouting ? resolvedHostnames : undefined,
+      cloudflareOnly,
     })
 
     // Create Cloudflare CNAMEs for each unique hostname, all pointing at the ALB.
@@ -317,11 +355,21 @@ if (isSharedStack) {
     // raw ALB URL and routing falls back to path-based (enterprise stacks).
     const albFallback = pulumi.interpolate`http://${alb.dnsName}`
     const publicUrls = {
-      marketing: resolvedHostnames.marketing ? (pulumi.interpolate`https://${resolvedHostnames.marketing}` as pulumi.Input<string>) : albFallback,
-      app: resolvedHostnames.app ? (pulumi.interpolate`https://${resolvedHostnames.app}` as pulumi.Input<string>) : albFallback,
-      api: resolvedHostnames.api ? (pulumi.interpolate`https://${resolvedHostnames.api}` as pulumi.Input<string>) : albFallback,
-      auth: resolvedHostnames.auth ? (pulumi.interpolate`https://${resolvedHostnames.auth}` as pulumi.Input<string>) : albFallback,
-      powersync: resolvedHostnames.powersync ? (pulumi.interpolate`https://${resolvedHostnames.powersync}` as pulumi.Input<string>) : albFallback,
+      marketing: resolvedHostnames.marketing
+        ? (pulumi.interpolate`https://${resolvedHostnames.marketing}` as pulumi.Input<string>)
+        : albFallback,
+      app: resolvedHostnames.app
+        ? (pulumi.interpolate`https://${resolvedHostnames.app}` as pulumi.Input<string>)
+        : albFallback,
+      api: resolvedHostnames.api
+        ? (pulumi.interpolate`https://${resolvedHostnames.api}` as pulumi.Input<string>)
+        : albFallback,
+      auth: resolvedHostnames.auth
+        ? (pulumi.interpolate`https://${resolvedHostnames.auth}` as pulumi.Input<string>)
+        : albFallback,
+      powersync: resolvedHostnames.powersync
+        ? (pulumi.interpolate`https://${resolvedHostnames.powersync}` as pulumi.Input<string>)
+        : albFallback,
     }
 
     createServices({
@@ -342,7 +390,9 @@ if (isSharedStack) {
       cliDeviceRegistrationEnabled,
       confidentialApiKeysEnabled,
       branding,
-      behindCloudflareProxy: hasSubdomainRouting,
+      email,
+      behindCloudflareProxy,
+      admin: { sgId: adminSg.id, ...admin },
       albListener: listener,
       targetGroups: {
         frontend: frontendTg,

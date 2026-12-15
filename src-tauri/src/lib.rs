@@ -4,13 +4,21 @@
 
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
+#[cfg(test)]
+mod app_commands;
+mod app_origin;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
+mod engine_support;
+#[cfg(test)]
+mod frame_origin_acl;
+mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
 #[cfg(desktop)]
 mod tray;
+mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod webview_recovery;
 
@@ -19,7 +27,7 @@ use tauri::Manager;
 
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = tauri::Builder::default();
+    let mut builder = webview_permissions::configure(tauri::Builder::default());
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -71,6 +79,9 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         builder = builder.plugin(tauri_plugin_devtools::init());
     }
+
+    // Keeps previews on web pages and main on the app (see navigation_guard).
+    builder = builder.plugin(navigation_guard::init());
 
     // macOS window vibrancy is configured declaratively in tauri.macos.conf.json
     // (`windowEffects: hudWindow` + `transparent` + `macOSPrivateApi` +

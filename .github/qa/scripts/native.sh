@@ -7,13 +7,16 @@
 # The native apps for the QA agent, locally and in CI: build one against the stack `stack.sh serve native` runs, boot
 # a device, install the app and stream the WebView's console. <platform> is ios or android.
 #
-#   native.sh config <platform> <out-json> [control]            Tauri config for a QA build (injects
-#                                                               layout-probe.js)
+#   native.sh config <platform> <out-json> [control]            Tauri config for a QA build (injects axe-core
+#                                                               and layout-probe.js)
 #   native.sh build <platform> <out-dir> [onboarding] [control] build the app into <out-dir> (onboarding is off
 #                                                               unless asked; control also injects control/cover.js)
 #   native.sh system-image                                      Android only: install the emulator and the AVD's
 #                                                               system image, retrying once after a failed download
 #   native.sh device <platform>                                 boot a device, print its id on stdout
+#   native.sh device-lost <device> <seconds>                    Android only: print what may explain why adb lost
+#                                                               the emulator, for the job log; adb's own answer
+#                                                               gets <seconds>
 #   native.sh install <platform> <device> <app-path>            on Android also reverse the stack's ports again and
 #                                                               open the app until a launch gets past the storage
 #                                                               check, up to 4 launches of $QA_WARM_SECONDS (30)
@@ -25,6 +28,9 @@
 #                                                               it once; the first gets until 60 s after its start,
 #                                                               the replacement 60 s of its own
 #   native.sh stop-logs <file>
+#   native.sh resume-logs <device> <file>                       Android only: after adb lost the device, stream
+#                                                               again into <file>, appending from the newest line;
+#                                                               fails when the new stream exits within a second
 #   native.sh control <platform> <device> [out-dir]             run the positive control on the control build
 #                                                               installed on <device>; exit 0 when the layout check
 #                                                               reports the covered Email field
@@ -52,15 +58,27 @@ stack_ports="$QA_BACKEND_PORT $QA_PROVIDER_PORT $QA_MCP_PORT $QA_GOOGLE_PORT ${p
 android_abi=x86_64
 case $(uname -m) in arm64 | aarch64) android_abi=arm64-v8a ;; esac
 android_image="system-images;android-36;google_apis;$android_abi"
+avd=qa-android
+# The emulator's pid and the kernel's OOM kill count at its boot. Each boot n also keeps its own log and exit status
+# (qa-emulator-<n>.log and qa-emulator-<n>.status).
+emulator_files=${TMPDIR:-/tmp}/qa-emulator
+crash_signatures=(fatal error crash abort assert segfault segmentation sigsegv sigabrt 'terminating on signal' killed
+  'out of memory' kvm)
+# Lines that match a signature without being a crash line: the crash reporter's set-up, which every boot logs, the
+# line for each Vulkan instance the guest creates, which quotes the application and engine names the guest reports,
+# and bash's report of the signal that ended the emulator, which the boot's .status file already records. It stays
+# on one line because the workflow's diagnostics step reads it with sed.
+routine_lines='Storing crashdata in|VkInstance:[^ ]* for application:|: line [0-9]+: +[0-9]+ .*"\$@"$'
 
 die() {
   echo "$*" >&2
   exit 2
 }
 
-# adb drops the mappings when its connection to the device resets.
+# adb drops the mappings when its connection to the device resets. adb prints each mapped port, which would land in
+# the job log as bare numbers right under device-lost's report.
 reverse_ports() {
-  for port in $stack_ports; do adb -s "$1" reverse "tcp:$port" "tcp:$port" >&2; done
+  for port in $stack_ports; do adb -s "$1" reverse "tcp:$port" "tcp:$port" > /dev/null; done
 }
 
 # The Android build keeps its own identifier: the dev one points the Gradle project at a package directory that does
@@ -70,7 +88,7 @@ config() {
   local filter='.app.security.csp["connect-src"] = $real[0].app.security.csp["connect-src"] + " " + $extra'
   [ "$1" = android ] && filter="$filter | del(.identifier)"
   # Runs from the repo root, like the `bun run build` it replaces.
-  local inject='bun run build && bun -e '\''const f = "dist/index.html"; const html = await Bun.file(f).text(); if (!html.includes("</head>")) throw new Error("no </head>"); const scripts = await Promise.all(process.argv.slice(1).map((s) => Bun.file(s).text())); await Bun.write(f, html.replace("</head>", () => scripts.map((js) => "<script>" + js + "</script>").join("") + "</head>"))'\'' .github/qa/layout-probe.js'
+  local inject='bun run build && bun -e '\''const f = "dist/index.html"; const html = await Bun.file(f).text(); if (!html.includes("</head>")) throw new Error("no </head>"); const scripts = await Promise.all(process.argv.slice(1).map((s) => Bun.file(s).text())); await Bun.write(f, html.replace("</head>", () => scripts.map((js) => "<script>" + js + "</script>").join("") + "</head>"))'\'' node_modules/axe-core/axe.min.js .github/qa/layout-probe.js'
   [ "${3:-}" = control ] && inject="$inject .github/qa/control/cover.js"
   filter="$filter | .build.beforeBuildCommand = \$cmd"
   jq --slurpfile real src-tauri/tauri.conf.json --arg extra "$backend_url $fake_google_url http://$powersync ws://$powersync" --arg cmd "$inject" \
@@ -81,6 +99,19 @@ config() {
 restore_gen() {
   git checkout -- src-tauri/gen
   rm -f src-tauri/plugins/tauri-plugin-passkey/ios/Package.resolved
+}
+
+# Runs <command> with its output also in <log>. A cold SwiftPM fetch that loses the network shows up as git failing
+# on the swift-rs cache it never cloned, so that failure gets one more build after a short wait.
+retry_swiftpm_fetch() {
+  local log=$1 status=0
+  shift
+  "$@" 2>&1 | tee "$log" || status=$?
+  [ "$status" -ne 0 ] || return 0
+  grep -q 'repositories/swift-rs-[^ ]* config --get remote.origin.url.*No such file or directory' "$log" || return "$status"
+  echo "warning: the build lost the network while SwiftPM fetched swift-rs; building once more" >&2
+  sleep 10
+  "$@"
 }
 
 build() {
@@ -102,7 +133,8 @@ build() {
   if [ "$platform" = ios ]; then
     # Tauri fails to rename over an existing .app.
     rm -rf src-tauri/gen/apple/build/arm64-sim
-    "${run[@]}" bun tauri ios build --target aarch64-sim --debug --ci --no-sign --config "$out/tauri.conf.json"
+    retry_swiftpm_fetch "$out/build.log" \
+      "${run[@]}" bun tauri ios build --target aarch64-sim --debug --ci --no-sign --config "$out/tauri.conf.json"
     rm -rf "$out/Thunderbolt Dev.app"
     cp -R "src-tauri/gen/apple/build/arm64-sim/Thunderbolt Dev.app" "$out/"
     return
@@ -163,10 +195,104 @@ hide_error_dialogs() {
     die "the emulator ignored hide_error_dialogs, so a system error dialog can cover the app during a flow"
 }
 
+# Empty without /proc (macOS).
+oom_kills() {
+  awk '$1 == "oom_kill" { print $2 }' /proc/vmstat 2> /dev/null || true
+}
+
+# Our emulator from an earlier boot, which adb lost. Only while its pid still runs our AVD: a pid can be reused.
+stop_emulator() {
+  local pid
+  pid=$(cat "$emulator_files.pid" 2> /dev/null) || return 0
+  [[ $(ps -ww -o args= -p "$pid" 2> /dev/null) == *" -avd $avd "* ]] || return 0
+  kill "$pid" 2> /dev/null || return 0
+  for _ in $(seq 20); do
+    kill -0 "$pid" 2> /dev/null || return 0
+    sleep 0.5
+  done
+  kill -9 "$pid" 2> /dev/null || true
+}
+
+# For each crash signature, the numbers of the latest boot's emulator log lines that hold it, routine lines left out.
+# Line numbers only: this reaches the job log on every leg, the real one too.
+crash_lines() {
+  local boot log signature lines found=''
+  boot=$(last_boot)
+  log=$emulator_files-$boot.log
+  echo "crash lines in the emulator's log of boot $boot ($(basename "$log")), by signature:"
+  for signature in "${crash_signatures[@]}"; do
+    lines=$(grep -niF -- "$signature" "$log" 2> /dev/null | grep -vE -- "$routine_lines" |
+      sed 's/:.*//; s/^/line /' | paste -sd, -) || continue
+    found=1
+    echo "  $signature: ${lines//,/, }"
+  done
+  [ -n "$found" ] || echo "  none"
+}
+
+# Pkg.Revision from the source.properties in <dir>, the SDK package's version, or "unknown".
+pkg_revision() {
+  sed -n 's/^Pkg\.Revision=//p' "$1/source.properties" 2> /dev/null | grep . || echo unknown
+}
+
+# The number of our emulator's latest boot in this job, 0 before the first.
+last_boot() {
+  local n=0
+  while [ -e "$emulator_files-$((n + 1)).log" ]; do n=$((n + 1)); done
+  echo "$n"
+}
+
+# Runs the emulator, records its pid, and once it ends writes how it ended to <status>, atomically. The caller starts
+# this in the background, so it outlives native.sh and device-lost can read how the emulator ended.
+watch_emulator() {
+  local status=$1 code=0 name
+  shift
+  "$@" &
+  echo $! > "$emulator_files.pid"
+  wait $! || code=$?
+  # bash reports a death by signal N as 128 + N, which `kill -l` names. An exit code that also names a signal, such as
+  # 139, reads the same way; one that names none, such as 255, stays an exit code.
+  if [ "$code" -gt 128 ] && name=$(kill -l "$code" 2> /dev/null); then
+    echo "was killed by signal $((code - 128)) (SIG$name)"
+  else
+    echo "exited with code $code"
+  fi > "$status.tmp"
+  mv "$status.tmp" "$status"
+}
+
+online_emulators() {
+  adb devices | sed -n 's/^\(emulator-[0-9]*\)[[:space:]]*device$/\1/p'
+}
+
+# The online emulator that runs our AVD, if any. Another emulator on the same adb is not ours to use.
+our_emulator() {
+  local serial name
+  for serial in $(online_emulators); do
+    name=$(timeout -k 1 10 adb -s "$serial" shell getprop ro.boot.qemu.avd_name 2> /dev/null | tr -d '\r') || true
+    if grep -qx "$avd" <<< "$name"; then
+      echo "$serial"
+      return
+    fi
+  done
+}
+
+# The first even console port from 5554 to 5584 where adb lists no emulator. An offline row counts: the emulator adb
+# lost may still hold its port.
+free_port() {
+  local devices port
+  devices=$(adb devices)
+  for port in $(seq 5554 2 5584); do
+    if ! grep -q "^emulator-${port}[[:space:]]" <<< "$devices"; then
+      echo "$port"
+      return
+    fi
+  done
+  die "adb lists an emulator on every console port from 5554 to 5584"
+}
+
 device_android() {
   export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
   mkdir -p "$ANDROID_AVD_HOME"
-  local avd=qa-android avds devices
+  local avds
   # Captured first: `grep -q` closing the pipe early fails the producer under pipefail.
   avds=$(avdmanager list avd -c)
   if ! grep -qx "$avd" <<< "$avds"; then
@@ -176,24 +302,37 @@ device_android() {
     mv "$config.tmp" "$config"
     echo "hw.keyboard=no" >> "$config"
   fi
-  local emulator_pid=
-  devices=$(adb devices)
-  if ! grep -q '^emulator-' <<< "$devices"; then
-    emulator -avd "$avd" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/qa-emulator.log 2>&1 &
-    emulator_pid=$!
+  local status='' serial port boot
+  serial=$(our_emulator)
+  # Our AVD must be online: an offline row is an emulator adb lost, and waiting for it to come back would take the
+  # whole 10-minute wait below.
+  if [ -z "$serial" ]; then
+    stop_emulator
+    # adb names an emulator after its console port, so the boot waits for that serial and takes no other emulator.
+    port=$(free_port)
+    serial=emulator-$port
+    boot=$(($(last_boot) + 1))
+    status=$emulator_files-$boot.status
+    # Neither is pinned, so an SDK update or a refreshed system image cache shows here.
+    echo "boot $boot: emulator $(pkg_revision "$(dirname "$(command -v emulator)")"), $android_image revision" \
+      "$(pkg_revision "${ANDROID_HOME:-}/${android_image//;//}")" >&2
+    # The watcher's output goes to the log too, so it never holds the caller's stdout or stderr open.
+    # swiftshader_indirect is deprecated and segfaulted mid-flow. If lavapipe crashes too, -gpu swangle is next:
+    # https://issuetracker.google.com/issues/583903265
+    watch_emulator "$status" emulator -avd "$avd" -port "$port" -no-window -no-audio -no-snapshot -no-boot-anim \
+      -gpu lavapipe > "$emulator_files-$boot.log" 2>&1 &
+    oom_kills > "$emulator_files.oom"
   fi
   # A dead emulator ends the wait at once.
-  local serial=
   for _ in $(seq 300); do
-    if [ -n "$emulator_pid" ] && ! kill -0 "$emulator_pid" 2> /dev/null; then
-      tail -30 /tmp/qa-emulator.log >&2
-      die "the emulator exited"
+    if [ -n "$status" ] && [ -f "$status" ]; then
+      crash_lines >&2
+      die "the emulator $(cat "$status")"
     fi
-    serial=$(adb devices | sed -n '/^emulator-[0-9]*[[:space:]]*device$/{s/[[:space:]].*//p;q;}')
-    [ -n "$serial" ] && break
+    grep -qxF "$serial" <<< "$(online_emulators)" && break
     sleep 2
   done
-  [ -n "$serial" ] || die "no emulator came online"
+  grep -qxF "$serial" <<< "$(online_emulators)" || die "no emulator came online"
   for _ in $(seq 180); do
     [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
     sleep 2
@@ -216,6 +355,30 @@ device_android() {
     adb -s "$serial" push "$file" /sdcard/Download/ >&2 || echo "warning: could not push $(basename "$file") to the emulator" >&2
   done
   echo "$serial"
+}
+
+# Safe on every leg, the real one too: nothing here holds a key or what the app showed, and only line numbers leave
+# the emulator's log. How the emulator ended comes from its .status file. adb gets its own hard kill: a nested
+# `timeout` runs in a process group of its own, which the caller's kill never reaches.
+device_lost() {
+  local serial=$1 seconds=$2 pid boot now status
+  pid=$(cat "$emulator_files.pid" 2> /dev/null) || pid=
+  boot=$(cat "$emulator_files.oom" 2> /dev/null) || boot=
+  now=$(oom_kills)
+  status=$emulator_files-$(last_boot).status
+  {
+    echo "adb lost $serial; adb's state for it now: $(timeout -k 1 "$seconds" adb -s "$serial" get-state 2>&1 || true)"
+    if [ -f "$status" ]; then
+      echo "the emulator (pid ${pid:-unknown}) $(cat "$status")"
+    elif [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
+      echo "the emulator (pid $pid) still runs"
+    else
+      echo "the emulator (pid ${pid:-unknown}) is gone, with no exit status recorded"
+    fi
+    free -m 2> /dev/null || true
+    if [ -n "$boot" ] && [ -n "$now" ]; then echo "OOM kills since the emulator booted: $((now - boot))"; fi
+    crash_lines
+  } >&2
 }
 
 # Starts the iOS stream into a fresh <file> and records its pid. It starts right after the
@@ -308,6 +471,23 @@ stop_logs() {
   rm -f "$1.pid" "$1.start"
 }
 
+# Unlike `logs`, it neither clears the device's log nor empties <file>, so what came before the loss stays in both.
+# The old stream is stopped only while its pid still writes <file>: adb's reset may have ended it long ago, and a pid
+# can be reused. Without /proc (macOS) it is left running. The command fails when the new stream has exited a second
+# later.
+resume_logs() {
+  local device=$1 file=$2 pid stream
+  pid=$(cat "$file.pid" 2> /dev/null) || pid=
+  if [ -n "$pid" ] && [ "/proc/$pid/fd/1" -ef "$file" ]; then kill "$pid" 2> /dev/null || true; fi
+  # -T 1 starts at the newest buffered entry, so earlier runs' lines are not streamed again. That one entry can show
+  # up twice in <file> when it matches the tag filter.
+  adb -s "$device" logcat -v epoch -T 1 -s 'Tauri/Console:*' >> "$file" 2>&1 &
+  stream=$!
+  echo "$stream" > "$file.pid"
+  sleep 1
+  kill -0 "$stream" 2> /dev/null || die "the new WebView log stream exited at once"
+}
+
 # Exits 0 only when the keyboard is open and the probe logged focus-covered for the Email field. The flow, log and
 # hierarchy stay in <out-dir>.
 control() {
@@ -380,7 +560,7 @@ verify_run() {
     --session "$session" --result "$result" ${original:+--original "$original"}
 }
 
-usage="usage: $0 config <platform> <out-json> [control] | build <platform> <out-dir> [onboarding] [control] | system-image | device <platform> | install <platform> <device> <app-path> | logs <platform> <device> <file> | wait-logs <device> <file> | stop-logs <file> | control <platform> <device> [out-dir] | verify-build <platform> <patch> <session> <out-dir> | verify-run <platform> <device> <app> <flow> <session> <out-json> [original-app]"
+usage="usage: $0 config <platform> <out-json> [control] | build <platform> <out-dir> [onboarding] [control] | system-image | device <platform> | device-lost <device> <seconds> | install <platform> <device> <app-path> | logs <platform> <device> <file> | wait-logs <device> <file> | stop-logs <file> | resume-logs <device> <file> | control <platform> <device> [out-dir] | verify-build <platform> <patch> <session> <out-dir> | verify-run <platform> <device> <app> <flow> <session> <out-json> [original-app]"
 [ $# -ge 1 ] || die "$usage"
 command=$1
 shift
@@ -397,6 +577,16 @@ fi
 if [ "$command" = wait-logs ]; then
   [ $# -eq 2 ] || die "$usage"
   wait_logs "$@"
+  exit
+fi
+if [ "$command" = device-lost ]; then
+  [ $# -eq 2 ] || die "$usage"
+  device_lost "$@"
+  exit
+fi
+if [ "$command" = resume-logs ]; then
+  [ $# -eq 2 ] || die "$usage"
+  resume_logs "$@"
   exit
 fi
 [ $# -ge 1 ] || die "$usage"

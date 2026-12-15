@@ -6,7 +6,7 @@ This module implements a waitlist system that gates access to Thunderbolt. Users
 
 ### POST `/v1/waitlist/join`
 
-The app's email sign-in entry point, not just a signup form. Both the sign-in form (`src/components/sign-in/use-sign-in-form-state.ts`, on first send and on resend) and the waitlist page (`src/waitlist/use-waitlist-state.ts`) post the same body here; the endpoint decides whether the address gets a verification code or a waitlist email.
+The app's email sign-in entry point, not just a signup form. Both the sign-in form (`src/components/sign-in/use-sign-in-form-state.ts`, on first send and on resend) and the shared onboarding and account form (`src/account-entry/use-account-entry-state.ts`) post the same body here; the endpoint decides whether the address gets a verification code or a waitlist email.
 
 **Request:**
 
@@ -67,6 +67,12 @@ The waitlist integrates with Better Auth's email OTP flow in `backend/src/auth/a
 6. An auto-approved domain short-circuits steps 3-5: a missing row is created as `approved`, a `pending` row is upgraded, and the OTP is sent
 
 `resolveApproval` (`routes.ts`) and the `sendVerificationOTP` callback on Better Auth's `emailOTP` plugin (`backend/src/auth/auth.ts`) reach the same decisions independently — Better Auth's own send-OTP endpoint is reachable directly, so the branch has to exist in both places rather than only on `/join`.
+
+## Membership at first sign-in
+
+The user row, and its organization membership, are created at the address's first sign-in, after the approval. The identity plugin's sign-in step turns the approved row into a membership with source `waitlist`, so an address approved at any time can sign in ([identity-and-access.md](../../../docs/internals/architecture/identity-and-access.md#admission-at-sign-in)).
+
+An address listed in `BOOTSTRAP_ADMIN_EMAILS`, one with a usable invitation, one on an org domain open to enrollment, and, with `OPEN_SIGNUP_ENABLED`, any address not on an IdP-claimed domain skip the waitlist: `admitsWithoutWaitlist` (`backend/src/identity/admission.ts`) lets them through in `resolveApproval`, `sendVerificationOTP` and the OTP before-hook, and no waitlist row is written. `WAITLIST_AUTO_APPROVE_DOMAINS` stays a waitlist-only bypass and never creates an org domain.
 
 ## Email Templates
 

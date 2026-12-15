@@ -34,7 +34,6 @@ type TestBinding = {
   readonly faux: ReturnType<typeof fauxProvider>
   readonly installedModels: MutableModels[]
   readonly attachedHarnesses: AgentHarness[]
-  readonly observedErrors: unknown[]
   readonly counts: {
     install: number
     attach: number
@@ -65,7 +64,6 @@ const createTestBinding = (
 
   const installedModels: MutableModels[] = []
   const attachedHarnesses: AgentHarness[] = []
-  const observedErrors: unknown[] = []
   const counts = { install: 0, attach: 0, unsubscribe: 0, dispose: 0 }
   const disposeFailures = [...(options.disposeFailures ?? [])]
 
@@ -96,9 +94,6 @@ const createTestBinding = (
         detachHook?.()
       }
     },
-    observePromptError: async (error) => {
-      observedErrors.push(error)
-    },
     dispose: async () => {
       options.events?.push(`${providerId}:dispose`)
       counts.dispose += 1
@@ -107,7 +102,7 @@ const createTestBinding = (
     },
   }
 
-  return { binding, faux, installedModels, attachedHarnesses, observedErrors, counts }
+  return { binding, faux, installedModels, attachedHarnesses, counts }
 }
 
 const runtimes: HarnessRuntime[] = []
@@ -361,18 +356,7 @@ describe('HarnessRuntime', () => {
     ])
   })
 
-  test('observes a returned prompt error exactly once', async () => {
-    const failedMessage = fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'credential rejected' })
-    const active = createTestBinding('profile-a', 'model-a', { responses: [failedMessage] })
-    const runtime = await createRuntime(active.binding)
-
-    const result = await runtime.prompt('fail')
-
-    expect(result.stopReason).toBe('error')
-    expect(active.observedErrors).toEqual([result])
-  })
-
-  test('observes a thrown prompt failure exactly once and rethrows it', async () => {
+  test('rethrows a thrown prompt failure', async () => {
     const promptFailure = new Error('before-agent-start failed')
     const active = createTestBinding('profile-a', 'model-a', {
       onAttach: (harness) =>
@@ -383,7 +367,6 @@ describe('HarnessRuntime', () => {
     const runtime = await createRuntime(active.binding)
 
     await expect(runtime.prompt('fail')).rejects.toThrow('before-agent-start failed')
-    expect(active.observedErrors).toHaveLength(1)
   })
 
   test('rejects concurrent prompt, switch, and deactivation from its own prompt-active state', async () => {
@@ -409,7 +392,6 @@ describe('HarnessRuntime', () => {
 
     expect(candidate.counts.dispose).toBe(1)
     expect(deactivatePersistCalls).toBe(0)
-    expect(active.observedErrors).toHaveLength(0)
 
     response.resolve(fauxAssistantMessage('done'))
     await promptPromise

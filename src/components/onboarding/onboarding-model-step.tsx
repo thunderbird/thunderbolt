@@ -60,7 +60,7 @@ const OnboardingModelStepContent = ({
 }: OnboardingModelStepProps & { otariEnabled: boolean; modelState: ReturnType<typeof useOnboardingModelState> }) => {
   const { t } = useLingui()
   const addProviderFormId = useId()
-  const { connectedProviders, isLoading, disconnectProvider } = modelState
+  const { connectedProviders, disconnectProvider } = modelState
   const serverState = useAccountConnectionState()
   const state = useOnboardingProviderState(
     connectedProviders,
@@ -79,7 +79,7 @@ const OnboardingModelStepContent = ({
     isPending: state.addForm.isPending,
     isFormValid: state.addForm.form.formState.isValid,
     provider: state.addForm.form.watch('provider'),
-    connectionStatus: state.addForm.connectionStatus,
+    connectionStatus: state.addForm.connection.status,
   })
   const providerName = state.provider === 'tinfoil' ? 'Tinfoil' : 'OpenRouter'
   const back = () => {
@@ -221,7 +221,7 @@ const OnboardingModelStepContent = ({
                   <>
                     <ProviderConnectionButton
                       isConnected={state.isConnected}
-                      isProcessing={busy || isLoading}
+                      isProcessing={busy}
                       connectLabel={t`Connect ${providerName}`}
                       connectedLabel={t`Connected`}
                       connectingLabel={state.isDisconnecting ? t`Disconnecting…` : t`Connecting…`}
@@ -282,13 +282,7 @@ const OnboardingModelStepContent = ({
           {state.view === 'other' && (
             <>
               <OnboardingStepHeader title={<Trans>Add a provider</Trans>} />
-              <AddModelForm
-                {...state.addForm}
-                id={addProviderFormId}
-                showFooter={false}
-                showSupportsTools={false}
-                onSubmit={(values) => state.addForm.onSubmit({ ...values, supportsTools: true })}
-              />
+              <AddModelForm {...state.addForm} id={addProviderFormId} showFooter={false} showSupportsTools={false} />
             </>
           )}
           {state.error && (
@@ -307,11 +301,7 @@ const OnboardingModelStepContent = ({
             if (serverState.isBusy) {
               return
             }
-            if (state.view === 'cloud') {
-              serverState.leaveSignIn()
-            } else {
-              state.cancelConnection()
-            }
+            state.cancelConnection()
             onSkip?.()
           }}
           showBack
@@ -320,10 +310,7 @@ const OnboardingModelStepContent = ({
           showContinue={state.view === 'choices' || state.view === 'other' || isConnectionStep}
           backDisabled={busy}
           continueDisabled={
-            busy ||
-            isLoading ||
-            (isConnectionStep && !state.isConnected) ||
-            (state.view === 'other' && addProviderDisabled)
+            busy || (isConnectionStep && !state.isConnected) || (state.view === 'other' && addProviderDisabled)
           }
         />
       </div>

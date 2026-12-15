@@ -60,7 +60,13 @@ import {
   supersededAppContextOutput,
 } from '@/mini-apps/mini-app-context-note'
 import { webToolNames } from '@/lib/tools'
-import { loadedToolNamesFromCalls, loadedToolNamesFromHistory, selectActiveToolNames } from '@/ai/load-tools-tool'
+import {
+  loadedToolNamesFromCalls,
+  loadedToolNamesFromHistory,
+  loadToolsToolName,
+  selectActiveToolNames,
+} from '@/ai/load-tools-tool'
+import { loadedToolNamesFromSearch, toolSearchToolName } from '@shared/tool-search-result'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -523,36 +529,80 @@ const buildHarnessRecord = async (
   return { harness, baseTools: harness.getTools(), systemPrompt }
 }
 
+/** Tools that stay active when the model searches for the rest: each is small and
+ *  is how the model reaches skills, the open Mini App, and connection tools. */
+const coreToolNames: ReadonlySet<string> = new Set(['skill', 'get_app_context', loadToolsToolName])
+
+/** The system note that tells a searching model which tools it can load. Small
+ *  models treat any tool name they see as callable, so the note says outright that
+ *  these cannot be called until `search_tools` loads them. */
+export const buildToolSearchNote = (deferredToolNames: readonly string[]): string =>
+  `# Tool search\nTo fit this model's context window, most tools are not loaded yet, and you cannot call a tool that is not loaded. To use one, first call \`${toolSearchToolName}\` with a few words describing the task or the tool's name. Then call the tool it loads on your next step. Never state a tool's result without calling it. Tools that need loading first: ${deferredToolNames.join(', ')}.`
+
 /** Refresh per-send prompt and app/MCP tool closures on a persistent harness.
- *  Connection tools start inactive unless an earlier turn in `messages` loaded them. */
+ *  Connection tools start inactive unless an earlier turn in `messages` loaded them.
+ *  When every other tool would leave no room for history in the model's window,
+ *  those start inactive too and `search_tools` loads them by description.
+ *  Returns the tools that started inactive, for {@link installToolLoader}. */
 const prepareHarnessForSend = async (
   agentCore: AgentCoreModule,
   record: HarnessRecord,
   config: PreparedAiRequestConfig,
   messages: readonly ThunderboltUIMessage[],
   notes: readonly string[],
-): Promise<void> => {
+): Promise<ReadonlySet<string>> => {
   record.systemPrompt.current = composeAppHarnessSystemPrompt(config, notes)
-  const tools = await agentCore.toPiAgentTools(config.toolset)
-  const allTools = [...record.baseTools, ...tools]
-  const activeToolNames =
-    config.model.toolUsage === 0
-      ? []
-      : selectActiveToolNames(
-          allTools.map((tool) => tool.name),
-          config.connectionToolNames,
-          loadedToolNamesFromHistory(messages, config.connectionToolNames),
-        )
-  await record.harness.setTools(allTools, activeToolNames)
+  const appTools = [...record.baseTools, ...(await agentCore.toPiAgentTools(config.toolset))]
+  if (config.model.toolUsage === 0) {
+    await record.harness.setTools(appTools, [])
+    return new Set()
+  }
+  const eagerTools = appTools.filter(({ name }) => !config.connectionToolNames.has(name))
+  const searching = agentCore.shouldSearchTools(
+    record.harness.getModel().contextWindow,
+    agentCore.estimatePromptOverhead(record.systemPrompt.current, eagerTools),
+  )
+  if (!searching) {
+    const deferred = config.connectionToolNames
+    const loaded = loadedToolNamesFromHistory(messages, deferred)
+    await record.harness.setTools(
+      appTools,
+      selectActiveToolNames(
+        appTools.map(({ name }) => name),
+        deferred,
+        loaded,
+      ),
+    )
+    return deferred
+  }
+  const deferredTools = appTools.filter(({ name }) => !coreToolNames.has(name))
+  const deferred = new Set(deferredTools.map(({ name }) => name))
+  const builtInNames = deferredTools.map(({ name }) => name).filter((name) => !config.connectionToolNames.has(name))
+  record.systemPrompt.current = composeAppHarnessSystemPrompt(config, [buildToolSearchNote(builtInNames), ...notes])
+  const allTools = [...appTools, agentCore.createToolSearchTool(() => deferredTools)]
+  const loaded = loadedToolNamesFromHistory(messages, deferred)
+  await record.harness.setTools(
+    allTools,
+    selectActiveToolNames(
+      allTools.map(({ name }) => name),
+      deferred,
+      loaded,
+    ),
+  )
+  return deferred
 }
 
-/** Activate connection tools as `load_tools` calls succeed during a turn. Returns the unsubscribe. */
-const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlySet<string>): (() => void) => {
-  if (connectionToolNames.size === 0) {
+/** Activate deferred tools as `load_tools` and `search_tools` calls succeed during a turn. Returns the unsubscribe. */
+const installToolLoader = (harness: AgentHarness, deferredToolNames: ReadonlySet<string>): (() => void) => {
+  if (deferredToolNames.size === 0) {
     return () => undefined
   }
   return harness.on('tool_result', async (event) => {
-    const loaded = event.isError ? [] : loadedToolNamesFromCalls([event], connectionToolNames)
+    const searched =
+      event.toolName === toolSearchToolName
+        ? loadedToolNamesFromSearch(event.details).filter((name) => deferredToolNames.has(name))
+        : []
+    const loaded = event.isError ? [] : [...loadedToolNamesFromCalls([event], deferredToolNames), ...searched]
     if (loaded.length === 0) {
       return undefined
     }
@@ -827,7 +877,7 @@ const fetchViaHarness = async (
   init.signal?.throwIfAborted()
   await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
   init.signal?.throwIfAborted()
-  await prepareHarnessForSend(agentCore, record, config, messages, notes)
+  const deferredToolNames = await prepareHarnessForSend(agentCore, record, config, messages, notes)
   init.signal?.throwIfAborted()
   // Not fatal: workspace copies are a cache of IndexedDB and the prompt keeps the preview.
   const failures = await agentCore.writeAgentWorkspaceFiles(context.threadId, files)
@@ -854,7 +904,7 @@ const fetchViaHarness = async (
           throw new Error('Web tool budget exhausted. Retry manually to start a new research attempt.')
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
-        const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
+        const removeToolLoader = installToolLoader(harness, deferredToolNames)
         const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
           signal: init.signal ?? undefined,
           overheadTokens: estimateHarnessOverhead(agentCore, record),

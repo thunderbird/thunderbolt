@@ -78,6 +78,8 @@ import type { AttestedTinfoilClient } from '@/attestation/tinfoil'
 const noopFetch = (async () => new Response('')) as PiModelDescriptor['fetch']
 const compactionStub = {
   setReasoningEffort: async () => {},
+  // An unknown window never searches for tools, so these fakes keep every tool active.
+  getModel: () => ({ contextWindow: 0 }),
   subscribe: () => () => {},
   getActiveTools: () => [],
   compaction: {
@@ -427,7 +429,14 @@ const tinfoilContext = (model: Model, overrides: Partial<AgentAdapterContext> = 
     ...overrides,
   }) as AgentAdapterContext
 
-const tinfoilAgentCore = {} as Parameters<typeof resolvePiModel>[0]
+/** The real tool-search helpers every send reaches through the agent-core module. */
+const toolSearchAgentCore = {
+  estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+  shouldSearchTools: realAgentCore.shouldSearchTools,
+  createToolSearchTool: realAgentCore.createToolSearchTool,
+}
+
+const tinfoilAgentCore = { ...toolSearchAgentCore } as unknown as Parameters<typeof resolvePiModel>[0]
 
 const requireDescriptor = <Kind extends PiModelDescriptor['kind']>(
   resolved: ResolvedPiModel | null,
@@ -1059,6 +1068,113 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(toolResult).toBeUndefined()
   })
 
+  it('defers every non-core tool behind search_tools when all of them would not fit the window', async () => {
+    const model = tinfoilModel({ toolUsage: 1 })
+    const toolNames = ['weather', 'render_html', 'load_tools', 'notion_search']
+    const config = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: Object.fromEntries(toolNames.map((name) => [name, {} as never])),
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set(['notion_search']),
+      // About 10K tokens, so a 16K window has no room for history beside every tool.
+      stableSystemPrompt: 'x'.repeat(30_000),
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+    } satisfies PreparedAiRequestConfig
+    const active = { names: [] as string[] }
+    const activeCalls: string[][] = []
+    const registered = { names: [] as string[] }
+    const systemPrompt = { read: () => '' }
+    let toolResult: ((event: unknown) => Promise<unknown>) | undefined
+    const harness = {
+      ...compactionStub,
+      getModel: () => ({ contextWindow: 16_384 }),
+      getTools: () => [{ name: 'read', description: '' } as AgentTool, { name: 'bash', description: '' } as AgentTool],
+      getActiveTools: () => active.names.map((name) => ({ name }) as AgentTool),
+      setTools: async (tools: AgentTool[], names: string[]) => {
+        registered.names = tools.map(({ name }) => name)
+        active.names = names
+        activeCalls.push(names)
+      },
+      setActiveTools: async (names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      prompt: async () => {
+        await toolResult?.({ toolName: 'search_tools', details: { loaded: ['render_html', 'nope'] }, isError: false })
+        await toolResult?.({ toolName: 'search_tools', details: { loaded: ['weather'] }, isError: true })
+      },
+      waitForIdle: async () => {},
+      on: (type: string, handler: (event: unknown) => Promise<unknown>) => {
+        if (type === 'tool_result') {
+          toolResult = handler
+        }
+        return () => {
+          toolResult = undefined
+        }
+      },
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    }
+    const agentCore = {
+      ...tinfoilAgentCore,
+      buildAppHarness: async (options: BuildAppHarnessOptions) => {
+        systemPrompt.read = options.systemPrompt as () => string
+        return harness as never
+      },
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => toolNames.map((name) => ({ name, description: `${name} tool` }) as AgentTool),
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: async (controller) => {
+            await runPrompt()
+            controller.close()
+          },
+        }),
+    } as never
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      aiFetch: mock(async () => new Response('legacy')),
+      loadAgentCore: async () => agentCore,
+      prepareConfig: async () => config,
+      getSystemTinfoilClient: async () => createAttestedClient(),
+    })
+    const searchPart = {
+      type: 'tool-search_tools',
+      toolCallId: 'call-1',
+      state: 'output-available',
+      input: { query: 'run a command' },
+      output: { content: [{ type: 'text', text: 'Loaded these tools.' }], details: { loaded: ['bash'] } },
+    }
+
+    const response = await adapter.fetch(
+      {
+        body: JSON.stringify({
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'run ls' }] },
+            { id: 'a1', role: 'assistant', parts: [searchPart, { type: 'text', text: 'done' }] },
+            { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'now make a page' }] },
+          ],
+        }),
+      },
+      tinfoilContext(model),
+    )
+    await response.text()
+
+    expect(registered.names).toContain('search_tools')
+    expect(activeCalls).toEqual([
+      ['bash', 'load_tools', 'search_tools'],
+      ['bash', 'load_tools', 'search_tools', 'render_html'],
+    ])
+    expect(systemPrompt.read()).toContain('Tools that need loading first: read, bash, weather, render_html.')
+    expect(toolResult).toBeUndefined()
+  })
+
   it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {
     const model = {
       id: 'model-1',
@@ -1098,6 +1214,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       env: { remove: async () => {} },
     } as never
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: async (options: BuildAppHarnessOptions) => {
         systemPrompt = options.systemPrompt as () => string
@@ -1259,6 +1376,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       return harness
     }
     const agentCore: Awaited<ReturnType<NonNullable<BuiltInAdapterOptions['loadAgentCore']>>> = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: buildHarness,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
@@ -1894,6 +2012,7 @@ describe('createBuiltInAdapter stop', () => {
     } as unknown as AgentHarness
     const signals: Array<AbortSignal | undefined> = []
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: async () => harness,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
@@ -2403,6 +2522,7 @@ describe('built-in adapter lifetime ownership', () => {
       removed.resolve()
     })
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: build,
       removeAgentWorkspace: remove,

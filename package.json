@@ -49,6 +49,8 @@
     "eval": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/run.ts",
     "eval:memory": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/memory-run.ts",
     "eval:memory:compact": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/memory-compaction-run.ts",
+    "eval:tool-search": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/tool-search-run.ts",
+    "eval:tool-overhead": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/tool-overhead-probe.ts",
     "eval:baseline": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/baseline-cli.ts generate",
     "eval:compare": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/baseline-cli.ts compare",
     "eval:calibrate": "bun --preload ./scripts/lingui-macro-bun-shim.ts src/ai/eval/calibrate.ts",

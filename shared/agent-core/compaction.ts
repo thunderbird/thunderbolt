@@ -166,7 +166,7 @@ const typicalSummaryTokens = 1_000
  * bring the context under the threshold, so every request would pay for a summary
  * while Pi shrinks the replies until the model can no longer answer.
  */
-const leavesRoomForHistory = (contextWindow: number, overheadTokens: number): boolean =>
+export const leavesRoomForHistory = (contextWindow: number, overheadTokens: number): boolean =>
   compactionThreshold(contextWindow) - overheadTokens >= typicalSummaryTokens + recentContextBudget(contextWindow)
 
 /**

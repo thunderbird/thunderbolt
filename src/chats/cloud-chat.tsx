@@ -6,22 +6,23 @@ import { useSyncStream } from '@powersync/react'
 import { Trans } from '@lingui/react/macro'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { SyncSetupModal } from '@/components/sync-setup/sync-setup-modal'
-import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
+import { useAuth, useSignInModal } from '@/contexts'
+import { setSyncSetupPending } from '@/stores/sync-setup-store'
 import { PageFallback } from '@/loading'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 
 /** Minimal deployments hide Settings, so setup must be reachable from chat itself. */
 const EnableCloudSync = () => {
-  const { syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } = useSyncEnabledToggle()
+  const { data: session, isPending } = useAuth().useSession()
+  const { openSignInModal } = useSignInModal()
+  const signedIn = session?.user && !session.user.isAnonymous
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
       <Trans>Set up encrypted sync to use cloud storage.</Trans>
-      <Button onClick={() => void handleSyncToggle(true)}>
-        <Trans>Enable cloud sync</Trans>
+      <Button disabled={isPending} onClick={signedIn ? () => setSyncSetupPending(true) : openSignInModal}>
+        {signedIn ? <Trans>Enable cloud sync</Trans> : <Trans>Sign in</Trans>}
       </Button>
-      <SyncSetupModal open={syncSetupOpen} onOpenChange={setSyncSetupOpen} onComplete={handleSyncSetupComplete} />
     </div>
   )
 }

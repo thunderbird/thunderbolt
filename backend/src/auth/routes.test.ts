@@ -95,7 +95,11 @@ describe('Authentication Routes', () => {
       const response = await app.handle(new Request('http://localhost/auth/google/config'))
       expect(response.status).toBe(200)
       const body = await response.json()
-      expect(body).toEqual({ client_id: 'test-google-client-id', configured: true, mcp_services: ['gmail', 'calendar'] })
+      expect(body).toEqual({
+        client_id: 'test-google-client-id',
+        configured: true,
+        mcp_services: ['gmail', 'calendar'],
+      })
     })
 
     it('returns configured: false for Google /config when secret is empty', async () => {
@@ -109,7 +113,11 @@ describe('Authentication Routes', () => {
       const response = await app.handle(new Request('http://localhost/auth/google/config'))
       expect(response.status).toBe(200)
       const body = await response.json()
-      expect(body).toEqual({ client_id: 'test-google-client-id', configured: false, mcp_services: ['gmail', 'calendar'] })
+      expect(body).toEqual({
+        client_id: 'test-google-client-id',
+        configured: false,
+        mcp_services: ['gmail', 'calendar'],
+      })
     })
 
     it('returns configured: false for Google /config when both empty', async () => {

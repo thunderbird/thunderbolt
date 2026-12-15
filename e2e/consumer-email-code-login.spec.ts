@@ -44,9 +44,9 @@ const requestModalCode = async (page: Page) => {
   await expect(page.getByPlaceholder('Email', { exact: true })).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('show_sign_in_modal')))
   const dialog = page.getByRole('dialog')
-  await dialog.getByPlaceholder('Email address', { exact: true }).fill(`e2e-${crypto.randomUUID()}@thunderbolt.test`)
+  await dialog.getByPlaceholder('Email', { exact: true }).fill(`e2e-${crypto.randomUUID()}@thunderbolt.test`)
   const requested = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/waitlist/join')
-  await dialog.getByRole('button', { name: 'Send Magic Link', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
   expect((await requested).ok()).toBe(true)
   await expect(dialog.locator('input[data-input-otp]')).toBeEnabled()
   return dialog
@@ -63,7 +63,7 @@ test('anonymous user signs in with the code sent by email and lands on the chat'
   expect(errors).toEqual([])
 })
 
-// At mobile width the modal pins its close button top-left, where this step's back button sits.
+// Cancellation and retry must work in both responsive modal layouts.
 for (const viewport of [
   { width: 1280, height: 900 },
   { width: 390, height: 844 },
@@ -79,33 +79,35 @@ for (const viewport of [
       await expect(dialog.getByText('Verifying…', { exact: true })).toBeVisible()
       const aborted = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/sign-in/email-otp'))
       await dialog.getByRole('button', { name: 'Go back', exact: true }).click()
-      await expect(dialog.getByPlaceholder('Email address', { exact: true })).toBeVisible()
+      await expect(dialog.getByPlaceholder('Email', { exact: true })).toBeVisible()
       await verification.release()
       expect((await aborted).failure()).not.toBeNull()
 
       await expectNoPublishedSession(page)
       await expect(page.locator('textarea')).toHaveCount(0)
-      await expect(dialog.getByRole('button', { name: 'Send Magic Link', exact: true })).toBeEnabled()
+      await expect(dialog.getByPlaceholder('Email', { exact: true })).toHaveValue('')
+      await dialog.getByPlaceholder('Email', { exact: true }).fill(`retry-${crypto.randomUUID()}@thunderbolt.test`)
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled()
     })
   })
 }
 
-test('leaving the waitlist during OTP verification aborts without publishing its session', async ({ page }) => {
+test('leaving account entry during OTP verification aborts without publishing its session', async ({ page }) => {
   const verification = await holdVerificationResponse(page)
   await enterEmailCode(page)
   await verification.ready
   const aborted = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/sign-in/email-otp'))
   // Drive the router in the same document: a full page navigation would abort
-  // fetch itself and hide missing cleanup in the unmounted waitlist form.
+  // fetch itself and hide missing cleanup in the unmounted account form.
   await page.evaluate(() => {
-    history.pushState(history.state, '', '/signed-out')
+    history.pushState(history.state, '', '/not-found')
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
-  await expect(page.getByRole('heading', { name: 'Signed Out', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Not Found', exact: true })).toBeVisible()
   await verification.release()
   expect((await aborted).failure()).not.toBeNull()
   await expectNoPublishedSession(page)
-  await expect(page).toHaveURL(/\/signed-out$/)
+  await expect(page).toHaveURL(/\/not-found$/)
 })
 
 test('a pending resend disables code entry and a failed resend preserves verification', async ({ page }) => {
@@ -128,7 +130,9 @@ test('a pending resend disables code entry and a failed resend preserves verific
   await expect(dialog.getByRole('button', { name: 'Go back', exact: true })).toBeEnabled()
 
   failResend.resolve()
-  await expect(dialog.getByText('Resend temporarily unavailable.', { exact: true })).toBeVisible()
+  await expect(
+    dialog.getByText('Failed to resend verification code. Please check your connection.', { exact: true }),
+  ).toBeVisible()
   await expect(otp).toBeEnabled()
   await expect(otp).toHaveValue('')
   await expect(dialog.getByRole('button', { name: 'Resend Email', exact: true })).toBeEnabled()

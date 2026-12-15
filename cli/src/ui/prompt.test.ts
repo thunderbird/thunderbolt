@@ -59,6 +59,23 @@ test('SIGINT aborts pending input and removes its scoped listener on close', asy
   expect(interrupts.listenerCount('SIGINT')).toBe(0)
 })
 
+test('Ctrl+C typed into a raw TTY cancels work while no question is pending', async () => {
+  const input = new PassThrough()
+  Object.defineProperty(input, 'isTTY', { value: true })
+  Object.defineProperty(input, 'setRawMode', { value: () => input })
+  const terminal = createTerminalIOFromStreams(input, new PassThrough(), { signalSource: new EventEmitter() })
+  // Answer one question first, as the REPL does before it runs /compact.
+  const command = terminal.readLine('› ')
+  input.write('/compact\r')
+  await expect(command).resolves.toBe('/compact')
+  const cancelled = new Promise((resolve) => terminal.signal.addEventListener('abort', resolve, { once: true }))
+
+  input.write('\x03')
+
+  await cancelled
+  expect(terminal.signal.aborted).toBeTrue()
+})
+
 test('Ctrl-D ends input without cancelling non-interactive work', async () => {
   const input = new PassThrough()
   const interrupts = new EventEmitter()

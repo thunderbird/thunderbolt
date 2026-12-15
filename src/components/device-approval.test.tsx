@@ -195,9 +195,9 @@ describe('DeviceApproval', () => {
       await flush()
 
       expect(screen.getByText('Sign in to continue')).toBeInTheDocument()
-      expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Connect to Thunderbolt' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-      expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
       expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
       expect(fetch).not.toHaveBeenCalled()
     })
@@ -318,13 +318,13 @@ describe('DeviceApproval', () => {
       rerender()
       await flush()
 
-      expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
       expect(screen.queryByText('Approve CLI sign-in?')).not.toBeInTheDocument()
 
-      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' }), { key: 'Escape' })
       await flush()
 
-      expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Connect to Thunderbolt' })).not.toBeInTheDocument()
       expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
     })
 
@@ -336,7 +336,7 @@ describe('DeviceApproval', () => {
       act(() => {
         window.dispatchEvent(new CustomEvent(showSignInModalEvent))
       })
-      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' }), { key: 'Escape' })
       await flush()
 
       fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
@@ -461,7 +461,7 @@ describe('DeviceApproval', () => {
       act(() => {
         window.dispatchEvent(new CustomEvent(showSignInModalEvent))
       })
-      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' }), { key: 'Escape' })
       await flush()
       expect(localStorage.getItem('device_approval_return')).toContain('"/device"')
 
@@ -610,7 +610,7 @@ describe('DeviceApproval', () => {
       act(() => {
         window.dispatchEvent(new CustomEvent(showSignInModalEvent))
       })
-      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' }), { key: 'Escape' })
       await flush()
       expect(localStorage.getItem('device_approval_return')).toContain('WRONG123')
 

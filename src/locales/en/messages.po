@@ -45,6 +45,22 @@ msgid_plural "# attachments it refers to are not in the file, so they won't open
 msgstr[0] "# attachment it refers to is not in the file, so it won't open."
 msgstr[1] "# attachments it refers to are not in the file, so they won't open."
 
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+or+unsupported+content+part+skipped.%7D+other+%7B%23+attachments+or+unsupported+content+parts+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# attachment or unsupported content part skipped."
+#~ msgid_plural "# attachments or unsupported content parts skipped."
+#~ msgstr[0] "# attachment or unsupported content part skipped."
+#~ msgstr[1] "# attachments or unsupported content parts skipped."
+
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment%2C+such+as+an+image+or+file%7D+other+%7B%23+attachments%2C+such+as+images+or+files%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# attachment, such as an image or file"
+#~ msgid_plural "# attachments, such as images or files"
+#~ msgstr[0] "# attachment, such as an image or file"
+#~ msgstr[1] "# attachments, such as images or files"
+
 #. placeholder {0}: review.attempts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attempt%7D+other+%7B%23+attempts%7D%7D&pluralize_on=0
 #: admin/screens/members/link-review-panel.tsx
@@ -87,6 +103,14 @@ msgid_plural "# earlier versions"
 msgstr[0] "# earlier version"
 msgstr[1] "# earlier versions"
 
+#. placeholder {0}: stats.inputConversations - stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+empty+conversation+skipped.%7D+other+%7B%23+empty+conversations+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# empty conversation skipped."
+#~ msgid_plural "# empty conversations skipped."
+#~ msgstr[0] "# empty conversation skipped."
+#~ msgstr[1] "# empty conversations skipped."
+
 #. placeholder {0}: leftOut.missingResults
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+formula+with+no+saved+result%7D+other+%7B%23+formulas+with+no+saved+result%7D%7D&pluralize_on=0
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -102,6 +126,14 @@ msgid "# hidden sheet"
 msgid_plural "# hidden sheets"
 msgstr[0] "# hidden sheet"
 msgstr[1] "# hidden sheets"
+
+#. placeholder {0}: files.omitted
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+image+or+file+that+isn%27t+in+the+export+or+can%27t+be+stored%7D+other+%7B%23+images+or+files+that+aren%27t+in+the+export+or+can%27t+be+stored%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# image or file that isn't in the export or can't be stored"
+msgid_plural "# images or files that aren't in the export or can't be stored"
+msgstr[0] "# image or file that isn't in the export or can't be stored"
+msgstr[1] "# images or files that aren't in the export or can't be stored"
 
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+item+selected%7D+other+%7B%23+items+selected%7D%7D&pluralize_on=0
@@ -136,6 +168,30 @@ msgid_plural "# members"
 msgstr[0] "# member"
 msgstr[1] "# members"
 
+#. placeholder {0}: stats.unselectedNodes
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+entry+from+other+branches+skipped.%7D+other+%7B%23+message+entries+from+other+branches+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# message entry from other branches skipped."
+#~ msgid_plural "# message entries from other branches skipped."
+#~ msgstr[0] "# message entry from other branches skipped."
+#~ msgstr[1] "# message entries from other branches skipped."
+
+#. placeholder {0}: stats.unselectedNodes
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+from+an+edited+or+regenerated+version%7D+other+%7B%23+messages+from+edited+or+regenerated+versions%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# message from an edited or regenerated version"
+msgid_plural "# messages from edited or regenerated versions"
+msgstr[0] "# message from an edited or regenerated version"
+msgstr[1] "# messages from edited or regenerated versions"
+
+#. placeholder {0}: stats.importedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+will+be+imported.%7D+other+%7B%23+messages+will+be+imported.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# message will be imported."
+#~ msgid_plural "# messages will be imported."
+#~ msgstr[0] "# message will be imported."
+#~ msgstr[1] "# messages will be imported."
+
 #. placeholder {0}: sensitive.modelsWithOwnUrl.count
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -168,6 +224,14 @@ msgstr[1] "# saved API keys or tokens"
 #~ msgstr[0] "# selected"
 #~ msgstr[1] "# selected"
 
+#. placeholder {0}: stats.omittedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%2C+system+or+empty+message%7D+other+%7B%23+tool%2C+system+or+empty+messages%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# tool, system or empty message"
+msgid_plural "# tool, system or empty messages"
+msgstr[0] "# tool, system or empty message"
+msgstr[1] "# tool, system or empty messages"
+
 #. placeholder {0}: tools.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%7D+other+%7B%23+tools%7D%7D&pluralize_on=0
 #: src/components/available-tools.tsx
@@ -175,6 +239,22 @@ msgid "# tool"
 msgid_plural "# tools"
 msgstr[0] "# tool"
 msgstr[1] "# tools"
+
+#. placeholder {0}: stats.omittedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+unsupported+or+empty+message+skipped.%7D+other+%7B%23+unsupported+or+empty+messages+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "# unsupported or empty message skipped."
+#~ msgid_plural "# unsupported or empty messages skipped."
+#~ msgstr[0] "# unsupported or empty message skipped."
+#~ msgstr[1] "# unsupported or empty messages skipped."
+
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+voice+recording+or+other+unsupported+part%7D+other+%7B%23+voice+recordings+or+other+unsupported+parts%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# voice recording or other unsupported part"
+msgid_plural "# voice recordings or other unsupported parts"
+msgstr[0] "# voice recording or other unsupported part"
+msgstr[1] "# voice recordings or other unsupported parts"
 
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
@@ -184,6 +264,14 @@ msgstr[1] "# tools"
 #~ msgstr[0] "Ask about it"
 #~ msgstr[1] "Ask about them"
 
+#. placeholder {0}: conversations.stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BImport+%23+conversation+from+%7BconversationSource%7D%3F%7D+other+%7BImport+%23+conversations+from+%7BconversationSource%7D%3F%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "Import # conversation from {conversationSource}?"
+msgid_plural "Import # conversations from {conversationSource}?"
+msgstr[0] "Import # conversation from {conversationSource}?"
+msgstr[1] "Import # conversations from {conversationSource}?"
+
 #. placeholder {0}: files.toRestore
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BIt+also+holds+%23+attachment+%28%7Bsize%7D%29.%7D+other+%7BIt+also+holds+%23+attachments+%28%7Bsize%7D%29.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/import-confirm-step.tsx
@@ -192,6 +280,14 @@ msgid_plural "It also holds # attachments ({size})."
 msgstr[0] "It also holds # attachment ({size})."
 msgstr[1] "It also holds # attachments ({size})."
 
+#. placeholder {0}: stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+export+contains+%23+readable+conversation.%7D+other+%7BThis+export+contains+%23+readable+conversations.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "This export contains # readable conversation."
+#~ msgid_plural "This export contains # readable conversations."
+#~ msgstr[0] "This export contains # readable conversation."
+#~ msgstr[1] "This export contains # readable conversations."
+
 #. placeholder {0}: pendingChat.messageCount
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+message.%7D+other+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+messages.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/import-confirm-step.tsx
@@ -199,6 +295,12 @@ msgid "This file contains the chat “{pendingChatTitle}” with # message."
 msgid_plural "This file contains the chat “{pendingChatTitle}” with # messages."
 msgstr[0] "This file contains the chat “{pendingChatTitle}” with # message."
 msgstr[1] "This file contains the chat “{pendingChatTitle}” with # messages."
+
+#. placeholder {0}: formatters.number(files.imported)
+#. placeholder {1}: formatters.fileSize(files.bytes)
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
 
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-page.tsx
@@ -235,6 +337,10 @@ msgstr "{appName} (hosted, private)"
 #: src/components/memory-default-notice/memory-default-notice.tsx
 msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
 msgstr "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "{appName} is free to use without an account. It runs on your device as a client for the AI and search providers you connect. Those providers may charge for usage."
+msgstr "{appName} is free to use without an account. It runs on your device as a client for the AI and search providers you connect. Those providers may charge for usage."
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
@@ -334,6 +440,13 @@ msgstr[1] "# skills reference this. If you disable it, they may no longer resolv
 msgid "{day}, selected"
 msgstr "{day}, selected"
 
+#. js-lingui:icu=%7BemptyConversations%2C+plural%2C+one+%7B%23+conversation+with+nothing+to+import%7D+other+%7B%23+conversations+with+nothing+to+import%7D%7D&pluralize_on=emptyConversations
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# conversation with nothing to import"
+msgid_plural "# conversations with nothing to import"
+msgstr[0] "# conversation with nothing to import"
+msgstr[1] "# conversations with nothing to import"
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -385,6 +498,13 @@ msgid "# attachment wasn't on this device, so it isn't in the file."
 msgid_plural "# attachments weren't on this device, so they aren't in the file."
 msgstr[0] "# attachment wasn't on this device, so it isn't in the file."
 msgstr[1] "# attachments weren't on this device, so they aren't in the file."
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+file+couldn%27t+be+read+from+the+export%2C+so+it+wasn%27t+imported.%7D+other+%7B%23+files+couldn%27t+be+read+from+the+export%2C+so+they+weren%27t+imported.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# file couldn't be read from the export, so it wasn't imported."
+msgid_plural "# files couldn't be read from the export, so they weren't imported."
+msgstr[0] "# file couldn't be read from the export, so it wasn't imported."
+msgstr[1] "# files couldn't be read from the export, so they weren't imported."
 
 #. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+file+wasn%27t+in+the+backup%2C+so+it+won%27t+open.%7D+other+%7B%23+files+weren%27t+in+the+backup%2C+so+they+won%27t+open.%7D%7D&pluralize_on=missing
 #: src/settings/data-transfer/import-done-step.tsx
@@ -594,6 +714,10 @@ msgstr "A new version is available. See the update prompt to install."
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 
+#: src/skills/skill-management-tools.ts
+#~ msgid "A skill named \"{slug}\" already exists."
+#~ msgstr "A skill named \"{slug}\" already exists."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
@@ -710,8 +834,8 @@ msgstr "Add <0>~/.local/bin</0> to your PATH, then restart your shell:"
 #~ msgstr "Add a domain, verify it, then let people on it join or hand it to an identity provider."
 
 #: src/components/onboarding/onboarding-model-step.tsx
-msgid "Add a model"
-msgstr "Add a model"
+#~ msgid "Add a model"
+#~ msgstr "Add a model"
 
 #: src/tasks/index.tsx
 msgid "Add a new task…"
@@ -724,6 +848,10 @@ msgstr "Add a passkey"
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #~ msgid "Add a passkey to sign in with your fingerprint, face, or device PIN instead of an email code. You can always use your email too."
 #~ msgstr "Add a passkey to sign in with your fingerprint, face, or device PIN instead of an email code. You can always use your email too."
+
+#: src/components/onboarding/onboarding-model-step.tsx
+msgid "Add a provider"
+msgstr "Add a provider"
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Add a provider in your Otari workspace, then refresh to choose a model."
@@ -752,7 +880,6 @@ msgstr "Add Agent"
 msgid "Add another instance via API key"
 msgstr "Add another instance via API key"
 
-#: src/components/chat/chat-model-setup.tsx
 #: src/settings/connections/connections-list.tsx
 #: src/settings/memory-connections/memory-connections.tsx
 #: src/settings/search/index.tsx
@@ -1534,7 +1661,7 @@ msgstr "Built-in skill · Read-only"
 #~ msgid "by <0/>"
 #~ msgstr "by <0/>"
 
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 
@@ -1589,6 +1716,7 @@ msgstr "Can't reach the admin server. Connect to your organization's private net
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/step-up-code-dialog.tsx
 #: src/components/sync-enable-warning-dialog.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/telemetry-required-modal.tsx
 #: src/components/telemetry-warning-modal.tsx
 #: src/components/ui/chat-nav-button.tsx
@@ -1636,8 +1764,8 @@ msgid "Change Recovery Phrase"
 msgstr "Change Recovery Phrase"
 
 #: src/components/server-connection/change-server-button.tsx
-msgid "Change server"
-msgstr "Change server"
+#~ msgid "Change server"
+#~ msgstr "Change server"
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "Change your recovery phrase?"
@@ -1694,6 +1822,7 @@ msgstr "ChatGPT sign-in is available in the desktop app. You can use an OpenAI A
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/conversation-import-summary.tsx
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Chats"
 msgstr "Chats"
@@ -1724,6 +1853,7 @@ msgstr "Check now"
 #~ msgstr "Check that every fact is preserved. Nothing changes until you apply."
 
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Check the backend logs"
 msgstr "Check the backend logs"
 
@@ -1739,12 +1869,17 @@ msgstr "Check your connection and open the file again, or download it to open it
 msgid "Check your connection and open the file again, or download it to open it in a word processor."
 msgstr "Check your connection and open the file again, or download it to open it in a word processor."
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Check your connection and try again, or close this window to set up sync later."
+msgstr "Check your connection and try again, or close this window to set up sync later."
+
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Check your connection and try again."
 msgstr "Check your connection and try again."
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
-#: src/waitlist/waitlist-content.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Check your email"
 msgstr "Check your email"
 
@@ -1804,8 +1939,8 @@ msgid "Choose a provider"
 msgstr "Choose a provider"
 
 #: src/components/onboarding/onboarding-model-step.tsx
-msgid "Choose a provider to power your agents."
-msgstr "Choose a provider to power your agents."
+#~ msgid "Choose a provider to power your agents."
+#~ msgstr "Choose a provider to power your agents."
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Choose agent"
@@ -1823,6 +1958,10 @@ msgstr "Choose an icon for {label}"
 msgid "Choose an identity provider"
 msgstr "Choose an identity provider"
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Choose an import file."
+msgstr "Choose an import file."
+
 #: src/components/ui/searchable-menu/searchable-menu.tsx
 msgid "Choose an option"
 msgstr "Choose an option"
@@ -1832,8 +1971,8 @@ msgid "Choose ChatGPT account"
 msgstr "Choose ChatGPT account"
 
 #: src/components/server-connection/server-connection-modal.tsx
-msgid "Choose Cloud or Enterprise to connect your account."
-msgstr "Choose Cloud or Enterprise to connect your account."
+#~ msgid "Choose Cloud or Enterprise to connect your account."
+#~ msgstr "Choose Cloud or Enterprise to connect your account."
 
 #: src/components/chat/effort-selector/effort-controls.tsx
 #: src/components/chat/effort-selector/effort-selector.tsx
@@ -1853,8 +1992,12 @@ msgid "Choose how to sign in"
 msgstr "Choose how to sign in"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Choose how you use Thunderbolt."
-msgstr "Choose how you use Thunderbolt."
+#~ msgid "Choose how you use Thunderbolt."
+#~ msgstr "Choose how you use Thunderbolt."
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+#~ msgid "Choose import files"
+#~ msgstr "Choose import files"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Choose model"
@@ -1863,6 +2006,10 @@ msgstr "Choose model"
 #: src/widgets/ask/display.tsx
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Choose one ZIP archive, or select only conversation JSON files."
+msgstr "Choose one ZIP archive, or select only conversation JSON files."
 
 #: src/projects/project-badge.tsx
 msgid "Choose project"
@@ -1901,8 +2048,8 @@ msgid "Choose your email provider to access your email and calendar"
 msgstr "Choose your email provider to access your email and calendar"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Choose your setup"
-msgstr "Choose your setup"
+#~ msgid "Choose your setup"
+#~ msgstr "Choose your setup"
 
 #: admin/components/audit-event-labels.ts
 msgid "Chrome"
@@ -2046,12 +2193,12 @@ msgid "Closed to enrollment"
 msgstr "Closed to enrollment"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Cloud"
-msgstr "Cloud"
+#~ msgid "Cloud"
+#~ msgstr "Cloud"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Cloud (Waitlist)"
-msgstr "Cloud (Waitlist)"
+#~ msgid "Cloud (Waitlist)"
+#~ msgstr "Cloud (Waitlist)"
 
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
@@ -2231,8 +2378,8 @@ msgid "Connect {providerName}"
 msgstr "Connect {providerName}"
 
 #: src/components/onboarding/onboarding-model-step.tsx
-msgid "Connect a local model or use an API key."
-msgstr "Connect a local model or use an API key."
+#~ msgid "Connect a local model or use an API key."
+#~ msgstr "Connect a local model or use an API key."
 
 #: src/components/chat/chat-model-setup.tsx
 #~ msgid "Connect a model provider or add your own model to start chatting."
@@ -2305,6 +2452,10 @@ msgstr "Connect providers, accounts, or MCP servers to use their models and tool
 msgid "Connect this provider on this device to add models."
 msgstr "Connect this provider on this device to add models."
 
+#: src/account-entry/account-entry-modal.tsx
+msgid "Connect to {appName}"
+msgstr "Connect to {appName}"
+
 #: src/components/server-connection/server-connection-form.tsx
 msgid "Connect to server"
 msgstr "Connect to server"
@@ -2313,21 +2464,21 @@ msgstr "Connect to server"
 msgid "Connect to the official Otari server."
 msgstr "Connect to the official Otari server."
 
-#: src/components/server-connection/server-connection-modal.tsx
-msgid "Connect to Thunderbolt"
-msgstr "Connect to Thunderbolt"
+#: src/account-entry/account-entry-modal.tsx
+#~ msgid "Connect to Thunderbolt"
+#~ msgstr "Connect to Thunderbolt"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect to your organization's server."
-msgstr "Connect to your organization's server."
+#~ msgid "Connect to your organization's server."
+#~ msgstr "Connect to your organization's server."
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Connect to your Otari server."
 msgstr "Connect to your Otari server."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect to your server"
-msgstr "Connect to your server"
+#~ msgid "Connect to your server"
+#~ msgstr "Connect to your server"
 
 #: src/settings/connections/provider-connection-form.tsx
 #~ msgid "Connect with"
@@ -2338,16 +2489,16 @@ msgstr "Connect to your server"
 #~ msgstr "Connect with a paid Tinfoil subscription."
 
 #: src/components/onboarding/onboarding-search-step.tsx
-msgid "Connect with an API key."
-msgstr "Connect with an API key."
+#~ msgid "Connect with an API key."
+#~ msgstr "Connect with an API key."
 
 #: src/settings/search/index.tsx
 #~ msgid "Connect with your own API key"
 #~ msgstr "Connect with your own API key"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect your account"
-msgstr "Connect your account"
+#~ msgid "Connect your account"
+#~ msgstr "Connect your account"
 
 #: src/settings/connections/integration-detail.tsx
 msgid "Connect your account to make these tools available to agents."
@@ -2446,7 +2597,6 @@ msgid "Connecting to the new device…"
 msgstr "Connecting to the new device…"
 
 #: src/components/connect-provider-button.tsx
-#: src/components/onboarding/onboarding-dialog.tsx
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/server-connection/server-connection-form.tsx
@@ -2594,22 +2744,22 @@ msgstr "Context usage is not available."
 msgid "Context Window Exceeded"
 msgstr "Context Window Exceeded"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/device-approval.tsx
 #: src/components/invite-accept/invite-accept-page.tsx
-#: src/components/magic-link-verify.tsx
 #: src/components/onboarding/onboarding-action-buttons.tsx
 #: src/components/onboarding/onboarding-dialog.tsx
-#: src/components/server-connection/server-connection-modal.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/sign-in/sign-in-success-step.tsx
 #: src/components/sso-sign-in/sso-email-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
+#: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/connections/connection-setup-footer.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Continue"
 msgstr "Continue"
 
@@ -2623,20 +2773,46 @@ msgid "Continue locally"
 msgstr "Continue locally"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Continue setup without signing in"
-msgstr "Continue setup without signing in"
+#~ msgid "Continue setup without signing in"
+#~ msgstr "Continue setup without signing in"
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Continue with ChatGPT"
 msgstr "Continue with ChatGPT"
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Continue with email"
+msgstr "Continue with email"
+
 #: src/components/sign-in-modal.tsx
 msgid "Continue with organization"
 msgstr "Continue with organization"
 
+#: src/account-entry/account-entry-modal.tsx
+msgid "Continue with your email address."
+msgstr "Continue with your email address."
+
 #: src/components/sign-in-modal.tsx
 msgid "Continue with your organization's sign-in to connect to this server."
 msgstr "Continue with your organization's sign-in to connect to this server."
+
+#. placeholder {0}: reason.conversation
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Conversation {0} is missing its message mapping."
+msgstr "Conversation {0} is missing its message mapping."
+
+#: src/settings/data-transfer/transfer-messages.ts
+#~ msgid "Conversation {conversation} is missing its message mapping."
+#~ msgstr "Conversation {conversation} is missing its message mapping."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Conversation JSON exceeds the 200 MB import limit. Extract the ZIP and import fewer conversation files at a time."
+msgstr "Conversation JSON exceeds the 200 MB import limit. Extract the ZIP and import fewer conversation files at a time."
+
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Conversations imported"
+msgstr "Conversations imported"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
@@ -2857,6 +3033,15 @@ msgstr "Could not open link. Please try again or copy the URL."
 #~ msgid "Could not open the OpenRouter connection. Please try again."
 #~ msgstr "Could not open the OpenRouter connection. Please try again."
 
+#. placeholder {0}: reason.filename
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Could not parse \"{0}\" in the ZIP as JSON."
+msgstr "Could not parse \"{0}\" in the ZIP as JSON."
+
+#: src/settings/data-transfer/transfer-messages.ts
+#~ msgid "Could not parse \"{filename}\" in the ZIP as JSON."
+#~ msgstr "Could not parse \"{filename}\" in the ZIP as JSON."
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Could not read QR code"
 msgstr "Could not read QR code"
@@ -2962,6 +3147,10 @@ msgstr "Couldn't check for updates: {error}"
 msgid "Couldn't check for updates."
 msgstr "Couldn't check for updates."
 
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't check sync setup. Please try again."
+msgstr "Couldn't check sync setup. Please try again."
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Couldn’t check whether this Otari workspace has web search."
 msgstr "Couldn’t check whether this Otari workspace has web search."
@@ -2974,6 +3163,10 @@ msgstr "Couldn't complete approval. Close this dialog and check the device list 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Couldn't connect to this Thunderbolt server. Check the address and try again."
 msgstr "Couldn't connect to this Thunderbolt server. Check the address and try again."
+
+#: src/account-entry/use-account-connection-state.ts
+msgid "Couldn't connect. Please try again."
+msgstr "Couldn't connect. Please try again."
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Couldn't copy. Select the fingerprint to copy it manually."
@@ -2990,6 +3183,10 @@ msgstr "Couldn't download the update: {error}"
 #: src/settings/app-version-section.tsx
 msgid "Couldn't download the update."
 msgstr "Couldn't download the update."
+
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't enable sync. Please try again."
+msgstr "Couldn't enable sync. Please try again."
 
 #: src/layout/sidebar/export-chat-notice.tsx
 msgid "Couldn't export the chat: {reason}"
@@ -3019,6 +3216,10 @@ msgstr "Couldn't load this app's pairing identity: {error}"
 msgid "Couldn't load this invitation"
 msgstr "Couldn't load this invitation"
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Couldn't load your account"
+msgstr "Couldn't load your account"
+
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
 msgstr "Couldn't load your apps. Check your connection and reload."
@@ -3027,13 +3228,17 @@ msgstr "Couldn't load your apps. Check your connection and reload."
 msgid "Couldn't pin {name}."
 msgstr "Couldn't pin {name}."
 
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't prepare sync setup. Please try again."
+msgstr "Couldn't prepare sync setup. Please try again."
+
 #: admin/api/error-messages.ts
 msgid "Couldn't reach the server. Check your connection and try again."
 msgstr "Couldn't reach the server. Check your connection and try again."
 
 #: src/components/onboarding/use-onboarding-server-state.ts
-msgid "Couldn't reach Thunderbolt Cloud. Try again, or set up without a server for now."
-msgstr "Couldn't reach Thunderbolt Cloud. Try again, or set up without a server for now."
+#~ msgid "Couldn't reach Thunderbolt Cloud. Try again, or set up without a server for now."
+#~ msgstr "Couldn't reach Thunderbolt Cloud. Try again, or set up without a server for now."
 
 #: src/components/chat/chat-prompt-input.tsx
 msgid "Couldn't read \"{filename}\"."
@@ -3078,8 +3283,8 @@ msgstr "Couldn’t send a new code. Your previous code may no longer work — re
 msgid "Couldn't set up the passkey. Please try again."
 msgstr "Couldn't set up the passkey. Please try again."
 
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/sign-in/use-sign-in-form-state.ts
-#: src/waitlist/use-waitlist-state.ts
 msgid "Couldn't sign in with your passkey. Please try again or use your email."
 msgstr "Couldn't sign in with your passkey. Please try again or use your email."
 
@@ -3167,6 +3372,11 @@ msgstr "Create Project"
 #: src/skills/skills-view.tsx
 msgid "Create Skill"
 msgstr "Create Skill"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Create the skill /{0}?"
+#~ msgstr "Create the skill /{0}?"
 
 #: admin/screens/groups/groups-page.tsx
 msgid "Create your first group"
@@ -3338,8 +3548,16 @@ msgid "Delete {removingName}?"
 msgstr "Delete {removingName}?"
 
 #: src/skills/delete-skill-dialog.tsx
+msgid "Delete {skillName} (/{slug})?"
+msgstr "Delete {skillName} (/{slug})?"
+
+#: src/skills/delete-skill-dialog.tsx
 msgid "Delete {skillName}?"
 msgstr "Delete {skillName}?"
+
+#: src/skills/dependents-dialog.tsx
+msgid "Delete {targetName} (/{slug})?"
+msgstr "Delete {targetName} (/{slug})?"
 
 #: src/skills/dependents-dialog.tsx
 msgid "Delete {targetName}?"
@@ -3429,6 +3647,15 @@ msgstr "Delete Server"
 #: src/skills/dependents-dialog.tsx
 msgid "Delete skill"
 msgstr "Delete skill"
+
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Delete Skill"
+#~ msgstr "Delete Skill"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Delete the skill /{0}?"
+#~ msgstr "Delete the skill /{0}?"
 
 #: src/components/ui/chat-nav-button.tsx
 msgid "Delete the thread?"
@@ -3949,6 +4176,7 @@ msgid "Edit skill"
 msgstr "Edit skill"
 
 #: src/components/create-item/context.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "Edit Skill"
@@ -3966,9 +4194,9 @@ msgid "Editing…"
 msgstr "Editing…"
 
 #: admin/screens/members/invite-panel.tsx
+#: src/account-entry/account-entry-content.tsx
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Email"
 msgstr "Email"
 
@@ -4010,7 +4238,6 @@ msgid "Enable {title}"
 msgstr "Enable {title}"
 
 #: src/chats/cloud-chat.tsx
-#: src/components/sidebar-footer.tsx
 msgid "Enable cloud sync"
 msgstr "Enable cloud sync"
 
@@ -4072,8 +4299,8 @@ msgstr "Enclave-bound encryption key"
 #~ msgstr "Encrypted connection"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Encrypted syncing and AI hosted by Thunderbolt"
-msgstr "Encrypted syncing and AI hosted by Thunderbolt"
+#~ msgid "Encrypted syncing and AI hosted by Thunderbolt"
+#~ msgstr "Encrypted syncing and AI hosted by Thunderbolt"
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Encryption"
@@ -4124,12 +4351,17 @@ msgid "Enter recovery phrase"
 msgstr "Enter recovery phrase"
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
-msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
-msgstr "Enter the 24-word recovery phrase you saved when you first set up sync."
+#~ msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
+#~ msgstr "Enter the 24-word recovery phrase you saved when you first set up sync."
 
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Enter the 8-digit code"
 msgstr "Enter the 8-digit code"
+
+#: src/components/sync-setup/confirm-identity-code-step.tsx
+msgid "Enter the 8-digit code to confirm it’s you."
+msgstr "Enter the 8-digit code to confirm it’s you."
 
 #: src/components/device-approval.tsx
 msgid "Enter the code shown in your terminal to continue."
@@ -4148,8 +4380,12 @@ msgid "Enter your API key"
 msgstr "Enter your API key"
 
 #: src/components/sign-in-modal.tsx
-msgid "Enter your code"
-msgstr "Enter your code"
+#~ msgid "Enter your code"
+#~ msgstr "Enter your code"
+
+#: src/components/sync-setup/recovery-key-entry-step.tsx
+msgid "Enter your current 24-word recovery phrase."
+msgstr "Enter your current 24-word recovery phrase."
 
 #: src/components/onboarding/onboarding-name-step.tsx
 msgid "Enter your name"
@@ -4164,8 +4400,8 @@ msgid "Enter your work email to continue with your organization's sign-in."
 msgstr "Enter your work email to continue with your organization's sign-in."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Enterprise"
-msgstr "Enterprise"
+#~ msgid "Enterprise"
+#~ msgstr "Enterprise"
 
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
@@ -4384,6 +4620,7 @@ msgstr "Failed to register device"
 msgid "Failed to remove MCP server"
 msgstr "Failed to remove MCP server"
 
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/sign-in/use-sign-in-form-state.ts
 msgid "Failed to resend verification code. Please check your connection."
 msgstr "Failed to resend verification code. Please check your connection."
@@ -4434,6 +4671,10 @@ msgid "File"
 msgstr "File"
 
 #: src/settings/data-transfer/import-done-step.tsx
+msgid "Files imported"
+msgstr "Files imported"
+
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Files restored"
 msgstr "Files restored"
 
@@ -4472,8 +4713,8 @@ msgid "Firefox"
 msgstr "Firefox"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "First device setup"
-msgstr "First device setup"
+#~ msgid "First device setup"
+#~ msgstr "First device setup"
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "First seen"
@@ -4543,8 +4784,8 @@ msgid "Generate new phrase"
 msgstr "Generate new phrase"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Generating keys…"
-msgstr "Generating keys…"
+#~ msgid "Generating keys…"
+#~ msgstr "Generating keys…"
 
 #: src/components/chat/inline-artifact-card.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
@@ -4586,7 +4827,6 @@ msgstr "Give admin to someone who signs in by email code."
 msgid "Gmail & Calendar"
 msgstr "Gmail & Calendar"
 
-#: src/components/sync-setup/sync-setup-modal.tsx
 #: src/components/ui/back-button.tsx
 #: src/components/ui/header.tsx
 msgid "Go back"
@@ -4763,6 +5003,10 @@ msgstr "How {appName} salutes you"
 #~ msgid "How they sign in"
 #~ msgstr "How they sign in"
 
+#: src/components/onboarding/onboarding-model-step.tsx
+msgid "How would you like to power your agent?"
+msgstr "How would you like to power your agent?"
+
 #: src/settings/connections/provider-connection-form.tsx
 msgid "http://localhost:11434/v1"
 msgstr "http://localhost:11434/v1"
@@ -4861,13 +5105,17 @@ msgstr "If you are using iOS Lockdown Mode, exclude {appName} from the \"Configu
 msgid "If you have access, we've sent an 8-digit code to <0>{email}</0>"
 msgstr "If you have access, we've sent an 8-digit code to <0>{email}</0>"
 
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
 msgid "If you received a code to log in, enter it here:"
 msgstr "If you received a code to log in, enter it here:"
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
 msgstr "Image retained"
+
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Images and documents"
+msgstr "Images and documents"
 
 #: src/i18n/unit-labels.ts
 msgid "Imperial"
@@ -4878,8 +5126,12 @@ msgid "Import"
 msgstr "Import"
 
 #: src/settings/data-transfer/data-transfer-section.tsx
-msgid "Import a ZIP or JSON file you exported earlier."
-msgstr "Import a ZIP or JSON file you exported earlier."
+msgid "Import a Thunderbolt backup or ChatGPT ZIP export. You can also select conversations.json or multiple split conversation JSON files (200 MB of JSON total)."
+msgstr "Import a Thunderbolt backup or ChatGPT ZIP export. You can also select conversations.json or multiple split conversation JSON files (200 MB of JSON total)."
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+#~ msgid "Import a ZIP or JSON file you exported earlier."
+#~ msgstr "Import a ZIP or JSON file you exported earlier."
 
 #: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Data"
@@ -4890,9 +5142,17 @@ msgstr "Import Data"
 msgid "Import failed"
 msgstr "Import failed"
 
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "Import from {source}."
+#~ msgstr "Import from {source}."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Import Servers"
 msgstr "Import Servers"
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+#~ msgid "Import these conversations?"
+#~ msgstr "Import these conversations?"
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this backup?"
@@ -4917,6 +5177,10 @@ msgstr "Imported a copy of the chat “{pendingChatTitle}”."
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported the chat “{pendingChatTitle}”."
 msgstr "Imported the chat “{pendingChatTitle}”."
+
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing conversations"
+msgstr "Importing conversations"
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Importing it adds a copy of this chat."
@@ -5228,8 +5492,8 @@ msgstr "Its tokens stop working at once, and people lose the access it gave them
 #~ msgstr "Its value must be the person's SCIM externalId. It decides which account a sign-in belongs to, and it locks once someone signs in."
 
 #: src/waitlist/waitlist-content.tsx
-msgid "Join the waitlist or sign in if you already have access."
-msgstr "Join the waitlist or sign in if you already have access."
+#~ msgid "Join the waitlist or sign in if you already have access."
+#~ msgstr "Join the waitlist or sign in if you already have access."
 
 #: admin/screens/members/member-profile-section.tsx
 msgid "Joined"
@@ -5280,20 +5544,20 @@ msgid "Keep this address somewhere that doesn't depend on your identity provider
 msgstr "Keep this address somewhere that doesn't depend on your identity provider."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Keep your data in sync across all your devices. Everything is encrypted end-to-end. Only your devices can read your data."
-msgstr "Keep your data in sync across all your devices. Everything is encrypted end-to-end. Only your devices can read your data."
+#~ msgid "Keep your data in sync across all your devices. Everything is encrypted end-to-end. Only your devices can read your data."
+#~ msgstr "Keep your data in sync across all your devices. Everything is encrypted end-to-end. Only your devices can read your data."
 
 #: src/components/sidebar-footer.tsx
-msgid "Keep your data synced across devices."
-msgstr "Keep your data synced across devices."
+#~ msgid "Keep your data synced across devices."
+#~ msgstr "Keep your data synced across devices."
 
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Keycloak"
 msgstr "Keycloak"
 
+#: src/account-entry/account-entry-language-picker.tsx
 #: src/components/onboarding/onboarding-language-step.tsx
 #: src/settings/preferences.tsx
-#: src/waitlist/waitlist-language-picker.tsx
 msgid "Language"
 msgstr "Language"
 
@@ -5323,6 +5587,10 @@ msgstr "Later"
 msgid "Later calls run without asking, with whatever details the model sends, until Thunderbolt reloads."
 msgstr "Later calls run without asking, with whatever details the model sends, until Thunderbolt reloads."
 
+#: src/components/chat/chat-model-setup.tsx
+msgid "Learn more"
+msgstr "Learn more"
+
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Leave blank to keep the current one."
 msgstr "Leave blank to keep the current one."
@@ -5349,6 +5617,7 @@ msgstr "Leave without creating?"
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "Leave without saving?"
@@ -5499,8 +5768,8 @@ msgid "Loading…"
 msgstr "Loading…"
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Local"
-msgstr "Local"
+#~ msgid "Local"
+#~ msgstr "Local"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Local models can take a few minutes to load the first time."
@@ -5826,6 +6095,7 @@ msgid "Message Simulator"
 msgstr "Message Simulator"
 
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/conversation-import-summary.tsx
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Messages"
 msgstr "Messages"
@@ -6150,6 +6420,11 @@ msgstr "Next month"
 msgid "Next question"
 msgstr "Next question"
 
+#: src/account-entry/own-ai-option.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "No {appName} account needed"
+msgstr "No {appName} account needed"
+
 #: admin/screens/members/member-badges.tsx
 msgid "No access"
 msgstr "No access"
@@ -6409,6 +6684,10 @@ msgstr "No models returned (server unreachable, or it doesn’t list models). En
 msgid "No projects yet. Create one in the sidebar, then move this chat into it."
 msgstr "No projects yet. Create one in the sidebar, then move this chat into it."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "No readable user or assistant messages were found in this export."
+msgstr "No readable user or assistant messages were found in this export."
+
 #: src/search/palette/search-palette.tsx
 msgid "No results found."
 msgstr "No results found."
@@ -6440,6 +6719,10 @@ msgstr "No skills yet"
 #: src/components/chat/source-list.tsx
 msgid "No sources available"
 msgstr "No sources available"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "No supported conversations JSON files were found in this ZIP. Choose your ChatGPT data export or a {appName} backup."
+msgstr "No supported conversations JSON files were found in this ZIP. Choose your ChatGPT data export or a {appName} backup."
 
 #: src/tasks/index.tsx
 msgid "No tasks found matching \"{searchQuery}\""
@@ -6508,6 +6791,10 @@ msgstr "Not connected"
 #: src/components/not-found.tsx
 msgid "Not Found"
 msgstr "Not Found"
+
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Not imported"
+msgstr "Not imported"
 
 #: admin/screens/members/member-panel.tsx
 #~ msgid "Not in any group"
@@ -6655,6 +6942,10 @@ msgstr "Only a removed member can be deleted. Remove their access first."
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Only available in private chats."
 #~ msgstr "Only available in private chats."
+
+#: src/settings/data-transfer/conversation-import-summary.tsx
+#~ msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
+#~ msgstr "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
 
 #. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
@@ -6833,8 +7124,8 @@ msgstr "Optional — leave blank for local servers that don’t require auth."
 msgid "Optionally let your agent search the web"
 msgstr "Optionally let your agent search the web"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "or"
 msgstr "or"
 
@@ -7121,8 +7412,12 @@ msgstr "Please choose one of the options on screen."
 #~ msgstr "Please select a location from the dropdown to get coordinates."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
-msgstr "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
+#~ msgid "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
+#~ msgstr "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
+
+#: src/account-entry/use-account-entry-state.ts
+msgid "Please wait a moment before requesting another code."
+msgstr "Please wait a moment before requesting another code."
 
 #: src/components/magic-link-verify.tsx
 msgid "Please wait while we verify your link."
@@ -7145,6 +7440,10 @@ msgstr "Preferences"
 #: src/settings/preferences.tsx
 msgid "Preferred Name"
 msgstr "Preferred Name"
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Preparing sync setup"
+msgstr "Preparing sync setup"
 
 #: src/hooks/use-transfer-progress-label.ts
 msgid "Preparing…"
@@ -7436,8 +7735,8 @@ msgid "Refreshing keys…"
 msgstr "Refreshing keys…"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Registering this device and detecting your account status."
-msgstr "Registering this device and detecting your account status."
+#~ msgid "Registering this device and detecting your account status."
+#~ msgstr "Registering this device and detecting your account status."
 
 #: admin/screens/members/link-review-confirm-dialog.tsx
 #: admin/screens/members/member-actions.tsx
@@ -7631,6 +7930,16 @@ msgstr "Rename"
 msgid "Rename chat"
 msgstr "Rename chat"
 
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Rename Skill"
+#~ msgstr "Rename Skill"
+
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.to
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Rename the skill /{0} to /{1}?"
+#~ msgstr "Rename the skill /{0} to /{1}?"
+
 #: src/skills/suggestion-chip.tsx
 msgid "Reorder"
 msgstr "Reorder"
@@ -7681,7 +7990,9 @@ msgstr "Resend as text"
 msgid "Resend code"
 msgstr "Resend code"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Resend Email"
 msgstr "Resend Email"
 
@@ -7814,6 +8125,10 @@ msgstr "Retrying…"
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
 msgstr "Return to Thunderbolt"
+
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Review"
+#~ msgstr "Review"
 
 #: admin/components/break-glass-banner.tsx
 #~ msgid "Review break-glass access"
@@ -8376,9 +8691,17 @@ msgstr "See the equation on screen."
 msgid "Select"
 msgstr "Select"
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export."
+msgstr "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export."
+
 #: src/widgets/ask/display.tsx
 msgid "Select all that apply"
 msgstr "Select all that apply"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select conversation JSON files from one supported provider."
+msgstr "Select conversation JSON files from one supported provider."
 
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
@@ -8397,6 +8720,10 @@ msgstr "Select model…"
 msgid "Select provider"
 msgstr "Select provider"
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select the conversations JSON files from your ChatGPT export."
+msgstr "Select the conversations JSON files from your ChatGPT export."
+
 #: src/components/ui/combobox.tsx
 #: src/components/ui/searchable-menu/searchable-menu.tsx
 msgid "Select…"
@@ -8407,8 +8734,8 @@ msgstr "Select…"
 #~ msgstr "Selected provider is unavailable. Choose another provider to resume memory."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Selected server"
-msgstr "Selected server"
+#~ msgid "Selected server"
+#~ msgstr "Selected server"
 
 #: admin/screens/members/invite-panel.tsx
 #~ msgid "Send"
@@ -8446,16 +8773,17 @@ msgstr "Send to the {recipient} team"
 msgid "Sending code…"
 msgstr "Sending code…"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 #: src/components/sign-in/sign-in-email-step.tsx
 #: src/components/ui/action-feedback-button.tsx
 #: src/lib/tool-metadata.ts
-#: src/waitlist/waitlist-content.tsx
 msgid "Sending…"
 msgstr "Sending…"
 
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/ui/action-feedback-button.tsx
 msgid "Sent"
 msgstr "Sent"
@@ -8565,12 +8893,12 @@ msgid "Set up sync"
 msgstr "Set up sync"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Setting up encryption…"
-msgstr "Setting up encryption…"
+#~ msgid "Setting up encryption…"
+#~ msgstr "Setting up encryption…"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Setting up…"
-msgstr "Setting up…"
+#~ msgid "Setting up…"
+#~ msgstr "Setting up…"
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
@@ -8697,6 +9025,7 @@ msgstr "Sidebar sections"
 msgid "Sign back in"
 msgstr "Sign back in"
 
+#: src/chats/cloud-chat.tsx
 #: src/components/device-approval.tsx
 #: src/components/sidebar-footer.tsx
 #: src/components/sso-sign-in/sso-email-step.tsx
@@ -8706,7 +9035,6 @@ msgstr "Sign in"
 #: admin/admin-sidebar.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 #: src/components/invite-accept/invite-accept-page.tsx
-#: src/components/onboarding/onboarding-server-step.tsx
 #: src/components/sign-in-modal.tsx
 #: src/settings/preferences.tsx
 msgid "Sign In"
@@ -8723,33 +9051,33 @@ msgid "Sign in to {0} to let your agent use the memories you authorize there. Th
 msgstr "Sign in to {0} to let your agent use the memories you authorize there. These memories are stored by the provider."
 
 #: src/components/sign-in-modal.tsx
-msgid "Sign in to {appName}"
-msgstr "Sign in to {appName}"
+#~ msgid "Sign in to {appName}"
+#~ msgstr "Sign in to {appName}"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 #~ msgid "Sign in to a full account to share a debug transcript."
 #~ msgstr "Sign in to a full account to share a debug transcript."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Sign in to access the services available on this server."
-msgstr "Sign in to access the services available on this server."
+#~ msgid "Sign in to access the services available on this server."
+#~ msgstr "Sign in to access the services available on this server."
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Sign in to connect Otari"
 #~ msgstr "Sign in to connect Otari"
 
 #: src/components/onboarding/onboarding-model-step.tsx
-msgid "Sign in to connect Otari."
-msgstr "Sign in to connect Otari."
+#~ msgid "Sign in to connect Otari."
+#~ msgstr "Sign in to connect Otari."
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/onboarding/onboarding-search-step.tsx
-msgid "Sign in to connect your account."
-msgstr "Sign in to connect your account."
+#~ msgid "Sign in to connect your account."
+#~ msgstr "Sign in to connect your account."
 
 #: src/components/onboarding/onboarding-model-step.tsx
-msgid "Sign in to connect your private AI."
-msgstr "Sign in to connect your private AI."
+#~ msgid "Sign in to connect your private AI."
+#~ msgstr "Sign in to connect your private AI."
 
 #: src/components/device-approval.tsx
 msgid "Sign in to continue"
@@ -8768,12 +9096,16 @@ msgid "Sign in to reconnect {name} on this device."
 msgstr "Sign in to reconnect {name} on this device."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Sign in to sync your workspace and access more features."
-msgstr "Sign in to sync your workspace and access more features."
+#~ msgid "Sign in to sync your workspace and access more features."
+#~ msgstr "Sign in to sync your workspace and access more features."
 
 #: src/components/device-approval.tsx
 msgid "Sign in to the CLI"
 msgstr "Sign in to the CLI"
+
+#: src/account-entry/account-entry-content.tsx
+msgid "Sign in to use built-in models and sync your chats."
+msgstr "Sign in to use built-in models and sync your chats."
 
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Sign in with {email} to accept the invitation."
@@ -8783,8 +9115,8 @@ msgstr "Sign in with {email} to accept the invitation."
 msgid "Sign in with an email code"
 msgstr "Sign in with an email code"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Sign in with passkey"
 msgstr "Sign in with passkey"
 
@@ -8795,6 +9127,10 @@ msgstr "Sign in with passkey"
 #: src/components/device-approval.tsx
 msgid "Sign in with your {appName} account to approve this CLI request."
 msgstr "Sign in with your {appName} account to approve this CLI request."
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in with your email to use the built-in models."
+msgstr "Sign in with your email to use the built-in models."
 
 #: src/settings/passkeys.tsx
 #~ msgid "Sign in with your fingerprint, face, or device PIN instead of an email code."
@@ -8839,8 +9175,8 @@ msgid "Sign-in methods"
 msgstr "Sign-in methods"
 
 #: src/components/welcome-dialog.tsx
-msgid "Sign-in successful"
-msgstr "Sign-in successful"
+#~ msgid "Sign-in successful"
+#~ msgstr "Sign-in successful"
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -8923,6 +9259,11 @@ msgstr "Single sign-on"
 #~ msgid "Single sign-on with SAML"
 #~ msgstr "Single sign-on with SAML"
 
+#: src/components/create-item/context.tsx
+#: src/components/create-item/skill-detail-panel.tsx
+msgid "Skill"
+msgstr "Skill"
+
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -8985,7 +9326,6 @@ msgstr "Snow grains"
 msgid "Someone has already decided this review."
 msgstr "Someone has already decided this review."
 
-#: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form.tsx
 #: src/settings/models/index.tsx
@@ -9000,11 +9340,11 @@ msgstr "Something went wrong while exporting."
 msgid "Something went wrong while saving the file."
 msgstr "Something went wrong while saving the file."
 
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/chat/chat-skills-bar.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/magic-link-verify.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/use-waitlist-state.ts
 msgid "Something went wrong. Please try again."
 msgstr "Something went wrong. Please try again."
 
@@ -9081,6 +9421,11 @@ msgstr "Starting…"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
 msgstr "Status"
+
+#. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Still mentioned by: {0}"
+#~ msgstr "Still mentioned by: {0}"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
@@ -9171,6 +9516,18 @@ msgstr "Symbols"
 #: admin/screens/identity-providers/connection-editor.tsx
 msgid "Sync errors"
 msgstr "Sync errors"
+
+#: src/components/sidebar-footer.tsx
+msgid "Sync is off. You can enable it in Settings."
+msgstr "Sync is off. You can enable it in Settings."
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Sync is on"
+msgstr "Sync is on"
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Sync setup progress"
+msgstr "Sync setup progress"
 
 #: src/settings/preferences.tsx
 msgid "Sync This Device With Cloud"
@@ -9387,6 +9744,18 @@ msgstr "The chat will be retained by the {recipient} team."
 #~ msgid "The chat will be retained by the Thunderbolt team until your account is deleted."
 #~ msgstr "The chat will be retained by the Thunderbolt team until your account is deleted."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export contains a cyclic message tree."
+msgstr "The ChatGPT export contains a cyclic message tree."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export contains an invalid message node."
+msgstr "The ChatGPT export contains an invalid message node."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export references a missing message node."
+msgstr "The ChatGPT export references a missing message node."
+
 #: src/components/revoke-device-dialog.tsx
 msgid "The CLI will be signed out and must sign in again before it can use your {appName} account."
 msgstr "The CLI will be signed out and must sign in again before it can use your {appName} account."
@@ -9593,6 +9962,14 @@ msgstr "The saved credential is only sent to the URL it was saved for. Enter it 
 #~ msgid "The search provider returned too much content. Try another page."
 #~ msgstr "The search provider returned too much content. Try another page."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The selected files contain duplicate ChatGPT conversations. Select each export part only once."
+msgstr "The selected files contain duplicate ChatGPT conversations. Select each export part only once."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The selected JSON files exceed the 200 MB import limit. Select fewer files."
+msgstr "The selected JSON files exceed the 200 MB import limit. Select fewer files."
+
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "The selected provider is not connected on this device. Add it with + to use memory here."
 msgstr "The selected provider is not connected on this device. Add it with + to use memory here."
@@ -9628,6 +10005,22 @@ msgstr "The sign-in service is unavailable right now. Check your connection and 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "The transcript was rejected by the server."
 msgstr "The transcript was rejected by the server."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP contains duplicate conversation filenames."
+msgstr "The ZIP contains duplicate conversation filenames."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP contains exports from multiple providers. Import one provider at a time."
+msgstr "The ZIP contains exports from multiple providers. Import one provider at a time."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP does not contain valid conversations for the detected provider."
+msgstr "The ZIP does not contain valid conversations for the detected provider."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files."
+msgstr "The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files."
 
 #: admin/screens/members/members-page.tsx
 msgid "Their account and all their data are deleted. This can't be undone."
@@ -9666,6 +10059,12 @@ msgstr "These models do not support tools and cannot use features like web searc
 msgid "These settings are for a different sign-in protocol."
 msgstr "These settings are for a different sign-in protocol."
 
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "These skills mention /{0} and will need updating: {1}"
+#~ msgstr "These skills mention /{0} and will need updating: {1}"
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr "They can't sign in from {connection} until an admin approves the link."
@@ -9681,6 +10080,10 @@ msgstr "They leave the group when you save."
 #: admin/screens/members/approve-waitlist-dialog.tsx
 msgid "They'll get an email and can sign in with an email code."
 msgstr "They'll get an email and can sign in with an email code."
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "They're added as new chats. Importing the same export again adds them a second time."
+msgstr "They're added as new chats. Importing the same export again adds them a second time."
 
 #: admin/screens/members/block-member-dialog.tsx
 msgid "They're signed out everywhere and can't sign in until you unblock them."
@@ -9846,8 +10249,8 @@ msgid "This device couldn't be verified"
 msgstr "This device couldn't be verified"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "This device has been approved and sync is now enabled across your devices."
-msgstr "This device has been approved and sync is now enabled across your devices."
+#~ msgid "This device has been approved and sync is now enabled across your devices."
+#~ msgstr "This device has been approved and sync is now enabled across your devices."
 
 #: src/components/revoked-device-modal.tsx
 #~ msgid "This device has been signed out remotely. Choose what to do with your local data."
@@ -9902,8 +10305,8 @@ msgid "This file also holds data that isn't part of the chat. It won't be import
 msgstr "This file also holds data that isn't part of the chat. It won't be imported."
 
 #: src/settings/data-transfer/transfer-messages.ts
-msgid "This file doesn't look like a {appName} export."
-msgstr "This file doesn't look like a {appName} export."
+#~ msgid "This file doesn't look like a {appName} export."
+#~ msgstr "This file doesn't look like a {appName} export."
 
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "This file holds something an export never contains, so it wasn't imported."
@@ -9946,8 +10349,8 @@ msgid "This invitation no longer exists."
 msgstr "This invitation no longer exists."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
-msgstr "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
+#~ msgid "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
+#~ msgstr "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
 
 #: admin/api/error-messages.ts
 msgid "This is the last admin. Make someone else an admin first."
@@ -10002,8 +10405,12 @@ msgstr "This model couldn't read the attached file. Try a different model."
 #~ msgstr "This model does not seem to support tool usage."
 
 #: src/settings/models/connection-test-section.tsx
-msgid "This model doesn't support tools, so chats will run without them. Tools have been turned off below."
-msgstr "This model doesn't support tools, so chats will run without them. Tools have been turned off below."
+msgid "This model doesn't support tools, so chats will run without them."
+msgstr "This model doesn't support tools, so chats will run without them."
+
+#: src/settings/models/connection-test-section.tsx
+#~ msgid "This model doesn't support tools, so chats will run without them. Tools have been turned off below."
+#~ msgstr "This model doesn't support tools, so chats will run without them. Tools have been turned off below."
 
 #: src/components/chat/error-message.tsx
 msgid "This model doesn't support tools."
@@ -10024,6 +10431,10 @@ msgstr "This model is marked private, but this device cannot verify its provider
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "This model or agent does not offer context compaction."
 msgstr "This model or agent does not offer context compaction."
+
+#: src/components/chat/error-message.tsx
+msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+msgstr "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
 
 #: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
@@ -10175,6 +10586,10 @@ msgstr "This sign-in option is no longer available. Try again, or ask your admin
 #: src/lib/device-grant.ts
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "This sign-in request has expired. Start a new one from your terminal."
+
+#: src/components/create-item/skill-detail-panel.tsx
+msgid "This skill is no longer in your library."
+msgstr "This skill is no longer in your library."
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
@@ -10681,13 +11096,26 @@ msgstr "Update recovery phrase"
 msgid "Update required"
 msgstr "Update required"
 
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Update Skill"
+#~ msgstr "Update Skill"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Update the skill /{0}?"
+#~ msgstr "Update the skill /{0}?"
+
+#: src/account-entry/use-account-connection-state.ts
+msgid "Update Thunderbolt before connecting to this server."
+msgstr "Update Thunderbolt before connecting to this server."
+
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."
 msgstr "Update Thunderbolt before connecting to this server. You can continue using your local models."
 
 #: src/components/onboarding/use-onboarding-server-state.ts
-msgid "Update Thunderbolt to connect to Thunderbolt Cloud. You can still set up without a server."
-msgstr "Update Thunderbolt to connect to Thunderbolt Cloud. You can still set up without a server."
+#~ msgid "Update Thunderbolt to connect to Thunderbolt Cloud. You can still set up without a server."
+#~ msgstr "Update Thunderbolt to connect to Thunderbolt Cloud. You can still set up without a server."
 
 #: src/settings/preferences.tsx
 msgid "Update Units"
@@ -10784,6 +11212,11 @@ msgstr "Use fingerprint instead"
 msgid "Use https:// (http is only allowed for localhost or a local network)"
 msgstr "Use https:// (http is only allowed for localhost or a local network)"
 
+#: src/account-entry/own-ai-option.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Use my own provider"
+msgstr "Use my own provider"
+
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Use my recovery key"
 msgstr "Use my recovery key"
@@ -10830,8 +11263,8 @@ msgid "Use the official Otari server"
 msgstr "Use the official Otari server"
 
 #: src/components/onboarding/onboarding-search-step.tsx
-msgid "Use this connection."
-msgstr "Use this connection."
+#~ msgid "Use this connection."
+#~ msgstr "Use this connection."
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Use this model"
@@ -10851,8 +11284,8 @@ msgid "Use your fingerprint, face, or device PIN to sign in instead of an email 
 msgstr "Use your fingerprint, face, or device PIN to sign in instead of an email code. Email sign-in still works too."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Use your own API keys without a server."
-msgstr "Use your own API keys without a server."
+#~ msgid "Use your own API keys without a server."
+#~ msgstr "Use your own API keys without a server."
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
 #~ msgid "Use your passkey to turn on sync on new devices, without approving them from another device. Anyone who can use this passkey will be able to unlock your data."
@@ -10876,6 +11309,7 @@ msgstr "Verification"
 
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/step-up-code-dialog.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Verification code"
 msgstr "Verification code"
 
@@ -10891,10 +11325,10 @@ msgstr "Verification failed"
 msgid "Verification Failed"
 msgstr "Verification Failed"
 
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/sign-in/use-sign-in-form-state.ts
 #: src/components/sync-setup/use-confirm-identity-state.ts
 #: src/lib/otp-error-messages.ts
-#: src/waitlist/use-waitlist-state.ts
 msgid "Verification failed. Please try again."
 msgstr "Verification failed. Please try again."
 
@@ -10946,9 +11380,10 @@ msgstr "Verify this domain first."
 msgid "Verifying connection…"
 msgstr "Verifying connection…"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/sync-setup/recovery-key-entry-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Verifying…"
 msgstr "Verifying…"
 
@@ -11055,7 +11490,7 @@ msgstr "Waiting for your other device…"
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-labels.ts
 #: admin/screens/members/members-filters.tsx
-#: src/components/onboarding/onboarding-server-step.tsx
+#: src/account-entry/waitlist-badge.tsx
 msgid "Waitlist"
 msgstr "Waitlist"
 
@@ -11069,8 +11504,8 @@ msgid "Waitlist request approved"
 msgstr "Waitlist request approved"
 
 #: src/waitlist/waitlist-content.tsx
-msgid "Want early access?"
-msgstr "Want early access?"
+#~ msgid "Want early access?"
+#~ msgstr "Want early access?"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Waterfall chart"
@@ -11101,6 +11536,7 @@ msgstr "We couldn't verify your browser. Check your connection and try again."
 #~ msgstr "We don't train models on your data."
 
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "We sent a code to <0>{email}</0>"
 msgstr "We sent a code to <0>{email}</0>"
 
@@ -11114,13 +11550,21 @@ msgstr "We sent an 8-digit code to your account email. Enter it to generate your
 msgid "We sent an 8-digit code to your account email. Enter it to permanently delete your account."
 msgstr "We sent an 8-digit code to your account email. Enter it to permanently delete your account."
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+#~ msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+#~ msgstr "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "We'll secure your synced content with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+msgstr "We'll secure your synced content with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+
 #: src/components/sso-sign-in/sso-email-code-page.tsx
 msgid "We'll send a sign-in code to your email address."
 msgstr "We'll send a sign-in code to your email address."
 
 #: src/waitlist/waitlist-content.tsx
-msgid "We've sent an email to <0>{email}</0> with your next steps."
-msgstr "We've sent an email to <0>{email}</0> with your next steps."
+#~ msgid "We've sent an email to <0>{email}</0> with your next steps."
+#~ msgstr "We've sent an email to <0>{email}</0> with your next steps."
 
 #: src/widgets/weather-forecast/display.tsx
 msgid "Weather data provided by Open-Meteo.com"
@@ -11139,22 +11583,21 @@ msgstr "Web search isn’t set up in this Otari workspace."
 #~ msgstr "Web tools can only fetch public HTTP or HTTPS pages without embedded credentials."
 
 #: src/components/welcome-dialog.tsx
-msgid "Welcome"
-msgstr "Welcome"
+#~ msgid "Welcome"
+#~ msgstr "Welcome"
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Welcome to {appName}!"
 msgstr "Welcome to {appName}!"
 
 #: src/components/magic-link-verify.tsx
-msgid "Welcome, {displayName}"
-msgstr "Welcome, {displayName}"
+#~ msgid "Welcome, {displayName}"
+#~ msgstr "Welcome, {displayName}"
 
 #: src/components/sign-in/sign-in-success-step.tsx
 msgid "Welcome, {displayName}!"
 msgstr "Welcome, {displayName}!"
 
-#: src/components/magic-link-verify.tsx
 #: src/components/sign-in/sign-in-success-step.tsx
 msgid "Welcome!"
 msgstr "Welcome!"
@@ -11278,6 +11721,7 @@ msgid "You"
 msgstr "You"
 
 #: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "You appear to be using a <0>localhost</0> backend. Check your backend server logs for the code or magic link."
 msgstr "You appear to be using a <0>localhost</0> backend. Check your backend server logs for the code or magic link."
 
@@ -11364,8 +11808,8 @@ msgid "You'll lose what you've added so far."
 msgstr "You'll lose what you've added so far."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "You're all set!"
-msgstr "You're all set!"
+#~ msgid "You're all set!"
+#~ msgstr "You're all set!"
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "You're all set! 🎉"
@@ -11379,7 +11823,6 @@ msgstr "You're already signed in"
 msgid "You're no longer an admin of this organization."
 msgstr "You're no longer an admin of this organization."
 
-#: src/components/magic-link-verify.tsx
 #: src/components/sign-in/sign-in-success-step.tsx
 msgid "You're now signed in."
 msgstr "You're now signed in."
@@ -11492,6 +11935,7 @@ msgstr "Your call"
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "Your changes won't be saved."
@@ -11515,6 +11959,10 @@ msgstr "Your chats and settings will remain on this device for next time."
 #: src/components/local-data-switch-screen.tsx
 #~ msgid "Your connection seems to be down. Waiting for it to come back."
 #~ msgstr "Your connection seems to be down. Waiting for it to come back."
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+#~ msgid "Your data is encrypted and ready to sync across your devices."
+#~ msgstr "Your data is encrypted and ready to sync across your devices."
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"
@@ -11578,8 +12026,8 @@ msgstr "Your identity provider hasn't verified your email address. Ask your admi
 #~ msgstr "Your identity provider's name for this tenant or realm. It can't be renamed later."
 
 #: src/components/onboarding/onboarding-server-step.tsx
-msgid "Your local data stays on this device until you enable sync."
-msgstr "Your local data stays on this device until you enable sync."
+#~ msgid "Your local data stays on this device until you enable sync."
+#~ msgstr "Your local data stays on this device until you enable sync."
 
 #: src/components/context-overflow-modal.tsx
 msgid "Your message would exceed the model's {formattedMaxTokens}-token context window."
@@ -11681,6 +12129,10 @@ msgstr "Your request to sync this device was denied by another device. You can t
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."
 msgstr "Your session has ended. Sign in again."
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Your synced content is protected with end-to-end encryption."
+msgstr "Your synced content is protected with end-to-end encryption."
 
 #: src/lib/tinfoil-auth.ts
 msgid "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."

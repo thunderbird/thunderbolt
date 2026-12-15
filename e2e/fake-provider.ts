@@ -31,6 +31,7 @@ import {
   officeWorkbookPrompt,
   officeWorkbookScript,
 } from './office-script-fixture'
+import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt } from './streaming-fixture'
 
 export const fakeProviderReply = 'Hello from the fake provider, one word at a time.'
@@ -171,6 +172,9 @@ const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<s
     loaded?.content.toolResult?.includes(emailReadTool)
   ) {
     return { name: emailReadTool, input: { id: protectedEmailId } }
+  }
+  if (text === createSkillPrompt) {
+    return { name: 'create_skill', input: createdSkill }
   }
   if (text === officeScriptPrompt) {
     return { name: 'run_office_script', input: { script: officeScript } }

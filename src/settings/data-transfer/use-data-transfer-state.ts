@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useAuth, useDatabase } from '@/contexts'
+import { importConversations } from '@/lib/conversation-import/write-files'
 import { importUserData, summarizeExportEnvelope } from '@/dal'
 import { exportArchive } from '@/dal/archive-export'
 import { importArchive, inspectArchive } from '@/dal/archive-import'
@@ -11,7 +12,7 @@ import { useFormatters } from '@/i18n/use-formatters'
 import { getDeviceId } from '@/lib/auth-token'
 import { useAppName } from '@/lib/branding-selectors'
 import { exportFilenameFor } from '@/lib/export-download'
-import { readImportFile } from '@/lib/import-upload'
+import { readImportSelection } from '@/lib/conversation-import/read-files'
 import { trackEvent } from '@/lib/posthog'
 import { clearStagedExports } from '@/lib/save-sink'
 import {
@@ -146,10 +147,10 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
   }
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files ?? [])
     // Reset the input value so re-picking the same file fires `change` again.
     event.target.value = ''
-    if (!file) {
+    if (!files.length) {
       return
     }
     dispatch({ type: 'IMPORT_REQUESTED' })
@@ -158,9 +159,12 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       async (): Promise<ImportPreview> => {
         // A staged export would count against the space the import needs.
         await clearStagedExports().catch((error: unknown) => console.warn('Could not clear staged exports:', error))
-        const picked = await readImportFile(file)
+        const picked = await readImportSelection(files)
         if (picked.source === 'archive') {
           return { source: 'archive', archive: await inspectArchive(picked.file, importingUser()) }
+        }
+        if (picked.source === 'conversations') {
+          return picked
         }
         const summary = summarizeExportEnvelope(picked.payload, accountIdentity)
         if (!summary) {
@@ -179,9 +183,11 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
     dispatch({ type: 'IMPORT_CONFIRMED' })
     confirmTransferJob(async (preview, { report }) => {
       const result =
-        preview.source === 'json'
-          ? await importUserData(db, preview.payload, importingUser())
-          : await importArchive(db, preview.archive, importingUser(), { report })
+        preview.source === 'archive'
+          ? await importArchive(db, preview.archive, importingUser(), { report })
+          : preview.source === 'conversations'
+            ? await importConversations(db, preview, importingUser(), report)
+            : await importUserData(db, preview.payload, importingUser())
       trackEvent('settings_data_import')
       return { kind: 'import', result, preview }
     }, describeImport)

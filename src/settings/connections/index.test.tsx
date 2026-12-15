@@ -47,6 +47,8 @@ import * as platform from '@/lib/platform'
 import * as chatgptAuth from '@/providers/chatgpt-auth'
 import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
+import { AuthProvider, SignInModalProvider } from '@/contexts'
+import { createMockAuthClient } from '@/test-utils/auth-client'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
 
@@ -224,6 +226,66 @@ describe('ConnectionsPage list', () => {
     expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 1, deletedAt: null })
     triggerChange(['provider_connections', 'provider_connection_secrets'])
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
+  })
+
+  it('shows a connection disconnected from this device as off, keeps it enabled for other devices, and reconnects from its switch', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+    })
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Work account' }))
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Disconnect this device' })))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    expect(screen.queryByLabelText('API key')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
+    expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+  })
+
+  it('keeps a connection that was disabled before it was disconnected off when it reconnects', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+      enabled: false,
+    })
+    await disconnectProviderConnection(getDb(), id)
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    fireEvent.click(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' })))
+    fireEvent.change(await waitForElement(() => screen.queryByLabelText('API key')), {
+      target: { value: 'new-secret' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 0, connected: true })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
   })
 
   it.each(['add', 'existing'] as const)(
@@ -618,7 +680,11 @@ describe('ConnectionsPage list', () => {
           path="/"
           element={
             <CreateItemProvider>
-              <ChatModelSetup />
+              <AuthProvider authClient={createMockAuthClient()}>
+                <SignInModalProvider>
+                  <ChatModelSetup />
+                </SignInModalProvider>
+              </AuthProvider>
               <LazyCreateItemHost />
             </CreateItemProvider>
           }
@@ -631,7 +697,7 @@ describe('ConnectionsPage list', () => {
       },
     )
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
       await getClock().runAllAsync()
     })
     expect(await waitForElement(() => screen.queryByRole('heading', { name: 'New Connection' }))).toBeVisible()

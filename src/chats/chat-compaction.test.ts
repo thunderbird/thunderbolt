@@ -18,6 +18,7 @@ import type { AgentAdapter } from '@/types/acp'
 import type { CompactionCheckpoint } from '@shared/agent-core'
 import { createChatInstance } from './chat-instance'
 import { useChatStore } from './chat-store'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { stoppedReplyMarker } from '@shared/agent-core/stopped-reply'
 import type { ChatInit } from 'ai'
 import { getClock } from '@/testing-library'
@@ -246,7 +247,7 @@ describe('chat compaction control', () => {
     expect(f.instance.messages.slice(-2)).toEqual(pending)
     expect(f.saved.mock.calls[0][0].messages[0].id).toBe('assistant')
     f.instance.messages = pending
-    await expect(f.instance.compactContext()).rejects.toThrow('Nothing to compact')
+    await expect(f.instance.compactContext()).rejects.toThrow(NothingToCompactError)
     expect(f.adapterCompact).toHaveBeenCalledTimes(1)
   })
 

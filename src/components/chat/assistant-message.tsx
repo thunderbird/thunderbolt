@@ -12,6 +12,7 @@ import {
   type ReasoningGroupUIPart,
   type ToolOrDynamicToolUIPart,
 } from '@/lib/assistant-message'
+import { getAttachments } from '@/lib/attachments'
 import { extractTextFromParts } from '@/lib/message-utils'
 import { splitPartType } from '@/lib/utils'
 import type { HaystackReferenceMeta, ThunderboltUIMessage, UIMessageMetadata } from '@/types'
@@ -19,6 +20,7 @@ import type { SourceMetadata } from '@/types/source'
 import type { TextUIPart } from 'ai'
 import { memo, useMemo, type ReactNode } from 'react'
 import { ArtifactMessagePart } from './artifact-message-part'
+import { AssistantAttachments } from './assistant-attachments'
 import { collectMessageAsks } from '@/widgets/ask/message-asks'
 import { CopyMessageButton } from './copy-message-button'
 import { CreatedFileVersionGroup } from './created-file-version-group'
@@ -238,6 +240,7 @@ export const AssistantMessage = memo(
     )
 
     const copyText = useMemo(() => extractTextFromParts(message.parts), [message.parts])
+    const attachments = useMemo(() => getAttachments(message), [message])
 
     const hasWidgets = useMemo(
       () =>
@@ -273,6 +276,7 @@ export const AssistantMessage = memo(
         className={showCopyOnHover ? 'group/assistant-message' : undefined}
         style={isLastMessage && isStreaming && !hasArtifact ? { minHeight: lastMessageMinHeight } : undefined}
       >
+        {attachments.length > 0 && <AssistantAttachments attachments={attachments} />}
         {(groupedParts.length > 0 || !activity) && partElements}
         {activity}
         {!isStreaming && (copyText || lastAssistantAction) && (

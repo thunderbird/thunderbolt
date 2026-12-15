@@ -33,6 +33,12 @@ test('cloud storage syncs encrypted changes across reloads without a browser dat
   const email = createE2eeEmail()
   await loginViaConsumerOtp(page, email)
   const userId = await waitForUserId(email)
+  // Dismissing setup after sign-in must leave a way back, even if Settings is hidden.
+  await page.getByRole('button', { name: 'Enable cloud sync' }).click()
+  const setup = page.getByRole('dialog', { name: 'Set up encrypted sync' })
+  await expect(setup).toBeVisible()
+  await setup.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(setup).toBeHidden()
   const token = page.waitForResponse(
     (response) => response.url().includes('/powersync/token?storage=memory') && response.ok(),
   )

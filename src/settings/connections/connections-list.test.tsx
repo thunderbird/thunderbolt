@@ -130,6 +130,17 @@ describe('ConnectionsList empty state', () => {
     expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
+  it.each([
+    { enabled: 1, connected: true, checked: true },
+    { enabled: 0, connected: true, checked: false },
+    { enabled: 1, connected: false, checked: false },
+    { enabled: 0, connected: false, checked: false },
+  ])('shows a provider switch on only when it is usable on this device (%j)', ({ checked, ...state }) => {
+    renderList({ aiProviders: [{ ...provider, ...state }] })
+    const name = checked ? 'Disable Work Otari' : 'Enable Work Otari'
+    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(checked))
+  })
+
   it.each([0, 1])('treats an MCP-only list as populated even when disconnected (enabled: %i)', (enabled) => {
     renderList({ servers: [{ ...server, enabled }] })
     expect(screen.getByRole('button', { name: 'Open Team tools' })).toBeInTheDocument()

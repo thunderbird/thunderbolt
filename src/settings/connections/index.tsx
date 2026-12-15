@@ -228,7 +228,10 @@ const ConnectionsPage = ({
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
-  const providerConnections = useAiProviderConnections()
+  // A provider panel for a connection this device isn't signed in to shows the reconnect form.
+  const providerConnections = useAiProviderConnections({
+    onReconnect: (id) => selectConnection({ kind: 'provider', id }),
+  })
   const aiProviders = providerConnections.providers
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })
@@ -658,8 +661,8 @@ const ConnectionsPage = ({
   const panel = renderPanel()
   const panelOpen = panel !== null
 
-  return (
-    <div className={surface ? 'contents' : 'relative flex h-full'}>
+  const content = (
+    <>
       {!surface && (
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <ConnectionsList
@@ -749,8 +752,10 @@ const ConnectionsPage = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
+
+  return surface ? content : <div className="relative flex h-full">{content}</div>
 }
 
 export default ConnectionsPage

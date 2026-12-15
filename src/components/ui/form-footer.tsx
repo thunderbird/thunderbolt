@@ -77,11 +77,13 @@ export const floatingFormFooterClass = [
  * Applied on the surface rather than in `DetailPanel` because the surface is what knows the background;
  * a `DetailPanel` hosted in a dialog keeps the plain in-flow footer. `DetailPanel`'s body sets its
  * `scroll-padding-bottom` past the footer's height, so a field scrolled into view on focus or validation
- * isn't left under it.
+ * isn't left under it. The bottom padding leaves room for the buttons' focus rings, which the scroller
+ * would otherwise clip.
  */
 export const stickyFormFooterClass = [
   'md:[&_[data-slot=form-footer]]:sticky',
   'md:[&_[data-slot=form-footer]]:bottom-0',
+  'md:[&_[data-slot=form-footer]]:pb-1',
   'md:[&_[data-slot=form-footer]]:z-10',
   'md:[&_[data-slot=form-footer]]:border-t',
   'md:[&_[data-slot=form-footer]]:border-border/60',

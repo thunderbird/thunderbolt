@@ -67,7 +67,7 @@ const createBackend = ({ domain, connections = [okta], check = null, refuse }: B
 const openDomain = async (harness: ReturnType<typeof createAdminTestHarness>, name = 'example.com') => {
   render(<SignInMethodsPage />, { wrapper: harness.wrapper })
   await flush()
-  fireEvent.click(screen.getByRole('button', { name: `Open ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
   await flush()
 }
 
@@ -248,7 +248,7 @@ describe('DomainEditor', () => {
     await click('Remove domain')
 
     expect(changes(harness).at(-1)).toMatchObject({ method: 'DELETE', path: 'admin/domains/d1' })
-    expect(screen.queryByRole('button', { name: 'Open example.com' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^example\.com/ })).not.toBeInTheDocument()
   })
 
   it('does not offer to remove a claimed domain', async () => {

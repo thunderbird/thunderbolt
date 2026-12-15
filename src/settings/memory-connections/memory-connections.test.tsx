@@ -103,7 +103,6 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   const add = screen.getByRole('button', { name: 'Add connection' })
   expect(add).toBeEnabled()
   expect(add.textContent).toBe('')
-  expect(add).toHaveAttribute('title', 'Add connection')
   fireEvent.click(add)
   expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"memoryOnly":true')
 })

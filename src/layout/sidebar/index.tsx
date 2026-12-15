@@ -38,6 +38,7 @@ const AdminSidebar = lazy(async () => ({ default: (await loadAdminModule()).Admi
  * Main sidebar component that orchestrates between chat and settings sidebars
  */
 export default function Sidebar() {
+  const { t } = useLingui()
   const db = useDatabase()
   const navigate = useNavigate()
   const location = useLocation()
@@ -105,7 +106,6 @@ export default function Sidebar() {
     [renameMutate],
   )
 
-  const { t } = useLingui()
   const authClient = useAuth()
   const { data: session } = authClient.useSession()
   const {
@@ -171,7 +171,7 @@ export default function Sidebar() {
   }
 
   return (
-    <SidebarRoot collapsible={isMobile ? 'offcanvas' : 'icon'}>
+    <SidebarRoot collapsible={isMobile ? 'offcanvas' : 'icon'} role="navigation" aria-label={t`Sidebar`}>
       <TooltipProvider>
         {activeSection === 'admin' ? (
           <Suspense fallback={<PageFallback />}>

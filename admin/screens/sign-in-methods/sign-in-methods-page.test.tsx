@@ -7,7 +7,7 @@ import type { AdminConnection, AdminConnectionDetail, OrgDomain } from '@shared/
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
-import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
+import { createAdminTestHarness, flush, rowTitles, type FakeReply, type FakeRequest } from '../../test-utils'
 import { makeDomain } from '../domains/fixtures'
 import { SignInMethodsPage } from './sign-in-methods-page'
 import { adminItemLink } from '../../components/use-resource-page-state'
@@ -125,29 +125,19 @@ describe('SignInMethodsPage', () => {
   it('lists connections and domains together by name, with retired connections under their own label', async () => {
     await renderPage(backend(connections, domains))
 
-    const names = screen
-      .getAllByRole('button', { pressed: false })
-      .map((button) => button.getAttribute('aria-label'))
-      .filter(Boolean)
-    expect(names).toEqual([
-      'Open Acme Entra',
-      'Open example.com',
-      'Open open.test',
-      'Open SSO',
-      'Open sso.test',
-      'Open Old',
-    ])
+    const names = rowTitles()
+    expect(names).toEqual(['Acme Entra', 'example.com', 'open.test', 'SSO', 'sso.test', 'Old'])
     expect(screen.getByRole('heading', { name: 'Retired' })).toBeInTheDocument()
   })
 
   it('narrows the list by name, and says when nothing matches', async () => {
     await renderPage(backend(connections, domains))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search sign-in methods' }))
     fireEvent.change(screen.getByPlaceholderText('Search sign-in methods'), { target: { value: 'acme' } })
     await flush()
-    expect(screen.getByRole('button', { name: 'Open Acme Entra' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Open SSO' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Acme Entra/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^SSO/ })).toBeNull()
 
     fireEvent.change(screen.getByPlaceholderText('Search sign-in methods'), { target: { value: 'zzz' } })
     await flush()
@@ -157,10 +147,10 @@ describe('SignInMethodsPage', () => {
   it('describes each connection by its sign-in, provisioning and domains, badging only what needs a flag', async () => {
     await renderPage(backend([{ ...connections[0], claimedDomains: ['corp.test'] }, ...connections.slice(1)]))
 
-    const env = screen.getByRole('button', { name: 'Open SSO' })
+    const env = screen.getByRole('button', { name: /^SSO/ })
     expect(env).toHaveTextContent('OIDC · Set by server settings · corp.test')
     expect(env).not.toHaveTextContent('Active')
-    const acme = screen.getByRole('button', { name: 'Open Acme Entra' })
+    const acme = screen.getByRole('button', { name: /^Acme Entra/ })
     expect(acme).toHaveTextContent('SAML · SCIM')
     expect(acme).toHaveTextContent('Retiring')
   })
@@ -168,7 +158,7 @@ describe('SignInMethodsPage', () => {
   it('describes each domain by what it does, badging only an unverified one', async () => {
     await renderPage(backend([], domains))
 
-    const row = (name: string) => within(screen.getByRole('button', { name: `Open ${name}` }))
+    const row = (name: string) => within(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
     expect(row('example.com').getByText('Unverified')).toBeInTheDocument()
     expect(row('open.test').getByText('Open to enrollment')).toBeInTheDocument()
     expect(row('open.test').queryByText('Verified')).toBeNull()
@@ -243,7 +233,7 @@ describe('SignInMethodsPage', () => {
     const own: AdminConnection = { ...created, id: 'c3' }
     await renderPage(backend([own], [], () => ({ body: created })))
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Okta' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Okta/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
     await flush()
     expect(screen.getByRole('heading', { name: 'Edit Connection' })).toBeInTheDocument()
@@ -263,7 +253,7 @@ describe('SignInMethodsPage', () => {
       ),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Both' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Both/ }))
     await flush()
     expect(screen.getByText('To retire this connection, retire its SCIM provisioning first.')).toBeInTheDocument()
     await act(async () => {
@@ -273,7 +263,7 @@ describe('SignInMethodsPage', () => {
     expect(screen.queryByRole('menuitem', { name: 'Retire' })).toBeNull()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Okta' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Okta/ }))
     await flush()
     await act(async () => {
       fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0 })
@@ -333,7 +323,7 @@ describe('SignInMethodsPage', () => {
   it('opens a domain from its card and shows the record to publish', async () => {
     await renderPage(backend([], domains))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open example.com' }))
+    fireEvent.click(screen.getByRole('button', { name: /^example\.com/ }))
     await flush()
 
     expect(screen.getByRole('heading', { name: 'example.com' })).toBeInTheDocument()
@@ -366,6 +356,6 @@ describe('SignInMethodsPage', () => {
     await renderPage(backend([], domains), [{ pathname: link.to, state: link.state }])
 
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open example.com' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: /^example\.com/ })).toHaveAttribute('aria-pressed', 'false')
   })
 })

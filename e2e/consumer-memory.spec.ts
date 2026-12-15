@@ -487,7 +487,7 @@ test('one memory provider stays selected across reloads while its built-in previ
     }),
   )
   await page.getByRole('button', { name: 'Import Servers', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Open QA Mem0 memory', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^QA Mem0 memory/ })).toBeVisible()
   await page.goto('/settings/memory')
   await page.getByRole('button', { name: 'Manage QA Mem0 memory', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'QA Mem0 memory', exact: true })).toBeVisible()
@@ -596,7 +596,6 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
   await expect(add).toBeEnabled()
   await expect(add).toHaveText('')
-  await expect(add).toHaveAttribute('title', 'Add connection')
   const addBounds = (await add.boundingBox())!
   const headingBounds = (await page.getByRole('heading', { name: 'Memory provider', exact: true }).boundingBox())!
   expect(Math.abs(addBounds.width - addBounds.height)).toBeLessThanOrEqual(1)

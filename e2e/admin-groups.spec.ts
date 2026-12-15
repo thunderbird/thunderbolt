@@ -4,6 +4,7 @@
 
 import { expect } from '@playwright/test'
 import {
+  adminRow,
   adminRouteStatus,
   adminTest as test,
   choosePanelAction,
@@ -63,7 +64,7 @@ test('an admin renames a group, removes a member and deletes the group', async (
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
   await expect(page).toHaveURL(/\/admin\/groups$/)
-  await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
+  await expect(adminRow(page, renamed)).toHaveCount(0)
 })
 
 test('taking a member out of a group from their form asks first, and a cancel keeps them in', async ({

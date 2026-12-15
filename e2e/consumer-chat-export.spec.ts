@@ -34,7 +34,7 @@ const exportChatFromMenu = async (page: Page, title: string) => {
  */
 const openSidebarSection = async (page: Page, section: 'Chats' | 'Settings') => {
   await openSidebarOnMobile(page)
-  await page.getByRole('navigation', { name: 'Sidebar sections' }).getByRole('button', { name: section }).click()
+  await page.getByRole('group', { name: 'Sidebar sections' }).getByRole('button', { name: section }).click()
 }
 
 /** Picks the file in Settings → Preferences → Data → Import Data and confirms the single-chat dialog. */

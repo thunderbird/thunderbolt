@@ -12,7 +12,7 @@ import { ada, engineering, groupBackend, ops } from './group-fixtures'
 import { GroupsPage } from './groups-page'
 
 const openOps = async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Open Ops' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Ops/ }))
   await flush()
 }
 
@@ -54,18 +54,18 @@ describe('GroupsPage', () => {
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }))
     fireEvent.change(screen.getByPlaceholderText('Search groups'), { target: { value: ' op ' } })
     await flush()
     await flush()
     expect(harness.requests.at(-1)?.search.get('q')).toBe('op')
-    expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Ops/ })).toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText('Search groups'), { target: { value: 'zzz' } })
     await flush()
     await flush()
     expect(harness.requests.at(-1)?.search.get('q')).toBe('zzz')
-    expect(screen.queryByRole('button', { name: 'Open Ops' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Ops/ })).toBeNull()
     expect(screen.getByText('No matching groups.')).toBeInTheDocument()
     expect(screen.queryByText('No groups yet')).toBeNull()
   })
@@ -166,7 +166,7 @@ describe('GroupsPage', () => {
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ops' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Ops/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
     await flush()
 
@@ -300,15 +300,15 @@ describe('GroupsPage', () => {
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
-    const row = screen.getByRole('button', { name: 'Open Engineering' })
+    const row = screen.getByRole('button', { name: /^Engineering/ })
     expect(within(row).getByText('Northwind')).toBeInTheDocument()
-    expect(within(screen.getByRole('button', { name: 'Open Ops' })).queryByText('Northwind')).toBeNull()
+    expect(within(screen.getByRole('button', { name: /^Ops/ })).queryByText('Northwind')).toBeNull()
 
     fireEvent.contextMenu(row)
     await flush()
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ops' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Ops/ }))
     expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
   })
 
@@ -317,7 +317,7 @@ describe('GroupsPage', () => {
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Engineering' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Engineering/ }))
     await flush()
 
     expect(screen.getByRole('link', { name: 'Ada Lovelace' })).toHaveAttribute('href', '/admin/members')

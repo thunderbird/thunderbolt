@@ -8,7 +8,7 @@ import type { Invitation, InvitationStatus, LinkReview, WaitlistRequest } from '
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
+import { createAdminTestHarness, flush, rowTitles, type FakeReply, type FakeRequest } from '../../test-utils'
 import { linkReview } from './link-review-fixtures'
 import { makeMember } from './member-fixtures'
 import { MembersPage } from './members-page'
@@ -117,7 +117,7 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
 }
 
 /** A list row: its button, plus the badges beside it. */
-const row = (name: string) => screen.getByRole('button', { name: `Open ${name}` }).parentElement!
+const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) }).parentElement!
 
 const renderPage = async (
   initialEntries: ComponentProps<typeof MemoryRouter>['initialEntries'] = ['/admin/members'],
@@ -169,20 +169,20 @@ describe('MembersPage', () => {
     await renderPage()
     invitations.pop()
 
-    const order = screen.getAllByRole('button', { name: /^Open / }).map((button) => button.getAttribute('aria-label'))
+    const order = rowTitles()
     expect(order).toEqual([
-      'Open link review for ada@gmail.com',
-      'Open pending@example.com',
-      'Open Ada Lovelace',
-      'Open link review for bob@corp.example',
-      'Open old@example.com',
-      'Open revoked@example.com',
+      'ada@gmail.com',
+      'pending@example.com',
+      'Ada Lovelace',
+      'bob@corp.example',
+      'old@example.com',
+      'revoked@example.com',
     ])
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
-    expect(within(row('link review for ada@gmail.com')).getByText('Review pending')).toBeInTheDocument()
+    expect(within(row('ada@gmail.com')).getByText('Review pending')).toBeInTheDocument()
     expect(within(row('pending@example.com')).getByText('Invited')).toBeInTheDocument()
     expect(within(row('pending@example.com')).getByText(/^Expires /)).toBeInTheDocument()
-    expect(within(row('link review for bob@corp.example')).getByText('Rejected')).toBeInTheDocument()
+    expect(within(row('bob@corp.example')).getByText('Rejected')).toBeInTheDocument()
     expect(within(row('old@example.com')).getByText('Expired')).toBeInTheDocument()
     expect(within(row('revoked@example.com')).getByText('Revoked')).toBeInTheDocument()
     expect(within(row('revoked@example.com')).getByText(/^Invited /)).toBeInTheDocument()
@@ -197,18 +197,17 @@ describe('MembersPage', () => {
     ]
     await renderPage()
 
-    const order = () =>
-      screen.getAllByRole('button', { name: /^Open / }).map((button) => button.getAttribute('aria-label'))
-    expect(order()).toEqual(['Open link review for ada@gmail.com'])
+    const order = () => rowTitles()
+    expect(order()).toEqual(['ada@gmail.com'])
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
     await flush()
 
     expect(order()).toEqual([
-      'Open link review for ada@gmail.com',
-      'Open link review for bob@corp.example',
-      'Open pending@example.com',
-      'Open Ada Lovelace',
-      'Open revoked@example.com',
+      'ada@gmail.com',
+      'bob@corp.example',
+      'pending@example.com',
+      'Ada Lovelace',
+      'revoked@example.com',
     ])
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
@@ -222,7 +221,7 @@ describe('MembersPage', () => {
   it('searches invitations with the members', async () => {
     const harness = await renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search members' }))
     fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'pend' } })
     // The search waits out its debounce, then fetches.
     await flush()
@@ -237,13 +236,13 @@ describe('MembersPage', () => {
       'admin/link-reviews',
       'admin/members',
     ])
-    expect(screen.getByRole('button', { name: 'Open pending@example.com' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Open Ada Lovelace' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^pending@example\.com/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Ada Lovelace/ })).not.toBeInTheDocument()
   })
 
   it('shows one no-results line when nothing matches the search', async () => {
     await renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search members' }))
     fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'nobody' } })
     await flush()
     await flush()
@@ -265,7 +264,7 @@ describe('MembersPage', () => {
   it('opens an invitation and revokes it after a confirm, keeping its panel open', async () => {
     const harness = await renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open pending@example.com' }))
+    fireEvent.click(screen.getByRole('button', { name: /^pending@example\.com/ }))
     await flush()
     await choosePanelItem('Revoke')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke invitation' }))
@@ -280,7 +279,7 @@ describe('MembersPage', () => {
   it("revokes an invitation from its row's context menu", async () => {
     const harness = await renderPage()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open pending@example.com' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^pending@example\.com/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Revoke' }))
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke invitation' }))
     await flush()
@@ -293,7 +292,7 @@ describe('MembersPage', () => {
   it("opens a member's edit form from their row's context menu", async () => {
     await renderPage()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ada Lovelace' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Ada Lovelace/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
     await flush()
 
@@ -303,7 +302,7 @@ describe('MembersPage', () => {
   it("blocks a member with a reason from their row's context menu, and warns when no local admin is left", async () => {
     const harness = await renderPage()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ada Lovelace' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Ada Lovelace/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Block' }))
     const dialog = screen.getByRole('alertdialog')
     fireEvent.change(within(dialog).getByLabelText('Reason (optional)'), { target: { value: 'Left the company' } })
@@ -322,7 +321,7 @@ describe('MembersPage', () => {
   it("offers a member's row the same actions as their panel", async () => {
     await renderPage()
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ada Lovelace' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Ada Lovelace/ }))
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
     expect(items).toEqual(['Edit', 'Block'])
   })
@@ -375,15 +374,15 @@ describe('MembersPage', () => {
       await renderPage()
 
       expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Open link review for ada@gmail.com' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^ada@gmail\.com/ })).toBeNull()
     })
 
     it('lists the reviews with their connection, and opens one from its row', async () => {
       reviews = [okta, keycloak]
       await renderPage()
 
-      expect(within(row('link review for bob@corp.example')).getByText(/^Keycloak · /)).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Open link review for ada@gmail.com' }))
+      expect(within(row('bob@corp.example')).getByText(/^Keycloak · /)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /^ada@gmail\.com/ }))
       await flush()
       expect(screen.getByRole('heading', { name: 'ada@gmail.com', level: 2 })).toBeInTheDocument()
     })
@@ -392,13 +391,13 @@ describe('MembersPage', () => {
       reviews = [okta, keycloak]
       await renderPage()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Search members' }))
       fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'bob' } })
       await flush()
       await flush()
 
-      expect(screen.getByRole('button', { name: 'Open link review for bob@corp.example' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Open link review for ada@gmail.com' })).toBeNull()
+      expect(screen.getByRole('button', { name: /^bob@corp\.example/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^ada@gmail\.com/ })).toBeNull()
     })
 
     it("opens a review from its link, and it leaves the list once it's decided", async () => {
@@ -413,15 +412,15 @@ describe('MembersPage', () => {
       await flush()
 
       expect(screen.queryByRole('heading', { name: 'ada@gmail.com', level: 2 })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Open link review for ada@gmail.com' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^ada@gmail\.com/ })).toBeNull()
     })
 
     it('lists rejected reviews dimmed, and approving one from its row undoes the rejection', async () => {
       reviews = [{ ...okta, status: 'rejected' }]
       await renderPage()
-      expect(within(row('link review for ada@gmail.com')).getByText('Rejected')).toBeInTheDocument()
+      expect(within(row('ada@gmail.com')).getByText('Rejected')).toBeInTheDocument()
 
-      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open link review for ada@gmail.com' }))
+      fireEvent.contextMenu(screen.getByRole('button', { name: /^ada@gmail\.com/ }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Approve' }))
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Approve' }))
       await flush()
@@ -465,12 +464,12 @@ describe('MembersPage', () => {
     it('keeps requests off the list until the waitlist is switched on, then lists them last with a badge', async () => {
       waitlist = [asking]
       const harness = await renderPage()
-      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^asks@example\.com/ })).toBeNull()
       expect(harness.requests.some((request) => request.path === 'admin/waitlist')).toBe(false)
 
       await showWaitlist()
 
-      expect(within(row('waitlist request for asks@example.com')).getByText('Waitlist')).toBeInTheDocument()
+      expect(within(row('asks@example.com')).getByText('Waitlist')).toBeInTheDocument()
     })
 
     it('shows the no-match line and keeps the header when every kind is off', async () => {
@@ -491,7 +490,7 @@ describe('MembersPage', () => {
       const harness = await renderPage()
       await showWaitlist()
 
-      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      fireEvent.contextMenu(screen.getByRole('button', { name: /^asks@example\.com/ }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Approve' }))
       const dialog = screen.getByRole('alertdialog')
       expect(within(dialog).getByText('Approve asks@example.com?')).toBeInTheDocument()
@@ -500,7 +499,7 @@ describe('MembersPage', () => {
       await flush()
 
       expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe('admin/waitlist/w1/approve')
-      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^asks@example\.com/ })).toBeNull()
     })
 
     it('approves from the open request panel, which then closes', async () => {
@@ -508,7 +507,7 @@ describe('MembersPage', () => {
       const harness = await renderPage()
       await showWaitlist()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      fireEvent.click(screen.getByRole('button', { name: /^asks@example\.com/ }))
       await flush()
       expect(screen.getByRole('heading', { name: 'asks@example.com', level: 2 })).toBeInTheDocument()
       await choosePanelItem('Approve')

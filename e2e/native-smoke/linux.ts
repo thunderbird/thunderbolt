@@ -282,7 +282,7 @@ try {
       await site.stop()
     }
   }
-  const settings = await browser.$('nav[aria-label="Sidebar sections"] button[aria-label^="Settings"]')
+  const settings = await browser.$('[role="group"][aria-label="Sidebar sections"] button[aria-label^="Settings"]')
   await settings.waitForClickable({ timeout: 30_000 })
   await settings.click()
   await clickButton(browser, 'Preferences')

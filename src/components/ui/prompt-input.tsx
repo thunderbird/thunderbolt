@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { AutosizeTextarea } from '@/components/ui/autosize-textarea'
+import { AutosizeTextarea, type AutosizeTextAreaRef } from '@/components/ui/autosize-textarea'
 import { Button } from '@/components/ui/button'
 import { type ChatThread } from '@/layout/sidebar/types'
 import { cn } from '@/lib/utils'
@@ -18,6 +18,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
   type UIEvent,
+  useCallback,
   useRef,
 } from 'react'
 import { ModelSelector } from './model-selector'
@@ -124,6 +125,17 @@ export const PromptInput = forwardRef<HTMLFormElement, PromptInputProps>(
   ) => {
     const { t } = useLingui()
     const overlayRef = useRef<HTMLDivElement>(null)
+    const textareaRef = useRef<AutosizeTextAreaRef>(null)
+    // When the turn ends, Stop is replaced by another control. If it had keyboard focus, keep focus in the
+    // composer: dropped on the page, it makes screen readers announce the window over "Response stopped".
+    const keepFocusWhenStopLeaves = useCallback(
+      (button: HTMLButtonElement) => () => {
+        if (document.activeElement === button && button.matches(':focus-visible')) {
+          queueMicrotask(() => textareaRef.current?.textArea.focus())
+        }
+      },
+      [],
+    )
 
     const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault()
@@ -167,6 +179,7 @@ export const PromptInput = forwardRef<HTMLFormElement, PromptInputProps>(
         <Button
           type="button"
           variant="default"
+          ref={keepFocusWhenStopLeaves}
           aria-label={isStopping ? t`Stopping` : t`Stop generating`}
           className="size-[var(--touch-height-control)] rounded-[var(--radius-control)] flex items-center justify-center flex-shrink-0"
           onClick={onStop}
@@ -206,12 +219,14 @@ export const PromptInput = forwardRef<HTMLFormElement, PromptInputProps>(
             </div>
           )}
           <AutosizeTextarea
+            ref={textareaRef}
             value={value}
             onChange={handleTextareaChange}
             onKeyDown={submitOnEnter || hasTextareaHooks ? handleKeyDown : undefined}
             onSelect={onTextareaSelect}
             onScroll={hasTextareaHooks ? handleScroll : undefined}
             onPaste={onTextareaPaste}
+            aria-label={t`Message`}
             placeholder={placeholder ?? t`Say something…`}
             minHeight={42}
             maxHeight={240}

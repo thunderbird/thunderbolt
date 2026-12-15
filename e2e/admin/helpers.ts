@@ -432,7 +432,13 @@ export const pickDate = async (page: Page, label: string, date: Date) => {
 /** Open an item's panel on an admin list page by clicking its row, as a person does. */
 export const openAdminRow = async (page: Page, path: string, name: string) => {
   await page.goto(path)
-  await page.getByRole('button', { name: `Open ${name}`, exact: true }).click()
+  await adminRow(page, name).click()
+}
+
+/** An admin list row by its title: rows are named by their visible text, title first, then subtitle and badges. */
+export const adminRow = (page: Page, title: string) => {
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return page.getByRole('button', { name: new RegExp(`^${escaped}(\\s|$)`) })
 }
 
 /**
@@ -443,8 +449,7 @@ export const searchMembers = async (page: Page, q: string) => {
   await page.goto('/admin/members')
   // Wait for the page itself: a toggle clicked while it is still mounting can miss.
   await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible()
-  // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
-  await page.getByRole('button', { name: 'Search', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Search members', exact: true }).click()
   await page.getByPlaceholder('Search members').fill(q)
 }
 
@@ -478,7 +483,7 @@ export const choosePanelAction = async (page: Page, item: string) => {
 
 export const openAdminSection = async (page: Page) => {
   await openSidebarOnMobile(page)
-  await page.getByRole('navigation', { name: 'Sidebar sections' }).getByRole('button', { name: 'Admin' }).click()
+  await page.getByRole('group', { name: 'Sidebar sections' }).getByRole('button', { name: 'Admin' }).click()
 }
 
 /**

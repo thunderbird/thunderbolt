@@ -4,7 +4,7 @@
 
 import { expect } from '@playwright/test'
 import type { OrgDomain } from '../shared/admin-api'
-import { adminTest as test, choosePanelAction } from './admin/helpers'
+import { adminRow, adminTest as test, choosePanelAction } from './admin/helpers'
 
 /** The two reasons a domain with no record can fail on: which one depends on the resolver the backend reaches. */
 const missingRecordReason =
@@ -50,7 +50,7 @@ test('an admin adds a domain, sees its record, fails to verify it and removes it
   await confirm.getByRole('button', { name: 'Remove domain' }).click()
 
   await expect(confirm).toBeHidden()
-  await expect(page.getByRole('button', { name: `Open ${domain}` })).toHaveCount(0)
+  await expect(adminRow(page, domain)).toHaveCount(0)
   const { items } = await adminApi.request<{ items: OrgDomain[] }>('GET', 'admin/domains')
   expect(items.map((item) => item.domain)).not.toContain(domain)
 })

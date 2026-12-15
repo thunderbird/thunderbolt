@@ -47,13 +47,18 @@ export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => 
       aria-label={modelPicker ? undefined : t`Reasoning effort`}
       title={choices.length ? effortDescription : selectedModel.name}
       aria-description={accessibleDescription}
-      className="flex min-w-0 cursor-pointer items-center gap-1.5 px-2 h-[var(--touch-height-control)] rounded-[var(--radius-control)] text-[length:var(--font-size-sm)] font-medium text-muted-foreground transition-colors hover:bg-accent/50 data-[state=open]:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+      className="flex min-w-0 cursor-pointer items-center gap-1.5 px-2 h-[var(--touch-height-control)] max-sm:h-auto max-sm:min-h-[var(--touch-height-control)] rounded-[var(--radius-control)] text-[length:var(--font-size-sm)] font-medium text-muted-foreground transition-colors hover:bg-accent/50 data-[state=open]:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
     >
       {modelPicker && <ModelProviderIcon model={selectedModel} className="size-3.5 shrink-0" />}
       {modelPicker && needsApiKey(selectedModel) && (
         <AlertTriangle aria-label={t`API key not configured`} className="size-3.5 shrink-0 text-warning" />
       )}
-      {modelPicker && <span className="max-w-40 truncate">{selectedModel.name}</span>}
+      {/* Wraps on phones so the full name stays readable at 400% zoom (WCAG 1.4.10); truncates elsewhere. */}
+      {modelPicker && (
+        <span className="max-w-40 min-w-0 max-sm:whitespace-normal max-sm:break-words sm:truncate">
+          {selectedModel.name}
+        </span>
+      )}
       {current >= 0 && <EffortRing value={value} values={choices.map((choice) => choice.value)} kind={kind} />}
       <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
     </button>

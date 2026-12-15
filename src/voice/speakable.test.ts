@@ -11,6 +11,10 @@ describe('toSpeakable', () => {
     expect(toSpeakable('This is **really** _very_ important.')).toBe('This is really very important.')
   })
 
+  test('keeps underscores inside words', () => {
+    expect(toSpeakable('Set max_tokens to __2048__.')).toBe('Set max_tokens to 2048.')
+  })
+
   test('drops fenced code blocks entirely', () => {
     expect(toSpeakable('Here you go:\n```js\nconst x = 1\n```\nThat runs it.')).toBe('Here you go: That runs it.')
   })

@@ -3,13 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { type ComponentProps } from 'react'
+import type { ComponentProps } from 'react'
 import { Command as CommandPrimitive } from 'cmdk'
 import { SearchIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { MobileCardMenu } from '@/components/ui/mobile-card-menu'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useIsMobile } from '@/hooks/use-mobile'
 
 const Command = ({ className, ...props }: ComponentProps<typeof CommandPrimitive>) => {
@@ -45,6 +46,7 @@ const CommandDialog = ({
 }) => {
   const { t } = useLingui()
   const { isMobile } = useIsMobile()
+  const returnFocus = useFocusReturn(open ?? false)
   const dialogTitle = title ?? t`Command Palette`
   const dialogDescription = description ?? t`Search for a command to run…`
 
@@ -87,10 +89,6 @@ const CommandDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{dialogTitle}</DialogTitle>
-        <DialogDescription>{dialogDescription}</DialogDescription>
-      </DialogHeader>
       <DialogContent
         className={cn(
           'overflow-hidden p-0',
@@ -101,7 +99,17 @@ const CommandDialog = ({
           className,
         )}
         showCloseButton={showCloseButton}
+        // The palette has no trigger element for Radix to restore focus to. A command may
+        // have moved focus to a field or a dialog, and returnFocus leaves that alone.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocus()
+        }}
       >
+        <DialogHeader className="sr-only">
+          <DialogTitle>{dialogTitle}</DialogTitle>
+          <DialogDescription>{dialogDescription}</DialogDescription>
+        </DialogHeader>
         {command}
       </DialogContent>
     </Dialog>
@@ -118,7 +126,7 @@ const CommandInput = ({ className, ...props }: ComponentProps<typeof CommandPrim
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          'placeholder:text-muted-foreground flex h-10 w-full rounded-lg bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
+          'placeholder:text-muted-foreground flex h-10 w-full rounded-lg bg-transparent py-3 text-[length:var(--font-size-body)] outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
         {...props}

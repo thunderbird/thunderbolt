@@ -4,7 +4,7 @@
 
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
-import { extractTextFromParts, hasAssistantContent } from './message-utils'
+import { extractTextFromParts, hasAssistantContent, messageExcerpt } from './message-utils'
 
 const textPart = (text: string): UIMessage['parts'][number] => ({ type: 'text', text }) as UIMessage['parts'][number]
 
@@ -66,5 +66,42 @@ describe('extractTextFromParts', () => {
 
   test('joins multiple non-empty text parts with separator', () => {
     expect(extractTextFromParts([textPart('first'), textPart('second')])).toBe('first\n\nsecond')
+  })
+})
+
+describe('messageExcerpt', () => {
+  test('collapses whitespace and returns short text unchanged', () => {
+    expect(messageExcerpt('  Hello \n\n world ')).toBe('Hello world')
+  })
+
+  test('strips headings and emphasis, and skips code blocks like the reply announcement', () => {
+    expect(messageExcerpt('## **Title**')).toBe('Title')
+    expect(messageExcerpt('Run this:\n```ts\nconst a = 1\n```')).toBe('Run this:')
+    expect(messageExcerpt('```ts\nconst a = 1\n```')).toBe('')
+  })
+
+  test('strips paired inline emphasis and code markers anywhere', () => {
+    expect(messageExcerpt('Use *a* and __b__ with `c` and **d** and _e_')).toBe('Use a and b with c and d and e')
+    expect(messageExcerpt('keep snake_case_names')).toBe('keep snake_case_names')
+  })
+
+  test('keeps a leading sign', () => {
+    expect(messageExcerpt('-5 °C outside')).toBe('-5 °C outside')
+    expect(messageExcerpt('+3 points')).toBe('+3 points')
+  })
+
+  test('drops list markers, table pipes and images', () => {
+    expect(messageExcerpt('- one\n- two')).toBe('one two')
+    expect(messageExcerpt('| a | b |')).toBe('a b')
+    expect(messageExcerpt('![chart](x.png) Sales grew')).toBe('Sales grew')
+  })
+
+  test('reduces links to their text', () => {
+    expect(messageExcerpt('See [the docs](https://example.com/x) now')).toBe('See the docs now')
+  })
+
+  test('truncates by code point with an ellipsis', () => {
+    expect(messageExcerpt('a'.repeat(50))).toBe(`${'a'.repeat(40)}…`)
+    expect(messageExcerpt('𝒜'.repeat(41))).toBe(`${'𝒜'.repeat(40)}…`)
   })
 })

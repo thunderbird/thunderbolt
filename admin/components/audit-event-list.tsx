@@ -157,7 +157,6 @@ type AuditEventListProps = {
 
 /** Audit events matching `filters`, newest first, with "Load more". */
 export const AuditEventList = ({ filters, renderDetails, empty, selection }: AuditEventListProps) => {
-  const { t } = useLingui()
   const summaryText = useEventSummaryText()
   const list = useAuditEventList(filters)
 
@@ -183,7 +182,6 @@ export const AuditEventList = ({ filters, renderDetails, empty, selection }: Aud
   ) => (
     <li key={event.id}>
       <SettingsSelectableRow
-        ariaLabel={t`Open ${summaryText(event)}`}
         isSelected={selectedId === event.id}
         onSelect={() => onSelect(event.id)}
         title={summaryText(event)}

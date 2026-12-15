@@ -48,16 +48,19 @@ export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUI
   return email
 }
 
+/** Click through the Welcome dialog whenever it appears; returning users can see it after the chat has rendered. */
+export const autoDismissWelcome = (page: Page) =>
+  page.addLocatorHandler(page.getByRole('dialog', { name: 'Welcome', exact: true }), async (dialog) => {
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
+  })
+
 /**
  * Request an email code through the entry page, complete verification, and
  * wait for the authenticated chat UI (onboarding is disabled in the e2e config).
  * Pass the email a previous call returned to sign a second browser context into the same account.
  */
 export const loginViaEmailCode = async (page: Page, email?: string) => {
-  // Returning users can see this dialog after the chat has already rendered.
-  await page.addLocatorHandler(page.getByRole('dialog', { name: 'Welcome', exact: true }), async (dialog) => {
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
-  })
+  await autoDismissWelcome(page)
   const signedIn = await enterEmailCode(page, email)
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   return signedIn

@@ -17,7 +17,7 @@ import {
 
 const screens = ['Members', 'Groups', 'Sign In', 'Audit Log']
 
-const sectionToggle = (page: Page) => page.getByRole('navigation', { name: 'Sidebar sections' })
+const sectionToggle = (page: Page) => page.getByRole('group', { name: 'Sidebar sections' })
 
 /** The toggle is up (the mount signal), and offers Admin or not. */
 const expectAdminEntry = async (page: Page, visible: boolean) => {
@@ -48,7 +48,7 @@ test('Admin picked before the redirect from / lands stays open on /chats/new', a
   await page.goto('/')
   await openAdminSection(page)
 
-  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await expect(page).toHaveURL(/\/chats\/new$/)
   await expect(page.locator('[data-sidebar="menu-button"]', { hasText: 'Members' })).toBeVisible()
 })

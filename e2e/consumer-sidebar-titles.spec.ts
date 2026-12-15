@@ -47,7 +47,7 @@ const parkPointer = async (page: Page) => {
 const expectTitleMakesRoomForMore = async (page: Page, rowButton: Locator, titleText: string) => {
   const row = rowButton.locator('..')
   const title = rowButton.getByText(titleText, { exact: true })
-  const more = row.getByRole('button', { name: 'More', exact: true, includeHidden: true })
+  const more = row.getByRole('button', { name: `More options for ${titleText}`, exact: true, includeHidden: true })
 
   await parkPointer(page)
   await expect.poll(() => paintedOpacity(more)).toBe(0)

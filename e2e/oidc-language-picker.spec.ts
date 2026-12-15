@@ -36,7 +36,7 @@ const mirrorKey = 'thunderbolt_locale'
 const de = {
   language: 'Sprache',
   localization: 'Lokalisierung',
-  modifiedItem: 'Geändertes Element',
+  modified: 'Sie haben diese Einstellung angepasst.',
   defaultSetting: 'Standardeinstellung',
   resetToDefault: 'Auf Standard zurücksetzen',
   logOut: 'Abmelden',
@@ -151,6 +151,9 @@ const openLocalizationSettings = async (page: Page) => {
   await expect(page.getByTestId('language')).toBeVisible({ timeout: 30_000 })
 }
 
+/** The Language label's reset trigger, which only exists while the setting is modified. */
+const modifiedLanguage = (page: Page) => page.getByRole('button', { name: de.language, exact: true })
+
 /**
  * Pick Deutsch and wait for both halves of the change: the catalog chunk
  * rendering (the synchronous publish) and the label reporting itself modified
@@ -165,7 +168,7 @@ const pickGerman = async (page: Page) => {
   // anything opened before then gets that focus pulled out from under it.
   await expect(page.getByTestId('language')).toBeFocused()
   await expect(page.getByText(de.localization)).toBeVisible()
-  await expect(page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language })).toBeVisible()
+  await expect(modifiedLanguage(page)).toHaveAccessibleDescription(de.modified)
 }
 
 test.describe('language picker — X-App-Language', () => {
@@ -213,7 +216,7 @@ test.describe('language picker — X-App-Language', () => {
     await openLocalizationSettings(page)
     await pickGerman(page)
 
-    await page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language }).click()
+    await modifiedLanguage(page).click()
     await page.getByRole('button', { name: de.resetToDefault }).click()
 
     // en-US negotiates back to English: catalog copy flips and the row reads as

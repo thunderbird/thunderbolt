@@ -103,7 +103,6 @@ export const ModelDetail = ({ model, onEdit, onDelete, onReset, onClose }: Model
             hasModifications
             onReset={onReset}
             customMessage={t`You've customized this model.`}
-            ariaLabel={t`Modified model`}
             requireConfirmation={false}
           >
             <Trans>Customized model</Trans>

@@ -4,6 +4,7 @@
 
 import { expect, type Page } from '@playwright/test'
 import {
+  adminRow,
   adminTest as test,
   choosePanelAction,
   joinWaitlist,
@@ -25,8 +26,8 @@ test.afterEach(async () => {
   await domain.release()
 })
 
-const requestRow = (page: Page, email: string) =>
-  page.getByRole('button', { name: `Open waitlist request for ${email}`, exact: true })
+/** The request's row: its title is the email, and its "Asked" subtitle sets it apart from an invitation or member. */
+const requestRow = (page: Page, email: string) => adminRow(page, email).filter({ hasText: 'Asked ' })
 
 /** Members searched for `email`, with the Waitlist kind switched on. */
 const openWaitlist = async (page: Page, email: string) => {

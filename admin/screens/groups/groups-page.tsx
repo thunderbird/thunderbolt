@@ -47,7 +47,6 @@ export const GroupsPage = () => {
             {list.items.map((group) => (
               <li key={group.id}>
                 <SettingsSelectableRow
-                  ariaLabel={t`Open ${group.name}`}
                   isSelected={selectedId === group.id && !page.isEditing}
                   onSelect={() => page.requestSelect(group.id)}
                   contextMenuItems={itemContextMenuItems(groupActions(page, group.id, group.source))}

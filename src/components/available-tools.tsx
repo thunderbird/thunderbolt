@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Plural, Trans } from '@lingui/react/macro'
-import { Check, Square } from 'lucide-react'
+import { Check } from 'lucide-react'
 import type { FC } from 'react'
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
@@ -60,21 +60,28 @@ export const AvailableTools: FC<AvailableToolsProps> = ({ tools, className }) =>
             </div>
           </AccordionTrigger>
           <AccordionContent>
-            <div className="grid gap-3 pt-1">
+            {/* A read-only status list: the icons say whether agents can use each tool, so they must not look
+                like checkboxes, and the state is spelled out for screen readers. */}
+            <ul className="grid gap-3 pt-1">
               {tools.map((tool) => (
-                <div key={tool.name} className="flex items-start gap-3">
+                <li key={tool.name} className="flex items-start gap-3">
                   {(tool.enabled ?? true) ? (
-                    <Check className="h-4 w-4 text-primary flex-shrink-0 mt-1" />
+                    <Check aria-hidden="true" className="h-4 w-4 text-primary flex-shrink-0 mt-1" />
                   ) : (
-                    <Square className="h-4 w-4 text-muted-foreground flex-shrink-0 mt-1" />
+                    <span aria-hidden="true" className="mt-1 flex size-4 shrink-0 items-center justify-center">
+                      <span className="size-1.5 rounded-full bg-muted-foreground" />
+                    </span>
                   )}
                   <div className="flex-1">
                     <span className="text-sm font-normal leading-none">{tool.name}</span>
+                    <span className="sr-only">
+                      {(tool.enabled ?? true) ? <Trans>Available</Trans> : <Trans>Not available</Trans>}
+                    </span>
                     {tool.description && <p className="text-xs text-muted-foreground mt-0.5">{tool.description}</p>}
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </AccordionContent>
         </AccordionItem>
       </Accordion>

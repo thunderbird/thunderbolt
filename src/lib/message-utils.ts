@@ -4,6 +4,7 @@
 
 import { isToolUIPart, type UIMessage } from 'ai'
 import type { ThunderboltUIMessage } from '@/types'
+import { toSpeakable } from '@/voice/speakable'
 
 /** Omit Pi's display-only tool headers from saved snapshots until their inputs arrive. */
 export const withoutPendingPiHeaders = (message: ThunderboltUIMessage): ThunderboltUIMessage => {
@@ -46,3 +47,13 @@ export const extractTextFromParts = (parts: UIMessage['parts'], separator = '\n\
     )
     .filter(Boolean)
     .join(separator)
+
+/**
+ * Builds a short plain-text excerpt of a message for accessible names, from the same speakable text the
+ * reply announcement reads (see `toSpeakable`), truncated by code point (never splitting a surrogate pair)
+ * with an ellipsis when it cut anything. Returns '' when the message has no speakable text.
+ */
+export const messageExcerpt = (text: string, maxLength = 40): string => {
+  const chars = Array.from(toSpeakable(text))
+  return chars.length > maxLength ? `${chars.slice(0, maxLength).join('').trimEnd()}…` : chars.join('')
+}

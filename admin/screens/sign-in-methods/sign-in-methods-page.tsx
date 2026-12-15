@@ -59,7 +59,7 @@ const ConnectionCard = ({
   onSelect: () => void
   actions: ItemAction[]
 }) => {
-  const { t, i18n } = useLingui()
+  const { i18n } = useLingui()
   const summary = describeConnection(connection)
   const badge = connectionBadge(summary)
   const parts = [
@@ -78,7 +78,6 @@ const ConnectionCard = ({
         </IconTile>
       }
       trailingIcon={badge && <StatusBadge tone={badge.tone}>{i18n._(badge.label)}</StatusBadge>}
-      ariaLabel={t`Open ${connection.name}`}
       isSelected={isSelected}
       isDimmed={summary.retired}
       onSelect={onSelect}
@@ -112,7 +111,6 @@ const DomainCard = ({
   onSelect: () => void
   actions: ItemAction[]
 }) => {
-  const { t } = useLingui()
   return (
     <SettingsSelectableRow
       title={domain.domain}
@@ -123,7 +121,6 @@ const DomainCard = ({
         </IconTile>
       }
       trailingIcon={getDomainStatus(domain) === 'unverified' && <DomainStatusBadge domain={domain} />}
-      ariaLabel={t`Open ${domain.domain}`}
       isSelected={isSelected}
       onSelect={onSelect}
       contextMenuItems={itemContextMenuItems(actions)}

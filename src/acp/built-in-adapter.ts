@@ -76,6 +76,7 @@ import { loadPerSendNotes } from '@/ai/per-send-notes'
 import type { ReadMessageCache } from '@/widgets/ask/message-asks'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { getPlatform } from '@/lib/platform'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn } from '@shared/agent-core'
 import { buildClientIdentityBlock } from '@shared/agent-core/client-identity'
 import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
@@ -946,7 +947,16 @@ const fetchViaHarness = async (
  */
 export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOptions = {}): AgentAdapter => {
   const aiFetch = options.aiFetch ?? aiFetchStreamingResponse
-  const loadAgentCore = options.loadAgentCore ?? (() => import('@shared/agent-core'))
+  const loadAgentCore =
+    options.loadAgentCore ??
+    (async () => {
+      const core = await import('@shared/agent-core')
+      // Mount before any tool can copy a prompt or attachment into the shared workspace.
+      if (usesCloudStorage() && (await core.mountAgentFs(true)) !== 'memory') {
+        throw new Error('The agent workspace requires a reload to use in-memory storage')
+      }
+      return core
+    })
   const prepareConfig = options.prepareConfig ?? prepareAiRequestConfig
   const prepareConversation = options.prepareConversation ?? prepareBuiltInConversation
 

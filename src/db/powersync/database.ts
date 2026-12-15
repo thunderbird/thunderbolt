@@ -207,7 +207,7 @@ const createDedicatedSyncWorker = (dbFilename: string): SharedWorker =>
  */
 export const getCloudStorageOptions = (dbFilename: string) => ({
   database: { dbFilename, vfs: WASQLiteVFS.InMemoryVfs, enableMultiTabs: false, worker: '/@powersync/worker.js' },
-  schema: AppSchema as unknown as WebPowerSyncDatabaseOptions['schema'],
+  schema: AppSchema,
 })
 
 /**

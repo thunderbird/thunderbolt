@@ -5,6 +5,7 @@
 import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Flame, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { DeleteAllChatsDialog } from '@/components/delete-all-chats-dialog'
 import { DeleteChatDialog } from '@/components/delete-chat-dialog'
 import { SidebarGroup, SidebarMenu, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
@@ -158,7 +159,11 @@ export const ChatList = ({
                 ))}
               </Virtualizer>
             )}
-            {!isCollapsed && recents?.retry}
+            {!isCollapsed && recents?.retry && (
+              <Button variant="ghost" size="sm" onClick={recents.retry}>
+                <Trans>Retry loading chats</Trans>
+              </Button>
+            )}
             {!isCollapsed && !recents?.retry && preview.hasOverflow && (
               <SidebarMenu className="mt-1">
                 <SidebarMenuItem>

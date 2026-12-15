@@ -32,7 +32,7 @@ export type DeleteChatMutationType = Pick<
 export type DeleteAllChatsMutationType = Pick<UseMutationResult<void, Error, void, unknown>, 'mutate' | 'isPending'>
 
 export type ChatListProps = {
-  recents?: SidebarPreviewLimit & { retry: ReactNode }
+  recents?: SidebarPreviewLimit & { retry?: () => void }
   chatThreads: ChatThread[]
   currentChatThreadId?: string
   isCollapsed: boolean

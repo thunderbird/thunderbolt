@@ -1,6 +1,6 @@
 # Cloud storage prototype
 
-Admin → Data Retention → Prevent on-device data retention applies to the deployment's current organization. Local-first remains the default. Wait for all devices to finish uploading before switching. Clients pick the policy when opening their next database, so reload each running tab. Switching modes preserves existing local databases. Turning the switch off allows the next launch to build a full local replica.
+Admin → Data Retention → Prevent on-device data retention applies to the deployment's current organization. Local-first remains the default. Wait for all devices to finish uploading before switching. Clients pick the policy when opening their next database, so reload each running tab. A confirmation dialog explains that switching modes preserves existing local databases. There is no remote wipe. Turning the switch off allows the next launch to build a full local replica.
 
 ## How it works
 
@@ -23,7 +23,7 @@ Reload after completion. The helper generates 5,000 synthetic chats, 13,334 mess
 1. Open a new chat. Scroll to the end of Recents and select **Show more**. Each click should append five older chats.
 2. Open an older chat and reload its URL. Its messages should return even though the sidebar starts with the newest 20 chats.
 3. Send a message, let the saving banner clear and reload to confirm it came back.
-4. With the demo account still in cloud mode, inspect browser storage. The origin-private file system should have no SQLite files. IndexedDB should contain only the device key store in a fresh profile.
+4. In a fresh profile that has only run the demo in cloud mode, inspect browser storage. The origin-private file system should have no SQLite files. IndexedDB should contain only the device key store.
 5. To compare local-first storage, use a separate test profile. Reloading the 5,000-chat account with the policy off intentionally downloads the full history to disk.
 
 ## Remaining work before rollout

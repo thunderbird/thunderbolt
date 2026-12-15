@@ -22,6 +22,9 @@ describe('provider connection sync rollout', () => {
       "chat_threads WHERE user_id IN active_device_account AND id IN subscription.parameter('ids')",
     )
     expect(config).toContain(
+      "chat_threads WHERE user_id IN active_device_account AND id = subscription.parameter('id')",
+    )
+    expect(config).toContain(
       "chat_messages WHERE user_id IN active_device_account AND chat_thread_id = subscription.parameter('id')",
     )
     expect(config).not.toContain('provider_connection_secrets')

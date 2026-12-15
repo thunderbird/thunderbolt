@@ -5,28 +5,37 @@
 import { useSyncStream } from '@powersync/react'
 import { Trans } from '@lingui/react/macro'
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Button } from '@/components/ui/button'
+import { SyncSetupModal } from '@/components/sync-setup/sync-setup-modal'
+import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
 import { PageFallback } from '@/loading'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 
+/** Minimal deployments hide Settings, so setup must be reachable from chat itself. */
+const EnableCloudSync = () => {
+  const { syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } = useSyncEnabledToggle()
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <Trans>Set up encrypted sync to use cloud storage.</Trans>
+      <Button onClick={() => void handleSyncToggle(true)}>
+        <Trans>Enable cloud sync</Trans>
+      </Button>
+      <SyncSetupModal open={syncSetupOpen} onOpenChange={setSyncSetupOpen} onComplete={handleSyncSetupComplete} />
+    </div>
+  )
+}
+
 /** Subscribe before the first write too, so a new chat stays in scope when the server acknowledges it. */
 export const CloudChat = ({ id, isNew, children }: { id: string; isNew: boolean; children: ReactNode }) => {
-  const [draft] = useState(isNew)
+  const [wasNewOnMount] = useState(isNew)
   const enabled = useLocalSettingsStore((state) => state.syncEnabled)
   const { connectionStatus, hasSynced } = usePowerSyncStatus()
   const stream = useSyncStream({ name: 'cloud_chat', parameters: { id }, ttl: 1 })
   if (!enabled) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-        <Trans>Set up encrypted sync to use cloud storage.</Trans>
-        <Link className="underline" to="/settings/preferences">
-          <Trans>Open sync settings</Trans>
-        </Link>
-      </div>
-    )
+    return <EnableCloudSync />
   }
-  if (!hasSynced || (!draft && !stream?.subscription.hasSynced)) {
+  if (!hasSynced || (!wasNewOnMount && !stream?.subscription.hasSynced)) {
     if (connectionStatus === 'disconnected') {
       return (
         <p className="grid h-full place-items-center px-6 text-center" role="status">

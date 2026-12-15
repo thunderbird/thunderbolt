@@ -81,6 +81,7 @@ export const ProjectTreeRow = ({ project, chats, expanded, active, onToggle, ...
             {chatList.items.map((thread) => (
               <SidebarMenuItem key={thread.id}>
                 <ChatListItem
+                  inProjectTree
                   thread={thread}
                   isActive={thread.id === props.currentChatThreadId}
                   isMobile={props.isMobile}

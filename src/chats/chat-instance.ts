@@ -71,6 +71,8 @@ import type { RequestPermissionRequest, RequestPermissionResponse } from '@agent
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
 import { v7 as uuidv7 } from 'uuid'
 import { z } from 'zod'
+import { withChatMessages } from '@/db/powersync/cloud-chat'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { deriveToolKey, findAllowOption, useChatStore } from './chat-store'
 import { withStoppedReplyMarkers } from './stopped-prompts'
 import {
@@ -1342,6 +1344,21 @@ export const createChatInstance = (
     },
   })
 
+  // Navigation releases the route's stream before a background reply has necessarily
+  // finished. The SDK also resolves a send before its final save has settled.
+  const runWithTranscript = (send: () => Promise<void>) => {
+    if (!usesCloudStorage()) {
+      return send()
+    }
+    return withChatMessages(id, async () => {
+      try {
+        await send()
+      } finally {
+        await waitForFinishes()
+      }
+    })
+  }
+
   const originalRegenerate = instance.regenerate.bind(instance)
 
   /** Manual retries can choose a new model; automatic retries retain this logical turn's model. */
@@ -1365,7 +1382,7 @@ export const createChatInstance = (
     stampRetryModel()
     // A new attempt at the prompt; the request saves the cleared flag with the other messages.
     setPromptStopped(false)
-    return originalRegenerate()
+    return runWithTranscript(originalRegenerate)
   }
 
   // Reset retry count on manual regenerate (Retry button) so auto-retries work again
@@ -1506,12 +1523,14 @@ export const createChatInstance = (
       ...getTraceProperties(telemetry),
     })
 
-    return originalSendMessage(
-      {
-        ...message,
-        metadata: messageMetadata,
-      } as ThunderboltUIMessage,
-      options,
+    return runWithTranscript(() =>
+      originalSendMessage(
+        {
+          ...message,
+          metadata: messageMetadata,
+        } as ThunderboltUIMessage,
+        options,
+      ),
     )
   }
 

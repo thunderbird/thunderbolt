@@ -303,8 +303,11 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   try {
     const config = await configRequest
     const cached = useConfigStore.getState().config
-    if (selectedServer && !config && (!Object.keys(cached).length || !isCurrentServer(selectedServer))) {
-      throw new Error('Cannot determine the storage policy for this server')
+    if (selectedServer && (!isCurrentServer(selectedServer) || (!config && typeof cached.cloudStorage !== 'boolean'))) {
+      return {
+        success: false,
+        error: createHandleError('STORAGE_POLICY_UNAVAILABLE', 'Cannot determine the storage policy for this server'),
+      }
     }
     const result = await time('step2_initialize_database', () =>
       initializeDatabase(appDirPath, (config ?? cached).cloudStorage === true),

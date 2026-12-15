@@ -952,6 +952,14 @@ msgstr "Admission policy updated"
 msgid "Advanced (JSON)"
 msgstr "Advanced (JSON)"
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "After reload, devices can download and store the full chat history for offline use. This won’t delete any data already on those devices."
+msgstr "After reload, devices can download and store the full chat history for offline use. This won’t delete any data already on those devices."
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "After reload, devices will keep the chat database in memory. This won’t delete existing local copies. Ask members to finish syncing before they reload."
+msgstr "After reload, devices will keep the chat database in memory. This won’t delete existing local copies. Ask members to finish syncing before they reload."
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr "Agent privacy"
@@ -1008,6 +1016,10 @@ msgstr "Allow agents to recall and share info across sessions."
 msgid "Allow agents to view previous chat sessions."
 msgstr "Allow agents to view previous chat sessions."
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Allow on-device data retention?"
+msgstr "Allow on-device data retention?"
+
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Allow plan access"
 msgstr "Allow plan access"
@@ -1015,6 +1027,10 @@ msgstr "Allow plan access"
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr "Allow popups to connect to OpenRouter, then try again."
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Allow retention"
+msgstr "Allow retention"
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -2991,6 +3007,10 @@ msgstr "Couldn't load {name}"
 msgid "Couldn’t load the emoji list. Close and reopen this picker to try again."
 msgstr "Couldn’t load the emoji list. Close and reopen this picker to try again."
 
+#: src/components/app-error-screen.tsx
+msgid "Couldn’t load the organization’s storage policy. Check your connection and try again."
+msgstr "Couldn’t load the organization’s storage policy. Check your connection and try again."
+
 #: src/components/settings/iroh-pairing-panel.tsx
 msgid "Couldn't load this app's pairing identity: {error}"
 msgstr "Couldn't load this app's pairing identity: {error}"
@@ -3082,10 +3102,6 @@ msgstr "Couldn't unpin {name}."
 #: src/settings/encryption/use-passkey-continuity-migration.ts
 msgid "Couldn't update the passkey. Try again."
 msgstr "Couldn't update the passkey. Try again."
-
-#: admin/screens/data-retention/data-retention-page.tsx
-msgid "Couldn’t update the storage policy."
-msgstr "Couldn’t update the storage policy."
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Couldn't update. Please try again."
@@ -3993,6 +4009,7 @@ msgstr "Enable {skillName}"
 msgid "Enable {title}"
 msgstr "Enable {title}"
 
+#: src/chats/cloud-chat.tsx
 #: src/components/sidebar-footer.tsx
 msgid "Enable cloud sync"
 msgstr "Enable cloud sync"
@@ -6741,10 +6758,6 @@ msgstr "Open sign-up"
 msgid "Open Source"
 msgstr "Open Source"
 
-#: src/chats/cloud-chat.tsx
-msgid "Open sync settings"
-msgstr "Open sync settings"
-
 #: src/settings/app-version-section.tsx
 msgid "Open the store to check for updates."
 msgstr "Open the store to check for updates."
@@ -7144,6 +7157,14 @@ msgstr "Prevent clients from storing local copies of data by loading them from t
 #: admin/screens/data-retention/data-retention-page.tsx
 msgid "Prevent on-device data retention"
 msgstr "Prevent on-device data retention"
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent on-device data retention?"
+msgstr "Prevent on-device data retention?"
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent retention"
+msgstr "Prevent retention"
 
 #: src/content-view/sidebar-webview.tsx
 msgid "Preview"
@@ -7763,6 +7784,7 @@ msgid "Retrieving data…"
 msgstr "Retrieving data…"
 
 #: admin/screens/data-retention/data-retention-page.tsx
+#: src/components/app-error-screen.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
@@ -7776,7 +7798,8 @@ msgstr "Retry"
 msgid "Retry connection"
 msgstr "Retry connection"
 
-#: src/layout/sidebar/cloud-chat-sidebar.tsx
+#: src/layout/sidebar/chat-list.tsx
+#: src/layout/sidebar/chat-menu-items.tsx
 msgid "Retry loading chats"
 msgstr "Retry loading chats"
 

@@ -28,6 +28,7 @@ import { MiniAppChatBadge } from '@/mini-apps/mini-app-chat-badge'
 /** `useChat` is injectable so tests exercise the real component without a global
  *  `mock.module('@ai-sdk/react')` (which leaks across files under `--randomize`). */
 type ChatListItemComponentProps = ChatListItemProps & {
+  inProjectTree?: boolean
   useChat?: typeof useChat_default
 }
 
@@ -140,6 +141,7 @@ export const ChatListItem = memo(
     onRename,
     onMoveToProject,
     onExport,
+    inProjectTree,
     useChat = useChat_default,
   }: ChatListItemComponentProps) => {
     const { i18n, t } = useLingui()
@@ -164,7 +166,7 @@ export const ChatListItem = memo(
       setNodeRef: setDragRef,
       isDragging,
     } = useDraggable({
-      id: chatDragId(thread.id),
+      id: chatDragId(thread.id, inProjectTree),
       disabled: minimalMode,
       // Carried on the drag so the sidebar can render a preview and decide
       // whether "Remove from project" applies, with no extra query.

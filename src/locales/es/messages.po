@@ -972,6 +972,14 @@ msgstr ""
 msgid "Advanced (JSON)"
 msgstr "Avanzado (JSON)"
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "After reload, devices can download and store the full chat history for offline use. This won’t delete any data already on those devices."
+msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "After reload, devices will keep the chat database in memory. This won’t delete existing local copies. Ask members to finish syncing before they reload."
+msgstr ""
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr ""
@@ -1028,6 +1036,10 @@ msgstr "Permite que los agentes recuerden y compartan información entre sesione
 msgid "Allow agents to view previous chat sessions."
 msgstr "Permite que los agentes vean sesiones de chat anteriores."
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Allow on-device data retention?"
+msgstr ""
+
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Allow plan access"
 msgstr ""
@@ -1035,6 +1047,10 @@ msgstr ""
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Allow retention"
+msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -3007,6 +3023,10 @@ msgstr ""
 msgid "Couldn’t load the emoji list. Close and reopen this picker to try again."
 msgstr "No se pudo cargar la lista de emojis. Cierra y vuelve a abrir el selector para reintentarlo."
 
+#: src/components/app-error-screen.tsx
+msgid "Couldn’t load the organization’s storage policy. Check your connection and try again."
+msgstr ""
+
 #: src/components/settings/iroh-pairing-panel.tsx
 msgid "Couldn't load this app's pairing identity: {error}"
 msgstr "No se pudo cargar la identidad de emparejamiento de esta app: {error}"
@@ -3097,10 +3117,6 @@ msgstr "No se pudo dejar de fijar {name}."
 
 #: src/settings/encryption/use-passkey-continuity-migration.ts
 msgid "Couldn't update the passkey. Try again."
-msgstr ""
-
-#: admin/screens/data-retention/data-retention-page.tsx
-msgid "Couldn’t update the storage policy."
 msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
@@ -4009,6 +4025,7 @@ msgstr "Activar {skillName}"
 msgid "Enable {title}"
 msgstr "Activar {title}"
 
+#: src/chats/cloud-chat.tsx
 #: src/components/sidebar-footer.tsx
 msgid "Enable cloud sync"
 msgstr "Activar la sincronización en la nube"
@@ -6749,10 +6766,6 @@ msgstr ""
 msgid "Open Source"
 msgstr ""
 
-#: src/chats/cloud-chat.tsx
-msgid "Open sync settings"
-msgstr ""
-
 #: src/settings/app-version-section.tsx
 msgid "Open the store to check for updates."
 msgstr "Abre la tienda para buscar actualizaciones."
@@ -7151,6 +7164,14 @@ msgstr ""
 
 #: admin/screens/data-retention/data-retention-page.tsx
 msgid "Prevent on-device data retention"
+msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent on-device data retention?"
+msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent retention"
 msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
@@ -7771,6 +7792,7 @@ msgid "Retrieving data…"
 msgstr "Recuperando datos…"
 
 #: admin/screens/data-retention/data-retention-page.tsx
+#: src/components/app-error-screen.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
@@ -7784,7 +7806,8 @@ msgstr "Reintentar"
 msgid "Retry connection"
 msgstr "Reintentar la conexión"
 
-#: src/layout/sidebar/cloud-chat-sidebar.tsx
+#: src/layout/sidebar/chat-list.tsx
+#: src/layout/sidebar/chat-menu-items.tsx
 msgid "Retry loading chats"
 msgstr ""
 

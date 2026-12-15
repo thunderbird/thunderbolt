@@ -36,7 +36,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["config.yaml"]
-          pattern: "(?s)cloud_history:.*chat_threads WHERE user_id IN active_device_account AND id IN subscription.*cloud_chat:.*chat_messages WHERE user_id IN active_device_account AND chat_thread_id = subscription"
+          pattern: "(?s)cloud_history:.*chat_threads WHERE user_id IN active_device_account AND id IN subscription.*cloud_chat:.*chat_threads WHERE user_id IN active_device_account AND id = subscription.*chat_messages WHERE user_id IN active_device_account AND chat_thread_id = subscription"
       - matchRegex:
           path: data["config.yaml"]
           pattern: "(?s)user_essentials:.*chat_threads.*cloud_storage.*IS NULL.*user_data:.*chat_messages.*cloud_storage.*IS NULL"

@@ -225,6 +225,7 @@ describe('PowerSync API', () => {
       expect(data.items).toHaveLength(20)
       expect(data.items[0]).toEqual({ id: '100', lastActivityId: '200' })
       expect((await (await get('history?page=1')).json()).items).toEqual([{ id: '101', lastActivityId: '101' }])
+      expect(await (await get('history?page=2')).json()).toEqual({ items: [], total: 21 })
       expect((await get('history?page=-1')).status).toBe(422)
       await db.update(devicesTable).set({ revokedAt: new Date() }).where(eq(devicesTable.id, 'test-device-id'))
       expect((await get('history?page=0')).status).toBe(403)

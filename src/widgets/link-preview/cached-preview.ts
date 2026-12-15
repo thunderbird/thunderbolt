@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { PreviewUnavailableError } from './preview-unavailable'
 import {
   type CachedPreview,
@@ -83,6 +84,11 @@ export const loadCachedPreview = async <S extends PreviewStore>(
   signal?: AbortSignal,
   deps: PreviewCacheDeps = defaultDeps,
 ): Promise<PreviewValue<S>> => {
+  // A request may settle after sign-out has detached the in-memory database.
+  if (usesCloudStorage()) {
+    signal?.throwIfAborted()
+    return load()
+  }
   const cached = await quietly(deps.read(store, url, messageId), null)
   await clearIfDeleted(messageId, deps)
   if (cached?.status === 'hit') {

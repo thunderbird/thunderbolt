@@ -2,8 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { usesCloudStorage } from '@/db/powersync/sync-state'
-import { CloudUploadStatus } from './cloud-upload-status'
+import { CloudUploadStatus, useCloudUploadPending } from './cloud-upload-status'
 import { MemoryDefaultNotice, useMemoryDefaultNotice } from '@/components/memory-default-notice'
 import { RecoveryContinuityBanner, useRecoveryContinuityBannerShows } from '@/components/recovery-continuity'
 import { MobileForegroundPortalProvider } from '@/components/ui/mobile-foreground-portal'
@@ -32,12 +31,13 @@ const bannerColumnOverrides = {
 export const TopBannerColumn = ({ children }: { children: ReactNode }) => {
   const recoveryShows = useRecoveryContinuityBannerShows()
   const memoryShows = useMemoryDefaultNotice().isOpen
-  const shows = recoveryShows || memoryShows
+  const pending = useCloudUploadPending()
+  const shows = recoveryShows || memoryShows || pending
   return (
     <>
-      {usesCloudStorage() && <CloudUploadStatus />}
       <RecoveryContinuityBanner />
       <MemoryDefaultNotice stacked={recoveryShows} />
+      {pending && <CloudUploadStatus stacked={recoveryShows || memoryShows} />}
       <div
         className={cn('relative flex min-h-0 flex-1 flex-col', shows && 'max-md:[contain:layout]')}
         style={shows ? bannerColumnOverrides : undefined}

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigStore, type AppConfig } from '@/api/config-store'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { clearAuthToken, getAuthToken } from '@/lib/auth-token'
 import { fetch } from '@/lib/fetch'
 import { createClient, type HttpClient } from '@/lib/http'
@@ -68,6 +69,7 @@ export const connectToServer = async (input: string, client?: HttpClient, signal
     !config ||
     typeof config !== 'object' ||
     Array.isArray(config) ||
+    (config.cloudStorage !== undefined && typeof config.cloudStorage !== 'boolean') ||
     typeof config.builtInAgentEnabled !== 'boolean'
   ) {
     throw new Error('This URL did not return a Thunderbolt server configuration')
@@ -88,4 +90,9 @@ export const connectToServer = async (input: string, client?: HttpClient, signal
     localMode: useLocalSettingsStore.getState().localMode || !previousUrl,
     serverHasAuthenticated: previousUrl ? getLocalSetting('serverHasAuthenticated') : false,
   })
+  // A standalone tab already has an open database. Reopen it under the selected
+  // server's policy before any account can claim this slot or start syncing.
+  if (usesCloudStorage() !== (config.cloudStorage === true)) {
+    window.location.reload()
+  }
 }

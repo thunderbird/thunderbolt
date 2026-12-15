@@ -280,7 +280,7 @@ export const SearchPalette = ({
       >
         <CommandInput
           placeholder={
-            usesCloudStorage()
+            usesCloudStorage() && !minimalMode
               ? t`Search loaded chats and settings…`
               : minimalMode
                 ? t`Search chats…`

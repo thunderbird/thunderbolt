@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { z } from 'zod'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
@@ -35,6 +36,10 @@ const legacyState = z.object({
 
 /** Move legacy localStorage keys only after their durable, idempotent connection write succeeds. */
 export const migrateSearchProviderConnections = async (db: AnyDrizzleDatabase): Promise<void> => {
+  // The destination for the legacy key must survive a reload before we can remove its source.
+  if (usesCloudStorage()) {
+    return
+  }
   const raw = localStorage.getItem(legacySearchStorageKey)
   const alreadySelected = localStorage.getItem(searchSelectionStorageKey) !== null
   if (!raw && alreadySelected) {

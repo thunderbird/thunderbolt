@@ -26,5 +26,15 @@ export const getCloudHistory = async (
     limit ${cloudHistoryPageSize} offset ${page * cloudHistoryPageSize}
   `),
   )
+  // An older page can disappear between requests. No row carries the window count in that case.
+  if (page > 0 && rows.length === 0) {
+    const [count] = resultRows<{ total: number }>(
+      await database.execute(sql`
+        select count(*)::int as total from powersync.chat_threads
+        where user_id = ${userId} and deleted_at is null
+      `),
+    )
+    return { items: [], total: count.total }
+  }
   return { items: rows.map(({ id, lastActivityId }) => ({ id, lastActivityId })), total: rows[0]?.total ?? 0 }
 }

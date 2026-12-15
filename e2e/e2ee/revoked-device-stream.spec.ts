@@ -111,9 +111,15 @@ test.describe('revoked device sync stream', () => {
     try {
       await expect.poll(() => hasCompletedCheckpoint(revokedStream), { timeout: 60_000 }).toBe(true)
       await expect.poll(() => hasCompletedCheckpoint(ownerStream), { timeout: 60_000 }).toBe(true)
-      // Non-vacuity: before revocation the stream carries both account buckets.
+      // The memory claim puts chat rows in separate buckets from the other rows
+      // in each stream. A local-first device must receive all four, then lose all four.
       const buckets = accountBuckets(revokedStream)
-      expect(buckets).toEqual([expect.stringContaining('#user_data|'), expect.stringContaining('#user_essentials|')])
+      expect(buckets).toEqual([
+        expect.stringContaining('#user_data|'),
+        expect.stringContaining('#user_data|'),
+        expect.stringContaining('#user_essentials|'),
+        expect.stringContaining('#user_essentials|'),
+      ])
 
       await revokeTrustedDevice(page, device.label)
       await waitForConsumedChallenge(userId, 'revoke')

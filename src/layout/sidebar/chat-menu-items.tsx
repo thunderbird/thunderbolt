@@ -39,7 +39,16 @@ export const ChatMenuItems = ({
           <Trans>No chats yet</Trans>
         </p>
       )}
-      {recents?.retry}
+      {recents?.retry && (
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault()
+            recents.retry?.()
+          }}
+        >
+          <Trans>Retry loading chats</Trans>
+        </DropdownMenuItem>
+      )}
       {!recents?.retry && preview.hasOverflow && (
         <DropdownMenuItem
           disabled={recents?.loading}

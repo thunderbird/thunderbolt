@@ -14,11 +14,14 @@ pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 const createPdfWorker = () => pdfjs.PDFWorker.create({})
 
-/** Runs the jobs it is given one at a time, in order. A job that fails hands its turn to the next. */
+/**
+ * Runs the jobs it is given one at a time, in order. A job that fails hands its turn to the next. Jobs handle the
+ * failures they expect, so a failure that reaches the queue is logged.
+ */
 export const createPdfPageQueue = () => {
   let last = Promise.resolve()
   return (job: () => Promise<void>) => {
-    last = last.then(job).catch(() => {})
+    last = last.then(job).catch((error) => console.error('Drawing or reading a PDF page failed', error))
   }
 }
 

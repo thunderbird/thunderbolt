@@ -42,9 +42,9 @@ const textFits = async (reader: TextReader, items: number, chars: number, signal
 
 /**
  * Whether a page's text fits `limits`. Reading it makes pdfjs decode all of the page's contents. When `signal` aborts,
- * the read stops and this resolves false.
+ * the read stops and this resolves false. A read that fails rejects.
  */
-const pageTextFits = (page: PDFPageProxy, limits: LayerLimits, signal: AbortSignal) => {
+const pageTextFits = async (page: PDFPageProxy, limits: LayerLimits, signal: AbortSignal) => {
   const reader = page.streamTextContent({ includeMarkedContent: true }).getReader()
   signal.addEventListener('abort', () => stopReading(reader, 'The page left the preview'), { once: true })
   return textFits(reader, limits.textItems, limits.textChars, signal)
@@ -110,13 +110,20 @@ export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...prop
     if (signal.aborted || !layerLimits || !page || textFitsLimits !== undefined) {
       return
     }
-    // A page whose text can no longer be read, as when the panel closes, draws no text layer.
-    const fits = await pageTextFits(page, layerLimits, signal).catch(() => false)
+    const read = await pageTextFits(page, layerLimits, signal).then(
+      (fits) => ({ fits }),
+      (error) => ({ fits: false, error }),
+    )
     if (signal.aborted) {
       return
     }
-    setTextFitsLimits(fits)
-    if (!fits) {
+    setTextFitsLimits(read.fits)
+    // A page whose text cannot be read draws no text layer either, but it is not a page with too much content.
+    if ('error' in read) {
+      console.error("A PDF page's text could not be read", read.error)
+      return
+    }
+    if (!read.fits) {
       onLayerLeftOut?.(pageNumber)
       return
     }

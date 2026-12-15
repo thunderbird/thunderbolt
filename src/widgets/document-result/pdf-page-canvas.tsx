@@ -48,6 +48,7 @@ const PageCanvas = ({ page, scale, rotate, pixelRatio, renderTextLayer, ...callb
       } catch (error) {
         // A page that fails to draw stays blank, as react-pdf's does.
         if (error instanceof Error && !isAbortException(error)) {
+          console.error('A PDF page failed to draw', error)
           onRenderError(error)
         }
         return

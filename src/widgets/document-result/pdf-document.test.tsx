@@ -2,12 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { act, renderHook } from '@testing-library/react'
 import { pdfDocumentOptions } from '@/files/pdf-limits'
 import { fakeDocumentFonts } from '@/test-utils/pdf-fakes'
 import { getClock } from '@/testing-library'
-import { pdfWorkerBackstopMs, usePdfDocumentOptions } from './pdf-document'
+import { createPdfPageQueue, pdfWorkerBackstopMs, usePdfDocumentOptions } from './pdf-document'
 
 /** A worker and a renderer the hook owns, and the hook rendered with them. */
 const rendered = () => {
@@ -141,5 +141,29 @@ describe('usePdfDocumentOptions', () => {
 
     expect(worker.destroy).toHaveBeenCalledTimes(1)
     expect(onUnhandled).not.toHaveBeenCalled()
+  })
+})
+
+describe('createPdfPageQueue', () => {
+  test('logs a job that fails and still runs the jobs after it, in order', async () => {
+    const logged = spyOn(console, 'error')
+    const queue = createPdfPageQueue()
+    const failure = new Error('A page callback threw')
+    const ran: string[] = []
+    const done = Promise.withResolvers<void>()
+
+    queue(async () => {
+      ran.push('first')
+      throw failure
+    })
+    queue(async () => {
+      ran.push('second')
+    })
+    queue(async () => done.resolve())
+    await done.promise
+
+    expect(ran).toEqual(['first', 'second'])
+    expect(logged.mock.calls).toEqual([['Drawing or reading a PDF page failed', failure]])
+    logged.mockRestore()
   })
 })

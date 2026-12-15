@@ -68,7 +68,8 @@ const link = (regions = 1) => ({
 /**
  * A 500 by 650 page for react-pdf, whose text arrives in `text` chunks, that holds `annotations` and whose drawing
  * settles with `drawn`. As pdfjs's do, its text stream refuses to cancel without an Error as the reason, and a drawing
- * it cancels fails. A page whose text `stalls` never sends its text nor answers a cancel, as a busy worker does.
+ * it cancels fails. A page whose text `stalls` never sends its text nor answers a cancel, as a busy worker does. A page
+ * whose text `fails` throws when its text stream opens, or errors the stream while it is read.
  * react-pdf's text layer reads the whole text once `textLoaded` settles. Its drawing and clean-up go in `log`.
  */
 const fakePage = ({
@@ -76,6 +77,7 @@ const fakePage = ({
   annotations = [],
   drawn = Promise.resolve(),
   stalls = false,
+  fails,
   textLoaded = Promise.resolve(),
   log = [],
   name = '',
@@ -84,6 +86,7 @@ const fakePage = ({
   annotations?: object[]
   drawn?: Promise<void>
   stalls?: boolean
+  fails?: 'opening' | 'reading'
   textLoaded?: Promise<void>
   log?: string[]
   name?: string
@@ -130,10 +133,17 @@ const fakePage = ({
     },
     streamTextContent: () => {
       read.streams++
+      if (fails === 'opening') {
+        throw new Error('The text stream could not open')
+      }
       return new ReadableStream({
         pull: (controller) => {
           if (stalls) {
             return new Promise<void>(() => {})
+          }
+          if (fails === 'reading') {
+            controller.error(new Error('The text could not be read'))
+            return
           }
           const strings = text[read.chunks]
           if (!strings) {
@@ -174,6 +184,13 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) {
     await tick()
   }
+}
+
+/** Watches what the PDF preview logs about pages that failed, and returns a function that lists those messages. */
+const watchPageFailures = () => {
+  const logged = spyOn(console, 'error')
+  logged.mockClear()
+  return () => logged.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('PDF page'))
 }
 
 describe('BoundedPdfPage', () => {
@@ -256,6 +273,33 @@ describe('BoundedPdfPage', () => {
     expect(container.querySelector('.react-pdf__Page__textContent')).not.toBeNull()
     expect(container.querySelectorAll('.linkAnnotation')).toHaveLength(1)
     expect(leftOut).not.toHaveBeenCalled()
+  })
+
+  test.each(['opening', 'reading'] as const)(
+    'draws a page whose text fails on %s without the text layer, keeps its link, logs it, and does not call it too much',
+    async (fails) => {
+      const pageFailures = watchPageFailures()
+      const leftOut = mock()
+      const container = renderPage(fakePage({ fails, annotations: [link()] }).page, leftOut)
+      await settle()
+
+      expect(container.querySelector('canvas')).not.toBeNull()
+      expect(container.querySelector('.react-pdf__Page__textContent')).toBeNull()
+      expect(container.querySelectorAll('.linkAnnotation')).toHaveLength(1)
+      expect(leftOut).not.toHaveBeenCalled()
+      expect(pageFailures()).toEqual(["A PDF page's text could not be read"])
+    },
+  )
+
+  test('logs a page that fails to draw, and leaves it blank', async () => {
+    const pageFailures = watchPageFailures()
+    const failed = Promise.reject(new Error('The renderer failed'))
+    failed.catch(() => {})
+    const container = renderPage(fakePage({ drawn: failed }).page)
+    await settle()
+
+    expect(container.querySelector('canvas')?.style.visibility).toBe('hidden')
+    expect(pageFailures()).toEqual(['A PDF page failed to draw'])
   })
 })
 
@@ -377,7 +421,8 @@ describe('PDF preview in the side panel', () => {
     expect(pages.every(({ read }) => read.streams > 0)).toBe(true)
   })
 
-  test('hands the turn to the next page when a page still drawing goes away', async () => {
+  test('hands the turn to the next page when a page still drawing goes away, and logs nothing', async () => {
+    const pageFailures = watchPageFailures()
     const pages = Array.from(
       { length: 100 },
       (_, index) => fakePage({ drawn: index === 0 ? new Promise<void>(() => {}) : undefined }).page,
@@ -390,6 +435,7 @@ describe('PDF preview in the side panel', () => {
     await settle()
 
     expect(pages[50].render).toHaveBeenCalled()
+    expect(pageFailures()).toEqual([])
   })
 
   test("frees a drawn page's decoded contents before the next page draws", async () => {
@@ -401,6 +447,7 @@ describe('PDF preview in the side panel', () => {
   })
 
   test('a page that leaves while its text is read hands its turn on at once, and the pages that left read nothing', async () => {
+    const pageFailures = watchPageFailures()
     const pages = Array.from({ length: 100 }, (_, index) => fakePage({ text: [['Words']], stalls: index === 0 }))
     const { openAt } = renderPdf(pages.map(({ page }) => page))
     await settle()
@@ -413,6 +460,7 @@ describe('PDF preview in the side panel', () => {
     expect(pages[0].read.cancelled).toBe(true)
     expect(pages.slice(1, 50).map(({ read }) => read.streams)).toEqual(Array(49).fill(0))
     expect(pages[50].page.render).toHaveBeenCalled()
+    expect(pageFailures()).toEqual([])
   })
 
   test("reads a page's text for its text layer in its turn, before the next page's text is read", async () => {

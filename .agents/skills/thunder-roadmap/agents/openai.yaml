@@ -1,4 +1,0 @@
-interface:
-  display_name: "Thunderbolt Roadmap"
-  short_description: "Review labeled Linear projects for the public roadmap"
-  default_prompt: "Use $thunder-roadmap to compare the website with Thunderbolt projects labeled Public Roadmap in Linear and show me the proposed changes by quarter."

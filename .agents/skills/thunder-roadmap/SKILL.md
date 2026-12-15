@@ -7,8 +7,8 @@ description: Review or update Thunderbolt’s public website roadmap from Linear
 
 Use Linear for planning evidence and `web/src/data/timeline.ts` for approved public copy. Work in the Thunderbolt checkout that contains this file. Read the current file, including local edits, and `web/src/pages/roadmap.astro` before comparing.
 
-- `$thunder-roadmap` or `$thunder-roadmap check` produces a read-only review. A request to refresh the roadmap starts here.
-- `$thunder-roadmap apply 1, 3` applies the specified proposals from this conversation. A clear approval in plain language works too. If the user already supplied exact edits and authorized them, proceed with those edits. If a proposal is missing or ambiguous, reconstruct it and seek approval before editing.
+- Start a roadmap refresh with a read-only review. Use `check` to request the review on its own.
+- Use `apply 1, 3` to apply proposals 1 and 3 from this conversation. A clear approval in plain language works too. If the user already supplied exact edits and authorized them, proceed with those edits. If a proposal is missing or ambiguous, reconstruct it and seek approval before editing.
 - For an unattended check, return only material changes or a coverage problem. Never apply changes, schedule future runs, or publish from a check.
 
 ## Compare projects
@@ -40,7 +40,7 @@ Show a numbered table with the public feature, current → proposed quarter or a
 
 Recheck the affected rows and available source evidence. If either has materially changed since review, hold that proposal for a fresh decision. Preserve unrelated edits. Change only `web/src/data/timeline.ts` for a content refresh.
 
-- Keep a single chronological timeline, one period per quarter, with `Unscheduled` last when needed. Remove empty periods. Use IDs such as `q2-2027` and labels such as `Q2 2027`. Never publish finer dates or group features by type.
+- Keep a single chronological timeline, one period per quarter, with `Unscheduled` last when needed. Remove empty periods. Use labels such as `Q2 2027`. The page derives each quarter’s ID from its label. Never publish finer dates or group features by type.
 - Preserve feature IDs across moves and renames. Give new entries unique lowercase kebab-case IDs. Keep the existing layout, dots and collapsed disclosures.
 - Review the diff and the final file for unintended disclosures. From the repo root run the website checks, including the rendered-page tests after the build.
 
@@ -52,6 +52,7 @@ Report what changed, what remains undecided, and any failed checks. Leave local 
 
 ## Harness notes
 
-| Action | Claude Code | Other agents |
-| --- | --- | --- |
-| Resolve an open question or get approval | Use `AskUserQuestion` with the proposal numbers. | Use the available user-input tool or ask in chat. In an unattended run, report open questions and stop. |
+| Mode | How to handle open questions and approvals |
+| --- | --- |
+| Interactive | Refer to the proposal numbers. Use the available question tool or ask in chat. |
+| Unattended | Report open questions and stop after the review. |

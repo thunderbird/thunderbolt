@@ -93,9 +93,15 @@ component's lifetime, and always runs the latest render's `execute`, so closures
 state stay current without re-registering on every keystroke:
 
 ```tsx
-useRegisterTool(setAssumptionTool, { exposedTo: [hostOrigin ?? defaultHostOrigin] })
+useRegisterTool(setAssumptionTool, { exposedTo: exposedToHost(hostOrigin ?? defaultHostOrigin) })
 const { connected } = useThunderbolt('Finance Model', { getContext })
 ```
+
+Build `exposedTo` with `exposedToHost` rather than `[hostOrigin]`. WebMCP rejects the
+whole registration with `SecurityError` when an `exposedTo` origin is plain http and not
+loopback, so a self-hosted `http://thunderbolt.lan` would lose every tool. `exposedToHost`
+returns an empty list for such a host; the bridge still offers the tools to Thunderbolt,
+because it reads them from your own document.
 
 Return a string or a JSON-serialisable value. Describe problems in the result rather than
 throwing: WebMCP tells the caller only that a throwing tool failed, so the model never

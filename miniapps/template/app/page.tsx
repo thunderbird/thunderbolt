@@ -19,7 +19,7 @@
  * are. Replace the orders with your own state and the tools with your own verbs.
  */
 
-import { defaultHostOrigin, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
+import { defaultHostOrigin, exposedToHost, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
 import { useEffect, useState } from 'react'
 
 type OrderStatus = 'open' | 'filled' | 'cancelled'
@@ -64,8 +64,13 @@ const hostOrigin = process.env.NEXT_PUBLIC_THUNDERBOLT_HOST_ORIGIN
 /**
  * Who may discover the tools. Native WebMCP only exposes a tool across origins
  * to the origins named here, and in the web app Thunderbolt is the parent frame.
+ *
+ * `exposedToHost` rather than `[origin]`: WebMCP refuses a plain-http origin
+ * outright, so a self-hosted `http://thunderbolt.lan` would fail every
+ * registration. It returns an empty list for such a host, and the tools still
+ * reach Thunderbolt through the bridge.
  */
-const exposedTo = [hostOrigin ?? defaultHostOrigin]
+const exposedTo = exposedToHost(hostOrigin ?? defaultHostOrigin)
 
 const Page = () => {
   const [orders, setOrders] = useState<Order[]>(initialOrders)

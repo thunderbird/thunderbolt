@@ -175,6 +175,22 @@ const parseUrl = (value: string): URL | null => {
   }
 }
 
+/**
+ * The `exposedTo` list naming the Thunderbolt host, or an empty list when the
+ * draft would refuse that origin.
+ *
+ * `registerTool` rejects the whole registration with `SecurityError` when any
+ * `exposedTo` origin isn't potentially trustworthy, natively and in the shim.
+ * A self-hosted Thunderbolt on plain http (`http://thunderbolt.lan`) is such an
+ * origin, and naming it would lose every tool. Leaving it out loses nothing:
+ * the bridge reads tools from the app's own document, which sees all of its
+ * own tools whatever `exposedTo` says.
+ */
+export const exposedToHost = (hostOrigin: string): string[] => {
+  const url = parseUrl(hostOrigin)
+  return url && isPotentiallyTrustworthy(url) ? [url.origin] : []
+}
+
 /** Parses an origin list as the draft does, rejecting with `SecurityError`. */
 const parseOrigins = (origins: readonly string[] | undefined): string[] =>
   (origins ?? []).map((origin) => {

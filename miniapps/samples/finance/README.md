@@ -149,7 +149,7 @@ useRegisterTool(
       /* … */
     },
   },
-  { exposedTo: [hostOrigin ?? defaultHostOrigin] },
+  { exposedTo: exposedToHost(hostOrigin ?? defaultHostOrigin) },
 )
 ```
 

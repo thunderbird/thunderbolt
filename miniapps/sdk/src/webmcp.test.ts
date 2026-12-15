@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { describeWebMcpContract, onlyTool } from './webmcp.contract'
 import {
   createWebMcpShim,
+  exposedToHost,
   installWebMcp,
   nativeWebMcp,
   resetWebMcpForTests,
@@ -174,5 +175,38 @@ describe('installWebMcp', () => {
     installWebMcp()
 
     expect(nativeWebMcp()).toBeNull()
+  })
+})
+
+describe('exposedToHost', () => {
+  it('names an https host by its origin', () => {
+    expect(exposedToHost('https://thunderbolt.example/chat?x=1')).toEqual(['https://thunderbolt.example'])
+  })
+
+  it('names a loopback host, which the draft trusts over http', () => {
+    expect(exposedToHost('http://localhost:1420')).toEqual(['http://localhost:1420'])
+    expect(exposedToHost('http://127.0.0.1:8080')).toEqual(['http://127.0.0.1:8080'])
+  })
+
+  it('leaves out a plain-http host and anything that is not a URL', () => {
+    expect(exposedToHost('http://thunderbolt.lan')).toEqual([])
+    expect(exposedToHost('not a url')).toEqual([])
+  })
+
+  it('lets a self-hosted plain-http Thunderbolt register tools', async () => {
+    const { toolManager, modelContext } = createWebMcpShim()
+    const tool = (name: string) => ({
+      name,
+      naturalLanguageProperties: { description: 'Acts.', inputSchema: {}, outputSchema: {} },
+      execute: () => 'done',
+    })
+    const signal = new AbortController().signal
+
+    await expect(
+      toolManager.registerTool(tool('named'), { signal, exposedTo: ['http://thunderbolt.lan'] }),
+    ).rejects.toEqual(expect.objectContaining({ name: 'SecurityError' }))
+    await toolManager.registerTool(tool('helper'), { signal, exposedTo: exposedToHost('http://thunderbolt.lan') })
+
+    expect((await modelContext.getTools()).map(({ name }) => name)).toEqual(['helper'])
   })
 })

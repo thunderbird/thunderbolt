@@ -76,8 +76,10 @@ The frame's `allow` attribute stays **empty**, `tools` included. That feature is
 reads them from inside the frame over the bridge. What `allow="tools"` grants is cross-frame discovery by an agent
 in the _embedder_, which in a Thunderbolt window means the browser's agent, not ours: it would route a customer
 app's tools around the host-side approval prompt, to a caller we have no relationship with. Registrations still
-name the Thunderbolt origin in `exposedTo`, as the Embedded Surface Protocol requires in the web app's iframe; the
-shim validates it as the draft does and otherwise ignores it.
+name the Thunderbolt origin in `exposedTo`, so that native WebMCP would let a Thunderbolt document discover them; the
+shim validates it as the draft does and otherwise ignores it. Samples build the list with `exposedToHost`, which leaves
+out an origin WebMCP refuses (plain http, not loopback): naming one rejects the whole registration with
+`SecurityError`, while leaving it out costs nothing, since the bridge reads tools from the app's own document.
 
 ```ts
 // Canonical, and what a non-React app writes.
@@ -95,7 +97,7 @@ window.toolManager.registerTool(
 )
 
 // React: the same object, registered for the component's lifetime.
-useRegisterTool(tool, { exposedTo })
+useRegisterTool(tool, { exposedTo: exposedToHost(hostOrigin) })
 ```
 
 `useRegisterTool` exists because a React `execute` closes over current state. It registers once, re-registers only

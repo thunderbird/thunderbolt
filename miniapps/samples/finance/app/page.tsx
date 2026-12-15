@@ -5,7 +5,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useEffect, useMemo, useState } from 'react'
-import { defaultHostOrigin, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
+import { defaultHostOrigin, exposedToHost, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
 import {
   buildProjection,
   defaultAssumptions,
@@ -33,8 +33,12 @@ const fields: { key: keyof Assumptions; label: string; step?: number }[] = [
  */
 const hostOrigin = process.env.NEXT_PUBLIC_THUNDERBOLT_HOST_ORIGIN
 
-/** Native WebMCP exposes a tool across origins only to the origins named here. */
-const exposedTo = [hostOrigin ?? defaultHostOrigin]
+/**
+ * Native WebMCP exposes a tool across origins only to the origins named here.
+ * `exposedToHost` leaves out a plain-http host, which WebMCP would refuse along
+ * with the whole registration; the bridge still offers the tool to it.
+ */
+const exposedTo = exposedToHost(hostOrigin ?? defaultHostOrigin)
 
 const Page = () => {
   const [assumptions, setAssumptions] = useState<Assumptions>(defaultAssumptions)

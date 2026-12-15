@@ -32,6 +32,7 @@ export {
 } from './bridge'
 export {
   createWebMcpShim,
+  exposedToHost,
   installWebMcp,
   nativeWebMcp,
   ToolEvent,

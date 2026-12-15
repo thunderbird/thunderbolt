@@ -10,7 +10,7 @@ export type ImportFile = { name: string; mimeType: string; buffer: Buffer }
 /** The headline of the import dialog's last step: what happened, once the import has ended. */
 export const importResult = (page: Page) => page.getByTestId('import-data-success')
 
-/** The value of one row of a transfer dialog's result list, such as "Files restored". */
+/** The value of one row of a transfer dialog's counts, such as "Files restored", in the import preview or the result. */
 export const resultCount = (page: Page, label: string) =>
   page
     .getByRole('alertdialog')

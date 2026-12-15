@@ -9,6 +9,7 @@ import { createMemorySink } from '@/test-utils/archive-fixtures'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { SaveSink } from '@/lib/save-sink'
 import { dismissTransferJob, getTransferJob, startTransferJob, stopTransferJob } from '@/lib/transfer-job'
+import { openZip, readEntryBlob } from '@/lib/zip'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ExportPlatformDeps } from '@/lib/start-archive-export'
@@ -61,13 +62,39 @@ describe('useExportChat', () => {
     renderHook(() => useExportChat(getDb(), { id: 'user-1', email: 'u1@example.com' }, deps))
 
   describe('as a ZIP', () => {
+    it('holds the chat for the options step until it starts or is cancelled', () => {
+      const { result } = renderExportChat({
+        openSaveSink: mock(async (): Promise<SaveSink> => createMemorySink().sink),
+      })
+
+      act(() => result.current.requestExport(chat))
+      expect(result.current.pendingChat).toEqual(chat)
+      act(() => result.current.cancelExport())
+      expect(result.current.pendingChat).toBeNull()
+    })
+
+    it('leaves the attachments out of the file when asked', async () => {
+      await getDb().insert(chatThreadsTable).values({ id: 'thread-1', title: 'Trip plan' })
+      const memory = createMemorySink()
+      const { result } = renderExportChat({ openSaveSink: mock(async (): Promise<SaveSink> => memory.sink) })
+
+      act(() => result.current.startExport(chat, false))
+      await settle(() => getTransferJob().status !== 'running')
+
+      const { entries, close } = await openZip(memory.toFile())
+      await close()
+      const manifest = entries.find(({ filename }) => filename === 'manifest.json')!
+      expect(JSON.parse(await (await readEntryBlob(manifest)).text()).attachments).toBe('excluded')
+    })
+
     it('opens the save picker at once under the chat title, then exports as the transfer job', async () => {
       await getDb().insert(chatThreadsTable).values({ id: 'thread-1', title: 'Trip plan' })
       const memory = createMemorySink()
       const openSaveSink = mock(async (_request: { name: string; mimeType: string }): Promise<SaveSink> => memory.sink)
       const { result } = renderExportChat({ openSaveSink })
 
-      act(() => result.current.exportChat(chat))
+      act(() => result.current.requestExport(chat))
+      act(() => result.current.startExport(chat, true))
 
       expect(openSaveSink).toHaveBeenCalledTimes(1)
       expect(openSaveSink.mock.calls[0][0].name).toMatch(/^thunderbolt-chat-Trip plan-\d{4}-\d{2}-\d{2}\.zip$/)
@@ -86,7 +113,8 @@ describe('useExportChat', () => {
       )
       const { result } = renderExportChat({ openSaveSink })
 
-      act(() => result.current.exportChat(chat))
+      act(() => result.current.requestExport(chat))
+      act(() => result.current.startExport(chat, true))
 
       expect(openSaveSink).not.toHaveBeenCalled()
       expect(result.current.errorMessage).toBe('Another export or import is still running.')
@@ -101,7 +129,8 @@ describe('useExportChat', () => {
       )
       const { result } = renderExportChat({ openSaveSink })
 
-      act(() => result.current.exportChat(chat))
+      act(() => result.current.requestExport(chat))
+      act(() => result.current.startExport(chat, true))
 
       expect(openSaveSink).not.toHaveBeenCalled()
       expect(result.current.errorMessage).toBeNull()

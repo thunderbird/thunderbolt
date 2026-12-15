@@ -107,6 +107,10 @@ const exportData = async (page: Page): Promise<{ payload: Export; raw: string }>
   await page.getByRole('button', { name: 'Preferences', exact: true }).click()
   const download = page.waitForEvent('download', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Export Your Data' }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Export your data' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click()
   const archive = await readExportArchive(await (await download).path())
   // The export ends in its dialog, which has to close before the page can be used again.
   await page

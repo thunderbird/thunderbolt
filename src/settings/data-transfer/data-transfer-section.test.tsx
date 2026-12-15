@@ -27,7 +27,8 @@ import { getClock } from '@/testing-library'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { openZip, readEntryBlob } from '@/lib/zip'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ReactNode } from 'react'
 import { DataTransferSection } from './data-transfer-section'
@@ -54,6 +55,18 @@ const settle = async (done: () => boolean) => {
       await new Promise((resolve) => setImmediate(resolve))
       await getClock().runAllAsync()
     }
+  })
+}
+
+/** Opens the options step, then starts the export from it. */
+const clickExport = async (options: { withoutAttachments?: boolean } = {}) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
+  const dialog = screen.getByRole('alertdialog', { name: 'Export your data' })
+  if (options.withoutAttachments) {
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Include attachments' }))
+  }
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }))
   })
 }
 
@@ -129,9 +142,7 @@ describe('DataTransferSection', () => {
     try {
       renderSection(createMockAuthClient({ session: null }))
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-      })
+      await clickExport()
       await settle(idleJob)
 
       expect(screen.getByRole('alertdialog', { name: 'Export failed' })).toHaveTextContent(
@@ -142,14 +153,54 @@ describe('DataTransferSection', () => {
     }
   })
 
+  it('asks what to include before opening the picker, with attachments on and a size', async () => {
+    const openSaveSink = mock(async (): Promise<SaveSink> => createMemorySink().sink)
+    renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Export your data' })
+    expect(within(dialog).getByRole('switch', { name: 'Include attachments' })).toBeChecked()
+    expect(openSaveSink).not.toHaveBeenCalled()
+    await settle(() => within(dialog).queryByText(/^Up to /) !== null)
+    expect(within(dialog).getByText(/^Up to /)).toBeInTheDocument()
+  })
+
+  it('opens nothing when the options step is cancelled', async () => {
+    const openSaveSink = mock(async (): Promise<SaveSink> => createMemorySink().sink)
+    renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
+    fireEvent.click(
+      within(screen.getByRole('alertdialog', { name: 'Export your data' })).getByRole('button', { name: 'Cancel' }),
+    )
+
+    expect(screen.queryByRole('alertdialog', { name: 'Export your data' })).not.toBeInTheDocument()
+    expect(openSaveSink).not.toHaveBeenCalled()
+  })
+
+  it('leaves the attachments out when the box is unchecked', async () => {
+    const memory = createMemorySink()
+    const openSaveSink = mock(async (): Promise<SaveSink> => memory.sink)
+    renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
+
+    await clickExport({ withoutAttachments: true })
+    await settle(idleJob)
+
+    const { entries, close } = await openZip(memory.toFile())
+    const manifest = JSON.parse(
+      await (await readEntryBlob(entries.find(({ filename }) => filename === 'manifest.json')!)).text(),
+    )
+    await close()
+    expect(manifest.attachments).toBe('excluded')
+  })
+
   it('streams the export into the picked file, named for today, as a ZIP', async () => {
     const memory = createMemorySink()
     const openSaveSink = mock(async (_request: { name: string; mimeType: string }): Promise<SaveSink> => memory.sink)
     renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
     expect(openSaveSink.mock.calls[0][0]).toMatchObject({ mimeType: 'application/zip' })
     expect(openSaveSink.mock.calls[0][0].name).toMatch(/^thunderbolt-export-\d{4}-\d{2}-\d{2}\.zip$/)
     await settle(idleJob)
@@ -166,9 +217,7 @@ describe('DataTransferSection', () => {
     const openSaveSink = mock(() => new Promise<SaveSink>((resolve) => (picked.open = resolve)))
     renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
     expect(screen.getByRole('button', { name: 'Export Your Data' })).toHaveTextContent('Exporting…')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
@@ -183,9 +232,7 @@ describe('DataTransferSection', () => {
     })
     renderSection(createMockAuthClient({ session: authedSession }), webDeps(openSaveSink))
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
     await settle(idleJob)
 
     // The picker opened and was dismissed: the button is back, with nothing opened or said.
@@ -216,9 +263,7 @@ describe('DataTransferSection', () => {
       webDeps(async () => sink),
     )
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
     await settle(() => screen.queryByRole('alertdialog', { name: 'Exporting your data' }) !== null)
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     await settle(idleJob)
@@ -249,9 +294,7 @@ describe('DataTransferSection', () => {
       webDeps(async () => sink),
     )
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
     await settle(() => screen.queryByRole('alertdialog', { name: 'Exporting your data' }) !== null)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -335,9 +378,7 @@ describe('DataTransferSection', () => {
     )
     renderSection(createMockAuthClient({ session: null }), webDeps(openSaveSink))
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
-    })
+    await clickExport()
 
     expect(openSaveSink).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Another export or import is still running.')

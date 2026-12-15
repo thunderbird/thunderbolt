@@ -7,6 +7,7 @@ import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
 import { z } from 'zod'
 import { httpUrlMessage, isHttpUrl, loopbackOrigin } from '@shared/url'
+import { googleMcpServiceNames, parseGoogleMcpServices } from '@shared/google-mcp-services'
 
 const betterAuthTimeString = z.string().regex(/^\d+[smhd]$/, {
   message: 'must be a Better Auth time string (digits followed by s, m, h, or d)',
@@ -24,7 +25,7 @@ const rpIdFromAppUrl = (appUrl: string): string => (URL.canParse(appUrl) ? new U
 /** WebAuthn forbids IP addresses as a Relying Party ID; it must be a domain name. */
 const isIpLiteral = (host: string): boolean => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')
 
-const defaultCorsExposeHeaders = `set-auth-token,X-Proxy-Final-Url,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate,Ehbp-Response-Nonce,X-Proxy-Timing,Server-Timing,X-Passkey-Challenge`
+const defaultCorsExposeHeaders = `set-auth-token,X-Proxy-Final-Url,X-Proxy-Target-Error,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate,Ehbp-Response-Nonce,X-Proxy-Timing,Server-Timing,X-Passkey-Challenge`
 
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -147,6 +148,9 @@ const settingsSchema = z
     googleClientId: z.string().trim().default(''),
     googleClientSecret: z.string().trim().default(''),
     googleBaseUrl: z.string().default('https://oauth2.googleapis.com'),
+    // Google Workspace MCP products whose API is enabled in the client's Cloud project. Unknown names fail the
+    // boot rather than silently connecting a product every call would then reject.
+    googleMcpServices: z.array(z.enum(googleMcpServiceNames)),
     microsoftClientId: z.string().trim().default(''),
     microsoftClientSecret: z.string().trim().default(''),
     microsoftBaseUrl: z.string().default('https://login.microsoftonline.com'),
@@ -634,6 +638,7 @@ const parseSettings = (): Settings => {
     // Only a loopback override (a QA stack's fake provider) is honoured, so the client secret never leaves for
     // another host.
     googleBaseUrl: loopbackOrigin(process.env.GOOGLE_BASE_URL) ?? 'https://oauth2.googleapis.com',
+    googleMcpServices: parseGoogleMcpServices(process.env.GOOGLE_MCP_SERVICES),
     microsoftClientId: process.env.MICROSOFT_CLIENT_ID || '',
     microsoftClientSecret: process.env.MICROSOFT_CLIENT_SECRET || '',
     microsoftBaseUrl: loopbackOrigin(process.env.MICROSOFT_BASE_URL) ?? 'https://login.microsoftonline.com',

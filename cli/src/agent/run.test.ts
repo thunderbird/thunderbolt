@@ -2,8 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
-import { describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { bundledManagedCatalog } from '../provider-runtime/catalog.ts'
@@ -23,6 +24,13 @@ import type {
 } from '../provider-runtime/types.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
 import { createTerminalIOFromStreams, type TerminalIO } from '../ui/prompt.ts'
+import { hasSessionProgress, resetSessionProgressForTesting } from '../update/session-progress.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import {
+  AppVersionUnsupportedError,
+  detectAppVersionRejection,
+  resetAppVersionRejectionForTesting,
+} from '../update/version-gate.ts'
 import { applyCommandOutcome, bootstrapBeforeHarness, createRunAgent, shouldUseTui } from './run.ts'
 import type { RunAgentDependencies } from './run.ts'
 import { permissionModeItems, type PermissionMode } from './permissions.ts'
@@ -1215,6 +1223,120 @@ describe('runAgent orchestration', () => {
 
     await runner(oneshot(), state.runtime)
     expect(exitCodes).toEqual([1])
+  })
+
+  describe('backend version rejection', () => {
+    afterEach(resetAppVersionRejectionForTesting)
+
+    /** A harness whose turn the backend's version gate refused: the SDK resolves it as an error. */
+    const rejectedHarness = (prompts: string[] = []) =>
+      harnessRuntime({
+        prompt: async (text) => {
+          prompts.push(text)
+          await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+          return { ...successMessage, stopReason: 'error', errorMessage: '426 out of date' }
+        },
+      })
+
+    test('a one-shot turn rethrows the rejection so the entrypoint can offer the update', async () => {
+      const exitCodes: number[] = []
+      const terminal = terminalIO()
+      const runner = makeRunner({
+        createTerminalIO: () => terminal.terminal,
+        createHarnessRuntime: async () => rejectedHarness(),
+        setExitCode: (code) => exitCodes.push(code),
+        terminalEnvironment: () => ({ interactive: false, stdoutIsTty: false, noTuiEnv: false }),
+      })
+
+      await expect(runner(oneshot(), runtime().runtime)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+      expect(exitCodes).toEqual([])
+      expect(terminal.closes()).toBe(1)
+    })
+
+    test('the plain REPL stops reading after a rejected turn instead of looping on it', async () => {
+      const prompts: string[] = []
+      const terminal = terminalIO(['first prompt', 'never sent', 'exit'])
+      const runner = makeRunner({
+        createTerminalIO: () => terminal.terminal,
+        createHarnessRuntime: async () => rejectedHarness(prompts),
+      })
+
+      await expect(runner(repl({ noTui: true }), runtime().runtime)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+      expect(prompts).toEqual(['first prompt'])
+    })
+
+    test('the plain REPL leaves when a command throws the rejection', async () => {
+      const terminal = terminalIO(['/login', 'exit'])
+      const state = runtime({
+        manage: async () => {
+          throw new AppVersionUnsupportedError('9.0.0')
+        },
+      })
+      const runner = makeRunner({ createTerminalIO: () => terminal.terminal })
+
+      await expect(runner(repl({ noTui: true }), state.runtime)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+      expect(terminal.writes.join('')).not.toContain('Error:')
+    })
+  })
+
+  describe('session progress', () => {
+    beforeEach(resetSessionProgressForTesting)
+    afterEach(resetSessionProgressForTesting)
+
+    const toolStarted: AgentHarnessEvent = {
+      type: 'tool_execution_start',
+      toolCallId: 't1',
+      toolName: 'bash',
+      args: {},
+    }
+
+    /** A harness that hands its subscribers to the test, so it can emit what a real turn would. */
+    const observableHarness = () => {
+      const listeners: ((event: AgentHarnessEvent) => void)[] = []
+      const emit = (event: AgentHarnessEvent): void => {
+        for (const listener of listeners) listener(event)
+      }
+      const harness = harnessRuntime({
+        subscribe: (listener) => {
+          listeners.push(listener)
+          return () => {}
+        },
+        prompt: async () => {
+          emit(toolStarted)
+          return successMessage
+        },
+      })
+      return { harness, emit }
+    }
+
+    // Without tracking, an accepted update would restart a session whose tools already ran.
+    test('a plain session records a tool run, so the update offer will not restart it', async () => {
+      const observed = observableHarness()
+      const runner = makeRunner({
+        createHarnessRuntime: async () => observed.harness,
+        terminalEnvironment: () => ({ interactive: false, stdoutIsTty: false, noTuiEnv: false }),
+      })
+
+      await runner(oneshot(), runtime().runtime)
+
+      expect(hasSessionProgress()).toBe(true)
+    })
+
+    test('a TUI session records a tool run, so the update offer will not restart it', async () => {
+      const observed = observableHarness()
+      const runner = makeRunner({
+        createHarnessRuntime: async () => observed.harness,
+        runTuiRepl: async (_runtime, options) => {
+          await options.connect(managerIO(), new AbortController().signal)
+          observed.emit(toolStarted)
+        },
+        terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+      })
+
+      await runner(repl(), runtime().runtime)
+
+      expect(hasSessionProgress()).toBe(true)
+    })
   })
 
   test('closes the shared terminal even when harness disposal fails', async () => {

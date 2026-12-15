@@ -39,10 +39,18 @@ import { describeImportError, NotAnExportError } from './transfer-messages'
  * running job's dialog the user closed. The job keeps running; the section's Show progress button, or opening
  * Settings again, shows its dialog.
  */
-type LocalState = { exportRefused: boolean; importRefused: boolean; closedKind: 'export' | 'import' | null }
+type LocalState = {
+  exportRefused: boolean
+  importRefused: boolean
+  closedKind: 'export' | 'import' | null
+  /** The options step before an export is open. */
+  isExportOptionsOpen: boolean
+}
 
 /** What happened, for the feedback Settings keeps itself. Jobs keep their own. */
 type LocalEvent =
+  | { type: 'EXPORT_OPTIONS_OPENED' }
+  | { type: 'EXPORT_OPTIONS_CLOSED' }
   | { type: 'EXPORT_REQUESTED' }
   | { type: 'EXPORT_REFUSED' }
   | { type: 'IMPORT_REQUESTED' }
@@ -53,8 +61,12 @@ type LocalEvent =
 
 const localReducer = (state: LocalState, event: LocalEvent): LocalState => {
   switch (event.type) {
+    case 'EXPORT_OPTIONS_OPENED':
+      return { ...state, isExportOptionsOpen: true }
+    case 'EXPORT_OPTIONS_CLOSED':
+      return { ...state, isExportOptionsOpen: false }
     case 'EXPORT_REQUESTED':
-      return { ...state, exportRefused: false, closedKind: null }
+      return { ...state, isExportOptionsOpen: false, exportRefused: false, closedKind: null }
     case 'EXPORT_REFUSED':
       return { ...state, exportRefused: true }
     case 'IMPORT_REQUESTED':
@@ -72,7 +84,12 @@ const localReducer = (state: LocalState, event: LocalEvent): LocalState => {
 
 const exportFailed = msg`Failed to export data.`
 
-const initialLocalState: LocalState = { exportRefused: false, importRefused: false, closedKind: null }
+const initialLocalState: LocalState = {
+  exportRefused: false,
+  importRefused: false,
+  closedKind: null,
+  isExportOptionsOpen: false,
+}
 
 /** The job as Settings shows it: the sidebar's chat export is never shown here. */
 const settingsJob = (job: TransferJob): TransferJob =>
@@ -102,7 +119,7 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
   const describeImport = (error: unknown) => describeImportError(error, appName, formatters)
 
   /** Runs synchronously up to the save picker, which needs the click's activation. */
-  const handleExport = () => {
+  const handleExport = (includeFiles: boolean) => {
     dispatch({ type: 'EXPORT_REQUESTED' })
     const refused = startArchiveExport({
       kind: 'export',
@@ -110,7 +127,7 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       deps,
       fallback: exportFailed,
       run: async (sink, { report, signal }) => {
-        const result = await exportArchive(db, { kind: 'full' }, attributedTo, sink, report, signal)
+        const result = await exportArchive(db, { kind: 'full' }, attributedTo, sink, report, signal, { includeFiles })
         trackEvent('settings_data_export')
         return result
       },
@@ -194,6 +211,9 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
     isExportHidden: exportRunning && local.closedKind === 'export',
     isImportHidden: importRunning && local.closedKind === 'import',
     handleShowDialog: () => dispatch({ type: 'DIALOG_SHOWN' }),
+    isExportOptionsOpen: local.isExportOptionsOpen,
+    handleOpenExportOptions: () => dispatch({ type: 'EXPORT_OPTIONS_OPENED' }),
+    handleCloseExportOptions: () => dispatch({ type: 'EXPORT_OPTIONS_CLOSED' }),
     handleExport,
     handleImportClick,
     handleFileSelected,

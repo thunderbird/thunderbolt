@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ExportOptionsDialog } from '@/components/export-options'
 import { Button } from '@/components/ui/button'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useRef, type RefObject } from 'react'
@@ -47,7 +48,7 @@ export const DataTransferSection = ({ deps }: { deps?: ExportPlatformDeps }) => 
           isLoading={state.isExporting}
           loadingLabel={t`Exporting…`}
           aria-describedby={state.exportError ? 'export-data-error' : 'export-data-description'}
-          onClick={state.handleExport}
+          onClick={state.handleOpenExportOptions}
         >
           <Trans>Export My Data</Trans>
         </Button>
@@ -98,6 +99,15 @@ export const DataTransferSection = ({ deps }: { deps?: ExportPlatformDeps }) => 
         )}
       </div>
 
+      <ExportOptionsDialog
+        open={state.isExportOptionsOpen}
+        scope={{ kind: 'full' }}
+        title={t`Export your data`}
+        description={t`Your chats and saved API keys are saved unencrypted, so keep the file somewhere safe.`}
+        onExport={state.handleExport}
+        onCancel={state.handleCloseExportOptions}
+        returnFocusTo={returnFocusInto(exportSection)}
+      />
       <ExportDialog
         job={job}
         isClosed={state.closedKind === 'export'}

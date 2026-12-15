@@ -604,6 +604,41 @@ describe('MCPProvider reconnect', () => {
     expect(results[1]).toBe(reconnected as unknown as ProviderMCPClient)
   })
 
+  it('redials after a reconnect already running, so new credentials are read', async () => {
+    const gate = deferred<void>()
+    const stale = fakeClient()
+    const fresh = fakeClient()
+    let calls = 0
+    const createClient = async (): Promise<MCPClient> => {
+      calls++
+      if (calls === 2) {
+        // The reconnect that started before the credential changed.
+        await gate.promise
+        return stale
+      }
+      return calls === 1 ? fakeClient() : fresh
+    }
+
+    const { result } = renderProvider(createClient)
+
+    await act(async () => {
+      await result.current.addServer(server)
+    })
+
+    const redialed: Array<ProviderMCPClient | null> = []
+    await act(async () => {
+      const running = result.current.reconnectServer(server.id)
+      const redial = result.current.redialServer(server.id)
+      gate.resolve()
+      await running
+      redialed.push(await redial)
+    })
+
+    expect(calls).toBe(3)
+    expect(redialed).toEqual([fresh as unknown as ProviderMCPClient])
+    expect(stale.closeCount()).toBe(1)
+  })
+
   it('adds a server only once when the same id is added twice (no double connection)', async () => {
     let calls = 0
     const createClient = async (): Promise<MCPClient> => {

@@ -11,23 +11,21 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { ExternalLinkToggleGroup, getBehaviorOptions } from './external-link-toggle-group'
 
 // Platform predicates are injected (per docs/internals/development/testing.md: DI over module
-// mocks), so the platform matrix is a pure test and the component test runs as web.
+// mocks), so the platform matrix is a pure test and the component test runs as web. Which
+// platforms and OS versions get the panel is pinned in `src/lib/browser-panel.test.ts`.
 type PlatformDeps = NonNullable<Parameters<typeof getBehaviorOptions>[0]>
-const web: PlatformDeps = { isDesktop: () => false, isTauri: () => false, getPlatform: () => 'web' }
-const tauriDesktop: PlatformDeps = { isDesktop: () => true, isTauri: () => true, getPlatform: () => 'macos' }
-const tauriMobile: PlatformDeps = { isDesktop: () => false, isTauri: () => true, getPlatform: () => 'ios' }
+const web: PlatformDeps = { canUseBrowserPanel: () => false, isTauri: () => false }
+const tauriDesktop: PlatformDeps = { canUseBrowserPanel: () => true, isTauri: () => true }
+const tauriMobile: PlatformDeps = { canUseBrowserPanel: () => false, isTauri: () => true }
 
 // Options hold `msg` descriptors, so resolve through i18n rather than reading `.label`.
 const labels = (deps: typeof web) => getBehaviorOptions(deps).map((option) => i18n._(option.label))
 
 describe('getBehaviorOptions', () => {
-  it('omits Sidebar on Linux desktop', () => {
-    expect(labels({ ...tauriDesktop, getPlatform: () => 'linux' })).toEqual(['Ask', 'Browser'])
+  it('omits Sidebar on desktop without the browser panel (Linux, or an engine past its security updates)', () => {
+    expect(labels({ ...tauriDesktop, canUseBrowserPanel: () => false })).toEqual(['Ask', 'Browser'])
   })
 
-  it('keeps Sidebar on Windows desktop', () => {
-    expect(labels({ ...tauriDesktop, getPlatform: () => 'windows' })).toEqual(['Ask', 'Sidebar', 'Browser'])
-  })
   it('offers Ask and New tab on web — no Sidebar without the side panel', () => {
     expect(labels(web)).toEqual(['Ask', 'New tab'])
   })

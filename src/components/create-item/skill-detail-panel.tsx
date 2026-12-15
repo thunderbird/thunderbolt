@@ -7,7 +7,7 @@ import { Loader2 } from 'lucide-react'
 import { useReducer } from 'react'
 
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
-import { isContractSkillId, officeSkillManual } from '@/defaults/skills'
+import { isContractSkillId, skillManual } from '@/defaults/skills'
 import { ConfirmSkillDelete } from '@/skills/confirm-skill-delete'
 import { DiscardCreateDialog } from '@/skills/discard-create-dialog'
 import { skillDisplayName } from '@/skills/display'
@@ -169,7 +169,7 @@ export const SkillDetailPanel = ({
           name={skillDisplayName(skill)}
           description={skill.description}
           instruction={skill.instruction}
-          officeManual={officeSkillManual(skill.id)}
+          manual={skillManual(skill.id)}
           readOnly={isContractSkillId(skill.id)}
           onEdit={() => dispatch({ type: 'EDIT' })}
           onDelete={() => dispatch({ type: 'DELETE_OPENED' })}

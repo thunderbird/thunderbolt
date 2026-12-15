@@ -311,6 +311,41 @@ desktop and mobile when it does not. The card shows those bytes from a `blob:` U
 policy never has to allow the publisher. A browser with no cloud session keeps the publisher URL, which an
 image tag can load.
 
+Both requests count against the per-user `pro` rate limit, so the card avoids repeating them:
+
+- **Device cache.** `link-preview/preview-cache.ts` keeps thumbnails by image URL and page details by page
+  URL in IndexedDB, one database per account slot, newest 500 of each. `cached-preview.ts` checks it before
+  any request, so a reload, a reopened chat, or the same link in another message costs nothing. Page details
+  also go in the message cache, which syncs; the per-URL store is what spares the second message. Thumbnails
+  stay out of the message cache because that column syncs, and are shrunk to 192px on the short side first
+  (`thumbnail.ts`); one that already fits, such as a small GIF, is kept as it is.
+- **Chat deletion clears it.** Each record lists the messages whose cards read or wrote it. The image query is
+  shared by URL, so in one session only the first card to load an image adds its message. `deleteChatThread`
+  and `deleteNonProjectChatThreads` return the ids of the messages they scrub, and their callers pass them to
+  `forgetCachedPreviews`, which removes those ids and deletes any record no remaining message lists. A link a
+  live message still shows is kept; one dropped that way is fetched again by the next card that needs it. Only
+  the deleting device is cleared: the deletion syncs, but another device keeps its own cache until it prunes
+  the record or wipes its local data.
+- **No empty previews in the message cache.** `useMessageCache` takes a `shouldCache` check, and the card
+  rejects a preview with no title, summary, site name or image. Older builds saved one whenever
+  `POST /v1/preview` could not read the page, which left the card on its hostname for good; such a message
+  fetches once more. A page that really has no metadata is then answered from the device cache, so it costs
+  no further request and never rewrites the synced message.
+- **Remembered failures.** A page or image the publisher could not supply is remembered for 12 hours, then
+  tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
+  non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`) other than a 5xx or 429, a proxy error the target caused (it
+  carries `X-Proxy-Target-Error`: a domain that does not exist, a blocked address, a redirect loop), a body
+  that is too large, empty, or not an image, a refused redirect, or `POST /v1/preview` answering 422 with
+  `code: 'PREVIEW_UNAVAILABLE'`. Invented domains matter here: the model writes some of its links itself.
+  Our backend's own errors (a 429, an expired session, an outage), a publisher's brief failure (a 5xx such as
+  a 503 during a deploy, or a 429 when it throttles us; `isBriefUpstreamStatus`), network errors and
+  timeouts, a DNS timeout among them, are not remembered, so the next view asks again.
+- **On screen only.** A card requests its thumbnail once it is on or near screen (`useOnScreen`), so a long
+  chat opened on a new device loads only the images it shows.
+
+The browser's HTTP cache cannot do this job: every proxied request shares the `/v1/proxy` URL, and native
+HTTP bypasses the webview's cache.
+
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
 lines and polygons (plus `Multi*` variants) are styled per the simplestyle-spec.
@@ -650,7 +685,15 @@ With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview
 `src/integrations/thunderbolt-pro/api.ts`, with the client from `useHttpClient()`), as the content tool
 does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
-a **POST**, not a GET, so target URLs never appear in access logs.
+a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
+(a lasting error status such as a 404, a blocked address, a domain that does not exist, a redirect loop, an
+empty body or one over the size limit) it answers **422** with
+`{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves it as
+the page's preview, and the app remembers the failure. It is a 4xx so a publisher's failure stays out of our
+5xx error rate. A failure that may be ours or brief
+answers without the code, so the app asks again on the next view: **504** when our 10-second deadline
+passes, **502** for a publisher's 5xx or 429, a DNS timeout or failing resolver, a reset connection or
+anything unexpected.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 

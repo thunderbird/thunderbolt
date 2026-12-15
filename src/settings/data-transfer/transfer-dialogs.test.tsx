@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { ArchiveImportResult } from '@/dal/archive-import'
+import type { ArchiveImportResult, ArchivePreview } from '@/dal/archive-import'
 import type { ExportSummary } from '@/dal/import'
 import type { ImportPreview, TransferJob } from '@/lib/transfer-job'
 import '@testing-library/jest-dom'
@@ -24,6 +24,22 @@ const summary = (chat: ExportSummary['chat'] = null): ExportSummary => ({
 })
 
 const backupPreview: ImportPreview = { source: 'json', payload: {}, summary: summary() }
+
+const archivePreview = (
+  attachments: unknown,
+  chat: ExportSummary['chat'] = null,
+  files: ArchivePreview['files'] = { toRestore: 0, bytes: 0, alreadyPresent: 0, missing: 2 },
+): ImportPreview => ({
+  source: 'archive',
+  archive: {
+    file: new File([], 'backup.zip'),
+    manifest: { format: 'thunderbolt-export', schemaVersion: 2, exportedAt: '', user: null, attachments },
+    summary: summary(chat),
+    files,
+    ignoredTableNames: [],
+    plan: { parts: [], totalRows: 0, fileTargets: [], copy: null },
+  },
+})
 
 const running = (overrides: Partial<Extract<TransferJob, { status: 'running' }>>): TransferJob => ({
   status: 'running',
@@ -149,6 +165,24 @@ describe('ImportDialog', () => {
     expect(screen.getByText("3 files weren't in the backup, so they won't open.")).toBeInTheDocument()
   })
 
+  it('says a backup was made without attachments instead of naming missing files', () => {
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 2 }, archivePreview('excluded')))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('This backup was made without attachments.')
+    expect(dialog).not.toHaveTextContent(/weren't in the backup/)
+  })
+
+  it('says a chat was exported without attachments', () => {
+    const chat = { id: 'c1', title: 'Trip', messageCount: 2, isCopy: false }
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 1 }, archivePreview('excluded', chat)))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('This chat was exported without attachments.')
+  })
+
+  it('still names files missing from a backup that included attachments', () => {
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 2 }, archivePreview(undefined)))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent("2 files weren't in the backup, so they won't open.")
+  })
+
   it('says how many saved keys it left out, only when it left some out', () => {
     renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 1 }, backupPreview, 2))
     const dialog = screen.getByRole('alertdialog')
@@ -204,6 +238,22 @@ describe('the confirm step', () => {
     renderImport({ status: 'confirming', preview })
     expect(screen.getByText(`7 MCP servers: ${origins.slice(0, 5).join(', ')}, and 2 others`)).toBeInTheDocument()
     expect(screen.getByText('1 model with its own address: https://llm.example.com')).toBeInTheDocument()
+  })
+})
+
+describe('the confirm step without attachments', () => {
+  it('says the backup was made without them instead of that files are missing', () => {
+    renderImport({ status: 'confirming', preview: archivePreview('excluded') })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('This backup was made without attachments.')
+    expect(dialog).not.toHaveTextContent(/not in the file/)
+  })
+
+  it('names missing files when the backup included attachments', () => {
+    renderImport({ status: 'confirming', preview: archivePreview(undefined) })
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      "2 attachments it refers to are not in the file, so they won't open.",
+    )
   })
 })
 

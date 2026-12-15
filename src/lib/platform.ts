@@ -329,8 +329,8 @@ export const powerSyncDbFilename = 'thunderbolt-sync.db'
  * Determines the PowerSync database path from OPFS availability
  * @param appDataDirPath - The application data directory path
  * @param filename - The database file; each slot has its own (see `local-data-owner.ts`)
- * @returns An OPFS path, or without OPFS the bare filename: an IndexedDB database of that name, or
- *   an in-memory one on Safari and Tauri (`pickVfs`). Either way the name is unique to the slot.
+ * @returns An OPFS path, or without OPFS the bare filename: an IndexedDB database of that name
+ *   (non-Safari browsers, Tauri Linux) or an in-memory one elsewhere (`pickVfs`). Either way the name is unique to the slot.
  *   Earlier builds used a single `:memory:` name, so tabs shared one database across accounts.
  */
 export const getDatabasePath = async (appDataDirPath: string, filename: string): Promise<string> => {

@@ -152,7 +152,7 @@ edits to a built-in skill are preserved when Thunderbolt updates its own copies.
 
 **Integrations** are ready-made connections we supply. The Thunderbolt one gives the
 assistant web search and page fetching, and is on by default; it does nothing unless the deployment
-sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail (read, search, draft) and Google Calendar; Microsoft
+sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail and Google Calendar, plus Drive, Docs and Sheets where your server offers them; Microsoft
 covers Outlook mail and OneDrive files. Both need you to authorize the account first.
 
 Authorizing Google or Microsoft is per device, and so is switching either of them off. Switching the

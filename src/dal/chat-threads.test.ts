@@ -587,7 +587,7 @@ describe('Chat Threads DAL', () => {
 
     it('should not throw when deleting non-existent thread', async () => {
       const nonExistentId = uuidv7()
-      await expect(deleteChatThread(getDb(), nonExistentId)).resolves.toBeUndefined()
+      await expect(deleteChatThread(getDb(), nonExistentId)).resolves.toEqual([])
     })
 
     it('should not return soft-deleted thread via getChatThread', async () => {
@@ -681,7 +681,7 @@ describe('Chat Threads DAL', () => {
         },
       ])
 
-      await deleteChatThread(getDb(), threadId1)
+      expect(await deleteChatThread(getDb(), threadId1)).toEqual([messageId1])
 
       // Messages in thread 1 should be soft-deleted
       const messagesThread1 = await getChatMessages(getDb(), threadId1)
@@ -744,7 +744,7 @@ describe('Chat Threads DAL', () => {
       ])
       const projectBefore = await getChatThread(db, projectChat)
       const messagesBefore = await getChatMessages(db, projectChat)
-      await deleteNonProjectChatThreads(db)
+      expect(await deleteNonProjectChatThreads(db)).toEqual([standaloneMessage])
       expect(await getChatThread(db, projectChat)).toEqual(projectBefore)
       expect(await getChatMessages(db, projectChat)).toEqual(messagesBefore)
       expect(await getChatThread(db, standaloneChat)).toBeNull()
@@ -768,7 +768,7 @@ describe('Chat Threads DAL', () => {
       const threadsBefore = await getAllChatThreads(getDb())
       expect(threadsBefore).toHaveLength(0)
 
-      await expect(deleteNonProjectChatThreads(getDb())).resolves.toBeUndefined()
+      await expect(deleteNonProjectChatThreads(getDb())).resolves.toEqual([])
     })
 
     it('should soft delete all messages when deleting all threads', async () => {

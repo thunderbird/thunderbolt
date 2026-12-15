@@ -15,7 +15,9 @@ import {
 } from '@/dal/skills'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { useChatStore } from '@/chats/chat-store'
-import { isContractSkillId, selectAgentManagedSkillRows } from '@/defaults/skills'
+import { useConfigStore } from '@/api/config-store'
+import { isContractSkillId, selectAgentManagedSkillRows, selectListedSkillRows } from '@/defaults/skills'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { Skill } from '@/types'
 import { titleCaseFromSlug } from './display'
 import { findDependents } from './find-dependents'
@@ -49,8 +51,14 @@ const assertEditable = (id: string, name: string) => {
   }
 }
 
-/** The tools' view of the library, where a built-in owns its name. */
-const getManagedSkills = async (db: AnyDrizzleDatabase) => selectAgentManagedSkillRows(await getAllSkills(db))
+/**
+ * The tools' view of the library: the rows this deployment lists (no About Thunderbolt once rebranded), where a
+ * built-in owns its name. Reads the config store imperatively, like `selectEnabledSkillDefinitions`.
+ */
+const getManagedSkills = async (db: AnyDrizzleDatabase) => {
+  const keepsThunderboltName = selectOperatorAppName(useConfigStore.getState().config) === undefined
+  return selectAgentManagedSkillRows(selectListedSkillRows(await getAllSkills(db), keepsThunderboltName))
+}
 
 /** Fetch a user skill by name, throwing when it is missing or built in. */
 const getEditableSkill = async (db: AnyDrizzleDatabase, name: string) => {

@@ -19,11 +19,27 @@ export const SparkFooter = () => (
         <a href="/enterprise/">For your team</a>
         <a href={productLinks.selfHost}>Self-host</a>
         <a href="/docs/">Docs</a>
+        <a href="/roadmap/">Roadmap</a>
         <a href="/blog/">Blog</a>
       </nav>
     </div>
     <div className="spark-footer-bottom">
-      <span>From Thunderbird. Part of the Mozilla family.</span>
+      <span>
+        From{' '}
+        <a
+          href="https://blog.thunderbird.net/2020/01/thunderbirds-new-home/"
+          title="Thunderbird Technologies Corporation"
+        >
+          Thunderbird
+        </a>
+        . Part of the Mozilla family.
+      </span>
+      <a
+        href="https://www.mozilla.org/foundation/licensing/website-content/"
+        title="Creative Commons license for blog content"
+      >
+        Blog license
+      </a>
       <a href="https://www.thunderbird.net/en-US/privacy/">Privacy policy</a>
     </div>
   </footer>

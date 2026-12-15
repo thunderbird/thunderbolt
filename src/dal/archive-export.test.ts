@@ -8,8 +8,8 @@ import { chatMessagesTable, chatThreadsTable, tasksTable } from '@/db/tables'
 import { deleteAttachment, getAttachment, putAttachment } from '@/lib/file-blob-storage'
 import { openZip } from '@/lib/zip'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { exportArchive, type ArchiveExportDeps } from './archive-export'
-import { archiveLimits } from './archive-format'
+import { exportArchive, type ArchiveExportDeps, type ArchiveExportOptions } from './archive-export'
+import { archiveLimits, isMadeWithoutAttachments } from './archive-format'
 import { importArchive, inspectArchive } from './archive-import'
 import { clearAttachmentStore, createMemorySink, testImportDeps } from '@/test-utils/archive-fixtures'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
@@ -48,13 +48,23 @@ const seedChat = async (parts: unknown[]) => {
 const exportToFile = async (
   scope: Parameters<typeof exportArchive>[1] = { kind: 'full' },
   deps?: Partial<ArchiveExportDeps>,
+  options: ArchiveExportOptions = { includeFiles: true },
 ) => {
   const memory = createMemorySink()
-  const result = await exportArchive(getDb(), scope, user, memory.sink, () => {}, new AbortController().signal, {
-    getAttachment,
-    limits: archiveLimits,
-    ...deps,
-  })
+  const result = await exportArchive(
+    getDb(),
+    scope,
+    user,
+    memory.sink,
+    () => {},
+    new AbortController().signal,
+    options,
+    {
+      getAttachment,
+      limits: archiveLimits,
+      ...deps,
+    },
+  )
   return { result, file: memory.toFile(), memory }
 }
 
@@ -167,6 +177,7 @@ describe('exportArchive', () => {
         }
       },
       controller.signal,
+      { includeFiles: true },
       { getAttachment, limits: archiveLimits },
     )
     await expect(aborted).rejects.toMatchObject({ name: 'AbortError' })
@@ -207,5 +218,31 @@ describe('exportArchive', () => {
     const { result, file } = await exportToFile({ kind: 'chat', threadId: 'thread-1' })
     expect(result.files).toBe(1)
     expect((await entryNames(file)).filter((name) => name.startsWith('files/'))).toEqual([`files/${fileId(4)}`])
+  })
+
+  it('writes no files, an empty index and an excluded marker when attachments are left out, and still imports', async () => {
+    await seedChat([attachmentPart(fileId(8))])
+    await storeFile(fileId(8))
+    const { result, file } = await exportToFile({ kind: 'full' }, undefined, { includeFiles: false })
+    expect(result).toEqual({ name: 'test.zip', files: 0, missingFiles: 0 })
+    const names = await entryNames(file)
+    expect(names.some((name) => name.startsWith('files/'))).toBe(false)
+    expect(names.at(-1)).toBe('files.jsonl')
+
+    await resetTestDatabase()
+    const preview = await inspectArchive(file, importer, testImportDeps())
+    expect(preview.manifest.attachments).toBe('excluded')
+    expect(isMadeWithoutAttachments(preview.manifest)).toBe(true)
+    expect(preview.files.toRestore).toBe(0)
+    await importArchive(getDb(), preview, importer, { report: () => {} })
+    expect((await getDb().select().from(chatMessagesTable)).map(({ id }) => id)).toEqual(['m1'])
+  })
+
+  it('leaves the manifest field out when attachments are included', async () => {
+    await seedChat([])
+    const { file } = await exportToFile()
+    const preview = await inspectArchive(file, importer, testImportDeps())
+    expect(preview.manifest.attachments).toBeUndefined()
+    expect(isMadeWithoutAttachments(preview.manifest)).toBe(false)
   })
 })

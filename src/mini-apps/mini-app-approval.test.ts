@@ -48,6 +48,7 @@ const makeSession = (id: string): ChatSession =>
     skillDeleteQueue: [],
     retryCount: 0,
     retriesExhausted: false,
+    openingPromptId: null,
     stopping: false,
     selectedAgent: builtInAgent,
     agentChosenByUser: false,

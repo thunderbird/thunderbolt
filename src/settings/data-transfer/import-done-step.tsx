@@ -41,6 +41,10 @@ export const ImportDoneStep = ({ outcome, onDone }: ImportDoneStepProps) => {
     const { skippedSecrets, memoryOverLimit } = outcome
     const sentences = [
       missing > 0 &&
+        outcome.attachmentsExcluded &&
+        (chat ? t`This chat was exported without attachments.` : t`This backup was made without attachments.`),
+      missing > 0 &&
+        !outcome.attachmentsExcluded &&
         plural(missing, {
           one: "# file wasn't in the backup, so it won't open.",
           other: "# files weren't in the backup, so they won't open.",

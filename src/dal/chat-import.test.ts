@@ -6,7 +6,14 @@ import { isRecord } from '@/lib/utils'
 import { renameFileRefs } from '@/office/file-refs'
 import { describe, expect, it } from 'bun:test'
 import { v5 as uuidv5, v7 as uuidv7 } from 'uuid'
-import { createChatCheck, createChatRekey, detectChatImport, ownedFileId, rekeyChat } from './chat-import'
+import {
+  createBackupRekey,
+  createChatCheck,
+  createChatRekey,
+  detectChatImport,
+  ownedFileId,
+  rekeyChat,
+} from './chat-import'
 
 /** How an archive copy rekeys: its files are stored under the copy's ids. */
 const archive = { renameFiles: true }
@@ -335,5 +342,42 @@ describe('id derivation of a copied chat', () => {
     expect(id.slice(0, 25)).toBe(source.slice(0, 25))
     expect(parseInt(id[25], 16) & 0b1100).toBe(0b1100)
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+})
+
+describe('createBackupRekey', () => {
+  const rekey = createBackupRekey('user-b', { renameFiles: false })
+  const expectDerived = (id: string) => expect(createChatRekey('user-b', { renameFiles: false }).thread({ id }).id)
+
+  it('gives threads, messages, projects and triggers ids of their own, deterministically', () => {
+    const again = createBackupRekey('user-b', { renameFiles: false })
+    expect(rekey.projects({ id: 'p1' }).id).not.toBe('p1')
+    expect(rekey.projects({ id: 'p1' }).id).toBe(again.projects({ id: 'p1' }).id)
+    expect(rekey.triggers({ id: 't1' }).id).not.toBe('t1')
+    expect(createBackupRekey('user-c', { renameFiles: false }).triggers({ id: 't1' }).id).not.toBe(
+      rekey.triggers({ id: 't1' }).id,
+    )
+    expectDerived('thread-1').toBe(rekey.chat_threads({ id: 'thread-1' }).id)
+  })
+
+  it('follows a thread into its project, keeps null, and drops the ACP session', () => {
+    const projectId = rekey.projects({ id: 'p1' }).id
+    expect(rekey.chat_threads({ id: 'thread-1', projectId: 'p1', acpSessionId: 's' })).toMatchObject({
+      projectId,
+      acpSessionId: null,
+    })
+    expect(rekey.chat_threads({ id: 'thread-2', projectId: null }).projectId).toBeNull()
+  })
+
+  it('keeps the references that point at tables which keep their ids', () => {
+    expect(rekey.triggers({ id: 't1', promptId: 'prompt-1' }).promptId).toBe('prompt-1')
+    expect(rekey.chat_threads({ id: 'thread-1', triggeredBy: 'prompt-1', agentId: 'agent-1' })).toMatchObject({
+      triggeredBy: 'prompt-1',
+      agentId: 'agent-1',
+    })
+  })
+
+  it('leaves other tables without a mapper', () => {
+    expect(Object.keys(rekey).sort()).toEqual(['chat_messages', 'chat_threads', 'projects', 'triggers'])
   })
 })

@@ -18,7 +18,11 @@ Accepted types: PDF, PNG/JPEG/WebP/GIF, DOCX, XLSX, PPTX, and Markdown/plain tex
 ## Where the bytes live
 
 Bytes go to IndexedDB (`thunderbolt-files`, [`src/lib/file-blob-storage.ts`](../../../src/lib/file-blob-storage.ts))
-keyed by a fresh UUID. The message carries only that key:
+keyed by a fresh UUID. An `[id, size]` index (database version 2) lets the export read sizes without
+loading any bytes. The version only moves forward: once a browser has opened version 2, code that still asks for
+version 1 (a tab left open from before the upgrade, or a rolled-back build) can't open the store until it reloads or
+upgrades. That is accepted; every function opens and closes the database per call, so an old tab never blocks the
+upgrade either. The message carries only the key:
 
 ```ts
 type AttachmentData = {

@@ -489,6 +489,10 @@ msgstr[1] "# Schritte in {duration} abgeschlossen"
 msgid "{title} — shown in side panel"
 msgstr "{title} – im Seitenbereich angezeigt"
 
+#: src/settings/connections/integration-detail.tsx
+msgid "{title} could not connect."
+msgstr ""
+
 #. js-lingui:icu=%7Btotal%2C+plural%2C+one+%7BImported+%23+row.+The+app+may+take+a+moment+to+reflect+new+chats.%7D+other+%7BImported+%23+rows.+The+app+may+take+a+moment+to+reflect+new+chats.%7D%7D&pluralize_on=total
 #: src/settings/preferences.tsx
 #~ msgid "Imported # row. The app may take a moment to reflect new chats."
@@ -620,6 +624,10 @@ msgstr "Ein WebSocket-Endpunkt – oder fügen Sie ein iroh-Ticket Ihrer Bridge 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "About"
 msgstr "Info"
+
+#: src/components/export-options/export-options-step.tsx
+#~ msgid "About {sizeLabel}"
+#~ msgstr ""
 
 #: admin/screens/invitations/invitations-page.tsx
 #~ msgid "Accepted"
@@ -1524,6 +1532,10 @@ msgstr "Integrierter Skill · Nur lesen"
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "Wenn Sie fortfahren, stimmen Sie unseren <0>Nutzungsbedingungen</0> und unserer <1>Datenschutzerklärung</1> zu."
 
+#: src/components/export-options/export-options-step.tsx
+msgid "Calculating size…"
+msgstr ""
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Calendar"
@@ -1561,6 +1573,7 @@ msgstr ""
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/components/chat/external-link-dialog.tsx
+#: src/components/export-options/export-options-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/remove-bridge-dialog.tsx
@@ -1840,6 +1853,10 @@ msgstr "Eine Option wählen"
 #: src/projects/project-badge.tsx
 msgid "Choose project"
 msgstr "Projekt auswählen"
+
+#: src/layout/sidebar/index.tsx
+msgid "Choose what goes into the file."
+msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
@@ -4236,6 +4253,7 @@ msgstr ""
 #~ msgid "Expires on (optional)"
 #~ msgstr ""
 
+#: src/components/export-options/export-options-step.tsx
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Export"
 msgstr ""
@@ -4258,6 +4276,14 @@ msgstr "Meine Daten exportieren"
 
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "Export saved"
+msgstr ""
+
+#: src/layout/sidebar/index.tsx
+msgid "Export this chat"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Export your data"
 msgstr ""
 
 #: src/settings/data-transfer/data-transfer-section.tsx
@@ -4580,6 +4606,14 @@ msgstr "Guten Abend"
 #: src/components/chat/chat-ui-greeting.ts
 msgid "Good morning"
 msgstr "Guten Morgen"
+
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization failed. Please try again."
+msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization was declined."
+msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
@@ -4915,6 +4949,10 @@ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "In your own words: what were you trying to do, and what did the agent do instead?"
+msgstr ""
+
+#: src/components/export-options/export-options-step.tsx
+msgid "Include attachments"
 msgstr ""
 
 #: src/settings/voice.tsx
@@ -7293,6 +7331,14 @@ msgstr ""
 msgid "Recents"
 msgstr ""
 
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr ""
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+msgstr ""
+
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Reconnect {name}"
 #~ msgstr ""
@@ -8597,6 +8643,10 @@ msgstr "QR-Code für {deviceName} anzeigen"
 msgid "Showing 50 of {totalCount} tasks"
 msgstr "50 von {totalCount} Aufgaben werden angezeigt"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
+msgstr "Seiten {first}–{last} von {numPages} werden angezeigt. Laden Sie die Datei herunter, um alle zu sehen."
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Shown on the sign-in screen."
@@ -9650,6 +9700,11 @@ msgstr ""
 msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr ""
 
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This backup was made without attachments."
+msgstr ""
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "This browser couldn't stage the file, so it was built in memory."
 msgstr ""
@@ -9672,6 +9727,11 @@ msgstr "Dieser Chat nutzt {agentName}, was auf dieser Plattform nicht verfügbar
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This chat was exported by a different account ({importSourceEmail})."
+msgstr ""
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This chat was exported without attachments."
 msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
@@ -10054,6 +10114,10 @@ msgstr ""
 #: admin/api/error-messages.ts
 #~ msgid "This SCIM group no longer exists."
 #~ msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "This server has no Google products enabled."
+msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "This server needs a personal access token or API key. Paste it in the Credential field above, then test again."
@@ -10551,6 +10615,10 @@ msgstr ""
 #: src/components/chat/chat-ui-greeting.ts
 msgid "Up late?"
 msgstr "Noch wach?"
+
+#: src/components/export-options/export-options-step.tsx
+msgid "Up to {sizeLabel}"
+msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Up to date"
@@ -11420,6 +11488,10 @@ msgstr "Ihre Entscheidung"
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "Ihre Änderungen werden nicht gespeichert."
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Your chats and saved API keys are saved unencrypted, so keep the file somewhere safe."
+msgstr ""
 
 #: src/components/logout-modal.tsx
 msgid "Your chats and settings will remain on this device for next time."

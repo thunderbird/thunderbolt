@@ -8,6 +8,7 @@ import { hasSensitiveRows } from '@/dal/sensitive-summary'
 import { i18n } from '@/i18n'
 import { useFormatters } from '@/i18n/use-formatters'
 import { chatTitleLabel } from '@/lib/title-generator'
+import { isMadeWithoutAttachments } from '@/dal/archive-format'
 import { importSummaryOf, type ImportPreview } from '@/lib/transfer-job'
 import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -33,6 +34,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
   const importSourceEmail = summary.sourceEmail ?? ''
   const importExportedAt = summary.exportedAtLabel ?? ''
   const files = archive?.files ?? null
+  const withoutAttachments = archive !== null && isMadeWithoutAttachments(archive.manifest)
   const size = formatters.fileSize(files?.bytes ?? 0)
 
   /**
@@ -126,6 +128,12 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
                   other: '# attachments it refers to are already on this device and will be kept as they are.',
                 }),
               files.missing > 0 &&
+                withoutAttachments &&
+                (pendingChat
+                  ? t`This chat was exported without attachments.`
+                  : t`This backup was made without attachments.`),
+              files.missing > 0 &&
+                !withoutAttachments &&
                 plural(files.missing, {
                   one: "# attachment it refers to is not in the file, so it won't open.",
                   other: "# attachments it refers to are not in the file, so they won't open.",

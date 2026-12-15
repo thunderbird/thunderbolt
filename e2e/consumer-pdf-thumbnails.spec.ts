@@ -14,6 +14,9 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   const email = await loginViaEmailCode(page)
   const pdf = await PDFDocument.create()
   pdf.addPage([500, 650]).drawText('PDF thumbnail regression', { x: 30, y: 580, size: 18 })
+  // A page too tall for its share of the panel's canvas budget, and enough short ones to pass the 50-page limit.
+  pdf.addPage([500, 3000])
+  Array.from({ length: 49 }).forEach(() => pdf.addPage([500, 100]))
   await page.goto('/chats/new')
   await page.locator('input[type="file"]').setInputFiles({
     name: 'preview.pdf',
@@ -98,7 +101,17 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   const preview =
     (page.viewportSize()?.width ?? 1280) < 768 ? page.getByRole('dialog') : page.getByTestId('content-view')
   await expect(preview.getByText('history-20.pdf', { exact: true })).toBeVisible()
-  await expect(preview.locator('.react-pdf__Page canvas')).toBeVisible()
+  await expect(preview.getByText('Showing pages 1–50 of 51. Download the file to see them all.')).toBeVisible()
+  // The app's wrapper is a direct child of the document; react-pdf's own page element inside it has the same attribute.
+  const previewPages = preview.locator('.react-pdf__Document > [data-page-number]')
+  await expect(previewPages).toHaveCount(50)
+  await expect(previewPages.last()).toHaveAttribute('data-page-number', '50')
+  // At a pixel ratio of 1 the tall page needs 1.5M pixels, over its 2^26 / 50 share of the budget.
+  const tallPageCanvas = preview.locator('.react-pdf__Document > [data-page-number="2"] canvas')
+  await expect(tallPageCanvas).toBeVisible()
+  const canvasPixels = await tallPageCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.width * canvas.height)
+  expect(canvasPixels).toBeGreaterThan(0)
+  expect(canvasPixels).toBeLessThanOrEqual(2 ** 26 / 50)
   await preview.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(preview).toBeHidden()
   await expect(card.locator('.react-pdf__Page canvas')).toBeVisible()

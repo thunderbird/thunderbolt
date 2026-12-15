@@ -54,7 +54,7 @@ now ships, a value the user chose before it became the default: reconcile takes 
   defaults sticks. `hashTask` covers only `item` and `isComplete`; `deleteTask` scrubs the row's
   nullable columns including `default_hash`, which fails the resurrect check just as firmly.
 - **Contract skills hash content only.** `hashSkill` excludes `enabled`, `pinnedOrder` and `deletedAt`
-  for `isContractSkillId` ids (the widget and Office skills): the instruction text is a locked contract
+  for `isContractSkillId` ids (the widget, Office and About Thunderbolt skills): the instruction text is a locked contract
   that must update even on a skill the user turned off. `frozenFields` preserves their state instead.
 - **An Office row's `instruction` is only a stub.** It says that without `run_office_script` this
   version of the app cannot run it, so the reader should create the file with its own tools or tell

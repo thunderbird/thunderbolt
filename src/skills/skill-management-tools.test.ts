@@ -8,7 +8,8 @@ import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { createSkill, getAllSkills, getSkillByName, softDeleteSkill, updateSkill } from '@/dal/skills'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { defaultSkillManageSkills, defaultSkillWeather } from '@/defaults/skills'
+import { useConfigStore } from '@/api/config-store'
+import { defaultSkillAboutThunderbolt, defaultSkillManageSkills, defaultSkillWeather } from '@/defaults/skills'
 import { skillsTable } from '@/db/tables'
 import { getClock } from '@/testing-library'
 import { createSkillManagementTools } from './skill-management-tools'
@@ -197,6 +198,19 @@ describe('list_skills', () => {
       builtIn: false,
     })
     expect(listed[1].builtIn).toBe(true)
+  })
+})
+
+describe('list_skills on a rebranded deployment', () => {
+  afterEach(() => useConfigStore.setState({ config: {} }))
+
+  it('leaves out About Thunderbolt, as Settings does', async () => {
+    await getDb().insert(skillsTable).values([defaultSkillAboutThunderbolt, defaultSkillWeather])
+    const names = async () => JSON.parse(await run('list_skills', {})).map(({ name }: { name: string }) => name)
+    expect(await names()).toEqual(['about-thunderbolt', 'weather'])
+
+    useConfigStore.setState({ config: { branding: { appName: 'Acme AI' } } })
+    expect(await names()).toEqual(['weather'])
   })
 })
 

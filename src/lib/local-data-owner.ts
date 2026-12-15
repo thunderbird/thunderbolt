@@ -8,7 +8,7 @@
  * "Leave data on device" keeps an account's database, including local-only
  * secrets (MCP, integration, model and agent credentials) and its unsent
  * PowerSync queue. So each account that signs in on the device gets its own
- * slot (a database file and an attachment store), and the app opens only the
+ * slot (a database file, an attachment store and a link preview cache), and the app opens only the
  * signed-in account's slot. The ownership record in localStorage names each
  * slot's owner and the device's active slot. When a session for another account
  * appears, by any sign-in path, the app switches: it stops rendering, removes
@@ -153,26 +153,36 @@ const slotAttachmentDatabase = (slot: string): string =>
 /** The open slot's attachment database (see `file-blob-storage.ts`). */
 export const attachmentDatabaseName = (): string => slotAttachmentDatabase(openedSlot ?? defaultSlot)
 
+/** The IndexedDB database holding a slot's cached link previews: thumbnails, page details, and recent failures. */
+const slotLinkPreviewDatabase = (slot: string): string =>
+  slot === defaultSlot ? 'thunderbolt-link-previews' : `thunderbolt-link-previews-${slot}`
+
+/** The open slot's link preview cache (see `widgets/link-preview/preview-cache.ts`). */
+export const linkPreviewDatabaseName = (): string => slotLinkPreviewDatabase(openedSlot ?? defaultSlot)
+
+/** Every IndexedDB store a slot keeps beside its database. */
+const slotSideDatabases = (slot: string): string[] => [slotAttachmentDatabase(slot), slotLinkPreviewDatabase(slot)]
+
 /** A slot id other than the default one, as `crypto.randomUUID` makes them. */
 const slotIdPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 
-/** Whether `name` is a slot's database or attachment store (or earlier builds' `:memory:`), with or without OPFS. */
+/** Whether `name` is a slot's database or side store (or earlier builds' `:memory:`), with or without OPFS. */
 const isAppDatabaseName = (name: string): boolean => {
   const slot = name.match(slotIdPattern)?.[0] ?? defaultSlot
-  return name === slotFilename(slot) || name === slotAttachmentDatabase(slot) || name === ':memory:'
+  return name === slotFilename(slot) || slotSideDatabases(slot).includes(name) || name === ':memory:'
 }
 
 const hasDefaultDatabase = async (): Promise<boolean> =>
   (await hasOpfsFile(powerSyncDbFilename)) || (await hasIndexedDbDatabase(powerSyncDbFilename))
 
 /**
- * Every IndexedDB database name an account's data may live in: each recorded slot's database and
- * attachment store, the default ones, the empty database earlier builds' in-memory fallback
+ * Every IndexedDB database name an account's data may live in: each recorded slot's database,
+ * attachment store and link preview cache, the default ones, the empty database earlier builds' in-memory fallback
  * created, and any app-named database the browser lists (a slot the ownership record no longer names).
  */
 export const appIndexedDbNames = async (): Promise<string[]> => {
   const slots = [...Object.keys(readState()?.slots ?? {}), defaultSlot]
-  const recorded = slots.flatMap((slot) => [slotFilename(slot), slotAttachmentDatabase(slot)])
+  const recorded = slots.flatMap((slot) => [slotFilename(slot), ...slotSideDatabases(slot)])
   const names = [...recorded, ':memory:', ...(await listIndexedDbDatabases())]
   return [...new Set(names)].filter(isAppDatabaseName)
 }
@@ -314,7 +324,7 @@ const deleteAbandonedSlots = async (state: LocalDataState) => {
   }
 }
 
-/** Delete the slot's database (an OPFS file with its journals, or an IndexedDB database) and its attachment store. */
+/** Delete the slot's database (an OPFS file with its journals, or an IndexedDB database) and its side stores. */
 const deleteSlotFiles = async (slot: string, hasOpfs: boolean) => {
   const filename = slotFilename(slot)
   if (hasOpfs) {
@@ -323,7 +333,9 @@ const deleteSlotFiles = async (slot: string, hasOpfs: boolean) => {
     }
   }
   await deleteIndexedDbDatabase(filename)
-  await deleteIndexedDbDatabase(slotAttachmentDatabase(slot))
+  for (const name of slotSideDatabases(slot)) {
+    await deleteIndexedDbDatabase(name)
+  }
 }
 
 /**

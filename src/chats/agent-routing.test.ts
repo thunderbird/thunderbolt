@@ -103,6 +103,7 @@ const hydrateSessionWith = (
     skillDeleteQueue: [],
     retryCount: 0,
     retriesExhausted: false,
+    openingPromptId: null,
     stopping: false,
     selectedAgent: agent,
     agentChosenByUser: false,

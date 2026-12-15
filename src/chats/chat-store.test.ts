@@ -161,6 +161,7 @@ describe('chat-store', () => {
               agentChosenByUser: false,
               retryCount: 0,
               retriesExhausted: false,
+              openingPromptId: null,
               stopping: false,
               selectedModel: null as unknown as Model,
               projectId: null,

@@ -32,13 +32,13 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 
 - Build: `bun install; NODE_OPTIONS="--max-old-space-size=4096" bun run build`.
 - Environment: `BUN_VERSION`, and `VITE_THUNDERBOLT_CLOUD_SERVICE_URL`, the API the app talks to (`src/lib/constants.ts`).
-- Rewrite `/*` to `/index.html`, so a reload on any route serves the app.
+- Rewrites, in this order: `/_tinfoil/search` and the eight `/_exa/*` paths to Tinfoil's web search and Exa's MCP and OAuth endpoints (the same-origin relays in [standalone mode](../architecture/standalone-mode.md), mirroring `deploy/config/nginx.conf.template`), then `/*` to `/index.html` last, so a reload on any route serves the app.
 - Headers: `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin` on `/*`; `Cache-Control: max-age=0, must-revalidate, public` on `/index.html`; `Content-Type: application/json` on `/.well-known/apple-app-site-association`.
 
 ### `thunderbolt-marketing` (website)
 
 - Build: `bun install && bun run build`.
-- Environment: `PUBLIC_CONTACT_ENDPOINT`, the contact form's Cloudflare Worker ([contact worker](../../../web/contact-worker/README.md)).
+- Environment: `PUBLIC_CONTACT_ENDPOINT`, the contact form's Cloudflare Worker ([contact worker](../../../web/contact-worker/README.md)); `GITHUB_TOKEN`, a read-only token for the build's release lookup (without it the lookup is anonymous and can be rate limited).
 - **The download button follows a release only after the site rebuilds.** The site reads the latest GitHub release while it builds (see "Desktop download metadata" in `web/README.md`), and Render only rebuilds it for changes under `web/`. `release.yml` calls the site's Render deploy hook after every full release (the `RENDER_MARKETING_DEPLOY_HOOK` secret). If that job fails, run **Manual Deploy → Deploy latest commit** on the site.
 
 ### `powersync`
@@ -77,6 +77,8 @@ A rollback from the dashboard turns auto-deploy off for that service, so merges 
 - **to force an app with a serious bug off,** to the first version that has the fix.
 
 Raising it locks out every older install at once, including the team's TestFlight and Play builds until they update, so set it to the oldest version that's safe, not the newest.
+
+The terminal CLI is gated too. It offers to update itself, but only to a published CLI release, and CLI assets are uploaded to a release separately (`cli-release.yml`). Set `MIN_APP_VERSION` above the newest release that carries CLI binaries and CLI users are blocked with nothing to install.
 
 ## Hotfixes
 

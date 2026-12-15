@@ -21,7 +21,7 @@ const exportOutcome: TransferOutcome = {
   result: { name: 'a.zip', files: 0, missingFiles: 0 },
 }
 /** Archive previews of a full backup and of one chat; the store reads only their `source`. */
-const archivePreview = { source: 'archive', archive: { plan: { chat: null } } } as ImportPreview
+const archivePreview = { source: 'archive', archive: { plan: { copy: null } } } as ImportPreview
 const jsonPreview: ImportPreview = {
   source: 'json',
   payload: {},

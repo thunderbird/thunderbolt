@@ -8,11 +8,12 @@ import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useState, useTra
 import { Dialog, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { ResponsiveModalContentComposable } from '@/components/ui/responsive-modal'
 import { useDatabase, useSignInModal } from '@/contexts'
-import { deleteIntegrationCredentials, updateSettings } from '@/dal'
+import { disconnectOAuthProvider, updateSettings } from '@/dal'
 import type { OAuthProvider } from '@/lib/auth'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSettings } from '@/hooks/use-settings'
 import { onboardingStepCount, useOnboardingState } from '@/hooks/use-onboarding-state'
+import { OnboardingAccountStep } from './onboarding-account-step'
 import { OnboardingPrivacyStep } from './onboarding-privacy-step'
 import { OnboardingAuthStep } from './onboarding-auth-step'
 import { OnboardingNameStep } from './onboarding-name-step'
@@ -28,8 +29,6 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { Loader2 } from 'lucide-react'
 import { useSearchProviderAvailability } from '@/integrations/standalone-search/use-search-provider-availability'
-import { OnboardingServerStep } from './onboarding-server-step'
-import { useOnboardingServerState } from './use-onboarding-server-state'
 import { useNeedsOwnModel } from '@/hooks/use-needs-own-model'
 import { preloadInBackground } from '@/lib/after-paint'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
@@ -51,6 +50,12 @@ const passkeyStep = 6
 export const OnboardingDialog = () => {
   const { isMobile } = useIsMobile()
   const { userHasCompletedOnboarding } = useSettings({ user_has_completed_onboarding: false })
+  const { syncSetupActive } = useSignInModal()
+  // Unmount the portal: an exit animation could expose a different onboarding
+  // step as authentication changes which providers are available.
+  if (syncSetupActive) {
+    return null
+  }
   const isOpen =
     import.meta.env.VITE_SKIP_ONBOARDING !== 'true' &&
     !userHasCompletedOnboarding.isLoading &&
@@ -72,8 +77,6 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const { t } = useLingui()
   const appName = useAppName()
   const isStandalone = useNeedsOwnModel()
-  const { openSignInModal } = useSignInModal()
-  const serverState = useOnboardingServerState()
   const { hasBuiltInSearch } = useSearchProviderAvailability()
   const db = useDatabase()
   const queryClient = useQueryClient()
@@ -114,7 +117,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
 
   // Owned here (the connected container) so the auth step stays presentational.
   const handleProviderDisconnect = async (provider: OAuthProvider) => {
-    await deleteIntegrationCredentials(db, provider)
+    await disconnectOAuthProvider(db, provider)
     reportConnectionEvent({
       action: 'user_connection.removed',
       target: { type: 'integration', id: provider },
@@ -127,11 +130,9 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const [isNavigating, startNavigation] = useTransition()
   const [completionError, setCompletionError] = useState<string | null>(null)
   const donationMutation = useMutation({ mutationFn: (enabled: boolean) => dataCollection.setValue(enabled) })
+  const stepHasNavigation = state.currentStep === 8 || state.currentStep === 9 || state.currentStep === 10
   const isCelebration = state.currentStep === onboardingStepCount
-  // After a Cloud sign-in the waitlist state stays `verifying` or `passkey` (see useWaitlistState).
-  // Only step 8 waits on it.
-  const isServerStepBusy = state.currentStep === 8 && serverState.isBusy
-  const isBusy = isNavigating || state.isSubmittingName || state.isSubmittingLocation || isServerStepBusy
+  const isBusy = isNavigating || state.isSubmittingName || state.isSubmittingLocation
   const continueDisabled =
     isBusy ||
     (state.currentStep === 11 && (memoryEnabled.isLoading || sessionHistoryEnabled.isLoading)) ||
@@ -160,10 +161,6 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
     if (continueDisabled) {
       return
     }
-    if (state.currentStep === 8) {
-      serverState.continueSetup(() => runAction(actions.nextStep))
-      return
-    }
     runAction(async (signal) => {
       if (state.currentStep === 11) {
         await updateSettings(
@@ -183,7 +180,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   }
 
   const handleBackAction = () => {
-    if (isBusy || (state.currentStep === 8 && serverState.goBack())) {
+    if (isBusy) {
       return
     }
     if (state.canGoBack) {
@@ -210,25 +207,19 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
         <div className="relative flex w-full shrink-0 items-center justify-center px-4 pb-2">
           <StepIndicators currentStep={stepIndex + 1} totalSteps={totalSteps} />
         </div>
-        {state.currentStep === 9 || state.currentStep === 10 ? (
+        {stepHasNavigation ? (
           <Suspense fallback={<Loader2 className="size-6 animate-spin self-center text-muted-foreground" />}>
-            {state.currentStep === 9 ? (
-              <OnboardingModelStep onBack={handleBackAction} onContinue={actions.nextStep} onSkip={actions.skipStep} />
-            ) : (
-              <OnboardingSearchStep onBack={handleBackAction} onContinue={actions.nextStep} onSkip={actions.skipStep} />
+            {state.currentStep === 8 && <OnboardingAccountStep onBack={handleBackAction} onOwnAi={handleContinue} />}
+            {state.currentStep === 9 && (
+              <OnboardingModelStep onBack={handleBackAction} onContinue={handleContinue} onSkip={handleSkipAction} />
+            )}
+            {state.currentStep === 10 && (
+              <OnboardingSearchStep onBack={handleBackAction} onContinue={handleContinue} onSkip={handleSkipAction} />
             )}
           </Suspense>
         ) : (
           <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-6 py-4">
             {state.currentStep === 1 && <OnboardingPrivacyStep state={state} actions={actions} />}
-            {state.currentStep === 8 && (
-              <OnboardingServerStep
-                serverState={serverState}
-                onSignIn={openSignInModal}
-                onContinueLocal={actions.nextStep}
-              />
-            )}
-
             {state.currentStep === 2 && (
               <OnboardingAuthStep
                 isProcessing={state.processingOAuth}
@@ -271,14 +262,14 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
                 <Trans>Could not save your preference. Please try again.</Trans>
               </p>
             )}
-            {completionError && (
-              <p role="alert" className="text-sm text-destructive">
-                {completionError}
-              </p>
-            )}
           </div>
         )}
-        {state.currentStep !== 9 && state.currentStep !== 10 && (
+        {completionError && (
+          <p role="alert" className="px-6 pt-2 text-sm text-destructive">
+            {completionError}
+          </p>
+        )}
+        {!stepHasNavigation && (
           <div className="relative flex w-full shrink-0 px-5 pt-2">
             <OnboardingActionButtons
               onBack={isCelebration ? undefined : state.canGoBack ? handleBackAction : undefined}
@@ -286,8 +277,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
               onContinue={handleContinue}
               showBack={isCelebration ? false : state.canGoBack}
               backDisabled={isBusy}
-              showSkip={isCelebration || state.currentStep === 8 || state.currentStep === 11 ? false : state.canSkip}
-              showContinue={state.currentStep !== 8 || serverState.isChoosingSetup}
+              showSkip={state.canSkip}
               skipDisabled={
                 isBusy ||
                 (state.currentStep === 2 && state.isProviderConnected) ||
@@ -295,15 +285,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
                 (state.currentStep === 4 && state.isLocationValid)
               }
               continueDisabled={continueDisabled}
-              continueText={
-                state.currentStep === 8 && serverState.isConnecting ? (
-                  <Trans>Connecting…</Trans>
-                ) : isCelebration && isNavigating ? (
-                  <Trans>Completing…</Trans>
-                ) : (
-                  <Trans>Continue</Trans>
-                )
-              }
+              continueText={isCelebration && isNavigating ? <Trans>Completing…</Trans> : <Trans>Continue</Trans>}
             />
           </div>
         )}

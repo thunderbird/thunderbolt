@@ -17,6 +17,7 @@ const primaryPages = [
 ] as const
 
 const morePages = [
+  { label: 'Roadmap', href: '/roadmap/' },
   { label: 'Blog', href: '/blog/' },
   { label: 'Contact', href: '/contact/' },
 ] as const

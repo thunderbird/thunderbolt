@@ -81,7 +81,7 @@ export const selectOnboardingNavigation = (
   return {
     canGoBack: steps.indexOf(state.currentStep) > 0,
     canGoNext: canContinue(),
-    canSkip: steps.indexOf(state.currentStep) > 0 && state.currentStep !== onboardingStepCount,
+    canSkip: steps.indexOf(state.currentStep) > 0 && ![8, 11, onboardingStepCount].includes(state.currentStep),
   }
 }
 

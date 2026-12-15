@@ -392,9 +392,10 @@ describe('standalone flow', () => {
     expect(resolveOnboardingStep(10, true, true)).toBe(3)
     expect(resolveOnboardingStep(8, false)).toBe(2)
     expect(resolveOnboardingStep(4, true)).toBe(8)
+    expect(resolveOnboardingStep(8, true)).toBe(8)
   })
 
-  it('offers server selection and permits skipping AI and search setup', async () => {
+  it('offers combined AI selection and permits skipping AI and search setup', async () => {
     const { result } = renderHook(() => useOnboardingState({ isStandalone: true }), {
       wrapper: createTestProvider(),
     })
@@ -402,8 +403,9 @@ describe('standalone flow', () => {
       await result.current.actions.nextStep()
     })
     expect(result.current.state.currentStep).toBe(8)
+    expect(result.current.state.canSkip).toBe(false)
     await act(async () => {
-      await result.current.actions.skipStep()
+      await result.current.actions.nextStep()
     })
     expect(result.current.state.currentStep).toBe(9)
     expect(result.current.state.canSkip).toBe(true)

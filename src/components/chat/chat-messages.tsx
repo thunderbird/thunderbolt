@@ -63,7 +63,13 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
     selectedAgent,
     selectedModel,
     compactionStatus,
+    pendingPermission,
+    miniAppApprovalQueue,
   } = useCurrentChatSession()
+  // A decision card above the composer shrinks the viewport. The reserve that keeps a streaming answer's question
+  // pinned near the top would then be blank space the resize scrolls into, pushing the question and the spinner off
+  // screen, so the reserve is dropped until the user has answered.
+  const awaitingUser = pendingPermission !== null || miniAppApprovalQueue.length > 0
   const showCompactionSummary = useShowCompactionSummary()
   const compacting = compactionStatus === 'compacting'
   const debugTranscriptsEnabled = useConfigStore((state) => selectDebugTranscriptsEnabled(state.config))
@@ -198,7 +204,7 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
                   sources={threadSources.get(message.id)}
                   isStreaming={isStreaming && isLast}
                   holdFiles={holdFiles && isLast}
-                  isLastMessage={isLast && shouldUseViewportPositioning(visibleMessages.length)}
+                  isLastMessage={isLast && !awaitingUser && shouldUseViewportPositioning(visibleMessages.length)}
                   isLastAssistantMessage={message.id === lastAssistantMessage?.id}
                   hasReply={!isLast}
                   lastAssistantAction={message.id === shareActionHostId ? shareDebugTranscriptAction : undefined}

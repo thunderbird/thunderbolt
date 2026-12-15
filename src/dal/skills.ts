@@ -208,7 +208,12 @@ export const updateSkill = async (db: AnyDrizzleDatabase, id: string, patch: Upd
     }
     await assertNameAvailable(db, patch.name, id)
   }
-  await db.update(skillsTable).set(patch).where(eq(skillsTable.id, id))
+  // Not a tombstone: writing into one would revive its content on every device, and a rename would claim a slug
+  // `assertNameAvailable` assumes only live rows hold.
+  await db
+    .update(skillsTable)
+    .set(patch)
+    .where(and(eq(skillsTable.id, id), isNull(skillsTable.deletedAt)))
 }
 
 /**

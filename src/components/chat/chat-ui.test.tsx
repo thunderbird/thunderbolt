@@ -22,7 +22,8 @@ import {
   hydrateStore,
   resetStore,
 } from '@/test-utils/chat-store-mocks'
-import { createQueryTestWrapper } from '@/test-utils/react-query'
+import { createTestProvider } from '@/test-utils/test-provider'
+import { SignInModalProvider } from '@/contexts'
 import { getClock } from '@/testing-library'
 import ChatUI from './chat-ui'
 
@@ -50,12 +51,14 @@ const renderChat = (access: 'cloud session' | 'provider connection') => {
     selectedModel: model,
     triggerData: null,
   })
-  const QueryWrapper = createQueryTestWrapper()
+  const QueryWrapper = createTestProvider()
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
       <CreateItemProvider>
         <QueryWrapper>
-          <ContentViewProvider>{children}</ContentViewProvider>
+          <SignInModalProvider>
+            <ContentViewProvider>{children}</ContentViewProvider>
+          </SignInModalProvider>
         </QueryWrapper>
       </CreateItemProvider>
     </MemoryRouter>

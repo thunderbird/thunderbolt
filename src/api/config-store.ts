@@ -11,6 +11,7 @@ export type AppConfig = {
   /** Public authentication capabilities for servers selected at runtime. */
   authMode?: 'consumer' | 'oidc' | 'saml'
   authAllowAnonymous?: boolean
+  openSignupEnabled?: boolean
   captchaProvider?: 'none' | 'altcha'
   /**
    * Whether the deployment escrows every AK to an operator-held key (THU-804).

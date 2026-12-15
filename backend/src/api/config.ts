@@ -68,6 +68,7 @@ export const createConfigRoutes = (settings: Settings, brandingAssets: BrandingA
       e2eeEnabled: true,
       authMode: settings.authMode,
       authAllowAnonymous: settings.authAllowAnonymous,
+      openSignupEnabled: settings.openSignupEnabled,
       captchaProvider: settings.captchaProvider,
       orgEscrowEnabled: settings.orgEscrowEnabled,
       debugTranscriptsEnabled: settings.debugTranscriptsEnabled,

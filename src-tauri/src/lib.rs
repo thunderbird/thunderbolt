@@ -10,6 +10,9 @@ mod app_origin;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
+mod engine_support;
+#[cfg(test)]
+mod frame_origin_acl;
 mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;

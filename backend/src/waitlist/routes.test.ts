@@ -42,7 +42,7 @@ describe('Waitlist API', () => {
   })
 
   describe('POST /v1/waitlist/join', () => {
-    it('should add email to waitlist with pending status and no challenge token', async () => {
+    it('should add email to waitlist without exposing pending status', async () => {
       const response = await app.handle(
         new Request('http://localhost/v1/waitlist/join', {
           method: 'POST',
@@ -54,13 +54,44 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(200)
       const result = await response.json()
       expect(result.success).toBe(true)
-      // Pending users must NOT receive a challenge token (waitlist bypass prevention)
-      expect(result.challengeToken).toBeUndefined()
+      expect(result.status).toBeUndefined()
+      expect(result.challengeToken).toEqual(expect.any(String))
 
       // Verify in database
       const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'test@example.com'))
       expect(entries).toHaveLength(1)
       expect(entries[0].status).toBe('pending')
+    })
+
+    it('returns the same public shape and reuses tokens for new, pending, approved, and existing users', async () => {
+      await db.insert(waitlist).values([
+        { id: crypto.randomUUID(), email: 'pending@example.com', status: 'pending' },
+        { id: crypto.randomUUID(), email: 'approved@example.com', status: 'approved' },
+      ])
+      await db.insert(user).values({
+        id: crypto.randomUUID(),
+        email: 'existing@example.com',
+        name: 'Existing',
+        emailVerified: true,
+      })
+      for (const email of ['new@example.com', 'pending@example.com', 'approved@example.com', 'existing@example.com']) {
+        const join = () =>
+          app.handle(
+            new Request('http://localhost/v1/waitlist/join', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email }),
+            }),
+          )
+        const first = await join()
+        const repeat = await join()
+        expect(first.status).toBe(200)
+        expect(repeat.status).toBe(200)
+        const result = await first.json()
+        expect(result).toEqual({ success: true, challengeToken: expect.any(String) })
+        expect(result.challengeToken).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+        expect(await repeat.json()).toEqual(result)
+      }
     })
 
     it('sends a bootstrap admin address a code without touching the waitlist', async () => {
@@ -122,8 +153,8 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(200)
       const result = await response.json()
       expect(result.success).toBe(true)
-      // Pending user resubmitting — still no challenge token
-      expect(result.challengeToken).toBeUndefined()
+      expect(result.status).toBeUndefined()
+      expect(result.challengeToken).toEqual(expect.any(String))
 
       // Verify only one entry exists
       const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'duplicate@example.com'))
@@ -152,8 +183,7 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(200)
       const result = await response.json()
       expect(result.success).toBe(true)
-      // Pending user — no challenge token
-      expect(result.challengeToken).toBeUndefined()
+      expect(result.challengeToken).toEqual(expect.any(String))
 
       // Verify only one entry exists
       const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'case@example.com'))
@@ -184,7 +214,7 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(422)
     })
 
-    it('should return same success response for approved users (privacy)', async () => {
+    it('should return a neutral response for an approved invitation', async () => {
       // Add approved user directly to database
       await db.insert(waitlist).values({
         id: crypto.randomUUID(),
@@ -202,12 +232,12 @@ describe('Waitlist API', () => {
 
       expect(response.status).toBe(200)
       const result = await response.json()
-      // Privacy: same response as non-approved users - no way to enumerate approved emails
+      expect(result.status).toBeUndefined()
       expect(result.success).toBe(true)
       expect(result.challengeToken).toBeDefined()
     })
 
-    it('should return same success response for existing BetterAuth user (privacy)', async () => {
+    it('should return a neutral response for an existing account', async () => {
       // Add existing user directly to BetterAuth user table
       await db.insert(user).values({
         id: crypto.randomUUID(),
@@ -226,7 +256,7 @@ describe('Waitlist API', () => {
 
       expect(response.status).toBe(200)
       const result = await response.json()
-      // Privacy: same response as new users - no way to enumerate existing accounts
+      expect(result.status).toBeUndefined()
       expect(result.success).toBe(true)
       expect(result.challengeToken).toBeDefined()
 
@@ -246,7 +276,7 @@ describe('Waitlist API', () => {
 
       expect(response.status).toBe(200)
       const result = await response.json()
-      // Privacy: same response regardless of auto-approval
+      expect(result.status).toBeUndefined()
       expect(result.success).toBe(true)
       expect(result.challengeToken).toBeDefined()
 
@@ -308,8 +338,7 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(200)
       const result = await response.json()
       expect(result.success).toBe(true)
-      // Pending user — no challenge token
-      expect(result.challengeToken).toBeUndefined()
+      expect(result.challengeToken).toEqual(expect.any(String))
 
       // Verify in database with pending status
       const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'test@other-domain.com'))
@@ -329,8 +358,7 @@ describe('Waitlist API', () => {
       expect(response.status).toBe(200)
       const result = await response.json()
       expect(result.success).toBe(true)
-      // Pending user — no challenge token
-      expect(result.challengeToken).toBeUndefined()
+      expect(result.challengeToken).toEqual(expect.any(String))
 
       // Verify in database with pending status (not auto-approved)
       const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'test@fake-mozilla.org.evil.com'))

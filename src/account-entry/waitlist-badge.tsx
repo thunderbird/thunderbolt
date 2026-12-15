@@ -4,16 +4,18 @@
 
 import { Trans } from '@lingui/react/macro'
 import { useConfigStore } from '@/api/config-store'
-import { isWaitlistBypassed, resolveSsoMode } from '@/lib/auth-mode'
+import { resolveSsoMode } from '@/lib/auth-mode'
+import { thunderboltCloudUrl } from '@/lib/constants'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 
 /** Describes the service's signup policy, independent of the address entered. */
 export const WaitlistBadge = () => {
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const { authMode, openSignupEnabled } = useConfigStore((state) => state.config)
-  // Before the user chooses a server, email goes to Thunderbolt Cloud.
-  const openSignup = cloudUrl && (openSignupEnabled ?? isWaitlistBypassed())
-  if (openSignup || resolveSsoMode(authMode)) {
+  // Only Cloud has a known default when an older server omits its signup policy.
+  const usesCloud = !cloudUrl || cloudUrl === thunderboltCloudUrl
+  const waitlisted = openSignupEnabled === undefined ? usesCloud : !openSignupEnabled
+  if (!waitlisted || resolveSsoMode(authMode)) {
     return null
   }
 

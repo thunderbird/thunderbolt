@@ -105,6 +105,25 @@ for (const viewport of [
   })
 }
 
+test('omits the badge when a custom server does not advertise its signup policy', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '/v1', localMode: false, serverHasAuthenticated: true }, version: 1 }),
+    )
+  })
+  await page.route('**/v1/config', (route) => route.fulfill({ json: { authMode: 'consumer' } }))
+  await page.route('**/v1/posthog/config', (route) => route.fulfill({ json: {} }))
+  await page.route('**/v1/api/auth/get-session*', (route) =>
+    route.fulfill({ contentType: 'application/json', body: 'null' }),
+  )
+  const config = page.waitForResponse('**/v1/config')
+  await page.goto('/sign-in')
+  await config
+  await expect(page.getByRole('heading', { name: 'Continue with email', exact: true })).toBeVisible()
+  await expect(page.getByText('Waitlist', { exact: true })).toHaveCount(0)
+})
+
 test('centers the account dialog when resizing across the mobile breakpoint in Preferences', async ({
   page,
 }, testInfo) => {

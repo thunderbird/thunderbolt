@@ -11,6 +11,7 @@ import { useConfigStore } from '@/api/config-store'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { AuthGate } from '@/components/auth-gate'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { thunderboltCloudUrl } from '@/lib/constants'
 import * as returningUserOnboarding from '@/lib/returning-user-onboarding'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -41,6 +42,10 @@ describe('AccountEntryPage', () => {
       )
       expect(screen.queryByText('Waitlist')).toBeNull()
       act(() => useConfigStore.setState({ config: { authMode: 'consumer', openSignupEnabled: false } }))
+      expect(screen.getByText('Waitlist')).toBeVisible()
+      act(() => useConfigStore.setState({ config: { authMode: 'consumer' } }))
+      expect(screen.queryByText('Waitlist')).toBeNull()
+      act(() => useLocalSettingsStore.setState({ cloudUrl: thunderboltCloudUrl }))
       expect(screen.getByText('Waitlist')).toBeVisible()
       act(() => useConfigStore.setState({ config: { authMode: 'saml' } }))
       expect(screen.queryByText('Waitlist')).toBeNull()

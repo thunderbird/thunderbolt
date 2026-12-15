@@ -8,6 +8,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { SignInModalProvider } from '@/contexts'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { ChatModelSetup } from './chat-model-setup'
@@ -38,6 +39,7 @@ afterEach(cleanup)
 afterAll(teardownTestDatabase)
 
 it('keeps the explanations in the help dialog and accessible on the setup buttons', () => {
+  useLocalSettingsStore.setState({ cloudUrl: '' })
   renderSetup()
   expect(screen.getByRole('heading', { name: 'Connect your AI' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Use my own provider' })).toHaveAccessibleDescription(

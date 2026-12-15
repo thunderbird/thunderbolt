@@ -202,10 +202,21 @@ const createDedicatedSyncWorker = (dbFilename: string): SharedWorker =>
   }) as unknown as SharedWorker
 
 /**
+ * A tab owns a private in-memory SQLite worker. Sync runs in the tab using the same
+ * encryption transformers as the existing single-tab fallback. No OPFS or IDB fallback.
+ */
+export const getCloudStorageOptions = (dbFilename: string) => ({
+  database: { dbFilename, vfs: WASQLiteVFS.InMemoryVfs, enableMultiTabs: false, worker: '/@powersync/worker.js' },
+  schema: AppSchema as unknown as WebPowerSyncDatabaseOptions['schema'],
+})
+
+/**
  * PowerSync database implementation.
  * Wraps PowerSyncDatabase with Drizzle for type-safe queries.
  */
 export class PowerSyncDatabaseImpl implements DatabaseInterface {
+  constructor(readonly cloudStorage = false) {}
+
   private powerSync: PowerSyncDatabase | null = null
   private _db: AnyDrizzleDatabase | null = null
   private _isConnected = false
@@ -250,7 +261,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     }
 
     const config = getPowerSyncDatabaseConfig()
-    const options = getPowerSyncOptions(path, config, await shouldUseOpfs(path, config))
+    const options = this.cloudStorage
+      ? getCloudStorageOptions(path)
+      : getPowerSyncOptions(path, config, await shouldUseOpfs(path, config))
     this.vfs = options.database.vfs
     console.info(`[PowerSync] Storage: ${options.database.dbFilename} (${this.vfs})`)
     // A reset deletes the IndexedDB database, but another tab holding it open can delay that.
@@ -380,12 +393,13 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
     try {
       const cloudUrl = getLocalSetting('cloudUrl')
-      const connector = new ThunderboltConnector(cloudUrl)
+      const connector = new ThunderboltConnector(cloudUrl, undefined, this.cloudStorage)
       // Use HTTP streaming to avoid WebSocket "invalid opcode 7" with self-hosted service (ws library).
       const connectInnerStartedAt = performance.now()
       await this.powerSync.connect(connector, {
         connectionMethod: SyncStreamConnectionMethod.HTTP,
-        crudUploadThrottleMs: 5000,
+        // RAM has no durable upload queue. Avoid the local-first five-second delay.
+        crudUploadThrottleMs: this.cloudStorage ? 100 : 5000,
       })
       console.info(`[PowerSync] powerSync.connect: ${Math.round(performance.now() - connectInnerStartedAt)}ms`)
 

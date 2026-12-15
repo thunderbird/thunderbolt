@@ -5,6 +5,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { AuditLogPage } from './screens/audit-log/audit-log-page'
 import { GroupsPage } from './screens/groups/groups-page'
+import { DataRetentionPage } from './screens/data-retention/data-retention-page'
 import { MembersPage } from './screens/members/members-page'
 import { SignInMethodsPage } from './screens/sign-in-methods/sign-in-methods-page'
 
@@ -15,6 +16,8 @@ const AdminRoutes = () => (
     <Route path="members" element={<MembersPage />} />
     <Route path="groups" element={<GroupsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
+    <Route path="data-retention" element={<DataRetentionPage />} />
+    <Route path="storage" element={<Navigate to="/admin/data-retention" replace />} />
     <Route path="audit-log" element={<AuditLogPage />} />
     <Route path="*" element={<Navigate to="/admin/members" replace />} />
   </Routes>

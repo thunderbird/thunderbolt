@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Flame, Loader2, MessageCircle, Plus } from 'lucide-react'
 import { useRef } from 'react'
@@ -22,13 +23,19 @@ import type { ChatListProps } from './types'
 /** Keep recent chats and their bulk action inside one collapsed-rail menu. */
 export const RecentChatsMenu = ({
   chatThreads,
+  recents,
   currentChatThreadId,
   onChatClick,
   deleteAllChatsDialogRef,
   deleteAllChatsMutation,
 }: Pick<
   ChatListProps,
-  'chatThreads' | 'currentChatThreadId' | 'onChatClick' | 'deleteAllChatsDialogRef' | 'deleteAllChatsMutation'
+  | 'recents'
+  | 'chatThreads'
+  | 'currentChatThreadId'
+  | 'onChatClick'
+  | 'deleteAllChatsDialogRef'
+  | 'deleteAllChatsMutation'
 >) => {
   const { t } = useLingui()
   const createNewChat = useCreateNewChat()
@@ -60,7 +67,7 @@ export const RecentChatsMenu = ({
           <DropdownMenuLabel className="text-muted-foreground">
             <Trans>Recents</Trans>
           </DropdownMenuLabel>
-          {chatThreads.length > 0 && (
+          {!usesCloudStorage() && chatThreads.length > 0 && (
             <DropdownMenuItem
               aria-label={t`Delete chats outside projects`}
               className="size-[var(--touch-height-lg)] shrink-0 cursor-pointer justify-center rounded-xl p-2 text-muted-foreground hover:text-sidebar-foreground md:size-8"
@@ -79,6 +86,7 @@ export const RecentChatsMenu = ({
           )}
         </div>
         <ChatMenuItems
+          recents={recents}
           initialCount={recentChatsPreviewCount}
           chatThreads={chatThreads}
           currentChatThreadId={currentChatThreadId}

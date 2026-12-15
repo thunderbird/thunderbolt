@@ -44,6 +44,8 @@ const oidcBody = (providerId: string) => ({
  * routes the app registers, so a new admin route can't skip the 403 checks.
  */
 const adminRoutes: { method: string; path: string; body?: unknown }[] = [
+  { method: 'GET', path: '/v1/admin/storage' },
+  { method: 'PUT', path: '/v1/admin/storage', body: { cloudStorage: true } },
   { method: 'GET', path: '/v1/admin/api-keys' },
   { method: 'POST', path: '/v1/admin/api-keys', body: { name: 'Deploy bot' } },
   { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
@@ -277,6 +279,17 @@ describe('admin API', () => {
   describe('as an admin', () => {
     beforeEach(async () => {
       await grantAdmin(adminId)
+    })
+
+    it('defaults to local-first and audits only actual storage changes', async () => {
+      const path = '/v1/admin/storage'
+      expect(await json(await call('GET', path))).toEqual({ cloudStorage: false })
+      for (const cloudStorage of [true, true, false]) {
+        const response = await call('PUT', path, { cloudStorage })
+        expect(response.status).toBe(200)
+        expect(await json(await call('GET', path))).toEqual({ cloudStorage })
+      }
+      expect(await events('organization.storage_changed')).toHaveLength(2)
     })
 
     describe('members', () => {

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { useCallback } from 'react'
 import { useLocalStorage } from './use-local-storage'
 
@@ -15,7 +16,7 @@ const draftKeyPrefix = 'draft:'
 export const useDraftInput = (chatThreadId: string, { persist = true }: { persist?: boolean } = {}) => {
   const [input, setInput] = useLocalStorage(`${draftKeyPrefix}${chatThreadId}`, '', {
     debounceMs: 300,
-    disabled: !persist,
+    disabled: !persist || usesCloudStorage(),
   })
 
   const clearDraft = useCallback(() => {

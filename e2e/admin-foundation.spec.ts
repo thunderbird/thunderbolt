@@ -15,7 +15,7 @@ import {
   uniqueEmail,
 } from './admin/helpers'
 
-const screens = ['Members', 'Groups', 'Sign In', 'Audit Log']
+const screens = ['Members', 'Groups', 'Sign In', 'Data Retention', 'Audit Log']
 
 const sectionToggle = (page: Page) => page.getByRole('navigation', { name: 'Sidebar sections' })
 
@@ -34,8 +34,38 @@ test('a bootstrap admin reaches every admin screen from the sidebar', async ({ p
     await openSidebarOnMobile(page)
     await page.locator('[data-sidebar="menu-button"]', { hasText: screen }).click()
     await expect(page.getByRole('heading', { name: screen, exact: true, level: 1 })).toBeVisible()
+    if (screen === 'Data Retention') {
+      await expect(page).toHaveURL(/\/admin\/data-retention$/)
+      const cloudStorage = page.getByRole('switch', { name: 'Prevent on-device data retention' })
+      await expect(cloudStorage).toBeEnabled()
+      await expect(cloudStorage).toHaveAccessibleDescription(
+        'Prevent clients from storing local copies of data by loading them from the central database in-memory only.',
+      )
+    }
   }
   await expect(page).toHaveURL(/\/admin\/audit-log$/)
+})
+
+test('Data Retention shows a reload notice only while the saved mode differs from this tab', async ({ page }) => {
+  // Other tests share this organization. Echo the write without changing the policy for other workers.
+  await page.route('**/v1/admin/storage', async (route) => {
+    const request = route.request()
+    if (request.method() === 'PUT') {
+      await route.fulfill({ json: request.postDataJSON() })
+      return
+    }
+    await route.continue()
+  })
+  await page.goto('/admin/data-retention')
+  const toggle = page.getByRole('switch', { name: 'Prevent on-device data retention' })
+  const notice = page.getByText('Changes will take effect after the page reloads.', { exact: true })
+  await expect(toggle).toBeEnabled()
+  await expect(notice).toHaveCount(0)
+  await toggle.click()
+  await expect(notice).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reload to apply in this tab' })).toHaveCount(0)
+  await toggle.click()
+  await expect(notice).toHaveCount(0)
 })
 
 test('Admin picked before the redirect from / lands stays open on /chats/new', async ({ page, browserName }) => {

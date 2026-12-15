@@ -1652,6 +1652,10 @@ msgstr ""
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr "Les modifications ont été enregistrées, mais la reconnexion a échoué. Veuillez réessayer."
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Changes will take effect after the page reloads."
+msgstr ""
+
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Characters like angle brackets take extra space."
 msgstr "Certains caractères, comme les chevrons, prennent plus de place."
@@ -1675,6 +1679,10 @@ msgstr "Actions de la conversation"
 #: src/layout/sidebar/rename-chat-dialog.tsx
 msgid "Chat name"
 msgstr "Nom de la conversation"
+
+#: admin/api/audit-action-labels.ts
+msgid "Chat storage changed"
+msgstr ""
 
 #: src/providers/chatgpt-registration.ts
 #~ msgid "ChatGPT account"
@@ -2048,6 +2056,10 @@ msgstr ""
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
 msgstr "Synchronisation cloud"
+
+#: src/layout/cloud-upload-status.tsx
+msgid "Cloud sync disconnected. Keep this tab open until changes finish syncing."
+msgstr ""
 
 #: src/components/device-approval.tsx
 msgid "Code"
@@ -3087,6 +3099,10 @@ msgstr "Impossible de désépingler {name}."
 msgid "Couldn't update the passkey. Try again."
 msgstr ""
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Couldn’t update the storage policy."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Couldn't update. Please try again."
 msgstr "Impossible de mettre à jour. Veuillez réessayer."
@@ -3270,6 +3286,11 @@ msgstr "Données"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Les données sont stockées de manière sécurisée sur votre appareil."
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Data Retention"
+msgstr ""
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
@@ -6728,6 +6749,10 @@ msgstr ""
 msgid "Open Source"
 msgstr ""
 
+#: src/chats/cloud-chat.tsx
+msgid "Open sync settings"
+msgstr ""
+
 #: src/settings/app-version-section.tsx
 msgid "Open the store to check for updates."
 msgstr "Ouvrez la boutique pour rechercher des mises à jour."
@@ -7118,6 +7143,14 @@ msgstr "Nom souhaité"
 
 #: src/hooks/use-transfer-progress-label.ts
 msgid "Preparing…"
+msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent clients from storing local copies of data by loading them from the central database in-memory only."
+msgstr ""
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent on-device data retention"
 msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
@@ -7737,6 +7770,7 @@ msgstr ""
 msgid "Retrieving data…"
 msgstr "Récupération des données…"
 
+#: admin/screens/data-retention/data-retention-page.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
@@ -7749,6 +7783,10 @@ msgstr "Réessayer"
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Retry connection"
 msgstr "Réessayer la connexion"
+
+#: src/layout/sidebar/cloud-chat-sidebar.tsx
+msgid "Retry loading chats"
+msgstr ""
 
 #: src/settings/models/add-model-form.tsx
 msgid "Retry loading models"
@@ -7990,6 +8028,10 @@ msgstr "L'enregistrement de fichiers nécessite Android 10 ou une version ultér
 msgid "Saving the file…"
 msgstr ""
 
+#: src/layout/cloud-upload-status.tsx
+msgid "Saving to cloud…"
+msgstr ""
+
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -8196,6 +8238,10 @@ msgstr "Rechercher une commande à exécuter…"
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
+msgstr ""
+
+#: src/search/palette/search-palette.tsx
+msgid "Search loaded chats and settings…"
 msgstr ""
 
 #: src/components/location-search-combobox.tsx
@@ -8486,6 +8532,10 @@ msgstr "Configurer une clé d'accès"
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Set up encrypted sync"
 msgstr "Configurer la synchronisation chiffrée"
+
+#: src/chats/cloud-chat.tsx
+msgid "Set up encrypted sync to use cloud storage."
+msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Set up pairing"
@@ -10962,6 +11012,10 @@ msgstr "En attente d'une étincelle… Thunderbolt s'ouvrira tout seul."
 #: src/settings/devices.tsx
 msgid "Waiting for approval"
 msgstr "En attente d'approbation"
+
+#: src/chats/cloud-chat.tsx
+msgid "Waiting for cloud sync. Check your connection."
+msgstr ""
 
 #: admin/screens/members/invitation-panel.tsx
 #~ msgid "Waiting for them to sign in. The link works until {expiresOn}."

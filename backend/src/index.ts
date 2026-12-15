@@ -53,6 +53,7 @@ import { createAccountRoutes } from '@/api/account'
 import { createAgentsRoutes } from '@/agents'
 import { createHaystackRoutes } from '@/haystack'
 import { createHostedAgentRoutes } from '@/hosted-agent/routes'
+import { readStoragePolicy } from '@/identity/storage-policy'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
 import { createSafeFetch } from '@/utils/url-validation'
@@ -221,7 +222,7 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: inferenceRateLimit,
         }),
       )
-      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets))
+      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets, () => readStoragePolicy(database)))
       .use(
         createDebugTranscriptsRoutes({
           auth,

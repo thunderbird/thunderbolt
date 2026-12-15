@@ -10,14 +10,27 @@ import { noBrandingAssets, type BrandingAssets } from '@/branding/assets'
 import type { BrandingFile } from '@/branding/download'
 import { createConfigRoutes } from './config'
 
+const localPolicy = async () => ({ cloudStorage: false })
+
 const fetchConfig = async (settings: Parameters<typeof createConfigRoutes>[0]) => {
-  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets))
+  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets, localPolicy))
   const response = await app.handle(new Request('http://localhost/config'))
   return { status: response.status, body: await response.json() }
 }
 
 describe('Config Routes', () => {
   describe('GET /config', () => {
+    it('serves the latest organization storage policy without caching it', async () => {
+      const policy = { cloudStorage: false }
+      const app = new Elysia().use(createConfigRoutes(createTestSettings({}), noBrandingAssets, async () => policy))
+      const get = () => app.handle(new Request('http://localhost/config'))
+      expect((await (await get()).json()).cloudStorage).toBe(false)
+      policy.cloudStorage = true
+      const response = await get()
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect((await response.json()).cloudStorage).toBe(true)
+    })
+
     it.each(['consumer', 'oidc', 'saml'] as const)(
       'advertises %s authentication without credentials',
       async (authMode) => {
@@ -148,6 +161,7 @@ describe('Config Routes', () => {
           createConfigRoutes(
             createTestSettings({ branding, appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test' }),
             brandingAssets,
+            localPolicy,
           ),
         )
       const get = (app: ReturnType<typeof appWith>, path: string) => app.handle(new Request(`http://localhost${path}`))
@@ -203,7 +217,7 @@ describe('Config Routes', () => {
         // As if a server-only field were added to Branding later.
         const withServerOnlyField = { ...branding, debugTranscriptRecipient: 'Acme IT', secret: 'server-only' }
         const app = new Elysia().use(
-          createConfigRoutes(createTestSettings({ branding: withServerOnlyField }), noBrandingAssets),
+          createConfigRoutes(createTestSettings({ branding: withServerOnlyField }), noBrandingAssets, localPolicy),
         )
         const config = await (await get(app, '/config')).json()
         expect(config.branding).toEqual({ appName: 'Acme AI', debugTranscriptRecipient: 'Acme IT' })

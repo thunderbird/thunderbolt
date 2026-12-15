@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { RecoveryContinuityStatusCard } from '@/components/recovery-continuity'
 import { useServerAuthentication } from '@/hooks/use-local-providers'
 import { useAppName, useBrandingLinks } from '@/lib/branding-selectors'
@@ -943,7 +944,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
               <Switch
                 checked={syncEnabled}
                 onCheckedChange={handleSyncToggle}
-                disabled={isConnecting}
+                disabled={isConnecting || (usesCloudStorage() && syncEnabled)}
                 aria-label={t`Sync This Device With Cloud`}
               />
             </div>
@@ -962,7 +963,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
 
           {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
 
-          <DataTransferSection />
+          {!usesCloudStorage() && <DataTransferSection />}
 
           {!isFullUser && (
             <>

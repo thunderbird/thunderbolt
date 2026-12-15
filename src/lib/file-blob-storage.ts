@@ -5,7 +5,8 @@
 /**
  * Local-only storage for uploaded chat attachments (e.g. PDFs).
  *
- * The blobs live in IndexedDB on the device and are NEVER written to a message
+ * Local-first keeps blobs in IndexedDB. Cloud storage keeps them in RAM.
+ * The bytes are NEVER written to a message
  * part or synced to the backend — message parts carry only a `localFileId`
  * reference (see the `data-attachment` part). This keeps file bytes off our
  * infrastructure: the local copy here powers the inline chip + viewer, while
@@ -17,6 +18,8 @@
  * (`attachmentDatabaseName`), so an account never reads another account's files.
  */
 
+import { getCurrentDatabase } from '@/db/database'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { attachmentDatabaseName } from './local-data-owner'
 import { promptFileName } from './safe-file-name'
 
@@ -37,6 +40,24 @@ export type StoredFile = {
   /** Epoch millis the file was stored. Passed in (Date.now is not deterministic). */
   createdAt: number
   blob: Blob
+}
+
+// Attachments have never synced. A cloud tab keeps them only for this database lifetime.
+const tabFiles = new WeakMap<object, Map<string, StoredFile>>()
+
+/** Keep the memory store scoped to the open account, even across in-page resets. */
+const memoryFiles = () => {
+  const owner = getCurrentDatabase()
+  if (!owner || !usesCloudStorage()) {
+    return null
+  }
+  const existing = tabFiles.get(owner.database)
+  if (existing) {
+    return existing
+  }
+  const files = new Map<string, StoredFile>()
+  tabFiles.set(owner.database, files)
+  return files
 }
 
 const openDB = (): Promise<IDBDatabase> =>
@@ -79,9 +100,16 @@ const toStoredFile = (record: StoredRecord): StoredFile => {
  * each send re-reads the history's attachments. Storing an `ArrayBuffer` copies the bytes here, once.
  */
 export const putAttachments = async (files: StoredFile[]): Promise<void> => {
+  const memory = memoryFiles()
   const detached: StoredRecord[] = await Promise.all(
     files.map(async ({ blob, ...file }) => ({ ...file, bytes: await blob.arrayBuffer() })),
   )
+  if (memory) {
+    for (const file of detached) {
+      memory.set(file.id, toStoredFile(file))
+    }
+    return
+  }
   const names = files.map(({ filename }) => promptFileName(filename)).join(', ')
   const storeError = (cause: unknown) =>
     new Error(`Could not save ${names} in this browser's local storage, so it cannot be downloaded or attached.`, {
@@ -115,6 +143,10 @@ export const putAttachment = (file: StoredFile): Promise<void> => putAttachments
 
 /** Read a locally-stored attachment, or `null` if it isn't on this device. */
 export const getAttachment = async (id: string): Promise<StoredFile | null> => {
+  const memory = memoryFiles()
+  if (memory) {
+    return memory.get(id) ?? null
+  }
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly')
@@ -133,6 +165,10 @@ export const getAttachment = async (id: string): Promise<StoredFile | null> => {
 
 /** Whether an attachment is on this device, without reading its bytes. */
 export const hasAttachment = async (id: string): Promise<boolean> => {
+  const memory = memoryFiles()
+  if (memory) {
+    return memory.has(id)
+  }
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const request = db.transaction(storeName, 'readonly').objectStore(storeName).getKey(id)
@@ -149,6 +185,10 @@ export const hasAttachment = async (id: string): Promise<boolean> => {
 
 /** Which of `ids` are on this device, in one read-only transaction that never loads the bytes. */
 export const storedAttachmentIds = async (ids: readonly string[]): Promise<Set<string>> => {
+  const memory = memoryFiles()
+  if (memory) {
+    return new Set(ids.filter((id) => memory.has(id)))
+  }
   if (ids.length === 0) {
     return new Set()
   }
@@ -181,6 +221,17 @@ export const storedAttachmentIds = async (ids: readonly string[]): Promise<Set<s
  * from one wanted id to the next, so no bytes are loaded and files that weren't asked for are skipped.
  */
 export const attachmentSizes = async (ids: ReadonlySet<string>): Promise<Map<string, number>> => {
+  const memory = memoryFiles()
+  if (memory) {
+    const sizes = new Map<string, number>()
+    for (const id of ids) {
+      const file = memory.get(id)
+      if (file) {
+        sizes.set(id, file.size)
+      }
+    }
+    return sizes
+  }
   if (ids.size === 0) {
     return new Map()
   }
@@ -224,6 +275,11 @@ export const attachmentSizes = async (ids: ReadonlySet<string>): Promise<Map<str
 
 /** Delete a locally-stored attachment. */
 export const deleteAttachment = async (id: string): Promise<void> => {
+  const memory = memoryFiles()
+  if (memory) {
+    memory.delete(id)
+    return
+  }
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite')

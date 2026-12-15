@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import type { I18n } from '@lingui/core'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { msg } from '@lingui/core/macro'
@@ -292,7 +293,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
             id="account-sync-toggle"
             checked={syncEnabled}
             onCheckedChange={handleSyncToggle}
-            disabled={isConnecting}
+            disabled={isConnecting || (usesCloudStorage() && syncEnabled)}
             aria-label={t`Enable cloud sync`}
           />
         </div>

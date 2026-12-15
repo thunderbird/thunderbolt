@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
+import { CloudUploadStatus } from './cloud-upload-status'
 import { MemoryDefaultNotice, useMemoryDefaultNotice } from '@/components/memory-default-notice'
 import { RecoveryContinuityBanner, useRecoveryContinuityBannerShows } from '@/components/recovery-continuity'
 import { MobileForegroundPortalProvider } from '@/components/ui/mobile-foreground-portal'
@@ -33,6 +35,7 @@ export const TopBannerColumn = ({ children }: { children: ReactNode }) => {
   const shows = recoveryShows || memoryShows
   return (
     <>
+      {usesCloudStorage() && <CloudUploadStatus />}
       <RecoveryContinuityBanner />
       <MemoryDefaultNotice stacked={recoveryShows} />
       <div

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Flame, Plus } from 'lucide-react'
 import { DeleteAllChatsDialog } from '@/components/delete-all-chats-dialog'
@@ -39,6 +40,7 @@ const VirtualChatRow = ({ style, children, ref }: CustomItemComponentProps) => (
 
 export const ChatList = ({
   chatThreads,
+  recents,
   currentChatThreadId,
   isCollapsed,
   isMobile,
@@ -59,10 +61,10 @@ export const ChatList = ({
   const createNewChat = useCreateNewChat()
   const { closeMobileSidebar } = useSidebar()
   const shared = useSharedChatListMetrics(isCollapsed ? undefined : scrollRef)
-  const preview = useSidebarPreviewState(chatThreads, currentChatThreadId, recentChatsPreviewCount)
+  const preview = useSidebarPreviewState(chatThreads, currentChatThreadId, recentChatsPreviewCount, recents)
   const [storedExpanded, setSectionExpanded] = useLocalStorage('sidebar.recents.expanded', 'true')
   const sectionExpanded = storedExpanded !== 'false'
-  const hasListContent = chatThreads.length > 0
+  const hasListContent = chatThreads.length > 0 || Boolean(recents?.retry)
   const sectionToggle = (
     <SidebarSectionToggle
       expanded={sectionExpanded}
@@ -82,7 +84,7 @@ export const ChatList = ({
         {
           label: t`Delete chats`,
           icon: <Flame className="size-4" />,
-          disabled: deleteAllChatsMutation.isPending,
+          disabled: usesCloudStorage() || deleteAllChatsMutation.isPending,
           onSelect: () => deleteAllChatsDialogRef.current?.open(),
         },
       ]}
@@ -101,6 +103,7 @@ export const ChatList = ({
     <SidebarMenu className="flex-shrink-0">
       <SidebarMenuItem>
         <RecentChatsMenu
+          recents={recents}
           chatThreads={chatThreads}
           currentChatThreadId={currentChatThreadId}
           onChatClick={onChatClick}
@@ -155,10 +158,12 @@ export const ChatList = ({
                 ))}
               </Virtualizer>
             )}
-            {!isCollapsed && preview.hasOverflow && (
+            {!isCollapsed && recents?.retry}
+            {!isCollapsed && !recents?.retry && preview.hasOverflow && (
               <SidebarMenu className="mt-1">
                 <SidebarMenuItem>
                   <SidebarListToggle
+                    disabled={recents?.loading}
                     showAll={preview.showAll}
                     onToggle={preview.toggle}
                     controls="sidebar-recent-chats"

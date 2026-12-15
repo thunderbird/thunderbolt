@@ -6,7 +6,16 @@ import { insertTestUsers } from '@/test-utils/identity'
 import type { Settings } from '@/config/settings'
 import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
 import { session as sessionTable } from '@/db/auth-schema'
-import { devicesTable, modelsTable, orgMembership, promptsTable, settingsTable } from '@/db/schema'
+import {
+  chatMessagesTable,
+  chatThreadsTable,
+  organization,
+  devicesTable,
+  modelsTable,
+  orgMembership,
+  promptsTable,
+  settingsTable,
+} from '@/db/schema'
 import { encryptionMetadataTable } from '@/db/encryption-schema'
 import { betterAuthTestSecret, signTestToken as signToken } from '@/test-utils/auth-token'
 import { createTestDb } from '@/test-utils/db'
@@ -161,6 +170,66 @@ describe('PowerSync API', () => {
       createdAt: now,
     })
   }
+
+  describe('cloud storage', () => {
+    const headers = uploadHeaders('history-session')
+    const get = (path: string) => app.handle(new Request(`http://localhost/powersync/${path}`, { headers }))
+    beforeEach(async () => {
+      await insertTestUsers(
+        db,
+        ['maya', 'kai'].map((id) => ({ id, name: id, email: `${id}@example.test`, emailVerified: true })),
+      )
+      await insertTrustedDevice('test-device-id', 'maya')
+      await db.insert(sessionTable).values({
+        id: 'session',
+        token: 'history-session',
+        userId: 'maya',
+        deviceId: 'test-device-id',
+        expiresAt: new Date(Date.now() + 60000),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+    })
+
+    it('keeps local-first clients off the stream when cloud storage is required', async () => {
+      expect((await get('token')).status).toBe(200)
+      await db.update(organization).set({ cloudStorage: true }).where(eq(organization.id, 'default'))
+      expect((await get('token')).status).toBe(409)
+      const response = await get('token?storage=memory')
+      expect(response.status).toBe(200)
+      const { token } = await response.json()
+      expect(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString())).toMatchObject({
+        sub: 'maya',
+        cloud_storage: 'memory',
+      })
+    })
+
+    it('pages live owned IDs in activity order, including a recently reopened older chat', async () => {
+      await db
+        .insert(chatThreadsTable)
+        .values([
+          ...Array.from({ length: 21 }, (_, i) => ({ id: String(100 + i), userId: 'maya', title: 'Private' })),
+          { id: '999', userId: 'kai' },
+          { id: '998', userId: 'maya', deletedAt: new Date() },
+        ])
+      await db.insert(chatMessagesTable).values([
+        { id: '200', userId: 'maya', chatThreadId: '100' },
+        { id: '300', userId: 'kai', chatThreadId: '101' },
+        { id: '400', userId: 'maya', chatThreadId: '102', deletedAt: new Date() },
+      ])
+      const first = await get('history?page=0')
+      expect(first.status).toBe(200)
+      expect(first.headers.get('cache-control')).toContain('no-store')
+      const data = await first.json()
+      expect(data.total).toBe(21)
+      expect(data.items).toHaveLength(20)
+      expect(data.items[0]).toEqual({ id: '100', lastActivityId: '200' })
+      expect((await (await get('history?page=1')).json()).items).toEqual([{ id: '101', lastActivityId: '101' }])
+      expect((await get('history?page=-1')).status).toBe(422)
+      await db.update(devicesTable).set({ revokedAt: new Date() }).where(eq(devicesTable.id, 'test-device-id'))
+      expect((await get('history?page=0')).status).toBe(403)
+    })
+  })
 
   describe('GET /powersync/token', () => {
     it('returns 401 when no session and no Bearer token', async () => {

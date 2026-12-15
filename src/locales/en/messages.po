@@ -1636,6 +1636,10 @@ msgstr "Changes"
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr "Changes were saved, but reconnecting failed. Please retry."
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Changes will take effect after the page reloads."
+msgstr "Changes will take effect after the page reloads."
+
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Characters like angle brackets take extra space."
 msgstr "Characters like angle brackets take extra space."
@@ -1659,6 +1663,10 @@ msgstr "Chat actions"
 #: src/layout/sidebar/rename-chat-dialog.tsx
 msgid "Chat name"
 msgstr "Chat name"
+
+#: admin/api/audit-action-labels.ts
+msgid "Chat storage changed"
+msgstr "Chat storage changed"
 
 #: src/providers/chatgpt-registration.ts
 #~ msgid "ChatGPT account"
@@ -2032,6 +2040,10 @@ msgstr "Cloud (Waitlist)"
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
 msgstr "Cloud Sync"
+
+#: src/layout/cloud-upload-status.tsx
+msgid "Cloud sync disconnected. Keep this tab open until changes finish syncing."
+msgstr "Cloud sync disconnected. Keep this tab open until changes finish syncing."
 
 #: src/components/device-approval.tsx
 msgid "Code"
@@ -3071,6 +3083,10 @@ msgstr "Couldn't unpin {name}."
 msgid "Couldn't update the passkey. Try again."
 msgstr "Couldn't update the passkey. Try again."
 
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Couldn’t update the storage policy."
+msgstr "Couldn’t update the storage policy."
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Couldn't update. Please try again."
 msgstr "Couldn't update. Please try again."
@@ -3254,6 +3270,11 @@ msgstr "Data"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Data is stored securely on your device."
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Data Retention"
+msgstr "Data Retention"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
@@ -6720,6 +6741,10 @@ msgstr "Open sign-up"
 msgid "Open Source"
 msgstr "Open Source"
 
+#: src/chats/cloud-chat.tsx
+msgid "Open sync settings"
+msgstr "Open sync settings"
+
 #: src/settings/app-version-section.tsx
 msgid "Open the store to check for updates."
 msgstr "Open the store to check for updates."
@@ -7111,6 +7136,14 @@ msgstr "Preferred Name"
 #: src/hooks/use-transfer-progress-label.ts
 msgid "Preparing…"
 msgstr "Preparing…"
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent clients from storing local copies of data by loading them from the central database in-memory only."
+msgstr "Prevent clients from storing local copies of data by loading them from the central database in-memory only."
+
+#: admin/screens/data-retention/data-retention-page.tsx
+msgid "Prevent on-device data retention"
+msgstr "Prevent on-device data retention"
 
 #: src/content-view/sidebar-webview.tsx
 msgid "Preview"
@@ -7729,6 +7762,7 @@ msgstr "Retiring. Tokens no longer work; cleanup runs in the background."
 msgid "Retrieving data…"
 msgstr "Retrieving data…"
 
+#: admin/screens/data-retention/data-retention-page.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
@@ -7741,6 +7775,10 @@ msgstr "Retry"
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Retry connection"
 msgstr "Retry connection"
+
+#: src/layout/sidebar/cloud-chat-sidebar.tsx
+msgid "Retry loading chats"
+msgstr "Retry loading chats"
 
 #: src/settings/models/add-model-form.tsx
 msgid "Retry loading models"
@@ -7982,6 +8020,10 @@ msgstr "Saving files needs Android 10 or later."
 msgid "Saving the file…"
 msgstr "Saving the file…"
 
+#: src/layout/cloud-upload-status.tsx
+msgid "Saving to cloud…"
+msgstr "Saving to cloud…"
+
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -8189,6 +8231,10 @@ msgstr "Search for a command to run…"
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
 msgstr "Search groups"
+
+#: src/search/palette/search-palette.tsx
+msgid "Search loaded chats and settings…"
+msgstr "Search loaded chats and settings…"
 
 #: src/components/location-search-combobox.tsx
 msgid "Search locations…"
@@ -8478,6 +8524,10 @@ msgstr "Set up a passkey"
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Set up encrypted sync"
 msgstr "Set up encrypted sync"
+
+#: src/chats/cloud-chat.tsx
+msgid "Set up encrypted sync to use cloud storage."
+msgstr "Set up encrypted sync to use cloud storage."
 
 #: src/settings/devices.tsx
 msgid "Set up pairing"
@@ -10954,6 +11004,10 @@ msgstr "Waiting for a spark… Thunderbolt opens on its own."
 #: src/settings/devices.tsx
 msgid "Waiting for approval"
 msgstr "Waiting for approval"
+
+#: src/chats/cloud-chat.tsx
+msgid "Waiting for cloud sync. Check your connection."
+msgstr "Waiting for cloud sync. Check your connection."
 
 #: admin/screens/members/invitation-panel.tsx
 #~ msgid "Waiting for them to sign in. The link works until {expiresOn}."

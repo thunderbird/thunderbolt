@@ -48,7 +48,7 @@ import { SidebarNavToggle } from './nav-toggle'
 import { useVisibleSections } from './use-visible-sections'
 import { SidebarHeader } from './sidebar-header'
 import { SidebarHeaderActions } from './sidebar-header-actions'
-import type { ChatThread, SidebarSection } from './types'
+import type { ChatListProps, ChatThread, SidebarSection } from './types'
 
 const ProjectTree = lazy(async () => {
   const module = await import('./project-tree')
@@ -56,6 +56,7 @@ const ProjectTree = lazy(async () => {
 })
 
 type ChatSidebarContentProps = {
+  recents?: ChatListProps['recents']
   isMobile: boolean
   isCollapsed: boolean
   chatThreads: ChatThread[]
@@ -124,6 +125,7 @@ const MiniAppMenuItems = ({ pathname, onClick }: { pathname: string; onClick: (a
 }
 
 export const ChatSidebarContent = ({
+  recents,
   isMobile,
   isCollapsed,
   chatThreads,
@@ -294,9 +296,10 @@ export const ChatSidebarContent = ({
               </SidebarGroup>
             )}
             <ChatList
+              recents={recents}
               scrollRef={sharedScrollRef}
               chatThreads={
-                showProjects
+                showProjects && !recents
                   ? chatThreads.filter(
                       (thread) => !thread.projectId || (!projectsLoading && !projectIds.has(thread.projectId)),
                     )

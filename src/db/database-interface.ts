@@ -16,6 +16,7 @@ export type InitialSyncOutcome = 'disabled' | 'synced' | 'timed_out' | 'failed'
 
 export type DatabaseInterface = {
   db: BaseSQLiteDatabase<'async', any, typeof schema>
+  readonly cloudStorage?: boolean
   initialize(path: string): Promise<void>
   close?(): Promise<void>
   /** Wait for initial sync to complete (PowerSync only) */

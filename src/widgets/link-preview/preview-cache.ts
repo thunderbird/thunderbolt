@@ -21,6 +21,7 @@
  */
 
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { linkPreviewDatabaseName } from '@/lib/local-data-owner'
 
 const storedAtIndex = 'storedAt'
@@ -98,6 +99,9 @@ const inTransaction = async (
   work: (tx: IDBTransaction) => void,
   failure: string,
 ): Promise<void> => {
+  if (usesCloudStorage()) {
+    return
+  }
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, 'readwrite')

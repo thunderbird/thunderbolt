@@ -730,6 +730,10 @@ msgstr "Une nouvelle version est disponible. Consultez l'invite de mise à jour 
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
 
+#: src/skills/skill-management-tools.ts
+#~ msgid "A skill named \"{slug}\" already exists."
+#~ msgstr "Une compétence nommée \"{slug}\" existe déjà."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "Une URL, ou collez un ticket iroh de votre bridge pour une connexion pair à pair (un NodeId seul ne fonctionne que si le pair est détectable)."
@@ -3307,6 +3311,11 @@ msgstr "Créer un projet"
 msgid "Create Skill"
 msgstr "Créer une compétence"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Create the skill /{0}?"
+#~ msgstr "Créer la skill /{0} ?"
+
 #: admin/screens/groups/groups-page.tsx
 msgid "Create your first group"
 msgstr ""
@@ -3472,8 +3481,16 @@ msgid "Delete {removingName}?"
 msgstr ""
 
 #: src/skills/delete-skill-dialog.tsx
+msgid "Delete {skillName} (/{slug})?"
+msgstr "Supprimer {skillName} (/{slug}) ?"
+
+#: src/skills/delete-skill-dialog.tsx
 msgid "Delete {skillName}?"
 msgstr "Supprimer {skillName} ?"
+
+#: src/skills/dependents-dialog.tsx
+msgid "Delete {targetName} (/{slug})?"
+msgstr "Supprimer {targetName} (/{slug}) ?"
 
 #: src/skills/dependents-dialog.tsx
 msgid "Delete {targetName}?"
@@ -3563,6 +3580,15 @@ msgstr "Supprimer le serveur"
 #: src/skills/dependents-dialog.tsx
 msgid "Delete skill"
 msgstr "Supprimer la compétence"
+
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Delete Skill"
+#~ msgstr "Supprimer la compétence"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Delete the skill /{0}?"
+#~ msgstr "Supprimer la skill /{0} ?"
 
 #: src/components/ui/chat-nav-button.tsx
 msgid "Delete the thread?"
@@ -4083,6 +4109,7 @@ msgid "Edit skill"
 msgstr "Modifier la compétence"
 
 #: src/components/create-item/context.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "Modifier la compétence"
@@ -5506,6 +5533,7 @@ msgstr "Quitter sans créer ?"
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "Quitter sans enregistrer ?"
@@ -7781,6 +7809,16 @@ msgstr "Renommer"
 msgid "Rename chat"
 msgstr "Renommer la conversation"
 
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Rename Skill"
+#~ msgstr "Renommer la compétence"
+
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.to
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Rename the skill /{0} to /{1}?"
+#~ msgstr "Renommer la skill /{0} en /{1} ?"
+
 #: src/skills/suggestion-chip.tsx
 msgid "Reorder"
 msgstr "Réordonner"
@@ -7957,6 +7995,10 @@ msgstr "Nouvelle tentative…"
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
 msgstr ""
+
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Review"
+#~ msgstr "Examiner"
 
 #: admin/components/break-glass-banner.tsx
 #~ msgid "Review break-glass access"
@@ -9066,6 +9108,11 @@ msgstr ""
 #~ msgid "Single sign-on with SAML"
 #~ msgstr ""
 
+#: src/components/create-item/context.tsx
+#: src/components/create-item/skill-detail-panel.tsx
+msgid "Skill"
+msgstr "Compétence"
+
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -9224,6 +9271,11 @@ msgstr "Démarrage…"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
 msgstr "Statut"
+
+#. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Still mentioned by: {0}"
+#~ msgstr "Toujours mentionnée par : {0}"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
@@ -9845,6 +9897,12 @@ msgstr ""
 msgid "These settings are for a different sign-in protocol."
 msgstr ""
 
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "These skills mention /{0} and will need updating: {1}"
+#~ msgstr "Ces skills mentionnent /{0} et devront être mises à jour : {1}"
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr ""
@@ -10359,6 +10417,10 @@ msgstr "Cette option de connexion n'est plus disponible. Réessayez ou contactez
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "Cette demande de connexion a expiré. Démarrez-en une nouvelle depuis votre terminal."
 
+#: src/components/create-item/skill-detail-panel.tsx
+msgid "This skill is no longer in your library."
+msgstr "Cette compétence n'est plus dans votre bibliothèque."
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
 msgstr ""
@@ -10863,6 +10925,15 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "Mise à jour requise"
+
+#: src/skills/skill-change-panel.tsx
+#~ msgid "Update Skill"
+#~ msgstr "Mettre à jour la compétence"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "Update the skill /{0}?"
+#~ msgstr "Mettre à jour la skill /{0} ?"
 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."
@@ -11671,6 +11742,7 @@ msgstr "À vous de choisir"
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
+#: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "Vos modifications ne seront pas enregistrées."

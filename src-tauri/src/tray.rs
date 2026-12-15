@@ -14,9 +14,9 @@ use tauri::{
 pub struct TrayState(Mutex<Option<TrayMenu>>);
 
 struct TrayMenu {
-    _menu: Menu<tauri::Wry>,
-    show: MenuItem<tauri::Wry>,
-    quit: MenuItem<tauri::Wry>,
+    _menu: Menu<tauri::DynRuntime>,
+    show: MenuItem<tauri::DynRuntime>,
+    quit: MenuItem<tauri::DynRuntime>,
 }
 
 /// Create the app tray once, or refresh its translated labels after frontend initialization.

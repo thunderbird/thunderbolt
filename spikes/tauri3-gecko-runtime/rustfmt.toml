@@ -1,0 +1,5 @@
+# Tauri's own style, which the runtime's code follows.
+tab_spaces = 2
+max_width = 100
+use_field_init_shorthand = true
+use_try_shorthand = true

@@ -19,6 +19,8 @@ interface ImportMetaEnv {
   readonly VITE_ORG_ESCROW_PUBLIC_KEY?: string
   readonly VITE_GOOGLE_BASE_URL?: string
   readonly VITE_MICROSOFT_BASE_URL?: string
+  /** Spike (spikes/tauri3-gecko-runtime): `gecko` renders the preview pane with Gecko; needs the `gecko` Tauri build. */
+  readonly VITE_BROWSER_ENGINE?: 'gecko'
 }
 
 // .po catalogs are compiled to JS message objects by @lingui/vite-plugin.

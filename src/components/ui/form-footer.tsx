@@ -72,7 +72,8 @@ export const floatingFormFooterClass = [
 /**
  * Desktop treatment for a `FormFooter` inside the `DetailPanelSurface` card: keep the actions in view at
  * the bottom of the panel's scroller while a long form scrolls behind them. The footer is opaque, on the
- * card's `bg-sidebar`, with a hairline above it to mark the edge content passes under.
+ * card's `bg-panel` (not `bg-sidebar`, which the macOS glass turns into a translucent tint), with a
+ * hairline above it to mark the edge content passes under.
  *
  * Applied on the surface rather than in `DetailPanel` because the surface is what knows the background;
  * a `DetailPanel` hosted in a dialog keeps the plain in-flow footer. `DetailPanel`'s body sets its
@@ -85,5 +86,5 @@ export const stickyFormFooterClass = [
   'md:[&_[data-slot=form-footer]]:z-10',
   'md:[&_[data-slot=form-footer]]:border-t',
   'md:[&_[data-slot=form-footer]]:border-border/60',
-  'md:[&_[data-slot=form-footer]]:bg-sidebar',
+  'md:[&_[data-slot=form-footer]]:bg-panel',
 ].join(' ')

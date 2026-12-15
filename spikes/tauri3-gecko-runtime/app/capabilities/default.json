@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "What the prototype's main window may call",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

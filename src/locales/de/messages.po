@@ -907,6 +907,10 @@ msgstr ""
 msgid "Adding…"
 msgstr "Wird hinzugefügt…"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Address"
+msgstr "Adresse"
+
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
@@ -992,6 +996,10 @@ msgstr "Alle Agenten"
 msgid "All skills are pinned"
 msgstr "Alle Skills sind angepinnt"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow"
+msgstr "Erlauben"
+
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
 msgstr ""
@@ -1015,6 +1023,22 @@ msgstr ""
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to see your location?"
+msgstr "Dieser Website erlauben, Ihren Standort zu sehen?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera and microphone?"
+msgstr "Dieser Website erlauben, Ihre Kamera und Ihr Mikrofon zu verwenden?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera?"
+msgstr "Dieser Website erlauben, Ihre Kamera zu verwenden?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your microphone?"
+msgstr "Dieser Website erlauben, Ihr Mikrofon zu verwenden?"
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -1390,8 +1414,9 @@ msgid "Available tools:"
 msgstr "Verfügbare Tools:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Back"
-msgstr ""
+msgstr "Zurück"
 
 #: src/components/account-deleted.tsx
 #: src/components/device-revoked.tsx
@@ -1551,6 +1576,18 @@ msgstr ""
 #~ msgid "Can't change later."
 #~ msgstr ""
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t connect securely"
+msgstr "Keine sichere Verbindung möglich"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t connect to this site"
+msgstr "Keine Verbindung zu dieser Website möglich"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t find this site"
+msgstr "Diese Website wurde nicht gefunden"
+
 #: admin/api/error-messages.ts
 msgid "Can't reach the admin server. Connect to your organization's private network."
 msgstr ""
@@ -1574,6 +1611,7 @@ msgstr ""
 #: src/components/ui/chat-nav-button.tsx
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
+#: src/content-view/use-sidebar-gecko.ts
 #: src/layout/sidebar/export-chat-notice.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/projects/project-create-form.tsx
@@ -1695,6 +1733,10 @@ msgstr "Jetzt prüfen"
 #~ msgid "Check that every fact is preserved. Nothing changes until you apply."
 #~ msgstr ""
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Check the address for typos, or try again later."
+msgstr "Prüfen Sie die Adresse auf Tippfehler oder versuchen Sie es später erneut."
+
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Check the backend logs"
 msgstr "Backend-Protokolle prüfen"
@@ -1719,6 +1761,10 @@ msgstr "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
 #: src/waitlist/waitlist-content.tsx
 msgid "Check your email"
 msgstr "Prüfen Sie Ihre E-Mails"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Check your internet connection, then try again."
+msgstr "Prüfen Sie Ihre Internetverbindung und versuchen Sie es dann erneut."
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
@@ -1992,6 +2038,10 @@ msgstr "Zwischenablage nicht verfügbar. Bitte markieren Sie die Phrase oben und
 #: src/settings/data-transfer/transfer-progress-step.tsx
 msgid "Close"
 msgstr "Schließen"
+
+#: src/content-view/preview-tab-strip.tsx
+msgid "Close {label}"
+msgstr "{label} schließen"
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
@@ -2463,6 +2513,14 @@ msgstr "Verbindungsfehler"
 msgid "Connection failed"
 msgstr "Verbindung fehlgeschlagen"
 
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is not secure"
+msgstr "Verbindung ist nicht sicher"
+
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is secure"
+msgstr "Verbindung ist sicher"
+
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
 msgstr ""
@@ -2533,6 +2591,10 @@ msgstr ""
 #: src/settings/connections/connections-list.tsx
 msgid "Connections"
 msgstr "Verbindungen"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Connections to this address aren’t allowed."
+msgstr "Verbindungen zu dieser Adresse sind nicht erlaubt."
 
 #: src/components/app-error-screen.tsx
 msgid "Contact Support"
@@ -2653,6 +2715,10 @@ msgstr ""
 #: admin/components/copy-once-secret.tsx
 #~ msgid "Copy it now. It's shown only once and can't be retrieved later."
 #~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Copy Link"
+msgstr "Link kopieren"
 
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
@@ -3746,6 +3812,10 @@ msgstr ""
 #~ msgid "Domains"
 #~ msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Don’t Allow"
+msgstr "Nicht erlauben"
+
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Donate anonymous usage data"
 msgstr ""
@@ -4072,6 +4142,14 @@ msgstr "Geben Sie eine gültige URL ein"
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Geben Sie eine wss://- oder ws://-URL oder ein iroh-Ticket ein"
+
+#: src/content-view/preview-address-bar.tsx
+msgid "Enter an address"
+msgstr "Adresse eingeben"
+
+#: src/content-view/preview-tab-view.tsx
+msgid "Enter an address above to open a page."
+msgstr "Geben Sie oben eine Adresse ein, um eine Seite zu öffnen."
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
@@ -4452,6 +4530,10 @@ msgstr "Essen & Trinken"
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "For providers that only offer SAML 2.0."
 #~ msgstr ""
+
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Forward"
+msgstr "Vorwärts"
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "From"
@@ -4926,6 +5008,10 @@ msgstr "Geben Sie das Versionspräfix mit an (z. B. /v1). Klicken Sie dann auf �
 #~ msgid "Incoming identity"
 #~ msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Information you’ve entered may not be saved."
+msgstr "Von Ihnen eingegebene Informationen werden möglicherweise nicht gespeichert."
+
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "Eingabe"
@@ -5137,6 +5223,10 @@ msgstr ""
 msgid "It won't be shown again."
 msgstr ""
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "It’s been reported as deceptive or harmful, so the page wasn’t loaded."
+msgstr "Sie wurde als betrügerisch oder schädlich gemeldet, daher wurde die Seite nicht geladen."
+
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "It's optional. You can turn this off now or change it later in Settings."
 msgstr ""
@@ -5293,6 +5383,14 @@ msgstr ""
 msgid "Leave data on device"
 msgstr "Daten auf dem Gerät lassen"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Leave Page"
+msgstr "Seite verlassen"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Leave this page?"
+msgstr "Diese Seite verlassen?"
+
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 msgid "Leave without copying the token?"
@@ -5433,7 +5531,7 @@ msgstr ""
 #~ msgid "Loading passkeys…"
 #~ msgstr ""
 
-#: src/content-view/sidebar-webview.tsx
+#: src/content-view/preview-tab-view.tsx
 msgid "Loading preview…"
 msgstr "Vorschau wird geladen…"
 
@@ -6081,6 +6179,7 @@ msgid "New Skill"
 msgstr "Neuer Skill"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/preview-tab-strip.tsx
 msgid "New tab"
 msgstr "Neuer Tab"
 
@@ -6099,6 +6198,10 @@ msgstr ""
 #: src/widgets/ask/step-control.tsx
 msgid "Next question"
 msgstr "Nächste Frage"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "No"
+msgstr "Nein"
 
 #: admin/screens/members/member-badges.tsx
 msgid "No access"
@@ -6568,6 +6671,10 @@ msgstr ""
 msgid "OIDC single sign-on"
 msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "OK"
+msgstr "OK"
+
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Okta"
 msgstr ""
@@ -6691,6 +6798,10 @@ msgstr ""
 msgid "Open Link"
 msgstr "Link öffnen"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Open Link in New Tab"
+msgstr "Link in neuem Tab öffnen"
+
 #. placeholder {0}: review.incomingEmail
 #: admin/screens/members/members-page.tsx
 msgid "Open link review for {0}"
@@ -6699,6 +6810,10 @@ msgstr ""
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Open Otari"
 msgstr ""
+
+#: src/content-view/preview-tab-strip.tsx
+msgid "Open pages"
+msgstr "Geöffnete Seiten"
 
 #: admin/screens/members/member-labels.ts
 msgid "Open sign-up"
@@ -6879,6 +6994,10 @@ msgstr "Outlook & Kalender"
 msgid "Overcast"
 msgstr "Bedeckt"
 
+#: src/content-view/preview-load-progress.tsx
+msgid "Page loading"
+msgstr "Seite wird geladen"
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
 msgstr "{deviceName} koppeln"
@@ -6930,6 +7049,10 @@ msgstr ""
 #: src/settings/passkeys.tsx
 #~ msgid "Passkeys aren't available on this device."
 #~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Password"
+msgstr "Passwort"
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
@@ -7410,6 +7533,7 @@ msgstr ""
 #: src/components/local-data-switch-screen.tsx
 #: src/components/storage-unavailable-screen.tsx
 #: src/components/upgrade-required.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Reload"
 msgstr "Neu laden"
 
@@ -7603,6 +7727,10 @@ msgstr ""
 #~ msgid "Requests from your identity provider that {appName} rejected. Requests that never authenticated aren't listed, because they can't be tied to a connection."
 #~ msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Resend"
+msgstr "Erneut senden"
+
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
 msgstr "Als Bilder erneut senden"
@@ -7618,6 +7746,10 @@ msgstr ""
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Resend Email"
 msgstr "E-Mail erneut senden"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Resend information?"
+msgstr "Informationen erneut senden?"
 
 #: src/settings/preferences.tsx
 msgid "Reset Database"
@@ -8623,6 +8755,7 @@ msgstr "Anmelden"
 #: src/components/invite-accept/invite-accept-page.tsx
 #: src/components/onboarding/onboarding-server-step.tsx
 #: src/components/sign-in-modal.tsx
+#: src/content-view/use-sidebar-gecko.ts
 #: src/settings/preferences.tsx
 msgid "Sign In"
 msgstr "Anmelden"
@@ -8896,6 +9029,10 @@ msgstr "Smileys & Menschen"
 msgid "Snow grains"
 msgstr "Schneegriesel"
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Someone could be impersonating the site, so the page wasn’t loaded."
+msgstr "Jemand könnte sich als diese Website ausgeben, daher wurde die Seite nicht geladen."
+
 #: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
 msgstr ""
@@ -8914,6 +9051,10 @@ msgstr ""
 #: src/lib/download.ts
 msgid "Something went wrong while saving the file."
 msgstr "Beim Speichern der Datei ist etwas schiefgelaufen."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Something went wrong while showing it. Try again to reload it."
+msgstr "Beim Anzeigen ist ein Fehler aufgetreten. Versuchen Sie es erneut, um sie neu zu laden."
 
 #: src/components/chat/chat-skills-bar.tsx
 #: src/components/chat/error-message.tsx
@@ -8997,6 +9138,10 @@ msgstr "Wird gestartet…"
 msgid "Status"
 msgstr "Status"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Stay on Page"
+msgstr "Auf Seite bleiben"
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "Kursdiagramm"
@@ -9008,6 +9153,10 @@ msgstr ""
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "Generierung stoppen"
+
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Stop loading"
+msgstr "Laden stoppen"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stopping"
@@ -9536,6 +9685,14 @@ msgstr ""
 msgid "The sign-in service is unavailable right now. Check your connection and try again."
 msgstr "Der Anmeldedienst ist gerade nicht verfügbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "The site may be down or busy. Try again later."
+msgstr "Die Website ist möglicherweise nicht erreichbar oder überlastet. Versuchen Sie es später erneut."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "The site’s secure connection failed, so the page wasn’t loaded."
+msgstr "Die sichere Verbindung der Website ist fehlgeschlagen, daher wurde die Seite nicht geladen."
+
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #~ msgid "The Thunderbolt team, plus whoever operates the server you're connected to, for debugging. It's tied to your account — it isn't anonymous."
 #~ msgstr ""
@@ -9944,6 +10101,18 @@ msgstr ""
 msgid "This needs an admin's signed-in session, not an API key."
 msgstr ""
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page couldn’t load"
+msgstr "Diese Seite konnte nicht geladen werden"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page stopped working"
+msgstr "Diese Seite funktioniert nicht mehr"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page was blocked"
+msgstr "Diese Seite wurde blockiert"
+
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "This passkey can sign you in, but it can't unlock sync. You can still approve new devices or use your recovery phrase."
 msgstr "Mit diesem Passkey können Sie sich anmelden, aber nicht die Synchronisierung entsperren. Sie können neue Geräte weiterhin genehmigen oder Ihre Wiederherstellungsphrase verwenden."
@@ -10090,6 +10259,14 @@ msgstr "Diese Anmeldeoption ist nicht mehr verfügbar. Versuchen Sie es erneut o
 #: src/lib/device-grant.ts
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "Diese Anmeldeanfrage ist abgelaufen. Starten Sie eine neue in Ihrem Terminal."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This site may be harmful"
+msgstr "Diese Website ist möglicherweise schädlich"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This site’s certificate isn’t valid"
+msgstr "Das Zertifikat dieser Website ist ungültig"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
@@ -10312,6 +10489,10 @@ msgstr "Zum Fortfahren senden wir Ihnen einen Bestätigungscode per E-Mail."
 msgid "To retire this connection, retire its SCIM provisioning first."
 msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
+msgstr "Um diese Seite anzuzeigen, müssen die zuvor gesendeten Informationen erneut gesendet werden. Dadurch wird jede damit ausgelöste Aktion wiederholt, etwa ein Kauf."
+
 #: src/settings/memory-connections/use-memory-providers-unavailable.ts
 msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
 msgstr "Um im Browser einen Gedächtnisanbieter zu nutzen, melden Sie sich bei einem Thunderbolt-Konto an oder verwenden Sie die Desktop- oder Mobil-App."
@@ -10409,6 +10590,7 @@ msgstr "Vertrauenswürdige Geräte"
 #: src/components/sso-error.tsx
 #: src/components/sso-sign-in/sso-redirect.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/content-view/preview-load-error-notice.tsx
 #: src/content-view/viewer-load-failure.tsx
 #: src/webview-recovery/index.ts
 #: src/widgets/ask/display.tsx
@@ -10422,6 +10604,10 @@ msgstr "Versuchen Sie es erneut, oder laden Sie die Datei herunter."
 #: src/webview-recovery/index.ts
 msgid "Try again, or install available system updates and reopen Thunderbolt if the problem continues."
 msgstr ""
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Try again, or open it in your browser."
+msgstr "Versuchen Sie es erneut oder öffnen Sie sie in Ihrem Browser."
 
 #: src/components/chat/image-support-notice.tsx
 msgid "Try anyway"
@@ -10776,6 +10962,10 @@ msgstr ""
 #: src/settings/preferences.tsx
 msgid "User Experience"
 msgstr "Nutzererlebnis"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Username"
+msgstr "Benutzername"
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
@@ -11184,6 +11374,10 @@ msgstr "Schreiben Sie diese 24 Wörter in der richtigen Reihenfolge auf und bewa
 msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws oder ein iroh-Ticket einfügen"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Yes"
+msgstr "Ja"
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"
 msgstr ""
@@ -11294,6 +11488,10 @@ msgstr ""
 #: src/components/sign-in/sign-in-success-step.tsx
 msgid "You're now signed in."
 msgstr "Sie sind jetzt angemeldet."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "You’re offline"
+msgstr "Sie sind offline"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

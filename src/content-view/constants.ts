@@ -6,9 +6,6 @@
  * Layout constants for the content view
  */
 
-/** Height of the preview header in pixels */
-export const previewHeaderHeight = 48
-
 /** Empirical offset to account for title bar/chrome in Tauri coordinate system */
 export const coordinateOffset = 28
 

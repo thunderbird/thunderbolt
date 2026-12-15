@@ -18,6 +18,12 @@ pub const APP_COMMANDS: &[&str] = &[
     "stop_oauth_server",
     "install_thunderbolt_cli",
     "retry_webview_after_crash",
+    "preview_open",
+    "preview_set_frame",
+    "preview_load",
+    "preview_set_hidden",
+    "preview_navigate",
+    "preview_close",
 ];
 
 #[cfg(test)]
@@ -100,9 +106,9 @@ pub(crate) mod tests {
             .as_ref()
             .window()
             .add_child(
-                WebviewBuilder::new("sidebar-webview-test", WebviewUrl::default()),
-                LogicalPosition::new(0, 0),
-                LogicalSize::new(100, 100),
+                WebviewBuilder::new("sidebar-webview-test", WebviewUrl::default())
+                    .position(LogicalPosition::new(0, 0))
+                    .size(LogicalSize::new(100, 100)),
             )
             .unwrap();
         let other_window = WebviewWindowBuilder::new(&app, "other", WebviewUrl::default())

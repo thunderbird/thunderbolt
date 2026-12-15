@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+app/src/main/jniLibs/
+local.properties
+# Written by tauri-build (TAURI_ANDROID_PROJECT_PATH) on every Android build.
+tauri.settings.gradle
+app/tauri.build.gradle.kts
+app/proguard-tauri.pro

@@ -19,6 +19,7 @@ import { preloadChatMessageList } from '@/components/chat/chat-messages-loader'
 import { PageFallback } from '@/loading'
 import { useLocalProviders } from '@/hooks/use-local-providers'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { usePreviewRequests } from '@/content-view/use-preview-requests'
 
 type ChatHydrateHandlerProps = PropsWithChildren<{
   /** The thread from the route, or null for a chat that doesn't exist yet. */
@@ -63,6 +64,8 @@ export const ChatHydrateHandler = ({
   // not change under a chat the user is mid-way through composing. A genuinely
   // different chat arrives as a different key and remounts this.
   const [id] = useState(() => existingId ?? newChatId)
+  // Pages the agent opens (open_in_browser) show only while this chat is on screen.
+  usePreviewRequests(id)
   const needsOwnModel = useLocalProviders()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   useLiveChatModels()

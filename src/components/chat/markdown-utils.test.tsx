@@ -416,7 +416,9 @@ describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
    */
   const PreviewProbe = () => {
     const { state } = useContentView()
-    return <div data-testid="preview-state">{state.type === 'preview' ? state.data.url : 'none'}</div>
+    const activeUrl =
+      state.type === 'preview' ? state.data.tabs.find((tab) => tab.id === state.data.activeTabId)?.url : 'none'
+    return <div data-testid="preview-state">{activeUrl}</div>
   }
 
   /** Renders a bare consumer of the exported hook, bypassing SafeLink's own href filtering. */

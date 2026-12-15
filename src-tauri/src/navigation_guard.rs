@@ -196,7 +196,10 @@ mod linux {
         let dev_url = crate::app_origin::dev_server_url(&webview).cloned();
         webview
             .with_webview(move |main| {
-                let main = main.inner();
+                let main = main
+                    .downcast_ref::<tauri_runtime_wry::Webview>()
+                    .expect("Linux runs main on Wry")
+                    .inner();
                 hide_open_link(&main, dev_url.clone());
                 pin_top_document(&main, dev_url);
             })

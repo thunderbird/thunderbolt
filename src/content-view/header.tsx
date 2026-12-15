@@ -13,6 +13,8 @@ import { type ReactNode } from 'react'
 
 type ContentViewHeaderProps = {
   title: string
+  /** Replaces the title heading, e.g. with the preview's address field. */
+  titleSlot?: ReactNode
   onClose: () => void
   actions?: ReactNode
   className?: string
@@ -22,7 +24,7 @@ type ContentViewHeaderProps = {
  * Reusable header component for content views
  * Provides consistent layout with title, optional actions, and close button
  */
-export const ContentViewHeader = ({ title, onClose, actions, className = '' }: ContentViewHeaderProps) => {
+export const ContentViewHeader = ({ title, titleSlot, onClose, actions, className = '' }: ContentViewHeaderProps) => {
   const { isMobile } = useResponsiveModalContext()
   // At mobile width the content view fills the whole window, putting this
   // header's top-left under the macOS traffic lights — start the title to
@@ -55,7 +57,11 @@ export const ContentViewHeader = ({ title, onClose, actions, className = '' }: C
         className,
       )}
     >
-      <h2 className="truncate text-lg font-semibold">{withoutBidiControls(title)}</h2>
+      {titleSlot ? (
+        <div className="mr-2 min-w-0 flex-1">{titleSlot}</div>
+      ) : (
+        <h2 className="truncate text-lg font-semibold">{withoutBidiControls(title)}</h2>
+      )}
       {isMobile && actions && (
         <ResponsiveModalActions className={cn('gap-1', mobileHeaderControlFillDescendantClass)}>
           {actions}

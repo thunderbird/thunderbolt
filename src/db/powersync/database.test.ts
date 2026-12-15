@@ -15,6 +15,7 @@ import { PowerSyncDatabaseImpl } from './database'
 import { powersyncCredentialsInvalid } from './connector'
 import * as syncTracker from './sync-tracker'
 import * as dbEncryption from '@/db/encryption'
+import * as cryptoModule from '@/crypto'
 import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
 import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
@@ -24,7 +25,7 @@ import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
 const { getPowerSyncDatabaseConfig, getPowerSyncOptions, shouldUseOpfs, waitForOwnDeviceRow } =
   await import('./database')
 
-/** A complete keyring: an AK and one wrapped DEK, so `needsSyncSetupWizard` is false. */
+/** A complete keyring: an AK and one wrapped DEK, so the connect gate passes. */
 const provisionKeyring = async () => {
   const ak = await generateAK()
   await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
@@ -447,6 +448,19 @@ describe('credential binding before sync', () => {
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
 
+  it('still connects with an AK and no wrapped DEKs, so the codec key request can restore them', async () => {
+    await clearAllKeys()
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    await database.connectAfterBindingCredentials()
+
+    expect(powerSync.connect).toHaveBeenCalled()
+  })
+
   it('still asks about the session while refusing a keyless connect, so a 401 prompts sign-in (THU-981)', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
@@ -570,7 +584,7 @@ describe('credential binding before sync', () => {
     Object.assign(database, { powerSync, _db: getDb() })
     await provisionKeyring()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
-    const read = spyOn(dbEncryption, 'needsSyncSetupWizard').mockRejectedValue(new Error('storage blocked'))
+    const read = spyOn(cryptoModule, 'getAK').mockRejectedValue(new Error('storage blocked'))
 
     try {
       await expect(database.connectAfterBindingCredentials()).resolves.toBeUndefined()

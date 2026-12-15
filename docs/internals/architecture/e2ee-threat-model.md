@@ -96,7 +96,9 @@ falsify, not a fact.
   whose AK vanished mid-session) exists only to surface an expired or revoked session. Gates:
   `e2e/e2ee/attacks/canary-404-*.spec.ts`. Residuals: the codec's `encodeWithoutKeys` plaintext
   passthrough and the unarmed download quarantine on a keyless device are still fail-open
-  defaults, now unreachable behind the gates; removing them is a follow-up.
+  defaults. They are unreachable for a device that is keyless at connect time, but a device whose AK
+  vanishes mid-session keeps its open stream until the next token fetch withholds credentials, so
+  closing the stream on key loss and removing the defaults are a follow-up.
 - **C2 — Server cannot induce key disclosure.** No server-controlled input (metadata, keyring rows,
   `kdf_salt`, `key_version`, `scheme_version`, challenge nonces) steers a client into wrapping,
   sending, or deriving a key the server can open. The org-escrow public key left this list in

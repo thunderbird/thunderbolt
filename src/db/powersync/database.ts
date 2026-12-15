@@ -11,12 +11,8 @@ import type { PowerSyncDatabase, WebPowerSyncDatabaseOptions } from '@powersync/
 import { wrapPowerSyncWithDrizzle } from '@powersync/drizzle-driver'
 import type { DatabaseInterface, AnyDrizzleDatabase, InitialSyncOutcome } from '../database-interface'
 import { isSyncEnabled } from './sync-state'
-import {
-  announcesStoredKeys,
-  createBroadcastKeysSyncChannel,
-  needsSyncSetupWizard,
-  type OwnedKeysSyncChannel,
-} from '@/db/encryption'
+import { announcesStoredKeys, createBroadcastKeysSyncChannel, type OwnedKeysSyncChannel } from '@/db/encryption'
+import { getAK } from '@/crypto'
 import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { getDeviceId } from '@/lib/auth-token'
 import { AppSchema, drizzleSchema } from './schema'
@@ -605,8 +601,10 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   }
 
   /**
-   * A device with no keyring must not open the stream: PowerSync uploads the queued writes
-   * on connect, before any UI-side check could turn sync off (THU-981). The saved sync
+   * A device with no Account Key must not open the stream: PowerSync uploads the queued writes
+   * on connect, before any UI-side check could turn sync off (THU-981). An AK alone is enough,
+   * matching the connector's gate: a missing wrapped DEK is restored by the codec's key request
+   * on download, which only runs once the stream is open. The saved sync
    * preference is left on so the re-enrollment prompt can offer recovery; keys that land
    * later reconnect via `resumeSync` in the tab that stored them and the keys-sync listener
    * in the others.
@@ -618,7 +616,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    */
   private async refusesKeylessConnect(): Promise<boolean> {
     try {
-      if (!(await needsSyncSetupWizard())) {
+      if (await getAK()) {
         return false
       }
     } catch (error) {
@@ -626,7 +624,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       trackSyncEvent('sync_connect_error', { error: sanitizeErrorForTracking(error) })
       return true
     }
-    console.info('[PowerSync] Skipping connect — no keyring on this device')
+    console.info('[PowerSync] Skipping connect — no Account Key on this device')
     // Not awaited: the probe is advisory and has no deadline, and this runs inside the sync
     // queue, where a stalled response would hold up close() and every later connect.
     void new ThunderboltConnector(getLocalSetting('cloudUrl')).surfaceKeylessAuthFailure()

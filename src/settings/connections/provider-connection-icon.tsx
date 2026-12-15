@@ -4,7 +4,7 @@
 
 import exaLogo from '@/assets/exa.svg'
 import tavilyLogo from '@/assets/tavily.svg'
-import { SiAnthropic, SiBrave } from '@icons-pack/react-simple-icons'
+import { SiAnthropic, SiBrave, SiKagi } from '@icons-pack/react-simple-icons'
 import { Search, Server } from 'lucide-react'
 import openAiLogo from '@/assets/openai.svg'
 import { ProviderBrandLogo } from '@/components/provider-brand-logo'
@@ -18,6 +18,9 @@ export const ProviderConnectionIcon = ({ provider }: { provider: ProviderType })
   }
   if (provider === 'brave') {
     return <SiBrave className="size-5" color="default" aria-hidden="true" />
+  }
+  if (provider === 'kagi') {
+    return <SiKagi className="size-5" color="default" aria-hidden="true" />
   }
   if (provider === 'exa' || provider === 'tavily') {
     return (

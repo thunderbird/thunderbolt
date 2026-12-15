@@ -114,7 +114,7 @@ it('ignores a callback for another authorization rather than exchanging its code
   renderStep({ oauth: { state: 'unrelated', code: 'code' } })
   await act(async () => getClock().tickAsync(100))
   expect(exchange).not.toHaveBeenCalled()
-  expect(screen.getAllByRole('radio')).toHaveLength(3)
+  expect(screen.getAllByRole('radio')).toHaveLength(4)
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
@@ -162,26 +162,39 @@ it('does not publish a late OAuth result after returning to provider choices', a
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it.each(['Exa', 'Brave', 'Tavily'])('saves %s via API key and shows one selected provider after Back', async (name) => {
+it.each([
+  ['Exa', 'Sign in to connect your account.'],
+  ['Tavily', 'Sign in to connect your account.'],
+  ['Brave', 'Connect with an API key.'],
+  ['Kagi', 'Connect with an API key.'],
+])('describes how %s connects', (name, description) => {
   renderStep()
-  expect(screen.getAllByRole('radio')).toHaveLength(3)
-  expect(screen.queryByRole('combobox')).toBeNull()
-  fireEvent.click(screen.getByRole('radio', { name }))
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-  if (name !== 'Brave') {
-    fireEvent.click(screen.getByRole('button', { name: 'Use API Key instead' }))
-  }
-  expect(screen.queryByLabelText('Name')).toBeNull()
-  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-key' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-  fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Back' })))
-  expect(screen.getAllByRole('radio')).toHaveLength(3)
-  expect(screen.getAllByRole('radio', { name })).toHaveLength(1)
-  expect(screen.getByRole('radio', { name })).toBeChecked()
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-  expect(next).toHaveBeenCalledTimes(1)
-  expect(await getProviderConnections(getDb())).toHaveLength(1)
+  expect(screen.getByRole('radio', { name })).toHaveAccessibleDescription(description)
 })
+
+it.each(['Exa', 'Brave', 'Tavily', 'Kagi'])(
+  'saves %s via API key and shows one selected provider after Back',
+  async (name) => {
+    renderStep()
+    expect(screen.getAllByRole('radio')).toHaveLength(4)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    if (name === 'Exa' || name === 'Tavily') {
+      fireEvent.click(screen.getByRole('button', { name: 'Use API Key instead' }))
+    }
+    expect(screen.queryByLabelText('Name')).toBeNull()
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-key' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Back' })))
+    expect(screen.getAllByRole('radio')).toHaveLength(4)
+    expect(screen.getAllByRole('radio', { name })).toHaveLength(1)
+    expect(screen.getByRole('radio', { name })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(await getProviderConnections(getDb())).toHaveLength(1)
+  },
+)
 
 it.each(['exa', 'tavily'] as const)(
   'connects %s through OAuth and keeps its existing entry selected',
@@ -207,7 +220,7 @@ it.each(['exa', 'tavily'] as const)(
     expect(useSearchProviderStore.getState().connectionId).toBe(`oauth:${provider}`)
     expect(await getProviderCredentials(getDb(), `oauth:${provider}`)).toMatchObject({ access_token: 'access' })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getAllByRole('radio')).toHaveLength(4)
     expect(screen.getByRole('radio', { name })).toBeChecked()
   },
 )

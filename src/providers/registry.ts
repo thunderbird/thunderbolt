@@ -31,6 +31,7 @@ export const providerDefinitions: readonly ProviderDefinition[] = [
   { id: 'exa', name: 'Exa', capabilities: ['search'], oauth: true, requiresUrl: false },
   { id: 'brave', name: 'Brave', capabilities: ['search'], oauth: false, requiresUrl: false },
   { id: 'tavily', name: 'Tavily', capabilities: ['search'], oauth: true, requiresUrl: false },
+  { id: 'kagi', name: 'Kagi', capabilities: ['search'], oauth: false, requiresUrl: false },
 ]
 
 /** Capability metadata describes adapters available in this app, not account entitlements. */

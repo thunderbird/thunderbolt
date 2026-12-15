@@ -6,6 +6,7 @@ export const searchProviders = {
   exa: { name: 'Exa', keyUrl: 'https://dashboard.exa.ai/api-keys' },
   brave: { name: 'Brave', keyUrl: 'https://brave.com/search/api/' },
   tavily: { name: 'Tavily', keyUrl: 'https://app.tavily.com/' },
+  kagi: { name: 'Kagi', keyUrl: 'https://kagi.com/api/keys' },
 } as const
 
 export type SearchProvider = keyof typeof searchProviders

@@ -31,7 +31,7 @@ it('asks for a provider before displaying a key input', () => {
   expect(screen.getByRole('combobox', { name: 'Search provider' })).toBeTruthy()
   expect(screen.queryByLabelText('API key')).toBeNull()
 })
-it.each(['exa', 'brave', 'tavily'] as const)(
+it.each(['exa', 'brave', 'tavily', 'kagi'] as const)(
   'saves verified %s as a reusable connection without persisting its key in localStorage',
   async (provider) => {
     const test = mock(async () => {})

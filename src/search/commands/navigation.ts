@@ -61,7 +61,7 @@ export const navigationCommands: NavigationCommand[] = [
     title: msg`Search`,
     icon: Globe,
     to: '/settings/search',
-    keywords: ['web', 'exa', 'brave', 'tinfoil'],
+    keywords: ['web', 'exa', 'brave', 'tinfoil', 'kagi'],
   },
   {
     id: 'voice',

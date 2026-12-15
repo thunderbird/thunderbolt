@@ -12,6 +12,7 @@ const accountUrls = {
   exa: 'https://dashboard.exa.ai/',
   brave: 'https://api-dashboard.search.brave.com/',
   tavily: 'https://app.tavily.com/',
+  kagi: 'https://kagi.com/api',
 }
 
 /** Open the account that owns this connection, including custom Otari deployments. */

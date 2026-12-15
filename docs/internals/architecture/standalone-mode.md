@@ -53,7 +53,7 @@ than treating standalone as a model-only product. No server is selected merely
 by opening this screen. Email-based server discovery is not part of this flow.
 
 Device setup offers a configured and tested model connection, with Skip available on provider selection and connection screens, followed by
-optional Exa, Brave, or Tavily search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization
+optional Exa, Brave, Tavily, or Kagi search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization
 with PKCE, with manual authorization-code entry on mobile and an API-key
 fallback. OpenRouter and Tinfoil each have a dedicated connection screen after
 provider selection, sharing Google's Connect / Connected / Disconnect button.
@@ -132,8 +132,9 @@ needed. Browser-only standalone installs remain subject to the provider's CORS p
 
 Search selects a reusable provider connection by ID. Connection metadata syncs; its
 credentials live only in the device-local `provider_connection_secrets` table. Search
-selection contains no keys. Existing Brave configurations remain compatible. Exa and Tavily retrieve page text through
-`/contents` and `/extract` respectively; Brave exposes search only. Search extraction has no
+selection contains no keys. Existing Brave configurations remain compatible. Exa, Tavily, and Kagi retrieve page text through
+`/contents`, `/extract`, and `/api/v1/extract` respectively; Brave exposes search only. Kagi searches through
+its v1 Search API (`POST /api/v1/search`) with a bearer API key. Search extraction has no
 arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
 before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
@@ -193,7 +194,7 @@ PII and prompt-injection filtering are enabled. Results are sent to the selected
 model provider. No model-side `web_search_options` are injected.
 
 Settings → Search lists named, search-capable connections and links to Connections
-to add or edit credentials. Multiple Exa, Brave, Tavily, Tinfoil, and Otari API-key
+to add or edit credentials. Multiple Exa, Brave, Tavily, Kagi, Tinfoil, and Otari API-key
 connections can coexist. Selecting one never replaces another connection's key.
 Models reference the same connections, but enabling or removing an individual
 model does not change search access.

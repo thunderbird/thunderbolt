@@ -12,6 +12,7 @@ it.each([
   ['exa', 'https://dashboard.exa.ai/'],
   ['brave', 'https://api-dashboard.search.brave.com/'],
   ['tavily', 'https://app.tavily.com/'],
+  ['kagi', 'https://kagi.com/api'],
   ['custom', null],
 ] as const)('links %s to its account dashboard', (provider, expected) => {
   expect(getProviderAccountUrl({ provider, authMethod: 'api_key', url: null })).toBe(expected)

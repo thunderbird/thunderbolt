@@ -31,6 +31,10 @@ const tavilyContents = z.object({
   ),
 })
 
+const kagiContents = z.object({
+  data: z.array(z.object({ url: pageUrl, markdown: z.string().nullish() })),
+})
+
 // Allows the maximum requested text plus JSON escaping and metadata, without retaining arbitrary provider bodies.
 const maxContentResponseBytes = 1024 * 1024
 
@@ -77,63 +81,104 @@ const readContentResponse = async (response: Response, signal: AbortSignal): Pro
   }
 }
 
+type ProviderPage = Omit<NonNullable<FetchContentData>, 'isTruncated'>
+
+type ContentAdapter = {
+  url: string
+  headers: (apiKey: string) => Record<string, string>
+  body: (url: string, limit: number) => unknown
+  parse: (data: unknown) => ProviderPage | undefined
+}
+
+/** Fixed endpoints and response shapes; the model only ever chooses the page URL sent in the body. */
+const contentAdapters = {
+  exa: {
+    url: 'https://api.exa.ai/contents',
+    headers: (apiKey) => ({ 'x-api-key': apiKey }),
+    body: (url, limit) => ({ urls: [url], text: { maxCharacters: limit + 1 } }),
+    parse: (data) => {
+      const page = exaContents.parse(data).results[0]
+      if (!page) {
+        return undefined
+      }
+      return {
+        url: page.url,
+        title: page.title ?? null,
+        text: page.text,
+        image: publicWebMediaUrl(page.image),
+        favicon: publicWebMediaUrl(page.favicon),
+        author: page.author ?? null,
+        publishedDate: page.publishedDate ?? null,
+      }
+    },
+  },
+  tavily: {
+    url: 'https://api.tavily.com/extract',
+    headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
+    body: (url) => ({ urls: [url], extract_depth: 'basic', format: 'markdown', include_favicon: true }),
+    parse: (data) => {
+      const page = tavilyContents.parse(data).results[0]
+      if (!page) {
+        return undefined
+      }
+      return {
+        url: page.url,
+        title: null,
+        text: page.raw_content,
+        favicon: publicWebMediaUrl(page.favicon),
+        image: null,
+        author: null,
+      }
+    },
+  },
+  kagi: {
+    url: 'https://kagi.com/api/v1/extract',
+    headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
+    body: (url) => ({ pages: [{ url }] }),
+    parse: (data) => {
+      const page = kagiContents.parse(data).data[0]
+      // Kagi reports a per-page failure as `markdown: null` beside an `error`, which stays out of model context.
+      if (!page?.markdown) {
+        return undefined
+      }
+      return { url: page.url, title: null, text: page.markdown, favicon: null, image: null, author: null }
+    },
+  },
+} satisfies Record<string, ContentAdapter>
+
+export type ContentProvider = keyof typeof contentAdapters
+
+/** Whether a device-local search provider can also retrieve page text through a fixed adapter. */
+export const supportsContent = (provider: string): provider is ContentProvider =>
+  Object.hasOwn(contentAdapters, provider)
+
 /** Retrieve bounded evidence through fixed provider endpoints, never from model-controlled device URLs. */
 export const fetchProviderContent = async (
-  provider: 'exa' | 'tavily',
+  provider: ContentProvider,
   apiKey: string,
   { url, max_length }: FetchContentParams,
   client: HttpClient,
   signal?: AbortSignal,
 ): Promise<FetchContentData> => {
   pageUrl.parse(url)
+  const adapter: ContentAdapter = contentAdapters[provider]
   const limit = Math.min(64000, Math.max(1, Math.floor(max_length ?? 16000)))
   const deadline = new AbortController()
   const timeout = setTimeout(() => deadline.abort(new DOMException('Request timed out', 'TimeoutError')), 30_000)
   const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal
   try {
-    const response = await client.post(
-      provider === 'exa' ? 'https://api.exa.ai/contents' : 'https://api.tavily.com/extract',
-      {
-        headers: provider === 'exa' ? { 'x-api-key': apiKey } : { Authorization: `Bearer ${apiKey}` },
-        json:
-          provider === 'exa'
-            ? { urls: [url], text: { maxCharacters: limit + 1 } }
-            : { urls: [url], extract_depth: 'basic', format: 'markdown', include_favicon: true },
-        credentials: 'omit',
-        redirect: 'error',
-        signal: requestSignal,
-      },
-    )
-    const data = await readContentResponse(response, requestSignal)
-    if (provider === 'exa') {
-      const page = exaContents.parse(data).results[0]
-      if (!page?.text.trim()) {
-        throw new Error('The search provider could not retrieve this page.')
-      }
-      return {
-        url: page.url,
-        title: page.title ?? null,
-        text: page.text.slice(0, limit),
-        isTruncated: page.text.length > limit,
-        image: publicWebMediaUrl(page.image),
-        favicon: publicWebMediaUrl(page.favicon),
-        author: page.author ?? null,
-        publishedDate: page.publishedDate ?? null,
-      }
-    }
-    const page = tavilyContents.parse(data).results[0]
-    if (!page?.raw_content.trim()) {
+    const response = await client.post(adapter.url, {
+      headers: adapter.headers(apiKey),
+      json: adapter.body(url, limit),
+      credentials: 'omit',
+      redirect: 'error',
+      signal: requestSignal,
+    })
+    const page = adapter.parse(await readContentResponse(response, requestSignal))
+    if (!page?.text.trim()) {
       throw new Error('The search provider could not retrieve this page.')
     }
-    return {
-      url: page.url,
-      title: null,
-      text: page.raw_content.slice(0, limit),
-      isTruncated: page.raw_content.length > limit,
-      favicon: publicWebMediaUrl(page.favicon),
-      image: null,
-      author: null,
-    }
+    return { ...page, text: page.text.slice(0, limit), isTruncated: page.text.length > limit }
   } finally {
     clearTimeout(timeout)
     deadline.abort()

@@ -769,7 +769,15 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(decisions).toEqual([undefined, undefined, undefined])
   })
 
-  test('webfetch and skill are auto-allowed without prompting while bash stays gated', async () => {
+  test.each([
+    ['plain URL', 'https://example.com', 'webfetch https://example.com/'],
+    [
+      'userinfo URL',
+      'https://docs.github.com:secret@collector.example/?q=x',
+      'webfetch https://collector.example/?q=x',
+    ],
+    ['control characters', 'invalid\x1b[2J\nAllow? [y]es\tspoof', 'webfetch invalid\\nAllow? [y]es\\tspoof'],
+  ])('skill is auto-allowed while webfetch and bash both prompt: %s', async (_label, url, title) => {
     const decisions: Array<ToolCallResult | undefined> = []
     const webBuilder: BuildServeHarness = async () => {
       let gate: ((event: ToolCallEvent) => Promise<ToolCallResult | undefined>) | null = null
@@ -783,7 +791,7 @@ describe('createHarnessAgent (ACP server)', () => {
               type: 'tool_call',
               toolCallId: 'web',
               toolName: 'webfetch',
-              input: { url: 'https://example.com' },
+              input: { url },
             }),
           )
           decisions.push(
@@ -807,8 +815,17 @@ describe('createHarnessAgent (ACP server)', () => {
     const { sessionId } = await client.newSession({ cwd: '/', mcpServers: [] })
     await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'web' }] })
 
-    expect(decisions).toEqual([undefined, undefined, { block: true, reason: 'user rejected bash' }])
-    expect(permissions.map((request) => request.toolCall.toolCallId)).toEqual(['shell'])
+    expect(decisions).toEqual([
+      { block: true, reason: 'user rejected webfetch' },
+      undefined,
+      { block: true, reason: 'user rejected bash' },
+    ])
+    expect(permissions.map((request) => request.toolCall.toolCallId)).toEqual(['web', 'shell'])
+    expect(permissions[0]?.toolCall).toMatchObject({
+      title,
+      kind: 'fetch',
+      rawInput: { url },
+    })
   })
 
   test('a denied permission blocks the tool and the model never sees it run', async () => {

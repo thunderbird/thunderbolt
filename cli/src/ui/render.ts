@@ -11,6 +11,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { type CompactionOutcome, settleCompaction } from '../agent/compaction-text.ts'
+import { sanitizePermissionText, sanitizeTerminalText } from '../agent/terminal-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { CompactionEvent, CompactionTrigger, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { appVersionRejection } from '../update/version-gate.ts'
@@ -84,47 +85,6 @@ export const statusLadderMessage = (startedAt: number, now: number, phase: Statu
     return `Still working… ${elapsedSeconds}s — this model can take ~30s for the first token`
   return elapsedSeconds >= 4 ? `${workingStatusText} ${elapsedSeconds}s` : workingStatusText
 }
-
-/**
- * Matches whole ANSI escape sequences: CSI (`ESC[…`), OSC (`ESC]…` up to a BEL
- * or ST terminator), and any other `ESC`-introduced form (two-byte escapes down
- * to a lone `ESC`). The lone-`ESC` alternative is last so a split or unterminated
- * sequence still loses its introducer and degrades to inert printable text. The
- * OSC body is a negated class (not `.*?`) so an unterminated introducer stops at
- * the next `ESC`/BEL instead of rescanning to the end — keeping the pass linear
- * on hostile input like a long run of bare `ESC]`.
- */
-const escapeSequencePattern = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]?/g
-/**
- * Matches lone C0/C1 control bytes (and DEL) that survive escape-sequence
- * removal, deliberately sparing tab (`\x09`) and newline (`\x0a`) — the only
- * whitespace the renderer lays out on.
- */
-const controlCharPattern = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
-
-/**
- * Neutralizes terminal control sequences in untrusted text (tool output,
- * model-influenced arguments, assistant prose) before it reaches the operator's
- * terminal. Strips ANSI escape sequences — OSC 52 clipboard writes, window-title
- * and hyperlink spoofs, CSI cursor moves — and lone control bytes, while
- * preserving the tab and newline the renderer relies on. Apply this at the trust
- * boundary, before wrapping the text in the app's own color SGR.
- *
- * @param text - the untrusted text to sanitize
- * @returns the text with escape sequences and stray control bytes removed
- */
-export const sanitizeTerminalText = (text: string): string =>
-  text.replace(escapeSequencePattern, '').replace(controlCharPattern, '')
-
-/**
- * Sanitizes untrusted text for an approval summary and keeps it on one visible
- * line so model-controlled whitespace cannot imitate prompt structure.
- *
- * @param text - the model-controlled approval text
- * @returns terminal-safe text with tabs and newlines rendered literally
- */
-export const sanitizePermissionText = (text: string): string =>
-  sanitizeTerminalText(text).replaceAll('\n', '\\n').replaceAll('\t', '\\t')
 
 /**
  * Truncates `text` to `max` characters, appending an ellipsis when clipped.

@@ -21,7 +21,8 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, formatCompactionOutcome, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionOutcome } from '../ui/render.ts'
+import { sanitizeTerminalText } from './terminal-text.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'

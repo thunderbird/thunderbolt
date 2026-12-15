@@ -18,7 +18,7 @@ import {
 } from '@earendil-works/pi-tui'
 import type { DeviceGrantPresentation, ProviderManagerIO, ProviderManagerItem } from '../provider-runtime/types.ts'
 import type { TerminalIO } from './prompt.ts'
-import { sanitizeTerminalText } from './render.ts'
+import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import {
   amber,
   bold,

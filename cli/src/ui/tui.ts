@@ -69,10 +69,10 @@ import {
   formatToolStart,
   formatTurnError,
   isAssistantDelta,
-  sanitizeTerminalText,
   type StatusPhase,
   statusLadderMessage,
 } from './render.ts'
+import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
 import {
   amber,

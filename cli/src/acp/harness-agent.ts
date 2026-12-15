@@ -57,6 +57,8 @@ import { settleCompaction } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
+import { summarizeWebUrl } from '../agent/webfetch.ts'
+import { sanitizePermissionText } from '../agent/terminal-text.ts'
 import type {
   CompactionStatusListener,
   HarnessRuntime,
@@ -200,7 +202,7 @@ const toToolCallResult = (
 /**
  * Register tool-permission gate. Reads auto-run only when their real path is
  * inside workspace, including in `yolo` mode. Outside reads always prompt;
- * mutating tools prompt unless `yolo` or session-allowed.
+ * `skill` always runs, and other tools prompt unless `yolo` or session-allowed.
  */
 const attachAcpPermissionGate = (
   harness: ServeHarness,
@@ -212,7 +214,7 @@ const attachAcpPermissionGate = (
   const sessionAllowed = new Set<string>()
 
   harness.registerToolCallGate(async ({ toolCallId, toolName, input }) => {
-    if (toolName === 'webfetch' || toolName === 'skill') return undefined
+    if (toolName === 'skill') return undefined
     if (isReadOnlyAgentTool(toolName)) {
       const path =
         typeof input === 'object' && input !== null && 'path' in input && typeof input.path === 'string'
@@ -223,10 +225,14 @@ const attachAcpPermissionGate = (
       return undefined
     }
 
+    const title =
+      toolName === 'webfetch'
+        ? `webfetch ${sanitizePermissionText(summarizeWebUrl(String(input.url ?? '')))}`
+        : toolName
     const { outcome } = await conn.requestPermission({
       sessionId,
       options: permissionOptions,
-      toolCall: { toolCallId, title: toolName, kind: toToolKind(toolName), rawInput: input, status: 'pending' },
+      toolCall: { toolCallId, title, kind: toToolKind(toolName), rawInput: input, status: 'pending' },
     })
     return toToolCallResult(outcome, toolName, sessionAllowed)
   })

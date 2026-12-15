@@ -191,6 +191,10 @@ The picker always offers `ask`, `accept-edits`, `read-only`, and `yolo`. In the
 TUI, Shift+Tab cycles through those modes in that order. `--yolo` only selects
 the initial mode; it does not limit later switching.
 
+In `ask` mode, `bash`, `write`, `edit`, and `webfetch` ask before each call unless
+allowed for the session. When stdin is closed, the prompt counts as a denial, so
+unattended runs that use those tools need `--yolo`.
+
 ### Context compaction
 
 Long sessions are compacted automatically. Before each model request, including
@@ -246,6 +250,8 @@ implementation is shared with the app (`shared/agent-core/compaction.ts`).
 
 The local agent runs with five tools — `bash`, `read`, `write`, `edit`, and
 `webfetch` — plus provider-native web search where the provider supports it.
+Provider-native web search runs on the provider's side and never prompts in
+any mode.
 
 A served agent (`thunderbolt acp serve`, directly or behind a bridge) runs a
 different set: `read`, `write`, and `edit` confined to the workspace root, plus
@@ -258,8 +264,10 @@ of discovering it mid-task.
 `acp serve` also advertises a skills capability in its `initialize` response. A
 client that sends skill definitions on `_meta` with `session/new` or
 `session/resume` gets one more tool, `skill`, which returns the full instruction
-text for any skill listed in the system prompt. Like `webfetch`, it never raises
-a permission prompt — both are read-only.
+text for any skill listed in the system prompt. `skill` never prompts because it
+only returns client-supplied text. `webfetch` asks the client for approval unless
+the server was started with `--yolo` or the client has already allowed it for the
+session.
 
 `webfetch` refuses private, internal, and loopback addresses. It classifies both
 literal IPs and the DNS answer, then pins the request to the resolved address,

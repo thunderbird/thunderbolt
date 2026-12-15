@@ -99,8 +99,13 @@ export const ModificationIndicator = ({
   }
 
   const focusIfJustReset = (element: HTMLElement | null) => {
-    if (element && focusAfterResetRef.current) {
-      focusAfterResetRef.current = false
+    if (!element || !focusAfterResetRef.current) {
+      return
+    }
+    focusAfterResetRef.current = false
+    // A reset can land after the user has moved on; only step in when focus went down with the trigger
+    const focused = document.activeElement
+    if (!focused || focused === document.body) {
       element.focus()
     }
   }

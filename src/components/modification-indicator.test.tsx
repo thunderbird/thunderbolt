@@ -115,4 +115,19 @@ describe('ModificationIndicator', () => {
       expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
     })
   }
+
+  it('leaves focus alone when the user moved on before a slow reset landed', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<ResettableIndicator resetLater />)
+
+    await user.click(screen.getByRole('button', { name: 'Language' }))
+    await user.click(await screen.findByRole('button', { name: 'Reset to Default' }))
+    await user.click(screen.getByRole('button', { name: 'After' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+
+    expect(screen.queryByRole('button', { name: 'Language' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+  })
 })

@@ -3,7 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 import { getCollection } from 'astro:content';
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import MarketingLayout from '../../layouts/MarketingLayout.astro';
 import BlogArtwork from '../../components/blog/BlogArtwork.astro';
 
 const posts = (await getCollection('blog'))
@@ -15,44 +15,49 @@ const dateFormatter = new Intl.DateTimeFormat('en-US', {
 });
 ---
 
-<BaseLayout title="Blog" fullTitle="Thunderbolt — Blog" description="Product news, fresh ideas, and a more open future for AI. From the Thunderbolt team.">
-  <header class="intro">
-    <h1>Inside Thunderbolt<span>.</span></h1>
-    <p>Product news, fresh ideas, and a more open future for AI.</p>
-  </header>
+<MarketingLayout
+  currentPage="Blog"
+  title="Thunderbolt — Blog"
+  description="Product news, fresh ideas, and a more open future for AI. From the Thunderbolt team."
+>
+  <main id="main-content" class="spark-shell spark-editorial">
+    <header class="intro">
+      <h1 class="spark-editorial-title">Inside Thunderbolt<span>.</span></h1>
+      <p>Product news, fresh ideas, and a more open future for AI.</p>
+    </header>
 
-  {featured && (
-    <article class="featured">
-      <a href={`/blog/${featured.id}/`} class="featured-link">
-        <BlogArtwork image={featured.data.image} eager />
-        <div class="featured-copy">
-          <time datetime={featured.data.date.toISOString()}>{dateFormatter.format(featured.data.date)}</time>
-          <h2>{featured.data.title}</h2>
-          <p>{featured.data.description}</p>
-          <span class="read-more">Read the story <span aria-hidden="true">→</span></span>
-        </div>
-      </a>
-    </article>
-  )}
-
-  <div class="post-grid">
-    {otherPosts.map((post) => (
-      <article>
-        <a href={`/blog/${post.id}/`} class="post-card">
-          <BlogArtwork image={post.data.image} />
-          <time datetime={post.data.date.toISOString()}>{dateFormatter.format(post.data.date)}</time>
-          <h2>{post.data.title}</h2>
-          <p>{post.data.description}</p>
-          <span class="read-more">Read the story <span aria-hidden="true">→</span></span>
+    {featured && (
+      <article class="featured">
+        <a href={`/blog/${featured.id}/`} class="featured-link">
+          <BlogArtwork image={featured.data.image} eager />
+          <div class="featured-copy">
+            <time datetime={featured.data.date.toISOString()}>{dateFormatter.format(featured.data.date)}</time>
+            <h2>{featured.data.title}</h2>
+            <p>{featured.data.description}</p>
+            <span class="read-more">Read the story <span aria-hidden="true">→</span></span>
+          </div>
         </a>
       </article>
-    ))}
-  </div>
-</BaseLayout>
+    )}
+
+    <div class="post-grid">
+      {otherPosts.map((post) => (
+        <article>
+          <a href={`/blog/${post.id}/`} class="post-card">
+            <BlogArtwork image={post.data.image} />
+            <time datetime={post.data.date.toISOString()}>{dateFormatter.format(post.data.date)}</time>
+            <h2>{post.data.title}</h2>
+            <p>{post.data.description}</p>
+            <span class="read-more">Read the story <span aria-hidden="true">→</span></span>
+          </a>
+        </article>
+      ))}
+    </div>
+  </main>
+</MarketingLayout>
 
 <style>
   .intro { text-align: center; margin-bottom: 72px; }
-  h1 { margin: 0; font-size: clamp(40px, 6vw, 76px); font-weight: 500; line-height: 1.12; letter-spacing: -.045em; }
   h1 span { color: var(--spark-red); }
   .intro p { margin: 24px 0 0; color: var(--spark-muted); font-size: 17px; line-height: 1.7; text-wrap: balance; }
   .featured-link { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 48px; text-decoration: none; }

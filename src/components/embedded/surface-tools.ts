@@ -79,7 +79,6 @@ export const createSurfaceTools = ({
       return
     }
     if (outcome.status === 'closed') {
-      publish([])
       return
     }
     if (outcome.status !== 'ok') {
@@ -108,6 +107,16 @@ export const createSurfaceTools = ({
     },
     attach: (next) => {
       connection = next
+      // An idle connection can close with no discovery in flight to notice.
+      const clearOnClose = () => {
+        generation += 1
+        publish([])
+      }
+      if (next.closed.aborted) {
+        clearOnClose()
+        return
+      }
+      next.closed.addEventListener('abort', clearOnClose, { once: true })
       const start = async () => {
         if ((await next.ready).status === 'ready') {
           await discover()

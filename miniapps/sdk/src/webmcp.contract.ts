@@ -230,6 +230,31 @@ export const describeWebMcpContract = (label: string, create: () => { webMcp: We
         expect(withoutInput?.input).toEqual({})
       }))
 
+    it('rejects without running the tool when the input fails to serialise, whatever was thrown', () =>
+      withWebMcp(async ({ toolManager, modelContext }, signal) => {
+        let ran = false
+        await toolManager.registerTool(
+          {
+            name: 'guarded',
+            naturalLanguageProperties: properties(),
+            execute: () => {
+              ran = true
+              return 'ran'
+            },
+          },
+          { signal },
+        )
+        const tool = await onlyTool(modelContext)
+        const input = {
+          toJSON: () => {
+            throw 'null'
+          },
+        }
+
+        await expect(modelContext.executeTool(tool, input)).rejects.toBe('null')
+        expect(ran).toBe(false)
+      }))
+
     it('reports a tool that throws or rejects only as OperationError', () =>
       withWebMcp(async ({ toolManager, modelContext }, signal) => {
         // The draft lets an implementation log the failure; keep it out of the test output.

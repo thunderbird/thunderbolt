@@ -353,16 +353,19 @@ export const createWebMcpShim = (): WebMcp => {
     if (!toolId) {
       return Promise.reject(new TypeError('executeTool needs a Tool returned by getTools().'))
     }
-    const input = (() => {
+    // Tagged rather than `instanceof Error`: a `toJSON()` can throw any value, and
+    // a failed serialisation must never reach the tool.
+    const serialized = ((): { ok: true; input: string } | { ok: false; error: unknown } => {
       try {
-        return serializeJsonObject(requireObject(inputObject, 'inputObject'))
+        return { ok: true, input: serializeJsonObject(requireObject(inputObject, 'inputObject')) }
       } catch (error) {
-        return error as Error
+        return { ok: false, error }
       }
     })()
-    if (input instanceof Error) {
-      return Promise.reject(input)
+    if (!serialized.ok) {
+      return Promise.reject(serialized.error)
     }
+    const { input } = serialized
     const { signal } = options
     if (signal?.aborted) {
       return Promise.reject(signal.reason)
@@ -377,20 +380,25 @@ export const createWebMcpShim = (): WebMcp => {
       const controller = new AbortController()
       pendingExecutions.set(executionId, controller)
 
-      /** True once, for whichever of completion or cancellation gets there first. */
-      const finish = () => pendingExecutions.delete(executionId)
+      const onAbort = () => {
+        reject(signal?.reason)
+        if (finish()) {
+          controller.abort()
+          toolManager.dispatchEvent(new ToolEvent('toolcancel', definition.name))
+        }
+      }
 
-      signal?.addEventListener(
-        'abort',
-        () => {
-          reject(signal.reason)
-          if (finish()) {
-            controller.abort()
-            toolManager.dispatchEvent(new ToolEvent('toolcancel', definition.name))
-          }
-        },
-        { once: true },
-      )
+      /**
+       * True once, for whichever of completion or cancellation gets there first.
+       * Also detaches from the caller's signal, which may be long-lived and
+       * reused across calls.
+       */
+      const finish = () => {
+        signal?.removeEventListener('abort', onAbort)
+        return pendingExecutions.delete(executionId)
+      }
+
+      signal?.addEventListener('abort', onAbort, { once: true })
 
       // A synchronous throw is a rejected promise, as WebIDL converts it.
       const outcome = (() => {

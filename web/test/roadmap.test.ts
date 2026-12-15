@@ -64,6 +64,8 @@ test('the public site uses the homepage frame, navigation, and footer', () => {
   const home = builtPage('')
   const footer = home.querySelector('.spark-page > .spark-footer')!
   expect(footer.querySelector('a[href="/roadmap/"] + a[href="/blog/"]')).not.toBeNull()
+  expect(footer.querySelector('a[href="https://blog.thunderbird.net/2020/01/thunderbirds-new-home/"]')).not.toBeNull()
+  expect(footer.querySelector('a[href="https://www.mozilla.org/foundation/licensing/website-content/"]')).not.toBeNull()
   expect(paths).toContain('roadmap/')
   expect(paths).toContain('docs/')
   for (const path of paths) {
@@ -71,7 +73,6 @@ test('the public site uses the homepage frame, navigation, and footer', () => {
     expect(page.querySelectorAll('.spark-page .spark-header')).toHaveLength(1)
     expect(page.querySelectorAll('.spark-footer')).toHaveLength(1)
     expect(page.querySelector('.spark-page > .spark-footer')?.innerHTML).toEqual(footer.innerHTML)
-    expect(page.textContent).not.toContain('Thunderbolt is a product of')
     if (path.startsWith('docs/')) {
       expect(page.querySelector('#starlight__sidebar a[href^="/docs/"]')).not.toBeNull()
       expect(page.querySelector('main h1')?.textContent).toBeTruthy()

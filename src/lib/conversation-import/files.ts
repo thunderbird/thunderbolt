@@ -3,8 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { archiveLimits } from '@/dal/archive-format'
-import { docxMime, pptxMime, xlsxMime } from '@/files/transformers'
+import { resolveTextMimeType } from '@/files/transformers'
 import { acceptedAttachmentMimeTypes } from '@/lib/attachments'
+import { baseName, binaryMimeType } from '@/lib/file-types'
 import type { ZipEntry } from '@/lib/zip'
 import type { ConversationImportAdapter, ImportedAttachment } from './types'
 
@@ -26,33 +27,10 @@ export type ConversationFilePlan = { archive: File; targets: ConversationFileTar
 /** Looks up the file behind a message's attachment, or null when the export doesn't hold one the app can store. */
 export type ConversationFileSource = (attachment: ImportedAttachment) => ConversationFile | null
 
-const mimeByExtension: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-  pdf: 'application/pdf',
-  docx: docxMime,
-  xlsx: xlsxMime,
-  pptx: pptxMime,
-  md: 'text/markdown',
-  txt: 'text/plain',
-  csv: 'text/csv',
-  json: 'application/json',
-}
-
-const baseName = (path: string): string => path.split('/').at(-1) ?? path
-
-const extensionOf = (name: string): string => {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
 /** The declared type when the app accepts it, else the one the entry's extension implies, else null. */
 const storableMimeType = (declared: string | null, entryName: string): string | null =>
-  [declared?.toLowerCase(), mimeByExtension[extensionOf(entryName)]].find(
-    (mimeType): mimeType is string => mimeType !== undefined && acceptedAttachmentMimeTypes.has(mimeType),
+  [declared?.toLowerCase(), binaryMimeType(entryName) ?? resolveTextMimeType(baseName(entryName), '')].find(
+    (mimeType): mimeType is string => !!mimeType && acceptedAttachmentMimeTypes.has(mimeType),
   ) ?? null
 
 /** The recorded name, or the entry's own name without the `<id>-` prefix exports put in front of it. */

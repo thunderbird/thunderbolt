@@ -7,6 +7,7 @@ import { getDb } from '@/db/database'
 import type { StoredFile } from '@/lib/file-blob-storage'
 import { buildTestArchive } from '@/test-utils/archive-fixtures'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { ConversationImportError } from './errors'
 import type { ConversationFileTarget } from './files'
 import type { ConversationPayload } from './index'
 import type { ConversationSelection } from './read-files'
@@ -60,6 +61,19 @@ describe('storeConversationFiles', () => {
     expect(file).toMatchObject({ filename: 'a.png', mimeType: 'image/png', size: 3, createdAt: 1_700_000_000_000 })
     expect(file.blob.type).toBe('image/png')
     expect([...new Uint8Array(await file.blob.arrayBuffer())]).toEqual([1, 2, 3])
+  })
+
+  it('refuses a ZIP that no longer opens as a damaged export', async () => {
+    const archive = new File([new Uint8Array([1, 2, 3, 4])], 'export.zip', { type: 'application/zip' })
+    const { stored, deps } = fakeStore()
+    const error = await storeConversationFiles(
+      { archive, targets: [target('id-a', 'a.png', 3)], bytes: 3 },
+      () => {},
+      deps,
+    ).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ConversationImportError)
+    expect((error as ConversationImportError).reason).toEqual({ code: 'archive_damaged' })
+    expect(stored.size).toBe(0)
   })
 
   it('removes the files it stored when a later write fails, then rethrows', async () => {

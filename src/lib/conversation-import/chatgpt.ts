@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { baseName } from '@/lib/file-types'
 import { ConversationImportError } from './errors'
 
 import type {
@@ -98,7 +99,10 @@ const activePath = (mapping: JsonRecord, currentNode: unknown): { path: MessageN
 }
 
 /** A ChatGPT file id: `file-` and base62 for older uploads, `file_` and hex for newer ones. */
-const fileIdPattern = /^file[-_][A-Za-z0-9]+$/
+const fileId = /file[-_][A-Za-z0-9]+/.source
+const fileIdPattern = new RegExp(`^${fileId}$`)
+/** An exported file's name: its id, then an optional `-<original name>` or extension (`file-AbC-report.pdf`, `file_00ab.png`). */
+const archiveFileNamePattern = new RegExp(`^(${fileId})(?:[-.]|$)`)
 
 /** The file id an image part points at (`file-service://file-…` or `sediment://file_…`), or null. */
 const assetId = (pointer: unknown): string | null => {
@@ -292,9 +296,7 @@ export const chatGptImportAdapter: ConversationImportAdapter = {
     if (path.split('/').includes('__MACOSX')) {
       return null
     }
-    // Files sit under their id, then an optional `-<original name>` or extension: `file-AbC-report.pdf`, `file_00ab.png`.
-    const match = /^(file[-_][A-Za-z0-9]+)(?:[-.]|$)/.exec(path.split('/').at(-1) ?? '')
-    return match?.[1] ?? null
+    return archiveFileNamePattern.exec(baseName(path))?.[1] ?? null
   },
   accepts: (payload) => {
     const conversations = conversationsFrom(payload)

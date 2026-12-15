@@ -48,6 +48,38 @@ bunDescribe('expect', () => {
   test('rejects.toThrow fails on a resolved promise', async () => {
     await bunExpect(expect(Promise.resolve()).rejects.toThrow()).rejects.toThrow()
   })
+
+  test('rejects.toBeInstanceOf passes on a rejection of that class', async () => {
+    await expect(Promise.reject(new TypeError('bad'))).rejects.toBeInstanceOf(TypeError)
+  })
+
+  test.each([
+    ['a resolved promise', () => Promise.resolve('fine')],
+    ['a rejection of another class', () => Promise.reject(new RangeError('bad'))],
+  ])('rejects.toBeInstanceOf fails on %s', async (_, promise) => {
+    await bunExpect(expect(promise()).rejects.toBeInstanceOf(TypeError)).rejects.toThrow()
+  })
+
+  /** The contract's check that a failing tool's own message never leaks out of `executeTool`. */
+  test('rejects.not.toEqual(objectContaining) passes when the rejection lacks the property', async () => {
+    await expect(Promise.reject(domException('OperationError'))).rejects.not.toEqual(
+      expect.objectContaining({ message: 'secret detail' }),
+    )
+  })
+
+  test('rejects.not.toEqual(objectContaining) fails when the rejection carries the property', async () => {
+    await bunExpect(
+      expect(Promise.reject(new Error('secret detail'))).rejects.not.toEqual(
+        expect.objectContaining({ message: 'secret detail' }),
+      ),
+    ).rejects.toThrow()
+  })
+
+  test('rejects.not.toEqual(objectContaining) fails on a resolved promise', async () => {
+    await bunExpect(
+      expect(Promise.resolve('fine')).rejects.not.toEqual(expect.objectContaining({ message: 'secret detail' })),
+    ).rejects.toThrow()
+  })
 })
 
 bunDescribe('spyOn', () => {

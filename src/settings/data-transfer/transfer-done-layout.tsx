@@ -9,7 +9,6 @@ import { Trans } from '@lingui/react/macro'
 import { TransferCountList, type TransferCount } from './transfer-count-list'
 import { initialFocusProps, TransferStepLayout } from './transfer-surface'
 
-/** One row of a result's compact list: a label and its value, already formatted. */
 type TransferDoneLayoutProps = {
   /** Shows the warning icon instead of the check: the transfer stopped, failed, or left something out. */
   needsAttention: boolean

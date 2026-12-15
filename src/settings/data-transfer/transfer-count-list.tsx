@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+/** One row of a count list: a label and its value, already formatted. */
 export type TransferCount = { label: string; value: string }
 
 /**

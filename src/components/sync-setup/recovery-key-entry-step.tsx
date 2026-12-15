@@ -42,7 +42,7 @@ export const RecoveryKeyEntryStep = ({
   return (
     <WizardStep
       title={<Trans>Enter recovery phrase</Trans>}
-      description={<Trans>Enter the 24-word recovery phrase you saved when you first set up sync.</Trans>}
+      description={<Trans>Enter your current 24-word recovery phrase.</Trans>}
       onBack={onBack}
       backDisabled={isLoading}
       actions={

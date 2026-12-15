@@ -22,9 +22,9 @@ The app's email sign-in entry point, not just a signup form. Both the sign-in fo
 | 429    | `{ "error": "code_already_sent", "message": "..." }` | A request was made for the same address inside the cooldown window. |
 | 422    | Elysia validation error                              | `email` is missing or not a valid address.                          |
 
-`challengeToken` binds verification to an email request: the client replays it as the `x-challenge-token` header (`challengeTokenHeader` in `backend/src/auth/otp-constants.ts`) on `/sign-in/email-otp`. Every successful join returns a token with the same generation, reuse, and expiry behavior. Token presence must not disclose access. A challenge alone grants no access: sign-in still requires approval and a valid emailed OTP. Pending addresses never receive an OTP.
+`challengeToken` binds verification to an email request: the client replays it as the `x-challenge-token` header (`challengeTokenHeader` in `backend/src/auth/otp-constants.ts`) on `/sign-in/email-otp`. Every successful join returns a token with the same generation, reuse, and expiry behavior. Token presence must not disclose access. A challenge alone grants no access: sign-in still requires approval and a valid emailed OTP. A pending waitlist entry alone does not authorize an OTP. An invitation or other admission rule can grant access independently.
 
-The UI always shows “Check your email” with optional code entry. It does not render the address or distinguish new, pending, and approved callers. Waitlist details are delivered only in email.
+The shared consumer form shows “Check your email” with optional code entry. It does not render the address or distinguish new, pending, and approved callers. Waitlist details are delivered only in email.
 
 **Behavior:**
 

@@ -21,7 +21,7 @@ import { IconCircle } from '@/components/onboarding/icon-circle'
 import { StepUpCodeDialog } from '@/components/step-up-code-dialog'
 import { useYieldToMigration } from '@/hooks/use-yield-to-migration'
 import { Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef } from 'react'
 import { StepIndicators } from '@/components/onboarding/step-indicators'
 import { WizardStep } from '@/components/ui/wizard-step'
 
@@ -29,6 +29,8 @@ type SyncSetupModalProps = {
   open: boolean
   /** Keep the wizard's frame in place while the local keyring is checked. */
   checking?: boolean
+  /** Offered only when the authenticated session failed to load. */
+  onRetrySession?: () => void
   onOpenChange: (open: boolean) => void
   /** Enables sync; resolving shows confirmation, without closing the modal. */
   onComplete: () => void | Promise<void>
@@ -45,6 +47,7 @@ type SyncSetupModalProps = {
 export const SyncSetupModal = ({
   open,
   checking = false,
+  onRetrySession,
   onOpenChange,
   onComplete,
   onCloseAutoFocus,
@@ -64,12 +67,10 @@ export const SyncSetupModal = ({
   }
   prevOpen.current = open
 
-  // Closing mid-enrollment would hide its result, success or failure.
-  const [isPasskeyEnrolling, setIsPasskeyEnrolling] = useState(false)
   const isRecoveryKeyStep = setup.step === 'recovery-key-display'
   const preparing = checking || (setup.step === 'intro' && !setup.entryChecked)
   const canDismiss =
-    !preparing && !isRecoveryKeyStep && setup.step !== 'passkey-enroll' && !setup.isLoading && !isPasskeyEnrolling
+    !!onRetrySession || (!preparing && !isRecoveryKeyStep && setup.step !== 'passkey-enroll' && !setup.isLoading)
   const { completeMigration } = setup
   const yieldToMigration = useCallback(async () => {
     if (hasYieldedRef.current) {
@@ -102,14 +103,6 @@ export const SyncSetupModal = ({
     setup.deviceDenied()
   }
 
-  const stepsAfterRegistration: readonly string[] = [
-    'intro',
-    'approval-waiting',
-    'recovery-key-entry',
-    'recovery-step-up',
-    'denied',
-  ]
-
   const cancelRegistration = async () => {
     try {
       await cancelPending(httpClient)
@@ -120,7 +113,7 @@ export const SyncSetupModal = ({
 
   const handleClose = () => {
     // The server matches pendingSince, so a late cancellation cannot affect a retry.
-    if (setup.approvalFingerprint && stepsAfterRegistration.includes(setup.step)) {
+    if (setup.registered) {
       void cancelRegistration()
     }
     dispatchE2eeProvisioningSettled()
@@ -171,7 +164,22 @@ export const SyncSetupModal = ({
       <ResponsiveModalTitle className="sr-only">
         <Trans>Set up encrypted sync</Trans>
       </ResponsiveModalTitle>
-      {preparing ? (
+      {onRetrySession ? (
+        <WizardStep
+          icon={
+            <IconCircle>
+              <ShieldAlert className="size-8 text-destructive" />
+            </IconCircle>
+          }
+          title={<Trans>Couldn't load your account</Trans>}
+          description={<Trans>Check your connection and try again, or close this window to set up sync later.</Trans>}
+          actions={
+            <Button onClick={onRetrySession}>
+              <Trans>Try again</Trans>
+            </Button>
+          }
+        />
+      ) : preparing ? (
         <div
           className="flex min-h-0 flex-1 items-center justify-center"
           role="status"
@@ -227,13 +235,7 @@ export const SyncSetupModal = ({
           )}
 
           {setup.step === 'passkey-enroll' && (
-            <PasskeyEnrollStep
-              unlocksSync
-              onDone={setup.completeSetup}
-              isFinishing={setup.isLoading}
-              onBusyChange={setIsPasskeyEnrolling}
-              layout="wizard"
-            />
+            <PasskeyEnrollStep unlocksSync onDone={setup.completeSetup} isFinishing={setup.isLoading} layout="wizard" />
           )}
 
           {(setup.step === 'recovery-key-entry' || setup.step === 'recovery-step-up') && (
@@ -283,8 +285,8 @@ const IntroStep = ({ onContinue, isLoading }: { onContinue: () => void; isLoadin
     title={<Trans>Set up sync</Trans>}
     description={
       <Trans>
-        We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this
-        is your first device.
+        We'll secure your synced content with end-to-end encryption and connect this device. You'll save a recovery
+        phrase if this is your first device.
       </Trans>
     }
     actions={
@@ -320,7 +322,7 @@ const SetupCompleteStep = ({ onDone }: { onDone: () => void }) => (
   <WizardStep
     icon={<GradientCircleCheck className="size-12" />}
     title={<Trans>Sync is on</Trans>}
-    description={<Trans>Your data is encrypted and ready to sync across your devices.</Trans>}
+    description={<Trans>Your synced content is protected with end-to-end encryption.</Trans>}
     actions={
       <Button onClick={onDone}>
         <Trans>Done</Trans>

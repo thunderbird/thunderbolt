@@ -9,7 +9,7 @@ import { createMockHttpClient } from '@/test-utils/http-client'
 import type { FormEvent } from 'react'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { thunderboltCloudUrl } from '@/lib/constants'
-import { ServerVersionUnsupportedError } from '@/lib/server-connection'
+import { normalizeServerUrl, ServerVersionUnsupportedError } from '@/lib/server-connection'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -38,6 +38,7 @@ describe('useAccountConnectionState', () => {
     expect(post).toHaveBeenCalledWith('waitlist/join', {
       json: { email: 'person@work.example.com' },
       signal: expect.any(AbortSignal),
+      timeout: 15_000,
     })
     act(() => result.current.leaveSignIn())
     expect(useLocalSettingsStore.getState().cloudUrl).toBe('https://work.example.com/v1')
@@ -94,7 +95,7 @@ describe('useAccountConnectionState', () => {
       })
       act(() => result.current.waitlist.actions.setEmail('person@example.com'))
       await act(() => result.current.waitlist.actions.handleSubmit(submitEvent))
-      expect(connect).toHaveBeenCalledWith(thunderboltCloudUrl, undefined, expect.any(AbortSignal))
+      expect(connect).toHaveBeenCalledWith(normalizeServerUrl(thunderboltCloudUrl), undefined, expect.any(AbortSignal))
       expect(post).not.toHaveBeenCalled()
       expect(result.current.error).toContain(
         error instanceof ServerVersionUnsupportedError ? 'Update Thunderbolt' : "Couldn't connect",

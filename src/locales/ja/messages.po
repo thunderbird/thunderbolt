@@ -1700,6 +1700,10 @@ msgstr "接続を確認してファイルを開き直すか、ファイルをダ
 msgid "Check your connection and open the file again, or download it to open it in a word processor."
 msgstr "接続を確認してファイルを開き直すか、ファイルをダウンロードして文書作成アプリで開いてください。"
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Check your connection and try again, or close this window to set up sync later."
+msgstr ""
+
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Check your connection and try again."
 msgstr "接続を確認して、もう一度お試しください。"
@@ -2263,6 +2267,10 @@ msgstr ""
 msgid "Connect this provider on this device to add models."
 msgstr ""
 
+#: src/account-entry/account-entry-modal.tsx
+msgid "Connect to {appName}"
+msgstr ""
+
 #: src/components/server-connection/server-connection-form.tsx
 msgid "Connect to server"
 msgstr ""
@@ -2272,8 +2280,8 @@ msgid "Connect to the official Otari server."
 msgstr ""
 
 #: src/account-entry/account-entry-modal.tsx
-msgid "Connect to Thunderbolt"
-msgstr ""
+#~ msgid "Connect to Thunderbolt"
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-server-step.tsx
 #~ msgid "Connect to your organization's server."
@@ -2992,6 +3000,10 @@ msgstr "このアプリのペアリング ID を読み込めませんでした: 
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Couldn't load this invitation"
 msgstr "この招待を読み込めませんでした"
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Couldn't load your account"
+msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
@@ -4096,8 +4108,8 @@ msgid "Enter recovery phrase"
 msgstr "リカバリーフレーズを入力"
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
-msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
-msgstr "同期を最初に設定したときに保存した 24 語のリカバリーフレーズを入力してください。"
+#~ msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
+#~ msgstr "同期を最初に設定したときに保存した 24 語のリカバリーフレーズを入力してください。"
 
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/sync-setup/confirm-identity-code-step.tsx
@@ -4127,6 +4139,10 @@ msgstr ""
 #: src/components/sign-in-modal.tsx
 #~ msgid "Enter your code"
 #~ msgstr "コードを入力してください"
+
+#: src/components/sync-setup/recovery-key-entry-step.tsx
+msgid "Enter your current 24-word recovery phrase."
+msgstr ""
 
 #: src/components/onboarding/onboarding-name-step.tsx
 msgid "Enter your name"
@@ -7105,6 +7121,10 @@ msgstr "画面に表示されている選択肢からお選びください。"
 #: src/components/sync-setup/sync-setup-modal.tsx
 #~ msgid "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
 #~ msgstr "リカバリーキーは安全な場所に保管してください。すべてのデバイスを失った場合に、データへアクセスするために必要になります。"
+
+#: src/account-entry/use-account-entry-state.ts
+msgid "Please wait a moment before requesting another code."
+msgstr ""
 
 #: src/components/magic-link-verify.tsx
 msgid "Please wait while we verify your link."
@@ -11098,7 +11118,11 @@ msgid "We sent an 8-digit code to your account email. Enter it to permanently de
 msgstr ""
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+#~ msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+#~ msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "We'll secure your synced content with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
 msgstr ""
 
 #: src/components/sso-sign-in/sso-email-code-page.tsx
@@ -11503,8 +11527,8 @@ msgstr "チャットと設定は次回のためにこのデバイスに残りま
 #~ msgstr "接続が切れているようです。再接続を待っています。"
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Your data is encrypted and ready to sync across your devices."
-msgstr ""
+#~ msgid "Your data is encrypted and ready to sync across your devices."
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"
@@ -11670,6 +11694,10 @@ msgstr "このデバイスを同期するリクエストが、別のデバイス
 
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."
+msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Your synced content is protected with end-to-end encryption."
 msgstr ""
 
 #: src/lib/tinfoil-auth.ts

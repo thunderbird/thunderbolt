@@ -1740,6 +1740,10 @@ msgstr "Revisa tu conexión y vuelve a abrir el archivo, o descárgalo para abri
 msgid "Check your connection and open the file again, or download it to open it in a word processor."
 msgstr "Revisa tu conexión y vuelve a abrir el archivo, o descárgalo para abrirlo en un procesador de textos."
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Check your connection and try again, or close this window to set up sync later."
+msgstr ""
+
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Check your connection and try again."
 msgstr "Comprueba tu conexión e inténtalo de nuevo."
@@ -2303,6 +2307,10 @@ msgstr ""
 msgid "Connect this provider on this device to add models."
 msgstr ""
 
+#: src/account-entry/account-entry-modal.tsx
+msgid "Connect to {appName}"
+msgstr ""
+
 #: src/components/server-connection/server-connection-form.tsx
 msgid "Connect to server"
 msgstr ""
@@ -2312,8 +2320,8 @@ msgid "Connect to the official Otari server."
 msgstr ""
 
 #: src/account-entry/account-entry-modal.tsx
-msgid "Connect to Thunderbolt"
-msgstr ""
+#~ msgid "Connect to Thunderbolt"
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-server-step.tsx
 #~ msgid "Connect to your organization's server."
@@ -3032,6 +3040,10 @@ msgstr "No se pudo cargar la identidad de emparejamiento de esta app: {error}"
 #: src/components/invite-accept/invite-accept-page.tsx
 msgid "Couldn't load this invitation"
 msgstr "No se pudo cargar esta invitación"
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Couldn't load your account"
+msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
@@ -4136,8 +4148,8 @@ msgid "Enter recovery phrase"
 msgstr "Introduce la frase de recuperación"
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
-msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
-msgstr "Introduce la frase de recuperación de 24 palabras que guardaste al configurar la sincronización."
+#~ msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
+#~ msgstr "Introduce la frase de recuperación de 24 palabras que guardaste al configurar la sincronización."
 
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/sync-setup/confirm-identity-code-step.tsx
@@ -4167,6 +4179,10 @@ msgstr ""
 #: src/components/sign-in-modal.tsx
 #~ msgid "Enter your code"
 #~ msgstr "Introduce tu código"
+
+#: src/components/sync-setup/recovery-key-entry-step.tsx
+msgid "Enter your current 24-word recovery phrase."
+msgstr ""
 
 #: src/components/onboarding/onboarding-name-step.tsx
 msgid "Enter your name"
@@ -7145,6 +7161,10 @@ msgstr "Elige una de las opciones de la pantalla."
 #: src/components/sync-setup/sync-setup-modal.tsx
 #~ msgid "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
 #~ msgstr "Guarda tu clave de recuperación en un lugar seguro. La necesitarás para acceder a tus datos si algún día pierdes todos tus dispositivos."
+
+#: src/account-entry/use-account-entry-state.ts
+msgid "Please wait a moment before requesting another code."
+msgstr ""
 
 #: src/components/magic-link-verify.tsx
 msgid "Please wait while we verify your link."
@@ -11138,7 +11158,11 @@ msgid "We sent an 8-digit code to your account email. Enter it to permanently de
 msgstr ""
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+#~ msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+#~ msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "We'll secure your synced content with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
 msgstr ""
 
 #: src/components/sso-sign-in/sso-email-code-page.tsx
@@ -11543,8 +11567,8 @@ msgstr "Tus chats y ajustes seguirán en este dispositivo para la próxima vez."
 #~ msgstr "Parece que tu conexión se ha caído. Esperando a que vuelva."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Your data is encrypted and ready to sync across your devices."
-msgstr ""
+#~ msgid "Your data is encrypted and ready to sync across your devices."
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"
@@ -11710,6 +11734,10 @@ msgstr "Otro dispositivo denegó tu solicitud para sincronizar este dispositivo.
 
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."
+msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Your synced content is protected with end-to-end encryption."
 msgstr ""
 
 #: src/lib/tinfoil-auth.ts

@@ -67,6 +67,23 @@ type SignInModalProviderProps = {
   children: ReactNode
 }
 
+// A successful sign-in can briefly leave the previous (empty or anonymous) session
+// in the store. Bound that transition even when a refresh never settles.
+const useSessionLookupTimeout = (waiting: boolean) => {
+  const [timedOut, setTimedOut] = useState(false)
+  if (!waiting && timedOut) {
+    setTimedOut(false)
+  }
+  useEffect(() => {
+    if (!waiting) {
+      return
+    }
+    const timer = setTimeout(() => setTimedOut(true), 15_000)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return timedOut
+}
+
 export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   const [signInOpen, setSignInOpen] = useState(false)
   const [syncSetupOpen, setSyncSetupOpen] = useState(false)
@@ -76,10 +93,19 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
 
   const openSignInModal = () => setSignInOpen(true)
 
-  const { data: session, isPending: sessionPending } = useAuth().useSession()
+  const {
+    data: session,
+    isPending: sessionPending,
+    isRefetching,
+    error: sessionError,
+    refetch,
+  } = useAuth().useSession()
   const isSignedIn = !sessionPending && !!session?.user && !session.user.isAnonymous
   const syncSetupPending = useLocalSettingsStore((state) => state.syncSetupPending)
   const syncSetupActive = syncSetupPending || syncSetupOpen
+  const waitingForSession = syncSetupPending && !isSignedIn
+  const lookupTimedOut = useSessionLookupTimeout(waitingForSession)
+  const lookupFailed = waitingForSession && (lookupTimedOut || (!sessionPending && !isRefetching && !!sessionError))
   if (syncSetupActive && signInOpen) {
     setSignInOpen(false)
     dismissRedirectsToLoggedOutRef.current = false
@@ -179,7 +205,13 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
       <SyncSetupModal
         open={syncSetupActive}
         checking={syncSetupPending && !syncSetupOpen}
-        onOpenChange={setSyncSetupOpen}
+        onRetrySession={lookupFailed ? () => void refetch() : undefined}
+        onOpenChange={(open) => {
+          if (!open && syncSetupPending) {
+            useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+          }
+          setSyncSetupOpen(open)
+        }}
         onComplete={handleSyncSetupComplete}
       />
     </SignInModalContext.Provider>

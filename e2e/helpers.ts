@@ -33,12 +33,15 @@ export const createOtpCooldown = (
 const otpCooldown = createOtpCooldown()
 
 /** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
-const dismissAutomaticSyncSetup = async (page: Page) => {
+export const dismissAutomaticSyncSetup = async (page: Page) => {
   await page.addLocatorHandler(
-    page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true }),
-    async (dialog) => {
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    page
+      .getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+      .getByRole('button', { name: 'Close', exact: true }),
+    async (close) => {
+      await close.click()
     },
+    { times: 1 },
   )
 }
 
@@ -82,7 +85,6 @@ export const loginViaEmailCode = async (page: Page, email?: string) => {
  * (auto-approves) -> backend callback -> token exchange -> session -> app
  */
 export const loginViaOidc = async (page: Page) => {
-  await dismissAutomaticSyncSetup(page)
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })
@@ -93,7 +95,6 @@ export const loginViaOidc = async (page: Page) => {
  * (auto-generates SAMLResponse) -> POST to ACS -> session -> app
  */
 export const loginViaSaml = async (page: Page) => {
-  await dismissAutomaticSyncSetup(page)
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })

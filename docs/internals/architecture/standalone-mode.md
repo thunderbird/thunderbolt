@@ -22,9 +22,9 @@ backend requests.
 
 Server selection validates an HTTP(S) URL and fetches its public `/v1/config`
 before saving it. Old auth tokens and cached sessions are cleared before the
-first connection. An unused server can be changed without deleting local data through
-development settings. Normal account entry has no server selector or URL field;
-choosing own-AI setup clears an unused server configuration.
+first connection. Development settings allow a server address when none is configured.
+Normal account entry has no server selector or URL field. Choosing a personal provider
+during onboarding clears an unused server configuration.
 Once a server has authenticated an account, changing it requires the existing
 account/data teardown flow. HTTP and auth providers rebind on first connection,
 including clients already captured by open chats.
@@ -54,7 +54,7 @@ Local mode normally opens the app directly, with onboarding when setup is unfini
 A server-configured consumer web build redirects signed-out visitors to `/sign-in`.
 Consumer sign-out returns to the local app when local mode is active, including
 after deleting local data. Other signed-out consumer clients open `/sign-in`,
-which contains only the email sign-in form. Onboarding offers the account-free
+which offers email and, when available, passkey sign-in. Onboarding offers the account-free
 provider path, and the in-app sign-in modal remains available during local use.
 Enterprise SSO retains its `/signed-out` screen.
 

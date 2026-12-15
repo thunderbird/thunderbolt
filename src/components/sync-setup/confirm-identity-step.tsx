@@ -28,7 +28,7 @@ export const ConfirmIdentityStep = ({ onConfirmed, onSkip, layout = 'inline' }: 
   const { email, state, actions } = useConfirmIdentityState({ onConfirmed })
   const isLocalhost = isLocalhostUrl(useLocalSettingsStore((s) => s.cloudUrl))
 
-  if (state.status === 'sent' || state.status === 'verifying') {
+  if (state.status === 'sent' || state.status === 'resending' || state.status === 'verifying') {
     return (
       <ConfirmIdentityCodeStep
         email={email}

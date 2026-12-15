@@ -34,6 +34,7 @@ import {
   createAuthClientInstance,
   hydrateSessionFromCache,
   subscribeSessionCachePersist,
+  requestSyncOnSignIn,
   standaloneAuthFetch,
   type AuthClient,
 } from './auth-context'
@@ -50,7 +51,6 @@ import * as encryption from '@/services/encryption'
 import { spyOn } from 'bun:test'
 import { createElement } from 'react'
 import { createAuthClient } from 'better-auth/react'
-import { requestSyncOnSignIn } from './auth-context'
 import { getClock } from '@/testing-library'
 
 const authTokenKey = 'thunderbolt_auth_token'

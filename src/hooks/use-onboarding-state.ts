@@ -81,7 +81,7 @@ export const selectOnboardingNavigation = (
   return {
     canGoBack: steps.indexOf(state.currentStep) > 0,
     canGoNext: canContinue(),
-    canSkip: steps.indexOf(state.currentStep) > 0 && state.currentStep !== onboardingStepCount,
+    canSkip: steps.indexOf(state.currentStep) > 0 && ![8, 11, onboardingStepCount].includes(state.currentStep),
   }
 }
 
@@ -221,10 +221,7 @@ export const useOnboardingState = ({
       if (!attempt.isCurrent()) {
         return
       }
-      const step =
-        direction === 'skip' && current.currentStep === 8
-          ? 3
-          : steps[Math.max(0, Math.min(stepIndex + (direction === 'back' ? -1 : 1), steps.length - 1))]
+      const step = steps[Math.max(0, Math.min(stepIndex + (direction === 'back' ? -1 : 1), steps.length - 1))]
       const clearName = direction === 'skip' && current.currentStep === 3
       // Skipping the name and advancing are one persisted operation.
       await updateSettings(db, {

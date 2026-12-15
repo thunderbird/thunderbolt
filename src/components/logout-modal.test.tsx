@@ -256,6 +256,7 @@ describe('LogoutModal', () => {
       })
       expect(mockReplace).toHaveBeenCalledWith('/')
       expect(useLocalSettingsStore.getState().localMode).toBe(true)
+      expect(useLocalSettingsStore.getState().cloudUrl).toBe(option === 'delete' ? '' : 'https://api.test/v1')
     })
   })
 

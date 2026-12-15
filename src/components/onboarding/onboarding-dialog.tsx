@@ -13,6 +13,7 @@ import type { OAuthProvider } from '@/lib/auth'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSettings } from '@/hooks/use-settings'
 import { onboardingStepCount, useOnboardingState } from '@/hooks/use-onboarding-state'
+import { OnboardingAccountStep } from './onboarding-account-step'
 import { OnboardingPrivacyStep } from './onboarding-privacy-step'
 import { OnboardingAuthStep } from './onboarding-auth-step'
 import { OnboardingNameStep } from './onboarding-name-step'
@@ -94,7 +95,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const shouldOfferPasskeyStep = accountPasskey.isSettled && !accountPasskey.isUnavailable && !accountPasskey.passkey
 
   useEffect(() => {
-    if (isOpen && state.currentStep === 1) {
+    if (isOpen && state.currentStep === 8) {
       return preloadInBackground([loadOnboardingModelStep])
     }
     if (isOpen && state.currentStep === 9) {
@@ -129,6 +130,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const [isNavigating, startNavigation] = useTransition()
   const [completionError, setCompletionError] = useState<string | null>(null)
   const donationMutation = useMutation({ mutationFn: (enabled: boolean) => dataCollection.setValue(enabled) })
+  const stepHasNavigation = state.currentStep === 8 || state.currentStep === 9 || state.currentStep === 10
   const isCelebration = state.currentStep === onboardingStepCount
   const isBusy = isNavigating || state.isSubmittingName || state.isSubmittingLocation
   const continueDisabled =
@@ -205,19 +207,14 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
         <div className="relative flex w-full shrink-0 items-center justify-center px-4 pb-2">
           <StepIndicators currentStep={stepIndex + 1} totalSteps={totalSteps} />
         </div>
-        {state.currentStep === 8 || state.currentStep === 9 || state.currentStep === 10 ? (
+        {stepHasNavigation ? (
           <Suspense fallback={<Loader2 className="size-6 animate-spin self-center text-muted-foreground" />}>
-            {state.currentStep === 8 || state.currentStep === 9 ? (
-              <OnboardingModelStep
-                key={state.currentStep}
-                initialView={state.currentStep === 8 ? 'cloud' : 'choices'}
-                onBack={handleBackAction}
-                onContinue={actions.nextStep}
-                onOwnAi={actions.nextStep}
-                onSkip={actions.skipStep}
-              />
-            ) : (
-              <OnboardingSearchStep onBack={handleBackAction} onContinue={actions.nextStep} onSkip={actions.skipStep} />
+            {state.currentStep === 8 && <OnboardingAccountStep onBack={handleBackAction} onOwnAi={handleContinue} />}
+            {state.currentStep === 9 && (
+              <OnboardingModelStep onBack={handleBackAction} onContinue={handleContinue} onSkip={handleSkipAction} />
+            )}
+            {state.currentStep === 10 && (
+              <OnboardingSearchStep onBack={handleBackAction} onContinue={handleContinue} onSkip={handleSkipAction} />
             )}
           </Suspense>
         ) : (
@@ -265,14 +262,14 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
                 <Trans>Could not save your preference. Please try again.</Trans>
               </p>
             )}
-            {completionError && (
-              <p role="alert" className="text-sm text-destructive">
-                {completionError}
-              </p>
-            )}
           </div>
         )}
-        {state.currentStep !== 8 && state.currentStep !== 9 && state.currentStep !== 10 && (
+        {completionError && (
+          <p role="alert" className="px-6 pt-2 text-sm text-destructive">
+            {completionError}
+          </p>
+        )}
+        {!stepHasNavigation && (
           <div className="relative flex w-full shrink-0 px-5 pt-2">
             <OnboardingActionButtons
               onBack={isCelebration ? undefined : state.canGoBack ? handleBackAction : undefined}
@@ -280,7 +277,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
               onContinue={handleContinue}
               showBack={isCelebration ? false : state.canGoBack}
               backDisabled={isBusy}
-              showSkip={isCelebration || state.currentStep === 11 ? false : state.canSkip}
+              showSkip={state.canSkip}
               skipDisabled={
                 isBusy ||
                 (state.currentStep === 2 && state.isProviderConnected) ||

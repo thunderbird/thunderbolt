@@ -93,7 +93,7 @@ export const RecoveryKeyDisplayStep = ({
           <p className="text-sm font-medium leading-relaxed">{recoveryKey}</p>
         </div>
 
-        <Button variant="outline" className="w-full" onClick={handleCopy}>
+        <Button variant="outline" className="w-full" onClick={handleCopy} disabled={busy}>
           {copyState === 'copied' ? (
             <>
               <Check className="size-4 mr-2" />

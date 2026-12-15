@@ -403,6 +403,7 @@ describe('standalone flow', () => {
       await result.current.actions.nextStep()
     })
     expect(result.current.state.currentStep).toBe(8)
+    expect(result.current.state.canSkip).toBe(false)
     await act(async () => {
       await result.current.actions.nextStep()
     })

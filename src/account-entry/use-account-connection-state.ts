@@ -15,9 +15,10 @@ import {
   canChangeServer,
   connectToServer,
   disconnectUnclaimedServer,
+  normalizeServerUrl,
   ServerVersionUnsupportedError,
 } from '@/lib/server-connection'
-import { getLocalSetting } from '@/stores/local-settings-store'
+import { getLocalSetting, isCurrentServer } from '@/stores/local-settings-store'
 import { useAccountEntryState } from '@/account-entry/use-account-entry-state'
 
 /** Uses Cloud for new installs and preserves the server of an already configured device. */
@@ -33,7 +34,7 @@ export const useAccountConnectionState = (
     setError(null)
     try {
       const current = getLocalSetting('cloudUrl')
-      const target = current || thunderboltCloudUrl
+      const target = current || normalizeServerUrl(thunderboltCloudUrl)
       if (!current) {
         await connect(target, undefined, signal)
       }
@@ -43,7 +44,9 @@ export const useAccountConnectionState = (
         return null
       }
       // The provider may not have rendered the newly connected server yet.
-      return current ? httpClient : createAuthenticatedClient(target, getAuthToken, { fetch })
+      return current
+        ? httpClient
+        : createAuthenticatedClient(target, getAuthToken, { fetch, isCurrent: () => isCurrentServer(target) })
     } catch (cause) {
       if (!signal.aborted) {
         setError(

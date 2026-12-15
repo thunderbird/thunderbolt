@@ -10,7 +10,6 @@ type SignInFrameWindow = typeof window & { signInDialogHeadings: string[] }
 /** Reopen the sync wizard after the generic sign-in helper defers it. */
 const openSyncWizard = async (page: Page, additional = false) => {
   const dialog = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-  await page.removeLocatorHandler(dialog)
   await page.goto('/settings/preferences')
   await page.getByRole('switch', { name: 'Sync This Device With Cloud' }).click()
   await expect(
@@ -92,7 +91,10 @@ for (const viewport of [
         await expect(wizard.getByRole('heading', { name: 'Approve this device' })).toBeVisible()
         await recover.click()
         await wizard.getByRole('textbox').fill(recoveryPhrase)
-        await secondPage.screenshot({ path: testInfo.outputPath('sync-recovery-entry.png') })
+        await secondPage.screenshot({
+          path: testInfo.outputPath('sync-recovery-entry.png'),
+          mask: [wizard.getByRole('textbox')],
+        })
         await wizard.getByRole('button', { name: 'Submit' }).click()
         await expect(wizard.getByRole('heading', { name: 'Sync is on' })).toBeVisible()
         await expect.poll(() => wizard.boundingBox()).toEqual(bounds)

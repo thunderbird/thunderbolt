@@ -276,7 +276,6 @@ describe('sync setup operation outcomes', () => {
     }),
     ensure: spyOn(encryptionService, 'ensureV2Encryption').mockResolvedValue({ outcome: 'awaiting-approval' }),
     bootstrap: spyOn(encryptionService, 'completeFirstDeviceSetup').mockResolvedValue('recovery phrase'),
-    canary: spyOn(encryptionApi, 'checkCanaryExists').mockResolvedValue(true),
     recover: spyOn(encryptionService, 'recoverWithKey').mockResolvedValue({ outcome: 'recovered' }),
     stepUpRequest: spyOn(encryptionService, 'requestV1RecoveryCode').mockResolvedValue(undefined),
     approve: spyOn(encryptionService, 'checkApprovalAndUnwrap').mockResolvedValue(true),
@@ -348,6 +347,17 @@ describe('sync setup operation outcomes', () => {
     await act(async () => result.current.completeSetup())
     expect(onComplete).toHaveBeenCalledTimes(1)
     expect([...new Set(renderedSteps)]).toEqual(['intro', 'recovery-key-display', 'setup-complete'])
+  })
+
+  it('makes activation retryable when a migration supersedes entry preparation', async () => {
+    enableSync.mockRejectedValueOnce(new Error('Offline'))
+    const { result } = mount()
+    await act(async () => result.current.completeMigration())
+    expect(result.current.entryChecked).toBe(true)
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.error).toBe('Offline')
+    await act(async () => result.current.completeSetup())
+    expect(result.current.step).toBe('setup-complete')
   })
 
   it('routes a trusted device directly to the optional passkey without flashing success', async () => {
@@ -494,9 +504,9 @@ describe('sync setup operation outcomes', () => {
       spies.metadata.mockRejectedValueOnce(httpError(404))
       spies.bootstrap.mockRejectedValueOnce(httpError(403))
       if (canary === 'failed') {
-        spies.canary.mockRejectedValueOnce(new Error('offline'))
-      } else {
-        spies.canary.mockResolvedValueOnce(canary)
+        spies.metadata.mockRejectedValueOnce(new Error('offline'))
+      } else if (!canary) {
+        spies.metadata.mockRejectedValueOnce(httpError(404))
       }
       const { result } = mount()
       await act(async () => result.current.continueIntro())
@@ -504,7 +514,7 @@ describe('sync setup operation outcomes', () => {
       expect(result.current.step).toBe(canary === true ? 'approval-waiting' : 'intro')
       expect(result.current.error).toBe(
         canary === false
-          ? 'Request failed with status 403'
+          ? 'Failed to set up encryption'
           : canary === 'failed'
             ? "Couldn't check sync setup. Please try again."
             : null,

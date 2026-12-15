@@ -35,7 +35,9 @@ export const signOutAndLeave = async (authClient: AuthClient, clearLocal: () => 
 
   if (localMode && !isSsoMode()) {
     // Deleting local data resets settings; the choice to continue locally survives this logout.
-    useLocalSettingsStore.getState().setLocalSetting('localMode', true)
+    if (!getLocalSetting('localMode')) {
+      useLocalSettingsStore.setState({ cloudUrl: '', localMode: true, serverHasAuthenticated: false })
+    }
   }
   window.location.replace(isSsoMode() ? '/signed-out' : localMode ? '/' : '/sign-in')
   return true

@@ -10,8 +10,6 @@ import { OtariConnection } from '@/components/otari-connection'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Loader2, Monitor } from 'lucide-react'
 import { AppLogo } from '@/components/app-logo'
-import { AccountEntryForm } from '@/account-entry/account-entry-form'
-import { useAccountConnectionState } from '@/account-entry/use-account-connection-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -29,8 +27,6 @@ type OnboardingModelStepProps = {
   onBack?: () => void
   onContinue?: () => void
   onSkip?: () => void
-  onOwnAi?: () => void
-  initialView?: 'cloud' | 'choices'
 }
 
 const OnboardingModelStep = (props: OnboardingModelStepProps) => {
@@ -53,27 +49,21 @@ const OnboardingModelStepContent = ({
   onBack,
   onContinue,
   onSkip,
-  onOwnAi,
-  initialView = 'choices',
   otariEnabled,
   modelState,
 }: OnboardingModelStepProps & { otariEnabled: boolean; modelState: ReturnType<typeof useOnboardingModelState> }) => {
   const { t } = useLingui()
   const addProviderFormId = useId()
   const { connectedProviders, disconnectProvider } = modelState
-  const serverState = useAccountConnectionState()
   const state = useOnboardingProviderState(
     connectedProviders,
     undefined,
     onContinue,
     otariEnabled && (getOtariBrowserReturn('onboarding') || getOtariBrowserDraft('onboarding'))
       ? { initialProvider: 'otari', initialView: 'otari' }
-      : {
-          initialProvider: connectedProviders[0] ?? 'openrouter',
-          initialView,
-        },
+      : {},
   )
-  const busy = state.isConnecting || state.isDisconnecting || state.addForm.isPending || serverState.isBusy
+  const busy = state.isConnecting || state.isDisconnecting || state.addForm.isPending
   const isConnectionStep = state.view === 'openrouter' || state.view === 'tinfoil'
   const addProviderDisabled = shouldDisableAddModel({
     isPending: state.addForm.isPending,
@@ -83,16 +73,7 @@ const OnboardingModelStepContent = ({
   })
   const providerName = state.provider === 'tinfoil' ? 'Tinfoil' : 'OpenRouter'
   const back = () => {
-    if (state.view === 'cloud') {
-      if (serverState.isBusy) {
-        return
-      }
-      const isCheckingEmail = serverState.waitlist.state.status === 'checkEmail'
-      serverState.goBack()
-      if (!isCheckingEmail) {
-        onBack?.()
-      }
-    } else if (state.view === 'choices') {
+    if (state.view === 'choices') {
       onBack?.()
     } else if (state.view === 'manual' || state.showApiKey) {
       state.cancelConnection()
@@ -163,15 +144,6 @@ const OnboardingModelStepContent = ({
                 />
               </fieldset>
             </>
-          )}
-          {state.view === 'cloud' && (
-            <AccountEntryForm
-              serverState={serverState}
-              onOwnAi={() => {
-                serverState.leaveSignIn()
-                onOwnAi?.()
-              }}
-            />
           )}
           {isConnectionStep && (
             <>
@@ -298,15 +270,12 @@ const OnboardingModelStepContent = ({
           onContinue={state.view === 'other' ? undefined : state.continueSelection}
           continueForm={state.view === 'other' ? addProviderFormId : undefined}
           onSkip={() => {
-            if (serverState.isBusy) {
-              return
-            }
             state.cancelConnection()
             onSkip?.()
           }}
           showBack
-          showSkip={Boolean(onSkip) && state.view !== 'cloud'}
-          skipDisabled={state.isDisconnecting || state.addForm.isPending || serverState.isBusy}
+          showSkip={Boolean(onSkip)}
+          skipDisabled={state.isDisconnecting || state.addForm.isPending}
           showContinue={state.view === 'choices' || state.view === 'other' || isConnectionStep}
           backDisabled={busy}
           continueDisabled={

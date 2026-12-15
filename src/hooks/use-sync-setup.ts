@@ -33,7 +33,7 @@ import {
 } from '@/services/encryption'
 import { kdfSaltRequiresContinuity } from '@/crypto/kdf-salt'
 import { getPasskeyPrfOutput, isPasskeyCancellation, usePasskeyAvailable } from '@/lib/passkey'
-import { checkCanaryExists, fetchEncryptionMetadataOrNull } from '@/api/encryption'
+import { fetchEncryptionMetadataOrNull } from '@/api/encryption'
 import type { EncryptionMetadataResponse } from '@shared/e2ee-types'
 
 type SyncSetupStep =
@@ -63,6 +63,7 @@ type SyncSetupState = {
   stepUpOtp: string
   stepUpError: string | null
   approvalError: string | null
+  registered: boolean
   approvalFingerprint: string
   isLoading: boolean
   error: string | null
@@ -71,6 +72,7 @@ type SyncSetupState = {
 type SyncSetupAction =
   | { type: 'SET_APPROVAL_FINGERPRINT'; payload: string }
   | { type: 'CONTINUE_INTRO' }
+  | { type: 'DEVICE_REGISTERED' }
   | { type: 'ENTRY_READY' }
   | { type: 'DETECTED_ADDITIONAL_DEVICE' }
   | { type: 'RETURN_TO_APPROVAL' }
@@ -108,6 +110,7 @@ export const initialState: SyncSetupState = {
   stepUpOtp: '',
   stepUpError: null,
   approvalError: null,
+  registered: false,
   approvalFingerprint: '',
   isLoading: false,
   error: null,
@@ -119,6 +122,8 @@ export const reducer = (state: SyncSetupState, action: SyncSetupAction): SyncSet
     return state
   }
   switch (action.type) {
+    case 'DEVICE_REGISTERED':
+      return { ...state, registered: true }
     case 'ENTRY_READY':
       return { ...state, entryChecked: true, isLoading: false }
     case 'SET_APPROVAL_FINGERPRINT':
@@ -355,7 +360,7 @@ export const useSyncSetup = ({
       // A second device may have bootstrapped the account while this one was registering.
       if (err instanceof HttpError && err.response.status === 403) {
         try {
-          if (await checkCanaryExists(httpClient)) {
+          if (await readMetadata()) {
             update({ type: 'DETECTED_ADDITIONAL_DEVICE' })
             return 'additional-device'
           }
@@ -385,6 +390,7 @@ export const useSyncSetup = ({
           if (!isCurrent()) {
             return { outcome: 'error', passkeySlotCredentialId: null }
           }
+          update({ type: 'DEVICE_REGISTERED' })
           update({ type: 'SET_APPROVAL_FINGERPRINT', payload: await getThisDeviceApprovalFingerprint() })
           const metadata = await readMetadata()
           if (!isCurrent()) {
@@ -708,6 +714,7 @@ export const useSyncSetup = ({
   // A headless migration owns the new phrase and supersedes any in-flight wizard operation.
   const completeMigration = () => {
     operation.cancel()
+    dispatch({ type: 'ENTRY_READY' })
     return completeSetup()
   }
   const deviceDenied = () => updateWhileIdle({ type: 'DEVICE_DENIED' })

@@ -5,6 +5,7 @@
 import { Trans } from '@lingui/react/macro'
 import { AccountEntryForm } from '@/account-entry/account-entry-form'
 import { useAccountConnectionState } from '@/account-entry/use-account-connection-state'
+import { useAppName } from '@/lib/branding-selectors'
 import { BackButton } from '@/components/ui/back-button'
 import { connectionModalSurfaceClass } from '@/components/ui/modal-styles'
 import {
@@ -22,6 +23,7 @@ type AccountEntryModalProps = {
 }
 
 const AccountEntryModalContent = ({ onOpenChange, onAuthenticated }: Omit<AccountEntryModalProps, 'open'>) => {
+  const appName = useAppName()
   const state = useAccountConnectionState(undefined, {
     onSignInSuccess: onAuthenticated ?? (() => onOpenChange(false)),
   })
@@ -29,7 +31,7 @@ const AccountEntryModalContent = ({ onOpenChange, onAuthenticated }: Omit<Accoun
     <>
       <ResponsiveModalHeader className="sr-only">
         <ResponsiveModalTitle>
-          <Trans>Connect to Thunderbolt</Trans>
+          <Trans>Connect to {appName}</Trans>
         </ResponsiveModalTitle>
         <ResponsiveModalDescription>
           <Trans>Continue with your email address.</Trans>

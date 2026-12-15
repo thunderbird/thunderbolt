@@ -131,6 +131,22 @@ describe('useAccountEntryState — returning-user onboarding', () => {
     )
   })
 
+  it('explains the cooldown when a new code was requested too soon', async () => {
+    const request = mock(async () => Response.json({ success: true, challengeToken: 'original' }))
+    const httpClient = createClient({ prefixUrl: 'https://test-api.local', fetch: request })
+    const { result } = renderHook(() => useAccountEntryState({ authClient: createMockAuthClient() }), {
+      wrapper: createTestProvider({ httpClient }),
+    })
+    act(() => result.current.actions.setEmail('test@example.com'))
+    await act(() => result.current.actions.handleSubmit({ preventDefault() {} } as FormEvent))
+    request.mockResolvedValueOnce(Response.json({ error: 'code_already_sent' }, { status: 429 }))
+    await act(async () => {
+      await result.current.actions.handleResend()
+    })
+    expect(result.current.state.status).toBe('checkEmail')
+    expect(result.current.state.errorMessage).toContain('Please wait')
+  })
+
   it('cancels a pending resend when returning to email', async () => {
     const response = Promise.withResolvers<Response>()
     const request = mock(async () => Response.json({ success: true, challengeToken: 'original' }))

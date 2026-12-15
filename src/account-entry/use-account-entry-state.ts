@@ -15,7 +15,7 @@ import { isPasskeyCancellation, signInWithPasskey } from '@/lib/passkey'
 import { isValidEmailFormat } from '@/lib/utils'
 import { useReducer, type FormEvent } from 'react'
 import { useAuthAttempt } from '@/hooks/use-auth-attempt'
-import type { HttpClient } from '@/lib/http'
+import { HttpError, type HttpClient } from '@/lib/http'
 
 const joinFailed = msg`Something went wrong. Please try again.`
 const resendFailed = msg`Failed to resend verification code. Please check your connection.`
@@ -140,7 +140,7 @@ export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: U
         return false
       }
       const response = await client
-        .post('waitlist/join', { json: { email: trimmedEmail }, signal: attempt.signal })
+        .post('waitlist/join', { json: { email: trimmedEmail }, signal: attempt.signal, timeout: 15_000 })
         .json<Partial<WaitlistJoinResponse>>()
 
       if (attempt.isCurrent()) {
@@ -149,11 +149,17 @@ export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: U
       }
       return false
     } catch (error) {
-      if (!attempt.isCancellation(error)) {
+      const rateLimited = error instanceof HttpError && error.response.status === 429
+      if (!rateLimited && !attempt.isCancellation(error)) {
         console.error('Waitlist join error:', error)
       }
       if (attempt.isCurrent()) {
-        dispatch({ type: resend ? 'RESEND_ERROR' : 'JOIN_ERROR', payload: i18n._(resend ? resendFailed : joinFailed) })
+        const message = rateLimited
+          ? msg`Please wait a moment before requesting another code.`
+          : resend
+            ? resendFailed
+            : joinFailed
+        dispatch({ type: resend ? 'RESEND_ERROR' : 'JOIN_ERROR', payload: i18n._(message) })
       }
       attempt.finish('failed')
       return false

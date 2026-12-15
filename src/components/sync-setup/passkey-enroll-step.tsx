@@ -18,7 +18,7 @@ type PasskeyEnrollStepProps = {
   /** Leaves the step — after enrolling, after skipping, or after a passkey that can't unlock sync. */
   onDone: () => void
   /** Reports an enrollment in flight, so the modal can't be closed mid-way. */
-  onBusyChange: (isBusy: boolean) => void
+  onBusyChange?: (isBusy: boolean) => void
 }
 
 /**
@@ -66,7 +66,7 @@ export const PasskeyEnrollStep = ({
         )
       }
       actions={
-        status === 'no-prf' ? (
+        status === 'no-prf' || status === 'enrolled' ? (
           <Button onClick={onDone} isLoading={isFinishing}>
             <Trans>Continue</Trans>
           </Button>

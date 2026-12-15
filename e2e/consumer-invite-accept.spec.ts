@@ -38,6 +38,8 @@ test('an invitation link offers the email code for the invited address and signs
   // A complete code verifies on its own, and a successful sign-in goes straight into the app.
   await page.locator('input[data-input-otp]').fill('12345678')
 
+  const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+  await setup.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   expect(errors).toEqual([])
 })

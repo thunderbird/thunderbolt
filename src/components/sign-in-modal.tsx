@@ -21,7 +21,7 @@ type SignInModalProps = {
   onSuccess?: () => void
 }
 
-/** All email sign-in entry points share the account form; managed servers retain SSO. */
+/** Consumer sign-in uses the shared account form and managed servers retain SSO. */
 export const SignInModal = ({ open, onOpenChange, onSuccess }: SignInModalProps) => {
   if (!isSsoMode()) {
     return <AccountEntryModal open={open} onOpenChange={onOpenChange} onAuthenticated={onSuccess} />

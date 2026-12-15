@@ -153,9 +153,9 @@ full env table are in [Self-hosting § Configuration](../../self-hosting/configu
 
 ### Anonymous previews keep account entry available
 
-`VITE_BYPASS_WAITLIST=true` paired with `VITE_AUTH_ENABLE_ANONYMOUS=true` lets the gate create a guest
-session. With the bypass flag alone, signed-out visitors use `/sign-in`; the route is always present in consumer
-builds, so this combination no longer redirects to a missing page.
+`VITE_BYPASS_WAITLIST=true` lets the gate create a guest session when the server allows anonymous access
+(`AUTH_ALLOW_ANONYMOUS=true`). The client uses `VITE_AUTH_ENABLE_ANONYMOUS` only when `/config` omits
+`authAllowAnonymous`. Otherwise, signed-out visitors use `/sign-in`.
 
 ### Render PR previews
 

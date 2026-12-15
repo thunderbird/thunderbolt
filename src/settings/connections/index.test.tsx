@@ -47,6 +47,8 @@ import * as platform from '@/lib/platform'
 import * as chatgptAuth from '@/providers/chatgpt-auth'
 import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
+import { AuthProvider, SignInModalProvider } from '@/contexts'
+import { createMockAuthClient } from '@/test-utils/auth-client'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
 
@@ -678,7 +680,11 @@ describe('ConnectionsPage list', () => {
           path="/"
           element={
             <CreateItemProvider>
-              <ChatModelSetup />
+              <AuthProvider authClient={createMockAuthClient()}>
+                <SignInModalProvider>
+                  <ChatModelSetup />
+                </SignInModalProvider>
+              </AuthProvider>
               <LazyCreateItemHost />
             </CreateItemProvider>
           }
@@ -691,7 +697,7 @@ describe('ConnectionsPage list', () => {
       },
     )
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
       await getClock().runAllAsync()
     })
     expect(await waitForElement(() => screen.queryByRole('heading', { name: 'New Connection' }))).toBeVisible()

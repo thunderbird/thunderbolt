@@ -8,9 +8,9 @@ import { Suspense } from 'react'
 import { Outlet } from 'react-router'
 
 /**
- * Full-screen layout for waitlist pages.
+ * Full-screen account entry with safe area handling for mobile.
  */
-export const WaitlistLayout = () => {
+export const AccountEntryLayout = () => {
   return (
     <AuthScreenFrame>
       <Suspense fallback={<PageFallback />}>
@@ -19,5 +19,3 @@ export const WaitlistLayout = () => {
     </AuthScreenFrame>
   )
 }
-
-export default WaitlistLayout

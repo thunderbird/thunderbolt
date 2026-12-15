@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
 const e2eSignInCode = '12345678'
@@ -32,12 +32,26 @@ export const createOtpCooldown = (
 
 const otpCooldown = createOtpCooldown()
 
+/** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
+export const dismissAutomaticSyncSetup = async (page: Page) => {
+  await page.addLocatorHandler(
+    page
+      .getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+      .getByRole('button', { name: 'Close', exact: true }),
+    async (close) => {
+      await close.click()
+    },
+    { times: 1 },
+  )
+}
+
 /**
  * Signs in up to the code and awaits nothing after it, so it works with onboarding on. Signing in again with the same
  * address first waits out the backend's cooldown. Returns the address.
  */
 export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUID()}@thunderbolt.test`) => {
-  await page.goto('/')
+  await dismissAutomaticSyncSetup(page)
+  await page.goto('/sign-in')
   await otpCooldown.wait(email)
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
   const codeRequested = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/waitlist/join')
@@ -54,10 +68,6 @@ export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUI
  * Pass the email a previous call returned to sign a second browser context into the same account.
  */
 export const loginViaEmailCode = async (page: Page, email?: string) => {
-  // Returning users can see this dialog after the chat has already rendered.
-  await page.addLocatorHandler(page.getByRole('dialog', { name: 'Welcome', exact: true }), async (dialog) => {
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
-  })
   const signedIn = await enterEmailCode(page, email)
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   return signedIn
@@ -88,6 +98,23 @@ export const loginViaSaml = async (page: Page) => {
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * Both the full-screen mobile dialog and the desktop card center the email field in the viewport.
+ * Wait for the opening animation and the mobile breakpoint to settle after a resize.
+ */
+export const expectCenteredAccountDialog = async (dialog: Locator, width: number) => {
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(width < 768 ? width : 512)
+  const field = dialog.getByRole('textbox', { name: 'Email', exact: true })
+  await expect
+    .poll(async () =>
+      field.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2)
+      }),
+    )
+    .toBeLessThan(1)
 }
 
 /** Open the chat sidebar when the mobile drawer is closed; desktop already renders it. */

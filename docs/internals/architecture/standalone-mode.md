@@ -10,7 +10,7 @@ Fresh native installations start with an empty device-local `cloudUrl` and
 `localMode: true`. Existing installations retain their saved URL. Managed SSO
 builds retain their configured deployment. Web builds honor
 `VITE_THUNDERBOLT_CLOUD_URL`; leaving it empty also starts a local installation.
-`VITE_THUNDERBOLT_CLOUD_SERVICE_URL` separately overrides the Cloud choice
+`VITE_THUNDERBOLT_CLOUD_SERVICE_URL` separately overrides the email sign-in
 destination for development without connecting a fresh install automatically.
 
 An empty `cloudUrl` means no server: config settles locally, auth reports no
@@ -22,9 +22,9 @@ backend requests.
 
 Server selection validates an HTTP(S) URL and fetches its public `/v1/config`
 before saving it. Old auth tokens and cached sessions are cleared before the
-first connection. An unused server can be changed without deleting local data. The Change server
-action reloads the app to discard pending authentication requests; backing out
-of Cloud selection also clears its unused configuration.
+first connection. Development settings allow a server address when none is configured.
+Normal account entry has no server selector or URL field. Choosing a personal provider
+during onboarding clears an unused server configuration.
 Once a server has authenticated an account, changing it requires the existing
 account/data teardown flow. HTTP and auth providers rebind on first connection,
 including clients already captured by open chats.
@@ -43,14 +43,23 @@ chosen server's SSO. A build pinned to enterprise SSO keeps that pin.
 
 ## Onboarding and providers
 
-Local onboarding separates the connection choice from capability setup. The
-three entry points are Cloud (show the embedded waitlist, with email
-OTP sign-in for approved users), Local (continue without a
-Thunderbolt server request), and Enterprise (show the server
-address form, also usable for self-hosting).
-The choice describes the whole environment, including tools and services, rather
-than treating standalone as a model-only product. No server is selected merely
-by opening this screen. Email-based server discovery is not part of this flow.
+After the first-run consent screen, onboarding offers **Continue with email** and
+**Use my own provider**. Email submission connects a fresh install to Thunderbolt
+Cloud, or uses its configured server. All submissions show the same neutral check-email
+screen; approved users can enter their code. The email screen has no Skip action.
+Choosing own AI opens provider setup, where Skip remains available. Opening the email screen alone does not
+select a server. Email-based enterprise server discovery is deferred.
+
+Local mode normally opens the app directly, with onboarding when setup is unfinished.
+A server-configured consumer web build redirects signed-out visitors to `/sign-in`.
+Consumer sign-out returns to the local app when local mode is active, including
+after deleting local data. Other signed-out consumer clients open `/sign-in`,
+which offers email and, when available, passkey sign-in. Onboarding offers the account-free
+provider path, and the in-app sign-in modal remains available during local use.
+Enterprise SSO retains its `/signed-out` screen.
+
+Reset Database preserves the device's standalone choice and starts at the app root.
+It clears a previously selected server along with the rest of the local data.
 
 Device setup offers a configured and tested model connection, with Skip available on provider selection and connection screens, followed by
 optional Exa, Brave, or Tavily search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization

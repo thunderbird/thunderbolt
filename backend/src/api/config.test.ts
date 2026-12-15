@@ -18,6 +18,17 @@ const fetchConfig = async (settings: Parameters<typeof createConfigRoutes>[0]) =
 
 describe('Config Routes', () => {
   describe('GET /config', () => {
+    it.each([true, false])(
+      'advertises open signup as %s without disclosing approved addresses',
+      async (openSignupEnabled) => {
+        const { body } = await fetchConfig(
+          createTestSettings({ openSignupEnabled, waitlistAutoApproveDomains: 'example.org' }),
+        )
+        expect(body.openSignupEnabled).toBe(openSignupEnabled)
+        expect(body).not.toHaveProperty('waitlistAutoApproveDomains')
+      },
+    )
+
     it.each(['consumer', 'oidc', 'saml'] as const)(
       'advertises %s authentication without credentials',
       async (authMode) => {

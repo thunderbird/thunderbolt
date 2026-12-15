@@ -7,25 +7,81 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } fro
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { Link, MemoryRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 
+import { useConfigStore } from '@/api/config-store'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { AuthGate } from '@/components/auth-gate'
-import { useWelcomeStore } from '@/components/welcome-dialog'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { thunderboltCloudUrl } from '@/lib/constants'
 import * as returningUserOnboarding from '@/lib/returning-user-onboarding'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
-import { WaitlistPage } from './waitlist-page'
+import { AccountEntryPage } from './account-entry-page'
 
-describe('WaitlistPage', () => {
+describe('AccountEntryPage', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
   afterEach(() => {
     cleanup()
     restoreViewport()
-    useWelcomeStore.setState({ pending: false })
     mock.restore()
   })
+
+  it('hides the waitlist on an open signup server and shows it when admission is restricted', () => {
+    const { config } = useConfigStore.getState()
+    const { cloudUrl } = useLocalSettingsStore.getState()
+    try {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://work.example.com/v1' })
+      useConfigStore.setState({ config: { authMode: 'consumer', openSignupEnabled: true } })
+      render(
+        <MemoryRouter>
+          <AccountEntryPage />
+        </MemoryRouter>,
+        { wrapper: createTestProvider() },
+      )
+      expect(screen.queryByText('Waitlist')).toBeNull()
+      act(() => useConfigStore.setState({ config: { authMode: 'consumer', openSignupEnabled: false } }))
+      expect(screen.getByText('Waitlist')).toBeVisible()
+      act(() => useConfigStore.setState({ config: { authMode: 'consumer' } }))
+      expect(screen.queryByText('Waitlist')).toBeNull()
+      act(() => useLocalSettingsStore.setState({ cloudUrl: thunderboltCloudUrl }))
+      expect(screen.getByText('Waitlist')).toBeVisible()
+      act(() => useConfigStore.setState({ config: { authMode: 'saml' } }))
+      expect(screen.queryByText('Waitlist')).toBeNull()
+    } finally {
+      cleanup()
+      useConfigStore.setState({ config })
+      useLocalSettingsStore.setState({ cloudUrl })
+    }
+  })
+
+  it.each([undefined, 'joined', 'already_waitlisted', 'sign_in'])(
+    'shows neutral instructions even if an older server returns %s',
+    async (status) => {
+      const Provider = createTestProvider({ mockResponse: { success: true, status, challengeToken: 'challenge' } })
+      render(
+        <MemoryRouter>
+          <AccountEntryPage />
+        </MemoryRouter>,
+        { wrapper: Provider },
+      )
+      expect(screen.getByRole('textbox', { name: 'Email' })).toHaveFocus()
+      expect(screen.queryByRole('button', { name: 'Use my own provider' })).not.toBeInTheDocument()
+      fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'waiting@example.com' } })
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })))
+      expect(screen.getByText('Check your email')).toBeInTheDocument()
+      expect(screen.queryByText('Waitlist')).toBeNull()
+      expect(screen.queryByText(/You're (already )?on the waitlist/)).not.toBeInTheDocument()
+      expect(screen.queryByText('waiting@example.com')).not.toBeInTheDocument()
+      expect(screen.queryByText(/with your next steps/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Use another email' })).not.toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: /If you received a code/ })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+      expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('')
+      expect(screen.getByRole('textbox', { name: 'Email' })).toHaveFocus()
+    },
+  )
 
   it('centers the mobile code entry directly below the email instructions', async () => {
     forceMobileViewport()
@@ -37,7 +93,7 @@ describe('WaitlistPage', () => {
         <MemoryRouter>{children}</MemoryRouter>
       </TestProvider>
     )
-    render(<WaitlistPage />, { wrapper: Wrapper })
+    render(<AccountEntryPage />, { wrapper: Wrapper })
 
     fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'test@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -48,13 +104,8 @@ describe('WaitlistPage', () => {
       await Promise.resolve()
     })
 
-    expect(screen.getByText('Check your email').parentElement).toHaveClass('mt-auto', 'md:my-auto')
-    expect(screen.getByText(/If you received a code/).parentElement).toHaveClass(
-      'mb-auto',
-      'mt-8',
-      'md:mb-0',
-      'md:mt-0',
-    )
+    expect(screen.getByText(/If you received a code/).parentElement).toHaveClass('flex', 'flex-col', 'gap-4')
+    expect(screen.queryByRole('button', { name: 'Use my own provider' })).not.toBeInTheDocument()
     expect(
       screen.getByRole('textbox', { name: 'If you received a code to log in, enter it here:' }),
     ).toBeInTheDocument()
@@ -84,11 +135,11 @@ describe('WaitlistPage', () => {
     const LocationProbe = () => <p data-testid="location">{useLocation().pathname}</p>
     render(
       <TestProvider>
-        <MemoryRouter initialEntries={['/waitlist']}>
+        <MemoryRouter initialEntries={['/sign-in']}>
           <LocationProbe />
           <Routes>
             <Route element={<AuthGate require="unauthenticated" />}>
-              <Route path="waitlist" element={<WaitlistPage />} />
+              <Route path="sign-in" element={<AccountEntryPage />} />
             </Route>
             <Route element={<AuthGate require="authenticated" />}>
               <Route path="/" element={<Outlet />}>

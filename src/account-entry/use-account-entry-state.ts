@@ -2,11 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { isNewAuthUser } from '@/lib/returning-user-onboarding'
 import { signInWithOtp } from '@/lib/sign-in-with-otp'
-import { useWelcomeStore } from '@/components/welcome-dialog'
-import type { AuthClient } from '@/contexts'
-import { useHttpClient } from '@/contexts'
+import type { AuthClient } from '@/contexts/auth-context'
+import { useHttpClient } from '@/contexts/http-client-context'
+import type { WaitlistJoinResponse } from '@shared/waitlist'
 import { i18n } from '@/i18n'
 import { msg } from '@lingui/core/macro'
 import { otpLength } from '@/lib/constants'
@@ -16,18 +15,20 @@ import { isPasskeyCancellation, signInWithPasskey } from '@/lib/passkey'
 import { isValidEmailFormat } from '@/lib/utils'
 import { useReducer, type FormEvent } from 'react'
 import { useAuthAttempt } from '@/hooks/use-auth-attempt'
+import { HttpError, type HttpClient } from '@/lib/http'
 
 const joinFailed = msg`Something went wrong. Please try again.`
+const resendFailed = msg`Failed to resend verification code. Please check your connection.`
 const verifyFailed = msg`Verification failed. Please try again.`
 const passkeyFailed = msg`Couldn't sign in with your passkey. Please try again or use your email.`
 
-type WaitlistStatus = 'idle' | 'joining' | 'checkEmail' | 'verifying' | 'passkey' | 'error'
+type AccountEntryStatus = 'idle' | 'joining' | 'checkEmail' | 'resending' | 'verifying' | 'passkey' | 'error'
 
 type State = {
   email: string
   otp: string
   challengeToken: string
-  status: WaitlistStatus
+  status: AccountEntryStatus
   errorMessage: string
 }
 
@@ -35,7 +36,10 @@ type Action =
   | { type: 'SET_EMAIL'; payload: string }
   | { type: 'SET_OTP'; payload: string }
   | { type: 'START_JOINING' }
-  | { type: 'JOIN_SUCCESS'; payload: string }
+  | { type: 'START_RESENDING' }
+  | { type: 'RESEND_ERROR'; payload: string }
+  | { type: 'CANCEL_JOINING' }
+  | { type: 'JOIN_SUCCESS'; payload: Partial<WaitlistJoinResponse> }
   | { type: 'JOIN_ERROR'; payload: string }
   | { type: 'START_VERIFYING' }
   | { type: 'VERIFY_ERROR'; payload: string }
@@ -60,8 +64,18 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, otp: action.payload }
     case 'START_JOINING':
       return { ...state, status: 'joining', errorMessage: '' }
+    case 'START_RESENDING':
+      return { ...state, status: 'resending', otp: '', errorMessage: '' }
+    case 'RESEND_ERROR':
+      return { ...state, status: 'checkEmail', errorMessage: action.payload }
+    case 'CANCEL_JOINING':
+      return { ...state, status: 'idle' }
     case 'JOIN_SUCCESS':
-      return { ...state, status: 'checkEmail', challengeToken: action.payload }
+      return {
+        ...state,
+        status: 'checkEmail',
+        challengeToken: action.payload.challengeToken ?? '',
+      }
     case 'JOIN_ERROR':
       return { ...state, status: 'error', errorMessage: action.payload }
     case 'START_VERIFYING':
@@ -81,22 +95,22 @@ const reducer = (state: State, action: Action): State => {
   }
 }
 
-type UseWaitlistStateOptions = {
+type UseAccountEntryStateOptions = {
   authClient: AuthClient
   onSuccess?: () => void
+  prepareSignIn?: (signal: AbortSignal) => Promise<HttpClient | null>
 }
 
 /**
- * State hook for the unified waitlist flow.
+ * State hook for the shared email and passkey sign-in flow.
  * Handles email submission via the waitlist API, then OTP verification for approved users.
  * The caller reacts to the authenticated session; post-sign-in work can finish after the form unmounts.
  * After a successful sign-in the status stays `verifying` (or `passkey`), which keeps the form locked until its host
  * redirects, closes or moves to the next step. A host that outlives the form must not treat that status as busy.
  *
- * Privacy note: The API always returns { success: true } regardless of user status.
- * Approved users receive an OTP email; others receive waitlist status emails.
+ * Every submission shows the same check-email flow; access and waitlist details stay in email.
  */
-export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOptions) => {
+export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: UseAccountEntryStateOptions) => {
   const httpClient = useHttpClient()
   const analytics = useAnonymousPromotionAnalytics()
   const [state, dispatch] = useReducer(reducer, initialState)
@@ -104,39 +118,59 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
 
   const isValidEmail = isValidEmailFormat(state.email.trim())
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-
+  const sendCode = async (resend: boolean): Promise<boolean> => {
     const trimmedEmail = state.email.trim()
     if (!trimmedEmail || !isValidEmailFormat(trimmedEmail)) {
-      return
+      return false
     }
 
     const attempt = operation.begin()
     if (!attempt) {
-      return
+      return false
     }
-    dispatch({ type: 'START_JOINING' })
+    dispatch({ type: resend ? 'START_RESENDING' : 'START_JOINING' })
 
     try {
-      const { challengeToken } = await httpClient
-        .post('waitlist/join', { json: { email: trimmedEmail }, signal: attempt.signal })
-        .json<{ success: boolean; challengeToken?: string }>()
+      const client = prepareSignIn ? await prepareSignIn(attempt.signal) : httpClient
+      if (!attempt.isCurrent()) {
+        return false
+      }
+      if (!client) {
+        dispatch({ type: 'CANCEL_JOINING' })
+        return false
+      }
+      const response = await client
+        .post('waitlist/join', { json: { email: trimmedEmail }, signal: attempt.signal, timeout: 15_000 })
+        .json<Partial<WaitlistJoinResponse>>()
 
       if (attempt.isCurrent()) {
-        dispatch({ type: 'JOIN_SUCCESS', payload: challengeToken ?? '' })
+        dispatch({ type: 'JOIN_SUCCESS', payload: response })
+        return true
       }
+      return false
     } catch (error) {
-      if (!attempt.isCancellation(error)) {
+      const rateLimited = error instanceof HttpError && error.response.status === 429
+      if (!rateLimited && !attempt.isCancellation(error)) {
         console.error('Waitlist join error:', error)
       }
       if (attempt.isCurrent()) {
-        dispatch({ type: 'JOIN_ERROR', payload: i18n._(joinFailed) })
+        const message = rateLimited
+          ? msg`Please wait a moment before requesting another code.`
+          : resend
+            ? resendFailed
+            : joinFailed
+        dispatch({ type: resend ? 'RESEND_ERROR' : 'JOIN_ERROR', payload: i18n._(message) })
       }
       attempt.finish('failed')
+      return false
     } finally {
       attempt.finish()
     }
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    await sendCode(false)
   }
 
   const handleOtpComplete = async (value: string) => {
@@ -160,6 +194,7 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
         otp: value,
         challengeToken: state.challengeToken,
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: attempt.commit,
       })
 
@@ -174,12 +209,7 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
         return
       }
 
-      const isNewUser = isNewAuthUser(result.data.user)
       analytics.onPromotionSuccess()
-
-      if (!isNewUser) {
-        useWelcomeStore.getState().trigger()
-      }
       onSuccess?.()
     } catch (error) {
       if (!attempt.isCancellation(error)) {
@@ -208,6 +238,7 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
       }
       await signInWithPasskey(authClient, {
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: attempt.commit,
       })
 
@@ -217,7 +248,6 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
 
       analytics.onPromotionSuccess()
 
-      useWelcomeStore.getState().trigger()
       onSuccess?.()
     } catch (error) {
       const cancelled = !attempt.isCommitted() && (isPasskeyCancellation(error) || attempt.isCancellation(error))
@@ -237,9 +267,10 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
   const setOtp = (otp: string) => dispatch({ type: 'SET_OTP', payload: otp })
   const reset = () => {
     if (!operation.cancel()) {
-      return
+      return false
     }
     dispatch({ type: 'RESET' })
+    return true
   }
 
   return {
@@ -247,6 +278,7 @@ export const useWaitlistState = ({ authClient, onSuccess }: UseWaitlistStateOpti
     isValidEmail,
     actions: {
       handleSubmit,
+      handleResend: () => sendCode(true),
       handleOtpComplete,
       handlePasskeySignIn,
       setEmail,

@@ -10,14 +10,13 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { settingsTable } from '@/db/tables'
 import { reconcileDefaults } from '@/lib/reconcile-defaults'
-import { useWelcomeStore } from '@/components/welcome-dialog'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { closeTestLocalData, openTestLocalData } from '@/test-utils/local-data'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { useWaitlistState } from './use-waitlist-state'
+import { useAccountEntryState } from './use-account-entry-state'
 import type { FormEvent } from 'react'
 import { createClient } from '@/lib/http'
 import { getClock } from '@/testing-library'
@@ -31,7 +30,8 @@ import { clearAuthToken, getAuthToken } from '@/lib/auth-token'
  * the real value on every other device. Each path needs its own assertion —
  * unit-testing the helper alone is what let the magic link go unwired.
  */
-describe('useWaitlistState — returning-user onboarding', () => {
+describe('useAccountEntryState — returning-user onboarding', () => {
+  const onSuccess = mock()
   const readOnboarding = async (): Promise<string | null> => {
     const rows = await getDb()
       .select()
@@ -44,7 +44,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
     const authClient = createMockAuthClient({
       signInEmailOtp: mock(async () => ({ data: { user }, error: null })),
     })
-    const { result } = renderHook(() => useWaitlistState({ authClient, onSuccess }), { wrapper: createTestProvider() })
+    const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
 
     act(() => {
       result.current.actions.setEmail('test@example.com')
@@ -63,6 +65,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
   })
 
   beforeEach(async () => {
+    onSuccess.mockClear()
     await resetTestDatabase()
     // Seeds `user_has_completed_onboarding = 'false'`, as a fresh device does at
     // boot before it has ever seen the account.
@@ -71,10 +74,6 @@ describe('useWaitlistState — returning-user onboarding', () => {
   })
 
   afterEach(() => {
-    // A returning sign-in arms the welcome dialog, and that store is a module
-    // singleton shared across every suite in the worker. Drain it so a
-    // randomized run cannot leak `pending: true` into `welcome-dialog.test.ts`.
-    useWelcomeStore.setState({ pending: false })
     clearAuthToken()
     closeTestLocalData()
   })
@@ -92,11 +91,92 @@ describe('useWaitlistState — returning-user onboarding', () => {
 
     expect(await readOnboarding()).toBe('false')
   })
+
+  it.each([true, false])('replaces the challenge only after a successful resend: %s', async (succeeds) => {
+    const response = Promise.withResolvers<Response>()
+    const request = mock(async () => Response.json({ success: true, challengeToken: 'original' }))
+    const httpClient = createClient({ prefixUrl: 'https://test-api.local', fetch: request })
+    const signIn = mock(async () => ({ data: { user: { id: 'u1', isNew: true } }, error: null }))
+    const authClient = createMockAuthClient({ signInEmailOtp: signIn })
+    const { result } = renderHook(() => useAccountEntryState({ authClient }), {
+      wrapper: createTestProvider({ httpClient }),
+    })
+    act(() => result.current.actions.setEmail('test@example.com'))
+    await act(() => result.current.actions.handleSubmit({ preventDefault() {} } as FormEvent))
+    request.mockImplementationOnce(() => response.promise)
+    act(() => result.current.actions.setOtp('123'))
+    const pending: Promise<boolean>[] = []
+    act(() => {
+      pending.push(result.current.actions.handleResend())
+    })
+    expect(result.current.state.status).toBe('resending')
+    expect(result.current.state.otp).toBe('')
+    await act(() => result.current.actions.handleOtpComplete('12345678'))
+    expect(signIn).not.toHaveBeenCalled()
+    await act(async () => {
+      response.resolve(
+        succeeds ? Response.json({ success: true, challengeToken: 'replacement' }) : Response.json({}, { status: 503 }),
+      )
+      expect(await pending[0]).toBe(succeeds)
+    })
+    expect(result.current.state.status).toBe('checkEmail')
+    expect(result.current.state.errorMessage === '').toBe(succeeds)
+    await act(() => result.current.actions.handleOtpComplete('12345678'))
+    expect(signIn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fetchOptions: expect.objectContaining({
+          headers: expect.objectContaining({ 'x-challenge-token': succeeds ? 'replacement' : 'original' }),
+        }),
+      }),
+    )
+  })
+
+  it('explains the cooldown when a new code was requested too soon', async () => {
+    const request = mock(async () => Response.json({ success: true, challengeToken: 'original' }))
+    const httpClient = createClient({ prefixUrl: 'https://test-api.local', fetch: request })
+    const { result } = renderHook(() => useAccountEntryState({ authClient: createMockAuthClient() }), {
+      wrapper: createTestProvider({ httpClient }),
+    })
+    act(() => result.current.actions.setEmail('test@example.com'))
+    await act(() => result.current.actions.handleSubmit({ preventDefault() {} } as FormEvent))
+    request.mockResolvedValueOnce(Response.json({ error: 'code_already_sent' }, { status: 429 }))
+    await act(async () => {
+      await result.current.actions.handleResend()
+    })
+    expect(result.current.state.status).toBe('checkEmail')
+    expect(result.current.state.errorMessage).toContain('Please wait')
+  })
+
+  it('cancels a pending resend when returning to email', async () => {
+    const response = Promise.withResolvers<Response>()
+    const request = mock(async () => Response.json({ success: true, challengeToken: 'original' }))
+    const httpClient = createClient({ prefixUrl: 'https://test-api.local', fetch: request })
+    const { result } = renderHook(() => useAccountEntryState({ authClient: createMockAuthClient() }), {
+      wrapper: createTestProvider({ httpClient }),
+    })
+    act(() => result.current.actions.setEmail('test@example.com'))
+    await act(() => result.current.actions.handleSubmit({ preventDefault() {} } as FormEvent))
+    request.mockImplementationOnce(() => response.promise)
+    const pending: Promise<boolean>[] = []
+    act(() => {
+      pending.push(result.current.actions.handleResend())
+    })
+    act(() => expect(result.current.actions.reset()).toBe(true))
+    await act(async () => {
+      response.resolve(Response.json({ success: true, challengeToken: 'stale' }))
+      expect(await pending[0]).toBe(false)
+    })
+    expect(result.current.state.status).toBe('idle')
+    expect(result.current.state.email).toBe('')
+    expect(result.current.state.challengeToken).toBe('')
+  })
   it('admits one OTP submission before analytics finishes and blocks a concurrent passkey attempt', async () => {
     const session = Promise.withResolvers<{ data: null; error: null }>()
     const signIn = mock(async () => ({ data: { user: { id: 'u1', isNew: true } }, error: null }))
     const authClient = createMockAuthClient({ getSession: () => session.promise, signInEmailOtp: signIn })
-    const { result } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+    const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
     act(() => result.current.actions.setEmail('test@example.com'))
     const runs: Promise<void>[] = []
     act(() => {
@@ -119,7 +199,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
     const signIn = mock(async () => ({ data: { user: { id: 'u1', isNew: true } }, error: null }))
     const onSuccess = mock()
     const authClient = createMockAuthClient({ getSession, signInEmailOtp: signIn })
-    const { result } = renderHook(() => useWaitlistState({ authClient, onSuccess }), { wrapper: createTestProvider() })
+    const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
     act(() => result.current.actions.setEmail('test@example.com'))
     await act(() => result.current.actions.handleOtpComplete('12345678'))
     expect(result.current.state.errorMessage).toBe('')
@@ -134,7 +216,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
       const httpClient = createClient({ prefixUrl: 'https://test-api.local', fetch: () => response.promise })
       const log = spyOn(console, 'error').mockImplementation(() => {})
       try {
-        const { result, unmount } = renderHook(() => useWaitlistState({ authClient: createMockAuthClient() }), {
+        const { result, unmount } = renderHook(() => useAccountEntryState({ authClient: createMockAuthClient() }), {
           wrapper: createTestProvider({ httpClient }),
         })
         act(() => result.current.actions.setEmail('test@example.com'))
@@ -193,7 +275,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
     })
     try {
       const { result } = renderHook(
-        () => useWaitlistState({ authClient: createMockAuthClient({ signInEmailOtp: otp }) }),
+        () => useAccountEntryState({ authClient: createMockAuthClient({ signInEmailOtp: otp }) }),
         {
           wrapper: createTestProvider({ httpClient }),
         },
@@ -258,7 +340,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
       const authClient = createMockAuthClient({
         signInEmailOtp: async () => ({ data: { user: { id: 'user', isNew: false } }, error: null }),
       })
-      const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+      const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+        wrapper: createTestProvider(),
+      })
       let pending!: Promise<void>
       await act(async () => {
         pending = result.current.actions.handleOtpComplete('12345678')
@@ -268,7 +352,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
       completion.resolve()
       await pending
       expect(log).toHaveBeenCalledWith('OTP verification error:', failure)
-      expect(useWelcomeStore.getState().pending).toBe(false)
+      expect(onSuccess).not.toHaveBeenCalled()
     } finally {
       log.mockRestore()
       markOnboarded.mockRestore()
@@ -293,7 +377,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
     })
     const log = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const { result, unmount } = renderHook(() => useWaitlistState({ authClient: createMockAuthClient() }), {
+      const { result, unmount } = renderHook(() => useAccountEntryState({ authClient: createMockAuthClient() }), {
         wrapper: createTestProvider(),
       })
       let pending!: Promise<void>
@@ -319,7 +403,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
     const session = Promise.withResolvers<{ data: null; error: null }>()
     const signIn = mock(async () => ({ data: { user: { id: 'u1', isNew: true } }, error: null }))
     const authClient = createMockAuthClient({ getSession: () => session.promise, signInEmailOtp: signIn })
-    const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+    const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
     let pending: Promise<void>
     act(() => {
       pending = result.current.actions.handleOtpComplete('12345678')
@@ -358,7 +444,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
           ),
         },
       }) as unknown as AuthClient
-      const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+      const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+        wrapper: createTestProvider(),
+      })
       act(() => result.current.actions.setEmail('test@example.com'))
       let pending: Promise<void>
       await act(async () => {
@@ -387,7 +475,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
       expect(getAuthToken()).toBeNull()
       expect(authClient.$store.atoms.session.get().data).toBeNull()
       expect(await readOnboarding()).toBe('false')
-      expect(useWelcomeStore.getState().pending).toBe(false)
+      expect(onSuccess).not.toHaveBeenCalled()
       if (end === 'reset') {
         expect(result.current.state.status).toBe('idle')
       }
@@ -404,7 +492,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
       error: null,
     }))
     const authClient = createMockAuthClient({ signInEmailOtp: signIn })
-    const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+    const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
     let pending: Promise<void>
     try {
       await act(async () => {
@@ -422,20 +512,20 @@ describe('useWaitlistState — returning-user onboarding', () => {
         onboarding.resolve()
         await pending
       })
-      expect(useWelcomeStore.getState().pending).toBe(true)
+      expect(onSuccess).toHaveBeenCalledTimes(1)
     } finally {
       markOnboarded.mockRestore()
     }
   })
 
   it.each(['reset', 'unmount'] as const)(
-    'cancels an unfinished passkey sign-in on %s without showing a welcome',
+    'cancels an unfinished passkey sign-in on %s without completing sign-in',
     async (end) => {
       const ceremony = Promise.withResolvers<{ userId: string }>()
       const signIn = spyOn(passkeys, 'signInWithPasskey').mockImplementation(() => ceremony.promise)
       try {
         const authClient = createMockAuthClient()
-        const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), {
+        const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
           wrapper: createTestProvider(),
         })
         let pending: Promise<void>
@@ -455,7 +545,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
           ceremony.resolve({ userId: 'cancelled-user' })
           await pending
         })
-        expect(useWelcomeStore.getState().pending).toBe(false)
+        expect(onSuccess).not.toHaveBeenCalled()
         if (end === 'reset') {
           expect(result.current.state.status).toBe('idle')
         }
@@ -473,7 +563,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
     })
     try {
       const authClient = createMockAuthClient()
-      const { result, unmount } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+      const { result, unmount } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+        wrapper: createTestProvider(),
+      })
       let pending: Promise<void>
       await act(async () => {
         pending = result.current.actions.handlePasskeySignIn()
@@ -488,7 +580,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
         completion.resolve({ userId: 'returning-user' })
         await pending
       })
-      expect(useWelcomeStore.getState().pending).toBe(true)
+      expect(onSuccess).toHaveBeenCalledTimes(1)
     } finally {
       signIn.mockRestore()
     }
@@ -500,14 +592,13 @@ describe('useWaitlistState — returning-user onboarding', () => {
     const onSuccess = mock()
     try {
       const authClient = createMockAuthClient({ getSession })
-      const { result } = renderHook(() => useWaitlistState({ authClient, onSuccess }), {
+      const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
         wrapper: createTestProvider(),
       })
       await act(() => result.current.actions.handlePasskeySignIn())
       expect(result.current.state.errorMessage).toBe('')
       expect(signIn).toHaveBeenCalledTimes(1)
       expect(onSuccess).toHaveBeenCalledTimes(1)
-      expect(useWelcomeStore.getState().pending).toBe(true)
     } finally {
       signIn.mockRestore()
     }
@@ -519,11 +610,13 @@ describe('useWaitlistState — returning-user onboarding', () => {
       const signIn = spyOn(passkeys, 'signInWithPasskey').mockRejectedValue(error)
       try {
         const authClient = createMockAuthClient()
-        const { result } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+        const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+          wrapper: createTestProvider(),
+        })
         await act(() => result.current.actions.handlePasskeySignIn())
         expect(result.current.state.status).toBe(error.name === 'NotAllowedError' ? 'idle' : 'error')
         expect(result.current.state.passkeyPending).toBe(false)
-        expect(useWelcomeStore.getState().pending).toBe(false)
+        expect(onSuccess).not.toHaveBeenCalled()
       } finally {
         signIn.mockRestore()
       }
@@ -536,7 +629,9 @@ describe('useWaitlistState — returning-user onboarding', () => {
       error: { message: 'Invalid OTP', code: 'INVALID_OTP', status: 400, statusText: 'Bad Request' },
     }))
     const authClient = createMockAuthClient({ signInEmailOtp: signIn })
-    const { result } = renderHook(() => useWaitlistState({ authClient }), { wrapper: createTestProvider() })
+    const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
+      wrapper: createTestProvider(),
+    })
     await act(() => result.current.actions.handleOtpComplete('123'))
     expect(signIn).not.toHaveBeenCalled()
     act(() => result.current.actions.setOtp('12345678'))
@@ -556,7 +651,7 @@ describe('useWaitlistState — returning-user onboarding', () => {
       },
     })
     const authClient = createMockAuthClient()
-    const { result } = renderHook(() => useWaitlistState({ authClient }), {
+    const { result } = renderHook(() => useAccountEntryState({ authClient, onSuccess }), {
       wrapper: createTestProvider({ httpClient }),
     })
     act(() => result.current.actions.setEmail('old@example.com'))

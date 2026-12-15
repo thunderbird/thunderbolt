@@ -661,8 +661,8 @@ const ConnectionsPage = ({
   const panel = renderPanel()
   const panelOpen = panel !== null
 
-  return (
-    <div className={surface ? 'contents' : 'relative flex h-full'}>
+  const content = (
+    <>
       {!surface && (
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <ConnectionsList
@@ -752,8 +752,10 @@ const ConnectionsPage = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
+
+  return surface ? content : <div className="relative flex h-full">{content}</div>
 }
 
 export default ConnectionsPage

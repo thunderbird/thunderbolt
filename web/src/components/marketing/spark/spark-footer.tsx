@@ -19,6 +19,7 @@ export const SparkFooter = () => (
         <a href="/enterprise/">For your team</a>
         <a href={productLinks.selfHost}>Self-host</a>
         <a href="/docs/">Docs</a>
+        <a href="/roadmap/">Roadmap</a>
         <a href="/blog/">Blog</a>
       </nav>
     </div>

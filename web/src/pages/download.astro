@@ -7,6 +7,13 @@ import MarketingLayout from '../layouts/MarketingLayout.astro';
 import { DownloadPage } from '../components/marketing/download/download-page';
 const { release } = await getReleaseSnapshot();
 ---
-<MarketingLayout title="Download Thunderbolt — Good ideas go places." description="Get Thunderbolt for your desktop, open it in your browser, or bring an AI coding agent to your terminal. Mobile apps coming soon." canonical="https://thunderbolt.io/download/">
+<MarketingLayout
+  enableAnalytics
+  hasOwnHeader
+  mainId="download-main"
+  title="Download Thunderbolt — Good ideas go places."
+  description="Get Thunderbolt for your desktop, open it in your browser, or bring an AI coding agent to your terminal. Mobile apps coming soon."
+  canonical="https://thunderbolt.io/download/"
+>
   <DownloadPage release={release} client:load />
 </MarketingLayout>

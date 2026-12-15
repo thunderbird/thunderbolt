@@ -11,9 +11,10 @@ import { TransferCountList } from './transfer-count-list'
 
 /**
  * What a provider export will add, as counts, then what it leaves out, one line per reason. A reason that left nothing
- * out isn't listed, and the list is gone when nothing was left out.
+ * out isn't listed, and the list is gone when nothing was left out. The images and documents row only appears when
+ * the export brings some.
  */
-export const ConversationImportSummary = ({ stats }: ConversationImportInfo) => {
+export const ConversationImportSummary = ({ stats, files }: ConversationImportInfo) => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const headingId = useId()
@@ -34,10 +35,15 @@ export const ConversationImportSummary = ({ stats }: ConversationImportInfo) => 
         one: '# message from an edited or regenerated version',
         other: '# messages from edited or regenerated versions',
       }),
+    files.omitted > 0 &&
+      plural(files.omitted, {
+        one: "# image or file that isn't in the export or can't be stored",
+        other: "# images or files that aren't in the export or can't be stored",
+      }),
     stats.omittedContentParts > 0 &&
       plural(stats.omittedContentParts, {
-        one: '# attachment, such as an image or file',
-        other: '# attachments, such as images or files',
+        one: '# voice recording or other unsupported part',
+        other: '# voice recordings or other unsupported parts',
       }),
   ].filter((line): line is string => typeof line === 'string')
 
@@ -47,6 +53,14 @@ export const ConversationImportSummary = ({ stats }: ConversationImportInfo) => 
         counts={[
           { label: t`Chats`, value: formatters.number(stats.importedConversations) },
           { label: t`Messages`, value: formatters.number(stats.importedMessages) },
+          ...(files.imported > 0
+            ? [
+                {
+                  label: t`Images and documents`,
+                  value: t`${formatters.number(files.imported)} (${formatters.fileSize(files.bytes)})`,
+                },
+              ]
+            : []),
         ]}
       />
       {notImported.length > 0 && (

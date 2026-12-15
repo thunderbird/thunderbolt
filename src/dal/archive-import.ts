@@ -113,12 +113,15 @@ export type ArchiveImportDeps = {
   limits: ArchiveLimits
 }
 
+/** The browser's storage estimate, or undefined where it has none. */
+export const estimateStorage = async (): Promise<StorageEstimate | undefined> =>
+  typeof navigator !== 'undefined' && navigator.storage?.estimate ? navigator.storage.estimate() : undefined
+
 const defaultDeps: ArchiveImportDeps = {
   hasAttachment,
   putAttachment,
   storedAttachmentIds,
-  estimate: async () =>
-    typeof navigator !== 'undefined' && navigator.storage?.estimate ? navigator.storage.estimate() : undefined,
+  estimate: estimateStorage,
   limits: archiveLimits,
 }
 
@@ -227,9 +230,15 @@ const readManifest = async (entry: ZipEntry): Promise<ArchiveManifest> => {
   return manifest.data
 }
 
-/** Refuses an import of `needed` bytes that the free storage can't hold. Skipped where there's no estimate. */
-const checkFreeSpace = async (needed: number, deps: ArchiveImportDeps): Promise<void> => {
-  const estimate = await deps.estimate()
+/**
+ * Refuses an import of `needed` bytes that the free storage can't hold, with {@link ArchiveImportError} `no_space`.
+ * Skipped where there's no estimate.
+ */
+export const checkFreeSpace = async (
+  needed: number,
+  estimateFn: ArchiveImportDeps['estimate'] = estimateStorage,
+): Promise<void> => {
+  const estimate = await estimateFn()
   if (estimate?.quota === undefined || estimate.usage === undefined) {
     return
   }
@@ -409,7 +418,7 @@ export const inspectArchive = async (
       deps,
     )
     const bytes = files.fileTargets.reduce((sum, { record }) => sum + record.size, 0)
-    await checkFreeSpace(bytes + rowSpace, deps)
+    await checkFreeSpace(bytes + rowSpace, deps.estimate)
 
     return {
       file,

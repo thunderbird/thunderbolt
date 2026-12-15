@@ -120,6 +120,51 @@ describe('conversation import files', () => {
     await expect(readImportSelection(files)).rejects.toThrow('200 MB')
   })
 
+  it('plans the files messages refer to from the ZIP, and counts them as omitted for JSON on its own', async () => {
+    const withImage = [
+      {
+        ...conversation(),
+        mapping: {
+          user: {
+            parent: null,
+            message: {
+              author: { role: 'user' },
+              content: {
+                content_type: 'multimodal_text',
+                parts: [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-Cat1' }, 'A cat'],
+              },
+            },
+          },
+        },
+      },
+    ]
+    const zip = await buildTestArchive([
+      { name: 'conversations.json', text: JSON.stringify(withImage) },
+      { name: 'file-Cat1-cat.png', bytes: new Uint8Array(12) },
+    ])
+    const picked = await readImportSelection([zip])
+    if (picked.source !== 'conversations') {
+      throw new Error('Expected a conversation import')
+    }
+    expect(picked.conversations.files).toEqual({ imported: 1, bytes: 12, omitted: 0 })
+    expect(picked.files?.archive).toBe(zip)
+    expect(picked.files?.targets).toEqual([
+      expect.objectContaining({ entryName: 'file-Cat1-cat.png', filename: 'cat.png', mimeType: 'image/png', size: 12 }),
+    ])
+    expect(picked.payload).toMatchObject({
+      tables: {
+        chat_messages: [{ parts: [{ type: 'text' }, { data: { localFileId: picked.files!.targets[0]!.id } }] }],
+      },
+    })
+
+    const alone = await readImportSelection([new File([JSON.stringify(withImage)], 'conversations.json')])
+    if (alone.source !== 'conversations') {
+      throw new Error('Expected a conversation import')
+    }
+    expect(alone.files).toBeNull()
+    expect(alone.conversations.files).toEqual({ imported: 0, bytes: 0, omitted: 1 })
+  })
+
   it('lets future providers identify their own archive entries', async () => {
     const adapter: ConversationImportAdapter = {
       id: 'example',
@@ -128,7 +173,11 @@ describe('conversation import files', () => {
       accepts: (payload) => payload === 'hello',
       parse: () => ({
         conversations: [
-          { title: 'Example', timestamp: null, messages: [{ role: 'user', text: 'hello', timestamp: null }] },
+          {
+            title: 'Example',
+            timestamp: null,
+            messages: [{ role: 'user', text: 'hello', attachments: [], timestamp: null }],
+          },
         ],
         stats: {
           inputConversations: 1,

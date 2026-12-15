@@ -3,56 +3,75 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ArchiveImportError, manifestEntryName } from '@/dal/archive-format'
+import { checkFreeSpace } from '@/dal/archive-import'
 import type { ExportSummary } from '@/dal/import'
 import { readImportFile, type ImportFile } from '@/lib/import-upload'
 import { openZip, readEntryText, ZipStructureError } from '@/lib/zip'
-import { conversationImportAdapters, prepareConversationImport } from './index'
+import { createZipFileSource, type ConversationFilePlan } from './files'
+import {
+  conversationImportAdapters,
+  prepareConversationImport,
+  type ConversationFileCounts,
+  type ConversationPayload,
+} from './index'
 import { ConversationImportError } from './errors'
 import type { ConversationImportAdapter, ConversationImportStats } from './types'
 
 const maxConversationBytes = 200 * 1024 * 1024
 
-export type ConversationImportInfo = { source: string; stats: ConversationImportStats }
+export type ConversationImportInfo = { source: string; stats: ConversationImportStats; files: ConversationFileCounts }
 /** A provider export converted to the backup format, with its own summary and what the conversion kept or skipped. */
 export type ConversationSelection = {
   source: 'conversations'
-  payload: unknown
+  payload: ConversationPayload
   summary: ExportSummary
   conversations: ConversationImportInfo
+  /** The files to store before the rows; null when there are none, as for JSON picked without its ZIP. */
+  files: ConversationFilePlan | null
 }
 type PreparedSelection = ImportFile | ConversationSelection
+type PreparedConversations = NonNullable<ReturnType<typeof prepareConversationImport>>
 
 /** Wrap a prepared conversation import as the selection the import dialog previews and confirms. */
-const toSelection = ({
-  payload,
-  summary,
-  source,
-  stats,
-}: NonNullable<ReturnType<typeof prepareConversationImport>>): ConversationSelection => ({
+const toSelection = (
+  { payload, summary, source, stats, files, targets }: PreparedConversations,
+  archive: File | null = null,
+): ConversationSelection => ({
   source: 'conversations',
   payload,
   summary,
-  conversations: { source, stats },
+  conversations: { source, stats, files },
+  files: archive && targets.length > 0 ? { archive, targets, bytes: files.bytes } : null,
 })
 
 /**
- * Read only the provider's conversation entries, including split exports in a folder.
- * BlobReader leaves large attachments on disk. Both declared and actual inflated JSON
- * sizes share one budget. A native backup manifest takes precedence over provider detection.
+ * Open an export's ZIP, refusing one that won't open the same way at preview and at confirm: incomplete when it's cut
+ * short, unsafe otherwise.
  */
-export const readConversationArchive = async (
-  file: File,
-  adapters: readonly ConversationImportAdapter[] = conversationImportAdapters,
-  maxBytes = maxConversationBytes,
-) => {
-  const archive = await openZip(file).catch((error: unknown) => {
+export const openExportArchive = async (file: File) => {
+  try {
+    return await openZip(file)
+  } catch (error) {
     if (error instanceof ZipStructureError) {
       throw new ArchiveImportError(error.reason === 'incomplete' ? 'incomplete' : 'unsafe', error.message, {
         cause: error,
       })
     }
     throw error
-  })
+  }
+}
+
+/**
+ * Read only the provider's conversation entries, including split exports in a folder, and match the files their
+ * messages refer to without reading them. BlobReader leaves large attachments on disk. Both declared and actual
+ * inflated JSON sizes share one budget. A native backup manifest takes precedence over provider detection.
+ */
+export const readConversationArchive = async (
+  file: File,
+  adapters: readonly ConversationImportAdapter[] = conversationImportAdapters,
+  maxBytes = maxConversationBytes,
+) => {
+  const archive = await openExportArchive(file)
   try {
     if (archive.entries.some((entry) => entry.filename === manifestEntryName)) {
       return null
@@ -105,13 +124,15 @@ export const readConversationArchive = async (
         )
       }
     }
-    const prepared = prepareConversationImport(payloads, [adapter])
+    const prepared = prepareConversationImport(payloads, [adapter], () => createZipFileSource(archive.entries, adapter))
     if (!prepared) {
       throw new ConversationImportError(
         { code: 'archive_invalid_conversations' },
         'The ZIP does not contain valid conversations for the detected provider.',
       )
     }
+    // Room for the files, and for what writing the rows adds.
+    await checkFreeSpace(prepared.files.bytes + declaredBytes * 2)
     return prepared
   } catch (error) {
     if (error instanceof ZipStructureError) {
@@ -135,7 +156,7 @@ export const readImportSelection = async (files: readonly File[]): Promise<Prepa
     const picked = await readImportFile(files[0]!)
     if (picked.source === 'archive') {
       const converted = await readConversationArchive(picked.file)
-      return converted ? toSelection(converted) : picked
+      return converted ? toSelection(converted, picked.file) : picked
     }
     const converted = prepareConversationImport([picked.payload])
     return converted ? toSelection(converted) : picked

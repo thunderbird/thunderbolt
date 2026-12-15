@@ -56,10 +56,10 @@ msgstr[1] ""
 #. placeholder {0}: stats.omittedContentParts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment%2C+such+as+an+image+or+file%7D+other+%7B%23+attachments%2C+such+as+images+or+files%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# attachment, such as an image or file"
-msgid_plural "# attachments, such as images or files"
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# attachment, such as an image or file"
+#~ msgid_plural "# attachments, such as images or files"
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: review.attempts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attempt%7D+other+%7B%23+attempts%7D%7D&pluralize_on=0
@@ -126,6 +126,14 @@ msgid "# hidden sheet"
 msgid_plural "# hidden sheets"
 msgstr[0] "# ausgeblendetes Tabellenblatt"
 msgstr[1] "# ausgeblendete Tabellenblätter"
+
+#. placeholder {0}: files.omitted
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+image+or+file+that+isn%27t+in+the+export+or+can%27t+be+stored%7D+other+%7B%23+images+or+files+that+aren%27t+in+the+export+or+can%27t+be+stored%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# image or file that isn't in the export or can't be stored"
+msgid_plural "# images or files that aren't in the export or can't be stored"
+msgstr[0] ""
+msgstr[1] ""
 
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+item+selected%7D+other+%7B%23+items+selected%7D%7D&pluralize_on=0
@@ -240,6 +248,14 @@ msgstr[1] "# Tools"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+voice+recording+or+other+unsupported+part%7D+other+%7B%23+voice+recordings+or+other+unsupported+parts%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# voice recording or other unsupported part"
+msgid_plural "# voice recordings or other unsupported parts"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
 #: src/components/embedded/surface-selection-bar.tsx
@@ -279,6 +295,12 @@ msgid "This file contains the chat “{pendingChatTitle}” with # message."
 msgid_plural "This file contains the chat “{pendingChatTitle}” with # messages."
 msgstr[0] ""
 msgstr[1] ""
+
+#. placeholder {0}: formatters.number(files.imported)
+#. placeholder {1}: formatters.fileSize(files.bytes)
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "{0} ({1})"
+msgstr ""
 
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-page.tsx
@@ -470,6 +492,13 @@ msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "# attachment wasn't on this device, so it isn't in the file."
 msgid_plural "# attachments weren't on this device, so they aren't in the file."
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+file+couldn%27t+be+read+from+the+export%2C+so+it+wasn%27t+imported.%7D+other+%7B%23+files+couldn%27t+be+read+from+the+export%2C+so+they+weren%27t+imported.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# file couldn't be read from the export, so it wasn't imported."
+msgid_plural "# files couldn't be read from the export, so they weren't imported."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -4518,6 +4547,10 @@ msgid "File"
 msgstr ""
 
 #: src/settings/data-transfer/import-done-step.tsx
+msgid "Files imported"
+msgstr ""
+
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Files restored"
 msgstr ""
 
@@ -4951,6 +4984,10 @@ msgstr "Wenn Sie einen Code zum Anmelden erhalten haben, geben Sie ihn hier ein:
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
+msgstr ""
+
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Images and documents"
 msgstr ""
 
 #: src/i18n/unit-labels.ts

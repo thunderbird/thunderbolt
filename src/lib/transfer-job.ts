@@ -9,6 +9,7 @@
  */
 
 import type { ConversationSelection } from '@/lib/conversation-import/read-files'
+import type { ConversationImportResult } from '@/lib/conversation-import/write-files'
 import type { ArchiveExportResult } from '@/dal/archive-export'
 import type { ArchiveImportResult, ArchivePreview } from '@/dal/archive-import'
 import type { ExportSummary, ImportResult } from '@/dal/import'
@@ -35,7 +36,7 @@ export const importSummaryOf = (preview: ImportPreview): ExportSummary =>
 
 export type TransferOutcome =
   | { kind: 'export' | 'chat-export'; result: ArchiveExportResult }
-  | { kind: 'import'; result: ImportResult | ArchiveImportResult; preview: ImportPreview }
+  | { kind: 'import'; result: ImportResult | ArchiveImportResult | ConversationImportResult; preview: ImportPreview }
 
 export type TransferJob =
   | { status: 'idle' }

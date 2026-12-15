@@ -23,8 +23,14 @@ default-members = ["."]
 name = "thunderbolt"
 path = "src/main.rs"
 
+[features]
+# Spike (spikes/gecko-embed-macos): the in-app browser is Gecko instead of a
+# child WKWebView, macOS only. Run it with spikes/gecko-embed-macos/thunderbolt/dev.sh.
+gecko = ["dep:cc"]
+
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
+cc = { version = "1.2.60", optional = true }
 
 [dependencies]
 tauri = { version = "2.12.5", features = [

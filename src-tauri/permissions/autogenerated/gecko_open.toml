@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gecko-open"
+description = "Enables the gecko_open command without any pre-configured scope."
+commands.allow = ["gecko_open"]
+
+[[permission]]
+identifier = "deny-gecko-open"
+description = "Denies the gecko_open command without any pre-configured scope."
+commands.deny = ["gecko_open"]

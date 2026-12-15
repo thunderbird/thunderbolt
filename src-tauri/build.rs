@@ -5,6 +5,9 @@
 include!("src/app_commands.rs");
 
 fn main() {
+    #[cfg(feature = "gecko")]
+    build_gecko_glue();
+
     println!("cargo:rerun-if-changed=src/app_commands.rs");
     tauri_build::try_build(
         tauri_build::Attributes::new()
@@ -27,4 +30,24 @@ fn main() {
             ),
     )
     .expect("failed to run tauri-build");
+}
+
+/// Spike: compiles the host's half of the GeckoView glue from
+/// spikes/gecko-embed-macos. Gecko runs in a helper process next to the
+/// executable (tools/build-helper.sh), so nothing here needs Gecko.
+#[cfg(feature = "gecko")]
+fn build_gecko_glue() {
+    let glue = "../spikes/gecko-embed-macos/host-tauri/glue";
+    cc::Build::new()
+        .file(format!("{glue}/geckoview_glue.m"))
+        .file(format!("{glue}/gv_prompts.m"))
+        .file(format!("{glue}/gv_channel.m"))
+        .include(glue)
+        .flag("-fobjc-arc")
+        .flag("-fmodules")
+        .compile("geckoview_glue");
+    println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=QuartzCore");
+    println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
+    println!("cargo:rerun-if-changed={glue}");
 }

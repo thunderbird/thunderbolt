@@ -563,12 +563,8 @@ const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlyS
 }
 
 /** Estimate prompt/schema overhead when restored history has no provider usage yet. */
-const estimateHarnessOverhead = (record: HarnessRecord): number => {
-  const tools = record.harness
-    .getActiveTools()
-    .map(({ name, description, parameters }) => ({ name, description, parameters }))
-  return Math.ceil((record.systemPrompt.current.length + JSON.stringify(tools).length) / 3)
-}
+const estimateHarnessOverhead = (agentCore: AgentCoreModule, record: HarnessRecord): number =>
+  agentCore.estimatePromptOverhead(record.systemPrompt.current, record.harness.getActiveTools())
 
 /**
  * Supersede earlier Mini App `get_app_context` results in what the model sees
@@ -859,24 +855,24 @@ const fetchViaHarness = async (
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
         const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
-        const removeContext = harness.on('context', async ({ messages }) => {
-          const prepared = await harness.compaction.prepareRequest(messages, {
-            signal: init.signal ?? undefined,
-            overheadTokens: estimateHarnessOverhead(record),
-            onStatus: (status) => {
-              // Stop may close the UI stream before the checkpoint is published.
-              // Rebuild from saved history next time, including after failed saves.
-              if (status === 'compacted') {
-                cached.signature = null
-              }
-              context.onCompactionStatus?.(status)
-            },
-            transformMessage,
-          })
-          return {
-            messages: prepared.map(transformMessage),
-          }
-        })
+        const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
+          signal: init.signal ?? undefined,
+          overheadTokens: estimateHarnessOverhead(agentCore, record),
+          onStatus: (event) => {
+            // Stop may close the UI stream before the checkpoint is published.
+            // Rebuild from saved history next time, including after failed saves.
+            if (event.status === 'compacted') {
+              cached.signature = null
+            }
+            // A summary outage lets a prompt that still fits carry on, so this log is
+            // its only trace. A rethrown failure is reported by the turn's own error.
+            if (event.status === 'failed' && !event.rethrown) {
+              console.warn('Automatic context compaction failed', event.error)
+            }
+            context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
+          },
+          transformMessage,
+        }))
         const removeCheckpoint = harness.subscribe(async (event) => {
           if (
             (event.type === 'turn_end' || event.type === 'agent_end') &&
@@ -1088,8 +1084,8 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     return record.harness.compaction.compact({
       instructions,
       signal: init.signal ?? undefined,
-      onStatus: context.onCompactionStatus,
-      overheadTokens: estimateHarnessOverhead(record),
+      onStatus: (event) => context.onCompactionStatus?.(agentCore.toCompactionStatus(event)),
+      overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })
   }

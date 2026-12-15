@@ -9,12 +9,15 @@
  */
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { type CompactionOutcome, settleCompaction } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import type { HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
+import type { CompactionEvent, CompactionTrigger, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { appVersionRejection } from '../update/version-gate.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
+export const compactingStatusText = 'Compacting conversation…'
 const plainStreamingStatusText = `${workingStatusText} (Ctrl+C to interrupt)`
 const errorRecoveryHints = {
   network: 'check your connection — your message is kept in history (↑)',
@@ -70,12 +73,13 @@ const previewMax = 160
 /** Lines of a tool result shown as a preview. */
 const previewLines = 2
 
-export type StatusPhase = 'working' | 'reasoning'
+export type StatusPhase = 'working' | 'reasoning' | 'compacting'
 
 /** Derives the waiting-state copy from an injected wall clock. */
 export const statusLadderMessage = (startedAt: number, now: number, phase: StatusPhase): string => {
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1_000))
   if (phase === 'reasoning') return `Reasoning… ${elapsedSeconds}s`
+  if (phase === 'compacting') return `${compactingStatusText} ${elapsedSeconds}s`
   if (elapsedSeconds >= 15)
     return `Still working… ${elapsedSeconds}s — this model can take ~30s for the first token`
   return elapsedSeconds >= 4 ? `${workingStatusText} ${elapsedSeconds}s` : workingStatusText
@@ -155,11 +159,7 @@ const summarizeArgs = (args: ToolArguments): string => {
 const previewResult = (result: ToolResultPreview | null, max: number): string => {
   const content = result?.content
   if (content === undefined) return ''
-  const text = sanitizeTerminalText(
-    content
-      .map((block) => block.text ?? '')
-      .join(''),
-  ).trim()
+  const text = sanitizeTerminalText(content.map((block) => block.text ?? '').join('')).trim()
   return truncate(text.split('\n').slice(0, previewLines).join('\n'), max)
 }
 
@@ -226,6 +226,51 @@ export const formatTurnError = (
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }
 
+const compactionOutcomeSymbols: Record<CompactionOutcome['kind'], string> = {
+  compacted: symbols.compacted,
+  nothingToCompact: symbols.compacted,
+  cancelled: symbols.interrupted,
+}
+
+/** Terminal line for one manual `/compact` outcome from {@link settleCompaction}. */
+export const formatCompactionOutcomeLine = (outcome: CompactionOutcome): string =>
+  dim(`${compactionOutcomeSymbols[outcome.kind]} ${outcome.text}`)
+
+/**
+ * Terminal line for how a manual `/compact` ended. Any rejection other than "nothing to compact" propagates.
+ * @param compaction the pending `harness.compact(...)` call
+ * @returns the dim status line to show
+ */
+export const formatCompactionOutcome = async (compaction: Promise<CompactionCheckpoint | null>): Promise<string> =>
+  formatCompactionOutcomeLine(await settleCompaction(compaction))
+
+/** Notice for a compaction that ran on its own because the context was nearly full. */
+const automaticCompactionNotice = dim(
+  `${symbols.compacted} Context was nearly full, so earlier conversation was summarized`,
+)
+
+/** Notice for an automatic compaction whose summary request failed, with the provider's reason. */
+const automaticCompactionFailedNotice = (error: Error): string =>
+  dim(
+    `${symbols.fail} Context is nearly full, and earlier conversation couldn't be summarized: ${sanitizeTerminalText(error.message)}`,
+  )
+
+/**
+ * The notice a compaction leaves in the transcript, if it needs one. Only an automatic run gets one: a manual
+ * `/compact` reports its own outcome.
+ *
+ * @param event - the compaction status event
+ * @param trigger - whether `/compact` or a nearly full context started the compaction
+ * @returns the dim notice line, or undefined when the event needs none
+ */
+export const compactionOutcomeNotice = (event: CompactionEvent, trigger: CompactionTrigger): string | undefined => {
+  if (trigger !== 'automatic') return undefined
+  if (event.status === 'compacted') return automaticCompactionNotice
+  // A rethrown failure ends the turn, whose own error says why.
+  if (event.status === 'failed' && !event.rethrown) return automaticCompactionFailedNotice(event.error)
+  return undefined
+}
+
 /**
  * Attaches a streaming renderer to a harness. Subscribes for the harness's
  * lifetime and writes assistant text, thinking, and tool activity to stdout as
@@ -235,7 +280,7 @@ export const formatTurnError = (
  * @param getAccountStatus - reads the managed account's current status for turn errors
  */
 export const attachRenderer = (
-  runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe' | 'onCompactionStatus'>,
   getAccountStatus: () => ProviderStatus,
   streams: RendererStreams = { stdout: process.stdout, stderr: process.stderr },
 ): void => {
@@ -251,6 +296,18 @@ export const attachRenderer = (
     status = undefined
     streams.stderr.write('\r\x1b[2K')
   }
+
+  runtime.onCompactionStatus((compaction, trigger) => {
+    if (compaction.status === 'compacting') {
+      showStatus(compactingStatusText)
+      return
+    }
+    clearStatus()
+    const notice = compactionOutcomeNotice(compaction, trigger)
+    if (notice) streams.stdout.write(`\n${notice}\n`)
+    // An automatic compaction runs inside a turn, which carries on afterwards.
+    if (trigger === 'automatic') showStatus(workingStatusText)
+  })
 
   runtime.subscribe((event) => {
     switch (event.type) {

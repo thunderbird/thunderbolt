@@ -8,6 +8,7 @@
  * each call to the injected `connectToAgent`.
  */
 
+import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { createTurnBudget, maxRequestsPerTurn, type TurnBudget } from '@/ai/retry-budget'
 import { webToolCaps } from '@/ai/web-tool-budget'
 import { createTurnTelemetry, type TurnTelemetryPayload } from '@/ai/turn-telemetry'
@@ -1301,6 +1302,7 @@ describe('createChatInstance — retry policy', () => {
   it.each([
     ['an Ollama 400', '400: {"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools"}}'],
     ['a llama.cpp 500', '500: tools param requires --jinja flag'],
+    ['a window too small for the tools', new ContextWindowTooSmallError(16_384, 6_500, 17_408).message],
   ])('never auto-regenerates %s that rejects tools', async (_label, message) => {
     const errorLog = spyOn(console, 'error').mockImplementation(() => {})
     const { finishWithError, regenerate } = createRetryHarness()

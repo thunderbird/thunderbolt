@@ -55,6 +55,7 @@ import {
   isContentRejectionError,
   isContextOverflowError,
   isRateLimitError,
+  isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
 import type { HttpClient } from '@/lib/http'
@@ -1187,8 +1188,9 @@ export const createChatInstance = (
         return
       }
 
-      // A model that rejects tools rejects the identical retry too.
-      if (isToolSupportRejectionError(lastError)) {
+      // A model that rejects tools rejects the identical retry too, and so does a
+      // window too small for the instructions and tools.
+      if (isToolSupportRejectionError(lastError) || isContextWindowTooSmallError(lastError)) {
         markRetriesExhausted(finishedTurn)
         return
       }

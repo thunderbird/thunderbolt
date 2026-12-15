@@ -88,12 +88,9 @@ const parseByokProfile = (raw: unknown): ByokProfile | null => {
 
   if (value.provider !== 'openai-compat' || !isNonblankString(value.baseUrl)) return null
   const contextWindow = value.contextWindow
-  if (contextWindow === undefined) {
-    if (!hasExactKeys(value, [...baseProfileKeys, 'baseUrl'])) return null
-  } else {
-    if (!isContextWindow(contextWindow)) return null
-    if (!hasExactKeys(value, [...baseProfileKeys, 'baseUrl', 'contextWindow'])) return null
-  }
+  if (contextWindow !== undefined && !isContextWindow(contextWindow)) return null
+  const compatKeys = contextWindow === undefined ? ['baseUrl'] : ['baseUrl', 'contextWindow']
+  if (!hasExactKeys(value, [...baseProfileKeys, ...compatKeys])) return null
   return {
     id: value.id,
     label: value.label,

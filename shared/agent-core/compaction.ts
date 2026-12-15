@@ -16,7 +16,7 @@ import {
   type BranchSummaryDetails,
   type Session,
 } from '@earendil-works/pi-agent-core'
-import { NothingToCompactError } from './compaction-errors.ts'
+import { ContextWindowTooSmallError, NothingToCompactError } from './compaction-errors.ts'
 
 /** Persisted with an app message, whose position supplies the transcript boundary. */
 export type CompactionCheckpoint = {
@@ -50,7 +50,7 @@ export type CompactionEvent =
 export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
   event.status === 'compacting' || event.status === 'compacted' ? event.status : 'idle'
 
-export { NothingToCompactError }
+export { ContextWindowTooSmallError, NothingToCompactError }
 
 export type CompactionRequest = {
   signal?: AbortSignal
@@ -156,35 +156,134 @@ const recentContextBudget = (contextWindow: number): number =>
  */
 const minimumReplyTokens = 256
 
+/** The largest context that still leaves Pi {@link minimumReplyTokens} for the reply. */
+const replyLimit = (contextWindow: number): number => contextWindow - piContextSafetyTokens - minimumReplyTokens
+
+/** Pi's structured summary typically runs 500–1,000 tokens. */
+const typicalSummaryTokens = 1_000
+
+/**
+ * Whether a summary and the retained tail fit under the compaction threshold
+ * beside the system prompt and tool schemas. Without that room no compaction can
+ * bring the context under the threshold, so every request would pay for a summary
+ * while Pi shrinks the replies until the model can no longer answer.
+ */
+const leavesRoomForHistory = (contextWindow: number, overheadTokens: number): boolean =>
+  compactionThreshold(contextWindow) - overheadTokens >= typicalSummaryTokens + recentContextBudget(contextWindow)
+
+/**
+ * The smallest window, rounded up to a multiple of 1,024, that leaves room for a
+ * summary and the retained tail after `overheadTokens`. The room grows with the
+ * window, so a binary search finds it.
+ */
+export const minimumContextWindowFor = (overheadTokens: number): number => {
+  const search = (low: number, high: number): number => {
+    if (low >= high) {
+      return low
+    }
+    const middle = Math.floor((low + high) / 2)
+    return leavesRoomForHistory(middle, overheadTokens) ? search(low, middle) : search(middle + 1, high)
+  }
+  return Math.ceil(search(minContextWindow, 2 ** 30) / 1024) * 1024
+}
+
+/** Fail when a summary is needed but the prompt and tools leave no room for one and the recent tail. */
+const assertRoomForHistory = (contextWindow: number, overheadTokens: number): void => {
+  if (leavesRoomForHistory(contextWindow, overheadTokens)) {
+    return
+  }
+  throw new ContextWindowTooSmallError(contextWindow, overheadTokens, minimumContextWindowFor(overheadTokens))
+}
+
+/** Shown to the model in place of a tool result cleared from the context. */
+const clearedToolOutput = '[Old tool output cleared to save context. Call the tool again if you need it.]'
+
+/** A tool result's model-facing copy with its output replaced by the cleared placeholder. */
+const clearToolResult = (message: AgentMessage): AgentMessage =>
+  message.role === 'toolResult'
+    ? { ...message, details: undefined, content: [{ type: 'text', text: clearedToolOutput }] }
+    : message
+
+/** `messages` with the tool results in `toolCallIds` cleared. The session keeps the full output. */
+const withClearedToolResults = (messages: AgentMessage[], toolCallIds: ReadonlySet<string>): AgentMessage[] =>
+  toolCallIds.size === 0
+    ? messages
+    : messages.map((message) =>
+        message.role === 'toolResult' && toolCallIds.has(message.toolCallId) ? clearToolResult(message) : message,
+      )
+
+/**
+ * Tool results older than the newest `keepTokens` of `messages` that clearing
+ * would shrink. Recent results stay: the model is most likely still using them.
+ */
+const staleToolResults = (
+  messages: readonly AgentMessage[],
+  keepTokens: number,
+): { message: AgentMessage & { role: 'toolResult' }; freedTokens: number }[] => {
+  const stale: { message: AgentMessage & { role: 'toolResult' }; freedTokens: number }[] = []
+  messages.reduceRight((recentTokens, message) => {
+    if (recentTokens >= keepTokens && message.role === 'toolResult') {
+      const freedTokens = estimateTokens(message) - estimateTokens(clearToolResult(message))
+      if (freedTokens > 0) {
+        stale.push({ message, freedTokens })
+      }
+    }
+    return recentTokens + estimateTokens(message)
+  }, 0)
+  return stale
+}
+
 /**
  * How far the context must grow before automatic compaction tries again after an
- * attempt that did not get it under the threshold: an absorbed summary failure, or a
- * small window whose summary still leaves it above. 5% of the window. Without it,
- * every tool step of a long turn would pay for another summary request.
+ * absorbed summary failure: 5% of the window. After a compaction that succeeded it
+ * also waits for {@link minimumSummarizedTokens} of new history, whichever is
+ * more. Without a wait, every tool step of a long turn would pay for another summary.
  */
 const compactionRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
 
-/** A context size to wait for before compacting again, valid only for the window it was computed in. */
-type CompactionRetry = { readonly atTokens: number; readonly contextWindow: number }
+/**
+ * A context size to wait for before compacting again. Valid only for the window it
+ * was computed in, and only while the conversation keeps growing from the history it
+ * was computed at: history shrinks only when the conversation is cleared or replaced.
+ */
+type CompactionRetry = {
+  readonly atTokens: number
+  readonly contextWindow: number
+  readonly historyTokens: number
+}
 
 /**
  * Where automatic compaction tries again after an attempt that left `tokens` in
- * context: one growth step further, but no further than Pi's reply budget allows,
- * since it sizes replies to what is left of the window after its safety margin.
+ * context: `growth` further, but no further than Pi's reply budget allows, since it
+ * sizes replies to what is left of the window after its safety margin.
  */
-const compactionRetryAt = (tokens: number, contextWindow: number): CompactionRetry => ({
-  atTokens: Math.min(
-    tokens + compactionRetryGrowth(contextWindow),
-    contextWindow - piContextSafetyTokens - minimumReplyTokens,
-  ),
+const compactionRetryAt = (
+  tokens: number,
+  history: number,
+  contextWindow: number,
+  growth: number,
+): CompactionRetry => ({
+  atTokens: Math.min(tokens + growth, replyLimit(contextWindow)),
   contextWindow,
+  historyTokens: history,
 })
 
 /**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
- * covers, so a manual compaction of less history than this would grow the context.
+ * covers, so summarizing less history than this saves little or grows the context.
+ * A manual compaction needs this much history. An automatic one summarizes no less
+ * unless the request would no longer fit, and waits for this much new history after the last.
  */
-const minimumManualHistoryTokens = 2_000
+const minimumSummarizedTokens = 2_000
+
+/** The wait after a compaction that left `contextTokens` in context and `history` in messages. */
+const retryAfterCompaction = (contextTokens: number, history: number, contextWindow: number): CompactionRetry =>
+  compactionRetryAt(
+    contextTokens,
+    history,
+    contextWindow,
+    Math.max(compactionRetryGrowth(contextWindow), minimumSummarizedTokens),
+  )
 
 /** Message tokens alone: prompt and tool overhead is the same before and after a compaction. */
 const historyTokens = (messages: readonly AgentMessage[]): number =>
@@ -304,6 +403,7 @@ export const createHarnessCompaction = (
   session: Session,
   restored?: CompactionCheckpoint,
 ): HarnessCompaction => {
+  const restoredWindow = harness.getModel().contextWindow
   const state = {
     summary: restored?.summary,
     files: restored?.files,
@@ -313,10 +413,17 @@ export const createHarnessCompaction = (
     revision: 0,
     /**
      * The context size at which automatic compaction tries again: set after an
-     * absorbed summary failure, or after a compaction that left the context above the threshold.
-     * It records its window, because switching to a smaller model makes it meaningless.
+     * absorbed summary failure or a compaction. It records its window, because
+     * switching to a smaller model makes it meaningless. A restored checkpoint
+     * starts the same wait, so rebuilding the harness after a compaction does not
+     * let the next request summarize again.
      */
-    retry: null as CompactionRetry | null,
+    retry:
+      restored && restoredWindow > 0
+        ? retryAfterCompaction(restored.contextTokens, historyTokens(restored.retainedTail), restoredWindow)
+        : null,
+    /** Tool results cleared from every request, by tool call id. Cleared ones stay cleared so the prompt stays stable. */
+    clearedToolResults: new Set<string>(),
   }
 
   /**
@@ -345,12 +452,17 @@ export const createHarnessCompaction = (
   const checkpoint = async (): Promise<CompactionCheckpoint | undefined> =>
     state.summary === undefined ? undefined : buildCheckpoint(state.summary)
 
-  /** `absorbs` says whether the caller will swallow a failure rather than rethrow it, so the `failed` event can say which. */
+  /**
+   * Compact now, or for an `automatic` compaction only when it is worth a summary.
+   * `absorbs` says whether the caller will swallow a failure rather than rethrow
+   * it, so the `failed` event can say which. `required` means the request no
+   * longer fits, so even a small summary is better than none.
+   */
   const run = async (
     request: CompactionRequest = {},
-    manual = true,
-    absorbs: (error: unknown) => boolean = () => false,
+    automatic?: { absorbs: (error: unknown) => boolean; required: boolean },
   ): Promise<CompactionCheckpoint | undefined> => {
+    const manual = !automatic
     if (state.controller) {
       throw new Error('Context compaction is already running')
     }
@@ -403,7 +515,7 @@ export const createHarnessCompaction = (
       if (!manual && !hasSummaryInput && activeMessages.length <= 1) {
         return checkpoint()
       }
-      if (manual && historyTokens(activeMessages) < minimumManualHistoryTokens) {
+      if (manual && historyTokens(activeMessages) < minimumSummarizedTokens) {
         throw new NothingToCompactError()
       }
       // Summarize the cut in one request, including any split-turn prefix. Pi's
@@ -414,6 +526,15 @@ export const createHarnessCompaction = (
       const summaryMessages = hasSummaryInput
         ? [...selected.messagesToSummarize, ...selected.turnPrefixMessages]
         : activeMessages
+      // Summarizing a little history frees little room, and the cleared tool results
+      // in it already free nothing more. Wait for more unless the request must shrink.
+      if (
+        automatic &&
+        !automatic.required &&
+        historyTokens(withClearedToolResults(summaryMessages, state.clearedToolResults)) < minimumSummarizedTokens
+      ) {
+        return checkpoint()
+      }
       const tail = hasSummaryInput ? selected.retainedTail : []
       started = true
       request.onStatus?.({ status: 'compacting' })
@@ -452,15 +573,21 @@ export const createHarnessCompaction = (
       state.files = files
       state.tokensBefore = tokensBefore
       state.revision++
-      state.retry = null
       completed = await buildCheckpoint(summary)
+      state.retry = retryAfterCompaction(
+        completed.contextTokens,
+        historyTokens(completed.retainedTail),
+        model.contextWindow,
+      )
     } catch (error) {
       // Only the cancellation itself leaves the conversation unchanged; a failure
       // that raced the abort, such as a partial restore, is still a failure.
       if (started) {
         const cancelled = signal.aborted && error === signal.reason
         request.onStatus?.(
-          cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error), rethrown: !absorbs(error) },
+          cancelled
+            ? { status: 'cancelled' }
+            : { status: 'failed', error: toError(error), rethrown: !automatic?.absorbs(error) },
         )
       }
       throw error
@@ -483,54 +610,75 @@ export const createHarnessCompaction = (
     prepareRequest: async (messages, request) => {
       request.signal?.throwIfAborted()
       const window = harness.getModel().contextWindow
-      // Provider usage already includes the system prompt and tool schemas.
-      const tokens = estimateContext(messages, request.overheadTokens ?? 0)
-      if (!(window > 0) || tokens < compactionThreshold(window)) {
-        state.retry = null
+      if (!(window > 0)) {
         return messages
       }
+      const overheadTokens = request.overheadTokens ?? 0
+      // A cleared or replaced conversation ends any wait set for the old one.
+      if (state.retry && historyTokens(messages) < state.retry.historyTokens) {
+        state.retry = null
+      }
+      const threshold = compactionThreshold(window)
+      const visible = withClearedToolResults(messages, state.clearedToolResults)
+      // Provider usage already includes the system prompt and tool schemas.
+      const estimated = estimateContext(visible, overheadTokens)
+      if (estimated < threshold) {
+        return visible
+      }
+      // Clearing old tool output needs no model call, so try it before a summary.
+      const stale = staleToolResults(visible, recentContextBudget(window))
+      for (const { message } of stale) {
+        state.clearedToolResults.add(message.toolCallId)
+      }
+      const prepared = stale.length ? withClearedToolResults(messages, state.clearedToolResults) : visible
+      const tokens = estimated - stale.reduce((total, { freedTokens }) => total + freedTokens, 0)
+      if (tokens < threshold) {
+        return prepared
+      }
+      // Only now is a summary needed. A window too small to fit one beside the prompt
+      // and tools still serves a short chat, but fails here rather than paying for a
+      // summary on every request that cannot bring the context under the threshold.
+      assertRoomForHistory(window, overheadTokens)
       // Prompt and tool overhead cannot be compacted. Preserve already-small
       // history instead of paying for another summary on every tool step.
-      if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
-        return messages
+      if (tokens < window && historyTokens(prepared) <= recentContextBudget(window)) {
+        return prepared
       }
       // Wait out a backoff set by an earlier attempt in this window. Its reply-budget
       // cap keeps it below the window, so a prompt that would not fit always tries.
       if (state.retry?.contextWindow === window && tokens < state.retry.atTokens) {
-        return messages
+        return prepared
       }
       // Automatic compaction is proactive. A summary outage must not block a
       // prompt that still fits; the `failed` event tells listeners, with the reason.
-      const absorbsFailure = (error: unknown): boolean =>
+      const absorbs = (error: unknown): boolean =>
         !request.signal?.aborted &&
         error instanceof CompactionError &&
         error.code === 'summarization_failed' &&
         tokens < window
+      const revision = state.revision
       try {
-        await run(request, false, absorbsFailure)
+        await run(request, { absorbs, required: tokens >= replyLimit(window) })
       } catch (error) {
         request.signal?.throwIfAborted()
-        if (!absorbsFailure(error)) {
+        if (!absorbs(error)) {
           throw error
         }
-        state.retry = compactionRetryAt(tokens, window)
-        return messages
+        state.retry = compactionRetryAt(tokens, historyTokens(messages), window, compactionRetryGrowth(window))
+        return prepared
       }
-      const context = await session.buildContext()
-      // A huge prompt or tool result can remain too large after summarization.
+      const context =
+        state.revision === revision
+          ? prepared
+          : withClearedToolResults((await session.buildContext()).messages, state.clearedToolResults)
+      // A huge prompt or tool result can remain too large, with or without a summary.
       // Fail once, visibly, rather than repeatedly charging for futile summaries.
-      const remaining = historyTokens(context.messages) + (request.overheadTokens ?? 0)
-      if (remaining >= window) {
+      if (historyTokens(context) + overheadTokens >= window) {
         throw new Error(
           'Context length still exceeds the model window after compaction. Reduce the input or choose a larger model.',
         )
       }
-      // In a small window the summary, retained tail and prompt overhead can stay
-      // above the threshold, so every later request would summarize again.
-      if (remaining >= compactionThreshold(window)) {
-        state.retry = compactionRetryAt(remaining, window)
-      }
-      return context.messages
+      return context
     },
   }
 }

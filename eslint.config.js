@@ -43,6 +43,14 @@ const adminDynamicImport = {
   message: 'Load admin/ through src/lib/admin-module.ts.',
 }
 
+/** Chat deletion goes through `src/chats/delete-chats.ts`, which also clears the chat's cached link previews. */
+const chatDeletionImports = ['@/dal', '@/dal/chat-threads'].map((name) => ({
+  name,
+  importNames: ['deleteChatThread', 'deleteNonProjectChatThreads'],
+  message:
+    'Delete chats with deleteChat / deleteNonProjectChats from @/chats/delete-chats, which also clear the device cache.',
+}))
+
 export default [
   // Global ignores (object with only `ignores` applies repo-wide). The generated
   // wasm-bindgen glue is a build artifact — never lint it.
@@ -87,6 +95,7 @@ export default [
 
       // Frontend-specific restrictions
       'no-restricted-imports': ['error', noDefaultReactImport],
+      '@typescript-eslint/no-restricted-imports': ['error', ...chatDeletionImports],
       'no-restricted-syntax': ['error', ...frontendRestrictedSyntax],
     },
   },
@@ -103,6 +112,13 @@ export default [
         },
       ],
       'no-restricted-syntax': ['error', ...frontendRestrictedSyntax, adminDynamicImport],
+    },
+  },
+  {
+    // The deletion module wraps these DAL calls; DAL and its tests exercise them directly.
+    files: ['src/chats/delete-chats.ts', 'src/dal/**', 'src/**/*.test.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': 'off',
     },
   },
   {

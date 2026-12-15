@@ -11,8 +11,10 @@
  * The fetch seam is injected — no network.
  */
 
-import { describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { BridgeCredential } from '../auth/token-store.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import { AppVersionUnsupportedError, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import { cliVersion } from '../version.ts'
 import {
   createAccountAllowlist,
@@ -21,6 +23,8 @@ import {
   type AllowlistEntry,
   type FetchFn,
 } from './account-allowlist.ts'
+
+afterEach(resetAppVersionRejectionForTesting)
 
 /** Build a bridge credential for the wire tests; defaults to a device-grant session. */
 const cred = (overrides: Partial<BridgeCredential> = {}): BridgeCredential => ({
@@ -151,6 +155,11 @@ describe('fetchAccountAllowlist — wire contract', () => {
     await expect(fetchAccountAllowlist(cred(), fetchFn)).rejects.toThrow(/401/)
   })
 
+  it('explains a backend version rejection instead of the raw status', async () => {
+    const fetchFn: FetchFn = async () => appVersionGateResponse()
+    await expect(fetchAccountAllowlist(cred(), fetchFn)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+  })
+
   it('passes an abort signal so a hung backend cannot block the fetch forever', async () => {
     const seen: AbortSignalSeen = { signal: null }
     const fetchFn: FetchFn = async (_url, init) => {
@@ -219,6 +228,14 @@ describe('registerBridgeWithBackend — wire contract', () => {
     )
     expect(seen.apiKey).toBe('pat-xyz')
     expect(seen.auth).toBeNull()
+  })
+
+  it('explains a backend version rejection instead of the raw status', async () => {
+    const fetchFn: FetchFn = async () => appVersionGateResponse()
+
+    await expect(registerBridgeWithBackend(cred(), 'bare-node-id', 'Bridge', fetchFn)).rejects.toBeInstanceOf(
+      AppVersionUnsupportedError,
+    )
   })
 
   it('preserves the legacy 403 registration error', async () => {

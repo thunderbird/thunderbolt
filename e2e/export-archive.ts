@@ -14,7 +14,12 @@ import {
   ZipWriter,
 } from '@zip.js/zip.js/lib/zip-core-native.js'
 
-export type ArchiveManifest = { kind?: string; user: { id: string; email: string | null }; schemaVersion: number }
+export type ArchiveManifest = {
+  kind?: string
+  attachments?: string
+  user: { id: string; email: string | null }
+  schemaVersion: number
+}
 
 export type ArchiveFile = { record: Record<string, unknown>; bytes: Buffer }
 

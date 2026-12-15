@@ -17,6 +17,7 @@
  */
 
 import { apiBaseUrl, backendHeaders } from '../auth/config.ts'
+import { assertSupportedAppVersion } from '../update/version-gate.ts'
 import type { BridgeCredential } from '../auth/token-store.ts'
 
 /** The subset of `fetch` this client uses; injected so the wire contract is
@@ -88,6 +89,7 @@ export const fetchAccountAllowlist = async (
     redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   })
+  await assertSupportedAppVersion(res)
   if (!res.ok) {
     throw new Error(`account allowlist fetch failed (${res.status} ${res.statusText})`)
   }
@@ -121,6 +123,7 @@ export const registerBridgeWithBackend = async (
     redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   })
+  await assertSupportedAppVersion(res)
   if (res.status === 409) throw new BridgeDeviceRevokedError()
   if (res.status === 403) throw new Error('bridge revoked on the account')
   if (!res.ok) throw new Error(`bridge registration failed (${res.status} ${res.statusText})`)

@@ -31,6 +31,7 @@ const powersyncSettings: Settings = {
   googleClientId: '',
   googleClientSecret: '',
   googleBaseUrl: 'https://oauth2.googleapis.com',
+  googleMcpServices: ['gmail', 'calendar'],
   microsoftClientId: '',
   microsoftClientSecret: '',
   microsoftBaseUrl: 'https://login.microsoftonline.com',

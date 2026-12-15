@@ -9,9 +9,7 @@ import { trackEvent } from '@/lib/posthog'
 import { useEffect, useRef, useState } from 'react'
 
 /**
- * Shared hook for sync toggle state and handlers used by SidebarFooter and
- * PreferencesSettingsPage. Manages syncEnabled state, the sync setup modal,
- * and store subscription for external changes (e.g. sign-in flow).
+ * Own the Settings sync switch and its explicit encrypted setup flow.
  *
  * A keyless device is not auto-disabled on mount: the sync connect itself refuses to
  * open the stream without a keyring (`connectToSyncNow`), and leaving the preference on
@@ -56,7 +54,6 @@ export const useSyncEnabledToggle = (onSetupRequired?: () => void) => {
     intent.current += 1
     await setSyncEnabled(true)
     trackEvent('settings_sync_enabled')
-    setSyncSetupOpen(false)
   }
 
   return {

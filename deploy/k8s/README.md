@@ -170,6 +170,10 @@ the only PVC — so the dev-mode Keycloak database lives in the pod's filesystem
 The restart re-imports the realm from scratch, which drops the demo user, but
 also discards anything else configured in Keycloak since the pod started.
 
+The bundled realm has self-registration turned off. A realm created by an
+earlier release keeps registration on until you turn it off; see
+[Existing bundled realms](../../docs/self-hosting/authentication.md#existing-bundled-realms).
+
 See the [CLI device rollout guide](../../docs/self-hosting/configuration.md#command-line-client-rollout) before enabling registration.
 
 ### Changing Postgres storage after install

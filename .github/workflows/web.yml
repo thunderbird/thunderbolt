@@ -51,3 +51,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: bun run build
+      - run: bun test ./test/roadmap.test.ts --timeout 5000

@@ -139,6 +139,12 @@ describe('createByokBinding built-in profiles', () => {
     expect(second.piModel.provider).toBe('anthropic-personal')
   })
 
+  test('rejects --context-window, which only OpenAI-compatible endpoints take', async () => {
+    await expect(prepare(builtinProfile('anthropic'), { contextWindow: 8_192 })).rejects.toMatchObject({
+      code: 'config-invalid',
+    })
+  })
+
   test('uses the selected upstream model without changing its public id', async () => {
     const profile = builtinProfile('google')
     const alternate = builtinModels()
@@ -269,6 +275,21 @@ describe('createByokBinding openai-compat profiles', () => {
     expect(flagged.piModel).toMatchObject({ provider: profile.id, baseUrl: endpoint })
     expect(fromEnvironment.persistsCredentialStatus).toBeFalse()
     expect(fromEnvironment.piModel).toMatchObject({ provider: profile.id, baseUrl: endpoint })
+  })
+
+  test('sizes the profile model from its saved window, and any other model from the shared 128K default', async () => {
+    const profile = openAiCompatProfile({ contextWindow: 32_768 })
+
+    expect((await prepare(profile)).piModel.contextWindow).toBe(32_768)
+    expect((await prepare(profile, { model: 'qwen3' })).piModel.contextWindow).toBe(128_000)
+    expect((await prepare(openAiCompatProfile())).piModel.contextWindow).toBe(128_000)
+  })
+
+  test('lets a per-process --context-window override the saved window, also for a --model override', async () => {
+    const profile = openAiCompatProfile({ contextWindow: 32_768 })
+
+    expect((await prepare(profile, { contextWindow: 16_384 })).piModel.contextWindow).toBe(16_384)
+    expect((await prepare(profile, { model: 'qwen3', contextWindow: 40_960 })).piModel.contextWindow).toBe(40_960)
   })
 
   test('rejects a keyless custom endpoint with stable authentication guidance', async () => {

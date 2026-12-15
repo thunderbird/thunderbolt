@@ -4,8 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import * as platform from '@/lib/platform'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -366,36 +365,28 @@ describe('SafeLink contact and unsupported links', () => {
 
 describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
   test.each(['ask', 'sidebar'] as const)(
-    'Linux %s keeps confirmation without offering a native sidebar',
+    'without the browser panel (Linux, or an unpatched engine), %s keeps confirmation and opens the system browser',
     async (behavior) => {
-      const os = spyOn(platform, 'getPlatform').mockReturnValue('linux')
-      try {
-        useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', behavior)
-        const open = stubWindowOpen()
-        fireEvent.click(renderLink('https://example.com', { isDesktopPlatform: () => true }))
-        expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: 'Open in Sidebar' })).not.toBeInTheDocument()
-        expect(screen.getByTestId('preview-state')).toHaveTextContent('none')
-        expect(open).not.toHaveBeenCalled()
-        fireEvent.click(screen.getByRole('button', { name: 'Open Link' }))
-        await act(async () => {})
-        expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
-      } finally {
-        os.mockRestore()
-      }
+      useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', behavior)
+      const open = stubWindowOpen()
+      fireEvent.click(renderLink('https://example.com', { canUseSidePanel: () => false }))
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Open in Sidebar' })).not.toBeInTheDocument()
+      expect(screen.getByTestId('preview-state')).toHaveTextContent('none')
+      expect(open).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Link' }))
+      await act(async () => {})
+      expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer')
     },
   )
 
   const renderLink = (
     url = 'https://example.com',
-    {
-      withContentView = true,
-      isDesktopPlatform,
-    }: { withContentView?: boolean; isDesktopPlatform?: () => boolean } = {},
+    { withContentView = true, canUseSidePanel }: { withContentView?: boolean; canUseSidePanel?: () => boolean } = {},
   ) => {
     const markdown = `[link](${url})`
     const content = (
-      <ExternalLinkDialogProvider isDesktopPlatform={isDesktopPlatform}>
+      <ExternalLinkDialogProvider canUseSidePanel={canUseSidePanel}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
           {markdown}
         </ReactMarkdown>
@@ -502,7 +493,7 @@ describe('ExternalLinkDialogProvider — externalLinkBehavior routing', () => {
     useLocalSettingsStore.getState().setLocalSetting('externalLinkBehavior', 'sidebar')
     const windowOpen = stubWindowOpen()
 
-    fireEvent.click(renderLink('https://example.com', { isDesktopPlatform: () => true }))
+    fireEvent.click(renderLink('https://example.com', { canUseSidePanel: () => true }))
 
     // The side panel is the only thing that should have happened.
     expect(screen.getByTestId('preview-state')).toHaveTextContent('https://example.com')

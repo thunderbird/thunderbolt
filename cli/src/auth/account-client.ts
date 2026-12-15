@@ -15,6 +15,7 @@ import type {
 } from '../provider-runtime/types.ts'
 import { isSessionRejection } from '../provider-runtime/session-rejection.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
+import { assertSupportedAppVersion } from '../update/version-gate.ts'
 import { apiBaseUrl, authBaseUrl, backendHeaders } from './config.ts'
 import { systemClock } from './device-grant.ts'
 import { createHttpTransport } from './http-transport.ts'
@@ -174,6 +175,7 @@ export const ensureRegisteredSession = async (
 
     const response = await registerSession(current, metadata, fetchFn, signal)
     signal?.throwIfAborted()
+    await assertSupportedAppVersion(response)
 
     if (await abortable(isRegisteredResponse(response, current), signal)) {
       signal?.throwIfAborted()

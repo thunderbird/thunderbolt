@@ -144,6 +144,24 @@ const createRuntime = (binding: PreparedPiBinding, thinking: ThinkingLevel = 'hi
   )
 
 describe('createTinfoilBinding', () => {
+  test('uses the catalog context window and falls back to the shared 128K when it lists none', async () => {
+    const secureClient = secureClientFactory(async () => successfulCompletion())
+    const sized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: 200_000 },
+      createSecureClient: secureClient,
+    })
+    const unsized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: null },
+      createSecureClient: secureClient,
+    })
+
+    expect(sized.piModel.contextWindow).toBe(200_000)
+    expect(unsized.piModel.contextWindow).toBe(128_000)
+    await Promise.all([sized.dispose(), unsized.dispose()])
+  })
+
   test('cancels hanging discovery and disposes the binding created after caller cancellation', async () => {
     const controller = new AbortController()
     const discoveryStarted = Promise.withResolvers<void>()

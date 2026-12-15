@@ -29,7 +29,15 @@ import {
   type ArchiveLimits,
   type ArchiveManifest,
 } from './archive-format'
-import { chatTables, createChatCheck, createChatRekey, isChatTable, ownedFileId } from './chat-import'
+import {
+  chatTables,
+  createBackupRekey,
+  createChatCheck,
+  createChatRekey,
+  isChatTable,
+  ownedFileId,
+  type RowMappers,
+} from './chat-import'
 import { bindCredentialDestinations } from './credential-destinations'
 import { chatExportKind, exportFormat } from './export'
 import {
@@ -38,6 +46,7 @@ import {
   importedMemoryContent,
   importOwnerKey,
   importRowBatch,
+  isOtherAccount,
   isSameAccount,
   type ExportSummary,
   type ImportingUser,
@@ -56,10 +65,10 @@ type ArchivePlan = {
   /** Files referenced, in the archive, and not on this device when inspected. */
   fileTargets: FileTarget[]
   /**
-   * For a single chat: whether it imports as a copy, and the owner key the copy's ids (and its files') were derived
-   * for at inspect time. Null for a full backup.
+   * Set when the rows import under ids of their own (a chat from another account, or a full backup from one): the
+   * owner key the ids (and the files') were derived for at inspect time. Null when the ids are kept.
    */
-  chat: { isCopy: boolean; ownerKey: string; archiveFileIds: ReadonlySet<string> } | null
+  copy: { kind: 'chat' | 'backup'; ownerKey: string; archiveFileIds: ReadonlySet<string> } | null
 }
 
 export type ArchivePreview = {
@@ -104,12 +113,15 @@ export type ArchiveImportDeps = {
   limits: ArchiveLimits
 }
 
+/** The browser's storage estimate, or undefined where it has none. */
+export const estimateStorage = async (): Promise<StorageEstimate | undefined> =>
+  typeof navigator !== 'undefined' && navigator.storage?.estimate ? navigator.storage.estimate() : undefined
+
 const defaultDeps: ArchiveImportDeps = {
   hasAttachment,
   putAttachment,
   storedAttachmentIds,
-  estimate: async () =>
-    typeof navigator !== 'undefined' && navigator.storage?.estimate ? navigator.storage.estimate() : undefined,
+  estimate: estimateStorage,
   limits: archiveLimits,
 }
 
@@ -218,9 +230,15 @@ const readManifest = async (entry: ZipEntry): Promise<ArchiveManifest> => {
   return manifest.data
 }
 
-/** Refuses an import of `needed` bytes that the free storage can't hold. Skipped where there's no estimate. */
-const checkFreeSpace = async (needed: number, deps: ArchiveImportDeps): Promise<void> => {
-  const estimate = await deps.estimate()
+/**
+ * Refuses an import of `needed` bytes that the free storage can't hold, with {@link ArchiveImportError} `no_space`.
+ * Skipped where there's no estimate.
+ */
+export const checkFreeSpace = async (
+  needed: number,
+  estimateFn: ArchiveImportDeps['estimate'] = estimateStorage,
+): Promise<void> => {
+  const estimate = await estimateFn()
   if (estimate?.quota === undefined || estimate.usage === undefined) {
     return
   }
@@ -380,8 +398,8 @@ export const inspectArchive = async (
     // Room for what writing the rows adds.
     const rowSpace = rowBytes * 2
 
-    // A chat copied from another account stores its files under ids of the importer's own, so they're looked up under those.
-    const isCopy = isChat && !isSameAccount(manifest.user, currentUser)
+    // A copy (a chat or a backup from another account) stores its files under the importer's own ids; look them up there.
+    const isCopy = isChat ? !isSameAccount(manifest.user, currentUser) : isOtherAccount(manifest.user, currentUser)
     const ownerKey = importOwnerKey(currentUser)
     const records = await readFileIndex(checked)
     // Only a copy's own files move to ids of the importer's; a reference to a file it lacks keeps its id.
@@ -400,7 +418,7 @@ export const inspectArchive = async (
       deps,
     )
     const bytes = files.fileTargets.reduce((sum, { record }) => sum + record.size, 0)
-    await checkFreeSpace(bytes + rowSpace, deps)
+    await checkFreeSpace(bytes + rowSpace, deps.estimate)
 
     return {
       file,
@@ -427,7 +445,7 @@ export const inspectArchive = async (
         parts,
         totalRows: rows.rows,
         fileTargets: files.fileTargets,
-        chat: chat && { isCopy: chat.isCopy, ownerKey, archiveFileIds: new Set(records.keys()) },
+        copy: isCopy ? { kind: isChat ? 'chat' : 'backup', ownerKey, archiveFileIds: new Set(records.keys()) } : null,
       },
     }
   } catch (error) {
@@ -492,21 +510,20 @@ const restoreFiles = async (
 }
 
 /**
- * Each row as it's written: a chat copied from another account under ids of its own (derived per row, so it streams
- * like any other row), anything else as it is. A chat of the same account keeps its ids and file references, like a
- * full backup, so its messages still match the files other devices hold.
+ * The row mappers of a copy: a chat from another account, or a full backup from one, under ids of their own (derived
+ * per row, so they stream like any other row). Otherwise none: a chat of the same account keeps its ids and file
+ * references, like a full backup of the same account, so its messages still match the files other devices hold.
  */
-const rowMapperFor = (plan: ArchivePlan): ((table: IncludedTableName, row: unknown) => unknown) => {
-  if (!plan.chat?.isCopy) {
-    return (_table, row) => row
+const mappersFor = ({ copy }: ArchivePlan): RowMappers => {
+  if (!copy) {
+    return {}
   }
-  const rekey = createChatRekey(plan.chat.ownerKey, { renameFiles: plan.chat.archiveFileIds })
-  return (table, row) => {
-    if (!isRecord(row)) {
-      return row
-    }
-    return table === 'chat_threads' ? rekey.thread(row) : rekey.message(row)
+  const options = { renameFiles: copy.archiveFileIds }
+  if (copy.kind === 'backup') {
+    return createBackupRekey(copy.ownerKey, options)
   }
+  const rekey = createChatRekey(copy.ownerKey, options)
+  return { chat_threads: rekey.thread, chat_messages: rekey.message }
 }
 
 /**
@@ -522,11 +539,15 @@ const writeRowBatches = async (
   options: ArchiveImportOptions,
   limits: ArchiveLimits,
 ): Promise<void> => {
-  const mapRow = rowMapperFor(plan)
+  const mappers = mappersFor(plan)
+  const mapRow = (table: IncludedTableName, row: unknown) => {
+    const mapper = mappers[table]
+    return mapper && isRecord(row) ? mapper(row) : row
+  }
   const progress = { done: 0 }
   const writeBatch = async (table: IncludedTableName, rows: unknown[]) => {
     const { upserted, skippedSecrets } = await db.transaction((tx) =>
-      importRowBatch(tx, table, rows, { currentUserId: currentUser.id, isCopy: plan.chat?.isCopy }),
+      importRowBatch(tx, table, rows, { currentUserId: currentUser.id, isCopy: table in mappers }),
     )
     written.skippedSecrets += skippedSecrets
     if (upserted > 0) {

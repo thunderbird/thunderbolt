@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, eq, getTableColumns, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, ne, sql, type SQLWrapper } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import {
   modelsTable,
@@ -239,7 +239,64 @@ export const prepareProviderConnectionSave = async (db: AnyDrizzleDatabase, inpu
   return { id, url, existing }
 }
 
-/** Caller-owned transaction variant used by idempotent legacy migrations. */
+/** Live (not soft-deleted) models routed through a connection. */
+const liveModelsOf = (connectionId: SQLWrapper | string) =>
+  and(eq(modelsTable.providerConnectionId, connectionId), isNull(modelsTable.deletedAt))
+
+/**
+ * Move the models of the most recently removed connection with the same provider, endpoint
+ * and sign-in type onto a connection that has just become active. Removal keeps a
+ * connection's models (chats still reference them); adding it back brings them back as the
+ * user left them. A model the target already has is left where it is, never duplicated.
+ *
+ * Matching the sign-in type keeps a removed API key's models from moving onto a sign-in
+ * (or the reverse); two API keys for one provider and endpoint still count as the same
+ * connection, since nothing distinguishes the accounts behind them once one is removed.
+ *
+ * The move is unconditional, like any synced edit: a device that has not yet received
+ * another device's reattach can move the same models again when it adds the provider.
+ */
+const reattachRemovedConnectionModels = async (
+  db: AnyDrizzleDatabase,
+  target: { id: string; provider: ProviderType; url: string | null; authMethod: ProviderAuthMethod },
+): Promise<void> => {
+  const removedConnection = await db
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(
+        eq(connections.provider, target.provider),
+        eq(connections.authMethod, target.authMethod),
+        // Null-safe: providers without a configurable endpoint store a NULL url.
+        sql`${connections.url} IS ${target.url}`,
+        isNotNull(connections.deletedAt),
+        ne(connections.id, target.id),
+        sql`EXISTS (SELECT 1 FROM ${modelsTable} WHERE ${liveModelsOf(connections.id)})`,
+      ),
+    )
+    // Locally written timestamps use ISO 8601 (`T`) while synced ones use a space, so compare
+    // them as times rather than text.
+    .orderBy(sql`julianday(${connections.deletedAt}) DESC`, desc(connections.id))
+    .get()
+  if (!removedConnection) {
+    return
+  }
+  const removedModels = await db
+    .select({ id: modelsTable.id, model: modelsTable.model })
+    .from(modelsTable)
+    .where(liveModelsOf(removedConnection.id))
+  const targetModels = await db.select({ model: modelsTable.model }).from(modelsTable).where(liveModelsOf(target.id))
+  const taken = new Set(targetModels.map(({ model }) => model))
+  const movableIds = removedModels.filter(({ model }) => !taken.has(model)).map(({ id }) => id)
+  if (movableIds.length > 0) {
+    await db.update(modelsTable).set({ providerConnectionId: target.id }).where(inArray(modelsTable.id, movableIds))
+  }
+}
+
+/**
+ * Caller-owned transaction variant used by idempotent legacy migrations. A connection that
+ * becomes active (new or revived) reattaches a removed connection's models unless `createOnly`.
+ */
 export const saveProviderConnectionInTransaction = async (
   db: AnyDrizzleDatabase,
   input: SaveProviderConnection,
@@ -286,6 +343,11 @@ export const saveProviderConnectionInTransaction = async (
     )`)
   } else {
     await db.insert(connections).values({ id, ...values, createdAt: now })
+  }
+  // A fresh or revived connection takes back a removed one's models; migrations keep their own model links.
+  const isNewlyActive = !existing || existing.deletedAt !== null
+  if (!createOnly && isNewlyActive) {
+    await reattachRemovedConnectionModels(db, { id, provider: input.provider, url, authMethod: input.authMethod })
   }
   await writeProviderCredentials(
     db,

@@ -390,7 +390,7 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC. It no longer gates a release: releases are dispatched by hand (see [RELEASE.md](../../../RELEASE.md#publishing-a-release)).
 
-[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
+[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. The Linux job is a matrix of three groups, each on its own runner with its own containers, because the suite keeps one worker per job and the whole of it took almost four hours: `consumer` (every project not named below, so a new project lands there), `sso` (`oidc-*`, `saml-*`, `min-version-gate-*`) and `admin` (`admin-*`, `admin-narrow-*`). The regex per group is in the matrix in `nightly.yml`; the failure alert names the group, for example `e2e / linux (sso)`. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
 
 The macOS WebKit projects run each test in a saved profile. Safari's private browsing keeps storage in memory instead, so a test that needs that behavior opens its own context with `browser.newContext()`, like the private-window test in [`consumer-docx-preview.spec.ts`](../../../e2e/consumer-docx-preview.spec.ts) does.
 
@@ -405,7 +405,7 @@ On Linux, start and migrate PostgreSQL first, then start PowerSync using [`night
 
 ### Native app smoke
 
-The native jobs install a Tauri app and take its first-run setup wizard twice, each time from a fresh install. The **Local** pass connects the fake provider's OpenAI-compatible routes as the user's own model. The **Cloud** pass joins the waitlist and signs in with the fixed test code. Both end by sending one message to the fake provider. **Enterprise** is left out, because it would reach the same backend as Cloud. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb, ffmpeg, xdotool and python3-gi. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts. The Linux pass also drags and pastes files into the composer from [`file-source.py`](../../../e2e/native-smoke/file-source.py), which offers them the way a file manager does. It must run as a user that file permissions apply to (not root), because it checks that an unreadable file is reported.
+The native jobs install a Tauri app and take its first-run setup wizard twice, each time from a fresh install. The **Local** pass connects the fake provider's OpenAI-compatible routes as the user's own model. The **Cloud** pass joins the waitlist and signs in with the fixed test code. Both end by sending one message to the fake provider. **Enterprise** is left out, because it would reach the same backend as Cloud. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb, ffmpeg, xdotool and python3-gi. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts. The Linux pass also drags and pastes files into the composer from [`file-source.py`](../../../e2e/native-smoke/file-source.py), which offers them the way a file manager does. It then opens a PDF in the side panel, middle-clicks the link in it and navigates the main webview by script, and checks that no external page ever replaces the app. It must run as a user that file permissions apply to (not root), because it checks that an unreadable file is reported.
 
 Fresh consumer native installs start locally even when `VITE_THUNDERBOLT_CLOUD_URL` is set, so the builds leave `VITE_SKIP_ONBOARDING` unset and the wizard opens as it does for a user. Build with `VITE_THUNDERBOLT_CLOUD_SERVICE_URL=http://localhost:8000/v1` so the Cloud choice reaches the smoke backend rather than the public service; this setting does not connect the app automatically. Keep the backend on port 8000: the app's content security policy allows `http://localhost:8000`, and a request to another port fails before it leaves the webview.
 
@@ -452,13 +452,16 @@ See [CI and previews](ci-and-previews.md) for the remaining risk.
 
 ### Preview Smoke
 
-A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, signs in as the Keycloak demo user, and checks that chat opens.
+A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, checks that Keycloak refuses self-registration, signs in as the Keycloak demo user, and checks that chat opens.
+
+`PREVIEW_AUTH_URL` is required and names the trusted Keycloak origin independently of the PR-built app. Before inspecting the sign-in form, the smoke checks that the browser reached that origin under `/realms/thunderbolt/`, and that the form posts to the same origin. A fake Keycloak page served by the preview app cannot pass the registration check.
 
 The `smoke` job in [`.github/workflows/preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml) runs it after a successful preview deploy and reports a check on the PR. It is deliberately not a required check, so preview infrastructure trouble does not block a merge.
 
 ```sh
 PREVIEW_APP_URL=https://app-pr-N.preview.thunderbolt.io \
 PREVIEW_API_URL=https://api-pr-N.preview.thunderbolt.io \
+PREVIEW_AUTH_URL=https://auth.shared.preview.thunderbolt.io \
 bun run e2e:preview
 ```
 

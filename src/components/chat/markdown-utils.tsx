@@ -24,7 +24,7 @@ import { ExternalLinkDialog } from '@/components/chat/external-link-dialog'
 import { useSetPreviewHidden, useShowPreview } from '@/content-view/context'
 import { useExternalLinkDialog } from '@/hooks/use-external-link-dialog'
 import { resolveLinkAction } from '@/lib/external-link-behavior'
-import { getPlatform, isDesktop } from '@/lib/platform'
+import { canUseBrowserPanel } from '@/lib/browser-panel'
 import { isContactUrl, isSafeUrl } from '@/lib/url-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import type { CitationMap } from '@/types/citation'
@@ -179,11 +179,11 @@ const processChildren = (children: ReactNode, citations?: CitationMap): ReactNod
  * Provider that renders a single ExternalLinkDialog for all SafeLinks in the tree.
  * Wrap markdown content with this to avoid N dialog instances for N links.
  *
- * `isDesktopPlatform` is injectable (as `ContentViewProvider` does with `trackEvent`)
+ * `canUseSidePanel` is injectable (as `ContentViewProvider` does with `trackEvent`)
  * so the sidebar route can be exercised without a real Tauri desktop environment.
  */
 export const ExternalLinkDialogProvider = memo(
-  ({ children, isDesktopPlatform = isDesktop }: { children: ReactNode; isDesktopPlatform?: () => boolean }) => {
+  ({ children, canUseSidePanel = canUseBrowserPanel }: { children: ReactNode; canUseSidePanel?: () => boolean }) => {
     const {
       dialogOpen,
       pendingUrl,
@@ -198,7 +198,7 @@ export const ExternalLinkDialogProvider = memo(
 
     const showPreview = useShowPreview()
     const setPreviewHidden = useSetPreviewHidden()
-    const desktop = isDesktopPlatform() && getPlatform() !== 'linux' && !!showPreview
+    const desktop = canUseSidePanel() && !!showPreview
     const linkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
 
     const openExternalLink = useCallback(

@@ -10,10 +10,13 @@ import { partsFileIds } from '@/office/file-refs'
 import {
   archiveLimits,
   archiveSchemaVersion,
+  attachmentsExcluded,
   fileEntryName,
   fileIndexEntryName,
   manifestEntryName,
+  rowLine,
   rowPartName,
+  utf8Bytes,
   type ArchiveFileRecord,
 } from './archive-format'
 import { chatExportKind, exportFormat, type UserDataExport } from './export'
@@ -32,6 +35,11 @@ export type ArchiveExportResult = {
   isInMemory?: boolean
 }
 
+export type ArchiveExportOptions = {
+  /** Write the attachments the messages refer to. When false the file holds none, and its manifest says so. */
+  includeFiles: boolean
+}
+
 export type ArchiveExportDeps = {
   getAttachment: (id: string) => Promise<StoredFile | null>
   /** The part size to aim for, in UTF-8 bytes. Tests make it small. */
@@ -39,8 +47,6 @@ export type ArchiveExportDeps = {
 }
 
 const defaultDeps: ArchiveExportDeps = { getAttachment, limits: archiveLimits }
-
-const encoder = new TextEncoder()
 
 /**
  * Collects one table's lines into parts of about `partTargetBytes`, and writes each part when it's full. A row larger
@@ -70,8 +76,8 @@ const createPartWriter = ({
       state.table = table
       state.index = 0
     }
-    const line = `${JSON.stringify(row)}\n`
-    const bytes = encoder.encode(line).byteLength
+    const line = rowLine(row)
+    const bytes = utf8Bytes(line)
     if (state.bytes + bytes > partTargetBytes) {
       await flush()
     }
@@ -84,8 +90,8 @@ const createPartWriter = ({
 
 /**
  * Streams a backup archive into `sink`: the manifest first, then each table's rows as JSON Lines parts, then the
- * attachments the messages refer to (stored as they are, one at a time) and their index. Attachments no message
- * refers to are left out; referenced ones missing from this device are counted. Any failure, an abort included,
+ * attachments the messages refer to (stored as they are, one at a time) and their index; with `includeFiles` off
+ * the index is empty and the manifest says so. Attachments no message refers to are left out; referenced ones missing from this device are counted. Any failure, an abort included,
  * discards the partial file and rethrows. An abort also marks the sink aborted at once, so the next chunk fails.
  */
 export const exportArchive = async (
@@ -95,6 +101,7 @@ export const exportArchive = async (
   sink: SaveSink,
   report: (progress: ArchiveExportProgress) => void,
   signal: AbortSignal,
+  { includeFiles }: ArchiveExportOptions = { includeFiles: true },
   deps: ArchiveExportDeps = defaultDeps,
 ): Promise<ArchiveExportResult> => {
   const abortSink = () => void sink.abort()
@@ -109,6 +116,7 @@ export const exportArchive = async (
       exportedAt: exportedAt.toISOString(),
       user: { id: attributedTo.id, email: attributedTo.email },
       ...(scope.kind === 'chat' ? { kind: chatExportKind } : {}),
+      ...(includeFiles ? {} : { attachments: attachmentsExcluded }),
     }
     await zip.addText(manifestEntryName, JSON.stringify(manifest))
 
@@ -121,7 +129,7 @@ export const exportArchive = async (
       signal.throwIfAborted()
       for (const row of rows) {
         await parts.addRow(table, row)
-        if (table === 'chat_messages') {
+        if (includeFiles && table === 'chat_messages') {
           partsFileIds(row.parts).forEach((id) => fileIds.add(id))
         }
       }

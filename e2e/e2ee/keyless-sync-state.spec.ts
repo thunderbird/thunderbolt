@@ -8,8 +8,8 @@
  * `connectToSyncNow` refuses to open the stream without a keyring, but leaves the saved sync
  * preference on so the re-enrollment prompt can offer recovery. Dismissing that wizard without
  * recovering is a decision to stay offline, so it turns the preference off: the sidebar and
- * Preferences then show sync as off, the wizard stops reopening on every launch, and the switch is
- * the way back in.
+ * Preferences then show sync as off, the wizard stops reopening on every launch, and the
+ * Preferences switch is the way back in.
  *
  * Requires the PowerSync + Postgres harness. Run with:
  *   bash scripts/run-e2ee-powersync.sh keyless-sync-state.spec.ts
@@ -26,7 +26,9 @@ const savedSyncPreference = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.syncEnabled as boolean)
 
 test.describe.serial('THU-981 — sync state on a device that lost its keys', () => {
-  test('dismissing recovery turns sync off everywhere, and the switch reopens the wizard', async ({ page }) => {
+  test('dismissing recovery turns sync off everywhere, and the Settings switch reopens the wizard', async ({
+    page,
+  }) => {
     test.setTimeout(240_000)
 
     const email = createE2eeEmail()
@@ -47,18 +49,19 @@ test.describe.serial('THU-981 — sync state on a device that lost its keys', ()
 
     await page.getByRole('button', { name: 'Account menu', exact: true }).click()
     const menu = page.getByRole('dialog', { name: 'Account menu', exact: true })
-    await expect(menu.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
-    await expect(menu.getByText('Keep your data synced across devices.')).toBeVisible()
+    await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
     await expect(menu.getByRole('button', { name: /Retry/ })).toHaveCount(0)
-
-    await menu.getByRole('switch', { name: 'Enable cloud sync' }).click()
-    await expect(wizard).toBeVisible()
-    await wizard.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(wizard).toBeHidden()
 
     await page.goto('/settings/preferences')
     // Off now, so a fresh launch no longer reopens the wizard.
     await expect(wizard).toBeHidden()
-    await expect(page.getByRole('switch', { name: 'Sync This Device With Cloud' })).not.toBeChecked()
+    const syncSwitch = page.getByRole('switch', { name: 'Sync This Device With Cloud' })
+    await expect(syncSwitch).not.toBeChecked()
+
+    await syncSwitch.click()
+    await expect(wizard).toBeVisible()
+    await wizard.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(wizard).toBeHidden()
+    await expect(syncSwitch).not.toBeChecked()
   })
 })

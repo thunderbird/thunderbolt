@@ -97,6 +97,7 @@ const logOut = async (page: Page, option: 'keep' | 'delete') => {
   }
   await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByPlaceholder('Email', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/\/sign-in$/)
 }
 
 /** Runs "Export My Data" and parses the file. The file holds the bearer, so it is read here and not kept. */
@@ -107,6 +108,10 @@ const exportData = async (page: Page): Promise<{ payload: Export; raw: string }>
   await page.getByRole('button', { name: 'Preferences', exact: true }).click()
   const download = page.waitForEvent('download', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Export Your Data' }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Export your data' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click()
   const archive = await readExportArchive(await (await download).path())
   // The export ends in its dialog, which has to close before the page can be used again.
   await page
@@ -397,6 +402,7 @@ test('a tab still showing A’s data leaves it when another tab signs B in', asy
   // Without being navigated, the first tab drops A's connections and exports only B's data.
   await expect(page.getByText(serverName, { exact: true })).toBeHidden({ timeout: 30_000 })
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
 })
 
 test('a tab reloading while another removes A’s keys opens nothing until B’s data is ready', async ({
@@ -449,5 +455,6 @@ test('a tab reloading while another removes A’s keys opens nothing until B’s
 
   await releaseKeyStore.evaluate((release) => release())
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
   expect(usesOfA).toEqual([])
 })

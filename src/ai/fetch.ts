@@ -29,6 +29,7 @@ import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memo
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { WebToolBudget } from '@/ai/web-tool-budget'
 import { resolveSkillWebToolIntent } from '@/ai/turn-web-budget'
 import {
@@ -45,6 +46,7 @@ import { getMessageCache } from '@/dal/chat-messages'
 import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { createSkillManagementTools } from '@/skills/skill-management-tools'
 import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
 import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
@@ -768,6 +770,11 @@ export const prepareAiRequestConfig = async ({
     webToolBudget,
     loadedSkills,
   )
+  // Editing the library goes through the same gate as reading it: a model that can load skills by tool, outside
+  // minimal mode, in a chat that can show the confirmation.
+  if (loadsSkillsByTool && chatThreadId) {
+    Object.assign(appToolset, createSkillManagementTools({ db, chatThreadId }))
+  }
   const memoryAccess = createMemoryMcpAccess(
     db,
     chatThreadId,
@@ -907,6 +914,7 @@ export const prepareAiRequestConfig = async ({
       : null
   const prompt = createPromptParts({
     modelName: model.name,
+    operatorAppName: selectOperatorAppName(useConfigStore.getState().config),
     profile,
     memorySection,
     selectedMemoryToolNames,

@@ -14,6 +14,7 @@ import {
   authBaseUrl,
   defaultAppUrl,
   defaultCloudUrl,
+  isLoopbackUrl,
   isSecureCloudUrl,
   resolveAppUrl,
   resolveCloudUrl,
@@ -91,6 +92,25 @@ describe('resolvePatToken', () => {
   test('is undefined when unset or empty', () => {
     expect(resolvePatToken({})).toBeUndefined()
     expect(resolvePatToken({ THUNDERBOLT_TOKEN: '' })).toBeUndefined()
+  })
+})
+
+describe('isLoopbackUrl', () => {
+  test('accepts this machine over any protocol', () => {
+    for (const url of [
+      'http://localhost:11434/v1',
+      'https://127.0.0.1/v1',
+      'http://[::1]:1234/v1',
+      'http://api.localhost/v1',
+    ]) {
+      expect(isLoopbackUrl(url)).toBe(true)
+    }
+  })
+
+  test('rejects remote hosts and unparseable text', () => {
+    for (const url of ['https://api.example.com/v1', 'http://localhost.example.com/v1', 'not a url']) {
+      expect(isLoopbackUrl(url)).toBe(false)
+    }
   })
 })
 

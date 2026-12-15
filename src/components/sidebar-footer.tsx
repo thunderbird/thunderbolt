@@ -7,7 +7,6 @@ import { useConfigCapability } from '@/hooks/use-config-capability'
 import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import {
-  Cloud,
   CloudAlert,
   CloudOff,
   Download,
@@ -26,14 +25,12 @@ import type { User } from '@shared/types/auth'
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { LogoutModal } from '@/components/logout-modal'
 import { BrandGradientIcon } from '@/components/ui/brand-gradient-icon'
-import { SyncSetupModal } from '@/components/sync-setup/sync-setup-modal'
 import { Button } from '@/components/ui/button'
 import { mobileCardMenuItemClass } from '@/components/ui/mobile-card-menu'
 import { NavLink } from '@/components/ui/nav-link'
 import { ResponsivePopover } from '@/components/ui/responsive-popover'
 import { MobileSidebarScrim } from '@/components/ui/scrim'
 import { SidebarFooter as ShadcnSidebarFooter, useSidebar } from '@/components/ui/sidebar'
-import { Switch } from '@/components/ui/switch'
 import { useAuth, useSignInModal } from '@/contexts'
 import { useE2eeReady, useKeysMissing } from '@/hooks/use-e2ee-ready'
 import { supportsKeyStoreLock } from '@/crypto/key-store-lock'
@@ -43,7 +40,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
 import { usePowerSyncStatus, type PowerSyncConnectionStatus } from '@/hooks/use-powersync-status'
-import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
 import { isWebDesktopPlatform, isTauri } from '@/lib/platform'
@@ -98,7 +95,7 @@ const GradientCloud = ({ className }: { className?: string }) => (
 
 /**
  * Single cloud glyph carrying both auth and sync state:
- * - logged out            → muted outline cloud
+ * - logged out            → muted CloudOff
  * - logged in, sync off   → muted CloudOff ("connected account, not syncing")
  * - syncing, connecting   → spinner
  * - syncing, offline      → amber CloudAlert ("will sync when back online")
@@ -115,10 +112,7 @@ export const SyncStateIcon = ({
   syncEnabled: boolean
   connectionStatus: PowerSyncConnectionStatus
 }) => {
-  if (!isLoggedIn) {
-    return <Cloud className={cn(iconSize, 'shrink-0 text-muted-foreground')} />
-  }
-  if (!syncEnabled) {
+  if (!isLoggedIn || !syncEnabled) {
     return <CloudOff className={cn(iconSize, 'shrink-0 text-muted-foreground')} />
   }
   if (connectionStatus === 'connecting') {
@@ -147,7 +141,7 @@ export const syncStatusText = (
   lastSyncedAt: Date | null,
 ): string => {
   if (!syncEnabled) {
-    return i18n._(msg`Keep your data synced across devices.`)
+    return i18n._(msg`Sync is off. You can enable it in Settings.`)
   }
   if (connectionStatus === 'connecting') {
     return i18n._(msg`Connecting…`)
@@ -198,8 +192,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const showDownloadAppButton = showAppDownloads && !isTauri() && isWebDesktopPlatform()
 
   const { connectionStatus, hasSynced, lastSyncedAt } = usePowerSyncStatus()
-  const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =
-    useSyncEnabledToggle(closeMenu)
+  const syncEnabled = useLocalSettingsStore((state) => state.syncEnabled)
 
   const e2eeReady = useE2eeReady()
   const syncUnsupported = syncEnabled && e2eeReady && !supportsKeyStoreLock()
@@ -282,24 +275,10 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
       <div className="h-px bg-border" />
 
-      {/* Inline Cloud Sync control — the single place a signed-in user
-          enables/disables syncing now that the header indicator is gone. */}
       <div className="flex flex-col gap-1 px-3 py-1">
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor="account-sync-toggle"
-            className="text-[length:var(--font-size-body)] font-medium cursor-pointer"
-          >
-            <Trans>Cloud Sync</Trans>
-          </label>
-          <Switch
-            id="account-sync-toggle"
-            checked={syncActive}
-            onCheckedChange={handleSyncToggle}
-            disabled={isConnecting}
-            aria-label={t`Enable cloud sync`}
-          />
-        </div>
+        <p className="text-[length:var(--font-size-body)] font-medium">
+          <Trans>Cloud Sync</Trans>
+        </p>
         <div className="flex items-center justify-between gap-2">
           <p className={cn('text-xs text-muted-foreground', syncNeedsAttention && 'text-warning')}>
             {syncUnsupported
@@ -501,12 +480,6 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
       {/* z-10 lifts the controls above the mobile footer scrim. */}
       <div className="relative z-10">{footerControl}</div>
       <LogoutModal open={logoutModalOpen} onOpenChange={setLogoutModalOpen} onCloseAutoFocus={restoreAccountFocus} />
-      <SyncSetupModal
-        open={syncSetupOpen}
-        onOpenChange={setSyncSetupOpen}
-        onComplete={handleSyncSetupComplete}
-        onCloseAutoFocus={restoreAccountFocus}
-      />
     </ShadcnSidebarFooter>
   )
 }

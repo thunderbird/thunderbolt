@@ -258,3 +258,24 @@ it('enforces the shared limiter on both providers without applying it to unrelat
   expect(await manualJson.json()).toEqual({ message: 'unchanged' })
   expect(fetch).not.toHaveBeenCalled()
 })
+
+describe('google /config', () => {
+  const getConfig = async (provider: 'google' | 'microsoft') => {
+    const app = createIntegrationOAuthRoutes(provider, mockAuthUnauthenticated, globalThis.fetch, new Elysia())
+    const response = await app.handle(new Request(`http://localhost/auth/${provider}/config`))
+    return response.json()
+  }
+
+  it('lists the Google Workspace MCP products the deployment enabled', async () => {
+    spyOn(settingsModule, 'getSettings').mockReturnValue({ ...settings, googleMcpServices: ['gmail', 'drive'] })
+    expect(await getConfig('google')).toEqual({
+      client_id: 'google-id',
+      configured: true,
+      mcp_services: ['gmail', 'drive'],
+    })
+  })
+
+  it('keeps the Microsoft config unchanged', async () => {
+    expect(await getConfig('microsoft')).toEqual({ client_id: 'microsoft-id', configured: true })
+  })
+})

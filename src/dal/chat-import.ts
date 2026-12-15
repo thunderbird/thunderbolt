@@ -6,6 +6,7 @@ import { isRecord } from '@/lib/utils'
 import { renameFileRefs } from '@/office/file-refs'
 import { v5 as uuidv5 } from 'uuid'
 import { chatExportKind } from './export'
+import type { IncludedTableName } from './table-specs'
 
 /** The chat an import file holds, when it holds exactly one. */
 export type ChatFileSummary = {
@@ -145,6 +146,9 @@ type ChatRekey = {
   message: (row: Record<string, unknown>) => Record<string, unknown>
 }
 
+/** Derives the owner's id for a value, leaving anything that isn't a string id as it is. */
+const ownedIdOf = (ownerKey: string) => (id: unknown) => (typeof id === 'string' ? ownedId(ownerKey, id) : id)
+
 /**
  * Maps a chat's rows to ids of their own, one row at a time. Every id is derived from `ownerKey` and that row's own
  * ids alone, so a chat of any size can be re-keyed as it streams, and the result matches {@link rekeyChat}'s.
@@ -155,7 +159,7 @@ export const createChatRekey = (
 ): ChatRekey => {
   const renameFile = (id: string) =>
     renameFiles === true || (renameFiles !== false && renameFiles.has(id)) ? ownedFileId(ownerKey, id) : id
-  const rekey = (id: unknown) => (typeof id === 'string' ? ownedId(ownerKey, id) : id)
+  const rekey = ownedIdOf(ownerKey)
   return {
     thread: (thread) => ({ ...thread, id: rekey(thread.id), projectId: null, acpSessionId: null }),
     message: (message) => ({
@@ -165,6 +169,30 @@ export const createChatRekey = (
       parentId: rekey(message.parentId),
       parts: renameFiles ? renameFileRefs(message.parts, renameFile) : message.parts,
     }),
+  }
+}
+
+/** A row mapper per table, for the tables that get ids of their own. */
+type RowMapper = (row: Record<string, unknown>) => Record<string, unknown>
+export type RowMappers = Partial<Record<IncludedTableName, RowMapper>>
+
+/**
+ * Row mappers for a full backup from another account. The backend matches chat threads, messages, projects and
+ * triggers on `id` alone, so another account's ids would be dropped on upload. They get ids derived like a chat copy's
+ * (see {@link rekeyChat}); a thread's `projectId` follows its project. Tables not listed keep their ids.
+ */
+export const createBackupRekey = (
+  ownerKey: string,
+  options: { renameFiles: boolean | ReadonlySet<string> },
+): Record<'chat_threads' | 'chat_messages' | 'projects' | 'triggers', RowMapper> => {
+  const chat = createChatRekey(ownerKey, options)
+  const rekey = ownedIdOf(ownerKey)
+  const rekeyRow: RowMapper = (row) => ({ ...row, id: rekey(row.id) })
+  return {
+    chat_threads: (row) => ({ ...chat.thread(row), projectId: rekey(row.projectId) }),
+    chat_messages: chat.message,
+    projects: rekeyRow,
+    triggers: rekeyRow,
   }
 }
 

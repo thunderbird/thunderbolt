@@ -17,6 +17,8 @@ import { useConfigStore } from '@/api/config-store'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import type { HttpClient } from '@/lib/http'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { getClock } from '@/testing-library'
 
@@ -63,8 +65,8 @@ const MobileSidebarStateProbe = () => {
   )
 }
 
-const renderWithProviders = (authClient: AuthClient, children?: ReactNode) => {
-  const TestProvider = createTestProvider({ authClient })
+const renderWithProviders = (authClient: AuthClient, children?: ReactNode, httpClient?: HttpClient) => {
+  const TestProvider = createTestProvider({ authClient, httpClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
       <TestProvider>
@@ -189,27 +191,17 @@ describe('SidebarFooter', () => {
       expect(screen.getByRole('dialog', { name: 'Account menu' })).toBeInTheDocument()
     })
 
-    it.each([false, true])('cancels sync setup without enabling sync (mobile: %s)', async (mobile) => {
+    it.each([false, true])('shows sync status without an on/off switch (mobile: %s)', async (mobile) => {
       if (mobile) {
         forceMobileViewport()
       }
-      await clearAllKeys()
       useLocalSettingsStore.setState({ syncEnabled: false })
       renderWithProviders(createMockAuthClient({ session }))
-      const trigger = screen.getByRole('button', { name: 'Account menu' })
-      fireEvent.click(trigger)
-      await act(async () => {
-        fireEvent.click(screen.getByRole('switch', { name: 'Enable cloud sync' }))
-        await getClock().runAllAsync()
-      })
-      const setup = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
-      expect(screen.queryByRole('dialog', { name: 'Account menu' })).toBeNull()
-      fireEvent.click(within(setup).getByRole('button', { name: 'Close' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
       await act(async () => getClock().runAllAsync())
-
-      expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
-      expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
-      expect(trigger).toHaveFocus()
+      expect(screen.getByText('Cloud Sync')).toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: 'Enable cloud sync' })).toBeNull()
+      expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     })
   })
 
@@ -292,7 +284,7 @@ describe('SidebarFooter', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-      expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
       expect(screen.getByTestId('mobile-sidebar-open')).toHaveTextContent('true')
     })
   })
@@ -323,10 +315,9 @@ const pathData = (svg: SVGSVGElement): string[] =>
 const referencePaths = (icon: ReactElement): string[] => pathData(renderSvg(icon))
 
 describe('SyncStateIcon', () => {
-  it('renders the plain Cloud outline when signed out, regardless of sync state', () => {
+  it('renders CloudOff when signed out, regardless of sync state', () => {
     const svg = renderSvg(<SyncStateIcon isLoggedIn={false} syncEnabled={true} connectionStatus="connected" />)
-    expect(pathData(svg)).toEqual(referencePaths(<Cloud />))
-    // Plain outline — not the gradient-stroked connected variant.
+    expect(pathData(svg)).toEqual(referencePaths(<CloudOff />))
     expect(svg.querySelector('linearGradient')).toBeNull()
   })
 
@@ -351,7 +342,6 @@ describe('SyncStateIcon', () => {
 
   it('renders the brand-gradient cloud in the healthy connected state', () => {
     const svg = renderSvg(<SyncStateIcon isLoggedIn={true} syncEnabled={true} connectionStatus="connected" />)
-    // Same glyph as the signed-out Cloud, but stroked with the brand gradient.
     expect(pathData(svg)).toEqual(referencePaths(<Cloud />))
     expect(svg.querySelector('linearGradient')).not.toBeNull()
   })
@@ -368,8 +358,8 @@ describe('sync retry flow', () => {
   // "needs attention" state that surfaces the Retry button.
   //
   // The premise is a device that HOLDS its keyring but is offline, so one is
-  // staged for real (fake-indexeddb); a keyless device is a different state, and
-  // reading it crashes outright when no earlier test file installed indexedDB.
+  // staged for real (fake-indexeddb) so the global encryption gate does not
+  // open enrollment over the account menu; a keyless device is a different state.
   beforeEach(async () => {
     const ak = await generateAK()
     await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
@@ -381,6 +371,9 @@ describe('sync retry flow', () => {
     await clearAllKeys()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
   })
+
+  // The wizard cannot be dismissed while it prepares, so answer its encryption-metadata probe.
+  const keylessSetupHttpClient = () => createMockHttpClient(null)
 
   const openAccountMenu = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -435,7 +428,7 @@ describe('sync retry flow', () => {
 
   it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off (THU-981)', async () => {
     await clearAllKeys()
-    renderWithProviders(loggedInAuthClient())
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The re-enrollment prompt opens the wizard on its own, with the preference still on.
     await act(async () => getClock().runAllAsync())
     const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
@@ -447,14 +440,13 @@ describe('sync retry flow', () => {
     expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
     await openAccountMenu()
-    expect(screen.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
-    expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
   })
 
   it('offers no Retry while the keyring is gone, since a reconnect can only fail (THU-981)', async () => {
     await clearAllKeys()
-    renderWithProviders(loggedInAuthClient())
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The wizard the re-enrollment prompt opens is still up, with the preference still on.
     await act(async () => getClock().runAllAsync())
     expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
@@ -463,7 +455,7 @@ describe('sync retry flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
     await act(async () => getClock().runAllAsync())
 
-    expect(screen.getByRole('switch', { name: 'Enable cloud sync', hidden: true })).not.toBeChecked()
+    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
   })
 
@@ -471,7 +463,7 @@ describe('sync retry flow', () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     renderWithProviders(loggedInAuthClient())
     await openAccountMenu()
-    expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
   })
 })
@@ -483,7 +475,7 @@ describe('syncStatusText', () => {
 
   it('pitches sync when it is off', () => {
     expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null)).toBe(
-      'Keep your data synced across devices.',
+      'Sync is off. You can enable it in Settings.',
     )
   })
 

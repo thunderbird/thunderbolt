@@ -7,8 +7,6 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ContactPage } from './contact-page'
 import { submitContactForm } from './use-contact-form-state'
-import releaseSnapshot from '../../../data/download-release.json'
-import { parseRelease } from '../download/downloads'
 
 let request: ReturnType<typeof spyOn<typeof globalThis, 'fetch'>>
 
@@ -85,27 +83,17 @@ test.each(['http', 'timeout'] as const)(
       .mockImplementation(() => new AbortController().signal)
       .mockReturnValueOnce(controller.signal)
     let resolveResponse!: (response: Response) => void
-    let contactResponse = new Promise<Response>((resolve, reject) => {
+    const contactResponse = new Promise<Response>((resolve, reject) => {
       resolveResponse = resolve
       controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
     })
-    request.mockImplementation(
-      Object.assign(
-        async (url: string | URL | Request) =>
-          url === '/downloads/release.json' ? Response.json(releaseSnapshot) : contactResponse,
-        { preconnect: fetch.preconnect },
-      ),
-    )
+    request.mockReturnValueOnce(contactResponse)
     const submissions = () => request.mock.calls.filter(([url]) => url === 'https://contact.example.com/api/contact')
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
     try {
-      await act(async () =>
-        root.render(
-          <ContactPage release={parseRelease(releaseSnapshot)} endpoint="https://contact.example.com/api/contact" />,
-        ),
-      )
+      await act(async () => root.render(<ContactPage endpoint="https://contact.example.com/api/contact" />))
       const form = container.querySelector('form')!
       container.querySelector<HTMLInputElement>('[name=email]')!.value = 'person@example.org'
       container.querySelector<HTMLTextAreaElement>('[name=help]')!.value = 'Keep this message if sending fails.'
@@ -123,7 +111,7 @@ test.each(['http', 'timeout'] as const)(
       expect(container.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false)
       expect(container.querySelector('[role=alert]')!.textContent).toContain('couldn’t confirm')
       expect(container.querySelector('textarea')!.value).toBe('Keep this message if sending fails.')
-      contactResponse = Promise.resolve(Response.json({ success: true }))
+      request.mockResolvedValueOnce(Response.json({ success: true }))
       await act(async () => {
         submit()
       })

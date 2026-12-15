@@ -15,6 +15,7 @@ import { getActiveLocale } from '@/i18n/active-locale'
 import { appVersionHeader } from '@/lib/app-version'
 import { getDeviceDisplayName } from '@/lib/platform'
 import { getLocalSetting, isCurrentServer, markServerAuthenticated } from '@/stores/local-settings-store'
+import { setSyncSetupPending } from '@/stores/sync-setup-store'
 import { isRecord } from '@shared/lib/is-record'
 
 const deviceIdKey = 'thunderbolt_device_id'
@@ -118,6 +119,7 @@ export const setAuthToken = (token: string, cloudUrl = getLocalSetting('cloudUrl
 export const clearAuthToken = (): void => {
   invalidateAuthRequests()
   localStorage.removeItem(authTokenKey)
+  setSyncSetupPending(false)
   authTokenListeners.forEach((listener) => listener())
 }
 

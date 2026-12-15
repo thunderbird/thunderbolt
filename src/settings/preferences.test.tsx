@@ -13,6 +13,8 @@ import { reconcileDefaults } from '@/lib/reconcile-defaults'
 import { getClock } from '@/testing-library'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import type { HttpClient } from '@/lib/http'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -40,8 +42,8 @@ afterEach(() => {
   useLocalSettingsStore.setState({ cloudUrl: originalCloudUrl })
 })
 
-const renderPage = (authClient: AuthClient, isStandalone = () => false) => {
-  const TestProvider = createTestProvider({ authClient })
+const renderPage = (authClient: AuthClient, isStandalone = () => false, httpClient?: HttpClient) => {
+  const TestProvider = createTestProvider({ authClient, httpClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <TestProvider>
       <SignInModalProvider>{children}</SignInModalProvider>
@@ -109,7 +111,7 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: 'Use Cloud Proxy' }))
 
-    expect(await screen.findByRole('heading', { name: 'Connect your account' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
   })
 
   it('shows Sign In button and no sync toggle for anonymous users', () => {
@@ -140,7 +142,8 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     it('shows sync as off and hides the recovery phrase section when the keyring is gone', async () => {
       await clearAllKeys()
-      renderPage(createMockAuthClient({ session: authedSession }))
+      // The wizard cannot be dismissed while it prepares, so answer its encryption-metadata probe.
+      renderPage(createMockAuthClient({ session: authedSession }), undefined, createMockHttpClient(null))
       // The re-enrollment prompt opens the wizard on its own; dismiss it, as a user would.
       await act(async () => getClock().runAllAsync())
       const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })

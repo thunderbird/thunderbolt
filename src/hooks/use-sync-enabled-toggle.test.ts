@@ -133,16 +133,32 @@ describe('useSyncEnabledToggle', () => {
     expect(mockTrackEvent).toHaveBeenCalledWith('settings_sync_disabled')
   })
 
-  it('leaves the saved preference on for a keyless device, so recovery can still be offered (THU-981)', async () => {
+  it.each([true, false])(
+    'preserves the sync preference while the global setup gate handles readiness: %s',
+    async (needsSetup) => {
+      useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+      mockNeedsSetup.mockResolvedValue(needsSetup)
+      await act(async () => {
+        renderHook(useSyncEnabledToggle)
+      })
+      expect(mockSetSyncEnabled).not.toHaveBeenCalled()
+      expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+    },
+  )
+
+  it('ignores an abandoned migration probe', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
-    mockNeedsSetup.mockResolvedValue(true)
-    const { result } = renderHook(useSyncEnabledToggle)
-    await act(async () => {})
+    const response = Promise.withResolvers<boolean>()
+    mockNeedsSetup.mockImplementation(() => response.promise)
+    const { unmount } = renderHook(useSyncEnabledToggle)
+    unmount()
+    await act(async () => {
+      response.resolve(true)
+    })
     expect(mockSetSyncEnabled).not.toHaveBeenCalled()
-    expect(result.current.syncEnabled).toBe(true)
   })
 
-  it('enables prepared devices and finishes the setup modal', async () => {
+  it('enables prepared devices and leaves the setup confirmation open', async () => {
     mockNeedsSetup.mockResolvedValue(false)
     const beforeSetup = mock(() => {})
     const { result } = renderHook(() => useSyncEnabledToggle(beforeSetup))
@@ -153,7 +169,7 @@ describe('useSyncEnabledToggle', () => {
     expect(beforeSetup).not.toHaveBeenCalled()
     act(() => result.current.setSyncSetupOpen(true))
     await act(async () => result.current.handleSyncSetupComplete())
-    expect(result.current.syncSetupOpen).toBe(false)
+    expect(result.current.syncSetupOpen).toBe(true)
     expect(mockSetSyncEnabled).toHaveBeenCalledTimes(2)
   })
 })

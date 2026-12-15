@@ -8,9 +8,11 @@ import { hasSensitiveRows } from '@/dal/sensitive-summary'
 import { i18n } from '@/i18n'
 import { useFormatters } from '@/i18n/use-formatters'
 import { chatTitleLabel } from '@/lib/title-generator'
+import { isMadeWithoutAttachments } from '@/dal/archive-format'
 import { importSummaryOf, type ImportPreview } from '@/lib/transfer-job'
 import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
+import { ConversationImportSummary } from './conversation-import-summary'
 import { SensitiveList } from './sensitive-list'
 import { TransferCancelButton, TransferStepLayout } from './transfer-surface'
 
@@ -24,6 +26,9 @@ type ImportConfirmStepProps = {
 export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
+  const conversations = preview.source === 'conversations' ? preview.conversations : undefined
+  // Bound so the title's catalog placeholder is named rather than positional.
+  const conversationSource = conversations?.source ?? ''
   const archive = preview.source === 'archive' ? preview.archive : null
   const summary = importSummaryOf(preview)
   const pendingChat = summary.chat
@@ -33,6 +38,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
   const importSourceEmail = summary.sourceEmail ?? ''
   const importExportedAt = summary.exportedAtLabel ?? ''
   const files = archive?.files ?? null
+  const withoutAttachments = archive !== null && isMadeWithoutAttachments(archive.manifest)
   const size = formatters.fileSize(files?.bytes ?? 0)
 
   /**
@@ -69,9 +75,21 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
 
   return (
     <TransferStepLayout
-      title={pendingChat ? t`Import this chat?` : t`Import this backup?`}
+      title={
+        conversations
+          ? plural(conversations.stats.importedConversations, {
+              one: `Import # conversation from ${conversationSource}?`,
+              other: `Import # conversations from ${conversationSource}?`,
+            })
+          : pendingChat
+            ? t`Import this chat?`
+            : t`Import this backup?`
+      }
       description={
         <>
+          {conversations && (
+            <Trans>They're added as new chats. Importing the same export again adds them a second time.</Trans>
+          )}
           {pendingChat && (
             <>
               {plural(pendingChat.messageCount, {
@@ -88,7 +106,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
               )}
             </>
           )}
-          {!pendingChat && (
+          {!pendingChat && !conversations && (
             <>
               {importSummary(summary.totalRows)}{' '}
               <Trans>
@@ -105,12 +123,13 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
             <Trans>Cancel</Trans>
           </TransferCancelButton>
           {/* A plain button, not AlertDialogAction: the dialog stays open and moves on to the import's progress. */}
-          <Button onClick={onConfirm} variant={pendingChat ? 'default' : 'destructive'}>
+          <Button onClick={onConfirm} variant={pendingChat || conversations ? 'default' : 'destructive'}>
             {t`Import`}
           </Button>
         </>
       }
     >
+      {conversations && <ConversationImportSummary {...conversations} />}
       <div className="flex flex-col gap-2">
         {files && (files.toRestore > 0 || files.alreadyPresent > 0 || files.missing > 0) && (
           <p className="text-sm text-muted-foreground">
@@ -126,6 +145,12 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
                   other: '# attachments it refers to are already on this device and will be kept as they are.',
                 }),
               files.missing > 0 &&
+                withoutAttachments &&
+                (pendingChat
+                  ? t`This chat was exported without attachments.`
+                  : t`This backup was made without attachments.`),
+              files.missing > 0 &&
+                !withoutAttachments &&
                 plural(files.missing, {
                   one: "# attachment it refers to is not in the file, so it won't open.",
                   other: "# attachments it refers to are not in the file, so they won't open.",

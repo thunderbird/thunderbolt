@@ -20,6 +20,7 @@ import { SecureClient } from 'tinfoil'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import { apiBaseUrl, backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
 import { abortable } from '../lib/abort.ts'
+import { translateAppVersionRejection } from '../update/version-gate.ts'
 import { isSessionRejection } from './session-rejection.ts'
 import { providerRuntimeError } from './types.ts'
 import type { AccountFetch, PreparedPiBinding, ProviderRuntimeError, SessionCredential } from './types.ts'
@@ -68,7 +69,9 @@ const authenticatedSecureFetch =
     headers.delete('authorization')
     headers.delete('x-api-key')
     headers.set('authorization', `Bearer ${credential.bearer}`)
-    const response = await client.fetch(input instanceof Request ? input.url : String(input), { ...init, headers })
+    const response = await translateAppVersionRejection(
+      await client.fetch(input instanceof Request ? input.url : String(input), { ...init, headers }),
+    )
     if (!(await isSessionRejection(response))) return response
     try {
       await onStoredSessionRejected()

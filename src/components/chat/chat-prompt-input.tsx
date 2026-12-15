@@ -91,6 +91,7 @@ import { preloadChatMessageList } from './chat-messages-loader'
 import { isBuiltInAgent } from '@/defaults/agents'
 import { selectOfferedSkillRows, skillInstructionLength } from '@/defaults/skills'
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import { useModelNeedsSetup } from './use-model-needs-setup'
 import { ComposerAlert } from './composer-alert'
 import { ImageSupportNotice } from './image-support-notice'
@@ -296,9 +297,11 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // agent lack. The send paths leave them out there, so the menu, the highlight, the token estimate and the pinned
     // chips do too. Where they are offered, an Office row owns its name, as it does on the send path.
     const officeSkillsUsable = isBuiltInAgent(selectedAgent) && selectedModel.toolUsage !== 0
+    // A rebranded deployment does not offer About Thunderbolt, as on the send path.
+    const keepsThunderboltName = useConfigStore((state) => selectOperatorAppName(state.config) === undefined)
     const library = useMemo(
-      () => selectOfferedSkillRows(storedSkills, officeSkillsUsable),
-      [officeSkillsUsable, storedSkills],
+      () => selectOfferedSkillRows(storedSkills, officeSkillsUsable, keepsThunderboltName),
+      [keepsThunderboltName, officeSkillsUsable, storedSkills],
     )
     const librarySkillIds = useMemo(() => new Set(library.map(({ id }) => id)), [library])
     const { isEnabled } = useEnabledSkills()

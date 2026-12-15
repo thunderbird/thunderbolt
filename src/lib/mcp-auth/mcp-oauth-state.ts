@@ -48,6 +48,16 @@ export type McpOAuthState = {
   /** Serialized AS metadata captured at start, reused verbatim for the token exchange. */
   metadata: string | null
   /**
+   * Backend relay holding a pre-registered client's secret, pinned at start so the callback
+   * exchanges the code through the relay that issued the client ID.
+   */
+  oauthRelayUrl?: string | null
+  /**
+   * Built-in integration that started this handshake (the Google connection). Its callback is
+   * processed by that integration's own flow, so the MCP server routing leaves it alone.
+   */
+  integration?: string | null
+  /**
    * Epoch ms when the flow began. Lets a new flow detect an abandoned in-flight
    * one (user closed the tab mid-consent) and replace it instead of being
    * blocked forever by the single-flight guard.
@@ -107,9 +117,8 @@ export type OAuthCallbackParams = {
 }
 
 /**
- * True when an OAuth callback belongs to the in-flight MCP handshake. The shared
- * OAuth callback routers (web `oauth-callback.tsx` and the mobile deep link) use
- * this to claim a callback for the MCP page by handshake ownership — the MCP flow
+ * True when an OAuth callback belongs to the in-flight MCP handshake. Routing claims
+ * callbacks by handshake ownership — the MCP flow
  * never writes the shared `oauth_flow_state` return-context slot the integrations
  * flow uses, so routing must not depend on it. Two rules:
  *
@@ -124,7 +133,7 @@ export type OAuthCallbackParams = {
  *
  * Anything else falls through to the integrations routing.
  */
-export const isMcpOAuthCallback = ({ code, state, error }: OAuthCallbackParams): boolean => {
+const claimsMcpHandshake = ({ code, state, error }: OAuthCallbackParams): boolean => {
   const handshake = getMcpOAuthState()
   if (state && handshake.stateNonce === state) {
     return true
@@ -140,3 +149,16 @@ export const isMcpOAuthCallback = ({ code, state, error }: OAuthCallbackParams):
   const integrationsNonce = getOAuthState().state
   return !(state && integrationsNonce && state === integrationsNonce)
 }
+
+/**
+ * True when an OAuth callback belongs to the in-flight handshake of a user-added MCP server.
+ * The shared OAuth callback routers (web `oauth-callback.tsx` and the mobile deep link) use
+ * this to claim a callback for the server's return page. A handshake a built-in integration
+ * started is excluded: it routes like any integration callback, by `oauth_flow_state`.
+ */
+export const isMcpOAuthCallback = (callback: OAuthCallbackParams): boolean =>
+  claimsMcpHandshake(callback) && !getMcpOAuthState().integration
+
+/** True when an OAuth callback belongs to an MCP handshake that a built-in integration started. */
+export const isIntegrationMcpOAuthCallback = (callback: OAuthCallbackParams): boolean =>
+  claimsMcpHandshake(callback) && !!getMcpOAuthState().integration

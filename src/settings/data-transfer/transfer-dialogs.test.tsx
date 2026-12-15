@@ -2,13 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { ArchiveImportResult } from '@/dal/archive-import'
+import type { ArchiveImportResult, ArchivePreview } from '@/dal/archive-import'
 import type { ExportSummary } from '@/dal/import'
 import type { ImportPreview, TransferJob } from '@/lib/transfer-job'
 import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { ExportDialog } from './export-dialog'
 import { ImportDialog } from './import-dialog'
@@ -24,6 +24,47 @@ const summary = (chat: ExportSummary['chat'] = null): ExportSummary => ({
 })
 
 const backupPreview: ImportPreview = { source: 'json', payload: {}, summary: summary() }
+
+const archivePreview = (
+  attachments: unknown,
+  chat: ExportSummary['chat'] = null,
+  files: ArchivePreview['files'] = { toRestore: 0, bytes: 0, alreadyPresent: 0, missing: 2 },
+): ImportPreview => ({
+  source: 'archive',
+  archive: {
+    file: new File([], 'backup.zip'),
+    manifest: { format: 'thunderbolt-export', schemaVersion: 2, exportedAt: '', user: null, attachments },
+    summary: summary(chat),
+    files,
+    ignoredTableNames: [],
+    plan: { parts: [], totalRows: 0, fileTargets: [], copy: null },
+  },
+})
+
+const conversationPreview: ImportPreview = {
+  source: 'conversations',
+  payload: {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: '',
+    user: { id: 'chatgpt-import', email: null },
+    tables: { chat_threads: [], chat_messages: [] },
+  },
+  summary: summary(),
+  conversations: {
+    source: 'ChatGPT',
+    stats: {
+      inputConversations: 1,
+      importedConversations: 1,
+      importedMessages: 2,
+      omittedMessages: 0,
+      omittedContentParts: 0,
+      unselectedNodes: 0,
+    },
+    files: { imported: 2, bytes: 2_048, omitted: 1 },
+  },
+  files: { archive: new File([], 'chatgpt.zip'), targets: [], bytes: 2_048 },
+}
 
 const running = (overrides: Partial<Extract<TransferJob, { status: 'running' }>>): TransferJob => ({
   status: 'running',
@@ -144,9 +185,46 @@ describe('ImportDialog', () => {
     expect(props.onDismiss).toHaveBeenCalled()
   })
 
+  it('says what a conversation import stored, in the words of an export', () => {
+    renderImport(imported({ restored: 2, alreadyPresent: 0, missing: 1 }, conversationPreview))
+    expect(screen.getByTestId('import-data-success')).toHaveTextContent('Conversations imported')
+    expect(counts()).toMatchObject({ 'Files imported': '2' })
+    expect(screen.getByText("1 file couldn't be read from the export, so it wasn't imported.")).toBeInTheDocument()
+    expect(screen.queryByText(/backup/)).not.toBeInTheDocument()
+  })
+
+  it('previews the images and documents a conversation import brings, and the ones it skips', () => {
+    renderImport({ status: 'confirming', preview: conversationPreview })
+    const dialog = screen.getByRole('alertdialog', { name: 'Import 1 conversation from ChatGPT?' })
+    expect(within(dialog).getByText('Images and documents', { selector: 'dt' }).parentElement).toHaveTextContent(
+      /2 \(.+\)/,
+    )
+    expect(within(dialog).getByRole('region', { name: 'Not imported' })).toHaveTextContent(
+      "1 image or file that isn't in the export or can't be stored",
+    )
+  })
+
   it('names files the backup lacked, in one sentence', () => {
     renderImport(imported({ restored: 1, alreadyPresent: 0, missing: 3 }))
     expect(screen.getByText("3 files weren't in the backup, so they won't open.")).toBeInTheDocument()
+  })
+
+  it('says a backup was made without attachments instead of naming missing files', () => {
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 2 }, archivePreview('excluded')))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('This backup was made without attachments.')
+    expect(dialog).not.toHaveTextContent(/weren't in the backup/)
+  })
+
+  it('says a chat was exported without attachments', () => {
+    const chat = { id: 'c1', title: 'Trip', messageCount: 2, isCopy: false }
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 1 }, archivePreview('excluded', chat)))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('This chat was exported without attachments.')
+  })
+
+  it('still names files missing from a backup that included attachments', () => {
+    renderImport(imported({ restored: 0, alreadyPresent: 0, missing: 2 }, archivePreview(undefined)))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent("2 files weren't in the backup, so they won't open.")
   })
 
   it('says how many saved keys it left out, only when it left some out', () => {
@@ -204,6 +282,22 @@ describe('the confirm step', () => {
     renderImport({ status: 'confirming', preview })
     expect(screen.getByText(`7 MCP servers: ${origins.slice(0, 5).join(', ')}, and 2 others`)).toBeInTheDocument()
     expect(screen.getByText('1 model with its own address: https://llm.example.com')).toBeInTheDocument()
+  })
+})
+
+describe('the confirm step without attachments', () => {
+  it('says the backup was made without them instead of that files are missing', () => {
+    renderImport({ status: 'confirming', preview: archivePreview('excluded') })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('This backup was made without attachments.')
+    expect(dialog).not.toHaveTextContent(/not in the file/)
+  })
+
+  it('names missing files when the backup included attachments', () => {
+    renderImport({ status: 'confirming', preview: archivePreview(undefined) })
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      "2 attachments it refers to are not in the file, so they won't open.",
+    )
   })
 })
 

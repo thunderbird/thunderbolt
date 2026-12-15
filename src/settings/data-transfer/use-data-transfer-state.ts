@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useAuth, useDatabase } from '@/contexts'
+import { importConversations } from '@/lib/conversation-import/write-files'
 import { importUserData, summarizeExportEnvelope } from '@/dal'
 import { exportArchive } from '@/dal/archive-export'
 import { importArchive, inspectArchive } from '@/dal/archive-import'
@@ -11,7 +12,7 @@ import { useFormatters } from '@/i18n/use-formatters'
 import { getDeviceId } from '@/lib/auth-token'
 import { useAppName } from '@/lib/branding-selectors'
 import { exportFilenameFor } from '@/lib/export-download'
-import { readImportFile } from '@/lib/import-upload'
+import { readImportSelection } from '@/lib/conversation-import/read-files'
 import { trackEvent } from '@/lib/posthog'
 import { clearStagedExports } from '@/lib/save-sink'
 import {
@@ -39,10 +40,18 @@ import { describeImportError, NotAnExportError } from './transfer-messages'
  * running job's dialog the user closed. The job keeps running; the section's Show progress button, or opening
  * Settings again, shows its dialog.
  */
-type LocalState = { exportRefused: boolean; importRefused: boolean; closedKind: 'export' | 'import' | null }
+type LocalState = {
+  exportRefused: boolean
+  importRefused: boolean
+  closedKind: 'export' | 'import' | null
+  /** The options step before an export is open. */
+  isExportOptionsOpen: boolean
+}
 
 /** What happened, for the feedback Settings keeps itself. Jobs keep their own. */
 type LocalEvent =
+  | { type: 'EXPORT_OPTIONS_OPENED' }
+  | { type: 'EXPORT_OPTIONS_CLOSED' }
   | { type: 'EXPORT_REQUESTED' }
   | { type: 'EXPORT_REFUSED' }
   | { type: 'IMPORT_REQUESTED' }
@@ -53,8 +62,12 @@ type LocalEvent =
 
 const localReducer = (state: LocalState, event: LocalEvent): LocalState => {
   switch (event.type) {
+    case 'EXPORT_OPTIONS_OPENED':
+      return { ...state, isExportOptionsOpen: true }
+    case 'EXPORT_OPTIONS_CLOSED':
+      return { ...state, isExportOptionsOpen: false }
     case 'EXPORT_REQUESTED':
-      return { ...state, exportRefused: false, closedKind: null }
+      return { ...state, isExportOptionsOpen: false, exportRefused: false, closedKind: null }
     case 'EXPORT_REFUSED':
       return { ...state, exportRefused: true }
     case 'IMPORT_REQUESTED':
@@ -72,7 +85,12 @@ const localReducer = (state: LocalState, event: LocalEvent): LocalState => {
 
 const exportFailed = msg`Failed to export data.`
 
-const initialLocalState: LocalState = { exportRefused: false, importRefused: false, closedKind: null }
+const initialLocalState: LocalState = {
+  exportRefused: false,
+  importRefused: false,
+  closedKind: null,
+  isExportOptionsOpen: false,
+}
 
 /** The job as Settings shows it: the sidebar's chat export is never shown here. */
 const settingsJob = (job: TransferJob): TransferJob =>
@@ -102,7 +120,7 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
   const describeImport = (error: unknown) => describeImportError(error, appName, formatters)
 
   /** Runs synchronously up to the save picker, which needs the click's activation. */
-  const handleExport = () => {
+  const handleExport = (includeFiles: boolean) => {
     dispatch({ type: 'EXPORT_REQUESTED' })
     const refused = startArchiveExport({
       kind: 'export',
@@ -110,7 +128,7 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       deps,
       fallback: exportFailed,
       run: async (sink, { report, signal }) => {
-        const result = await exportArchive(db, { kind: 'full' }, attributedTo, sink, report, signal)
+        const result = await exportArchive(db, { kind: 'full' }, attributedTo, sink, report, signal, { includeFiles })
         trackEvent('settings_data_export')
         return result
       },
@@ -129,10 +147,10 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
   }
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files ?? [])
     // Reset the input value so re-picking the same file fires `change` again.
     event.target.value = ''
-    if (!file) {
+    if (!files.length) {
       return
     }
     dispatch({ type: 'IMPORT_REQUESTED' })
@@ -141,9 +159,12 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       async (): Promise<ImportPreview> => {
         // A staged export would count against the space the import needs.
         await clearStagedExports().catch((error: unknown) => console.warn('Could not clear staged exports:', error))
-        const picked = await readImportFile(file)
+        const picked = await readImportSelection(files)
         if (picked.source === 'archive') {
           return { source: 'archive', archive: await inspectArchive(picked.file, importingUser()) }
+        }
+        if (picked.source === 'conversations') {
+          return picked
         }
         const summary = summarizeExportEnvelope(picked.payload, accountIdentity)
         if (!summary) {
@@ -162,9 +183,11 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
     dispatch({ type: 'IMPORT_CONFIRMED' })
     confirmTransferJob(async (preview, { report }) => {
       const result =
-        preview.source === 'json'
-          ? await importUserData(db, preview.payload, importingUser())
-          : await importArchive(db, preview.archive, importingUser(), { report })
+        preview.source === 'archive'
+          ? await importArchive(db, preview.archive, importingUser(), { report })
+          : preview.source === 'conversations'
+            ? await importConversations(db, preview, importingUser(), report)
+            : await importUserData(db, preview.payload, importingUser())
       trackEvent('settings_data_import')
       return { kind: 'import', result, preview }
     }, describeImport)
@@ -194,6 +217,9 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
     isExportHidden: exportRunning && local.closedKind === 'export',
     isImportHidden: importRunning && local.closedKind === 'import',
     handleShowDialog: () => dispatch({ type: 'DIALOG_SHOWN' }),
+    isExportOptionsOpen: local.isExportOptionsOpen,
+    handleOpenExportOptions: () => dispatch({ type: 'EXPORT_OPTIONS_OPENED' }),
+    handleCloseExportOptions: () => dispatch({ type: 'EXPORT_OPTIONS_CLOSED' }),
     handleExport,
     handleImportClick,
     handleFileSelected,

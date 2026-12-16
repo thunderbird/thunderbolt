@@ -123,6 +123,15 @@ const canonicalBearer = (token: string) => {
   }
 }
 
+/** How often a live bearer is re-read, and how long a successful read is reused between polls. */
+export type WsSessionGuardTiming = { pollMs: number; cacheMs: number }
+
+/**
+ * The production timing. A group is shared by every guard on one auth and bearer, so the first guard to create it
+ * fixes the timing; a later guard's own `timing` is ignored.
+ */
+export const defaultWsSessionGuardTiming: WsSessionGuardTiming = { pollMs: 5_000, cacheMs: 1_000 }
+
 /**
  * Share bearer validation across sockets in this process, including both WebSocket routes. A read that
  * fails (1013) refuses only the handshake that made it; live sockets keep their last result and retry.
@@ -131,6 +140,7 @@ export const createWsSessionGuard = (
   auth: Auth,
   subprotocolHeader: string | null,
   reject: (code: number, reason: string) => void,
+  { pollMs, cacheMs }: WsSessionGuardTiming = defaultWsSessionGuardTiming,
 ) => {
   let stopped = false
   const token = canonicalBearer(extractBearerSubprotocol(subprotocolHeader) ?? '')
@@ -153,10 +163,10 @@ export const createWsSessionGuard = (
       }
       if (result.ok) {
         valid = result
-        validUntil = Date.now() + 1_000
+        validUntil = Date.now() + cacheMs
       } else if (result.closeCode === wsCloseAuthUnavailable) {
         // A failed read is not a revocation: keep the last result and retry once the cache window ends.
-        validUntil = Date.now() + 1_000
+        validUntil = Date.now() + cacheMs
       } else {
         denied = result
         for (const callback of callbacks) {
@@ -203,7 +213,7 @@ export const createWsSessionGuard = (
           polling = false
         }
       })()
-    }, 5_000)
+    }, pollMs)
     timer.unref()
     group = { callbacks, lookup, freshLookup, timer }
     groups.set(token, group)

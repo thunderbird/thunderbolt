@@ -1528,8 +1528,8 @@ Also:
   keep provider keys from the job's user. Their `ai-reported-failure` findings are noise for the judge.
 - The layout check on iOS and Android is the web probe injected into the QA build. The Maestro tree has no stacking
   order and leaves out unlabelled boxes, so a defect the probe cannot see is left to the screenshot and the `visual`
-  finding. One rule runs on the tree, on Android only: the WebView there keeps its full height with the keyboard up,
-  so the probe never sees the keyboard, and the gate and the replay report `behind-keyboard` when Gboard's
+  finding. One rule runs on the tree, on Android only: the web probe cannot reliably measure the keyboard,
+  so the gate and the replay report `behind-keyboard` when Gboard's
   `keyboard_holder` overlaps the focused field of the app's window by at least 4 units on both axes. Like the probe,
   the gate shows each such line once per app launch. The keyboard is drawn over
   everything, so that rule needs no stacking order. Another keyboard app would go unseen.

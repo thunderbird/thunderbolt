@@ -768,8 +768,17 @@ msgid "Account Deleted"
 msgstr "Account Deleted"
 
 #: src/components/sidebar-footer.tsx
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 msgid "Account menu"
 msgstr "Account menu"
+
+#: src/components/user-menu-prototype/user-menu-trigger.tsx
+msgid "Account menu for {name}"
+msgstr "Account menu for {name}"
+
+#: src/components/user-menu-prototype/user-menu-trigger.tsx
+msgid "Account menu, not signed in"
+msgstr "Account menu, not signed in"
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: src/components/chat/permission-dialog.tsx
@@ -1517,6 +1526,7 @@ msgid "Available tools:"
 msgstr "Available tools:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
 msgid "Back"
 msgstr "Back"
 
@@ -1586,6 +1596,10 @@ msgstr "Bootstrap admin granted"
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "Bootstrap admin, from the deployment's settings"
 #~ msgstr "Bootstrap admin, from the deployment's settings"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Bottom-left account control, every state"
+msgstr "Bottom-left account control, every state"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Box and whisker chart"
@@ -1783,6 +1797,10 @@ msgstr "Chat"
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Chat actions"
 msgstr "Chat actions"
+
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
+msgid "Chat area. The account control is at the bottom left of the sidebar."
+msgstr "Chat area. The account control is at the bottom left of the sidebar."
 
 #: src/layout/sidebar/rename-chat-dialog.tsx
 msgid "Chat name"
@@ -2176,9 +2194,18 @@ msgstr "Closed to enrollment"
 #~ msgid "Cloud (Waitlist)"
 #~ msgstr "Cloud (Waitlist)"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Cloud sync"
+msgstr "Cloud sync"
+
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
 msgstr "Cloud Sync"
+
+#. placeholder {0}: status.text
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Cloud sync settings: {0}"
+msgstr "Cloud sync settings: {0}"
 
 #: src/components/device-approval.tsx
 msgid "Code"
@@ -2573,6 +2600,7 @@ msgstr "Connecting to the new device…"
 #: src/components/provider-connection-button.tsx
 #: src/components/server-connection/server-connection-form.tsx
 #: src/components/sidebar-footer.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connecting…"
@@ -3760,6 +3788,7 @@ msgstr "Device fingerprint"
 msgid "Device pairing QR code"
 msgstr "Device pairing QR code"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
@@ -3898,6 +3927,7 @@ msgstr "Discovery URL"
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/ui/mobile-blur-backdrop.tsx
 #: src/components/update-notification.tsx
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
 
@@ -3924,6 +3954,10 @@ msgstr "DNS record"
 #: src/widgets/connect-integration/widget.tsx
 msgid "Do not ask again"
 msgstr "Do not ask again"
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Documentation"
+msgstr "Documentation"
 
 #: src/widgets/ask/display.tsx
 #: src/widgets/ask/review.tsx
@@ -4015,6 +4049,10 @@ msgstr "Download app"
 #: src/components/sidebar-footer.tsx
 msgid "Download App"
 msgstr "Download App"
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Download desktop app"
+msgstr "Download desktop app"
 
 #: src/components/artifact/artifact-actions.tsx
 msgid "Download HTML"
@@ -4925,6 +4963,10 @@ msgstr "Heavy snow showers"
 msgid "Help {appName} Improve"
 msgstr "Help {appName} Improve"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Help & feedback"
+msgstr "Help & feedback"
+
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Help make {appName} better."
 msgstr "Help make {appName} better."
@@ -5514,12 +5556,17 @@ msgstr "Keep this address somewhere that doesn't depend on your identity provide
 #~ msgid "Keep your data synced across devices."
 #~ msgstr "Keep your data synced across devices."
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Keyboard shortcuts"
+msgstr "Keyboard shortcuts"
+
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Keycloak"
 msgstr "Keycloak"
 
 #: src/account-entry/account-entry-language-picker.tsx
 #: src/components/onboarding/onboarding-language-step.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
 #: src/settings/preferences.tsx
 msgid "Language"
 msgstr "Language"
@@ -5726,6 +5773,8 @@ msgstr "Loading your invitation…"
 #: src/components/chat/chat-ui.tsx
 #: src/components/device-approval.tsx
 #: src/components/sidebar-footer.tsx
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+#: src/components/user-menu-prototype/user-menu-trigger.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Loading…"
 msgstr "Loading…"
@@ -5773,6 +5822,7 @@ msgstr "Locked after the first sign-in."
 
 #: src/components/logout-modal.tsx
 #: src/components/sidebar-footer.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
 msgid "Log out"
 msgstr "Log out"
 
@@ -6272,6 +6322,7 @@ msgstr "Never used"
 msgid "New Agent"
 msgstr "New Agent"
 
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 #: src/layout/sidebar/chat-list.tsx
 #: src/layout/sidebar/recent-chats-menu.tsx
 #: src/mini-apps/mini-app-chat-history.tsx
@@ -6283,6 +6334,7 @@ msgstr "New chat"
 
 #: src/components/context-overflow-modal.tsx
 #: src/components/sidebar-footer.tsx
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 #: src/layout/sidebar/chat-sidebar.tsx
 #: src/lib/title-generator.ts
 msgid "New Chat"
@@ -6774,6 +6826,10 @@ msgstr "Not now"
 msgid "Not shown in this preview"
 msgstr "Not shown in this preview"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Not signed in"
+msgstr "Not signed in"
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Not tested"
 msgstr "Not tested"
@@ -6851,6 +6907,14 @@ msgstr "Off sends own-key model and MCP requests directly from this device. On r
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
 #~ msgstr "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Off. Turn on to use your chats on other devices."
+msgstr "Off. Turn on to use your chats on other devices."
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Offline. Changes sync when you're back online."
+msgstr "Offline. Changes sync when you're back online."
 
 #: src/components/sidebar-footer.tsx
 msgid "Offline. Changes will sync when back online."
@@ -7479,9 +7543,17 @@ msgstr "Project settings"
 msgid "Projects"
 msgstr "Projects"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Proposed"
+msgstr "Proposed"
+
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Proposed memory"
 msgstr "Proposed memory"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Proposed, collapsed"
+msgstr "Proposed, collapsed"
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Protected"
@@ -7587,6 +7659,10 @@ msgstr "Reasoning effort: {effortName}"
 #: src/settings/models/connection-test-section.tsx
 msgid "Received an error while testing the model."
 msgstr "Received an error while testing the model."
+
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
+msgid "Recent"
+msgstr "Recent"
 
 #: src/layout/sidebar/chat-list.tsx
 msgid "Recent chat options"
@@ -8045,6 +8121,7 @@ msgstr "Retrieving data…"
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
 #: src/components/update-notification.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
 #: src/hooks/use-desktop-update.ts
 msgid "Retry"
 msgstr "Retry"
@@ -8428,6 +8505,7 @@ msgid "Scroll to bottom"
 msgstr "Scroll to bottom"
 
 #: src/components/ui/page-search.tsx
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/layout/sidebar/sidebar-header-actions.tsx
 #: src/search/commands/navigation.ts
@@ -8679,6 +8757,10 @@ msgstr "Select…"
 msgid "Send code"
 msgstr "Send code"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Send feedback"
+msgstr "Send feedback"
+
 #: admin/screens/members/invite-panel.tsx
 #~ msgid "Send invitation"
 #~ msgstr "Send invitation"
@@ -8776,6 +8858,10 @@ msgstr "Service provider metadata"
 msgid "Session expired"
 msgstr "Session expired"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Session loading"
+msgstr "Session loading"
+
 #: admin/api/audit-action-labels.ts
 msgid "Session revoked"
 msgstr "Session revoked"
@@ -8828,6 +8914,7 @@ msgstr "Set up sync"
 #~ msgid "Setting up…"
 #~ msgstr "Setting up…"
 
+#: src/components/user-menu-prototype/user-menu-content.tsx
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 msgid "Settings"
@@ -8956,6 +9043,8 @@ msgstr "Sign back in"
 #: src/components/device-approval.tsx
 #: src/components/sidebar-footer.tsx
 #: src/components/sso-sign-in/sso-email-step.tsx
+#: src/components/user-menu-prototype/user-menu-content.tsx
+#: src/components/user-menu-prototype/user-menu-trigger.tsx
 msgid "Sign in"
 msgstr "Sign in"
 
@@ -9126,6 +9215,22 @@ msgstr "Signed in"
 msgid "Signed in to {name}"
 msgstr "Signed in to {name}"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Signed in, connecting"
+msgstr "Signed in, connecting"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Signed in, offline"
+msgstr "Signed in, offline"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Signed in, sync off"
+msgstr "Signed in, sync off"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Signed in, synced"
+msgstr "Signed in, synced"
+
 #: admin/api/audit-action-labels.ts
 msgid "Signed out"
 msgstr "Signed out"
@@ -9133,6 +9238,10 @@ msgstr "Signed out"
 #: src/components/signed-out.tsx
 msgid "Signed Out"
 msgstr "Signed Out"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Signed out / standalone"
+msgstr "Signed out / standalone"
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 msgid "Signing certificate"
@@ -9348,6 +9457,10 @@ msgstr "Started from an app that is no longer available"
 msgid "Starting…"
 msgstr "Starting…"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "State"
+msgstr "State"
+
 #: admin/screens/members/invitation-panel.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
@@ -9467,6 +9580,10 @@ msgstr "Sync This Device With Cloud"
 #: src/components/sidebar-footer.tsx
 msgid "Synced {relative}"
 msgstr "Synced {relative}"
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Synced 2 minutes ago"
+msgstr "Synced 2 minutes ago"
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Synced across your devices"
@@ -9618,6 +9735,10 @@ msgstr "That isn't a valid domain."
 #: admin/api/error-messages.ts
 #~ msgid "That role can't be assigned."
 #~ msgstr "That role can't be assigned."
+
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
+msgid "The \"Connect to Thunderbolt\" sign-in dialog would open here."
+msgstr "The \"Connect to Thunderbolt\" sign-in dialog would open here."
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "The {recipient} team, for debugging. It's tied to your account — it isn't anonymous."
@@ -10755,6 +10876,14 @@ msgstr "To use encrypted sync, open this app over HTTPS and use an up-to-date br
 msgid "To: {toDate}"
 msgstr "To: {toDate}"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Today"
+msgstr "Today"
+
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Today one cloud glyph carries both sign-in and sync, so signed out and signed in with sync off look the same. The proposal shows identity first and moves sync to a dot on the avatar."
+msgstr "Today one cloud glyph carries both sign-in and sync, so signed out and signed in with sync off look the same. The proposal shows identity first and moves sync to a dot on the avatar."
+
 #: src/components/ui/calendar.tsx
 msgid "Today, {day}"
 msgstr "Today, {day}"
@@ -10763,6 +10892,11 @@ msgstr "Today, {day}"
 msgid "Today, {day}, selected"
 msgstr "Today, {day}, selected"
 
+#: src/components/user-menu-prototype/user-menu-overview.tsx
+msgid "Today, collapsed"
+msgstr "Today, collapsed"
+
+#: src/components/user-menu-prototype/user-menu-prototype.tsx
 #: src/search/commands/use-commands.ts
 msgid "Toggle sidebar"
 msgstr "Toggle sidebar"
@@ -10873,6 +11007,10 @@ msgstr "TTS voice"
 #: src/components/chat/error-message.tsx
 msgid "Turn off tools and retry"
 msgstr "Turn off tools and retry"
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Turn on"
+msgstr "Turn on"
 
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Turn on SCIM"
@@ -11878,6 +12016,10 @@ msgstr "Your chats and settings will remain on this device for next time."
 #: src/components/revoked-device-modal.tsx
 #~ msgid "Your chats and settings will remain on this device for offline use."
 #~ msgstr "Your chats and settings will remain on this device for offline use."
+
+#: src/components/user-menu-prototype/user-menu-content.tsx
+msgid "Your chats stay on this device."
+msgstr "Your chats stay on this device."
 
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Your connection has expired. Reconnect to continue."

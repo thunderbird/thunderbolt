@@ -518,6 +518,24 @@ const isToolsFeatureDenied = (): boolean => {
   return policy?.allowsFeature('tools') === false
 }
 
+const findDescriptor = (target: object | null, key: string): PropertyDescriptor | undefined =>
+  target === null
+    ? undefined
+    : (Object.getOwnPropertyDescriptor(target, key) ?? findDescriptor(Object.getPrototypeOf(target), key))
+
+/**
+ * True when `target[key]` is an attribute the browser itself defines: an
+ * accessor, own or inherited, whose getter is native code.
+ *
+ * Only such a slot is blocked by a permissions policy that denies `tools`. A
+ * script polyfill keeps a plain JavaScript registry there, which the policy
+ * does not touch, so it keeps working and must not be displaced.
+ */
+const isBrowserAttribute = (target: object, key: string): boolean => {
+  const getter = findDescriptor(target, key)?.get
+  return typeof getter === 'function' && /\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(getter))
+}
+
 let installed: WebMcp | null = null
 
 /**
@@ -548,9 +566,10 @@ const fillSlot = (target: object, key: string, value: unknown, displace = false)
  *
  * The exception is a document whose permissions policy denies `tools`, such as
  * a Mini App frame in Thunderbolt. Native WebMCP there refuses every call, so
- * it is not usable and the shim takes both slots, shadowing whatever the
- * browser put there. Without that, a browser shipping WebMCP would lose every
- * tool of every Mini App.
+ * it is not usable and the shim takes each slot the browser itself defines,
+ * shadowing the native attribute. Without that, a browser shipping WebMCP would
+ * lose every tool of every Mini App. A script polyfill in a slot is not blocked
+ * by the policy, so it is kept like any other occupant.
  *
  * On the server, where a Next.js Mini App imports this during SSR, it returns
  * a detached shim and installs nothing: there is no document to install onto,
@@ -561,8 +580,12 @@ export const installWebMcp = (): WebMcp => {
     return createWebMcpShim()
   }
   const denied = isToolsFeatureDenied()
+  const blocked = {
+    toolManager: denied && isBrowserAttribute(window, 'toolManager'),
+    modelContext: denied && isBrowserAttribute(document, 'modelContext'),
+  }
   const native = nativeWebMcp()
-  if (native && !denied) {
+  if (native && !blocked.toolManager && !blocked.modelContext) {
     return native
   }
   const adopted = pairOf((window as WebMcpWindow).toolManager) ?? pairOf((document as WebMcpDocument).modelContext)
@@ -575,8 +598,8 @@ export const installWebMcp = (): WebMcp => {
   if (!installed) {
     const shim = createWebMcpShim()
     const occupied = [
-      fillSlot(window, 'toolManager', shim.toolManager, denied) ? null : 'window.toolManager',
-      fillSlot(document, 'modelContext', shim.modelContext, denied) ? null : 'document.modelContext',
+      fillSlot(window, 'toolManager', shim.toolManager, blocked.toolManager) ? null : 'window.toolManager',
+      fillSlot(document, 'modelContext', shim.modelContext, blocked.modelContext) ? null : 'document.modelContext',
     ].filter((slot) => slot !== null)
     if (occupied.length > 0) {
       console.warn(

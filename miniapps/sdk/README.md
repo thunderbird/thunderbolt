@@ -34,7 +34,8 @@ The SDK installs itself on import, so `window.toolManager` exists before your co
 4. The exception: when the page's permissions policy denies the `tools` feature, the shim
    takes both slots. Thunderbolt embeds Mini Apps with an empty `allow`, which denies it,
    and native WebMCP there rejects every call with `NotAllowedError`. Without the shim, a
-   browser that ships WebMCP would leave a Mini App with no tools.
+   browser that ships WebMCP would leave a Mini App with no tools. Only the browser's own
+   WebMCP is replaced: a script polyfill isn't gated by the policy, so it is kept.
 
 ## What the shim follows
 

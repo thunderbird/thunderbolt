@@ -75,6 +75,14 @@ const fakeNativeModelContext = (): ModelContext =>
 const setGlobal = (target: object, key: string, value: unknown) =>
   Object.defineProperty(target, key, { value, configurable: true, writable: true })
 
+/**
+ * Sets a global the way the browser itself defines one: an accessor whose
+ * getter is native code. A bound function stringifies as native code, which is
+ * what tells a browser attribute from a script polyfill's property.
+ */
+const setBrowserAttribute = (target: object, key: string, value: unknown) =>
+  Object.defineProperty(target, key, { get: (() => value).bind(null), configurable: true })
+
 const clearGlobals = () => {
   delete win.toolManager
   delete doc.modelContext
@@ -154,8 +162,8 @@ describe('installWebMcp', () => {
     'puts the shim in both slots when %s denies tools, as in a Mini App frame',
     async (policyName) => {
       const warn = spyOn(console, 'warn').mockImplementation(() => {})
-      setGlobal(window, 'toolManager', fakeNativeToolManager())
-      setGlobal(document, 'modelContext', fakeNativeModelContext())
+      setBrowserAttribute(window, 'toolManager', fakeNativeToolManager())
+      setBrowserAttribute(document, 'modelContext', fakeNativeModelContext())
       setGlobal(document, policyName, toolsPolicy(false))
 
       const webMcp = installWebMcp()
@@ -183,7 +191,11 @@ describe('installWebMcp', () => {
 
   it('replaces an earlier-draft document.modelContext too when tools are denied', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
-    setGlobal(document, 'modelContext', Object.assign(fakeNativeModelContext(), { registerTool: async () => {} }))
+    setBrowserAttribute(
+      document,
+      'modelContext',
+      Object.assign(fakeNativeModelContext(), { registerTool: async () => {} }),
+    )
     setGlobal(document, 'permissionsPolicy', toolsPolicy(false))
 
     const webMcp = installWebMcp()
@@ -191,6 +203,33 @@ describe('installWebMcp', () => {
     expect(doc.modelContext).toBe(webMcp.modelContext)
     expect(win.toolManager).toBe(webMcp.toolManager)
     expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('keeps a working script polyfill when tools are denied, since the policy does not block it', () => {
+    const toolManager = fakeNativeToolManager()
+    const modelContext = fakeNativeModelContext()
+    setGlobal(window, 'toolManager', toolManager)
+    setGlobal(document, 'modelContext', modelContext)
+    setGlobal(document, 'permissionsPolicy', toolsPolicy(false))
+
+    expect(installWebMcp()).toEqual({ toolManager, modelContext, native: true })
+    expect(win.toolManager).toBe(toolManager)
+    expect(doc.modelContext).toBe(modelContext)
+  })
+
+  it('displaces only the browser half when a polyfill holds the other and tools are denied', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const polyfill = { someOtherLibrary: true }
+    setGlobal(window, 'toolManager', polyfill)
+    setBrowserAttribute(document, 'modelContext', fakeNativeModelContext())
+    setGlobal(document, 'permissionsPolicy', toolsPolicy(false))
+
+    const webMcp = installWebMcp()
+
+    expect(win.toolManager).toBe(polyfill)
+    expect(doc.modelContext).toBe(webMcp.modelContext)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('window.toolManager')
     warn.mockRestore()
   })
 

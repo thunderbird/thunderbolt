@@ -34,12 +34,14 @@ import { useMemo } from 'react'
 export const skillsQueryKey = ['skills']
 
 /**
- * Read-only subscription to all non-deleted skills a deployment lists (see `selectListedSkillRows`). Shared by
- * {@link useLibrarySkills} and {@link useEnabledSkills} so co-located callers
- * don't register duplicate `useMutation`s for create/update/remove they won't
- * use — React Query already deduplicates the underlying query by key.
+ * Read-only subscription to all non-deleted skills a deployment lists (see
+ * `selectListedSkillRows`), for callers that only read them:
+ * {@link useLibrarySkills}, {@link useEnabledSkills}, and the sent-message
+ * skill badges. Reading through this hook avoids registering `useMutation`s for
+ * create/update/remove a caller won't use — React Query already deduplicates the
+ * underlying query by key.
  */
-const useSkillsQuery = () => {
+export const useSkillsQuery = () => {
   const db = useDatabase()
   const {
     data = [],

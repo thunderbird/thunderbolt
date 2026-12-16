@@ -92,6 +92,11 @@ export const AgentSelector = ({
   const items = useMemo(() => buildAgentItems(agents), [agents])
 
   const [open, setOpen] = useState(false)
+  // Radix keeps a tooltip's open state even while its content isn't rendered, so
+  // a focus or hover from before the reply (picking an agent returns focus to
+  // the trigger) would pop the "cannot change" hint the instant a chat starts.
+  // Only an open request made while the trigger is dimmed counts.
+  const [tooltipOpen, setTooltipOpen] = useState(false)
   const { triggerSelection } = useHaptics()
 
   // One agent and no way to add another leaves nothing to choose, so the
@@ -108,6 +113,11 @@ export const AgentSelector = ({
   const soleAgentIsOther = agents.length === 1 && agents[0].id !== selectedAgent.id
   const isLabel = !soleAgentIsOther && agents.length <= 1 && !onAddAgent
   const dimmed = disabled && !isLabel
+  // The tooltip is controlled, so Radix won't report a close that its `open` prop already shows.
+  // Clear the request here, or a hover from this reply would reopen the hint at the next one.
+  if (!dimmed && tooltipOpen) {
+    setTooltipOpen(false)
+  }
 
   const handleAgentChange = (_id: string, item: SearchableMenuItem<AgentItemData>) => {
     const agent = item.data?.agent
@@ -194,7 +204,7 @@ export const AgentSelector = ({
     // trigger would cancel its slide and crossfade.
     return (
       <TooltipProvider>
-        <Tooltip>
+        <Tooltip open={dimmed && tooltipOpen} onOpenChange={(next) => setTooltipOpen(dimmed && next)}>
           <TooltipTrigger asChild>{triggerInner}</TooltipTrigger>
           {dimmed && (
             <TooltipContent side="bottom">

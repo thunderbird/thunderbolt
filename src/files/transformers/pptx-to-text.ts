@@ -7,6 +7,7 @@ import { strFromU8 } from 'fflate'
 import { unzipWithinLimits, ZipLimitError } from '@/files/unzip-within-limits'
 import type { StoredFile } from '@/lib/file-blob-storage'
 import { resolvePart } from '@/office/formula-cache'
+import { endOfSection } from './xml-sections'
 
 const ns = {
   p: 'http://schemas.openxmlformats.org/presentationml/2006/main',
@@ -52,18 +53,12 @@ const malformed = () => new Error('This presentation has malformed XML.')
  * Markup that never ends is refused, so the scan always sees what follows it.
  */
 const endOfMarkup = (xml: string, at: number) => {
-  for (const [open, close] of [
-    ['<!--', '-->'],
-    ['<![CDATA[', ']]>'],
-    ['<?', '?>'],
-  ]) {
-    if (xml.startsWith(open, at)) {
-      const end = xml.indexOf(close, at + open.length)
-      if (end === -1) {
-        throw malformed()
-      }
-      return end + close.length
-    }
+  const section = endOfSection(xml, at)
+  if (section === -1) {
+    throw malformed()
+  }
+  if (section !== undefined) {
+    return section
   }
   // A document type declaration can hold comments and quotes this scan would misread, and Office files have none.
   if (xml.startsWith('<!DOCTYPE', at)) {

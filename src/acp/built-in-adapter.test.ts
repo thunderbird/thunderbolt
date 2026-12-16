@@ -874,6 +874,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -933,6 +934,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [{ name: 'weather' } as AgentTool],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -1012,6 +1014,8 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => toolNames.map((name) => ({ name }) as AgentTool),
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -1102,6 +1106,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: (controller) => {
@@ -1262,6 +1267,7 @@ describe('createBuiltInAdapter persistent harness', () => {
         toPiCalls.push(toolset)
         return Object.keys(toolset).map((name) => ({ name }) as AgentTool)
       },
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: (controller) => {
@@ -1893,6 +1899,7 @@ describe('createBuiltInAdapter stop', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<unknown>,
@@ -2155,9 +2162,11 @@ describe('Mini App reads on the persistent harness', () => {
     const agentCore = {
       ...tinfoilAgentCore,
       buildAppHarness: async () => harness as never,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<void>,
@@ -2253,6 +2262,7 @@ describe('attachments in the harness workspace', () => {
         return failures
       },
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {

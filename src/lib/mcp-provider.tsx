@@ -59,6 +59,9 @@ type MCPContextType = {
   servers: MCPServerConnection[]
   getEnabledClients: () => NamedMCPClient[]
   reconnectServer: (serverId: string) => Promise<MCPClient | null>
+  /** Like `reconnectServer`, but never joins a connect that started before the call, so the
+   *  new connection reads credentials saved just now. */
+  redialServer: (serverId: string) => Promise<MCPClient | null>
   reconnectClient: ReconnectClient
   addServer: (server: MCPServer) => Promise<void>
   removeServer: (serverId: string) => void
@@ -402,6 +405,15 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     })
   }
 
+  /** A connect already running read the credentials as they were when it started, so joining
+   *  it would keep the old token. Let it settle, then reconnect; a connect that starts after
+   *  this call has the new credentials and may be joined. */
+  const redialServer = async (serverId: string): Promise<MCPClient | null> => {
+    await reconnectsInFlight.current.get(serverId)
+    await connectsInFlight.current.get(serverId)
+    return reconnectServer(serverId)
+  }
+
   const reconnectClient: ReconnectClient = (client, error) => {
     const serverId = clientToServerId.current.get(client)
     if (!serverId) {
@@ -465,6 +477,7 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
         servers,
         getEnabledClients,
         reconnectServer,
+        redialServer,
         reconnectClient,
         addServer,
         removeServer,
@@ -475,6 +488,12 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     </MCPContext.Provider>
   )
 }
+
+/**
+ * The provider's `redialServer`, or undefined outside an `MCPProvider`: for code that
+ * changes a server's credential and must redial it, but also renders where no servers run.
+ */
+export const useMcpRedialServer = (): MCPContextType['redialServer'] | undefined => useContext(MCPContext)?.redialServer
 
 export const useMCP = () => {
   const context = useContext(MCPContext)

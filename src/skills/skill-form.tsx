@@ -14,7 +14,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 import { validateSkillName } from '@/dal'
-import { useSkillFormState, type SkillFormMode, type SkillFormValues } from './use-skill-form-state'
+import {
+  changedSkillFormValues,
+  useSkillFormState,
+  type SkillFormMode,
+  type SkillFormValues,
+} from './use-skill-form-state'
 
 export type { SkillFormMode, SkillFormValues }
 
@@ -42,8 +47,10 @@ export const SkillForm = ({
 }: {
   onCancel: () => void
   /** May be async; the parent owns failure handling (it reports errors back
-   *  via `slugError`/`submitError` and never lets the promise reject). */
-  onSubmit: (values: SkillFormValues) => void | Promise<void>
+   *  via `slugError`/`submitError` and never lets the promise reject).
+   *  `changed` holds only the fields that differ from where the form started:
+   *  an edit saves that, so a change made meanwhile elsewhere is not undone. */
+  onSubmit: (values: SkillFormValues, changed: Partial<SkillFormValues>) => void | Promise<void>
   onDirtyChange?: (dirty: boolean) => void
   /** Fires whenever the user edits the slug (directly or via auto-generation).
    *  Used to clear stale parent-side uniqueness errors so they don't persist
@@ -64,7 +71,7 @@ export const SkillForm = ({
     slug,
     description,
     instruction,
-    isDirty,
+    startState,
     handleLabelChange,
     handleSlugChange,
     handleDescriptionChange,
@@ -93,19 +100,23 @@ export const SkillForm = ({
     instruction.trim() !== '' &&
     localSlugError === null &&
     !slugError
-  const canSave = canSubmit && !isPending && (mode === 'create' || isDirty)
+  const values: SkillFormValues = {
+    name: trimmedSlug,
+    label: label.trim(),
+    description: description.trim(),
+    instruction: instruction.trim(),
+  }
+  const changed = changedSkillFormValues(values, startState)
+  // An edit saves what it changed once trimmed, so whitespace alone leaves nothing to save.
+  const hasChanges = Object.keys(changed).length > 0
+  const canSave = canSubmit && !isPending && (mode === 'create' || hasChanges)
 
   const handleSubmit = () => {
     if (!canSave) {
       return
     }
     startTransition(async () => {
-      await onSubmit({
-        name: trimmedSlug,
-        label: label.trim(),
-        description: description.trim(),
-        instruction: instruction.trim(),
-      })
+      await onSubmit(values, changed)
     })
   }
 

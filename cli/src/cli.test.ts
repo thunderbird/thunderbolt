@@ -451,6 +451,26 @@ describe('parseCommandSyntax — syntactic invocation selection', () => {
     })
   })
 
+  test('--context-window stores a per-process window in tokens', () => {
+    expect(
+      syntaxRunConfig(['--provider', 'local', '--model', 'llama3.3', '--context-window', '32_768']).selection,
+    ).toEqual({ providerId: 'local', model: 'llama3.3', contextWindow: 32_768 })
+  })
+
+  test('--context-window rejects a missing or non-numeric value', () => {
+    for (const argv of [
+      ['--context-window'],
+      ['--context-window', '32k'],
+      ['--context-window', '0'],
+      ['--context-window', '16383'],
+    ]) {
+      expect(parseCommandSyntax(argv)).toEqual({
+        kind: 'error',
+        message: 'thunderbolt: --context-window requires a whole number of tokens, at least 16384',
+      })
+    }
+  })
+
   test('the -m alias stores the same model override as --model', () => {
     expect(syntaxRunConfig(['-m', 'custom-model']).selection).toEqual({ model: 'custom-model' })
   })

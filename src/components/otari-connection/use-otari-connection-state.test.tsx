@@ -69,7 +69,7 @@ describe('Otari connection', () => {
       'Otari',
       'Other provider',
     ])
-    expect(screen.getByText('Sign in to connect Otari.')).toBeInTheDocument()
+    expect(screen.queryByText('Sign in to connect Otari.')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect Otari' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Otari' }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))

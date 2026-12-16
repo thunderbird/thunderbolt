@@ -15,6 +15,7 @@ import type { db } from '@/db/client'
 import { admitsWithoutWaitlist } from '@/identity/admission'
 import { normalizeEmail } from '@/lib/email'
 import { resolveEmailLocale } from '@/emails/i18n'
+import type { WaitlistJoinResponse } from '@shared/waitlist'
 import type { AppLocale } from '@shared/i18n/locales'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { Elysia, type AnyElysia, t } from 'elysia'
@@ -62,6 +63,7 @@ export const sendApprovedMagicLinkEmail = async (auth: Auth, email: string, loca
  * Handles side effects (creating waitlist entries, sending emails) along the way.
  * Returns true for existing users, addresses `admitsWithoutWaitlist` lets in, approved waitlist
  * entries, and auto-approved domains.
+ * This decision stays on the server; all callers receive the same response shape.
  */
 const resolveApproval = async (
   database: typeof db,
@@ -91,7 +93,7 @@ const resolveApproval = async (
   }
 
   const autoApproved = isAutoApprovedDomain(email)
-  await createWaitlistEntry(database, {
+  const created = await createWaitlistEntry(database, {
     id: crypto.randomUUID(),
     email,
     status: autoApproved ? 'approved' : 'pending',
@@ -101,6 +103,15 @@ const resolveApproval = async (
     return true
   }
 
+  if (created.length === 0) {
+    // A concurrent join may have created or approved this address after our lookup.
+    const current = await getWaitlistByEmail(database, email)
+    if (current?.status === 'approved') {
+      return true
+    }
+    await emailService.sendReminderEmail({ email, locale })
+    return false
+  }
   await emailService.sendJoinedEmail({ email, locale })
   return false
 }
@@ -167,9 +178,8 @@ export const createWaitlistRoutes = ({
 
       const approved = await resolveApproval(database, email, locale, emailService)
 
-      if (!approved) {
-        return { success: true }
-      }
+      // Token presence and reuse must not reveal whether the address has access.
+      // A challenge is only request binding; sign-in still requires approval and an emailed OTP.
 
       const challengeToken = await getOrCreateOtpChallenge(database, {
         id: crypto.randomUUID(),
@@ -177,8 +187,10 @@ export const createWaitlistRoutes = ({
         challengeToken: crypto.randomUUID(),
         expiresAt: new Date(Date.now() + otpExpiryMs),
       })
-      await sendApprovedMagicLinkEmail(auth, email, locale)
-      return { success: true, challengeToken }
+      if (approved) {
+        await sendApprovedMagicLinkEmail(auth, email, locale)
+      }
+      return { success: true, challengeToken } satisfies WaitlistJoinResponse
     },
     {
       body: t.Object({

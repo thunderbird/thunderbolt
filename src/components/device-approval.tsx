@@ -192,12 +192,12 @@ const iconWrapperClass = 'mx-auto mb-4 flex h-12 w-12 items-center justify-cente
 
 /**
  * Non-dismissable modal shell shared by every approval-page state. Closed while the sign-in
- * modal is open: whichever modal mounts last covers the other, and this page can mount after it.
+ * or sync modal is open: whichever modal mounts last covers the other, and this page can mount after it.
  */
 const ApprovalShell = ({ children }: { children: ReactNode }) => {
-  const { isSignInModalOpen } = useSignInModal()
+  const { isSignInModalOpen, syncSetupActive } = useSignInModal()
   return (
-    <Dialog open={!isSignInModalOpen} onOpenChange={() => {}}>
+    <Dialog open={!isSignInModalOpen && !syncSetupActive} onOpenChange={() => {}}>
       <DialogContent className="sm:max-w-md" showCloseButton={false} onPointerDownOutside={(e) => e.preventDefault()}>
         {children}
       </DialogContent>

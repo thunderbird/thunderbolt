@@ -7,12 +7,13 @@ import { PasskeyContinuityError } from '@/services/encryption'
 import * as encryptionService from '@/services/encryption'
 import * as encryptionApi from '@/api/encryption'
 import * as passkeys from '@/lib/passkey'
+import * as sync from '@/db/powersync/sync-state'
 import { DecryptionError, DeviceApprovalError, ValidationError } from '@/crypto/errors'
 import { EncryptedSyncUnsupportedError } from '@/lib/encrypted-sync-support'
 import { HttpError } from '@/lib/http'
 import { StepUpVerificationError } from '@/lib/step-up'
 import type { EncryptionMetadataResponse } from '@shared/e2ee-types'
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { classifyEncryptionMetadata, reducer, initialState, useSyncSetup } from './use-sync-setup'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import 'fake-indexeddb/auto'
@@ -21,6 +22,12 @@ import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { createSpyHttpClient } from '@/test-utils/http-client-spy'
 import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
+
+let enableSync: ReturnType<typeof spyOn<typeof sync, 'setSyncEnabled'>>
+beforeEach(() => {
+  enableSync = spyOn(sync, 'setSyncEnabled').mockResolvedValue()
+})
+afterEach(() => enableSync.mockRestore())
 
 const metadata = (schemeVersion: 1 | 2): EncryptionMetadataResponse => ({
   canary_iv: 'iv',
@@ -133,9 +140,10 @@ describe('useSyncSetup reducer', () => {
     expect(next.step).toBe('approval-waiting')
   })
 
-  it('sends a first device to first-device-setup', () => {
-    const next = reducer(initialState, { type: 'DETECTED_FIRST_DEVICE' })
-    expect(next.step).toBe('first-device-setup')
+  it('keeps the introduction mounted while setup runs', () => {
+    const next = reducer(initialState, { type: 'CONTINUE_INTRO' })
+    expect(next.step).toBe('intro')
+    expect(next.isLoading).toBe(true)
   })
 
   it('routes a denied device to the denied step and stops the spinner', () => {
@@ -153,11 +161,10 @@ describe('useSyncSetup reducer', () => {
     expect(next.step).toBe('intro')
   })
 
-  it('routes into the passkey step and records where to go next', () => {
+  it('routes directly into the passkey step without a success detour', () => {
     const loading = { ...initialState, step: 'recovery-key-display' as const, isLoading: true }
-    const next = reducer(loading, { type: 'GO_TO_PASSKEY_ENROLL', payload: 'close' })
+    const next = reducer(loading, { type: 'GO_TO_PASSKEY_ENROLL' })
     expect(next.step).toBe('passkey-enroll')
-    expect(next.afterPasskey).toBe('close')
     expect(next.isLoading).toBe(false)
   })
 
@@ -171,17 +178,15 @@ describe('useSyncSetup reducer', () => {
     expect(cleared.step).toBe(errored.step)
   })
 
-  it('GO_BACK returns to intro from a terminal step, RESET returns to the initial state', () => {
+  it('RESET returns a terminal step to the initial state', () => {
     const denied = reducer(initialState, { type: 'DEVICE_DENIED' })
 
-    expect(reducer(denied, { type: 'GO_BACK' })).toEqual({ ...initialState, step: 'intro' })
     expect(reducer(denied, { type: 'RESET' })).toEqual(initialState)
   })
 })
 
 it('holds the active step while an encryption operation is in flight', () => {
   const busy = { ...initialState, step: 'recovery-key-entry' as const, isLoading: true }
-  expect(reducer(busy, { type: 'GO_BACK' })).toBe(busy)
   expect(reducer(busy, { type: 'GO_TO_RECOVERY_KEY_ENTRY' })).toBe(busy)
   expect(reducer(busy, { type: 'RETURN_TO_APPROVAL' })).toBe(busy)
 })
@@ -209,32 +214,42 @@ it('keeps recovery active when Back is pressed before recovery finishes', async 
   }
 })
 
+/** Set up the real merged entry handler to discover a fresh account. */
+const mockFirstDeviceDiscovery = () => [
+  spyOn(encryptionService, 'registerThisDevice').mockResolvedValue({ trusted: false }),
+  spyOn(encryptionService, 'getThisDeviceApprovalFingerprint').mockResolvedValue('fingerprint'),
+  spyOn(encryptionApi, 'fetchEncryptionMetadata').mockRejectedValue(new HttpError(new Response(null, { status: 404 }))),
+]
+
 it('displays timeout guidance instead of the internal request error during setup', async () => {
+  const discovery = mockFirstDeviceDiscovery()
   const setup = spyOn(encryptionService, 'completeFirstDeviceSetup').mockRejectedValue(
     new EncryptionRequestTimeoutError(),
   )
   try {
     const { result } = renderHook(() => useSyncSetup(), { wrapper: createQueryTestWrapper() })
-    await act(async () => result.current.continueFirstDeviceSetup())
+    await act(async () => result.current.continueIntro())
     expect(result.current.error).toBe('The server took too long to respond. Please try again.')
     expect(result.current.isLoading).toBe(false)
     expect(result.current.recoveryKey).toBe('')
   } finally {
     setup.mockRestore()
+    discovery.forEach((spy) => spy.mockRestore())
   }
 })
 
 it('admits one key setup at a time and ignores its result after resetting the wizard', async () => {
+  const discovery = mockFirstDeviceDiscovery()
   const response = Promise.withResolvers<string>()
   const setup = spyOn(encryptionService, 'completeFirstDeviceSetup').mockImplementation(() => response.promise)
   try {
     const { result } = renderHook(() => useSyncSetup(), { wrapper: createQueryTestWrapper() })
-    let first: Promise<void>
-    act(() => {
-      first = result.current.continueFirstDeviceSetup()
+    let first: ReturnType<typeof result.current.continueIntro>
+    await act(async () => {
+      first = result.current.continueIntro()
     })
     await act(async () => {
-      await result.current.continueFirstDeviceSetup()
+      await result.current.continueIntro()
     })
     expect(setup).toHaveBeenCalledTimes(1)
     act(() => result.current.reset())
@@ -246,11 +261,13 @@ it('admits one key setup at a time and ignores its result after resetting the wi
     expect(result.current.recoveryKey).toBe('')
   } finally {
     setup.mockRestore()
+    discovery.forEach((spy) => spy.mockRestore())
   }
 })
 
 describe('sync setup operation outcomes', () => {
   const createSpies = () => ({
+    passkeyAvailable: spyOn(passkeys, 'usePasskeyAvailable').mockReturnValue(false),
     register: spyOn(encryptionService, 'registerThisDevice').mockResolvedValue({ trusted: false }),
     fingerprint: spyOn(encryptionService, 'getThisDeviceApprovalFingerprint').mockResolvedValue('fingerprint'),
     metadata: spyOn(encryptionApi, 'fetchEncryptionMetadata').mockResolvedValue({
@@ -259,7 +276,6 @@ describe('sync setup operation outcomes', () => {
     }),
     ensure: spyOn(encryptionService, 'ensureV2Encryption').mockResolvedValue({ outcome: 'awaiting-approval' }),
     bootstrap: spyOn(encryptionService, 'completeFirstDeviceSetup').mockResolvedValue('recovery phrase'),
-    canary: spyOn(encryptionApi, 'checkCanaryExists').mockResolvedValue(true),
     recover: spyOn(encryptionService, 'recoverWithKey').mockResolvedValue({ outcome: 'recovered' }),
     stepUpRequest: spyOn(encryptionService, 'requestV1RecoveryCode').mockResolvedValue(undefined),
     approve: spyOn(encryptionService, 'checkApprovalAndUnwrap').mockResolvedValue(true),
@@ -278,6 +294,141 @@ describe('sync setup operation outcomes', () => {
   const mount = () => renderHook(useSyncSetup, { wrapper: createQueryTestWrapper() })
   const httpError = (status: number) => new HttpError(new Response(null, { status }))
 
+  it('keeps one visible step through registration, key creation and activation, then waits at success', async () => {
+    const registering = Promise.withResolvers<{ trusted: false }>()
+    const creating = Promise.withResolvers<string>()
+    const enabling = Promise.withResolvers<void>()
+    spies.register.mockImplementationOnce(() => registering.promise)
+    spies.metadata.mockRejectedValueOnce(httpError(404))
+    spies.bootstrap.mockImplementationOnce(() => creating.promise)
+    const onComplete = mock(() => enabling.promise)
+    const renderedSteps: string[] = []
+    const { result } = renderHook(
+      () => {
+        const setup = useSyncSetup({ onComplete })
+        renderedSteps.push(setup.step)
+        return setup
+      },
+      { wrapper: createQueryTestWrapper() },
+    )
+    let pending: ReturnType<typeof result.current.continueIntro>
+    await act(async () => {
+      pending = result.current.continueIntro()
+    })
+    expect(result.current.step).toBe('intro')
+    expect(result.current.isLoading).toBe(true)
+    await act(async () => registering.resolve({ trusted: false }))
+    expect(spies.bootstrap).toHaveBeenCalledTimes(1)
+    expect(result.current.step).toBe('intro')
+    await act(async () => {
+      creating.resolve('saved phrase')
+      await pending
+    })
+    expect(result.current.step).toBe('recovery-key-display')
+    expect(onComplete).not.toHaveBeenCalled()
+    let finishing: ReturnType<typeof result.current.acknowledgeRecoveryKey>
+    await act(async () => {
+      finishing = result.current.acknowledgeRecoveryKey()
+      await result.current.acknowledgeRecoveryKey()
+    })
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(result.current.step).toBe('recovery-key-display')
+    expect(result.current.isLoading).toBe(true)
+    await act(async () => {
+      enabling.resolve()
+      await finishing
+    })
+    expect(result.current.step).toBe('setup-complete')
+    expect(result.current.recoveryKey).toBe('')
+    act(() => {
+      result.current.deviceDenied()
+      result.current.chooseAdditionalDevice()
+    })
+    await act(async () => result.current.completeSetup())
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect([...new Set(renderedSteps)]).toEqual(['intro', 'recovery-key-display', 'setup-complete'])
+  })
+
+  it('makes activation retryable when a migration supersedes entry preparation', async () => {
+    enableSync.mockRejectedValueOnce(new Error('Offline'))
+    const { result } = mount()
+    await act(async () => result.current.completeMigration())
+    expect(result.current.entryChecked).toBe(true)
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.error).toBe('Offline')
+    await act(async () => result.current.completeSetup())
+    expect(result.current.step).toBe('setup-complete')
+  })
+
+  it('routes a trusted device directly to the optional passkey without flashing success', async () => {
+    spies.passkeyAvailable.mockReturnValue(true)
+    spies.metadata.mockResolvedValue({ ...metadata(2), passkey_credential_id: null })
+    spies.ensure.mockResolvedValue({ outcome: 'already-v2' })
+    const steps: string[] = []
+    const { result } = renderHook(
+      () => {
+        const setup = useSyncSetup()
+        steps.push(setup.step)
+        return setup
+      },
+      { wrapper: createQueryTestWrapper() },
+    )
+    await act(async () => result.current.continueIntro())
+    expect([...new Set(steps)]).toEqual(['intro', 'passkey-enroll'])
+    expect(enableSync).not.toHaveBeenCalled()
+    await act(async () => result.current.completeSetup())
+    expect(result.current.step).toBe('setup-complete')
+    expect(enableSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips the passkey offer after a legacy recovery leaves the key unverified', async () => {
+    spies.passkeyAvailable.mockReturnValue(true)
+    spies.metadata.mockResolvedValue({ ...metadata(2), passkey_credential_id: null })
+    const { result } = mount()
+    await act(async () => result.current.continueIntro())
+    act(() => {
+      result.current.goToRecoveryKeyEntry()
+      result.current.setRecoveryKeyInput('word '.repeat(24))
+    })
+    await act(async () => result.current.submitRecoveryKey())
+    expect(result.current.step).toBe('setup-complete')
+    expect(enableSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not enable sync or publish an obsolete step after the wizard closes', async () => {
+    const following = Promise.withResolvers<{ outcome: 'followed' }>()
+    spies.ensure.mockImplementationOnce(() => following.promise)
+    const { result, rerender } = renderHook(({ active }) => useSyncSetup({ active }), {
+      wrapper: createQueryTestWrapper(),
+      initialProps: { active: true },
+    })
+    let pending: ReturnType<typeof result.current.continueIntro>
+    await act(async () => {
+      pending = result.current.continueIntro()
+    })
+    rerender({ active: false })
+    await act(async () => {
+      following.resolve({ outcome: 'followed' })
+      await pending
+    })
+    expect(enableSync).not.toHaveBeenCalled()
+    expect(result.current.step).toBe('intro')
+  })
+
+  it('keeps the recovery step when activation fails and retries without generating another key', async () => {
+    spies.metadata.mockRejectedValueOnce(httpError(404))
+    enableSync.mockRejectedValueOnce(new Error('Could not connect'))
+    const { result } = mount()
+    await act(async () => result.current.continueIntro())
+    await act(async () => result.current.acknowledgeRecoveryKey())
+    expect(result.current.step).toBe('recovery-key-display')
+    expect(result.current.error).toBe('Could not connect')
+    expect(result.current.isLoading).toBe(false)
+    await act(async () => result.current.acknowledgeRecoveryKey())
+    expect(result.current.step).toBe('setup-complete')
+    expect(spies.bootstrap).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a localized upgrade instruction when the runtime cannot coordinate encrypted sync', async () => {
     spies.register.mockRejectedValueOnce(new EncryptedSyncUnsupportedError())
     const { result } = mount()
@@ -295,9 +446,8 @@ describe('sync setup operation outcomes', () => {
     spies.metadata.mockRejectedValueOnce(httpError(404))
     const { result } = mount()
     await act(async () => expect((await result.current.continueIntro()).outcome).toBe('first-device'))
-    expect(result.current.step).toBe('first-device-setup')
     expect(spies.ensure).not.toHaveBeenCalled()
-    await act(async () => result.current.continueFirstDeviceSetup())
+    expect(spies.bootstrap).toHaveBeenCalledTimes(1)
     expect(result.current.recoveryKey).toBe('recovery phrase')
     expect(result.current.step).toBe('recovery-key-display')
     expect(result.current.isLoading).toBe(false)
@@ -351,17 +501,24 @@ describe('sync setup operation outcomes', () => {
   it.each([true, false, 'failed'] as const)(
     'handles a bootstrap collision when canary lookup is %s',
     async (canary) => {
+      spies.metadata.mockRejectedValueOnce(httpError(404))
       spies.bootstrap.mockRejectedValueOnce(httpError(403))
       if (canary === 'failed') {
-        spies.canary.mockRejectedValueOnce(new Error('offline'))
-      } else {
-        spies.canary.mockResolvedValueOnce(canary)
+        spies.metadata.mockRejectedValueOnce(new Error('offline'))
+      } else if (!canary) {
+        spies.metadata.mockRejectedValueOnce(httpError(404))
       }
       const { result } = mount()
-      await act(async () => result.current.continueFirstDeviceSetup())
+      await act(async () => result.current.continueIntro())
       expect(result.current.isLoading).toBe(false)
       expect(result.current.step).toBe(canary === true ? 'approval-waiting' : 'intro')
-      expect(result.current.error).toBe(canary === false ? 'Request failed with status 403' : null)
+      expect(result.current.error).toBe(
+        canary === false
+          ? 'Failed to set up encryption'
+          : canary === 'failed'
+            ? "Couldn't check sync setup. Please try again."
+            : null,
+      )
     },
   )
 
@@ -534,7 +691,7 @@ describe('sync setup operation outcomes', () => {
     [new DeviceApprovalError('recipient-unverified'), 'intro', "Couldn't verify"],
     [new Error('Failed to unwrap account key'), 'intro', "Couldn't verify"],
     [new EncryptionRequestTimeoutError(), 'intro', 'took too long'],
-    [true, 'intro', null],
+    [true, 'setup-complete', null],
   ] as const)('settles approval outcome %s', async (outcome, step, message) => {
     if (outcome instanceof Error) {
       spies.approve.mockRejectedValueOnce(outcome)
@@ -655,7 +812,7 @@ describe('sync setup operation outcomes', () => {
       result.current.approvalCheckFailed(new DecryptionError('Envelope could not be opened'))
       result.current.deviceDenied()
       result.current.completeSetup()
-      result.current.goToPasskeyEnroll('complete')
+      result.current.acknowledgeRecoveryKey()
     })
     expect(result.current.step).toBe('intro')
     expect(result.current.isLoading).toBe(true)
@@ -664,7 +821,7 @@ describe('sync setup operation outcomes', () => {
       response.resolve(true)
       await pending
     })
-    act(() => result.current.completeSetup())
+    await act(async () => result.current.completeSetup())
     expect(result.current.step).toBe('setup-complete')
   })
 })

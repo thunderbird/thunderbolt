@@ -24,12 +24,11 @@ export const clickButton = async (browser: Browser, text: string) => {
 
 /** Local: no server and no account; the user connects their own OpenAI-compatible model. */
 const setUpLocal = async (browser: Browser) => {
-  await (await browser.$('input[aria-label="Local"]')).click()
-  await clickButton(browser, 'Continue')
+  await (await browser.$('//*[@role="dialog"]//button[.//span[normalize-space()="Use my own provider"]]')).click()
   await waitForStep(browser, 'Connect your AI')
   await (await browser.$('input[aria-label="Other provider"]')).click()
   await clickButton(browser, 'Continue')
-  await waitForStep(browser, 'Add a model')
+  await waitForStep(browser, 'Add a provider')
   await (await browser.$('input[placeholder="http://localhost:11434/v1"]')).setValue(providerUrl)
   // The model list loads from the provider when the picker opens.
   await (await browser.$('//button[@role="combobox"][contains(., "Select model")]')).click()
@@ -38,15 +37,13 @@ const setUpLocal = async (browser: Browser) => {
   await model.click()
   await clickButton(browser, 'Test model')
   await (await browser.$('//*[contains(text(), "Test successful!")]')).waitForDisplayed({ timeout: 30_000 })
-  await clickButton(browser, 'Add Model')
+  await clickButton(browser, 'Continue')
   await waitForStep(browser, 'Add web search')
   await clickButton(browser, 'Skip')
 }
 
 /** Cloud: a waitlist account on the smoke backend, signed in with its fixed code. */
 const setUpCloud = async (browser: Browser) => {
-  await (await browser.$('input[aria-label="Cloud (Waitlist)"]')).click()
-  await clickButton(browser, 'Continue')
   const email = await browser.$('input[placeholder="Email"]')
   await email.waitForDisplayed({ timeout: 60_000 })
   await email.setValue(`native-${crypto.randomUUID()}@thunderbolt.test`)
@@ -54,6 +51,8 @@ const setUpCloud = async (browser: Browser) => {
   const otp = await browser.$('input[autocomplete="one-time-code"]')
   await otp.waitForDisplayed({ timeout: 30_000 })
   await otp.setValue('12345678')
+  await waitForStep(browser, 'Set up sync')
+  await clickButton(browser, 'Close')
   await waitForStep(browser, 'Connect Google')
   await clickButton(browser, 'Skip')
 }
@@ -69,7 +68,7 @@ export const completeSetup = async (browser: Browser, setup: 'local' | 'cloud') 
   await terms.waitForDisplayed({ timeout: 60_000 })
   await terms.click()
   await clickButton(browser, 'Continue')
-  await waitForStep(browser, 'Choose your setup')
+  await waitForStep(browser, 'Continue with email')
   await (setup === 'local' ? setUpLocal(browser) : setUpCloud(browser))
   await waitForStep(browser, 'What should we call you?')
   await (await browser.$('input[placeholder="Enter your name"]')).setValue('Smoke')

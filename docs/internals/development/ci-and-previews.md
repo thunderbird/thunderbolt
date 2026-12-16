@@ -86,7 +86,9 @@ license-check).
   was most of the critical path. Push to `main` still runs every suite 5x. The backend does it as five parallel
   `backend-tests` runs, each a randomized pass over the whole suite on its own runner.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
-  order-dependent and one-in-fifty failures. Reproduce with the `:5x` script.
+  order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
+  one of `main`'s `backend-tests` runs: each is a separate process with its own seed, which `bun test`
+  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
@@ -316,7 +318,7 @@ stack, and comments six URLs (marketing, app, api, auth, powersync, admin). All 
 are per-PR: [per-pr-stack.ts](../../../deploy/pulumi/src/per-pr-stack.ts) creates ALB host
 rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stack on
 `*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
-`demo@thunderbolt.io` / `demo`.
+`demo@thunderbolt.io` / `demo`. Self-registration is turned off, and the preview smoke checks that Keycloak refuses it.
 
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the
 nightly build writes it, after rebuilding every layer from scratch; previews only read it, so

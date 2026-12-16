@@ -792,7 +792,11 @@ describe('cloud-account private-search preview routing', () => {
         const { client, requests } = createRecordingClient(() => previewResponse)
         renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
         await settleQueries()
-        expect(discover).not.toHaveBeenCalled()
+        // The spy is process-global, so only count calls to the connection under test.
+        const discoveryUrls = discover.mock.calls
+          .map(([input]) => (input instanceof Request ? input.url : input.toString()))
+          .filter((url) => url.startsWith('https://otari.example/'))
+        expect(discoveryUrls).toEqual([])
         expect(requests).toEqual([])
         expect(pageFetches).toEqual(['https://example.com/article'])
       } finally {

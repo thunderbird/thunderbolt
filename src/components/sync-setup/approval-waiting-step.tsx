@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Fingerprint, Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+import { WizardStep } from '@/components/ui/wizard-step'
 import { type ApprovalCodeSessionStatus, useApprovalCodeSession } from './use-approval-code-session'
 
 type ApprovalWaitingStepProps = {
@@ -16,6 +17,7 @@ type ApprovalWaitingStepProps = {
   error: string | null
   onContinue: () => void
   onUseRecoveryKey: () => void
+  onBack: () => void
   /** Present when the account has a passkey slot this device can unlock with. */
   onUnlockWithPasskey?: () => void
   isLoading?: boolean
@@ -32,6 +34,7 @@ export const ApprovalWaitingStep = ({
   error,
   onContinue,
   onUseRecoveryKey,
+  onBack,
   onUnlockWithPasskey,
   isLoading,
   getApprovalCodeContext,
@@ -43,16 +46,25 @@ export const ApprovalWaitingStep = ({
   const codeAvailable = codeSession.status !== 'unavailable'
 
   return (
-    <div className="flex w-full flex-col gap-6">
-      <div className="space-y-2 text-center">
-        <h2 className="text-2xl font-bold">
-          <Trans>Approve this device</Trans>
-        </h2>
-        <p className="text-balance text-muted-foreground">
-          <Trans>Open {appName} on a trusted device and approve this one in Settings &rarr; Devices.</Trans>
-        </p>
-      </div>
-
+    <WizardStep
+      onBack={onBack}
+      backDisabled={isLoading}
+      title={<Trans>Approve this device</Trans>}
+      description={<Trans>Open {appName} on a trusted device and approve this one in Settings &rarr; Devices.</Trans>}
+      actions={
+        <>
+          {onUnlockWithPasskey && (
+            <Button variant="ghost" onClick={onUnlockWithPasskey} disabled={isLoading}>
+              <Fingerprint />
+              <Trans>Unlock with passkey</Trans>
+            </Button>
+          )}
+          <Button variant="ghost" onClick={onUseRecoveryKey} disabled={isLoading}>
+            <Trans>Use my recovery key</Trans>
+          </Button>
+        </>
+      }
+    >
       <div className="space-y-2">
         {codeSession.status === 'unavailable' || fingerprintChosen ? (
           <FingerprintPanel fingerprint={fingerprint} />
@@ -86,19 +98,7 @@ export const ApprovalWaitingStep = ({
           </Button>
         </div>
       )}
-
-      <div className="flex flex-col gap-1">
-        {onUnlockWithPasskey && (
-          <Button variant="ghost" className="w-full" onClick={onUnlockWithPasskey} disabled={isLoading}>
-            <Fingerprint />
-            <Trans>Unlock with passkey</Trans>
-          </Button>
-        )}
-        <Button variant="ghost" className="w-full" onClick={onUseRecoveryKey} disabled={isLoading}>
-          <Trans>Use my recovery key</Trans>
-        </Button>
-      </div>
-    </div>
+    </WizardStep>
   )
 }
 

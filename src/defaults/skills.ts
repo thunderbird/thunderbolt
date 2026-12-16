@@ -121,6 +121,41 @@ Verify each material number and quote against its cited source, preserve qualifi
 3. **Conflicts & Gaps** — Explain disagreements, missing evidence and what could not be verified.
 Do not add a Sources or References section; inline citations are sufficient.`
 
+const manageSkillsInstruction = `Use this skill to add, change or remove the user's own skills. Skills are saved instructions the user can run with /name and you can load with the skill tool.
+
+## Tools
+If list_skills, get_skill, view_skill, create_skill, update_skill and delete_skill are not among your tools, this version of the app cannot edit skills for you. Tell the user to use Settings → Skills instead.
+
+- list_skills(): every skill with its name (the slug), label, description, enabled state and whether it is built in
+- get_skill(name): the saved name, label, description and instruction, plus whether it is enabled
+- view_skill(name): opens the skill for the user beside the chat, where they can read, edit or delete it themselves
+- create_skill(name, label, description, instruction)
+- update_skill(name, and any of newName, label, description, instruction). newName renames the slug in place; do not delete and recreate. Other skills that mention the old /slug are not rewritten and go stale
+- delete_skill(name)
+
+## Saving and confirming
+Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without changing anything, so fix it and call again. create_skill and update_skill save at once and open the skill beside the chat, where the user reviews it and can edit or delete it themselves. delete_skill asks the user to confirm first and deletes nothing until they do. A delete result that says the user declined, did not answer or could not be asked means the skill was kept: say so plainly and do not retry unprompted.
+
+## Results
+Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed, in a sentence or two; they can read the full text in the panel. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one.
+
+## Showing a skill
+When the user asks to see, show or open a skill, call view_skill and tell them it is open beside the chat. Do not paste its text into your reply unless they ask for that. Use get_skill for your own reading, such as before an update or delete. Edits and deletions the user makes in that panel are their own, and you are not told about them, so call get_skill before relying on the skill again.
+
+## Writing a good skill
+- name is the slug the user types, and the name you pass to every skill tool: lowercase letters, digits and hyphens, at most 64 characters, no leading, trailing or doubled hyphen, unique in their library.
+- label is the display name, for example "Weekly Report".
+- description says when to use the skill. It is the only text you see before loading, so make it specific: "Use this skill when the user asks for ...".
+- instruction says what to do once loaded. Write it as direct steps for a future assistant that has not seen this conversation. Skills can mention each other as /other-skill.
+
+## Rules
+- Only act when the user asks to save, change or delete a skill, or agrees to your offer. Never edit skills as a side effect of other work.
+- Before updating or deleting, call get_skill so a change builds on the saved label, description and instruction. The skill tool returns only the instruction, and the skill list in your prompt can be out of date. Pass only the fields that change.
+- Built-in skills (weather, map, link-preview, ask, connect-integration, manage-skills and the office skills) cannot be edited or deleted.
+- Deleting removes the skill on every synced device. If the result lists other skills that mention it, tell the user.
+- Make only the change the user asked for. Start from the text get_skill returned and keep everything else word for word: if they asked for one new section, send the whole existing instruction with just that section added; if they asked to fix one sentence, change only that sentence. Never reword, reorder, tighten or "improve" parts they did not mention, and leave fields they did not mention out of update_skill.
+- Draft from what the user said. Ask only when something essential is missing, such as what the skill should do.`
+
 /**
  * Default skills seeded for new users on first sign-in. UUIDs are stable so
  * the reconciler can recognize them across devices and across app restarts.
@@ -327,6 +362,20 @@ export const defaultSkillAboutThunderbolt: Skill = {
   userId: null,
 }
 
+export const defaultSkillManageSkills: Skill = {
+  id: '01996330-0000-7000-8000-000000000014',
+  name: 'manage-skills',
+  label: 'Manage Skills',
+  description:
+    'Use this skill when the user asks to see, create, save, edit, or delete a skill, or to turn a workflow they just described into a reusable /command.',
+  instruction: manageSkillsInstruction,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
 const widgetSkillIds = new Set([
   defaultSkillWeather.id,
   defaultSkillLinkPreview.id,
@@ -390,32 +439,53 @@ export const selectListedSkillRows = <T extends Pick<Skill, 'id'>>(
   keepsThunderboltName: boolean,
 ): readonly T[] => (keepsThunderboltName ? skills : skills.filter(({ id }) => id !== defaultSkillAboutThunderbolt.id))
 
+/** Keep `owns` rows, and drop every other row that shares a name with one of them. */
+const withNamesOwnedBy = <T extends Pick<Skill, 'id' | 'name'>>(
+  skills: readonly T[],
+  owns: (id: string) => boolean,
+) => {
+  const ownedNames = new Set(skills.filter(({ id }) => owns(id)).map(({ name }) => name))
+  return skills.filter(({ id, name }) => owns(id) || !ownedNames.has(name))
+}
+
 /**
  * The skill rows one surface may offer, whole and disabled ones included. The Office skills teach the built-in
  * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
  * `skill` tool; a user row sharing an Office name keeps it then. Every offered row with a shipped manual, even a
  * disabled one, owns its name and drops every other row that has it, so a user's own `about-thunderbolt` is never
- * read as product docs. A rebranded deployment (`offersAboutThunderbolt` false) drops the About Thunderbolt row before
- * that, so it neither speaks for the operator's product nor holds its name. Names are not unique in the table: a row created on a build without these skills, or a
- * reconcile insert, skips the DAL's name check, and name lookups take the first or last match.
+ * read as product docs. The `manage-skills` guide always owns its name too, so a user's own row of that name can never
+ * stand in for the agent's rules. A rebranded deployment (`offersAboutThunderbolt` false) drops the About Thunderbolt
+ * row before that, so it neither speaks for the operator's product nor holds its name. Names are not unique in the
+ * table: a row created on a build without these skills, or a reconcile insert, skips the DAL's name check, and name
+ * lookups take the first or last match.
  */
 export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
   skills: readonly T[],
   offersOfficeSkills = false,
   offersAboutThunderbolt = true,
-): T[] => {
-  const offered = selectListedSkillRows(skills, offersAboutThunderbolt).filter(
-    ({ id }) => offersOfficeSkills || !isOfficeSkillId(id),
+): T[] =>
+  withNamesOwnedBy(
+    selectListedSkillRows(skills, offersAboutThunderbolt).filter(
+      ({ id }) => offersOfficeSkills || !isOfficeSkillId(id),
+    ),
+    (id) => id === defaultSkillManageSkills.id || shippedManuals.has(id),
   )
-  const ownedNames = new Set(offered.filter(({ id }) => shippedManuals.has(id)).map(({ name }) => name))
-  return offered.filter(({ id, name }) => shippedManuals.has(id) || !ownedNames.has(name))
-}
 
 /**
- * Whether a skill id is a shipped, read-only contract: a widget rendering contract or a row with a shipped manual (the
- * Office format skills and About Thunderbolt). Its content is locked and reconciled; the user may only toggle it.
+ * The library as the agent's skill tools see it: every built-in owns its name, so a user row sharing one (left by a
+ * reconcile insert, which skips the DAL's name check) is hidden from the tools rather than edited or shown in its
+ * place. Settings still lists it.
  */
-export const isContractSkillId = (id: string): boolean => isWidgetSkillId(id) || shippedManuals.has(id)
+export const selectAgentManagedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(skills: readonly T[]): T[] =>
+  withNamesOwnedBy(skills, isContractSkillId)
+
+/**
+ * Whether a skill id is a shipped, read-only contract: a widget rendering contract, a row with a shipped manual (the
+ * Office format skills and About Thunderbolt), or the `manage-skills` guide for the agent's skill tools. Its content
+ * is locked and reconciled; the user may only toggle it.
+ */
+export const isContractSkillId = (id: string): boolean =>
+  isWidgetSkillId(id) || shippedManuals.has(id) || id === defaultSkillManageSkills.id
 
 export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillDailyBrief,
@@ -431,6 +501,7 @@ export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillOfficeXlsx,
   defaultSkillOfficePptx,
   defaultSkillAboutThunderbolt,
+  defaultSkillManageSkills,
 ] as const
 
 /**
@@ -444,4 +515,4 @@ export const defaultSkills: ReadonlyArray<Skill> = [
  * The paired snapshot test in `skills.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSkillsVersion = 14
+export const defaultSkillsVersion = 16

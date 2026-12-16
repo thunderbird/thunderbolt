@@ -390,7 +390,7 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC. It no longer gates a release: releases are dispatched by hand (see [RELEASE.md](../../../RELEASE.md#publishing-a-release)).
 
-[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
+[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. The Linux job is a matrix of three groups, each on its own runner with its own containers, because the suite keeps one worker per job and the whole of it took almost four hours: `consumer` (every project not named below, so a new project lands there), `sso` (`oidc-*`, `saml-*`, `min-version-gate-*`) and `admin` (`admin-*`, `admin-narrow-*`). The regex per group is in the matrix in `nightly.yml`; the failure alert names the group, for example `e2e / linux (sso)`. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
 
 The macOS WebKit projects run each test in a saved profile. Safari's private browsing keeps storage in memory instead, so a test that needs that behavior opens its own context with `browser.newContext()`, like the private-window test in [`consumer-docx-preview.spec.ts`](../../../e2e/consumer-docx-preview.spec.ts) does.
 
@@ -452,13 +452,16 @@ See [CI and previews](ci-and-previews.md) for the remaining risk.
 
 ### Preview Smoke
 
-A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, signs in as the Keycloak demo user, and checks that chat opens.
+A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, checks that Keycloak refuses self-registration, signs in as the Keycloak demo user, and checks that chat opens.
+
+`PREVIEW_AUTH_URL` is required and names the trusted Keycloak origin independently of the PR-built app. Before inspecting the sign-in form, the smoke checks that the browser reached that origin under `/realms/thunderbolt/`, and that the form posts to the same origin. A fake Keycloak page served by the preview app cannot pass the registration check.
 
 The `smoke` job in [`.github/workflows/preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml) runs it after a successful preview deploy and reports a check on the PR. It is deliberately not a required check, so preview infrastructure trouble does not block a merge.
 
 ```sh
 PREVIEW_APP_URL=https://app-pr-N.preview.thunderbolt.io \
 PREVIEW_API_URL=https://api-pr-N.preview.thunderbolt.io \
+PREVIEW_AUTH_URL=https://auth.shared.preview.thunderbolt.io \
 bun run e2e:preview
 ```
 

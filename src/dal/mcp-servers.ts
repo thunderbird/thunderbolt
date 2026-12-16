@@ -43,13 +43,19 @@ export const getRemoteMcpServers = (db: AnyDrizzleDatabase) => {
  * Only updates records that haven't been deleted yet to preserve original deletion datetimes
  */
 export const deleteMcpServer = async (db: AnyDrizzleDatabase, id: string): Promise<void> => {
-  await db.transaction(async (tx) => {
-    await tx.delete(mcpSecretsTable).where(eq(mcpSecretsTable.id, id))
-    await tx
-      .update(mcpServersTable)
-      .set({ ...clearNullableColumns(mcpServersTable), deletedAt: nowIso() })
-      .where(and(eq(mcpServersTable.id, id), isNull(mcpServersTable.deletedAt)))
-  })
+  await db.transaction((tx) => softDeleteMcpServers(tx, [id]))
+}
+
+/**
+ * The statements behind {@link deleteMcpServer}, for several servers, run on the caller's
+ * transaction: the database does not support nested transactions.
+ */
+export const softDeleteMcpServers = async (tx: AnyDrizzleDatabase, ids: readonly string[]): Promise<void> => {
+  await tx.delete(mcpSecretsTable).where(inArray(mcpSecretsTable.id, [...ids]))
+  await tx
+    .update(mcpServersTable)
+    .set({ ...clearNullableColumns(mcpServersTable), deletedAt: nowIso() })
+    .where(and(inArray(mcpServersTable.id, [...ids]), isNull(mcpServersTable.deletedAt)))
 }
 
 /**

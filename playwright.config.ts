@@ -11,6 +11,7 @@ const mockOidcPort = process.env.MOCK_OIDC_PORT ?? '9876'
 const mockSamlPort = process.env.MOCK_SAML_PORT ?? '9877'
 const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
 const consumerVitePort = 1424
+const onboardingVitePort = 1425
 const consumerBackendPort = 8005
 
 // OIDC: frontend 1421, backend 8002 (off :8000 so e2e doesn't collide with `make dev`)
@@ -19,7 +20,7 @@ const oidcBackendPort = 8002
 
 // SAML: frontend 1422, backend 8003 (off :8001 to keep both backends in their own band)
 const samlVitePort = 1422
-const samlBackendPort = 8003
+export const samlBackendPort = 8003
 
 // Min-version gate: frontend 1423, backend 8004. A dedicated OIDC-mode backend
 // with MIN_APP_VERSION pinned ABOVE the build-fixed VITE_APP_VERSION so every
@@ -121,6 +122,11 @@ export default defineConfig({
       },
     },
     {
+      name: 'onboarding',
+      testMatch: /onboarding-.*\.spec\.ts$/,
+      use: { ...desktopChrome, baseURL: `http://localhost:${onboardingVitePort}` },
+    },
+    {
       name: 'oidc',
       testIgnore: adminSpecs,
       // ACP + proxy specs use the OIDC mock IdP via `loginViaOidc`, so they
@@ -184,17 +190,16 @@ export default defineConfig({
     },
   ],
   webServer: [
-    // --- Consumer frontend ---
-    frontendServer('consumer', consumerVitePort, {
+    ...[consumerVitePort, onboardingVitePort].map((port) => frontendServer(port === consumerVitePort ? 'consumer' : 'onboarding', port, {
       // A shell/.env VITE_AUTH_MODE=sso would otherwise use SSO against a consumer backend.
       VITE_AUTH_MODE: 'thunderbolt',
-      VITE_SKIP_ONBOARDING: 'true',
+      VITE_SKIP_ONBOARDING: String(port === consumerVitePort),
       // Keep the email entry page instead of silently creating an anonymous session.
       VITE_AUTH_ENABLE_ANONYMOUS: 'false',
       VITE_BYPASS_WAITLIST: 'false',
       VITE_THUNDERBOLT_CLOUD_URL: `http://localhost:${consumerBackendPort}/v1`,
       VITE_THUNDERBOLT_CLOUD_SERVICE_URL: `http://localhost:${consumerBackendPort}/v1`,
-    }),
+    })),
     // --- Consumer backend ---
     {
       command: backendCommand,
@@ -214,8 +219,8 @@ export default defineConfig({
         BETTER_AUTH_URL: `http://localhost:${consumerBackendPort}`,
         BETTER_AUTH_SECRET: 'e2e-test-secret-at-least-32-characters-long',
         APP_URL: `http://localhost:${consumerVitePort}`,
-        CORS_ORIGINS: `http://localhost:${consumerVitePort}`,
-        TRUSTED_ORIGINS: `http://localhost:${consumerVitePort}`,
+        CORS_ORIGINS: `http://localhost:${consumerVitePort},http://localhost:${onboardingVitePort}`,
+        TRUSTED_ORIGINS: `http://localhost:${consumerVitePort},http://localhost:${onboardingVitePort}`,
         RATE_LIMIT_ENABLED: 'false',
         DATABASE_DRIVER: 'pglite',
       },

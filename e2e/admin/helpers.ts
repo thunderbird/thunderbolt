@@ -36,7 +36,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { openSidebarOnMobile } from '../helpers'
+import { dismissAutomaticSyncSetup, openSidebarOnMobile } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -90,6 +90,7 @@ export const otpCooldownMs = 15_250
  * address asked for a code moments ago (a worker restarted), wait out the backend's cooldown once.
  */
 export const signInByEmailCode = async (page: Page, email: string) => {
+  await dismissAutomaticSyncSetup(page)
   await page.goto('/sign-in/email-code')
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
   const requestCode = async () => {

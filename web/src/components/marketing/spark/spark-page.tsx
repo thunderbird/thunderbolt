@@ -10,10 +10,8 @@ import { ProductPreview } from './product-preview'
 import { SparkBurst } from './spark-burst'
 import { SparkInstall } from './spark-install'
 import { SparkHeader } from './spark-header'
-import { SparkFooter } from './spark-footer'
 import { DownloadPicker } from '../download/download-picker'
 import { useDownloadState } from '../download/use-download-state'
-import '@fontsource-variable/lora'
 import './spark.css'
 
 const questions = [
@@ -50,10 +48,7 @@ const questions = [
 export const SparkPage = ({ release }: { release: DownloadRelease }) => {
   const downloads = useDownloadState(release)
   return (
-    <div className="spark-page">
-      <a className="spark-skip" href="#spark-main">
-        Skip to content
-      </a>
+    <>
       <SparkHeader downloads={downloads} />
       <main id="spark-main">
         <section className="spark-hero" aria-labelledby="spark-title">
@@ -175,7 +170,6 @@ export const SparkPage = ({ release }: { release: DownloadRelease }) => {
           </div>
         </section>
       </main>
-      <SparkFooter />
-    </div>
+    </>
   )
 }

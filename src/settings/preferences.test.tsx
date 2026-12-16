@@ -130,7 +130,7 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     expect(screen.getByText('Sync This Device With Cloud')).toBeInTheDocument()
   })
 
-  describe('with the sync preference on (THU-981)', () => {
+  describe('with the sync preference on', () => {
     beforeEach(() => {
       useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
     })

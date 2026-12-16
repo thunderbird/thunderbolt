@@ -3,10 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * THU-981 / SEC-040, partial key loss — a forged `GET /encryption/canary` 404 on a
+ * Partial key loss — a forged `GET /encryption/canary` 404 on a
  * device that lost only PART of its key store (C1/C3, adversary A2).
  *
- * The other THU-981 specs empty the whole `keys` store, which also drops the
+ * The other canary-404 specs empty the whole `keys` store, which also drops the
  * primary key id pointer. Two partial losses reach different code:
  *
  *  - `ak-and-deks-lost`: the AK and DEKs are gone but `thunderbolt_primary_key_id`
@@ -198,11 +198,11 @@ const runScenario = async (page: Page, loss: Loss, mode: CanaryMode, modelMarker
 /** Log one result line (the evidence `streamOpen` is reported rather than asserted, see the header). */
 const report = (label: string, loss: Loss, observed: Observed): void => {
   console.log(
-    `[THU-981] ${label} ${loss}: remaining=${observed.remainingKeyRecords.filter((name) => name.includes('primary')).join(',') || 'none-primary'} plaintextColumns=${[...new Set(plaintextEncryptedColumns(observed.uploads))].join(',') || 'none'} uploads=${observed.uploads.length} streamOpen=${observed.streamOpen} modelMarkerMatches=${observed.modelMarkerMatches}`,
+    `${label} ${loss}: remaining=${observed.remainingKeyRecords.filter((name) => name.includes('primary')).join(',') || 'none-primary'} plaintextColumns=${[...new Set(plaintextEncryptedColumns(observed.uploads))].join(',') || 'none'} uploads=${observed.uploads.length} streamOpen=${observed.streamOpen} modelMarkerMatches=${observed.modelMarkerMatches}`,
   )
 }
 
-test.describe.serial('THU-981 — forged canary 404 after partial key loss', () => {
+test.describe.serial('forged canary 404 after partial key loss', () => {
   test('control: AK and DEKs lost with an honest canary — neither side leaks', async ({ page }) => {
     test.setTimeout(240_000)
     const observed = await runScenario(page, 'ak-and-deks-lost', 'honest', `attacker-model-${crypto.randomUUID()}`)

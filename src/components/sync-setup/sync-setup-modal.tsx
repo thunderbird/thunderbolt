@@ -96,8 +96,9 @@ export const SyncSetupModal = ({
     onYield: yieldToProvisionedKeys,
   })
 
-  // Another tab's approval or recovery already provisioned this device.
-  useYieldToStoredKeys({ idle: open && setup.step === 'intro', onYield: yieldToProvisionedKeys })
+  // Another tab's approval or recovery already provisioned this device. Held back while the entry
+  // checks still run, so the wizard cannot complete before they have said who is signed in.
+  useYieldToStoredKeys({ idle: open && setup.step === 'intro' && !preparing, onYield: yieldToProvisionedKeys })
 
   const handleRevoked = () => {
     // The HttpClient has already turned the 403 into the revocation reset; just get out of its way.

@@ -83,7 +83,7 @@ export const useDeviceKeyTrust = (read: () => Promise<DeviceKeyTrust> = readDevi
  * Read `read` on mount, whenever provisioning settles in this window, and whenever another
  * tab or context changes the keyring (any keys-sync message but a codec's `key-request`).
  * The settled event is window-local, so without the channel a tab that stayed keyless while
- * another tab stored the keys would keep showing sync off until a reload (THU-981).
+ * another tab stored the keys would keep showing sync off until a reload.
  * `fallback` until the first read, and on failure.
  */
 const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {

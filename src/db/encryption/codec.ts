@@ -84,7 +84,7 @@ export type OwnedKeysSyncChannel = { channel: KeysSyncChannel; close: () => void
  * Whether a keys-sync message means key material may just have landed in IndexedDB. Every
  * main-thread path that stores an AK or DEKs ends by posting one of these
  * (`invalidateKeyringCache`, `invalidateAdoptedKeyring`, the AK refresh), so another context
- * uses it as its cue to re-check a keyless state (THU-981: a keyless tab never connects).
+ * uses it as its cue to re-check a keyless state (a keyless tab never connects).
  */
 export const announcesStoredKeys = (message: KeysSyncMessage): boolean =>
   message.type === 'invalidate' || message.type === 'primary-adopted' || message.type === 'ak-refreshed'

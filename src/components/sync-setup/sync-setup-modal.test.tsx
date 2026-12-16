@@ -5,7 +5,16 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { e2eeProvisioningSettledEvent } from '@/hooks/use-e2ee-ready'
 import { dispatchMigrationRecoveryKey } from '@/hooks/use-migration-recovery-key'
-import { clearAllKeys, generateKeyPair, generateMlKemKeyPair, storeKeyPair } from '@/crypto'
+import { postKeysSyncMessage } from '@/db/encryption'
+import {
+  clearAllKeys,
+  generateAK,
+  generateKeyPair,
+  storeAK,
+  storeDEK,
+  generateMlKemKeyPair,
+  storeKeyPair,
+} from '@/crypto'
 import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { createSpyHttpClient } from '@/test-utils/http-client-spy'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
@@ -188,6 +197,38 @@ describe('SyncSetupModal', () => {
       })
 
       expect(screen.getByText('Save your new recovery phrase')).toBeTruthy()
+    })
+  })
+
+  describe('yielding to keys stored by another tab', () => {
+    const storeKeysFromAnotherTab = async () => {
+      await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+      await storeDEK('0', 'd3JhcHBlZA==')
+      postKeysSyncMessage({ type: 'invalidate' })
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await act(async () => getClock().runAllAsync())
+      }
+    }
+
+    it('completes an idle wizard', async () => {
+      const { onComplete } = renderModal()
+      await act(async () => getClock().runAllAsync())
+
+      await storeKeysFromAnotherTab()
+
+      expect(onComplete).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not complete while the entry checks are still running', async () => {
+      const onComplete = mock(() => {})
+      const TestProvider = createTestProvider({ httpClient: createMockHttpClient(null) })
+      render(<SyncSetupModal open checking onOpenChange={mock(() => {})} onComplete={onComplete} />, {
+        wrapper: TestProvider,
+      })
+
+      await storeKeysFromAnotherTab()
+
+      expect(onComplete).not.toHaveBeenCalled()
     })
   })
 

@@ -352,7 +352,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
   /**
    * Connect once any tab or context stores this device's keys. A tab that was keyless at
-   * boot never connected (THU-981), and only the tab that stored the keys calls `resumeSync`
+   * boot never connected, and only the tab that stored the keys calls `resumeSync`
    * or `setSyncEnabled`; without this, the others would queue their writes in `ps_crud`
    * until a reload. The announcement also reaches the storing tab (BroadcastChannel skips
    * only the posting handle), where it is redundant but harmless: `connectToSync` is
@@ -602,7 +602,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
   /**
    * A device with no Account Key must not open the stream: PowerSync uploads the queued writes
-   * on connect, before any UI-side check could turn sync off (THU-981). An AK alone is enough,
+   * on connect, before any UI-side check could turn sync off. An AK alone is enough,
    * matching the connector's gate: a missing wrapped DEK is restored by the codec's key request
    * on download, which only runs once the stream is open. The saved sync
    * preference is left on so the re-enrollment prompt can offer recovery; keys that land

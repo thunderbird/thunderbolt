@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import * as cryptoModule from '@/crypto'
 import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { declineSyncSetup, isSyncEnabled, setSyncEnabled, waitForSyncCatchUp } from './sync-state'
@@ -30,7 +31,7 @@ describe('declineSyncSetup', () => {
 
   afterEach(() => clearAllKeys())
 
-  it('turns the saved preference off when the device still holds no keyring (THU-981)', async () => {
+  it('turns the saved preference off when the device still holds no keyring', async () => {
     await declineSyncSetup()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
   })
@@ -41,6 +42,16 @@ describe('declineSyncSetup', () => {
     await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
     await declineSyncSetup()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
+  it('turns the preference off when the key store cannot be read, instead of rejecting', async () => {
+    const read = spyOn(cryptoModule, 'getAK').mockRejectedValue(new Error('storage blocked'))
+    try {
+      await expect(declineSyncSetup()).resolves.toBeUndefined()
+    } finally {
+      read.mockRestore()
+    }
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
   })
 
   it('does nothing when sync is already off', async () => {

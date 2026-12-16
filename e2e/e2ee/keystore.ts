@@ -85,7 +85,7 @@ export const persistSyncEnabled = async (page: Page): Promise<void> => {
 
 /**
  * Close the "Set up encrypted sync" wizard if it opens. A signed-in device that holds no keyring
- * is prompted to re-enroll on every launch (THU-981), and the open dialog hides the rest of the
+ * is prompted to re-enroll on every launch, and the open dialog hides the rest of the
  * page from the accessibility tree, so a spec reading the UI after a reload or `goto` closes it
  * first, as a user would. Resolves without clicking when the wizard does not appear.
  */

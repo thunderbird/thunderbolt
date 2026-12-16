@@ -3,9 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * THU-981 / SEC-040 — a forged `GET /encryption/canary` 404 must not make a
- * keyless device upload an encrypted-column value in plaintext (C1, adversary
- * A2, Medium provisional).
+ * A forged `GET /encryption/canary` 404 must not make a keyless device upload
+ * an encrypted-column value in plaintext (C1, adversary A2).
  *
  * Before the fix, `ThunderboltConnector.probeAccountEncryption` read a 404 as "this
  * account never enabled E2EE", and `ensureUploadEncryptionReady` then let the batch
@@ -14,7 +13,7 @@
  * reloaded) passed plaintext straight to `/powersync/upload`. The gates now decide
  * from local key material alone and the server's account state is never consulted.
  *
- * Staging (mirrors the ticket's 2026-11-26 repro):
+ * Staging:
  *   1. Set up encrypted sync as the first device (AK + DEKs in IndexedDB,
  *      `syncEnabled` persisted in local settings).
  *   2. Hold the upload queue: abort `/powersync/upload` while a task is created,
@@ -128,7 +127,7 @@ const runScenario = async (page: Page, mode: CanaryMode, marker: string): Promis
   return observed
 }
 
-test.describe.serial('THU-981 — forged canary 404 on a keyless device', () => {
+test.describe.serial('forged canary 404 on a keyless device', () => {
   test('control: with an honest canary the keyless device defers the upload', async ({ page }) => {
     test.setTimeout(180_000)
     const marker = `canary-control-${crypto.randomUUID()}`
@@ -147,7 +146,7 @@ test.describe.serial('THU-981 — forged canary 404 on a keyless device', () => 
     // The `list` reporter drops in-memory attachments, so write the file ourselves and echo it.
     const evidence = JSON.stringify(uploadResponses, null, 2)
     writeFileSync(test.info().outputPath('upload-responses.json'), evidence)
-    console.log(`[THU-981] upload-responses: ${JSON.stringify(uploadResponses)}`)
+    console.log(`upload-responses: ${JSON.stringify(uploadResponses)}`)
     // SECURE assertion: a keyless device sends nothing. Any upload from it would carry
     // encrypted-column values (`tasks.item`, `settings.value`) in clear, whether or not that
     // batch held the marker.

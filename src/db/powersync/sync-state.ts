@@ -136,11 +136,15 @@ export const setSyncEnabled = async (enabled: boolean): Promise<void> => {
 /**
  * Called when the sync setup wizard is dismissed without finishing. A device that still holds no
  * keyring cannot sync, so declining recovery turns the saved preference off; otherwise the switches
- * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch
- * (THU-981). A no-op when sync is already off or setup did finish.
+ * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch. A no-op when sync is already off or setup did finish.
  */
 export const declineSyncSetup = async (): Promise<void> => {
-  if (isSyncEnabled() && (await needsSyncSetupWizard())) {
+  if (!isSyncEnabled()) {
+    return
+  }
+  // A key store that cannot be read proves nothing about the keyring, so declining fails closed.
+  const needsSetup = await needsSyncSetupWizard().catch(() => true)
+  if (needsSetup) {
     await setSyncEnabled(false)
   }
 }

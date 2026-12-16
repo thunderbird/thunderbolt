@@ -41,7 +41,7 @@ const storeAKWithoutPointer = async () => storeAK(await generateAK(), { keyVersi
 
 /**
  * A complete keyring — AK, wrapped DEK "0" and the primary pointer — for tests that are about
- * something other than encryption. Without keys the upload gate defers every batch (THU-981), so
+ * something other than encryption. Without keys the upload gate defers every batch, so
  * "no keys" is no longer a shortcut to a plaintext upload.
  */
 const provisionKeyring = async () => {
@@ -799,7 +799,7 @@ describe('ThunderboltConnector upload encryption gate', () => {
         throw new Error('network down')
       },
     },
-  ])('defers the upload on a keyless device whatever the server says: $name (THU-981)', async ({ canary }) => {
+  ])('defers the upload on a keyless device whatever the server says: $name', async ({ canary }) => {
     // Local key material is the only authority: a device with no AK and no pointer must not reach
     // the codec's plaintext passthrough, and the server's account state is not even asked.
     fetchMock = routeCanary(canary)
@@ -898,7 +898,7 @@ describe('ThunderboltConnector download encryption gate', () => {
     expect(requestedUrls().some((url) => url.includes('/encryption/canary'))).toBe(false)
   })
 
-  it('withholds credentials on a 404, which no longer proves the account has no E2EE (THU-981)', async () => {
+  it('withholds credentials on a 404, which no longer proves the account has no E2EE', async () => {
     // A hostile server can answer 404 for an account that is set up. The device holds no AK, so the
     // stream stays closed whatever it says; the probe still runs so a dead session would surface.
     fetchMock = routeCanary(() => jsonResponse({ error: 'Encryption not set up' }, 404))

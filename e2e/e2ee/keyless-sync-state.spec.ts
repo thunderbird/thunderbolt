@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * THU-981 — what a signed-in device that lost its keys shows and offers.
+ * What a signed-in device that lost its keys shows and offers.
  *
  * `connectToSyncNow` refuses to open the stream without a keyring, but leaves the saved sync
  * preference on so the re-enrollment prompt can offer recovery. Dismissing that wizard without
@@ -25,7 +25,7 @@ import { dismissSyncSetup, wipeLocalKeyStore } from './keystore'
 const savedSyncPreference = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.syncEnabled as boolean)
 
-test.describe.serial('THU-981 — sync state on a device that lost its keys', () => {
+test.describe.serial('sync state on a device that lost its keys', () => {
   test('dismissing recovery turns sync off everywhere, and the Settings switch reopens the wizard', async ({
     page,
   }) => {

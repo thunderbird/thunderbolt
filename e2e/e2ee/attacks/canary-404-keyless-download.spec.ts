@@ -3,11 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * THU-981 / SEC-040, download side — a forged `GET /encryption/canary` 404 must
+ * Download side — a forged `GET /encryption/canary` 404 must
  * not leave the plaintext quarantine unarmed on a keyless device (C1/C3,
  * adversary A2).
  *
- * `EncryptionMiddleware` arms the quarantine (THU-874) only when an Account Key
+ * `EncryptionMiddleware` arms the quarantine only when an Account Key
  * is staged. Before the fix, a device that lost its key store read a 404 canary as
  * "no E2EE" and opened the download stream with nothing armed, so a
  * server-injected plaintext `models` row could land verbatim (and with
@@ -136,13 +136,13 @@ const runScenario = async (
   return { rowCount: await modelRows.count(), streamOpen }
 }
 
-test.describe.serial('THU-981 — forged canary 404 on a keyless device (download)', () => {
+test.describe.serial('forged canary 404 on a keyless device (download)', () => {
   test('control: with an honest canary the injected plaintext model is not shown', async ({ page }) => {
     test.setTimeout(180_000)
     const nameMarker = `attacker-model-${crypto.randomUUID()}`
     const { rowCount, streamOpen } = await runScenario(page, 'honest', nameMarker)
     console.log(
-      `[THU-981] download control: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+      `download control: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
     )
     await expect(page.getByText(nameMarker)).toBeHidden()
   })
@@ -152,7 +152,7 @@ test.describe.serial('THU-981 — forged canary 404 on a keyless device (downloa
     const nameMarker = `attacker-model-${crypto.randomUUID()}`
     const { rowCount, streamOpen } = await runScenario(page, 'forged-404', nameMarker)
     console.log(
-      `[THU-981] download attack: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+      `download attack: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
     )
     // SECURE assertion: the injected plaintext row must not land on a keyless device.
     await expect(page.getByText(nameMarker)).toBeHidden()

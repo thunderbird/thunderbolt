@@ -434,7 +434,7 @@ describe('credential binding before sync', () => {
     expect(boundAtConnect).toEqual(['https://llm.example.com/v1'])
   })
 
-  it('never opens the stream on a device with no keyring, and keeps the sync preference (THU-981)', async () => {
+  it('never opens the stream on a device with no keyring, and keeps the sync preference', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
     const database = new PowerSyncDatabaseImpl()
@@ -461,7 +461,7 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).toHaveBeenCalled()
   })
 
-  it('still asks about the session while refusing a keyless connect, so a 401 prompts sign-in (THU-981)', async () => {
+  it('still asks about the session while refusing a keyless connect, so a 401 prompts sign-in', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
     const database = new PowerSyncDatabaseImpl()
@@ -595,7 +595,7 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).not.toHaveBeenCalled()
   })
 
-  it('connects a tab that was keyless at boot once another tab announces stored keys (THU-981)', async () => {
+  it('connects a tab that was keyless at boot once another tab announces stored keys', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
     const database = new PowerSyncDatabaseImpl()

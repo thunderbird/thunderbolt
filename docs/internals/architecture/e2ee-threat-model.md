@@ -83,7 +83,7 @@ falsify, not a fact.
   `encryptedColumnsMap` while plaintext rows for it already exist server-side requires a
   re-encryption migration in the same change (the `reencrypt-agents` shape), or established
   accounts' history is quarantined on every device enrolled afterwards.
-  **A bare canary 404 is not proof of "no E2EE" (THU-981).** The connector used to read
+  **A bare canary 404 is not proof of "no E2EE".** The connector used to read
   `GET /encryption/canary` 404 as "this account never enabled E2EE" and open the sync stream and the
   upload path for a device holding no AK, so a server forging that one answer made a keyless device
   upload its queued plaintext (encrypted-column values, `settings.value` included) and, in a race

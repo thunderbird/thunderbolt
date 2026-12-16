@@ -426,7 +426,7 @@ describe('sync retry flow', () => {
     }
   })
 
-  it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off (THU-981)', async () => {
+  it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off', async () => {
     await clearAllKeys()
     renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The re-enrollment prompt opens the wizard on its own, with the preference still on.
@@ -444,7 +444,7 @@ describe('sync retry flow', () => {
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
   })
 
-  it('offers no Retry while the keyring is gone, since a reconnect can only fail (THU-981)', async () => {
+  it('offers no Retry while the keyring is gone, since a reconnect can only fail', async () => {
     await clearAllKeys()
     renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
     // The wizard the re-enrollment prompt opens is still up, with the preference still on.

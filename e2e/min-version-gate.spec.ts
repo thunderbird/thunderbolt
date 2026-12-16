@@ -197,8 +197,8 @@ test.describe('minimum app-version gate', () => {
     await expect(page.getByRole('heading', { name: 'Update required' })).toBeVisible({ timeout: 30_000 })
 
     // An empty `syncRequests` alone proves nothing about the version gate: this device has no
-    // session and no keyring, and either of those also keeps it from asking for a sync token
-    // (THU-981). The skip line is logged only by the version check in `connectToSyncNow`, which
+    // session and no keyring, and either of those also keeps it from asking for a sync token.
+    // The skip line is logged only by the version check in `connectToSyncNow`, which
     // runs before both, so it is what proves the persisted minimum refused the connect.
     await expect
       .poll(() => consoleLines.some((line) => line.includes('Skipping connect — app version rejected by backend')), {
@@ -290,7 +290,7 @@ test.describe('minimum app-version gate', () => {
     // Ask for re-authentication the way a 401 does. It is raised directly because no 401 here
     // can raise it: this app signs in with SSO cookies, so the HttpClient reports a 401 only
     // for bearer-token requests, and the connector's token request needs sync on and a
-    // keyring (THU-981). The control test below proves this event opens the modal.
+    // keyring. The control test below proves this event opens the modal.
     await page.evaluate(() =>
       window.dispatchEvent(new CustomEvent('powersync_credentials_invalid', { detail: { reason: 'session_expired' } })),
     )

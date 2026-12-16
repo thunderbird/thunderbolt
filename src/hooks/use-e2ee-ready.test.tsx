@@ -139,7 +139,7 @@ describe('useKeysMissing', () => {
     reads.mockRestore()
   })
 
-  it('turns true for a keyless device and back to false once keys land (THU-981)', async () => {
+  it('turns true for a keyless device and back to false once keys land', async () => {
     const { result } = renderHook(() => useKeysMissing())
     await settle(() => result.current === true)
 
@@ -151,7 +151,7 @@ describe('useKeysMissing', () => {
     expect(result.current).toBe(false)
   })
 
-  it('re-reads when another tab stores the keys, with no event in this window (THU-981)', async () => {
+  it('re-reads when another tab stores the keys, with no event in this window', async () => {
     const { result } = renderHook(() => useKeysMissing())
     await settle(() => result.current === true)
 

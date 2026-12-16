@@ -257,8 +257,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * Local key material is the only authority. The server's answer about whether
    * the account has E2EE is not consulted: E2EE is always on, a device that holds
    * no AK has nothing to read the stream with, and a server that says "not set
-   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it
-   * (THU-981). The same rule `needsSyncSetupWizard` applies in the UI.
+   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it. The same rule `needsSyncSetupWizard` applies in the UI.
    *
    * Returning null credentials is the established "not ready, keep retrying"
    * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so a
@@ -307,7 +306,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * Ask the server whether the ACCOUNT has E2EE set up, for a device that holds no AK.
    * `GET /encryption/canary` answers 200 with the metadata. Anything else, a 404
    * ("Encryption not set up") included, is `unconfirmed`: a server-supplied "no E2EE"
-   * is never proof of anything (THU-981), so nothing here may open the stream or an
+   * is never proof of anything, so nothing here may open the stream or an
    * upload — the result only decides whether to raise the unsupported-browser error.
    *
    * A rejection is fed to {@link handleCredentialsInvalidIfNeeded}, which is the only
@@ -354,7 +353,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * a device that holds no keys must not reach it: the queue would flush as
    * plaintext the moment sync connects, before the setup wizard runs. That is how a
    * stale client's backlog leaks after an upgrade, and how a forged
-   * `GET /encryption/canary` 404 would leak a keyless device's queue (THU-981).
+   * `GET /encryption/canary` 404 would leak a keyless device's queue.
    *
    * The codec cannot make this call itself — it also runs in the SharedWorker,
    * which has no auth token — so the connector decides from LOCAL key material and

@@ -17,7 +17,7 @@ type UseYieldToStoredKeysOptions = {
  *
  * Every keyless tab opens the re-enrollment wizard at boot. When one of them is
  * approved, the others reconnect sync through the keys-sync channel, but their
- * wizards stayed up asking to set up a device that was already set up (THU-981).
+ * wizards stayed up asking to set up a device that was already set up.
  *
  * Yielding means succeeding, as in `useYieldToMigration`: the keys are the
  * wizard's whole success condition. The announcement only prompts a re-read, so

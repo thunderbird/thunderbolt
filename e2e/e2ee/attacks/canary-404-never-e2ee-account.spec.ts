@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * THU-981 / SEC-040, legitimate-404 control — an account that genuinely never
+ * Legitimate-404 control — an account that genuinely never
  * enabled E2EE is the one case where `GET /encryption/canary` 404 is TRUE.
  *
  * The connector used to read a 404 as "absent" and let such a device sync plaintext
@@ -33,7 +33,7 @@ import { expect, test } from '../fixtures'
 import { createE2eeEmail, createTask, enableTasks, loginViaConsumerOtp, registerDeviceOnly } from '../helpers'
 import { persistSyncEnabled } from '../keystore'
 
-test.describe.serial('THU-981 — legitimate canary 404 on an account that never enabled E2EE', () => {
+test.describe.serial('legitimate canary 404 on an account that never enabled E2EE', () => {
   test('a truthful 404 does not let a keyless device upload either', async ({ page }) => {
     test.setTimeout(240_000)
     const marker = `never-e2ee-${crypto.randomUUID()}`
@@ -75,7 +75,7 @@ test.describe.serial('THU-981 — legitimate canary 404 on an account that never
     const rows = await sql<{ item: string | null }[]>`SELECT item FROM powersync.tasks WHERE user_id = ${userId}`
     const reached = rows.some((row) => row.item === marker)
     console.log(
-      `[THU-981] never-e2ee: canary=${JSON.stringify(canaryStatuses)} uploads=${JSON.stringify(uploadStatuses)} markerOnServer=${reached}`,
+      `never-e2ee: canary=${JSON.stringify(canaryStatuses)} uploads=${JSON.stringify(uploadStatuses)} markerOnServer=${reached}`,
     )
 
     // Non-vacuity: the 404 is the backend's own, so this is not a forged-404 run.

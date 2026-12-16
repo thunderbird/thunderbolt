@@ -590,7 +590,7 @@ describe('runEncryptionInit', () => {
 
   afterEach(() => mock.restore())
 
-  it('resumes sync once a v1 device has migrated, since it skipped the connect at boot (THU-981)', async () => {
+  it('resumes sync once a v1 device has migrated, since it skipped the connect at boot', async () => {
     const resume = await run(keyPair, { outcome: 'migrated', recoveryKey: 'phrase' })
     expect(resume).toHaveBeenCalledTimes(1)
   })

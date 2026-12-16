@@ -416,6 +416,13 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       return
     }
 
+    // The preference can flip while the key store is read. Its disconnect is queued behind this
+    // connect and no-ops while `_isConnected` is false, so only this check keeps a stream from
+    // opening, and uploading, after the user turned sync off.
+    if (!isSyncEnabled()) {
+      return
+    }
+
     const connectStartedAt = performance.now()
     console.info('[PowerSync] Connecting…')
 

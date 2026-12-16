@@ -372,9 +372,10 @@ describe('PowerSync connection ownership', () => {
   })
 
   it('disconnects when sync is disabled while native connect is pending', async () => {
-    const { database, connecting, disconnecting, events } = makeDatabase()
+    const { database, powerSync, connecting, disconnecting, events } = makeDatabase()
     const opening = database.connectToSync()
-    await Promise.resolve()
+    // Disable only once the native connect is pending; earlier, the connect is still reading the key store.
+    await nativeConnectStarted(powerSync)
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     const disabling = database.disconnectFromSync()
     connecting.resolve()
@@ -588,6 +589,38 @@ describe('credential binding before sync', () => {
 
     try {
       await expect(database.connectAfterBindingCredentials()).resolves.toBeUndefined()
+    } finally {
+      read.mockRestore()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+  })
+
+  it('does not open the stream when sync is turned off while the key store is being read', async () => {
+    const powerSync = {
+      registerListener: () => () => {},
+      connect: mock(async () => {}),
+      disconnect: mock(async () => {}),
+    }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const keyRead = Promise.withResolvers<{ unused: true } | null>()
+    const read = spyOn(cryptoModule, 'getAK').mockImplementation(() => keyRead.promise as never)
+
+    try {
+      const connecting = database.connectToSync()
+      for (let turn = 0; turn < 100 && read.mock.calls.length === 0; turn++) {
+        await Promise.resolve()
+      }
+      // The connect is parked on the key read; without this the test would prove nothing.
+      expect(read).toHaveBeenCalled()
+
+      // What `setSyncEnabled(false)` does first, while the connect is parked on the key read.
+      useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
+      keyRead.resolve({ unused: true })
+      await connecting
     } finally {
       read.mockRestore()
     }

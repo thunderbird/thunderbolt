@@ -103,7 +103,7 @@ loopback, so a self-hosted `http://thunderbolt.lan` would lose every tool. `expo
 returns an empty list for such a host; the bridge still offers the tools to Thunderbolt,
 because it reads them from your own document.
 
-Return a string or a JSON-serialisable value. Describe problems in the result rather than
+Return a string or a JSON-serializable value. Describe problems in the result rather than
 throwing: WebMCP tells the caller only that a throwing tool failed, so the model never
 sees your message.
 

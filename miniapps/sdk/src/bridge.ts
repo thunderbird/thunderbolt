@@ -26,7 +26,7 @@
 
 import { elementAtPoint, type HighlightedElement } from './selection-hit-test'
 import { installWebMcp } from './webmcp'
-import { findCallableTool, toWireDescriptors, toWireError, toWireResult, type WireToolResult } from './wire-tools'
+import { resolveCallableTool, toWireDescriptors, toWireError, toWireResult, type WireToolResult } from './wire-tools'
 
 /**
  * The Thunderbolt origin `connect()` talks to when given none: the dev server.
@@ -270,6 +270,10 @@ const readSelection = (): {
   return { text, rect }
 }
 
+/** A non-null, non-array object, the only shape a tool's input can take. */
+const isPlainObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** Identity claims Thunderbolt puts in the token. */
 export type TokenClaims = {
   sub: string
@@ -471,26 +475,36 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
       }
     }
 
+    /** Aborted on disconnect, so a tool still running when the connection ends is told to stop. */
+    const toolCalls = new AbortController()
+
+    const runTool = async (name: string, args: unknown): Promise<WireToolResult> => {
+      try {
+        const resolved = resolveCallableTool(await modelContext.getTools(), name)
+        if ('failure' in resolved) {
+          return resolved.failure
+        }
+        if (args !== undefined && !isPlainObject(args)) {
+          return { content: `The ${name} tool could not run: arguments must be an object.`, isError: true }
+        }
+        return toWireResult(await modelContext.executeTool(resolved.tool, args ?? {}, { signal: toolCalls.signal }))
+      } catch (error) {
+        return toWireError(name, error)
+      }
+    }
+
     /**
      * Run one host-requested tool and answer on the same request id.
      *
      * Through `executeTool`, WebMCP's own accessor, so native WebMCP and the
-     * shim run the tool the same way and fail the same way.
+     * shim run the tool the same way and fail the same way. Nothing is posted
+     * once disconnected: the host has already given up on the request.
      */
     const answerToolCall = async (requestId: unknown, name: string, args: unknown): Promise<void> => {
-      const result = await (async (): Promise<WireToolResult> => {
-        try {
-          const tool = findCallableTool(await modelContext.getTools(), name)
-          if (!tool) {
-            return toWireError(name, new DOMException('', 'NotFoundError'))
-          }
-          const input = args !== null && typeof args === 'object' ? args : {}
-          return toWireResult(await modelContext.executeTool(tool, input))
-        } catch (error) {
-          return toWireError(name, error)
-        }
-      })()
-      post({ id: requestId, result })
+      const result = await runTool(name, args)
+      if (connected) {
+        post({ id: requestId, result })
+      }
     }
 
     const handleMessage = (event: MessageEvent) => {
@@ -591,6 +605,7 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
       window.removeEventListener('message', handleMessage)
       modelContext.removeEventListener('toolchange', announceToolChange)
       clearTimeout(announceTimer)
+      toolCalls.abort()
       connected = false
       teardownSelection?.()
       teardownSelection = null
@@ -739,7 +754,8 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
           return currentToken
         }
         const next = (await request('ui/request-auth-token', {})) as
-          { token?: string; expiresAt?: string; error?: unknown } | undefined
+          | { token?: string; expiresAt?: string; error?: unknown }
+          | undefined
         currentToken = next?.token && next?.expiresAt ? { token: next.token, expiresAt: next.expiresAt } : null
         return currentToken
       }

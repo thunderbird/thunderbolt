@@ -86,7 +86,7 @@ const Page = () => {
    * a call can carry arguments the model wrote, which can hold the user's
    * private data, so the app's own word cannot waive the prompt.
    *
-   * Both return a sentence for the model. WebMCP serialises whatever `execute`
+   * Both return a sentence for the model. WebMCP serializes whatever `execute`
    * returns, and a caller only learns that a throwing tool failed, so a problem
    * the model could fix (an unknown id) is described in the result instead.
    *

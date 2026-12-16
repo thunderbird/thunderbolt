@@ -43,8 +43,8 @@ The shim follows the draft's algorithms:
 
 - `registerTool` rejects a duplicate name, an invalid name (1-128 characters of
   `[a-zA-Z0-9_.-]`) and an empty description with `InvalidStateError`, a missing
-  `execute` or schema with `TypeError`, a schema that doesn't serialise to a JSON object
-  with what serialising threw, an already-aborted `signal` with its reason, and an
+  `execute` or schema with `TypeError`, a schema that doesn't serialize to a JSON object
+  with what serializing threw, an already-aborted `signal` with its reason, and an
   `exposedTo` origin that isn't potentially trustworthy with `SecurityError`.
 - Aborting the `signal` unregisters the tool. It does not cancel a call already running.
 - `toolchange` fires on `document.modelContext` after every registration and

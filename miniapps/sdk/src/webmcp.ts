@@ -31,7 +31,7 @@
  *
  * The shim follows the draft's algorithms rather than resembling them: a
  * duplicate name rejects with `InvalidStateError`, `executeTool` resolves to the
- * JSON-serialised result, a rejected `execute` surfaces only as
+ * JSON-serialized result, a rejected `execute` surfaces only as
  * `OperationError`, and tools come back from `getTools()` sorted by name. Where
  * it cannot follow the draft, the gap is named below and in the README.
  *
@@ -79,7 +79,7 @@ export type ToolManagerTool = {
   /** Without these the tool is not exposed to agents, Thunderbolt included. */
   naturalLanguageProperties?: NaturalLanguageProperties
   /**
-   * Runs the tool. Whatever it returns is serialised with `JSON.stringify`, so
+   * Runs the tool. Whatever it returns is serialized with `JSON.stringify`, so
    * return a value that survives that, and describe failures in the result
    * rather than throwing: a caller only ever learns that a throwing tool failed.
    */
@@ -156,7 +156,7 @@ const tryStringify = (value: unknown): string | undefined => {
 /**
  * The draft's "serialize a JavaScript object to a JSON object string".
  *
- * Throws a `TypeError` when the value has no JSON form or serialises to
+ * Throws a `TypeError` when the value has no JSON form or serializes to
  * something other than an object or array, such as a `toJSON()` returning `1`,
  * and rethrows what `JSON.stringify` throws on a cycle or a `BigInt`.
  */
@@ -167,7 +167,7 @@ const serializeJsonObject = (value: object): string => {
   }
   const parsed: unknown = JSON.parse(result)
   if (typeof parsed !== 'object' || parsed === null) {
-    throw new TypeError('The value must serialise to a JSON object.')
+    throw new TypeError('The value must serialize to a JSON object.')
   }
   return result
 }
@@ -206,7 +206,7 @@ const parseUrl = (value: string): URL | null => {
  * own tools whatever `exposedTo` says.
  *
  * The same goes for a host with an opaque origin, such as the desktop app's
- * `tauri://localhost`: its origin serialises as `"null"`, which no other
+ * `tauri://localhost`: its origin serializes as `"null"`, which no other
  * document can match and which `registerTool` refuses.
  */
 export const exposedToHost = (hostOrigin: string): string[] => {
@@ -224,7 +224,7 @@ const parseOrigins = (origins: readonly string[] | undefined): string[] =>
     return url.origin
   })
 
-/** A natural language properties dictionary, validated and with its schemas serialised. */
+/** A natural language properties dictionary, validated and with its schemas serialized. */
 type StoredProperties = {
   title: string | null
   description: string
@@ -310,10 +310,10 @@ export const createWebMcpShim = (): WebMcp => {
 
   /* The draft fires `toolchange` from a queued task, so a listener never runs
    * inside the `registerTool` call or the abort that caused it. */
-  const queueToolChange = (then?: () => void) =>
+  const queueToolChange = (afterDispatch?: () => void) =>
     setTimeout(() => {
       modelContext.dispatchEvent(new Event('toolchange'))
-      then?.()
+      afterDispatch?.()
     }, 0)
 
   const hasName = (name: string) => [...toolMap.values()].some((definition) => definition.name === name)
@@ -334,7 +334,7 @@ export const createWebMcpShim = (): WebMcp => {
       throw invalidState(`Tool name "${name}" must be 1-128 characters of [a-zA-Z0-9_.-].`)
     }
     const properties = storeProperties(tool.naturalLanguageProperties)
-    // Again: serialising a schema can run a `toJSON()` that registers the same name.
+    // Again: serializing a schema can run a `toJSON()` that registers the same name.
     if (hasName(name)) {
       throw invalidState(`A tool named "${name}" is already registered.`)
     }

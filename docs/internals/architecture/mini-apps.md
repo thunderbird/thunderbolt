@@ -115,14 +115,15 @@ right after `ui/initialize`, and an effect that registers later fires `toolchang
 `ui/notifications/tools-changed` so the host lists again. WebMCP fires one `toolchange` per registration, so the
 bridge coalesces a burst into one notification. The notification carries no descriptors: making it a prompt to ask
 again rather than a push keeps `parseToolsList` the only way a tool ever enters the host, caps and all. The host
-honours 20 of them per document, which is far above real use and bounds what a guest stuck in a
+honors 20 of them per document, which is far above real use and bounds what a guest stuck in a
 register/unregister loop can cost.
 
 On the Embedded Surface Protocol the same three steps use MCP's names: `tools/list`, `tools/call` and
 `notifications/tools/list_changed` (`shared/embedded-surface-tools.ts`). `createSurfaceTools` in
 `src/components/embedded/` is the host side: it starts every document session with an empty list, lists after the
 handshake and after each `list_changed`, and lets only the newest discovery publish. The Mini App bridge moves onto
-it in THU-1436; until then the v3 wire above carries the same descriptors.
+it in THU-1436, which also exports it; until then the v3 wire above carries the same descriptors. Both wires fence
+guest text through one module, `src/components/embedded/tool-fence.ts`.
 
 Its other natural home in Thunderbolt is the **native webview** (`src/content-view/sidebar-webview.tsx`), which
 loads arbitrary third-party sites that refuse to be iframed — the same shape as ChatGPT desktop's built-in

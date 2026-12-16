@@ -122,14 +122,20 @@ SDK's shim) and ESP carries MCP's three methods, defined in `shared/embedded-sur
 
 `createSurfaceTools` (`src/components/embedded/surface-tools.ts`) is the host side. One instance serves one document
 session, so a new document starts with an empty list. It lists after the handshake and after each `list_changed`,
-honours 20 of those per session, and lets only the newest discovery publish. Descriptors parse one at a time: a bad
+honors 20 of those per session, and lets only the newest discovery publish. Descriptors parse one at a time: a bad
 name, a missing description or an oversized schema drops that tool only, a duplicate name keeps the first, and a
 malformed annotation reads as absent. A name must be 1-60 characters of `[a-zA-Z0-9_-]`, because the host offers it to
 the model as `app_<name>`.
 
-Descriptions and results are untrusted guest text. The host bounds them and fences them before the model reads them,
-and an app's `readOnlyHint` never skips approval: every call waits for the user's approval mode, never the guest's
-word.
+Descriptions and results are untrusted guest text, and the host fences them before a model reads them. The fence lives
+in one place, `src/components/embedded/tool-fence.ts`: `createSurfaceTools` fences every result it returns, and the
+tool-list helpers fence descriptions for the system prompt. Both neutralize the fence's own markers in the guest's text,
+case-insensitively and tolerant of whitespace, so a guest cannot end its own fence.
+
+Approval is the consumer's step, not the tools module's. Whatever calls `createSurfaceTools.call` must wait for the
+user first, and an app's `readOnlyHint` never skips it: every call waits for the user's approval mode, never the
+guest's word. `createMiniAppTools` does this today on the v3 wire. `createSurfaceTools` is not exported from the
+`@/components/embedded` barrel until THU-1436 gives it a first caller.
 
 ## Bounds
 

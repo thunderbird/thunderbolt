@@ -19,6 +19,7 @@ import {
   type SurfaceNotificationHandler,
   type SurfaceRequestOutcome,
 } from './surface-connection'
+import { fenceToolResult } from './tool-fence'
 
 /**
  * Most `list_changed` notifications one document session gets to send. Each
@@ -34,7 +35,10 @@ export type SurfaceTools = {
   attach: (connection: SurfaceConnection) => void
   /** The tools from the latest completed discovery. Empty until the first one. */
   tools: () => readonly EspTool[]
-  /** Calls a discovered tool. A name not in the current list is refused without reaching the guest. */
+  /**
+   * Calls a discovered tool. A name not in the current list is refused without reaching the guest.
+   * A result comes back already fenced as untrusted guest text, so it is safe to hand to a model as is.
+   */
   call: (name: string, args: Record<string, unknown>) => Promise<SurfaceRequestOutcome<EspToolCallResult>>
 }
 
@@ -67,16 +71,22 @@ const requestToolList = async (
  * discovery keeps the last good list, except when the connection closed, which
  * empties it: a closed session's tools can never be called.
  *
- * Approval is not this module's concern. Every call still goes through the
- * host's approval step before `call`, whatever the descriptor's
- * `readOnlyHint` says.
+ * Results are fenced here, in the one place a guest's reply becomes model
+ * input; see `tool-fence.ts`. Approval is not this module's concern: the
+ * consumer asks the user before `call`, whatever the descriptor's
+ * `readOnlyHint` says, as `createMiniAppTools` does.
  *
- * TODO(THU-1436): nothing calls this yet. The Mini App bridge moves onto it
- * from the v3 wire in that ticket, and THU-1446 then removes the v3 wire.
+ * TODO(THU-1436): nothing calls this yet, so it is not exported from the
+ * barrel. The Mini App bridge moves onto it from the v3 wire in that ticket,
+ * which should export it, and THU-1446 then removes the v3 wire.
  */
 export const createSurfaceTools = ({
+  appName,
   onChange,
-}: { onChange?: (tools: readonly EspTool[]) => void } = {}): SurfaceTools => {
+}: {
+  appName: string
+  onChange?: (tools: readonly EspTool[]) => void
+}): SurfaceTools => {
   const state: {
     connection: SurfaceConnection | null
     current: readonly EspTool[]
@@ -116,6 +126,10 @@ export const createSurfaceTools = ({
         paramsSchema: z.unknown(),
         handle: () => {
           if (state.listChanges >= maxToolListChangesPerSession) {
+            if (state.listChanges === maxToolListChangesPerSession) {
+              state.listChanges += 1
+              console.warn(`[esp] ${appName}: ignoring further tools/list_changed; the tool list may be stale`)
+            }
             return
           }
           state.listChanges += 1
@@ -149,11 +163,19 @@ export const createSurfaceTools = ({
       if (!state.connection || !state.current.some((tool) => tool.name === name)) {
         return { status: 'error', error: { code: espErrorCodes.invalidParams, message: `Unknown tool ${name}` } }
       }
-      return state.connection.request(
+      const outcome = await state.connection.request(
         espToolMethods.call,
         { name, arguments: args },
         { deadlineMs: espDeadlinesMs.toolCall, resultSchema: espToolCallResultSchema, requires: 'tools' },
       )
+      if (outcome.status !== 'ok') {
+        return outcome
+      }
+      const { content, isError } = outcome.result
+      return {
+        ...outcome,
+        result: { content: fenceToolResult({ appName, toolName: name, content, isError }), isError },
+      }
     },
   }
 }

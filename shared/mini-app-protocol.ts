@@ -36,7 +36,13 @@
 
 import { z } from 'zod'
 
-import { espMaxToolNameChars, espMaxToolSchemaChars } from './embedded-surface-tools'
+import { espLimits } from './embedded-surface-protocol'
+import {
+  espMaxToolNameChars,
+  espMaxToolSchemaChars,
+  espToolNamePattern,
+  isSerializableWithin,
+} from './embedded-surface-tools'
 import { clampedString } from './lib/clamped-string'
 
 /**
@@ -638,13 +644,13 @@ export type MiniAppHighlightedElement = NonNullable<MiniAppElementAtResult['elem
  * Prompt budget for one tool's description. See {@link miniAppToolSchema}, and
  * {@link parseToolsList} for what happens when an app exceeds it.
  */
-export const maxToolDescriptionChars = 300
+export const maxToolDescriptionChars = espLimits.toolDescription
 
 /** Most tools one app can advertise. */
-export const maxToolsPerApp = 64
+export const maxToolsPerApp = espLimits.toolsPerSurface
 
 /**
- * Longest serialised `inputSchema` one tool may declare.
+ * Longest serialized `inputSchema` one tool may declare.
  *
  * Unbounded, this is forwarded verbatim into a provider tool definition, so a
  * guest could spend megabytes of the request budget and fail the whole turn
@@ -652,27 +658,6 @@ export const maxToolsPerApp = 64
  * needs and small enough that 64 of them cannot dominate a request.
  */
 export const maxToolSchemaChars = espMaxToolSchemaChars
-
-/**
- * Is this schema serialisable, and within budget?
- *
- * The try/catch is the point. `JSON.stringify` *throws* on a `BigInt` (and on a
- * circular reference), and a throw inside a Zod refinement is not a failed
- * check — it escapes `safeParse` entirely, so one unserialisable descriptor
- * killed `parseToolsList` and the app lost every one of its other valid tools.
- * A schema that cannot be serialised is an invalid descriptor, which is exactly
- * what returning false says.
- *
- * `parseToolsList` reads untrusted guest input, so nothing in this schema may
- * throw; a predicate that can is a predicate that takes discovery down.
- */
-const isSerialisableWithinBudget = (schema: unknown): boolean => {
-  try {
-    return JSON.stringify(schema).length <= maxToolSchemaChars
-  } catch {
-    return false
-  }
-}
 
 /**
  * What {@link parseToolsList} found.
@@ -722,11 +707,7 @@ export const miniAppToolSchema = z.object({
    * model a name the app never declared. {@link parseToolsList} counts what it
    * drops, so an app that trips this gets a diagnostic rather than silence.
    */
-  name: z
-    .string()
-    .min(1)
-    .max(maxToolNameChars)
-    .regex(/^[a-zA-Z0-9_-]+$/),
+  name: z.string().min(1).max(maxToolNameChars).regex(espToolNamePattern),
   /*
    * Bounded tightly because this string reaches the *system* prompt, once per
    * tool, for the life of the turn's cached prefix. At 300 × 64 tools an app
@@ -743,13 +724,13 @@ export const miniAppToolSchema = z.object({
    *
    * Size-capped: it goes verbatim into a provider tool definition, so an
    * unbounded one spends the request budget and fails the turn before any
-   * provider limit helps. Checked on the serialised form because that is what
+   * provider limit helps. Checked on the serialized form because that is what
    * actually travels — depth and property counts are proxies for it.
    */
   inputSchema: z
     .record(z.string(), z.unknown())
-    .refine(isSerialisableWithinBudget, {
-      message: `inputSchema must be JSON-serialisable and at most ${maxToolSchemaChars} characters`,
+    .refine((schema) => isSerializableWithin(schema, maxToolSchemaChars), {
+      message: `inputSchema must be JSON-serializable and at most ${maxToolSchemaChars} characters`,
     })
     .optional(),
   annotations: z
@@ -858,7 +839,7 @@ export const toolsCallResultSchema = z.object({
   // large export ran, mutated the app, succeeded — and the host told the model
   // "did not return a usable result. It may have timed out," which invites a
   // retry of a mutation that already happened.
-  content: clampedString(100_000),
+  content: clampedString(espLimits.toolResult),
   /** True when the tool failed; the host surfaces the content as an error. */
   isError: z.boolean().optional(),
 })

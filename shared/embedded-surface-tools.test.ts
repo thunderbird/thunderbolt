@@ -4,10 +4,30 @@
 
 import { describe, expect, it } from 'bun:test'
 
-import { maxHostToolNameLength, maxHostToolSchemaChars } from '../miniapps/sdk/src/wire-tools'
+import {
+  hostToolNamePattern,
+  maxHostToolNameLength,
+  maxHostToolSchemaChars,
+  type WireToolDescriptor,
+  type WireToolResult,
+} from '../miniapps/sdk/src/wire-tools'
 import { espLimits } from './embedded-surface-protocol'
-import { espMaxToolNameChars, espMaxToolSchemaChars, parseEspTools } from './embedded-surface-tools'
-import { maxToolNameChars, maxToolSchemaChars } from './mini-app-protocol'
+import {
+  espMaxToolNameChars,
+  espMaxToolSchemaChars,
+  espToolCallResultSchema,
+  espToolNamePattern,
+  espToolSchema,
+  parseEspTools,
+} from './embedded-surface-tools'
+import {
+  maxToolDescriptionChars,
+  maxToolNameChars,
+  maxToolSchemaChars,
+  maxToolsPerApp,
+  miniAppToolSchema,
+  toolsCallResultSchema,
+} from './mini-app-protocol'
 
 const descriptor = (overrides: Record<string, unknown> = {}) => ({
   name: 'fill_order',
@@ -24,6 +44,45 @@ describe('tool limits', () => {
     expect(maxToolSchemaChars).toBe(espMaxToolSchemaChars)
     expect(maxHostToolNameLength).toBe(espMaxToolNameChars)
     expect(maxHostToolSchemaChars).toBe(espMaxToolSchemaChars)
+  })
+
+  it('derive the v3 wire description, count and result limits from the core', () => {
+    expect(maxToolDescriptionChars).toBe(espLimits.toolDescription)
+    expect(maxToolsPerApp).toBe(espLimits.toolsPerSurface)
+    expect(toolsCallResultSchema.parse({ content: 'y'.repeat(espLimits.toolResult + 1) }).content).toHaveLength(
+      espLimits.toolResult,
+    )
+  })
+
+  it('share one name pattern, including the SDK copy', () => {
+    expect(hostToolNamePattern.source).toBe(espToolNamePattern.source)
+    expect(hostToolNamePattern.flags).toBe(espToolNamePattern.flags)
+  })
+})
+
+/**
+ * The SDK cannot import this package, so its wire types are a hand-kept mirror.
+ * Typing a value as the SDK's type and parsing it here fails when either side's
+ * shape moves without the other.
+ */
+describe('the SDK wire shapes', () => {
+  const descriptor: WireToolDescriptor = {
+    name: 'fill_order',
+    description: 'Fills an order.',
+    inputSchema: { type: 'object' },
+    annotations: { readOnlyHint: true, title: 'Fill order' },
+  }
+
+  it('parse as a descriptor on both the ESP and the v3 wire', () => {
+    expect(espToolSchema.parse(descriptor)).toEqual(descriptor)
+    expect(miniAppToolSchema.parse(descriptor)).toEqual(descriptor)
+  })
+
+  it('parse as a result on both the ESP and the v3 wire', () => {
+    const result: WireToolResult = { content: 'done', isError: true }
+
+    expect(espToolCallResultSchema.parse(result)).toEqual(result)
+    expect(toolsCallResultSchema.parse(result)).toEqual(result)
   })
 })
 

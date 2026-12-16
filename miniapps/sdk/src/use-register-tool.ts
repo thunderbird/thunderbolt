@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react'
 import { installWebMcp, type ToolManagerRegisterToolOptions, type ToolManagerTool } from './webmcp'
 
 /**
- * A comparable string for what a registration publishes, or null when the
+ * A comparable string for what a registration publishes, or a sentinel when the
  * descriptor has no JSON form. `execute` is left out: it is a new closure every
  * render, and re-registering on each one would make the host re-list tools on
  * every keystroke.
@@ -18,7 +18,7 @@ const registrationKey = (tool: ToolManagerTool, exposedTo: readonly string[]): s
     return JSON.stringify([tool.name, tool.naturalLanguageProperties ?? null, exposedTo])
   } catch {
     // `registerTool` rejects such a descriptor and logs why; there is nothing to re-run for.
-    return `unserialisable:${tool.name}`
+    return `unserializable:${tool.name}`
   }
 }
 

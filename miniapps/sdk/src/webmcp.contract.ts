@@ -147,7 +147,7 @@ export const describeWebMcpContract = (label: string, create: () => { webMcp: We
         await expect(toolManager.registerTool(noSchema, { signal })).rejects.toBeInstanceOf(TypeError)
       }))
 
-    it('rejects a schema that does not serialise to a JSON object', () =>
+    it('rejects a schema that does not serialize to a JSON object', () =>
       withWebMcp(async ({ toolManager }, signal) => {
         const cyclic: Record<string, unknown> = { type: 'object' }
         cyclic.self = cyclic
@@ -195,7 +195,7 @@ export const describeWebMcpContract = (label: string, create: () => { webMcp: We
         expect(await modelContext.getTools()).toEqual([])
       }))
 
-    it('resolves executeTool with the JSON-serialised result', () =>
+    it('resolves executeTool with the JSON-serialized result', () =>
       withWebMcp(async ({ toolManager, modelContext }, signal) => {
         await toolManager.registerTool(echoTool(), { signal })
         const tool = await onlyTool(modelContext)
@@ -230,7 +230,7 @@ export const describeWebMcpContract = (label: string, create: () => { webMcp: We
         expect(withoutInput?.input).toEqual({})
       }))
 
-    it('rejects without running the tool when the input fails to serialise, whatever was thrown', () =>
+    it('rejects without running the tool when the input fails to serialize, whatever was thrown', () =>
       withWebMcp(async ({ toolManager, modelContext }, signal) => {
         let ran = false
         await toolManager.registerTool(

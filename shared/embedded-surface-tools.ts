@@ -43,8 +43,11 @@ export const espToolMethods = {
  */
 export const espMaxToolNameChars = 60
 
+/** The characters a tool name may use: the provider-safe subset of WebMCP's, with no dots. See {@link espMaxToolNameChars}. */
+export const espToolNamePattern = /^[a-zA-Z0-9_-]+$/
+
 /**
- * Longest serialised `inputSchema`. It rides every request the tool is offered in.
+ * Longest serialized `inputSchema`. It rides every request the tool is offered in.
  *
  * The one source for these limits. The v3 wire protocol derives its own from
  * here, and the SDK, which cannot import `shared/`, mirrors them in
@@ -52,11 +55,17 @@ export const espMaxToolNameChars = 60
  */
 export const espMaxToolSchemaChars = 8_192
 
-/** Never throws: `JSON.stringify` throws on a `BigInt` or a cycle, and this parses untrusted input. */
-const isSerialisableWithin = (value: unknown, maxChars: number): boolean => {
+/**
+ * Is this value serializable, and within `maxChars` once it is?
+ *
+ * Never throws: `JSON.stringify` throws on a `BigInt` or a cycle, and a throw
+ * inside a Zod refinement is not a failed check, it escapes `safeParse` and
+ * takes down parsing of every sibling descriptor. This parses untrusted input.
+ */
+export const isSerializableWithin = (value: unknown, maxChars: number): boolean => {
   try {
-    const serialised = JSON.stringify(value)
-    return typeof serialised === 'string' && serialised.length <= maxChars
+    const serialized = JSON.stringify(value)
+    return typeof serialized === 'string' && serialized.length <= maxChars
   } catch {
     return false
   }
@@ -64,18 +73,14 @@ const isSerialisableWithin = (value: unknown, maxChars: number): boolean => {
 
 /** One descriptor from `tools/list`. Untrusted guest content: bound it and fence it before a model reads it. */
 export const espToolSchema = z.object({
-  name: z
-    .string()
-    .min(1)
-    .max(espMaxToolNameChars)
-    .regex(/^[a-zA-Z0-9_-]+$/),
+  name: z.string().min(1).max(espMaxToolNameChars).regex(espToolNamePattern),
   description: z
     .string()
     .min(1)
     .transform((description) => description.slice(0, espLimits.toolDescription)),
   inputSchema: z
     .record(z.string(), z.unknown())
-    .refine((schema) => isSerialisableWithin(schema, espMaxToolSchemaChars))
+    .refine((schema) => isSerializableWithin(schema, espMaxToolSchemaChars))
     .optional(),
   annotations: z
     .object({

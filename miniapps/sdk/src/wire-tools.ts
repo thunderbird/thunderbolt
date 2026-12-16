@@ -24,7 +24,7 @@ import type { Tool } from './webmcp'
 export const maxHostToolNameLength = 60
 
 /**
- * Longest serialised `inputSchema` Thunderbolt accepts.
+ * Longest serialized `inputSchema` Thunderbolt accepts.
  *
  * Mirrors `maxToolSchemaChars` in `shared/mini-app-protocol.ts`, which this SDK
  * cannot import: it is meant to drop into an app with no dependency on the
@@ -32,13 +32,14 @@ export const maxHostToolNameLength = 60
  */
 export const maxHostToolSchemaChars = 8_192
 
-const hostToolNamePattern = /^[a-zA-Z0-9_-]+$/
+/** Characters a model provider accepts in a tool name. */
+export const hostToolNamePattern = /^[a-zA-Z0-9_-]+$/
 
 /** A tool descriptor as `tools/list` carries it. Descriptors only, never callbacks. */
 export type WireToolDescriptor = {
   name: string
   description: string
-  inputSchema: object
+  inputSchema: Record<string, unknown>
   annotations: { readOnlyHint: boolean; title?: string }
 }
 
@@ -49,6 +50,9 @@ export type WireToolResult = { content: string; isError?: boolean }
 const hostRejection = (tool: Tool): string | null => {
   if (tool.name.length > maxHostToolNameLength || !hostToolNamePattern.test(tool.name)) {
     return `its name must be 1-${maxHostToolNameLength} characters of [a-zA-Z0-9_-] for model providers`
+  }
+  if (Array.isArray(tool.inputSchema)) {
+    return 'its inputSchema must be a JSON object, not an array'
   }
   const schemaLength = JSON.stringify(tool.inputSchema).length
   if (schemaLength > maxHostToolSchemaChars) {
@@ -65,11 +69,33 @@ const hostRejection = (tool: Tool): string | null => {
  * behavior rather than a mistake to report. Both `tools/list` and `tools/call`
  * use this, so a tool the list hides is never callable by name.
  */
-export const isExposed = (tool: Tool): boolean => tool.description !== '' && tool.inputSchema !== null
+export const isExposed = (tool: Tool): tool is Tool & { inputSchema: object } =>
+  tool.description !== '' && tool.inputSchema !== null
 
-/** The tool the host would call by this name, if it is exposed and the host would accept it. */
-export const findCallableTool = (tools: readonly Tool[], name: string): Tool | undefined =>
-  tools.find((tool) => tool.name === name && isExposed(tool) && hostRejection(tool) === null)
+/**
+ * Find the tool a `tools/call` names, or say why it cannot be called.
+ *
+ * A tool that is registered but hidden or refused by the host is reported as
+ * unavailable rather than missing, so the model is not told a tool that exists
+ * is not registered.
+ */
+export const resolveCallableTool = (
+  tools: readonly Tool[],
+  name: string,
+): { tool: Tool } | { failure: WireToolResult } => {
+  const tool = tools.find((candidate) => candidate.name === name)
+  if (!tool) {
+    return { failure: { content: `No tool named "${name}" is registered.`, isError: true } }
+  }
+  if (!isExposed(tool)) {
+    return { failure: { content: `The ${name} tool is not available to Thunderbolt.`, isError: true } }
+  }
+  const reason = hostRejection(tool)
+  if (reason) {
+    return { failure: { content: `The ${name} tool is not available to Thunderbolt: ${reason}.`, isError: true } }
+  }
+  return { tool }
+}
 
 /** The tools Thunderbolt can offer the model, and the ones it cannot. */
 export const toWireDescriptors = (
@@ -78,7 +104,7 @@ export const toWireDescriptors = (
   const descriptors: WireToolDescriptor[] = []
   const rejected: { name: string; reason: string }[] = []
   for (const tool of tools) {
-    if (!isExposed(tool) || tool.inputSchema === null) {
+    if (!isExposed(tool)) {
       continue
     }
     const reason = hostRejection(tool)
@@ -89,7 +115,8 @@ export const toWireDescriptors = (
     descriptors.push({
       name: tool.name,
       description: tool.description,
-      inputSchema: tool.inputSchema,
+      // `hostRejection` has ruled out the one non-record an object can be.
+      inputSchema: tool.inputSchema as Record<string, unknown>,
       annotations: {
         readOnlyHint: tool.annotations?.readOnlyHint ?? false,
         ...(tool.title ? { title: tool.title } : {}),

@@ -330,7 +330,7 @@ describe('tools', () => {
 
     expect(await listTools(21)).toEqual([])
     expect(await callTool(22, 'internal')).toEqual({
-      content: 'No tool named "internal" is registered.',
+      content: 'The internal tool is not available to Thunderbolt.',
       isError: true,
     })
   })
@@ -370,6 +370,62 @@ describe('tools', () => {
       isError: true,
     })
     warn.mockRestore()
+  })
+
+  it('says a registered tool the host would reject is unavailable, not unregistered', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    await register({ name: 'orders.list' })
+    await connectedApp()
+
+    const result = (await callTool(28, 'orders.list')) as { content: string; isError: boolean }
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toContain('not available to Thunderbolt')
+    expect(result.content).not.toContain('is registered')
+    warn.mockRestore()
+  })
+
+  it.each([[null], [[1, 2]], ['text'], [7]])('refuses to run a tool with %p as its arguments', async (args) => {
+    let ran = false
+    await register({
+      name: 'strict',
+      execute: () => {
+        ran = true
+        return 'ok'
+      },
+    })
+    await connectedApp()
+
+    expect(await callTool(29, 'strict', args)).toEqual({
+      content: 'The strict tool could not run: arguments must be an object.',
+      isError: true,
+    })
+    expect(ran).toBe(false)
+  })
+
+  it('aborts a running tool and posts no reply when disconnected mid-call', async () => {
+    let seen: AbortSignal | undefined
+    let finish: (value: string) => void = () => {}
+    await register({
+      name: 'slow',
+      execute: (_input: unknown, { signal }: { signal?: AbortSignal }) => {
+        seen = signal
+        return new Promise<string>((resolve) => {
+          finish = resolve
+        })
+      },
+    })
+    const connection = await connectedApp()
+    fromHost({ jsonrpc: '2.0', id: 40, method: 'tools/call', params: { name: 'slow', arguments: {} } })
+    await flush()
+    posted = []
+
+    connection.disconnect()
+    finish('late')
+    await flush()
+
+    expect(seen?.aborted).toBe(true)
+    expect(posted.find((entry) => entry.id === 40)).toBeUndefined()
   })
 
   it('gives a tool an empty input object when the host sends none', async () => {
@@ -454,6 +510,17 @@ describe('tools', () => {
       await settleAnnouncements()
 
       expect(toolsChangedCount()).toBe(0)
+    })
+
+    it('drops an announcement still queued when disconnected', async () => {
+      const connection = await connectedApp()
+      await register({ name: 'queued' })
+      connection.disconnect()
+      posted = []
+
+      await settleAnnouncements()
+
+      expect(posted).toEqual([])
     })
 
     it('stops announcing once disconnected', async () => {

@@ -14,7 +14,6 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { useRegisterTool } from './use-register-tool'
 import { installWebMcp, resetWebMcpForTests, type ToolManagerRegisterToolOptions, type ToolManagerTool } from './webmcp'
-
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 type HookProps = {
@@ -163,12 +162,12 @@ describe('useRegisterTool', () => {
 
   it('reports, rather than throws, a descriptor with no JSON form', async () => {
     const error = spyOn(console, 'error').mockImplementation(() => {})
-    const unserialisable = tool({
+    const unserializable = tool({
       naturalLanguageProperties: { description: 'Acts.', inputSchema: { big: BigInt(1) }, outputSchema: {} },
     })
 
-    await render({ tool: unserialisable })
-    await render({ tool: unserialisable })
+    await render({ tool: unserializable })
+    await render({ tool: unserializable })
 
     expect(await listed()).toEqual([])
     expect(error).toHaveBeenCalledTimes(1)

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'bun:test'
 import type { Tool } from './webmcp'
 import {
   maxHostToolNameLength,
-  findCallableTool,
+  resolveCallableTool,
   isExposed,
   maxHostToolSchemaChars,
   toWireDescriptors,
@@ -44,6 +44,13 @@ describe('toWireDescriptors', () => {
         annotations: { readOnlyHint: true, title: 'Highlight' },
       },
     ])
+  })
+
+  it('rejects an array inputSchema, which the host would drop without a word', () => {
+    const { descriptors, rejected } = toWireDescriptors([tool({ inputSchema: [] })])
+
+    expect(descriptors).toEqual([])
+    expect(rejected).toEqual([{ name: 'highlight', reason: 'its inputSchema must be a JSON object, not an array' }])
   })
 
   it('skips a tool without natural language properties without reporting it', () => {
@@ -96,21 +103,31 @@ describe('toWireError', () => {
   })
 })
 
-describe('isExposed and findCallableTool', () => {
+describe('isExposed and resolveCallableTool', () => {
   it('hides a tool without natural language properties from both list and call', () => {
     const hidden = tool({ name: 'hidden', description: '', inputSchema: null })
     expect(isExposed(hidden)).toBe(false)
-    expect(findCallableTool([hidden], 'hidden')).toBeUndefined()
+    expect(resolveCallableTool([hidden], 'hidden')).toEqual({
+      failure: { content: 'The hidden tool is not available to Thunderbolt.', isError: true },
+    })
   })
 
-  it('refuses to call a tool the list would reject', () => {
+  it('refuses to call a tool the list would reject, and says why', () => {
     const oversized = tool({ name: 'big', inputSchema: { pad: 'x'.repeat(maxHostToolSchemaChars) } })
     expect(toWireDescriptors([oversized]).rejected.map(({ name }) => name)).toEqual(['big'])
-    expect(findCallableTool([oversized], 'big')).toBeUndefined()
+    const resolved = resolveCallableTool([oversized], 'big')
+    expect(resolved).toHaveProperty('failure.content', expect.stringContaining('not available to Thunderbolt'))
+    expect(resolved).toHaveProperty('failure.content', expect.stringContaining('character limit'))
+  })
+
+  it('reports a name nothing registered as not registered', () => {
+    expect(resolveCallableTool([tool()], 'ghost')).toEqual({
+      failure: { content: 'No tool named "ghost" is registered.', isError: true },
+    })
   })
 
   it('finds an exposed tool by name', () => {
     const wanted = tool({ name: 'wanted' })
-    expect(findCallableTool([tool(), wanted], 'wanted')).toBe(wanted)
+    expect(resolveCallableTool([tool(), wanted], 'wanted')).toEqual({ tool: wanted })
   })
 })

@@ -31,11 +31,8 @@ export {
   type TokenClaims,
 } from './bridge'
 export {
-  createWebMcpShim,
   exposedToHost,
   installWebMcp,
-  nativeWebMcp,
-  ToolEvent,
   type ModelContext,
   type NaturalLanguageProperties,
   type Tool,
@@ -46,7 +43,6 @@ export {
   type ToolManagerTool,
   type WebMcp,
 } from './webmcp'
-export { maxHostToolNameLength, maxHostToolSchemaChars } from './wire-tools'
 export { useRegisterTool } from './use-register-tool'
 export { useThunderbolt, type ThunderboltState } from './use-thunderbolt'
 export { elementAtPoint, type HighlightedElement, type Rect, type SelectionItem } from './selection-hit-test'

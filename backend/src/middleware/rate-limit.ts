@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { anonymousSignInPath, authBasePath, getSessionPath } from '@/auth/paths'
+import { anonymousSignInPath, authBasePath, deviceTokenPath, getSessionPath } from '@/auth/paths'
 import type { db as DbType } from '@/db/client'
 import { rateLimits } from '@/db/rate-limit-schema'
 import { extractClientIp, type TrustedProxy } from '@/utils/request'
@@ -18,17 +18,34 @@ type RateLimitTier =
   | 'inference'
   | 'pro'
   | 'auth'
+  | 'device-token'
   | 'integration-oauth'
   | 'anonymous-sign-in'
   | 'anonymous-sign-in-global'
   | 'captcha-challenge'
   | 'debug-transcript'
   | 'debug-transcript-intake'
-/** Tiers with a hardcoded limit; the anonymous sign-in and captcha challenge tiers are configured by the operator. */
-type FixedRateLimitTier = Exclude<RateLimitTier, 'anonymous-sign-in' | 'anonymous-sign-in-global' | 'captcha-challenge'>
-export type UserRateLimitTier = Exclude<FixedRateLimitTier, 'auth'>
+  | 'admin-pass'
+  | 'scim'
+  | 'scim-auth-failure'
+  | 'scim-failure-record'
+  | 'audit-admin-denied'
+  | 'audit-client-event'
+/** Tiers whose limit the caller passes: operator-configured, or sized by the module that owns them. */
+type ConfiguredRateLimitTier =
+  | 'anonymous-sign-in'
+  | 'anonymous-sign-in-global'
+  | 'captcha-challenge'
+  | 'scim'
+  | 'scim-auth-failure'
+  | 'scim-failure-record'
+  | 'audit-admin-denied'
+  | 'audit-client-event'
+/** Tiers with a hardcoded limit. */
+type FixedRateLimitTier = Exclude<RateLimitTier, ConfiguredRateLimitTier>
+export type UserRateLimitTier = Exclude<FixedRateLimitTier, 'auth' | 'device-token'>
 
-type RateLimitTierConfig = {
+export type RateLimitTierConfig = {
   max: number
   durationSecs: number
 }
@@ -50,9 +67,13 @@ const tierConfigs = {
   inference: { max: 60, durationSecs: 60 },
   pro: { max: 100, durationSecs: 60 },
   auth: { max: 10, durationSecs: 60 },
+  // Sized for the CLI's polling; the arithmetic is in docs/self-hosting/configuration.md ("Tokens and CLI sign-in").
+  'device-token': { max: 60, durationSecs: 60 },
   'integration-oauth': { max: 30, durationSecs: 60 },
   'debug-transcript': { max: 10, durationSecs: 60 * 60 },
   'debug-transcript-intake': { max: 600, durationSecs: 60 * 60 },
+  // A client mints about once every 4.5 minutes per tab.
+  'admin-pass': { max: 30, durationSecs: 60 },
 } satisfies Record<FixedRateLimitTier, RateLimitTierConfig>
 
 /** Create a rate-limiter-flexible instance for a specific tier. */
@@ -176,7 +197,7 @@ const createIpRateLimitMiddleware = (
  */
 type TierArgs =
   | [tier: FixedRateLimitTier]
-  | [tier: 'captcha-challenge' | 'anonymous-sign-in-global', config: RateLimitTierConfig]
+  | [tier: Exclude<ConfiguredRateLimitTier, 'anonymous-sign-in'>, config: RateLimitTierConfig]
 
 /** Create the limiter for a tier, from `tierConfigs` or the caller's operator config. */
 const createTierLimiter = (database: typeof DbType, ...args: TierArgs) =>
@@ -195,36 +216,41 @@ export const createIpTierRateLimit = (database: typeof DbType, settings: IpRateL
 export const createAuthIpRateLimit = (database: typeof DbType, settings: IpRateLimitSettings) =>
   createIpTierRateLimit(database, settings, 'auth')
 
-const anonymousSignInMountPath = `${authBasePath}${anonymousSignInPath}`
 const getSessionMountPath = `${authBasePath}${getSessionPath}`
 
-/** Exact match, as Better Auth routes it: a trailing slash or lookalike prefix is a 404 there. */
-const isAnonymousSignIn = (request: Request) => new URL(request.url).pathname === anonymousSignInMountPath
-
-/** GET with an exact path match, like `isAnonymousSignIn`; the app only ever GETs it. */
-const isGetSession = (request: Request) =>
-  request.method === 'GET' && new URL(request.url).pathname === getSessionMountPath
+/** SCIM has its own per-connection budget (createScimRequestHandler), so it skips the auth tiers. */
+const scimMountPath = `${authBasePath}/scim/v2`
+const isScim = (pathname: string) => pathname === scimMountPath || pathname.startsWith(`${scimMountPath}/`)
 
 /**
  * IP rate limit for the Better Auth mount. Anonymous sign-in draws from its own
  * operator-configured 'anonymous-sign-in' bucket so raising it never loosens any other
  * auth route. GET get-session is exempt: the app calls it on every boot, reconnect and
  * cross-tab session change, so visitors sharing one IP would exhaust 'auth' between them,
- * and Better Auth's own '/get-session' rule still limits it. Everything else draws from the fixed 'auth' tier.
+ * and Better Auth's own '/get-session' rule still limits it. The CLI's RFC 8628 '/device/token'
+ * polling draws from its own 'device-token' bucket, so a login in progress never starves the
+ * browser's sign-in and approval calls from the same IP. Everything else draws from the fixed 'auth' tier.
  * The deployment-wide 'anonymous-sign-in-global' budget is charged later, in the auth
- * before-hook, once the captcha has passed.
+ * before-hook, once the captcha has passed. SCIM is exempt: an IdP's sync would exhaust 'auth'
+ * within seconds, and SCIM has its own budget.
  */
 export const createAuthPluginIpRateLimit = (database: typeof DbType, settings: AuthPluginIpRateLimitSettings) => {
   if (!settings.enabled) {
     return new Elysia()
   }
   const authLimiter = createLimiter(database, 'auth', tierConfigs.auth)
-  const anonymousSignInLimiter = createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)
+  // Exact paths, as Better Auth routes them: a trailing slash or lookalike prefix is a 404 there.
+  const limiterByPath = new Map([
+    [`${authBasePath}${anonymousSignInPath}`, createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)],
+    [`${authBasePath}${deviceTokenPath}`, createLimiter(database, 'device-token', tierConfigs['device-token'])],
+  ])
   return createIpRateLimitMiddleware((request) => {
-    if (isGetSession(request)) {
+    const { pathname } = new URL(request.url)
+    // Only GET is exempt, the one method the app uses for it.
+    if ((request.method === 'GET' && pathname === getSessionMountPath) || isScim(pathname)) {
       return null
     }
-    return isAnonymousSignIn(request) ? anonymousSignInLimiter : authLimiter
+    return limiterByPath.get(pathname) ?? authLimiter
   }, settings.trustedProxy)
 }
 
@@ -247,4 +273,47 @@ export const createRateLimitConsumer = (
   }
   const limiter = createTierLimiter(database, ...args)
   return (key, set) => consumeOrReject(limiter, key, set)
+}
+
+/** Counts only failures: `check` refuses a key that used its budget, `record` spends one point. */
+export type FailureRateLimit = {
+  check: (key: string, set: RateLimitSet) => Promise<{ error: string } | undefined>
+  record: (key: string) => Promise<void>
+}
+
+/**
+ * A budget charged only by failed attempts (a rejected credential, say), so a client that keeps
+ * succeeding never meets it.
+ */
+export const createFailureRateLimit = (
+  database: typeof DbType,
+  settings: RateLimitSettings,
+  ...args: TierArgs
+): FailureRateLimit | null => {
+  if (!settings.enabled) {
+    return null
+  }
+  const limiter = createTierLimiter(database, ...args)
+  return {
+    check: async (key, set) => {
+      const res = await limiter.get(key)
+      if (!res || res.consumedPoints < limiter.points) {
+        return undefined
+      }
+      const resetSecs = Math.ceil(res.msBeforeNext / 1000)
+      set.status = 429
+      set.headers['Retry-After'] = String(resetSecs)
+      setRateLimitHeaders(set.headers, limiter.points, 0, resetSecs)
+      return { error: 'Too many requests. Please try again later.' }
+    },
+    record: async (key) => {
+      try {
+        await limiter.consume(key)
+      } catch (err) {
+        if (!(err instanceof RateLimiterRes)) {
+          throw err
+        }
+      }
+    },
+  }
 }

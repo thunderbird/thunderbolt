@@ -7,6 +7,8 @@ import { Plug, Plus } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
+import { MemoryProviderLogo } from '@/components/memory-provider-logo'
+import { getMemoryMcpProvider } from '@/memory/providers'
 import { SettingsListBody, SettingsListPane, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { StatusIndicator, type StatusState } from '@/components/status-indicator'
 import { Button } from '@/components/ui/button'
@@ -19,6 +21,7 @@ import type { McpServer } from '@/types'
 import { serverDisplayName, serverMatchesQuery } from './display'
 import { ProviderConnectionIcon } from './provider-connection-icon'
 import { getProviderDefinition } from '@/providers/registry'
+import { isConnectionUsable } from '@/providers/credentials'
 import type { ProviderConnection } from '@/providers/types'
 import type { Integration } from './types'
 
@@ -119,21 +122,31 @@ const ServerRow = ({
   const { t } = useLingui()
   const title = serverDisplayName(server)
   const isEnabled = server.enabled === 1
+  const memoryProvider = getMemoryMcpProvider(server.url)
   return (
     <li>
       <ConnectionRow
         contextMenu={{ onEdit, onRemove: onDelete }}
         title={title}
-        leading={<StatusIndicator status={isEnabled ? status : 'neutral'} size="sm" />}
+        leading={
+          memoryProvider ? (
+            <MemoryProviderLogo provider={memoryProvider.id} className="size-5" />
+          ) : (
+            <StatusIndicator status={isEnabled ? status : 'neutral'} size="sm" />
+          )
+        }
         isActive={isActive}
         isDimmed={!isEnabled}
         onSelect={onSelect}
         trailing={
-          <Switch
-            checked={isEnabled}
-            onCheckedChange={onToggleEnabled}
-            aria-label={isEnabled ? t`Disable ${title}` : t`Enable ${title}`}
-          />
+          <span className="flex items-center gap-3">
+            {memoryProvider && <StatusIndicator status={isEnabled ? status : 'neutral'} size="sm" />}
+            <Switch
+              checked={isEnabled}
+              onCheckedChange={onToggleEnabled}
+              aria-label={isEnabled ? t`Disable ${title}` : t`Enable ${title}`}
+            />
+          </span>
         }
       />
     </li>
@@ -262,32 +275,35 @@ export const ConnectionsList = ({
                   />
                 ),
               })),
-              ...filteredProviders.map((provider) => ({
-                name: provider.name,
-                row: (
-                  <li key={`${provider.id}:${areProvidersReady}`}>
-                    <ConnectionRow
-                      contextMenu={{
-                        onEdit: () => onEditProvider(provider.id),
-                        onRemove: () => onRemoveProvider(provider.id),
-                      }}
-                      title={provider.name}
-                      leading={<ProviderConnectionIcon provider={provider.provider} />}
-                      isActive={activeKey === `provider:${provider.id}`}
-                      isDimmed={!provider.enabled || !provider.connected}
-                      onSelect={() => onSelectProvider(provider.id)}
-                      trailing={
-                        <Switch
-                          checked={provider.enabled === 1}
-                          onCheckedChange={(next) => onToggleProvider(provider.id, next)}
-                          disabled={!areProvidersReady || isProviderTogglePending}
-                          aria-label={provider.enabled ? t`Disable ${provider.name}` : t`Enable ${provider.name}`}
-                        />
-                      }
-                    />
-                  </li>
-                ),
-              })),
+              ...filteredProviders.map((provider) => {
+                const isUsable = isConnectionUsable(provider)
+                return {
+                  name: provider.name,
+                  row: (
+                    <li key={`${provider.id}:${areProvidersReady}`}>
+                      <ConnectionRow
+                        contextMenu={{
+                          onEdit: () => onEditProvider(provider.id),
+                          onRemove: () => onRemoveProvider(provider.id),
+                        }}
+                        title={provider.name}
+                        leading={<ProviderConnectionIcon provider={provider.provider} />}
+                        isActive={activeKey === `provider:${provider.id}`}
+                        isDimmed={!isUsable}
+                        onSelect={() => onSelectProvider(provider.id)}
+                        trailing={
+                          <Switch
+                            checked={isUsable}
+                            onCheckedChange={(next) => onToggleProvider(provider.id, next)}
+                            disabled={!areProvidersReady || isProviderTogglePending}
+                            aria-label={isUsable ? t`Disable ${provider.name}` : t`Enable ${provider.name}`}
+                          />
+                        }
+                      />
+                    </li>
+                  ),
+                }
+              }),
               ...filteredServers.map((server) => ({
                 name: serverDisplayName(server),
                 row: (

@@ -63,6 +63,8 @@ import type { AppHarness } from '@shared/agent-core'
 import { prepareBuiltInConversation, type BuiltInConversationDeps } from './built-in-conversation'
 import type { BuildAppHarnessOptions, PiModelDescriptor } from '@shared/agent-core'
 import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
+import { askStorageKeys } from '@/widgets/ask/lib'
+import { collectMessageAsks } from '@/widgets/ask/message-asks'
 import { createPromptParts, type PromptParams } from '@/ai/prompt'
 import {
   FileError,
@@ -745,6 +747,7 @@ describe('resolvePiModel — Tinfoil', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -798,6 +801,7 @@ describe('createBuiltInAdapter engine telemetry', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -838,6 +842,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -869,6 +874,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -906,6 +912,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: { weather: {} as never },
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -927,6 +934,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [{ name: 'weather' } as AgentTool],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -951,6 +959,217 @@ describe('createBuiltInAdapter persistent harness', () => {
 
     expect(activeToolNames).toEqual([[]])
     expect(aiFetch).toHaveBeenCalledTimes(0)
+  })
+
+  it('keeps connection tools inactive until load_tools loads them, in history or mid-turn', async () => {
+    const model = tinfoilModel({ toolUsage: 1 })
+    const toolNames = ['weather', 'load_tools', 'notion_search', 'notion_fetch', 'notion_create']
+    const config = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: Object.fromEntries(toolNames.map((name) => [name, {} as never])),
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set(['notion_search', 'notion_fetch', 'notion_create']),
+      stableSystemPrompt: 'stable',
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+    } satisfies PreparedAiRequestConfig
+    const active = { names: [] as string[] }
+    const activeCalls: string[][] = []
+    let toolResult: ((event: unknown) => Promise<unknown>) | undefined
+    const harness = {
+      ...compactionStub,
+      getTools: () => [{ name: 'read' } as AgentTool],
+      getActiveTools: () => active.names.map((name) => ({ name }) as AgentTool),
+      setTools: async (_tools: AgentTool[], names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      setActiveTools: async (names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      prompt: async () => {
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_fetch', 'nope'] }, isError: false })
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_create'] }, isError: true })
+      },
+      waitForIdle: async () => {},
+      on: (type: string, handler: (event: unknown) => Promise<unknown>) => {
+        if (type === 'tool_result') {
+          toolResult = handler
+        }
+        return () => {
+          toolResult = undefined
+        }
+      },
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    }
+    const agentCore = {
+      ...tinfoilAgentCore,
+      buildAppHarness: async () => harness as never,
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => toolNames.map((name) => ({ name }) as AgentTool),
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: async (controller) => {
+            await runPrompt()
+            controller.close()
+          },
+        }),
+    } as never
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      aiFetch: mock(async () => new Response('legacy')),
+      loadAgentCore: async () => agentCore,
+      prepareConfig: async () => config,
+      getSystemTinfoilClient: async () => createAttestedClient(),
+    })
+    const loadPart = {
+      type: 'tool-load_tools',
+      toolCallId: 'call-1',
+      state: 'output-available',
+      input: { names: ['notion_search'] },
+      output: { loaded: ['notion_search'], notFound: [] },
+    }
+
+    const response = await adapter.fetch(
+      {
+        body: JSON.stringify({
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'search notion' }] },
+            { id: 'a1', role: 'assistant', parts: [loadPart, { type: 'text', text: 'found it' }] },
+            { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'open it' }] },
+          ],
+        }),
+      },
+      tinfoilContext(model),
+    )
+    await response.text()
+
+    expect(activeCalls).toEqual([
+      ['read', 'weather', 'load_tools', 'notion_search'],
+      ['read', 'weather', 'load_tools', 'notion_search', 'notion_fetch'],
+    ])
+    expect(toolResult).toBeUndefined()
+  })
+
+  it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {
+    const model = {
+      id: 'model-1',
+      name: 'Claude',
+      provider: 'anthropic',
+      model: 'claude-opus-4-8',
+      apiKey: 'sk-a',
+      toolUsage: 1,
+    } as Model
+    const config = (index: number): PreparedAiRequestConfig => ({
+      model,
+      profile: null,
+      supportsTools: false,
+      sourceCollector: [],
+      toolset: {},
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
+      stableSystemPrompt: 'stable prompt',
+      volatileSystemPrompt: `timestamp ${index}`,
+      embeddedSurface: null,
+    })
+    let sends = 0
+    const prepareConfig = mock(async () => config(++sends))
+    let systemPrompt: (() => string) | undefined
+    const harness: AppHarness = {
+      ...compactionStub,
+      getTools: () => [],
+      getActiveTools: () => [],
+      steer: async () => {},
+      setTools: async () => {},
+      setActiveTools: async () => {},
+      prompt: async () => {},
+      waitForIdle: async () => {},
+      on: () => () => {},
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    } as never
+    const agentCore = {
+      isKnownAnthropicModel: () => true,
+      buildAppHarness: async (options: BuildAppHarnessOptions) => {
+        systemPrompt = options.systemPrompt as () => string
+        return harness
+      },
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            void runPrompt().then(() => controller.close())
+          },
+        }),
+    } as never
+    const quiz = `<widget:ask mode="single" prompt="Which protocol sends mail?" options='[{"id":"a","text":"SMTP","isCorrect":true},{"id":"b","text":"IMAP"}]' />`
+    const [quizKey] = askStorageKeys(collectMessageAsks([quiz]).asks)
+    const caches: Record<string, Record<string, unknown>> = {}
+    const readMessageCache = mock(async (messageId: string) => caches[messageId])
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      loadAgentCore: async () => agentCore,
+      prepareConfig: prepareConfig as NonNullable<BuiltInAdapterOptions['prepareConfig']>,
+      readMessageCache,
+    })
+    const context: AgentAdapterContext = {
+      threadId: 'thread-ask',
+      selectedModel: model,
+      mcpClients: [],
+      reconnectClient: async () => null,
+      httpClient: {},
+      getProxyFetch: () => noopFetch,
+      onAcpSessionId: async () => {},
+      regenerationRevision: 0,
+      webToolBudget: createWebToolBudget('auto'),
+    } as never
+    const send = async (messages: unknown[]) => {
+      const response = await adapter.fetch({ body: JSON.stringify({ messages }) }, context)
+      await response.text()
+    }
+    const quizMessage = { id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: quiz }] }
+
+    // A thread without asks reads no cache and gets no note.
+    await send([{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] }])
+    expect(readMessageCache).not.toHaveBeenCalled()
+    expect(systemPrompt?.()).not.toContain('## Interactive questions')
+
+    await send([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+      quizMessage,
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'what did I answer?' }] },
+    ])
+    expect(systemPrompt?.()).toContain('1. "Which protocol sends mail?" — not answered yet')
+
+    caches.quiz = {
+      [quizKey]: {
+        prompt: 'Which protocol sends mail?',
+        mode: 'single',
+        selectedIds: ['a'],
+        chosen: ['SMTP'],
+        matched: true,
+      },
+    }
+    await send([
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+      quizMessage,
+      { id: 'u3', role: 'user', parts: [{ type: 'text', text: 'what did I put for question 1?' }] },
+    ])
+    const prompt = systemPrompt?.() ?? ''
+    expect(prompt).toContain('1. "Which protocol sends mail?" — answered "SMTP" (matches the designated answer)')
+    // After the timestamp, so the cacheable prefix stays put.
+    expect(prompt.indexOf('timestamp 3')).toBeLessThan(prompt.indexOf('## Interactive questions'))
   })
 
   it('refreshes prompt/tools, rebuilds for regeneration, and applies the Pi web-budget floor', async () => {
@@ -984,6 +1203,7 @@ describe('createBuiltInAdapter persistent harness', () => {
           },
         ],
         mcpToolsMetadata: undefined,
+        connectionToolNames: new Set<string>(),
         stableSystemPrompt: 'stable prompt',
         volatileSystemPrompt: `timestamp ${index + 1}`,
         embeddedSurface: null,
@@ -1047,6 +1267,7 @@ describe('createBuiltInAdapter persistent harness', () => {
         toPiCalls.push(toolset)
         return Object.keys(toolset).map((name) => ({ name }) as AgentTool)
       },
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: (controller) => {
@@ -1229,6 +1450,7 @@ const createBudgetAdapter = (
       },
     ],
     mcpToolsMetadata: undefined,
+    connectionToolNames: new Set<string>(),
     stableSystemPrompt: 'Complete the report.',
     volatileSystemPrompt: 'Now.',
     embeddedSurface: null,
@@ -1654,6 +1876,7 @@ describe('createBuiltInAdapter stop', () => {
       toolset: {} as PreparedAiRequestConfig['toolset'],
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: 'volatile prompt',
       embeddedSurface: null,
@@ -1676,6 +1899,7 @@ describe('createBuiltInAdapter stop', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<unknown>,
@@ -1914,6 +2138,7 @@ describe('Mini App reads on the persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: 'mini-app',
@@ -1937,9 +2162,11 @@ describe('Mini App reads on the persistent harness', () => {
     const agentCore = {
       ...tinfoilAgentCore,
       buildAppHarness: async () => harness as never,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<void>,
@@ -2006,6 +2233,7 @@ describe('attachments in the harness workspace', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -2034,6 +2262,7 @@ describe('attachments in the harness workspace', () => {
         return failures
       },
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -2136,6 +2365,7 @@ describe('built-in adapter lifetime ownership', () => {
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
     }
     const listeners = new Set<(event: AgentHarnessEvent) => void>()
     const run = Promise.withResolvers<void>()

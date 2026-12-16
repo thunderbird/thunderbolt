@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
-import { Trans } from '@lingui/react/macro'
+import { Trans, useLingui } from '@lingui/react/macro'
 import { Button } from '@/components/ui/button'
 import { InputOTP, InputOTPSlots } from '@/components/ui/input-otp'
 import { stepUpOtpLength } from '@/lib/constants'
@@ -66,6 +66,7 @@ export const StepUpCodeDialog = ({
   onSubmit,
   onCancel,
 }: StepUpCodeDialogProps) => {
+  const { t } = useLingui()
   return (
     <AlertDialog open={open} onOpenChange={(isOpen) => !isOpen && !isBusy && onCancel()}>
       {/* sm:max-w-md matches the sign-in modal, so the OTP slots render at the
@@ -85,6 +86,7 @@ export const StepUpCodeDialog = ({
           onComplete={submitOnComplete ? onSubmit : undefined}
           disabled={isBusy}
           autoFocus
+          aria-label={t`Verification code`}
           autoComplete="one-time-code"
           data-1p-ignore
           data-lpignore="true"

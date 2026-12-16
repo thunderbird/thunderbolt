@@ -60,15 +60,20 @@ import {
   supersededAppContextOutput,
 } from '@/mini-apps/mini-app-context-note'
 import { webToolNames } from '@/lib/tools'
+import { loadedToolNamesFromCalls, loadedToolNamesFromHistory, selectActiveToolNames } from '@/ai/load-tools-tool'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
 import { getAuthToken } from '@/lib/auth-token'
-import { appVersionHeader } from '@/lib/app-version'
+import { appVersionHeader, getAppVersion } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { handleSessionRejected } from '@/lib/session-rejected'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
 import type { ModelProfile, ThunderboltUIMessage, UIMessageMetadata } from '@/types'
+import { getMessageCache } from '@/dal/chat-messages'
+import { getDb } from '@/db/database'
+import { loadPerSendNotes } from '@/ai/per-send-notes'
+import type { ReadMessageCache } from '@/widgets/ask/message-asks'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { getPlatform } from '@/lib/platform'
 import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn } from '@shared/agent-core'
@@ -87,7 +92,7 @@ import {
 } from '@/ai/tinfoil-client'
 import { prepareBuiltInConversation, prepareBuiltInHistory } from './built-in-conversation'
 import { isPiModelCandidate } from './built-in-model-support'
-import { managedAnthropicCatalogId } from '@/ai/managed-model-id'
+import { managedAnthropicCatalog } from '@/ai/managed-model-id'
 
 /** The type of the lazily-imported Pi engine module. A pure type reference — it
  *  resolves the module's shape for the compiler without emitting a runtime
@@ -144,6 +149,8 @@ export type BuiltInAdapterOptions = {
   prepareConfig?: typeof prepareAiRequestConfig
   /** Attachment/history preparation injection for adapter-level tests. */
   prepareConversation?: typeof prepareBuiltInConversation
+  /** Message-cache reader for the ask note; tests inject one instead of a database. */
+  readMessageCache?: ReadMessageCache
   /** Attested-client seams for adapter tests. */
   getSystemTinfoilClient?: typeof getSystemTinfoilClient
   getTinfoilClient?: typeof getTinfoilClient
@@ -241,7 +248,7 @@ const fetchTinfoil = async (
  *  thinking level is derived from the model's profile for both families. */
 export const resolvePiModel = async (
   agentCore: AgentCoreModule,
-  context: AgentAdapterContext,
+  context: Pick<AgentAdapterContext, 'selectedModel' | 'getProxyFetch' | 'telemetry'>,
   profile: ModelProfile | null,
   options: TinfoilClientOptions = {},
 ): Promise<ResolvedPiModel | null> => {
@@ -366,7 +373,7 @@ export const resolvePiModel = async (
     }
   }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
-    const catalogModelId = managedAnthropicCatalogId(model.model)
+    const { catalogModelId, thinkingLevelMap } = managedAnthropicCatalog(model.model)
     if (!agentCore.isKnownAnthropicModel(catalogModelId)) {
       return null
     }
@@ -376,6 +383,7 @@ export const resolvePiModel = async (
         kind: 'anthropic',
         modelId: model.model,
         catalogModelId,
+        thinkingLevelMap,
         baseURL: connection.baseURL,
         contextWindow: model.contextWindow ?? undefined,
         apiKey: connection.apiKey,
@@ -467,19 +475,26 @@ export const harnessSignature = (
   ])
 }
 
-/** Compose Pi's cacheable prompt prefix while keeping the per-send timestamp last. */
+/** Compose Pi's cacheable prompt prefix while keeping the per-send parts last: the
+ *  volatile prompt (timestamp), then `notes` (voice mode, the ask note). */
 // Unlike assembleBuiltInModelInput, ACP harness deliberately keeps Pi's single-string system prompt shape.
 // Exported so tests can assert the real stable prompt survives into this engine's shape.
-export const composeAppHarnessSystemPrompt = (config: AppHarnessSystemPromptConfig): string => {
+export const composeAppHarnessSystemPrompt = (
+  config: AppHarnessSystemPromptConfig,
+  notes: readonly string[] = [],
+): string => {
   const platform = getPlatform()
   const environment = platform === 'web' || platform === 'ios' || platform === 'android' ? platform : 'desktop'
   const clientIdentity = buildClientIdentityBlock({
     environment,
-    appVersion: import.meta.env.VITE_APP_VERSION,
+    appVersion: getAppVersion(),
   })
   const environmentBlock = config.supportsTools ? `\n\n${appHarnessEnvironmentPrompt}` : ''
-  return `${config.stableSystemPrompt}\n\n${clientIdentity}${environmentBlock}\n\n${config.volatileSystemPrompt}`
+  const volatile = [config.volatileSystemPrompt, ...notes].join('\n\n')
+  return `${config.stableSystemPrompt}\n\n${clientIdentity}${environmentBlock}\n\n${volatile}`
 }
+
+const readMessageCacheFromDb: ReadMessageCache = async (messageId) => (await getMessageCache(getDb(), messageId))?.cache
 
 /** Build a thread's harness from the lazily-loaded engine and bind it to the
  *  thread's isolated workspace with resolved model + thinking level. Per-send app
@@ -493,9 +508,10 @@ const buildHarnessRecord = async (
   resolved: ResolvedPiModel,
   history: readonly SeedTurn[],
   config: AppHarnessSystemPromptConfig,
+  notes: readonly string[],
   compaction?: CompactionCheckpoint,
 ): Promise<HarnessRecord> => {
-  const systemPrompt = { current: composeAppHarnessSystemPrompt(config) }
+  const systemPrompt = { current: composeAppHarnessSystemPrompt(config, notes) }
   const harness = await agentCore.buildAppHarness({
     model: resolved.descriptor,
     systemPrompt: () => systemPrompt.current,
@@ -507,26 +523,48 @@ const buildHarnessRecord = async (
   return { harness, baseTools: harness.getTools(), systemPrompt }
 }
 
-/** Refresh per-send prompt and app/MCP tool closures on a persistent harness. */
+/** Refresh per-send prompt and app/MCP tool closures on a persistent harness.
+ *  Connection tools start inactive unless an earlier turn in `messages` loaded them. */
 const prepareHarnessForSend = async (
   agentCore: AgentCoreModule,
   record: HarnessRecord,
   config: PreparedAiRequestConfig,
+  messages: readonly ThunderboltUIMessage[],
+  notes: readonly string[],
 ): Promise<void> => {
-  record.systemPrompt.current = composeAppHarnessSystemPrompt(config)
+  record.systemPrompt.current = composeAppHarnessSystemPrompt(config, notes)
   const tools = await agentCore.toPiAgentTools(config.toolset)
   const allTools = [...record.baseTools, ...tools]
-  const activeToolNames = config.model.toolUsage === 0 ? [] : allTools.map((tool) => tool.name)
+  const activeToolNames =
+    config.model.toolUsage === 0
+      ? []
+      : selectActiveToolNames(
+          allTools.map((tool) => tool.name),
+          config.connectionToolNames,
+          loadedToolNamesFromHistory(messages, config.connectionToolNames),
+        )
   await record.harness.setTools(allTools, activeToolNames)
 }
 
-/** Estimate prompt/schema overhead when restored history has no provider usage yet. */
-const estimateHarnessOverhead = (record: HarnessRecord): number => {
-  const tools = record.harness
-    .getActiveTools()
-    .map(({ name, description, parameters }) => ({ name, description, parameters }))
-  return Math.ceil((record.systemPrompt.current.length + JSON.stringify(tools).length) / 3)
+/** Activate connection tools as `load_tools` calls succeed during a turn. Returns the unsubscribe. */
+const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlySet<string>): (() => void) => {
+  if (connectionToolNames.size === 0) {
+    return () => undefined
+  }
+  return harness.on('tool_result', async (event) => {
+    const loaded = event.isError ? [] : loadedToolNamesFromCalls([event], connectionToolNames)
+    if (loaded.length === 0) {
+      return undefined
+    }
+    const active = harness.getActiveTools().map(({ name }) => name)
+    await harness.setActiveTools([...new Set([...active, ...loaded])])
+    return undefined
+  })
 }
+
+/** Estimate prompt/schema overhead when restored history has no provider usage yet. */
+const estimateHarnessOverhead = (agentCore: AgentCoreModule, record: HarnessRecord): number =>
+  agentCore.estimatePromptOverhead(record.systemPrompt.current, record.harness.getActiveTools())
 
 /**
  * Supersede earlier Mini App `get_app_context` results in what the model sees
@@ -709,6 +747,7 @@ const fetchViaHarness = async (
   loadAgentCore: () => Promise<AgentCoreModule>,
   prepareConfig: typeof prepareAiRequestConfig,
   prepareConversation: typeof prepareBuiltInConversation,
+  readMessageCache: ReadMessageCache,
   tinfoilOptions: TinfoilClientOptions,
 ): Promise<Response> => {
   const debugTraceId = context.debugTranscriptTraceId
@@ -756,9 +795,12 @@ const fetchViaHarness = async (
     workspace: config.supportsTools,
   })
   init.signal?.throwIfAborted()
+  // Read every send, like the volatile prompt: an answer given since the last turn must reach this one.
+  const notes = await loadPerSendNotes(messages, readMessageCache)
+  init.signal?.throwIfAborted()
   if (debugTraceId) {
     recordDebugTranscriptSystemPrompts(context.threadId, debugTraceId, [
-      composeAppHarnessSystemPrompt(config),
+      composeAppHarnessSystemPrompt(config, notes),
       ...skillInstructions,
     ])
   }
@@ -777,7 +819,7 @@ const fetchViaHarness = async (
     previousUserId,
     () => {
       init.signal?.throwIfAborted()
-      return buildHarnessRecord(agentCore, context, resolved, history, config, compaction)
+      return buildHarnessRecord(agentCore, context, resolved, history, config, notes, compaction)
     },
     () => agentCore.removeAgentWorkspace(context.threadId),
   )
@@ -785,7 +827,7 @@ const fetchViaHarness = async (
   init.signal?.throwIfAborted()
   await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
   init.signal?.throwIfAborted()
-  await prepareHarnessForSend(agentCore, record, config)
+  await prepareHarnessForSend(agentCore, record, config, messages, notes)
   init.signal?.throwIfAborted()
   // Not fatal: workspace copies are a cache of IndexedDB and the prompt keeps the preview.
   const failures = await agentCore.writeAgentWorkspaceFiles(context.threadId, files)
@@ -812,24 +854,25 @@ const fetchViaHarness = async (
           throw new Error('Web tool budget exhausted. Retry manually to start a new research attempt.')
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
-        const removeContext = harness.on('context', async ({ messages }) => {
-          const prepared = await harness.compaction.prepareRequest(messages, {
-            signal: init.signal ?? undefined,
-            overheadTokens: estimateHarnessOverhead(record),
-            onStatus: (status) => {
-              // Stop may close the UI stream before the checkpoint is published.
-              // Rebuild from saved history next time, including after failed saves.
-              if (status === 'compacted') {
-                cached.signature = null
-              }
-              context.onCompactionStatus?.(status)
-            },
-            transformMessage,
-          })
-          return {
-            messages: prepared.map(transformMessage),
-          }
-        })
+        const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
+        const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
+          signal: init.signal ?? undefined,
+          overheadTokens: estimateHarnessOverhead(agentCore, record),
+          onStatus: (event) => {
+            // Stop may close the UI stream before the checkpoint is published.
+            // Rebuild from saved history next time, including after failed saves.
+            if (event.status === 'compacted') {
+              cached.signature = null
+            }
+            // A summary outage lets a prompt that still fits carry on, so this log is
+            // its only trace. A rethrown failure is reported by the turn's own error.
+            if (event.status === 'failed' && !event.rethrown) {
+              console.warn('Automatic context compaction failed', event.error)
+            }
+            context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
+          },
+          transformMessage,
+        }))
         const removeCheckpoint = harness.subscribe(async (event) => {
           if (
             (event.type === 'turn_end' || event.type === 'agent_end') &&
@@ -850,6 +893,7 @@ const fetchViaHarness = async (
           throw error
         } finally {
           removeBudgetFloor()
+          removeToolLoader()
           removeContext()
           removeCheckpoint()
         }
@@ -940,6 +984,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
         loadAgentCore,
         prepareConfig,
         prepareConversation,
+        options.readMessageCache ?? readMessageCacheFromDb,
         options,
       )
     }
@@ -1009,7 +1054,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
       lastUserId,
       () => {
         init.signal?.throwIfAborted()
-        return buildHarnessRecord(agentCore, context, resolved, history, config, compaction)
+        return buildHarnessRecord(agentCore, context, resolved, history, config, [], compaction)
       },
       () => agentCore.removeAgentWorkspace(context.threadId),
     )
@@ -1024,7 +1069,8 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     init.signal?.throwIfAborted()
     await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
     init.signal?.throwIfAborted()
-    await prepareHarnessForSend(agentCore, record, config)
+    // Compaction summarises history; the per-send notes belong to a reply turn.
+    await prepareHarnessForSend(agentCore, record, config, messages, [])
     init.signal?.throwIfAborted()
     const failures = await agentCore.writeAgentWorkspaceFiles(context.threadId, files)
     init.signal?.throwIfAborted()
@@ -1038,8 +1084,8 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     return record.harness.compaction.compact({
       instructions,
       signal: init.signal ?? undefined,
-      onStatus: context.onCompactionStatus,
-      overheadTokens: estimateHarnessOverhead(record),
+      onStatus: (event) => context.onCompactionStatus?.(agentCore.toCompactionStatus(event)),
+      overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })
   }

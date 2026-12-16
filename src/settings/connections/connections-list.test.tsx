@@ -13,6 +13,7 @@ import { getClock } from '@/testing-library'
 import type { McpServer } from '@/types'
 import { ConnectionsList } from './connections-list'
 import type { Integration } from './types'
+import { memoryMcpProviders } from '@/memory/providers'
 
 const thunderbolt: Integration = {
   id: 'thunderbolt',
@@ -129,11 +130,31 @@ describe('ConnectionsList empty state', () => {
     expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
   })
 
+  it.each([
+    { enabled: 1, connected: true, checked: true },
+    { enabled: 0, connected: true, checked: false },
+    { enabled: 1, connected: false, checked: false },
+    { enabled: 0, connected: false, checked: false },
+  ])('shows a provider switch on only when it is usable on this device (%j)', ({ checked, ...state }) => {
+    renderList({ aiProviders: [{ ...provider, ...state }] })
+    const name = checked ? 'Disable Work Otari' : 'Enable Work Otari'
+    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', String(checked))
+  })
+
   it.each([0, 1])('treats an MCP-only list as populated even when disconnected (enabled: %i)', (enabled) => {
     renderList({ servers: [{ ...server, enabled }] })
     expect(screen.getByRole('button', { name: 'Open Team tools' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
     expect(screen.queryByText('Add your first server')).not.toBeInTheDocument()
+  })
+
+  it.each(memoryMcpProviders)('shows the $name logo for its endpoint even when the connection is renamed', (memory) => {
+    renderList({ servers: [{ ...server, name: 'My memory account', url: memory.url }] })
+    const row = screen.getByRole('button', { name: 'Open My memory account' })
+    const image = row.querySelector('img')
+    expect(image?.getAttribute('src')).toContain(memory.id)
+    expect(image).toHaveAttribute('alt', '')
+    expect(screen.getByRole('switch', { name: 'Disable My memory account' })).toBeEnabled()
   })
 
   it.each([{ integrations: [] }, { integrations: [thunderbolt] }])(

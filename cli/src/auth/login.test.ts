@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import type { CliAuth, DeviceGrantPresentation, SessionCredential } from '../provider-runtime/types.ts'
+import { AppVersionUnsupportedError } from '../update/version-gate.ts'
 import type { DeviceCodeResponse } from './device-grant.ts'
 import { performLogin, type LoginDeps } from './login.ts'
 
@@ -169,6 +170,19 @@ describe('performLogin', () => {
 
     expect(events).toEqual(['verification', 'waiting', 'error'])
     expect(statuses.map(({ status }) => status)).toEqual(['waiting', 'error'])
+  })
+
+  it('leaves a version rejection during registration to the entrypoint, so it is explained once', async () => {
+    const rejection = new AppVersionUnsupportedError('9.0.0')
+    const { deps, events } = createLoginDeps({
+      ensureRegistered: async () => {
+        throw rejection
+      },
+    })
+
+    await expect(performLogin(deps)).rejects.toBe(rejection)
+
+    expect(events).toEqual(['verification', 'waiting'])
   })
 
   it('stops a cancelled device login before registration or success presentation', async () => {

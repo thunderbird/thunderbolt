@@ -140,6 +140,9 @@ const traceAssertions = new Set([
   'noHomepageLinks',
   'noReviewSites',
   'expectResearchSkill',
+  'toolCallLimits',
+  'toolOutputLimits',
+  'responseExcludes',
 ])
 
 /** Grade each declared deterministic assertion independently; incomplete traces can only prove violations. */
@@ -158,7 +161,13 @@ export const deterministicVerdicts = (
         ) {
           return [key, 'unknown']
         }
-        const criteria: EvalCriteria = { mustProduceOutput: false, [key]: value }
+        const criterionValue =
+          !completed && key === 'toolCallLimits'
+            ? Object.fromEntries(
+                Object.entries(scenario.criteria.toolCallLimits ?? {}).map(([name, { max }]) => [name, { max }]),
+              )
+            : value
+        const criteria: EvalCriteria = { mustProduceOutput: false, [key]: criterionValue }
         const score = scoreResult({ ...scenario, criteria }, { ...parsed, error: undefined }, 0)
         return [key, score.passed ? (completed ? 'pass' : 'unknown') : 'fail']
       }),
@@ -333,7 +342,7 @@ export const runScenario = async (
   const profile = await getModelProfile(getDb(), selectedModel.id)
   const researchSkill = await getSkillByName(getDb(), 'research')
   const explicitResearch = scenario.modeName === 'research' && researchSkill?.enabled === 1
-  const threadId = uuidv7()
+  const threadId = scenario.threadId ?? uuidv7()
   const skillToken = scenario.modeName === 'chat' ? '' : `/${scenario.modeName} `
   const httpClient = getEvalHttpClient()
   const proxyFetch = createProxyFetch({ cloudUrl: getLocalSetting('cloudUrl'), getProxyAuthToken: getAuthToken })
@@ -515,34 +524,47 @@ export const runScenario = async (
   })
 }
 
+/** Honor the provider's delay before retrying a rate-limited request or replacing its trial. */
+export const waitForRateLimit = async (
+  attempt: EvalAttempt | undefined,
+  wait: (milliseconds: number) => Promise<void> = (milliseconds) =>
+    new Promise((resolve) => setTimeout(resolve, milliseconds)),
+): Promise<Pick<EvalAttempt, 'retryDecision' | 'retryWaitMs'>> => {
+  if (attempt?.retryDecision === 'not_retried_delay_over_window') {
+    return { retryDecision: attempt.retryDecision }
+  }
+  const stream = attempt?.streams.at(-1)
+  if (
+    attempt?.status !== 'infra_error' ||
+    (stream?.httpStatus !== 429 && !/\b429\b|rate.?limit|too many requests/i.test(attempt.error ?? stream?.error ?? ''))
+  ) {
+    return {}
+  }
+  const header = stream?.retryAfter?.trim().replace(/^"(.*)"$/, '$1')
+  const delay = header && /^-?\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? '') - Date.now()
+  const maxWaitMs = 60000
+  if (delay > maxWaitMs) {
+    return { retryDecision: 'not_retried_delay_over_window' }
+  }
+  const retryWaitMs = Number.isFinite(delay) && delay > 0 ? delay : maxWaitMs
+  await wait(retryWaitMs)
+  return { retryDecision: 'waited', retryWaitMs }
+}
+
 /** Retry only evidence-classified infrastructure failures, never a proven behavioural failure or timeout. */
 export const runTrial = async (
   scenario: EvalScenario,
   index: number,
   execute: () => Promise<EvalAttempt>,
-  wait: (milliseconds: number) => Promise<void> = (milliseconds) =>
-    new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  wait?: (milliseconds: number) => Promise<void>,
 ): Promise<EvalTrial> => {
   const first = await execute()
   const attempts = [first]
   if (first.status === 'infra_error' && !first.unclassified && !first.provenFailure) {
-    const stream = first.streams.at(-1)
-    if (
-      stream?.httpStatus === 429 ||
-      /\b429\b|rate.?limit|too many requests/i.test(first.error ?? stream?.error ?? '')
-    ) {
-      const header = stream?.retryAfter?.trim().replace(/^"(.*)"$/, '$1')
-      const delay = header && /^-?\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? '') - Date.now()
-      const maxWaitMs = 60000
-      if (delay > maxWaitMs) {
-        first.retryDecision = 'not_retried_delay_over_window'
-        return { id: `${scenario.id}/${index}`, scenario, index, attempts }
-      }
-      first.retryWaitMs = Number.isFinite(delay) && delay > 0 ? delay : maxWaitMs
-      await wait(first.retryWaitMs)
-      first.retryDecision = 'waited'
+    Object.assign(first, await waitForRateLimit(first, wait))
+    if (first.retryDecision !== 'not_retried_delay_over_window') {
+      attempts.push(await execute())
     }
-    attempts.push(await execute())
   }
   return { id: `${scenario.id}/${index}`, scenario, index, attempts }
 }

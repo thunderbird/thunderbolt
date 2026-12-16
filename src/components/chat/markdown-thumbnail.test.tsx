@@ -66,7 +66,7 @@ describe('MarkdownThumbnail GFM loading', () => {
 
   it('renders attachment images as text while preserving GFM and ordinary links', async () => {
     const text =
-      '# Safe preview\n\n![Inline description](https://collector.invalid/inline)\n\n![Reference description][pixel]\n\n[pixel]: //collector.invalid/reference\n\n[ordinary link](https://example.com/control)\n\n~~Removed text~~'
+      '# Safe preview\n\n![Inline description](https://collector.invalid/inline)\n\n![Reference description][pixel]\n\n[pixel]: //collector.invalid/reference\n\n[ordinary link](https://example.com/control)\n\n~~Removed text~~\n\nTakes 5~10 minutes, or 20~30 if busy.'
     attachment.mockResolvedValue({
       id: 'markdown-file',
       filename: 'notes.md',
@@ -86,6 +86,7 @@ describe('MarkdownThumbnail GFM loading', () => {
     expect(container.textContent).toContain('Reference description')
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/control')
     expect(container.querySelector('del')?.textContent).toBe('Removed text')
+    expect(container.textContent).toContain('5~10 minutes, or 20~30')
   })
 
   it('shares a pending GFM load and keeps the file controls usable', async () => {

@@ -4,6 +4,7 @@
 
 import { toError } from '@earendil-works/pi-agent-core'
 import type { CliAuth, DeviceGrantPresentation, SessionCredential } from '../provider-runtime/types.ts'
+import { findAppVersionRejection } from '../update/version-gate.ts'
 import { patRemainsActiveNote } from './config.ts'
 import { pollForToken, type Clock, type DeviceGrantTransport } from './device-grant.ts'
 import { renderTerminalQr, shouldRenderQr } from './qr.ts'
@@ -44,7 +45,8 @@ export const performLogin = async (deps: LoginDeps): Promise<RegisteredCliAuth> 
     deps.presentation.showStatus('success', message)
     return toAuth(registered, 'registered') as RegisteredCliAuth
   } catch (error) {
-    if (deps.signal?.aborted) throw error
+    // The entrypoint explains a version rejection once and offers the update.
+    if (deps.signal?.aborted || findAppVersionRejection(error)) throw error
     deps.presentation.showStatus('error', toError(error).message)
     throw error
   }

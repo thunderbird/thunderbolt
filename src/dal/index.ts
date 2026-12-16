@@ -121,9 +121,18 @@ export {
 // Devices
 export { getAllDevices, getDevice, getPendingDevices, type Device } from './devices'
 
+// Google (built-in MCP servers)
+export {
+  deleteGoogleMcpConnection,
+  getGoogleMcpStatus,
+  saveGoogleMcpConnection,
+  setGoogleMcpEnabled,
+} from './google-mcp'
+
 // Integrations
 export {
   deleteIntegrationCredentials,
+  disconnectOAuthProvider,
   getIntegrationCredentials,
   getIntegrationStatus,
   saveIntegrationCredentials,
@@ -175,14 +184,8 @@ export { builtInAgent } from '../defaults/agents'
 export { refreshSystemAgents, type RefreshSystemAgentsResult } from '../db/seeding/seed-agents'
 
 // Export (user-data backup)
-export {
-  exportChatThread,
-  exportFormat,
-  exportSchemaVersion,
-  exportUserData,
-  exportedTableNames,
-  type UserDataExport,
-} from './export'
+export { exportFormat, exportSchemaVersion, exportUserData, type UserDataExport } from './export'
+export { exportedTableNames } from './table-specs'
 
 // Import (restore exported data)
 export {

@@ -286,6 +286,29 @@ describe('buildDebugTranscriptPayload', () => {
     ])
   })
 
+  it('keeps an ask widget’s hidden answer turn, flagged', () => {
+    const payload = buildDebugTranscriptPayload({
+      threadId: 'thread-1',
+      messages: [
+        { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Quiz me' }] },
+        { id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: 'Question' }] },
+        { id: 'answers', role: 'user', parts: [{ type: 'text', text: 'SMTP' }], metadata: { askAnswers: true } },
+        { id: 'feedback', role: 'assistant', parts: [{ type: 'text', text: 'Right' }] },
+      ],
+      authSession: null,
+      appVersion: '1.2.3',
+      platform: 'web',
+      capturedAt: '2026-08-18T12:00:00.000Z',
+    })
+
+    expect(
+      payload.turns.map(({ userMessageId, userPrompt, askAnswers }) => ({ userMessageId, userPrompt, askAnswers })),
+    ).toEqual([
+      { userMessageId: 'user-1', userPrompt: { text: 'Quiz me', timestamp: null }, askAnswers: undefined },
+      { userMessageId: 'answers', userPrompt: { text: 'SMTP', timestamp: null }, askAnswers: true },
+    ])
+  })
+
   it('sanitizes the assembled payload before returning it', () => {
     const payload = buildDebugTranscriptPayload({
       threadId: 'thread-1',
@@ -369,4 +392,35 @@ it('redacts credentials in captured system prompts and failures before upload', 
     clearDebugTranscriptRecorder()
     setDebugTranscriptCaptureEnabled(false)
   }
+})
+
+describe('buildDebugTranscriptPayload default appVersion', () => {
+  const env = import.meta.env as Record<string, unknown>
+  let savedVersion: unknown
+
+  beforeEach(() => {
+    savedVersion = env.VITE_APP_VERSION
+  })
+
+  afterEach(() => {
+    // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+    if (savedVersion === undefined) {
+      delete env.VITE_APP_VERSION
+      return
+    }
+    env.VITE_APP_VERSION = savedVersion
+  })
+
+  const capturedVersion = () =>
+    buildDebugTranscriptPayload({ threadId: 't', messages: [], authSession: null }).capture.appVersion
+
+  it('records the build version', () => {
+    env.VITE_APP_VERSION = '4.5.6'
+    expect(capturedVersion()).toBe('4.5.6')
+  })
+
+  it('records unknown rather than a stringified undefined', () => {
+    env.VITE_APP_VERSION = 'undefined'
+    expect(capturedVersion()).toBe('unknown')
+  })
 })

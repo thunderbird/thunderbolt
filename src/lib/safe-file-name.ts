@@ -23,7 +23,7 @@ const maxStemBytes = 200
  * How much of a raw name to read, counted from its end so the extension survives. The trimming backtracks on a long
  * run of dots, so an unbounded name could freeze the app.
  */
-const maxRawLength = 1024
+export const maxRawLength = 1024
 
 /** Characters that reorder the text around them: a right-to-left override before `xcod.xlsx` makes the name read as a `.docx`. */
 const bidiControls = /\p{Bidi_Control}/gu

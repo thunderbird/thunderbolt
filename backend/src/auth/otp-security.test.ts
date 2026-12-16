@@ -329,13 +329,23 @@ describe('OTP Security Hardening', () => {
       expect(body.challengeToken.length).toBeGreaterThan(0)
     })
 
-    it('should NOT return challengeToken for pending users (waitlist bypass prevention)', async () => {
-      const response = await postWaitlistJoin('pending-challenge@example.com')
+    it('returns the same response for pending users without issuing an OTP or allowing sign-in', async () => {
+      const email = 'pending-challenge@example.com'
+      const response = await postWaitlistJoin(email)
       expect(response.status).toBe(200)
-
       const body = await response.json()
-      expect(body.success).toBe(true)
-      expect(body.challengeToken).toBeUndefined()
+      expect(body).toEqual({ success: true, challengeToken: expect.any(String) })
+      expect(mockSendSignInEmail).not.toHaveBeenCalled()
+      expect(
+        await db
+          .select()
+          .from(verification)
+          .where(eq(verification.identifier, `sign-in-otp-${email}`)),
+      ).toHaveLength(0)
+      await expect(signInWithChallenge(email, testSignInOtp, body.challengeToken)).rejects.toMatchObject({
+        status: 'UNAUTHORIZED',
+      })
+      expect(await db.select().from(user).where(eq(user.email, email))).toHaveLength(0)
     })
 
     // These tests use auth.api (not HTTP) to avoid Better Auth's HTTP rate limiter

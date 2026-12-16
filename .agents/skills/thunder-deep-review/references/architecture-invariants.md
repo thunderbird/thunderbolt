@@ -102,7 +102,7 @@ Global properties that survive across subsystems. Verify any change against the 
 - **INV-66** HTTP/SSE MCP is device-direct on Tauri desktop and mobile with Use Cloud Proxy off (the default) or for loopback targets; web and Tauri with it on for non-loopback targets use `/v1/proxy`, authenticated with the session bearer/cookie and the upstream credential in `X-Proxy-Passthrough-Authorization`.
 - **INV-67** PostHog `privacy_mode===true` when configured; conversation content never in `$ai_input`/`$ai_output`.
 - **INV-68** MCP server config AND credentials are local-only (never synced/E2EE'd); `mcp_secrets` is bearer|oauth union.
-- **INV-69** Encryption mismatch fatal — `chatThread.isEncrypted !== selectedModel.isConfidential` throws synchronously.
+- **INV-69** _Retired._ It held chats to private or ordinary models. Any chat now uses any model, and `chatThread.isEncrypted` is a legacy column no code reads for behavior. Requests to a confidential model are still encrypted for its enclave. The number stays reserved; do not cite it.
 - **INV-70** Widget tags must be self-closing `<widget:name … />`; parser silently drops invalid widgets.
 
 ## Frontend Devices & Reset

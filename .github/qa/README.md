@@ -1115,8 +1115,8 @@ It signs in, then checks, each on its own row of the run summary:
 - a resize to 400px stops at the window's 500px minimum, `<html>` keeps `force-desktop`, and the layout probe finds
   nothing on the chat;
 - the app's own quit (`plugin:process|exit`, as the tray's Quit) and a new launch on the same profile keep the
-  account: the app shows the account menu again and holds the same session token. The chat is not checked. WebKitGTK
-  has no OPFS, so the Linux app keeps its database in memory and loses it on relaunch (THU-1365).
+  account and the chat: the app shows the account menu again, holds the same session token, lists the chat in Recents,
+  shows the reply when the chat is opened, and has no Onboarding Wizard dialog.
 
 A failed check fails the job, which `notify` sees, and leaves a screenshot in `qa-desktop-shell` with the
 driver and stack logs. Nothing is filed. Run it on Linux with the services up and the app built as in the job:
@@ -1128,15 +1128,29 @@ WKWebView driver, Windows would need its own runner and stack).
 
 ## Fake Google
 
-`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default: the account chooser, the token endpoint,
-userinfo, and exactly the Gmail and Calendar endpoints the app's tools call, with Google's JSON and error bodies. `stack.sh`
-always starts it, even with `QA_REAL_PROVIDERS=true`, and points the build (`VITE_GOOGLE_BASE_URL`) and the backend
-(`GOOGLE_BASE_URL`, plus a fake client id and secret) at it. The app honours either override only on a loopback host,
-so a build with a wrong value still talks to the real Google.
+`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default. The app connects Google through
+Google's Workspace MCP servers, so the fake is one of those too: the authorization server's metadata, the account
+chooser, the token endpoint and userinfo, plus Gmail, Calendar and Drive MCP servers at `/gmailmcp/mcp/v1`,
+`/calendarmcp/mcp/v1` and `/drivemcp/mcp/v1`, each with its protected-resource metadata. They expose the tools these
+journeys need, with Google's names and result shapes: Gmail's `search_threads`, `get_thread`, `get_message`,
+`list_labels` and `create_draft`; Calendar's `list_calendars`, `list_events` and `suggest_time`; and Drive's
+`search_files`, `get_file_metadata`, `read_file_content` and `create_file`. Google's real servers have more.
+`stack.sh` always starts it, even with `QA_REAL_PROVIDERS=true`. It points the build (`VITE_GOOGLE_BASE_URL`) and the
+backend (`GOOGLE_BASE_URL`, a fake client id and secret, and `GOOGLE_MCP_SERVICES=gmail,calendar,drive`) at it, and
+lets the backend proxy reach it (`TEST_PROXY_ALLOWED_HOSTS`). The build takes that one origin as Google's issuer, userinfo host and every product's MCP
+endpoint (`src/integrations/google-mcp/endpoints.ts`). The app honours either override only on a loopback host, so a
+build with a wrong value still talks to the real Google.
 Microsoft has the same loopback-only seam (`VITE_MICROSOFT_BASE_URL`, `MICROSOFT_BASE_URL`) but no fake yet.
 
 Connect it in Settings → Connections → Connect Google, then pick an account. Times are UTC and move with today:
-"Thursday" is the next Thursday. On a Thursday, the calendar tool's 7-day window cuts that day short.
+"Thursday" is the next Thursday. On a Thursday, `list_events`'s default 7-day window cuts that day short.
+`suggest_time` looks between 09:00 and 18:00 unless asked otherwise.
+
+Everyone but `empty` and `big` has the same Drive: a `Projects` folder, the `Acme workshop agenda` Doc for Jonas's
+Thursday workshop, a `Northstar term sheet v1 (draft).pdf` matching Camille's mail, a `Q3 budget` Sheet, a
+`Lisbon conference travel` Doc, a `Team photo.jpg` with no text, and a trashed `Old proposal (2025)`. `search_files`
+understands `title`, `fullText`, `mimeType`, `modifiedTime`, `parentId`, `starred` and `trashed` terms joined by `and`,
+and leaves trashed files out unless the query names `trashed`. `create_file` stores nothing.
 
 | Account (`@gmail.test`) | What it does                                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -1144,10 +1158,10 @@ Connect it in Settings → Connections → Connect Google, then pick an account.
 | `camille`               | 8 emails from the last two days, 6 unread                                                                    |
 | `expired`               | Tokens say `expires_in: 1`, so every call refreshes first                                                    |
 | `revoked`               | Refreshing fails with `invalid_grant`                                                                        |
-| `no-calendar-api`       | Calendar answers 403 `accessNotConfigured`; Gmail works                                                      |
-| `no-calendar-scope`     | Consent drops the calendar scope; Calendar answers 403 `insufficientPermissions`                             |
-| `empty`                 | Empty inbox and calendar                                                                                     |
-| `big`                   | 1,200 emails and 80 events in the next 7 days, over the tool's 50                                            |
+| `no-calendar-api`       | The Calendar MCP server answers 403 `accessNotConfigured`; Gmail works                                       |
+| `no-calendar-scope`     | Consent drops the calendar scopes; Calendar answers 403 `insufficient_scope`, and Settings asks to reconnect |
+| `empty`                 | Empty inbox, calendar and Drive                                                                              |
+| `big`                   | 1,200 emails and 300 Drive files (searches return at most 50 and 100 a page), 80 events in the next 7 days   |
 
 The four failure accounts get Jonas's calendars and Camille's inbox. Codes and tokens live in the fake's memory, so
 restarting the stack disconnects Google.
@@ -1480,9 +1494,9 @@ Never run on GitHub (only locally, or read in the action's code):
   Storybook's cache sat under `node_modules/.cache`, so the `qa` job in `ci.yml` now checks the start as `qa-dev`;
 - the `desktop-shell` job. `desktop.ts` ran in an Ubuntu 24.04 container on aarch64 with the job's packages and
   build. On main the preview check and the quit-and-reopen check failed and the other five passed. With `blob:` added
-  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main. The
-  database is still in memory there, so the quit-and-reopen check no longer looks for the chat. No run so far has gone
-  through the setup wizard, which is how the lane now signs in.
+  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main, and
+  THU-1365 has kept the Linux database in IndexedDB, so the quit-and-reopen check looks for the chat again. Local runs of that build
+  have since signed in through the setup wizard and passed the relaunch check; no GitHub run has yet.
 
 Also:
 

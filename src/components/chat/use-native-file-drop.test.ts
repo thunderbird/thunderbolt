@@ -5,8 +5,9 @@
 import { PhysicalPosition } from '@tauri-apps/api/dpi'
 import type { EventCallback } from '@tauri-apps/api/event'
 import type { DragDropEvent } from '@tauri-apps/api/webview'
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { createElement, forwardRef, memo } from 'react'
 import { useNativeFileDrop } from './use-native-file-drop'
 
 /** A stand-in for Tauri's drag-drop subscription that lets the test fire events. */
@@ -125,5 +126,33 @@ describe('useNativeFileDrop', () => {
     hook.unmount()
     await act(async () => {})
     expect(stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('calls the latest callbacks in a memo and forwardRef host, like the composer', () => {
+    const webview = fakeWebview()
+    // `ChatPromptInput` is `memo(forwardRef(...))`, a host shape React 19.2 never
+    // refreshed `useEffectEvent` in, so a drop kept calling the first render's callback.
+    const Host = memo(
+      forwardRef<HTMLDivElement, { onDrop: (paths: string[], links: string[]) => void }>(({ onDrop }, _ref) => {
+        useNativeFileDrop({
+          zoneRef: { current: zone },
+          enabled: true,
+          onHoverChange: () => {},
+          onDrop,
+          listen: webview.listen,
+        })
+        return null
+      }),
+    )
+    const first = mock((_paths: string[], _links: string[]) => {})
+    const latest = mock((_paths: string[], _links: string[]) => {})
+    const { rerender } = render(createElement(Host, { onDrop: first }))
+    rerender(createElement(Host, { onDrop: latest }))
+
+    webview.emit({ type: 'enter', paths: ['/home/ana/deck.pptx'], position: inside })
+    webview.emit({ type: 'drop', paths: ['/home/ana/deck.pptx'], position: inside })
+
+    expect(first).not.toHaveBeenCalled()
+    expect(latest).toHaveBeenCalledWith(['/home/ana/deck.pptx'], [])
   })
 })

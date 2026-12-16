@@ -8,6 +8,12 @@ import { compareSemver } from '@shared/compare-semver'
 import { isAppVersionBlocked } from './app-version-unsupported'
 
 /**
+ * The version this build reports, or `undefined` when none was injected (code run outside Vite, such as
+ * `bun test`). The single place that decides it — everything that identifies the build reads it from here.
+ */
+export const getAppVersion = (): string | undefined => normalizeClientAppVersion(import.meta.env.VITE_APP_VERSION)
+
+/**
  * The `X-App-Version` header that identifies this build to OUR backend.
  *
  * Returns `{ 'X-App-Version': <version> }` when `VITE_APP_VERSION` is set at
@@ -16,7 +22,7 @@ import { isAppVersionBlocked } from './app-version-unsupported'
  * Thunderbolt backend — never to external LLM/MCP upstreams.
  */
 export const appVersionHeader = (): Record<string, string> => {
-  const appVersion = normalizeClientAppVersion(import.meta.env.VITE_APP_VERSION)
+  const appVersion = getAppVersion()
   return appVersion ? { 'X-App-Version': appVersion } : {}
 }
 
@@ -47,8 +53,4 @@ export const isVersionBelowMinimum = (appVersion?: string, minAppVersion?: strin
  * it open a stream and start queueing writes first.
  */
 export const isAppVersionUnsupported = (): boolean =>
-  isAppVersionBlocked() ||
-  isVersionBelowMinimum(
-    normalizeClientAppVersion(import.meta.env.VITE_APP_VERSION),
-    useConfigStore.getState().config.minAppVersion,
-  )
+  isAppVersionBlocked() || isVersionBelowMinimum(getAppVersion(), useConfigStore.getState().config.minAppVersion)

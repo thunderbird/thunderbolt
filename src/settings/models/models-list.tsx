@@ -5,10 +5,10 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { AlertTriangle, Cpu, Plus } from 'lucide-react'
 
-import { SettingsEmptyState } from '@/components/settings/settings-empty-state'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
-import { needsApiKey } from './model-policy'
+import { EmptyState } from '@/components/ui/empty-state'
+import { isModelUsable, needsApiKey } from './model-policy'
 import { PrivateBadge } from '@/components/ui/private-badge'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -34,7 +34,7 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
   return (
     <SettingsListBody className={settingsListBodyRowsClass}>
       {models.map((model) => {
-        const isEnabled = model.enabled === 1
+        const isEnabled = isModelUsable(model)
         const modelName = model.name
         return (
           <SettingsSelectableRow
@@ -79,8 +79,8 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
         )
       })}
       {models.length === 0 && (
-        <SettingsEmptyState
-          icon={<Cpu className="size-10 text-muted-foreground" />}
+        <EmptyState
+          icon={Cpu}
           title={t`No models configured`}
           description={t`Get started by adding your first AI model.`}
           action={

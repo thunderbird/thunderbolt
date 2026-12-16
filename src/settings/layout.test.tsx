@@ -54,6 +54,13 @@ describe('SettingsLayout', () => {
     expect(screen.getByText('Models page')).toBeInTheDocument()
   })
 
+  it('wraps the settings page in the quick-create layout', () => {
+    renderAt('/settings/models')
+
+    const createItemLayout = document.querySelector('[data-slot="create-item-layout"]')
+    expect(createItemLayout).toContainElement(screen.getByText('Models page'))
+  })
+
   it('sends a deep link back to the chat home in minimal mode', () => {
     useConfigStore.setState({ config: { minimalMode: true } })
     renderAt('/settings/models')

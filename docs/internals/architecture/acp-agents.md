@@ -431,13 +431,9 @@ again. The operator's view is in
 The hosted agent takes no attachments for now: the composer hides the attach action and ignores
 dropped and pasted files (`agentAcceptsAttachments`), files queued before the chat moved onto it stay
 visible but hold the send until they are removed, and the adapter replaces any file already in
-the history (a chat that switched agents) with one "could not be delivered" note per user turn. Its
-threads are created with `isEncrypted` 0: the content reaches the backend unencrypted, so the thread
-is never a private chat, and the private-chat model lock is skipped while the hosted agent answers.
-When the built-in takes such a thread over, its model is swapped for one that fits the lock (see
-`resolveSessionModel` in [chat-runtime.md](chat-runtime.md)).
-Moving an existing private chat onto it, or onto any ACP agent, asks the user first
-([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
+the history (a chat that switched agents) with one "could not be delivered" note per user turn. The
+content reaches the backend unencrypted. Any chat can move onto it, or onto any ACP agent, without a
+confirmation ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
 
 ## Where the code lives
 

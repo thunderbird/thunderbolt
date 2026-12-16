@@ -60,7 +60,7 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
 
    | Target             | Notes                                                                                     |
    | ------------------ | ----------------------------------------------------------------------------------------- |
-   | `make run`         | Browser (recommended). Backend `http://localhost:8000`, frontend `http://localhost:1420`. |
+   | `make run`         | Browser (recommended). Backend `http://localhost:8000` (admin server `http://localhost:8001`), frontend `http://localhost:1420`. |
    | `make dev-desktop` | Tauri desktop.                                                                            |
    | `make dev-ios`     | iOS simulator. Boot one first: `open -a Simulator`.                                       |
    | `make dev-android` | Android emulator.                                                                         |
@@ -88,7 +88,7 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
 | Command                 | What it does                                                                   |
 | ----------------------- | ------------------------------------------------------------------------------ |
 | `make doctor`           | Verifies your tools + env files. `make doctor-q` only prints issues.           |
-| `make run` / `make dev` | Starts backend + frontend. Kills stale processes on `:8000` and `:1420` first. |
+| `make run` / `make dev` | Starts backend (with the admin server) + frontend. Kills stale processes on `:8000`, `:8001` and `:1420` first. |
 | `make up`               | Starts PowerSync and Postgres.                                                 |
 | `make down`             | Stops containers, keeps volumes.                                               |
 | `make nuke`             | Wipes all container data and rebuilds from scratch.                            |
@@ -98,7 +98,7 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
 
 `make help` lists the full set.
 
-The license-header step is the part of `make check` a first contribution most often trips on: every source file needs the three-line MPL-2.0 header. `bun run license:fix` adds it; `scripts/license-headers.ts` knows the comment syntax for `.ts`, `.tsx`, `.js`, `.jsx`, `.cjs`, `.mjs`, `.css`, `.scss`, `.rs`, `.kt`, `.kts`, `.sh`, `.sql`, `.html`, `.astro`. The pre-commit hook runs it over staged files, so the failure usually only surfaces when committing outside the hook.
+The license-header step is the part of `make check` a first contribution most often trips on: every source file needs its license header, the three-line MPL-2.0 header or, under `admin/`, the UNLICENSED one. `bun run license:fix` adds it; `scripts/license-headers.ts` knows the comment syntax for `.ts`, `.tsx`, `.js`, `.jsx`, `.cjs`, `.mjs`, `.css`, `.scss`, `.rs`, `.kt`, `.kts`, `.sh`, `.sql`, `.html`, `.astro`. The pre-commit hook runs it over staged files, so the failure usually only surfaces when committing outside the hook.
 
 ## Next Steps
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-webview-after-crash"
+description = "Enables the retry_webview_after_crash command without any pre-configured scope."
+commands.allow = ["retry_webview_after_crash"]
+
+[[permission]]
+identifier = "deny-retry-webview-after-crash"
+description = "Denies the retry_webview_after_crash command without any pre-configured scope."
+commands.deny = ["retry_webview_after_crash"]

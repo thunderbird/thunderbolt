@@ -13,6 +13,10 @@ describe('useSidebarSection', () => {
 
     const { result: settings } = renderHook(() => useSidebarSection('/settings/models'))
     expect(settings.current.activeSection).toBe('settings')
+    const { result: admin } = renderHook(() => useSidebarSection('/admin/groups'))
+    expect(admin.current.activeSection).toBe('admin')
+    const { result: lookalike } = renderHook(() => useSidebarSection('/administration'))
+    expect(lookalike.current.activeSection).toBe('chats')
   })
 
   it('lets the toggle override the route-derived section without navigating', () => {
@@ -56,5 +60,18 @@ describe('useSidebarSection', () => {
     rerender({ pathname: '/chats/123' })
 
     expect(result.current.activeSection).toBe('settings')
+  })
+
+  it('keeps an override picked on / across its redirect to /chats/new', () => {
+    const { result, rerender } = renderHook(({ pathname }) => useSidebarSection(pathname), {
+      initialProps: { pathname: '/' },
+    })
+
+    act(() => result.current.setActiveSection('admin'))
+    rerender({ pathname: '/chats/new' })
+    expect(result.current.activeSection).toBe('admin')
+
+    rerender({ pathname: '/chats/123' })
+    expect(result.current.activeSection).toBe('chats')
   })
 })

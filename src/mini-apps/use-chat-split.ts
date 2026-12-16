@@ -24,7 +24,7 @@ import { useEffect, useState } from 'react'
 
 /**
  * The app's floor. 360px is the content floor `main-layout` uses for the same
- * job, and the create-item container query in `index.css` derives its 840px
+ * job, and the create-item container query in `index.css` derives its 900px
  * breakpoint from it — keep the two in step.
  */
 export const appPanelMinWidth = 360

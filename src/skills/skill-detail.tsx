@@ -12,9 +12,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ViewerErrorBoundary } from '@/content-view/viewer-error-boundary'
 
-/** The skill's text, or an Office skill's manual once its chunk loads; until then the nearest Suspense shows. */
-const InstructionText = ({ instruction, officeManual }: { instruction: string; officeManual?: Promise<string> }) =>
-  officeManual ? use(officeManual) : instruction
+/** The skill's text, or its shipped manual once that chunk loads; until then the nearest Suspense shows. */
+const InstructionText = ({ instruction, manual }: { instruction: string; manual?: Promise<string> }) =>
+  manual ? use(manual) : instruction
 
 /**
  * Detail panel for a single skill. Pinning is managed from the chat composer
@@ -25,7 +25,7 @@ export const SkillDetail = ({
   name,
   description,
   instruction,
-  officeManual,
+  manual,
   readOnly,
   onEdit,
   onDelete,
@@ -35,8 +35,8 @@ export const SkillDetail = ({
   name: string
   description: string
   instruction: string
-  /** An Office skill's manual (see `officeSkillManual`), shown in place of its row's stub. */
-  officeManual?: Promise<string>
+  /** A shipped manual (see `skillManual`), shown in place of its row's stub. */
+  manual?: Promise<string>
   readOnly: boolean
   onEdit: () => void
   onDelete: () => void
@@ -88,7 +88,7 @@ export const SkillDetail = ({
           {/* A manual that did not load leaves the stub; opening the skill again retries. */}
           <ViewerErrorBoundary key={name} fallback={instruction}>
             <Suspense fallback={<Skeleton className="h-5 w-2/3" />}>
-              <InstructionText instruction={instruction} officeManual={officeManual} />
+              <InstructionText instruction={instruction} manual={manual} />
             </Suspense>
           </ViewerErrorBoundary>
         </div>

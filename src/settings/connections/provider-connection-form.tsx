@@ -238,7 +238,7 @@ export const ProviderConnectionForm = ({
         </p>
       )}
       {(!oauthConnect || onBack) && (
-        <FormFooter className={cn('w-full items-center', onBack && 'justify-between')}>
+        <FormFooter className={cn('items-center self-stretch', onBack && 'justify-between')}>
           {onBack ? (
             <BackButton onClick={onBack} disabled={state.busy && !oauthConnect} />
           ) : (

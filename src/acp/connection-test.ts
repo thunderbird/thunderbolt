@@ -17,14 +17,13 @@
 
 import type { Agent as AcpSdkAgent, ClientSideConnection, Client } from '@agentclientprotocol/sdk'
 import { ClientSideConnection as ClientSideConnectionImpl } from '@agentclientprotocol/sdk'
+import { getClientInfo } from '@/lib/client-identity'
 import type { AgentCapabilities } from '@/types/acp'
 import { adaptCapabilities } from './acp-adapter'
 import { openWebSocketTransport, type WebSocketFactory } from './transports/websocket'
 import type { AcpTransport } from './types'
 
 const protocolVersion = 1
-const clientName = 'thunderbolt'
-const clientVersion = '0.2.0'
 const defaultTimeoutMs = 10000
 
 /** Minimal client handler: the probe never drives a session, so session updates
@@ -104,7 +103,7 @@ export const testAcpConnection = async (opts: TestAcpConnectionOptions): Promise
     const response = await Promise.race([
       connection.initialize({
         protocolVersion,
-        clientInfo: { name: clientName, version: clientVersion },
+        clientInfo: getClientInfo(),
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       }),
       timeoutPromise,

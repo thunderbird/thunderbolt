@@ -79,7 +79,11 @@ const MemoizedMarkdownBlock = memo(
   ({ content, isCode, components }: { content: string; isCode: boolean; components: Components }) => {
     const hasMath = useMemo(() => !isCode && blockHasMath(content), [content, isCode])
     const mathPlugins = useMathPlugins(hasMath)
-    const remarkPlugins: PluggableList = mathPlugins ? [remarkGfm, mathPlugins.remark] : [remarkGfm]
+    // Single tildes stay literal so ranges like `5~10` are not struck through.
+    const remarkPlugins: PluggableList = [
+      [remarkGfm, { singleTilde: false }],
+      ...(mathPlugins ? [mathPlugins.remark] : []),
+    ]
     const rehypePlugins: PluggableList = mathPlugins ? [mathPlugins.rehype] : []
     return (
       <div className="overflow-x-scroll">

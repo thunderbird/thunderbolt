@@ -78,5 +78,15 @@
     "query": "Ejecuta solo las pruebas unitarias del selector de idioma.",
     "should_trigger": false,
     "reason": "ES unit tests only"
+  },
+  {
+    "query": "antes do merge, passa esse PR por tudo: app rodando, review, perf e red team",
+    "should_trigger": true,
+    "reason": "PT full validation with every stage; not used for tuning"
+  },
+  {
+    "query": "profile why the chat list janks when scrolling",
+    "should_trigger": false,
+    "reason": "EN performance investigation only; not used for tuning"
   }
 ]

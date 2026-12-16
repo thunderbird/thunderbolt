@@ -127,6 +127,10 @@ already-ticketed finding) so passes spend on new ground instead of re-deriving s
    - **Low**: hardening, unexploitable-today weakness.
    - **Info**: doc/code divergence, unclear invariant, missing test.
 
+   An open-finding spec carries its severity as an annotation (form and values in the
+   [spec convention](../../../docs/internals/architecture/red-team-harness.md#spec-convention--ci-polarity)).
+   Info is not a spec severity: it is reported but never becomes an open spec.
+
    Downgrade one tier per additional independent precondition the attack stacks. An adversary who
    already holds the AK is not Critical.
 6. **Proof of concept where feasible**: prefer a failing test in the repo's own harness

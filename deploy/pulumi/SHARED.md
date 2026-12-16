@@ -33,12 +33,13 @@ check). State lives in Pulumi Cloud just like everything else.
 
 Owns only what genuinely differs per PR:
 
-- 4 ECS services + task definitions: backend, frontend, marketing, PowerSync
-- 4 target groups (frontend, backend, marketing, powersync) bound to the shared ALB
-- 4 host-header listener rules on the shared ALB
-- 4 Cloudflare CNAMEs (`thunderbolt-pr-<n>`, `app-pr-<n>`, `api-pr-<n>`,
-  `powersync-pr-<n>`) pointing at the shared ALB — `auth.shared.*` belongs to the
-  shared stack
+- 5 ECS services + task definitions: backend, admin server, frontend, marketing, PowerSync
+- 5 target groups (frontend, backend, admin, marketing, powersync) bound to the shared ALB
+- 5 host-header listener rules on the shared ALB
+- 5 Cloudflare CNAMEs (`thunderbolt-pr-<n>`, `app-pr-<n>`, `api-pr-<n>`,
+  `powersync-pr-<n>`, `admin-pr-<n>`) pointing at the shared ALB — `auth.shared.*`
+  belongs to the shared stack. Previews are the only deployment where the admin
+  server is public; the backend gets its URL as `ADMIN_API_URL`
 - Per-PR Secrets Manager entries: Better Auth secret, OIDC client secret, debug
   transcript upstream key, the Postgres role password, `DATABASE_URL`, PowerSync's
   storage URL and base64 JWT key
@@ -77,9 +78,14 @@ a quota request.
 3. **PowerSync is per-PR.** One PowerSync instance replicates one database, so
    a shared instance can't serve per-PR databases. Each PR runs its own, built
    from the PR's commit, so sync-config changes are exercised by their preview.
-4. **ALB target-group cap.** ALB caps at 100 TGs per LB. With 4 TGs per PR
-   (frontend / backend / marketing / powersync — keycloak shared), that's ~25
-   concurrent PRs per ALB. If we exceed, add a second shared ALB.
+4. **ALB caps.** An ALB holds at most 100 target groups, and a listener 100
+   rules by default. Each PR takes 5 of each (frontend / backend / admin /
+   marketing / powersync — keycloak shared), so one ALB serves about 19 previews
+   alongside the shared stack's own. If we exceed, add a second shared ALB.
+   Listener-rule priorities also collide between previews whose PR numbers are
+   950 apart (the admin and PowerSync rules share a band; see
+   `adminRulePriority` in `src/per-pr-stack.ts`), so a `preview:persist` stack
+   blocks the PR 950 numbers later with `PriorityInUse`.
 5. **Single point of failure.** If shared Postgres goes down, all PR previews
    are unavailable. Mitigation: snapshot/restore automation; a secondary region
    if needed.

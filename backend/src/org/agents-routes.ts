@@ -27,6 +27,7 @@ import {
   listMemberAgentAccess,
   listOpenAgentAccess,
 } from './grants'
+import { orgPricesSchema } from './models-routes'
 
 const id = t.String({ maxLength: 255 })
 const agentParams = t.Object({ agentId: id })
@@ -58,6 +59,7 @@ export const createOrgAgentSchema = t.Object(
     url: agentFields.url,
     category: agentFields.category,
     grants: agentFields.grants,
+    prices: t.Optional(orgPricesSchema),
   },
   { additionalProperties: false },
 )
@@ -72,6 +74,7 @@ export const updateOrgAgentSchema = t.Object(
     addedGroups: t.Optional(agentFields.grants),
     removedGroups: t.Optional(agentFields.grants),
     enabled: t.Optional(t.Boolean()),
+    prices: t.Optional(orgPricesSchema),
   },
   { additionalProperties: false, minProperties: 1 },
 )

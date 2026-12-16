@@ -9,6 +9,7 @@ import {
   agentTakesMemberSkills,
   getAllOrgAgents,
   getOrgAgentCategory,
+  isAdminOrgAgent,
   isDeploymentOrgAgent,
   orgRowToAgent,
 } from './org-agents'
@@ -55,6 +56,17 @@ describe('org agents DAL', () => {
     const agent = (overrides: Partial<typeof orgAgentsTable.$inferSelect>) => orgRowToAgent({ ...row, ...overrides })
     expect(isDeploymentOrgAgent(agent({ origin: 'deployment', type: 'remote-acp' }))).toBe(true)
     expect(isDeploymentOrgAgent(agent({ origin: 'admin', type: 'remote-acp' }))).toBe(false)
+  })
+
+  it("reads an admin agent on this backend's route, which is managed-acp, as an admin agent", () => {
+    const routed = orgRowToAgent({
+      ...row,
+      type: 'managed-acp',
+      url: 'wss://app.test/v1/org/agents/ws?agent=org-1&rev=abc',
+      origin: 'admin',
+    })
+    expect(isAdminOrgAgent(routed)).toBe(true)
+    expect(isDeploymentOrgAgent(routed)).toBe(false)
   })
 
   it('lists the rows by name', async () => {

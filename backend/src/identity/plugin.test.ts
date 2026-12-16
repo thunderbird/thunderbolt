@@ -8,7 +8,6 @@ import { auditEvent, membershipSource, orgMembership, session as sessionTable, u
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { authorizeWsBearer, wsCloseUnauthorized } from '@/auth/ws-bearer-auth'
-import { encodeWsBearer, wsBearerSubprotocolPrefix } from '@shared/ws-bearer'
 import { passkey } from '@better-auth/passkey'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
@@ -122,12 +121,11 @@ describe('identity plugin', () => {
 
   it('refuses the WebSocket upgrade of a blocked member', async () => {
     const auth = createAuth(harness.db)
-    const subprotocols = `thunderbolt.v1, ${wsBearerSubprotocolPrefix}${encodeWsBearer(harness.bearerToken)}`
-    expect(await authorizeWsBearer(auth, subprotocols)).toMatchObject({ ok: true })
+    expect(await authorizeWsBearer(auth, harness.bearerToken)).toMatchObject({ ok: true })
 
     await block()
 
-    expect(await authorizeWsBearer(auth, subprotocols)).toEqual({
+    expect(await authorizeWsBearer(auth, harness.bearerToken)).toEqual({
       ok: false,
       closeCode: wsCloseUnauthorized,
       closeReason: 'unauthorized',

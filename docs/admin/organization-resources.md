@@ -20,7 +20,8 @@ Open the **Admin** section in the app's sidebar. Organization resources sit in t
 | Thunderbolt agent | Models      | Models on those connections, the built-in models included, and the model policy   |
 
 Models, skills, connections and MCP servers are open to every member. Agents are the one resource
-granted to groups. Every change is recorded in the **Audit Log**.
+granted to groups. Every change is recorded in the **Audit Log**. What they cost is on
+[Usage](#usage).
 
 ## Connections
 
@@ -96,6 +97,10 @@ it isn't an ACP agent, or if it asks for a sign-in. Agents behind a sign-in aren
   servers. Both get the instructions and knowledge of the member's project when the chat is in one.
 - **Groups with access.** Only members of the groups you pick see the agent. Local groups and groups
   from your identity provider both work.
+- **Prices.** To track cost, enter input and output prices in USD per 1M tokens. Use numbers from 0
+  to 1,000,000 with up to three decimal places. Cache reads use the input price unless you set a
+  **Cache read price**. Cache writes always use the input price. You can leave all prices blank when
+  you register an agent. To make a priced agent free, set input and output to 0 and clear the cache read price.
 - **Capabilities.** What the agent reported when it was checked: its modes, its models, and whether it
   accepts images or audio. **Check again** reads them once more.
 
@@ -107,10 +112,39 @@ group's detail lists **Agents shared with this group**. A member's list, and the
 invite and edit forms, start with the built-in agent, marked **Everyone**, while **Built-in
 Thunderbolt agent** is on. A member who can't sign in has none.
 
-> Granting an agent to a group controls what members see in the app and what your server relays for
-> them. It does not stop someone who knows the agent's URL from reaching it another way. Protect an
-> agent that must stay private on the agent itself. See
+> Members reach an agent through your server, which checks the grant and connects to the agent for
+> them. Thunderbolt doesn't send the agent's address to their devices, but it does show the name,
+> description and capabilities the agent reports, so an agent that names itself after its address
+> reveals it. Nor does any of this stop someone who already knows the URL from reaching the agent
+> another way. Protect an agent that must stay private on the agent itself.
+> See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
+
+## Usage
+
+**Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
+used. The screen only measures. It adds no quota, and no agent turn is blocked by it. The spend and rate
+limits on managed [models](#models) still apply and can refuse a model request.
+
+The top shows the totals for the current filters: turns, input tokens, output tokens and cost. Below
+them, each turn lists when it ran, who ran it, the agent or model that served it, its input and output
+tokens, and its cost. Newest turns come first; **Load more** adds older ones.
+
+- **Filters.** Member, **From** and **To**. With no dates the screen covers the last 30 days. The
+  filters live in the page address, so a link opens the same view. A member's detail has a **View
+  usage** link that opens the screen for that member.
+- **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
+  shows up to four decimals, as in $0.0094, and a cost too small for that shows enough digits to be
+  above zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
+  A managed-model request that ends without a usage report, for example when its stream breaks, can
+  keep the cost your server set aside for it, and that charge shows as a turn with no tokens. If the
+  provider refuses every attempt, the request costs nothing.
+- **What counts.** The agents you register and the managed models. The web, desktop and mobile apps
+  always reach registered agents through your server, regardless of **Use Cloud Proxy**. An agent that
+  reports no token usage for a turn is not counted. A member's own agents are never counted, even at
+  the same address as one you registered.
+  Agents must include reasoning tokens in `outputTokens` because a separate `thoughtTokens` count
+  is not billed. Thunderbolt does not meter agent turns that end in an error or the CLI's `/compact` command.
 
 ## Policies
 

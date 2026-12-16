@@ -48,7 +48,7 @@ type AuditLogFiltersProps = {
   onChange: (filters: AuditEventQuery) => void
 }
 
-const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
+export const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
   <div className="flex min-w-0 flex-col gap-1.5">
     <Label htmlFor={id} className="text-[length:var(--font-size-sm)] text-muted-foreground">
       {label}

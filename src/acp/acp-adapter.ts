@@ -53,6 +53,7 @@ import type { ThunderboltUIMessage } from '@/types'
 import {
   buildFallbackSkillDisclosure,
   buildWireSkillsMeta,
+  isQueryOnly,
   supportsWireSkills,
   type SkillDefinition,
 } from '@shared/agent-core/skills'
@@ -69,6 +70,7 @@ import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
 import { createAgentUnavailableError } from '@/lib/error-utils'
 import { getClientInfo } from '@/lib/client-identity'
+import { isAdminOrgAgent } from '@/dal/org-agents'
 import { openTransport } from './transports'
 import type { AcpTransport } from './types'
 import { createTranslatorStream, toAcpCommands, type AcpCommand, type Translator } from './translators/acp-to-ai-sdk'
@@ -115,6 +117,7 @@ export const adaptCapabilities = (response: InitializeResponse): AgentCapabiliti
   return {
     loadSession: caps?.loadSession ?? false,
     skills: supportsWireSkills(caps?._meta),
+    queryOnly: isQueryOnly(caps?._meta),
     // `sessionCapabilities.resume` is an empty `SessionResumeCapabilities`
     // object (`{}`) when supported, `null`/absent otherwise — so presence, not
     // truthiness, is the signal.
@@ -433,6 +436,7 @@ export const connectAcpAdapter = async (
     url: agent.url,
     transport: agent.transport,
     agentType: agent.type,
+    isAdminOrgAgent: isAdminOrgAgent(agent),
     signal: transportController.signal,
     webSocketFactory: deps.webSocketFactory,
     // Managed-ACP uses `httpClient` presence to offer its signed bearer
@@ -684,7 +688,8 @@ export const connectAcpAdapter = async (
       // Defer persistence + transcript seeding to the first real send.
       freshPending.set(context.threadId, {
         sessionId: newSession.sessionId,
-        skillDisclosure: capabilities.skills ? undefined : buildFallbackSkillDisclosure(skills),
+        skillDisclosure:
+          capabilities.skills || capabilities.queryOnly ? undefined : buildFallbackSkillDisclosure(skills),
       })
       if (!configs.has(newSession.sessionId)) {
         rememberConfig(newSession.sessionId, newSession.configOptions ?? [])
@@ -713,7 +718,7 @@ export const connectAcpAdapter = async (
     }
     const resolve = (async (): Promise<string> => {
       const stored = context.acpSessionId
-      const skills = await getEnabledSkills()
+      const skills = capabilities.queryOnly && !capabilities.skills ? [] : await getEnabledSkills()
       throwIfConnectionLost()
       const skillsMeta = capabilities.skills ? buildWireSkillsMeta(skills) : undefined
       // `resume` restores execution state with no replay; `load` has the agent
@@ -854,16 +859,18 @@ export const connectAcpAdapter = async (
       // transcript") so a brand-new thread's second prompt never re-injects its
       // first exchange. Consume the marker only once the prepared prompt is dispatched.
       const freshSession = freshPending.get(context.threadId)
-      const priorTranscript = freshSession ? extractPriorTranscript(init) : undefined
-      const prompt = await buildPromptBlocks(
-        init,
-        context.skillInstructions,
-        capabilities.promptCapabilities.embeddedContext,
-        defaultPromptBlockDeps,
-        priorTranscript,
-        freshSession?.skillDisclosure,
-        context.projectSection,
-      )
+      const { embeddedContext } = capabilities.promptCapabilities
+      const prompt = capabilities.queryOnly
+        ? await buildPromptBlocks(init, undefined, embeddedContext)
+        : await buildPromptBlocks(
+            init,
+            context.skillInstructions,
+            embeddedContext,
+            defaultPromptBlockDeps,
+            freshSession ? extractPriorTranscript(init) : undefined,
+            freshSession?.skillDisclosure,
+            context.projectSection,
+          )
       init.signal?.throwIfAborted()
       throwIfConnectionLost()
       await persistFreshSession(context, sessionId)

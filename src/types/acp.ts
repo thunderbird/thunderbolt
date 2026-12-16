@@ -34,6 +34,8 @@ export type AgentCapabilities = {
   /** Agent accepts enabled skill definitions through Thunderbolt's namespaced
    *  ACP session metadata extension. */
   skills: boolean
+  /** The agent uses the user's turn as a search query. */
+  queryOnly: boolean
   /** Agent advertises `sessionCapabilities.resume` (`session/resume`): it can
    *  restore a prior session's private execution state from its own store
    *  WITHOUT replaying the transcript (unlike `loadSession`). Lets the app hand

@@ -188,7 +188,7 @@ export const useOrgAddModels = ({ models, onClose, onDirty, onAdded }: Options) 
       onDirty()
     },
     /** The picked models' price fields, typed over what the provider's price rows prefill. */
-    priceFields: pricing.map(({ id, name, fields }) => ({ id, name, fields })),
+    priceFields: pricing.map(({ id, name, fields, isInvalid }) => ({ id, name, fields, isInvalid })),
     setPrice: (modelId: string, field: keyof PriceFields, value: string) => {
       dispatchExtras({ type: 'price', modelId, field, value })
       onDirty()

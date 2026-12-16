@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { wsTargetPrefix } from '@shared/proxy-protocol'
 import { encodeBase64Url } from '@shared/base64url'
 import { encodeWsBearer } from '@shared/ws-bearer'
+import { resolveAbsoluteBackendUrl } from '@/lib/url-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { openTransport } from './index'
 import { type WebSocketEventMap } from './websocket'
@@ -252,5 +253,97 @@ describe('openTransport — agent-type routing', () => {
     expect(socket.protocols).toEqual([])
 
     transport.close()
+  })
+})
+
+describe('openTransport — admin organization agents', () => {
+  const bearer = `thunderbolt.bearer.${encodeWsBearer('token-abc')}`
+  const routeUrl = 'wss://cloud.test/v1/org/agents/ws?agent=a1&rev=r'
+  const open = (url: string, isDevelopment = false) =>
+    openTransport({
+      url,
+      transport: 'websocket',
+      agentType: 'managed-acp',
+      isAdminOrgAgent: true,
+      isDevelopment: () => isDevelopment,
+      signal: new AbortController().signal,
+      isStandalone: () => false,
+      httpClient: stubHttpClient,
+      getAuthToken: () => 'token-abc',
+    })
+
+  beforeEach(() => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.test/v1' })
+  })
+
+  it("offers an admin agent's bearer on the active backend's own origin", async () => {
+    const transport = await open(routeUrl)
+    expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+    transport.close()
+  })
+
+  it.each([
+    ['another host', 'wss://elsewhere.test/v1/org/agents/ws?agent=a1&rev=r'],
+    ['an insecure scheme', 'ws://cloud.test/v1/org/agents/ws?agent=a1&rev=r'],
+  ])('refuses an admin agent on %s before any socket is created', async (_, url) => {
+    await expect(open(url)).rejects.toThrow()
+    expect(FakeBrowserSocket.instances).toHaveLength(0)
+  })
+
+  describe('with a relative backend URL', () => {
+    const originalHref = window.location.href
+
+    beforeEach(() => {
+      window.happyDOM?.setURL('http://localhost:1420/chats')
+      useLocalSettingsStore.setState({ cloudUrl: '/v1' })
+    })
+
+    afterEach(() => {
+      window.happyDOM?.setURL(originalHref)
+    })
+
+    it('resolves it against the page and allows plain ws to loopback in development', async () => {
+      const transport = await open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r', true)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
+
+    it('refuses plain ws to loopback outside development', async () => {
+      await expect(open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+    })
+
+    it('reads a backend without slashes against the page, as the REST client does', async () => {
+      window.happyDOM?.setURL('https://app.test/chats')
+      useLocalSettingsStore.setState({ cloudUrl: 'https:api.test/v1' })
+      expect(new URL(resolveAbsoluteBackendUrl('https:api.test/v1')).host).toBe('app.test')
+      await expect(open('wss://api.test/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+      const transport = await open('wss://app.test/api.test/v1/org/agents/ws?agent=a1&rev=r')
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
+  })
+
+  describe('with no usable backend', () => {
+    const originalHref = window.location.href
+
+    afterEach(() => {
+      window.happyDOM?.setURL(originalHref)
+    })
+
+    it("never takes the page's origin for a backend when none is selected", async () => {
+      window.happyDOM?.setURL('https://app.test/chats')
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      await expect(open('wss://app.test/v1/org/agents/ws?agent=a1&rev=r')).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+    })
+
+    it('compares an absolute backend without the page, even when its origin is "null"', async () => {
+      expect(window.location.origin).toBe('null')
+      const transport = await open(routeUrl)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
   })
 })

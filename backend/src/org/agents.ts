@@ -15,6 +15,7 @@ import type {
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
 import { orgAgentNameMaxLength } from '@shared/org-agents'
+import type { OrgModelPrices, OrgModelPricesInput } from '@shared/org-models'
 import { APIError } from 'better-auth'
 import { haystackPipelineUrl } from '@/haystack/provider'
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
@@ -26,7 +27,9 @@ import {
   type MemberGroups,
 } from './access'
 import { probeOrgAgent } from './agent-probe'
+import { orgAgentWsUrl } from './agent-ws'
 import { changeAgentGrants, listAgentGrants } from './grants'
+import { agentPriceTarget, selectAgentsWithPrices, toAgentPrices, writePrices } from './prices'
 import { validateOrgUrl } from './url'
 
 /*
@@ -47,6 +50,7 @@ export type OrgAgentView = {
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Date | null
   grants: OrgAgentGrant[]
+  prices: OrgModelPrices | null
   createdAt: Date
   updatedAt: Date
 }
@@ -73,7 +77,7 @@ const findAdminAgent = async (database: QueryableDatabase, id: string, { lock = 
   return row
 }
 
-const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
+const toView = (row: OrgAgentRow, grants: OrgAgentGrant[], prices: OrgModelPrices | null): OrgAgentView => ({
   id: row.id,
   name: row.name,
   description: row.description,
@@ -84,29 +88,31 @@ const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
   capabilities: row.capabilities,
   capabilitiesProbedAt: row.capabilitiesProbedAt,
   grants,
+  prices,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 })
 
 /** The org's live admin agents by name, each with its grants. */
 export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgAgentView[]> => {
-  const rows = await database
-    .select()
-    .from(orgAgent)
+  const rows = await selectAgentsWithPrices(database)
     .where(liveOrgAgentsWhere('admin'))
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   const grants = await listAgentGrants(
     database,
-    rows.map((row) => row.id),
+    rows.map(({ agent }) => agent.id),
   )
-  return rows.map((row) => toView(row, grants.get(row.id)!))
+  return rows.map((row) => toView(row.agent, grants.get(row.agent.id)!, toAgentPrices(row)))
 }
 
 /** One live admin agent with its grants, or a 404 `ORG_AGENT_NOT_FOUND`. */
 export const getAdminAgent = async (database: QueryableDatabase, id: string): Promise<OrgAgentView> => {
-  const row = await findAdminAgent(database, id)
+  const [row] = await selectAgentsWithPrices(database).where(liveAdminAgentWhere(id))
+  if (!row) {
+    throw agentNotFound()
+  }
   const grants = await listAgentGrants(database, [id])
-  return toView(row, grants.get(id)!)
+  return toView(row.agent, grants.get(id)!, toAgentPrices(row))
 }
 
 const validateAgentUrl = (raw: string) => validateOrgUrl(raw, { schemes: ['wss'] })
@@ -160,6 +166,16 @@ export const createAdminAgent = async (database: typeof DbType, body: CreateOrgA
       metadata: { name, category: body.category, urlOrigin: urlOrigin(url) },
     })
     await changeAgentGrants(tx, { agentId: id, added: body.grants, actorId })
+    const priceChange = body.prices ? await writePrices(tx, agentPriceTarget(id), body.prices) : null
+    if (priceChange) {
+      await insertAuditEvent(tx, {
+        action: 'org_agent.updated',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'org_agent', id },
+        changes: { prices: priceChange },
+      })
+    }
   })
   return getAdminAgent(database, id)
 }
@@ -207,14 +223,18 @@ const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot:
  * one agent run one after the other. `build` sees the locked row. A snapshot is written only when
  * the URL it probed is the URL the row ends up with; otherwise another save changed the URL while
  * this one probed, and the save is refused with a 409 `ORG_AGENT_CHANGED`. One `.updated` event for
- * the agent's own fields, none when nothing changed; grants write their own.
+ * the agent's own fields and prices, none when nothing changed; grants write their own.
  */
 const writeAgentUpdate = async (
   database: typeof DbType,
   id: string,
   actorId: string,
   build: (row: OrgAgentRow) => Partial<OrgAgentRow>,
-  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: GrantChanges } = {},
+  {
+    snapshot = null,
+    grants,
+    prices,
+  }: { snapshot?: Snapshot | null; grants?: GrantChanges; prices?: OrgModelPricesInput } = {},
 ) => {
   await database.transaction(async (tx) => {
     const row = await findAdminAgent(tx, id, { lock: true })
@@ -226,9 +246,15 @@ const writeAgentUpdate = async (
       ...fields,
       ...(snapshot ? { capabilities: snapshot.capabilities, capabilitiesProbedAt: snapshot.probedAt } : {}),
     }
-    const { changes, metadata, isEmpty } = describeChanges(row, next, snapshot)
-    if (!isEmpty) {
+    const { changes, metadata, isEmpty: rowUnchanged } = describeChanges(row, next, snapshot)
+    const priceChange = prices ? await writePrices(tx, agentPriceTarget(id), prices) : null
+    if (priceChange) {
+      changes.prices = priceChange
+    }
+    if (!rowUnchanged) {
       await tx.update(orgAgent).set(next).where(eq(orgAgent.id, id))
+    }
+    if (!rowUnchanged || priceChange) {
       await insertAuditEvent(tx, {
         action: 'org_agent.updated',
         outcome: 'success',
@@ -277,7 +303,7 @@ export const updateAdminAgent = async (
         ...(isNewUrl ? { url } : {}),
       }
     },
-    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups } },
+    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups }, prices: body.prices },
   )
 }
 
@@ -307,9 +333,12 @@ export const removeAdminAgent = async (database: typeof DbType, id: string, acto
 
 /**
  * The org agents the member may use, by name: the enabled, live agents the deployment ships, plus
- * the admin's ones granted to one of their groups. An admin agent is always `remote-acp`, so the
- * member's bearer never travels to its URL. Only a deployment agent whose URL is built from
- * `request` (this backend's Haystack socket) is `managed-acp`.
+ * the admin's ones granted to one of their groups. Every `managed-acp` URL is built from `request`,
+ * because the app sends the member's bearer to it: an admin agent points at this backend's org
+ * agent route, which dials the agent's own URL, so that URL stays out of the routing data, and a
+ * Haystack pipeline at this backend's Haystack socket. Only a deployment agent with a URL of its own
+ * is `remote-acp`. Name, description, icon and capabilities are passed on as stored, including what
+ * the agent said about itself.
  */
 export const listMemberAgents = async (
   database: QueryableDatabase,
@@ -335,19 +364,31 @@ export const listMemberAgents = async (
       ({ agent, liveConnectionId }) =>
         agent.origin === 'admin' || isUsableDeploymentAgent(agent, liveConnectionId !== null),
     )
-    .map(({ agent: row }) => {
-      // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
-      const isBackendSocket = row.origin === 'deployment' && row.url === null
-      return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        icon: row.icon,
-        url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
-        category: row.category,
-        capabilities: row.capabilities,
-        type: isBackendSocket ? 'managed-acp' : 'remote-acp',
-        origin: row.origin,
-      }
-    })
+    .map(({ agent: row }) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      icon: row.icon,
+      category: row.category,
+      capabilities: row.capabilities,
+      origin: row.origin,
+      ...memberAgentEndpoint(row, request),
+    }))
+}
+
+/**
+ * Where the member's app connects for `row`. An admin row always has a URL; a deployment row has a
+ * key, and no URL when this backend serves it.
+ */
+const memberAgentEndpoint = (
+  row: typeof orgAgent.$inferSelect,
+  request: Request,
+): Pick<MemberOrgAgent, 'url' | 'type'> => {
+  if (row.origin === 'admin') {
+    return { url: orgAgentWsUrl(request, row.id, row.url!), type: 'managed-acp' }
+  }
+  if (row.url === null) {
+    return { url: haystackPipelineUrl(request, row.deploymentKey!), type: 'managed-acp' }
+  }
+  return { url: row.url, type: 'remote-acp' }
 }

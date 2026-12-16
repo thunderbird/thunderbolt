@@ -27,6 +27,7 @@ import type { ResourcePageState } from '../../components/use-resource-page-state
 import { AgentAccessPanel } from './agent-access-panel'
 import { AgentCapabilities } from './agent-capabilities'
 import { orgAgentCategoryLabels } from './org-agent-category-labels'
+import { AgentPriceFields } from './agent-price-fields'
 import { useAgentEditorState } from './use-agent-editor-state'
 import { accessItems, useGrantableGroups } from './use-grantable-groups'
 
@@ -157,6 +158,14 @@ export const AgentEditor = ({
               onChange={(event) => editor.patch({ description: event.target.value })}
             />
           </FormField>
+          <AgentPriceFields
+            idPrefix="admin-agent-price"
+            legend={t`Prices`}
+            fields={draft.prices}
+            onChange={(prices) => editor.patch({ prices })}
+            isInvalid={editor.priceIsInvalid}
+            disabled={editor.isSaving}
+          />
           <AgentAccessPanel
             items={access.items}
             selectedKeys={draft.groupKeys}

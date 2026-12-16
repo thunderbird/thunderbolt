@@ -91,6 +91,7 @@ export type BuildServeHarness = (
 type Session = {
   readonly harness: ServeHarness
   unsubscribe: () => void
+  activePrompt?: Pick<PromptResponse, 'usage'>
 }
 
 /** Runs both ACP session teardown actions even when the synchronous unsubscribe fails. */
@@ -365,7 +366,22 @@ export const createHarnessAgent = (
     })
     const candidate: Session = { harness, unsubscribe: () => {} }
     try {
-      const unsubscribeRun = harness.subscribe((event) => translator.handle(event))
+      const unsubscribeRun = harness.subscribe((event) => {
+        translator.handle(event)
+        const prompt = candidate.activePrompt
+        if (!prompt || event.type !== 'turn_end' || event.message.role !== 'assistant') return
+
+        // Pi ends a turn after each model call, including calls that request tools.
+        const { input, output, cacheRead, cacheWrite } = event.message.usage
+        const prior = prompt.usage
+        prompt.usage = {
+          inputTokens: (prior?.inputTokens ?? 0) + input,
+          outputTokens: (prior?.outputTokens ?? 0) + output,
+          cachedReadTokens: (prior?.cachedReadTokens ?? 0) + cacheRead,
+          cachedWriteTokens: (prior?.cachedWriteTokens ?? 0) + cacheWrite,
+          totalTokens: (prior?.totalTokens ?? 0) + input + output + cacheRead + cacheWrite,
+        }
+      })
       candidate.unsubscribe = unsubscribeRun
       const unsubscribeCompaction = harness.onCompactionStatus(warnOnAutomaticCompactionFailure)
       candidate.unsubscribe = () => {
@@ -514,11 +530,12 @@ export const createHarnessAgent = (
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
     }
-    const { harness } = requireSession(params.sessionId)
+    const session = requireSession(params.sessionId)
+    if (session.activePrompt) throw new Error('A harness prompt is active.')
     const text = promptText(params.prompt)
     const parsed = parseSlashCommand(text)
     if (parsed?.command.mode === 'compact') {
-      const reply = await compactReply(harness, parsed.args)
+      const reply = await compactReply(session.harness, parsed.args)
       if (reply === null) return { stopReason: 'cancelled' }
       await conn.sessionUpdate({
         sessionId: params.sessionId,
@@ -526,11 +543,16 @@ export const createHarnessAgent = (
       })
       return { stopReason: 'end_turn' }
     }
-    const result = await harness.prompt(text)
-    // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
-    // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
-    if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')
-    return { stopReason: toAcpStopReason(result.stopReason) }
+    session.activePrompt = {}
+    try {
+      const result = await session.harness.prompt(text)
+      // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
+      // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
+      if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')
+      return { stopReason: toAcpStopReason(result.stopReason), ...session.activePrompt }
+    } finally {
+      session.activePrompt = undefined
+    }
   }
 
   const cancel = async (params: CancelNotification): Promise<void> => {

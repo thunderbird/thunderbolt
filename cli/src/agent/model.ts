@@ -4,9 +4,9 @@
 
 /** Builds stable BYOK models and provider-native request features. */
 
-import { envApiKeyAuth } from '@earendil-works/pi-ai'
 import type { Api, Model, Models, Provider, ProviderStreams } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { boundApiKeyAuth } from '../../../shared/agent-core/bound-api-key-auth.ts'
 import {
   createCredentialedFetch,
   withCredentialedFetch,
@@ -103,7 +103,7 @@ export const buildBuiltinProfileModel = (
     ...sourceProvider,
     id: options.profileId,
     baseUrl: credentialOrigin,
-    auth: { apiKey: envApiKeyAuth(`${options.profileId} API key`, []) },
+    auth: { apiKey: boundApiKeyAuth(`${options.profileId} API key`, options.apiKey) },
     getModels: () => [model],
     refreshModels: undefined,
     stream: (resolved, context, streamOptions) =>

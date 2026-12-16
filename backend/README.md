@@ -147,9 +147,9 @@ effectively-disabled `3600000` — `bun --timeout 0` hangs async tests — becau
 cap is the real ceiling there and PGlite contention makes otherwise-fine tests slow; see the
 comment on the backend test step in `.github/workflows/ci.yml`.
 
-`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` wait on same-process Bun WebSocket
-close/message events that Bun drops or delays under load. CI runs everything else with
-`--rerun-each 5` and runs these two once through a retry wrapper (`.github/workflows/ci.yml`), so
+`src/proxy/ws-e2e.test.ts`, `src/haystack/routes.test.ts` and `src/org/agent-ws.test.ts` wait on
+same-process Bun WebSocket close/message events that Bun drops or delays under load. CI runs
+everything else with `--rerun-each 5` and runs these three once through a retry wrapper (`.github/workflows/ci.yml`), so
 an intermittent event drop self-heals while a genuine break still fails the job.
 `test:backend:ws` is the local equivalent of that isolated run.
 

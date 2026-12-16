@@ -56,7 +56,11 @@ const rules: Record<Scope, GroupRule[]> = {
       cwd: 'backend',
       include: [`backend/src/**/${testFile}`],
       // Run once with retries in their own step; see the backend job in ci.yml.
-      exclude: ['backend/src/proxy/ws-e2e.test.ts', 'backend/src/haystack/routes.test.ts'],
+      exclude: [
+        'backend/src/proxy/ws-e2e.test.ts',
+        'backend/src/haystack/routes.test.ts',
+        'backend/src/org/agent-ws.test.ts',
+      ],
     },
   ],
 }

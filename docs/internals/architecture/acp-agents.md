@@ -13,13 +13,14 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `built-in`     | The in-process Thunderbolt assistant. No ACP wire is involved.  | Nowhere: a hardcoded constant, `builtInAgent` in [src/defaults/agents.ts](../../../src/defaults/agents.ts) |
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
-| `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack pipeline is a deployment org agent)      |
+| `managed-acp`  | An agent the member reaches through a backend route             | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack pipeline or an admin's org agent)        |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
 | org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
-- An org agent is a `remote-acp` (or, for a Haystack pipeline, `managed-acp`) agent whose row
-  carries a `category`; it reads as a system agent, read-only to the member. See
-  [Org agents](#org-agents).
+- An org agent is a `managed-acp` agent whose row carries a `category`; it reads as a system agent,
+  read-only to the member. An admin's agent points at `/v1/org/agents/ws` and a Haystack pipeline at
+  `/v1/haystack/ws`. The one exception is a deployment agent with its own URL, which stays
+  `remote-acp`. See [Org agents](#org-agents).
 - The local-only tables sit under `localOnlyTables` in
   [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
   deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
@@ -202,11 +203,11 @@ the CLI and backend keep their independent dependencies.
 `openTransport` ([src/acp/transports/index.ts](../../../src/acp/transports/index.ts)) picks a socket
 from the agent type and the runtime, in order:
 
-| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                                                                     |
-| --- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                                                                         |
-| 2   | `managed-acp`       | Always native to the URL. With an authenticated `httpClient` wired, the auth token rides as a `thunderbolt.bearer.<token>` entry in `Sec-WebSocket-Protocol` alongside the `thunderbolt.v1` carrier ([shared/ws-bearer.ts](../../../shared/ws-bearer.ts)); with no client wired (true Standalone, no backend reachable) it falls back to a direct unauthenticated connect. |
-| 3   | `remote-acp`        | `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                                                                                                        |
+| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 2   | `managed-acp`       | Haystack pipelines and admin org agents connect directly. With an `httpClient`, the app offers the `thunderbolt.v1` carrier and any available `thunderbolt.bearer.<token>` ([shared/ws-bearer.ts](../../../shared/ws-bearer.ts)). Without one, it offers no subprotocol. Only admin org agents require the active backend's origin.                                                                                                                                                             |
+| 3   | `remote-acp`        | The member's own agents. `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                                                                                                                                                                                                    |
 
 - Rule 2 ignores the universal-proxy toggle: the endpoint is the cloud backend itself, and the
   toggle governs _external_ traffic. Tunnelling through `/v1/proxy/ws` breaks auth, because the
@@ -529,32 +530,70 @@ so the stored capabilities snapshot is always one the agent's URL gave.
   `tls.serverName`, the probe fails closed (`ORG_AGENT_UNREACHABLE`). The fallback is then to keep
   the address check but dial the host name, which reopens the DNS-rebinding gap the relay has.
 
-### The relay check
+### The org agent route
 
-A member's `remote-acp` dial goes through `/v1/proxy/ws` on web, and on desktop with Use Cloud
-Proxy on. Before it dials, the relay asks a target guard
-([backend/src/org/agent-relay.ts](../../../backend/src/org/agent-relay.ts)): a target that matches a
-live admin agent's URL (`isSameOrgUrl`, after dropping credentials, query and fragment) is refused
-with close code 4003 unless the agent is enabled and granted to one of the member's groups. The
-refusal is recorded as `org_resource.access_denied`, within a per-caller budget. A guard that
-throws closes with 1011 and dials nothing. A personal agent at the same URL is refused too: it is
-the same agent.
+A member reaches an admin's agent through `WS /v1/org/agents/ws?agent={id}&rev={rev}`
+([backend/src/org/agent-ws.ts](../../../backend/src/org/agent-ws.ts)), never through the universal
+proxy. `GET /v1/org/resources` lists the agent as `managed-acp` with that URL on the backend's own
+host, so the routing data Thunderbolt sends the device never holds the agent's real address. The
+agent's own name, description and capabilities are passed on as it reports them; an agent that
+names itself after its address reveals it there. `rev` is a truncated HMAC of the stored
+URL, keyed with `BETTER_AUTH_SECRET`. It changes only when the admin moves the agent, which makes
+the app drop that agent's sessions. The route ignores it.
+
+- **Auth** checks the bearer first. In web SSO mode, the session
+  cookie works only from an origin in `CORS_ORIGINS`. The server echoes only `thunderbolt.v1`.
+  It checks the session again on each frame from the app and every five seconds.
+  A bearer offered without the carrier is refused with a 400 before the upgrade, so
+  Bun can't pick it as the response protocol. A revoked session closes both sockets. The route has
+  no rate limit, like Haystack, and is exempt from the app version gate.
+- **Access** is checked once, at open: a live admin agent of the current org, enabled, and granted to
+  one of the member's groups. A refusal closes 4003 and dials nothing. A lookup that throws closes
+  with 1013. An open connection is not cut when the grant goes; the next one is refused.
+- **Audit:** a refusal is recorded as `org_resource.access_denied` after the close, within the same
+  per-caller budget as the other org resources. An empty or overlong id is refused without a record.
+- **The dial** is the save-time probe's: the stored URL is checked again, resolved, and dialled at
+  the pinned IP with the real `Host` and TLS name, under the same 30-second deadline. No compression
+  is offered and nothing of the member's is sent. A blocked address or a URL the rules refuse closes
+  1011 (final); DNS failures, refused connections and timeouts close 1013. If the app leaves during
+  the dial, the agent's socket is dropped.
+- **Frames:** the app's requests reach the agent as text frames, serialized again after Elysia parses
+  them, so spacing and escapes can change. The agent's replies reach the app byte for byte. A
+  reply Bun drops on an open connection closes both sockets with 1013, so the app's pending request
+  ends through its disconnect path; one Bun only queues is delivered. A binary frame from the agent
+  closes 1011; one from the app closes 1009, or 4008 before the agent is open. Frames the app sends
+  early wait in a queue with the universal proxy's pre-connect budget. The agent's close code is mapped as the proxy maps it,
+  and its close reason is neither passed on nor logged.
+- **Metering:** each frame sent to the app goes through the usage observer
+  ([backend/src/inference/acp-usage.ts](../../../backend/src/inference/acp-usage.ts)). A turn result
+  that carries `usage` is written for the member and this agent, without being awaited, so metering
+  never delays a frame and a failed write never ends a turn. A dropped reply is not metered.
+  Agents must include reasoning tokens in `outputTokens` because a separate `thoughtTokens` count
+  is not billed. Thunderbolt does not meter turns that end in an error or the CLI's `/compact` command.
+- **Logs:** a fixed event name and the error's class (`org_agent_dial_failed`,
+  `org_agent_lookup_failed`, `org_agent_denial_record_failed`, `org_agent_usage_record_failed`).
+  Never the URL, the error message or the agent's text.
 
 ### Limits
 
-The relay check is a guard on the default path, not a security boundary. These reach the agent
-without it:
+The route is the only way the app reaches an admin's agent. The app refuses an admin agent row still
+stored as `remote-acp` with the agent's own URL (from before this route) until a refresh replaces
+it, and sends the bearer only to the active backend's own origin, over TLS unless it is loopback in
+development. An older preview build that still holds an admin agent's original URL can make
+unmetered connections to that agent until its agent list refreshes. The route is not a security
+boundary for the agent itself. Someone who already knows
+the URL can reach the agent without it:
 
-- A different spelling of the URL: an extra path segment, a percent-encoded or recased path, a
-  trailing dot on the host, an IP address, another host name for the same server.
-- Desktop with Use Cloud Proxy off, and loopback, which dial directly.
-- Any other ACP client.
+- Through the universal proxy, as a personal agent. The proxy knows nothing of the organization: a
+  URL that passes its usual address checks gets no group check and no audit row on that path.
+- From desktop with Use Cloud Proxy off, as a personal agent.
+- From any other ACP client.
 
-An open relay is not cut when a grant is removed; only the next connect is refused. An agent on a
-private network can't be registered, because the probe refuses private addresses; that holds at save
-time only, since the relay's own dial checks the host name, not what it resolves to. Only the
-agent's own auth can refuse the paths above, and org agents behind a secret are not supported.
-Do not read `org_resource.access_denied` as proof that no member without a grant reached an agent.
+Those turns are not metered. Only the agent's own auth can refuse them, and org agents behind a
+secret are not supported. The route pins the resolved address on every connection, so an agent
+whose host name later resolves to a private address is refused at connect, not only at save time;
+the proxy's dial still checks the host name only. Do not read `org_resource.access_denied` as proof
+that no member without a grant reached an agent.
 
 ## Where the code lives
 
@@ -569,7 +608,7 @@ Do not read `org_resource.access_denied` as proof that no member without a grant
 | Settings UI                 | [src/components/settings/agents/](../../../src/components/settings/agents)                                                                                                                                                       |
 | Wire contract               | [shared/acp-types.ts](../../../shared/acp-types.ts), [shared/iroh.ts](../../../shared/iroh.ts), [shared/ws-bearer.ts](../../../shared/ws-bearer.ts)                                                                              |
 | Backend discovery           | [backend/src/agents/](../../../backend/src/agents)                                                                                                                                                                               |
-| Backend managed agents      | [backend/src/haystack/](../../../backend/src/haystack), [backend/src/hosted-agent/](../../../backend/src/hosted-agent)                                                                                                           |
+| Backend managed agents      | [backend/src/haystack/](../../../backend/src/haystack), [backend/src/hosted-agent/](../../../backend/src/hosted-agent), [backend/src/org/agent-ws.ts](../../../backend/src/org/agent-ws.ts)                                      |
 | WebSocket relay             | [backend/src/proxy/ws.ts](../../../backend/src/proxy/ws.ts)                                                                                                                                                                      |
 | CLI bridge and served agent | [cli/src/iroh/](../../../cli/src/iroh), [cli/src/acp/](../../../cli/src/acp)                                                                                                                                                     |
 | wasm iroh client            | `crates/thunderbolt-acp-client` (built artifact committed at `src/acp/iroh/pkg`)                                                                                                                                                 |

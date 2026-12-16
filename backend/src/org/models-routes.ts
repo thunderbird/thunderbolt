@@ -28,7 +28,7 @@ const imageSupport = t.Union([...imageSupportValues.map((value) => t.Literal(val
 const visibility = t.Union(orgModelVisibilities.map((value) => t.Literal(value)))
 const price = t.Number({ minimum: 0, maximum: maxOrgModelPriceUsdPerMTok })
 /** USD per 1M tokens; an omitted `cacheRead` keeps the stored one and null clears it. */
-const prices = t.Object(
+export const orgPricesSchema = t.Object(
   { input: price, output: price, cacheRead: t.Optional(t.Union([price, t.Null()])) },
   { additionalProperties: false },
 )
@@ -44,7 +44,7 @@ export const createOrgModelsBodySchema = t.Object(
           toolUsage: t.Optional(t.Boolean()),
           imageSupport: t.Optional(imageSupport),
           visibility: t.Optional(visibility),
-          prices: t.Optional(prices),
+          prices: t.Optional(orgPricesSchema),
         },
         { additionalProperties: false },
       ),
@@ -61,7 +61,7 @@ export const updateOrgModelBodySchema = t.Object(
     toolUsage: t.Optional(t.Boolean()),
     enabled: t.Optional(t.Boolean()),
     visibility: t.Optional(visibility),
-    prices: t.Optional(prices),
+    prices: t.Optional(orgPricesSchema),
   },
   { additionalProperties: false, minProperties: 1 },
 )

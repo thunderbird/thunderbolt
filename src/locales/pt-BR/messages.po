@@ -548,6 +548,10 @@ msgid_plural "# others"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "{percentageText} do contexto usado"
+
 #. js-lingui:icu=%7BrejectedCount%2C+plural%2C+one+%7B%23+rejected%7D+other+%7B%23+rejected%7D%7D&pluralize_on=rejectedCount
 #: admin/screens/members/pending-link-reviews.tsx
 #~ msgid "# rejected"
@@ -9255,6 +9259,10 @@ msgstr "Mostrar o código QR de {deviceName}"
 #~ msgid "Show revoked invitations"
 #~ msgstr ""
 
+#: src/settings/preferences.tsx
+msgid "Show Thinking"
+msgstr ""
+
 #: src/tasks/index.tsx
 msgid "Showing 50 of {totalCount} tasks"
 msgstr "Mostrando 50 de {totalCount} tarefas"
@@ -9720,6 +9728,10 @@ msgstr ""
 #: src/components/storage-unavailable-screen.tsx
 msgid "Storage is disabled"
 msgstr "O armazenamento está desativado"
+
+#: src/settings/preferences.tsx
+msgid "Stream the model's reasoning text while it works"
+msgstr ""
 
 #: src/settings/voice.tsx
 msgid "STT model"

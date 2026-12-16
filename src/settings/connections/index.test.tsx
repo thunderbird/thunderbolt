@@ -8,6 +8,7 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
+import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
@@ -253,6 +254,7 @@ describe('ConnectionsPage list', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    finishDetailPanelClose()
     expect(screen.queryByLabelText('API key')).toBeNull()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
@@ -1024,6 +1026,7 @@ describe('ConnectionsPage Add & Authorize', () => {
     })
 
     // The form is gone — no lingering needs-oauth UI to trigger a duplicate add.
+    finishDetailPanelClose()
     expect(screen.queryByPlaceholderText('http://localhost:8000/mcp/')).not.toBeInTheDocument()
   })
 })
@@ -1163,6 +1166,7 @@ describe('ConnectionsPage iroh add flow', () => {
 
     const created = await getAllMcpServers(db)
     expect(created).toHaveLength(1)
+    finishDetailPanelClose()
     expect(screen.queryByText('Add MCP Server')).not.toBeInTheDocument()
   })
 })

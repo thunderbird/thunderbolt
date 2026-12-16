@@ -4,7 +4,7 @@
 
 import { defaultOpenWidth, minimumWidthThreshold } from '@/content-view/constants'
 import { animate } from 'framer-motion'
-import { useLayoutEffect, useEffectEvent, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import type { Layout, PanelImperativeHandle } from 'react-resizable-panels'
 
 export const contentViewPanelId = 'content-view'
@@ -21,7 +21,13 @@ type ContentViewPanelOptions = {
   saveWidth: (width: number) => Promise<void>
 }
 
-/** Animate panel visibility while persisting only settled user layout changes. */
+/**
+ * Animate panel visibility while persisting only settled user layout changes.
+ *
+ * `transitionWidth` is the panel width, as a percentage of the group, that its content should
+ * hold while the panel animates open or closed (null once settled). Pinning the content to it lets
+ * the growing panel reveal the content like a slide instead of reflowing it at every frame.
+ */
 export const useContentViewPanel = ({
   isOpen,
   panelRef,
@@ -36,6 +42,7 @@ export const useContentViewPanel = ({
   const isExternallyResizing = useRef(false)
   const lastSettledWidth = useRef(savedWidth)
   const pendingWidth = useRef<{ width: number } | null>(null)
+  const [transitionWidth, setTransitionWidth] = useState<number | null>(null)
 
   const startTransition = useEffectEvent(() => {
     if (previousOpen.current === isOpen) {
@@ -53,6 +60,7 @@ export const useContentViewPanel = ({
     const targetWidth = isOpen ? openWidth : 0
     isAnimating.current = true
     let active = true
+    setTransitionWidth(isOpen ? openWidth : panel.getSize().asPercentage)
     const animation = { current: null as ReturnType<typeof animate> | null }
     const current = () => active && enabledRef.current && panelRef.current === panel
     const frame = requestAnimationFrame(() => {
@@ -60,7 +68,7 @@ export const useContentViewPanel = ({
         return
       }
       animation.current = animate(panel.getSize().asPercentage, targetWidth, {
-        duration: 0.3,
+        duration: 0.22,
         ease: [0.32, 0.72, 0, 1],
         onUpdate: (width) => {
           if (current()) {
@@ -72,6 +80,7 @@ export const useContentViewPanel = ({
             return
           }
           isAnimating.current = false
+          setTransitionWidth(null)
           if (targetWidth > 0) {
             lastSettledWidth.current = panel.getSize().asPercentage
           }
@@ -84,6 +93,7 @@ export const useContentViewPanel = ({
       cancelAnimationFrame(frame)
       animation.current?.stop()
       isAnimating.current = false
+      setTransitionWidth(null)
     }
   })
 
@@ -126,5 +136,5 @@ export const useContentViewPanel = ({
     return width ? handleLayoutChanged({ [contentViewPanelId]: width }) : undefined
   }
 
-  return { handleLayoutChanged, beginExternalResize, endExternalResize }
+  return { handleLayoutChanged, beginExternalResize, endExternalResize, transitionWidth }
 }

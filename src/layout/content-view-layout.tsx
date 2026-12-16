@@ -33,7 +33,7 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
   // A route that hosts the view itself (`/pages/`) leaves this aside collapsed.
   const drawsDesktopPanel = !isMobile && !routeHostsContentView(pathname)
   const isDesktopPanelOpen = isOpen && drawsDesktopPanel
-  const { handleLayoutChanged, beginExternalResize, endExternalResize } = useContentViewPanel({
+  const { handleLayoutChanged, beginExternalResize, endExternalResize, transitionWidth } = useContentViewPanel({
     isOpen: isDesktopPanelOpen,
     enabled: drawsDesktopPanel,
     panelRef,
@@ -52,6 +52,8 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
       <TopBannerColumn>
         <ResizablePanelGroup
           orientation="horizontal"
+          // Container for the aside's pinned width (`transitionWidth` below), in `cqw`.
+          className="[container-type:inline-size]"
           resizeTargetMinimumSize={isDesktopPanelOpen ? { fine: 48, coarse: 48 } : undefined}
           onLayoutChanged={(layout) => {
             void handleLayoutChanged(layout)
@@ -102,6 +104,9 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2, delay: 0.15 }}
                     className="h-full"
+                    // While the panel animates, hold the content at its settled width so it slides
+                    // in with the panel's edge rather than reflowing as the panel grows.
+                    style={transitionWidth === null ? undefined : { width: `calc(100cqw * ${transitionWidth / 100})` }}
                   >
                     <ActiveContentView />
                   </m.div>

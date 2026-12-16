@@ -4,7 +4,7 @@
 
 import { useLingui } from '@lingui/react/macro'
 import { X } from 'lucide-react'
-import type { AnimationEvent, ReactNode } from 'react'
+import { Children, useRef, useState, type AnimationEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useAppContentOverlayContainer } from '@/components/app-content-overlay'
@@ -152,6 +152,30 @@ type DetailPanelSurfaceProps = {
 }
 
 /**
+ * Keeps the last non-empty children mounted while the surface closes. Callers derive `open` from
+ * whether they have a panel to show, so on close their children vanish at once and the card would
+ * go blank mid-slide. Content is dropped when the close finishes, so reopening starts fresh.
+ */
+const useRetainedChildren = (children: ReactNode, onCloseComplete?: () => void) => {
+  const hasChildren = Children.toArray(children).length > 0
+  const lastChildrenRef = useRef(children)
+  const [settledClosed, setSettledClosed] = useState(!hasChildren)
+  if (hasChildren) {
+    lastChildrenRef.current = children
+    if (settledClosed) {
+      setSettledClosed(false)
+    }
+  }
+  return {
+    content: hasChildren || settledClosed ? children : lastChildrenRef.current,
+    handleCloseComplete: () => {
+      setSettledClosed(true)
+      onCloseComplete?.()
+    },
+  }
+}
+
+/**
  * The responsive surface the detail panels render into. Desktop: an inline
  * right-side slide-in at a ~50/50 split with the list (half the viewport
  * minus half the sidebar), on one continuous surface card lifted off the
@@ -174,6 +198,7 @@ export const DetailPanelSurface = ({
 }: DetailPanelSurfaceProps) => {
   const { isMobile } = useIsMobile()
   const overlayContainer = useAppContentOverlayContainer()
+  const { content, handleCloseComplete } = useRetainedChildren(children, onCloseComplete)
 
   if (!isMobile) {
     const surface = (
@@ -182,7 +207,7 @@ export const DetailPanelSurface = ({
       // a slightly stronger black ink at the same blur radius.
       <SlideInPanel
         open={open}
-        onCloseComplete={onCloseComplete}
+        onCloseComplete={handleCloseComplete}
         // Capped at its create-item-layout container (100cqw) so a panel
         // overlaying a chat column narrowed by the content-view aside fits that
         // column instead of being clipped. The 540px maximum plus a 360px
@@ -205,7 +230,7 @@ export const DetailPanelSurface = ({
               stickyFormFooterClass,
             )}
           >
-            {children}
+            {content}
           </div>
         </div>
       </SlideInPanel>
@@ -219,11 +244,11 @@ export const DetailPanelSurface = ({
         flush
         onAnimationEnd={(event: AnimationEvent<HTMLDivElement>) => {
           if (!open && event.target === event.currentTarget) {
-            onCloseComplete?.()
+            handleCloseComplete()
           }
         }}
       >
-        {children}
+        {content}
       </ResponsiveModalContentComposable>
     </Dialog>
   )

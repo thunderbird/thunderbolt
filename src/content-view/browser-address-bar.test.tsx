@@ -20,6 +20,18 @@ const renderAddressBar = (overrides: Partial<Parameters<typeof BrowserAddressBar
 }
 
 describe('BrowserAddressBar', () => {
+  it('marks an HTTPS page as secure from the live URL, not the draft', () => {
+    const { getByRole, queryByRole } = renderAddressBar()
+    expect(queryByRole('img', { name: 'Secure connection' })).not.toBeNull()
+    fireEvent.change(getByRole('textbox', { name: 'Address' }), { target: { value: 'http://example.com' } })
+    expect(queryByRole('img', { name: 'Secure connection' })).not.toBeNull()
+  })
+
+  it('shows no secure indicator for an HTTP page', () => {
+    const { queryByRole } = renderAddressBar({ url: 'http://localhost:5173/' })
+    expect(queryByRole('img', { name: 'Secure connection' })).toBeNull()
+  })
+
   it.each([
     ['mozilla.org', 'https://mozilla.org/'],
     ['localhost:5173/docs', 'http://localhost:5173/docs'],

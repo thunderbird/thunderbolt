@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { ArrowRight, Globe } from 'lucide-react'
+import { ArrowRight, Globe, Lock } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { Input } from '@/components/ui/input'
 import { BrowserToolbarButton } from './browser-toolbar-button'
@@ -22,6 +22,8 @@ export const BrowserAddressBar = ({ url, inputRef, disabled, onNavigate, navigat
   const { t } = useLingui()
   const [draft, setDraft] = useState<string | null>(null)
   const target = resolveBrowserInput(draft ?? url)
+  // Reflect the page that is actually loaded, never an unsubmitted draft.
+  const isSecure = url.startsWith('https://')
   const draftRevision = useRef(0)
   const selectAfterClick = useRef(false)
   const resetDraft = () => {
@@ -66,7 +68,15 @@ export const BrowserAddressBar = ({ url, inputRef, disabled, onNavigate, navigat
         }}
         className="relative flex h-full min-w-0 flex-1 items-center gap-1"
       >
-        <Globe className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" aria-hidden="true" />
+        {isSecure ? (
+          <Lock
+            role="img"
+            aria-label={t`Secure connection`}
+            className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+          />
+        ) : (
+          <Globe className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" aria-hidden="true" />
+        )}
         <Input
           ref={inputRef}
           aria-label={t`Address`}

@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::webview::{
-    NewWindowResponse, PageLoadEvent, PermissionResponse, PlatformWebview, WebviewBuilder,
+    DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse, PlatformWebview,
+    WebviewBuilder,
 };
 use tauri::{
     Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, State, Url, Webview, WebviewUrl,
@@ -95,6 +96,11 @@ fn parse_url(url: &str) -> Result<Url, String> {
         return Err("Browser navigation requires an HTTP or HTTPS URL".into());
     }
     Ok(parsed)
+}
+
+/// Browser tabs never save files to disk: a page cannot trigger a silent download.
+fn download_allowed(_event: &DownloadEvent<'_>) -> bool {
+    false
 }
 
 fn allowed_navigation(url: &Url) -> bool {
@@ -265,6 +271,8 @@ pub async fn browser_create(
         .focused(false)
         .on_navigation(allowed_navigation)
         .on_permission_request(|_, _| PermissionResponse::Default)
+        // Remote pages must never write files; deny every download, including forced attachments.
+        .on_download(|_, event| download_allowed(&event))
         .on_page_load(move |_, payload| {
             if let Ok(mut state) = load_metadata.lock() {
                 state.page_loaded(payload.url(), payload.event());
@@ -706,6 +714,17 @@ fn native_action(native: PlatformWebview, action: BrowserAction) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_are_denied() {
+        let url = Url::parse("https://example.com/file.bin").unwrap();
+        let mut destination = std::path::PathBuf::from("/tmp/file.bin");
+        let event = DownloadEvent::Requested {
+            url,
+            destination: &mut destination,
+        };
+        assert!(!download_allowed(&event));
+    }
 
     #[test]
     fn document_navigation_revokes_prepared_input_but_load_completion_does_not() {

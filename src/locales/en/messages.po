@@ -8900,6 +8900,10 @@ msgstr "Searching for \"{query}\"…"
 msgid "Searching…"
 msgstr "Searching…"
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Secure connection"
+msgstr "Secure connection"
+
 #: src/settings/devices.tsx
 msgid "Securing…"
 msgstr "Securing…"

@@ -8868,6 +8868,10 @@ msgstr "「{query}」を検索中…"
 msgid "Searching…"
 msgstr "検索中…"
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Secure connection"
+msgstr ""
+
 #: src/settings/devices.tsx
 msgid "Securing…"
 msgstr ""

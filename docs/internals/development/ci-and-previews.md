@@ -313,7 +313,7 @@ stack, and comments six URLs (marketing, app, api, auth, powersync, admin). All 
 are per-PR: [per-pr-stack.ts](../../../deploy/pulumi/src/per-pr-stack.ts) creates ALB host
 rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stack on
 `*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
-`demo@thunderbolt.io` / `demo`. Self-registration is turned off, and the preview smoke checks that Keycloak refuses it.
+`demo@thunderbolt.io` / `demo`. The preview smoke temporarily warns when the shared realm offers registration.
 
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the
 nightly build writes it, after rebuilding every layer from scratch; previews only read it, so

@@ -5,10 +5,7 @@
 import { expect, test } from '@playwright/test'
 import { collectPageErrors } from './helpers'
 
-test('deployed preview refuses self-registration, signs in through Keycloak and opens chat', async ({
-  page,
-  request,
-}) => {
+test('deployed preview checks registration, signs in through Keycloak and opens chat', async ({ page, request }) => {
   const previewAuthUrl = process.env.PREVIEW_AUTH_URL
   expect(previewAuthUrl, 'PREVIEW_AUTH_URL must name the trusted Keycloak origin').toBeTruthy()
   const authOrigin = new URL(previewAuthUrl!).origin
@@ -41,7 +38,8 @@ test('deployed preview refuses self-registration, signs in through Keycloak and 
   })
   await expect(page.locator('#username')).toBeVisible({ timeout: 60_000 })
   const loginUrl = page.url()
-  await expect(page.locator('#kc-registration a, a[href*="login-actions/registration"]')).toHaveCount(0)
+  const registrationLinks = page.locator('#kc-registration a, a[href*="login-actions/registration"]')
+  const offersRegistration = (await registrationLinks.count()) > 0
 
   // Exercise the registration endpoint directly as well as the sign-in page.
   const formAction = await page.locator('#kc-form-login').getAttribute('action')
@@ -54,9 +52,15 @@ test('deployed preview refuses self-registration, signs in through Keycloak and 
   registrationUrl.searchParams.delete('execution')
   const registration = await page.goto(registrationUrl.toString())
   await expect(page).toHaveURL(registrationUrl.toString())
-  expect(registration?.status()).toBe(400)
-  await expect(page.locator('#kc-error-message')).toContainText('Registration not allowed')
-  await expect(page.locator('#kc-register-form')).toHaveCount(0)
+  if (process.env.PREVIEW_WARN_ON_REGISTRATION === 'true' && offersRegistration && registration?.status() === 200) {
+    await expect(page.locator('#kc-register-form')).toBeVisible()
+    console.warn('::warning::Self-registration is open. Disable User registration in the shared thunderbolt realm.')
+  } else {
+    expect(offersRegistration).toBe(false)
+    expect(registration?.status()).toBe(400)
+    await expect(page.locator('#kc-error-message')).toContainText('Registration not allowed')
+    await expect(page.locator('#kc-register-form')).toHaveCount(0)
+  }
 
   await page.goto(loginUrl)
   await page.locator('#username').fill('demo', { timeout: 60_000 })

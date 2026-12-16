@@ -10,7 +10,7 @@ import { ResponsiveModalContentComposable } from '@/components/ui/responsive-mod
 import { useDatabase, useSignInModal } from '@/contexts'
 import { disconnectOAuthProvider, updateSettings } from '@/dal'
 import type { OAuthProvider } from '@/lib/auth'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useSettings } from '@/hooks/use-settings'
 import { onboardingStepCount, useOnboardingState } from '@/hooks/use-onboarding-state'
 import { OnboardingAccountStep } from './onboarding-account-step'
@@ -33,7 +33,7 @@ import { useNeedsOwnModel } from '@/hooks/use-needs-own-model'
 import { preloadInBackground } from '@/lib/after-paint'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
-import { useTelemetryAvailable } from '@/lib/posthog'
+import { useDonationChoice } from './use-donation-choice'
 
 /** Share the AI setup bundle between lazy rendering and background preloading. */
 const loadOnboardingModelStep = () => import('./onboarding-model-step')
@@ -82,8 +82,6 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const db = useDatabase()
   const queryClient = useQueryClient()
   const reportConnectionEvent = useReportConnectionEvent()
-  const { dataCollection } = useSettings({ data_collection: true })
-  const telemetryAvailable = useTelemetryAvailable()
   const { memoryEnabled, sessionHistoryEnabled } = useSettings({ memory_enabled: true, session_history_enabled: true })
   const [recallDraft, setRecallDraft] = useReducer(
     (state: { memory?: boolean; history?: boolean }, patch: { memory?: boolean; history?: boolean }) => ({
@@ -131,7 +129,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
 
   const [isNavigating, startNavigation] = useTransition()
   const [completionError, setCompletionError] = useState<string | null>(null)
-  const donationMutation = useMutation({ mutationFn: (enabled: boolean) => dataCollection.setValue(enabled) })
+  const donationChoice = useDonationChoice(isNavigating)
   const stepHasNavigation = state.currentStep === 8 || state.currentStep === 9 || state.currentStep === 10
   const isCelebration = state.currentStep === onboardingStepCount
   const isBusy = isNavigating || state.isSubmittingName || state.isSubmittingLocation
@@ -140,9 +138,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
     (state.currentStep === 11 && (memoryEnabled.isLoading || sessionHistoryEnabled.isLoading)) ||
     (!isCelebration && !state.canGoNext) ||
     (state.currentStep === passkeyStep && !accountPasskey.isSettled) ||
-    (isCelebration &&
-      telemetryAvailable &&
-      (dataCollection.isLoading || donationMutation.isPending || donationMutation.isError))
+    (isCelebration && donationChoice.blocksCompletion)
 
   const runAction = (action: (signal: AbortSignal) => Promise<void>) => {
     const identity = getIdentitySignal()
@@ -255,19 +251,9 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
             )}
             {state.currentStep === passkeyStep && shouldOfferPasskeyStep && <OnboardingPasskeyStep />}
             {state.currentStep === onboardingStepCount && (
-              <OnboardingCelebrationStep
-                donation={
-                  telemetryAvailable
-                    ? {
-                        enabled: dataCollection.value,
-                        onChange: donationMutation.mutate,
-                        disabled: dataCollection.isLoading || donationMutation.isPending || isNavigating,
-                      }
-                    : undefined
-                }
-              />
+              <OnboardingCelebrationStep donation={donationChoice.donation} />
             )}
-            {isCelebration && donationMutation.isError && (
+            {isCelebration && donationChoice.saveFailed && (
               <p role="alert" className="text-sm text-destructive">
                 <Trans>Could not save your preference. Please try again.</Trans>
               </p>

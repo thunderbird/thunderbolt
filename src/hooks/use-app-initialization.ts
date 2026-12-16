@@ -504,7 +504,7 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
         experimentalFeatureTasks,
         experimentalFeatureVoice,
         sidebarOpen: sidebarState,
-        posthogClient: null,
+        posthogClient: undefined,
         httpClient: client,
       },
     },

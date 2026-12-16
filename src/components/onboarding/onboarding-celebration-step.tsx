@@ -8,7 +8,7 @@ import { useAppName } from '@/lib/branding-selectors'
 import { Trans } from '@lingui/react/macro'
 import { OnboardingStepHeader } from './onboarding-step-header'
 
-type DonationControl = {
+export type DonationControl = {
   enabled: boolean
   onChange: (enabled: boolean) => void
   disabled: boolean

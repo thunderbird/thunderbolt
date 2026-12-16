@@ -98,13 +98,16 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
       'Confidential backend URL must use https (or loopback http) without credentials, a query, or a fragment.',
     )
   }
-  try {
-    resolveConfidentialModelCompatibility({ modelId: options.model.model, vendor: options.model.vendor })
-  } catch (error) {
-    if (error instanceof Error && isConfidentialModelError(error, 'compatibility-missing')) {
-      throw invalidTinfoilConfigError(error.message)
+  // A model an admin added carries no vendor and runs as a generic chat model; a seeded one must resolve.
+  if (options.model.vendor !== null) {
+    try {
+      resolveConfidentialModelCompatibility({ modelId: options.model.model, vendor: options.model.vendor })
+    } catch (error) {
+      if (error instanceof Error && isConfidentialModelError(error, 'compatibility-missing')) {
+        throw invalidTinfoilConfigError(error.message)
+      }
+      throw error
     }
-    throw error
   }
 
   const capabilities = await (async () => {

@@ -277,7 +277,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
     user: ModelCallUser,
     wire: OrgModelUpstream['wire'],
   ): Promise<Response | Extract<ResolvedModel, { state: 'ready' }>> => {
-    const resolved = await resolveModelForCall(database, { rowId, wire: wireId }, user, isMember)
+    const resolved = await resolveModelForCall(database, { rowId, wire: wireId, confidential: false }, user, isMember)
     if (resolved.state === 'unavailable') {
       return modelUnavailableResponse()
     }

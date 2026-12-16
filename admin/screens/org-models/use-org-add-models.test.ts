@@ -115,6 +115,50 @@ describe('useOrgAddModels', () => {
     })
   })
 
+  it('prefills from the prices the catalog lists when no price row exists, and sends them with its context window', async () => {
+    const catalog = {
+      body: {
+        ok: true,
+        items: [
+          {
+            id: 'qwen-3',
+            name: 'Qwen 3',
+            contextWindow: 128_000,
+            prices: { input: 1.5, output: 4, cacheRead: 0.2 },
+          },
+          { id: 'kimi', name: 'Kimi', prices: { input: 3, output: 9, cacheRead: null } },
+        ],
+      },
+    }
+    const prices = [{ model: 'kimi', input: 2, output: 8, cacheRead: null }]
+    const { result, harness } = renderPicker(
+      modelBackend((request) => (request.path === 'admin/org-models/catalog' ? catalog : undefined), { prices }),
+    )
+    await flush()
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.toggleModel('kimi'))
+    // A stored price row wins over the catalog's list price.
+    expect(result.current.priceFields).toEqual([
+      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '1.5', output: '4', cacheRead: '0.2' } },
+      { id: 'kimi', name: 'Kimi', fields: { input: '2', output: '8', cacheRead: '' } },
+    ])
+    act(() => result.current.submit())
+    await flush()
+    const [post] = harness.requests.filter((request) => request.method === 'POST')
+    expect((post.body as { models: unknown[] }).models).toEqual([
+      {
+        model: 'qwen-3',
+        name: 'Qwen 3',
+        imageSupport: null,
+        contextWindow: 128_000,
+        prices: { input: 1.5, output: 4, cacheRead: 0.2 },
+      },
+      { model: 'kimi', name: 'Kimi', imageSupport: null },
+    ])
+  })
+
   it('sends a changed price whole, and blocks Add on an invalid one', async () => {
     const prices = [{ model: 'qwen-3', input: 2, output: 8, cacheRead: 0.5 }]
     const { result, harness } = renderPicker(modelBackend(undefined, { prices }))

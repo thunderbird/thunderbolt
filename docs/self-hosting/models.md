@@ -58,7 +58,7 @@ Every model is priced and counted against the spend limits below, so a model wit
 Some limits:
 
 - Edits and removals stick. The release's defaults are not read again for a slug that has a row, deleted or not.
-- A confidential model's ID is fixed: the app seals each request to the enclave with the name it already holds. Adding a model on the Tinfoil connection lists only those models, and a different ID is refused.
+- Adding a model on the Tinfoil connection lists the chat models the enclave serves, with Tinfoil's list prices and context windows filled in. Every model on it is confidential. Its ID can't be changed afterwards: the app seals each request to the enclave with the name it already holds.
 - Older confidential model names that earlier app releases still send aren't rows; turn the Tinfoil connection off to stop them.
 - Voice follows only the Tinfoil connection, not the models.
 - The hosted agent's model (`AGENT_MODEL`) is not a row in this list. Turning its provider's connection off stops it.

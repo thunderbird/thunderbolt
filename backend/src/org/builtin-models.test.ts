@@ -64,6 +64,36 @@ describe('getConfigModels', () => {
     expect(imageSupport['admin-Zeta']).toBe('supported')
   })
 
+  it('ships an admin model on the Tinfoil connection as a confidential Tinfoil model on its upstream id', async () => {
+    const orgId = getCurrentOrganizationId()
+    await env.db.insert(orgProviderConnection).values({
+      id: 'tinfoil-conn',
+      orgId,
+      provider: 'tinfoil',
+      name: 'Tinfoil',
+      url: 'https://inference.tinfoil.sh/v1',
+      origin: 'deployment',
+    })
+    await env.db.insert(orgModel).values({
+      id: 'admin-qwen',
+      orgId,
+      origin: 'admin',
+      providerConnectionId: 'tinfoil-conn',
+      model: 'qwen-vl',
+      name: 'Qwen VL',
+      isConfidential: true,
+      contextWindow: 128_000,
+    })
+    const { data } = await getConfigModels(env.db, { isMember: true })
+    expect(data.find(({ id }) => id === 'admin-qwen')).toMatchObject({
+      provider: 'tinfoil',
+      model: 'qwen-vl',
+      vendor: null,
+      isConfidential: 1,
+      contextWindow: 128_000,
+    })
+  })
+
   it('keeps a model whose connection was never set, as the bundle does', async () => {
     const { data } = await getConfigModels(env.db, { isMember: false })
     expect(data).toHaveLength(defaultModels.length)

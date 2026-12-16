@@ -7,7 +7,7 @@ import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { defaultModelId, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { type ConfigModels, type SharedModel } from '@shared/models'
-import { isOrgCreatableProvider } from '@shared/org-connections'
+import { isOrgCreatableProvider, isOrgModelProvider } from '@shared/org-connections'
 import { orgModelWires } from '@shared/org-models'
 import { and, eq, isNotNull, type SQL } from 'drizzle-orm'
 import { fallbackContextWindow } from './models'
@@ -117,7 +117,7 @@ const isShippedTo = (model: BuiltinModel, { isMember }: { isMember: boolean }) =
   if (!isBuiltinModelOn(model) || (row.visibility === 'members' && !isMember)) {
     return false
   }
-  return row.origin === 'deployment' || (connection !== null && isOrgCreatableProvider(connection.provider))
+  return row.origin === 'deployment' || (connection !== null && isOrgModelProvider(connection.provider))
 }
 
 /** Seeded models in the bundle's order, then admin ones by name. */

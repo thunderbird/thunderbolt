@@ -113,6 +113,11 @@ export const AgentSelector = ({
   const soleAgentIsOther = agents.length === 1 && agents[0].id !== selectedAgent.id
   const isLabel = !soleAgentIsOther && agents.length <= 1 && !onAddAgent
   const dimmed = disabled && !isLabel
+  // The tooltip is controlled, so Radix won't report a close that its `open` prop already shows.
+  // Clear the request here, or a hover from this reply would reopen the hint at the next one.
+  if (!dimmed && tooltipOpen) {
+    setTooltipOpen(false)
+  }
 
   const handleAgentChange = (_id: string, item: SearchableMenuItem<AgentItemData>) => {
     const agent = item.data?.agent

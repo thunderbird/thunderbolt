@@ -148,6 +148,18 @@ describe('AgentSelector', () => {
       expect(screen.queryByText(hint)).not.toBeInTheDocument()
     })
 
+    it('does not reappear at the next reply after being focused during an earlier one', () => {
+      const { rerender } = render(
+        <AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />,
+      )
+      fireEvent.focus(screen.getByTestId('agent-selector-trigger'))
+      rerender(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} />)
+
+      rerender(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />)
+
+      expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    })
+
     it('appears when the trigger is focused during a reply', () => {
       render(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />)
 

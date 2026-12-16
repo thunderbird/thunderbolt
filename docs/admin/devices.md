@@ -2,7 +2,7 @@
 
 Each install of Thunderbolt is a device on someone's account.
 
-> **Preview.** Cross-device sync and end-to-end encryption are in preview and have not completed a security audit.
+> **Preview.** Cross-device sync is in preview.
 
 ## Who does what
 

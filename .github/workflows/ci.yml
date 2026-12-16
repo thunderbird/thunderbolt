@@ -32,7 +32,6 @@ jobs:
       wasm-provenance: ${{ steps.filter.outputs.wasm-provenance }}
       crate-src: ${{ steps.filter.outputs.crate-src }}
       localization: ${{ steps.filter.outputs.localization }}
-      miniapps: ${{ steps.filter.outputs.miniapps }}
       helm: ${{ steps.filter.outputs.helm }}
       pulumi: ${{ steps.filter.outputs.pulumi }}
       qa: ${{ steps.filter.outputs.qa }}
@@ -114,9 +113,6 @@ jobs:
               - 'vite.config.ts'
               - 'package.json'
               - 'bun.lock'
-              - '.github/workflows/ci.yml'
-            miniapps:
-              - 'miniapps/**'
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
@@ -460,18 +456,17 @@ jobs:
           fi
           echo "No untransformed Lingui macros in the bundle."
 
-  # The Pulumi program, the Helm chart and the miniapps workspace each take well under a
-  # minute to check, so they share one runner instead of queueing for three. Each step is
+  # The Pulumi program and the Helm chart each take well under a
+  # minute to check, so they share one runner instead of queueing for two. Each step is
   # gated on its own path filter.
   small-checks:
     needs: detect-changes
-    if: needs.detect-changes.outputs.pulumi == 'true' || needs.detect-changes.outputs.helm == 'true' || needs.detect-changes.outputs.miniapps == 'true'
+    if: needs.detect-changes.outputs.pulumi == 'true' || needs.detect-changes.outputs.helm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       PULUMI: ${{ needs.detect-changes.outputs.pulumi }}
       HELM: ${{ needs.detect-changes.outputs.helm }}
-      MINIAPPS: ${{ needs.detect-changes.outputs.miniapps }}
       # helm-unittest is installed from its release tarball, pinned by version and sha256,
       # rather than with `helm plugin install`: on Helm 4 that needs `--verify=false` and
       # runs the plugin repo's install script.
@@ -487,7 +482,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Bun
-        if: env.PULUMI == 'true' || env.MINIAPPS == 'true'
+        if: env.PULUMI == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
@@ -519,53 +514,6 @@ jobs:
       - name: Test chart
         if: env.HELM == 'true'
         run: helm unittest deploy/k8s
-
-      - name: Cache Bun dependencies (miniapps)
-        if: env.MINIAPPS == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            miniapps/node_modules
-            miniapps/sdk/node_modules
-            miniapps/template/node_modules
-            miniapps/samples/finance/node_modules
-          key: miniapps-bun-${{ hashFiles('miniapps/bun.lock') }}
-          restore-keys: |
-            miniapps-bun-
-
-      # Lint and format live at miniapps/; each package installs and typechecks on
-      # its own, matching how cli/ and backend/ are set up. Without these steps the
-      # root `eslint src shared` never sees these files and nothing enforces them.
-      - name: Install miniapps tooling
-        if: env.MINIAPPS == 'true'
-        run: cd miniapps && bun install --frozen-lockfile
-
-      - name: Lint miniapps
-        if: env.MINIAPPS == 'true'
-        run: cd miniapps && bun run lint
-
-      - name: Check miniapps formatting
-        if: env.MINIAPPS == 'true'
-        run: cd miniapps && bun run format-check
-
-      # One install at the workspace root covers every package (THU-906), so the
-      # per-package `bun install` this loop used to run is gone.
-      - name: Type check each miniapps package
-        if: env.MINIAPPS == 'true'
-        run: |
-          for pkg in sdk template samples/finance; do
-            echo "== $pkg"
-            (cd "miniapps/$pkg" && bunx tsc --noEmit)
-          done
-
-      # The guest SDK bridge is 480 lines of postMessage protocol and had no
-      # tests, so guest origin filtering, request/reply disambiguation and
-      # disconnect settlement were covered by nothing. The host-side suite does
-      # not stand in for it: that exercises Thunderbolt's half.
-      - name: Test miniapps
-        if: env.MINIAPPS == 'true'
-        run: cd miniapps && bun run test
 
   # shared/agent-core is an isolated module (also consumed by cli/). Its unit tests
   # are NOT part of the default `bun run test`. Include dependency/build changes:

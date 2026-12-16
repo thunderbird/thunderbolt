@@ -4,6 +4,7 @@
 
 import type { Timestamp } from './admin-api'
 import { customAgentTypes } from './acp-types'
+import type { OrgModelPrices, OrgModelPricesInput } from './org-models'
 import type { OrgResourceOrigin } from './org-resources'
 
 /** A sealed agent runs as shipped; an extensible one also takes the member's own enabled skills. */
@@ -38,7 +39,10 @@ export type OrgAgentCapabilities = {
   models: { id: string; name: string }[]
 }
 
-/** The agent descriptor kinds an org agent reaches the device as. Haystack pipelines are `managed-acp`. */
+/**
+ * The agent descriptor kinds an org agent reaches the device as. Admin agents and Haystack pipelines are `managed-acp`, on
+ * this backend; only a deployment agent with a URL of its own is `remote-acp`.
+ */
 export const orgAgentTypes = customAgentTypes
 
 type OrgAgentType = (typeof orgAgentTypes)[number]
@@ -104,6 +108,8 @@ export type AdminOrgAgent = {
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Timestamp | null
   grants: OrgAgentGrant[]
+  /** Null while no price is set. */
+  prices: OrgModelPrices | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -115,6 +121,7 @@ export type CreateOrgAgentBody = {
   url: string
   category: OrgAgentCategory
   grants: OrgAgentGrantTarget[]
+  prices?: OrgModelPricesInput
 }
 
 /**

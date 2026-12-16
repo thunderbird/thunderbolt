@@ -10,8 +10,8 @@ import { Elysia } from 'elysia'
  * Path prefixes exempt from the minimum-app-version gate. These are reached by
  * callers that cannot attach an `X-App-Version` header: bootstrap/config,
  * health checks, browser-redirect SSO/SAML/desktop callbacks, headless CLI
- * device-grant polling, posthog-js capture, and the proxy WebSocket upgrade
- * (browsers can't set headers on WebSocket handshakes).
+ * device-grant polling, posthog-js capture, and the WebSocket upgrades of the
+ * proxy, Haystack and org agents (browsers can't set headers on WebSocket handshakes).
  */
 export const appVersionExemptPrefixes = [
   '/v1/config',
@@ -23,6 +23,8 @@ export const appVersionExemptPrefixes = [
   '/v1/api/auth/scim/v2', // provisioning clients (Entra, Okta, Keycloak) send no X-App-Version
   '/v1/posthog',
   '/v1/proxy/ws',
+  '/v1/haystack/ws',
+  '/v1/org/agents/ws',
   '/v1/debug-transcripts/intake', // server-to-server, no X-App-Version
 ] as const
 

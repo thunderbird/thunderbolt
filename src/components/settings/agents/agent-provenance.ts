@@ -40,7 +40,8 @@ export const agentProvenanceLine = (i18n: I18n, agent: Agent): string => {
     return i18n._(msg`Deployment agent · ${host}`)
   }
   if (isOrgAgent(agent)) {
-    return i18n._(msg`Organization agent · ${host}`)
+    // An admin agent's url is the backend's own route, so the host says nothing useful.
+    return i18n._(msg`Organization agent`)
   }
   if (agent.isSystem === 1) {
     return i18n._(msg`System agent · always available`)

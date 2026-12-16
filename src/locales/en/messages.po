@@ -1209,6 +1209,7 @@ msgid "Advanced (JSON)"
 msgstr "Advanced (JSON)"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/usage/usage-event-list.tsx
 msgid "Agent"
 msgstr "Agent"
 
@@ -2334,6 +2335,7 @@ msgid "Clear date"
 msgstr "Clear date"
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
 
@@ -3149,6 +3151,10 @@ msgstr "Copy to clipboard"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "Copy URL"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Cost"
+msgstr "Cost"
 
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
@@ -4648,6 +4654,10 @@ msgstr "Enter an API key for this provider."
 msgid "Enter an API key to test the connection before saving."
 msgstr "Enter an API key to test the connection before saving."
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+msgstr "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
 msgstr "Enter recovery phrase"
@@ -5048,6 +5058,7 @@ msgstr "Food & drink"
 #~ msgstr "For providers that only offer SAML 2.0."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "From"
 msgstr "From"
 
@@ -5578,6 +5589,14 @@ msgstr "Input"
 msgid "Input price"
 msgstr "Input price"
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Input tokens"
+msgstr "Input tokens"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Input: {inputTokens}"
+msgstr "Input: {inputTokens}"
+
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
 msgstr "Install"
@@ -5945,6 +5964,10 @@ msgstr "Keycloak"
 msgid "Language"
 msgstr "Language"
 
+#: admin/screens/usage/usage-filters.tsx
+msgid "Last 30 days"
+msgstr "Last 30 days"
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Last checked {lastChecked}"
 msgstr "Last checked {lastChecked}"
@@ -5986,6 +6009,10 @@ msgstr "Leave blank to keep the current one."
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "Leave data on device"
+
+#: admin/screens/agents/agent-price-fields.tsx
+msgid "Leave this blank to bill cache reads at the input price."
+msgstr "Leave this blank to bill cache reads at the input price."
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6377,6 +6404,7 @@ msgstr "Medium"
 
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Member"
 msgstr "Member"
 
@@ -6570,6 +6598,7 @@ msgstr "Missing CSRF state — restart the authorization."
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/usage-event-list.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -7111,6 +7140,10 @@ msgstr "No matching skills"
 msgid "No matching skills."
 msgstr "No matching skills."
 
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No matching usage."
+msgstr "No matching usage."
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "No members to add."
 #~ msgstr "No members to add."
@@ -7236,6 +7269,10 @@ msgstr "No tasks found matching \"{searchQuery}\""
 #: src/tasks/index.tsx
 msgid "No tasks yet"
 msgstr "No tasks yet"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No usage yet"
+msgstr "No usage yet"
 
 #: admin/api/error-messages.ts
 msgid "No verification record was found. DNS changes can take a while to appear."
@@ -7377,6 +7414,10 @@ msgstr "Nothing was changed — this device's encryption keys are out of date."
 #: src/services/revoke-failure.ts
 msgid "Nothing was changed. The device was not revoked."
 msgstr "Nothing was changed. The device was not revoked."
+
+#: admin/screens/usage/usage-filters.tsx
+msgid "Now"
+msgstr "Now"
 
 #: src/lib/mcp-auth/callback-validation.ts
 msgid "OAuth issuer mismatch — authorization rejected."
@@ -7664,8 +7705,12 @@ msgid "Organization"
 msgstr "Organization"
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
-msgstr "Organization agent · {host}"
+msgid "Organization agent"
+msgstr "Organization agent"
+
+#: src/components/settings/agents/agent-provenance.ts
+#~ msgid "Organization agent · {host}"
+#~ msgstr "Organization agent · {host}"
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx
@@ -7795,6 +7840,14 @@ msgstr "Outlook & Calendar"
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Output price"
 msgstr "Output price"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Output tokens"
+msgstr "Output tokens"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Output: {outputTokens}"
+msgstr "Output: {outputTokens}"
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
@@ -8069,6 +8122,7 @@ msgstr "Previous month"
 msgid "Previous question"
 msgstr "Previous question"
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
 msgstr "Prices"
@@ -11678,6 +11732,7 @@ msgid "Tinfoil web search failed. Check your connection and subscription, then t
 msgstr "Tinfoil web search failed. Check your connection and subscription, then try again."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "To"
 msgstr "To"
 
@@ -11768,6 +11823,10 @@ msgstr "Tool result"
 msgid "Tools"
 msgstr "Tools"
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Totals"
+msgstr "Totals"
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr "Transcript sent — thank you."
@@ -11793,6 +11852,7 @@ msgid "Trusted devices"
 msgstr "Trusted devices"
 
 #: admin/components/list-error-state.tsx
+#: admin/screens/usage/usage-totals.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11868,6 +11928,10 @@ msgstr "Turning off telemetry will disable all preview features. Are you sure yo
 #: admin/screens/identity-providers/scim-section.tsx
 #~ msgid "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 #~ msgstr "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Turns"
+msgstr "Turns"
 
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Type"
@@ -12067,6 +12131,11 @@ msgstr "URL is required for Custom providers"
 msgid "URL is required for this provider"
 msgstr "URL is required for this provider"
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage"
+msgstr "Usage"
+
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "USD per 1M tokens"
@@ -12111,6 +12180,10 @@ msgstr "Use another ChatGPT account"
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Use API Key instead"
 msgstr "Use API Key instead"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Use at most 3 decimal places. A finer price can't be stored exactly."
+msgstr "Use at most 3 decimal places. A finer price can't be stored exactly."
 
 #: src/settings/preferences.tsx
 msgid "Use Cloud Proxy"
@@ -12344,6 +12417,10 @@ msgstr "View quote"
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "View summary"
 msgstr "View summary"
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "View usage"
+msgstr "View usage"
 
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "View your schedule and upcoming events."

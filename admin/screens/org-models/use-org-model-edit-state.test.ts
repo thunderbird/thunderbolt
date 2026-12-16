@@ -211,6 +211,14 @@ describe('useOrgModelEditState', () => {
     expect(result.current.state.isSaveDisabled).toBe(false)
   })
 
+  it('lets Save through for a cache read price written with an exponent', () => {
+    const { result } = renderEditor()
+    act(() => result.current.setPrice('input', '1'))
+    act(() => result.current.setPrice('output', '2'))
+    act(() => result.current.setPrice('cacheRead', '1e-3'))
+    expect(result.current.state.isSaveDisabled).toBe(false)
+  })
+
   it('locks the model id on a Tinfoil row only', () => {
     expect(renderEditor().result.current.isModelLocked).toBe(false)
     const tinfoil = renderEditor(modelBackend(), { ...teamModel, provider: 'tinfoil' })

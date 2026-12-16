@@ -1229,6 +1229,7 @@ msgid "Advanced (JSON)"
 msgstr "Avanzado (JSON)"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/usage/usage-event-list.tsx
 msgid "Agent"
 msgstr ""
 
@@ -2350,6 +2351,7 @@ msgid "Clear date"
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Clear filters"
 msgstr ""
 
@@ -3165,6 +3167,10 @@ msgstr "Copiar al portapapeles"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "Copiar URL"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Cost"
+msgstr ""
 
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
@@ -4664,6 +4670,10 @@ msgstr ""
 msgid "Enter an API key to test the connection before saving."
 msgstr "Introduce una clave de API para probar la conexión antes de guardar."
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+msgstr ""
+
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
 msgstr "Introduce la frase de recuperación"
@@ -5064,6 +5074,7 @@ msgstr "Comida y bebida"
 #~ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "From"
 msgstr ""
 
@@ -5594,6 +5605,14 @@ msgstr "Entrada"
 msgid "Input price"
 msgstr ""
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Input tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Input: {inputTokens}"
+msgstr ""
+
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
 msgstr "Instalar"
@@ -5961,6 +5980,10 @@ msgstr ""
 msgid "Language"
 msgstr "Idioma"
 
+#: admin/screens/usage/usage-filters.tsx
+msgid "Last 30 days"
+msgstr ""
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Last checked {lastChecked}"
 msgstr ""
@@ -6002,6 +6025,10 @@ msgstr ""
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "Dejar los datos en el dispositivo"
+
+#: admin/screens/agents/agent-price-fields.tsx
+msgid "Leave this blank to bill cache reads at the input price."
+msgstr ""
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6393,6 +6420,7 @@ msgstr ""
 
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Member"
 msgstr ""
 
@@ -6586,6 +6614,7 @@ msgstr "Falta el estado CSRF: reinicia la autorización."
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/usage-event-list.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -7119,6 +7148,10 @@ msgstr "No hay habilidades que coincidan"
 msgid "No matching skills."
 msgstr "No hay habilidades que coincidan."
 
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No matching usage."
+msgstr ""
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "No members to add."
 #~ msgstr ""
@@ -7244,6 +7277,10 @@ msgstr "No se encontraron tareas que coincidan con «{searchQuery}»"
 #: src/tasks/index.tsx
 msgid "No tasks yet"
 msgstr "Todavía no hay tareas"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No usage yet"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "No verification record was found. DNS changes can take a while to appear."
@@ -7384,6 +7421,10 @@ msgstr ""
 
 #: src/services/revoke-failure.ts
 msgid "Nothing was changed. The device was not revoked."
+msgstr ""
+
+#: admin/screens/usage/usage-filters.tsx
+msgid "Now"
 msgstr ""
 
 #: src/lib/mcp-auth/callback-validation.ts
@@ -7672,8 +7713,12 @@ msgid "Organization"
 msgstr ""
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
+msgid "Organization agent"
 msgstr ""
+
+#: src/components/settings/agents/agent-provenance.ts
+#~ msgid "Organization agent · {host}"
+#~ msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx
@@ -7802,6 +7847,14 @@ msgstr "Outlook y Calendario"
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Output price"
+msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Output tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Output: {outputTokens}"
 msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
@@ -8077,6 +8130,7 @@ msgstr ""
 msgid "Previous question"
 msgstr "Pregunta anterior"
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
 msgstr ""
@@ -11686,6 +11740,7 @@ msgid "Tinfoil web search failed. Check your connection and subscription, then t
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "To"
 msgstr ""
 
@@ -11776,6 +11831,10 @@ msgstr ""
 msgid "Tools"
 msgstr ""
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Totals"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr ""
@@ -11801,6 +11860,7 @@ msgid "Trusted devices"
 msgstr "Dispositivos de confianza"
 
 #: admin/components/list-error-state.tsx
+#: admin/screens/usage/usage-totals.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11876,6 +11936,10 @@ msgstr "Al desactivar la telemetría se desactivarán todas las funciones en ver
 #: admin/screens/identity-providers/scim-section.tsx
 #~ msgid "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 #~ msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Turns"
+msgstr ""
 
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Type"
@@ -12075,6 +12139,11 @@ msgstr "La URL es obligatoria para los proveedores personalizados"
 msgid "URL is required for this provider"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage"
+msgstr ""
+
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "USD per 1M tokens"
@@ -12118,6 +12187,10 @@ msgstr ""
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Use API Key instead"
+msgstr ""
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Use at most 3 decimal places. A finer price can't be stored exactly."
 msgstr ""
 
 #: src/settings/preferences.tsx
@@ -12351,6 +12424,10 @@ msgstr "Ver la cita"
 #: src/components/context-usage/compaction-notice.tsx
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "View summary"
+msgstr ""
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "View usage"
 msgstr ""
 
 #: src/components/onboarding/onboarding-auth-step.tsx

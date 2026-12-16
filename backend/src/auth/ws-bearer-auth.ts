@@ -3,17 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Bearer-token authentication for WebSocket upgrades.
+ * Session authentication for WebSocket upgrades.
  *
- * Browsers can't set an `Authorization` header on `new WebSocket()`. The only
- * handshake-time channels are the URL (logged by every default proxy format and
- * by Referer) and `Sec-WebSocket-Protocol` (logged by none). We carry the same
- * signed bearer token the REST channel uses as a `thunderbolt.bearer.<token>`
- * subprotocol entry and validate it via the identical Better Auth path —
- * `auth.api.getSession({ headers: { Authorization: Bearer <token> }, query: { disableRefresh: true } })`, which
- * runs `bearer({ requireSignature: true })`: HMAC signature check + DB session
- * lookup. The credential works across instances; each process only caches live
- * socket validation briefly and polls the shared session store for revocation.
+ * Browsers can't set an `Authorization` header on `new WebSocket()`. The client
+ * offers the signed session token as a `thunderbolt.bearer.<token>` subprotocol.
+ * In web SSO mode there may be no bearer. The socket then falls back to the
+ * session cookie, only for an Origin in CORS_ORIGINS. Better Auth checks the signature
+ * and looks up the session for either credential. Each process briefly caches
+ * live socket validation and polls the shared session store for revocation.
  *
  * The bearer entry is consumed in the WS `open()` handler (NOT `beforeHandle`,
  * which Elysia/Bun may invoke more than once per upgrade) and the carrier
@@ -22,9 +19,11 @@
  */
 
 import type { Auth } from '@/auth/elysia-plugin'
+import { getSettings, isOriginAllowed } from '@/config/settings'
 import { getSafeLogMessage } from '@/middleware/error-handling'
 import type { User } from '@shared/types/auth'
 import { decodeWsBearer, wsBearerSubprotocolPrefix } from '@shared/ws-bearer'
+import { parseCookies } from 'better-auth/cookies'
 
 /** Close code (app-defined 4000–4999 range) emitted when the server accepts the
  *  WebSocket upgrade but then refuses the socket, so the client distinguishes
@@ -37,23 +36,40 @@ export const wsCloseUnauthorized = 4001
  *  (`terminalCloseCodes` in `src/acp/transports/websocket.ts`). */
 export const wsCloseAuthUnavailable = 1013
 
-/**
- * Extract and decode the bearer token from a comma-separated
- * `Sec-WebSocket-Protocol` value. The entry payload is base64url-encoded (the
- * raw bearer contains `.`/`+`/`/`/`=`, which aren't RFC 6455 subprotocol-safe).
- * Returns `null` when no decodable bearer entry is present.
- */
-export const extractBearerSubprotocol = (header: string | null): string | null => {
-  if (!header) {
-    return null
-  }
-  for (const raw of header.split(',')) {
+/** Only a missing bearer allows a cookie fallback. A malformed bearer returns null. */
+const offeredBearer = (header: string | null) => {
+  for (const raw of header?.split(',') ?? []) {
     const entry = raw.trim()
     if (entry.startsWith(wsBearerSubprotocolPrefix)) {
       return decodeWsBearer(entry.slice(wsBearerSubprotocolPrefix.length))
     }
   }
-  return null
+}
+
+/** Authenticate routes that accept only the bearer subprotocol. */
+export const createWsSessionGuard = (
+  auth: Auth,
+  header: string | null,
+  reject: (code: number, reason: string) => void,
+  timing?: WsSessionGuardTiming,
+) => createWsTokenGuard(auth, offeredBearer(header) ?? null, reject, timing)
+
+/** Prefer an explicit bearer over the browser's session cookie. */
+export const resolveWsToken = async (auth: Auth, { headers }: Request): Promise<string | null> => {
+  const bearer = offeredBearer(headers.get('sec-websocket-protocol'))
+  if (bearer !== undefined) {
+    return bearer
+  }
+  const origin = headers.get('origin')
+  const cookie = headers.get('cookie')
+  // Exact match against CORS_ORIGINS, the rule REST cookies follow (`createAuthMacro`), to stop
+  // cross-site WebSocket hijacking. Better Auth's trusted origins are wider: they include the IdP,
+  // a same-site sibling the Lax cookie also rides from.
+  if (!origin || !cookie || !isOriginAllowed(origin, getSettings())) {
+    return null
+  }
+  const { authCookies } = await auth.$context
+  return parseCookies(cookie).get(authCookies.sessionToken.name) ?? null
 }
 
 /** Outcome of {@link authorizeWsBearer}: the user, or the code and reason to close the socket with. */
@@ -62,7 +78,7 @@ export type WsBearerAuthorization = { ok: true; user: User } | { ok: false; clos
 const unauthorized: WsBearerAuthorization = { ok: false, closeCode: wsCloseUnauthorized, closeReason: 'unauthorized' }
 
 /**
- * Resolve and authorize a WebSocket upgrade from its offered subprotocols.
+ * Authorize a WebSocket upgrade with its signed session token.
  *
  * Returns the authenticated regular user on success. A missing or invalid
  * bearer, or an anonymous user, gets a 4001 close. Anonymous users must
@@ -73,11 +89,7 @@ const unauthorized: WsBearerAuthorization = { ok: false, closeCode: wsCloseUnaut
  * and gets a 1013 close. Letting it reach the route's `open()` would leave the socket
  * open: Elysia catches the rejection and does not close it.
  */
-export const authorizeWsBearer = async (
-  auth: Auth,
-  subprotocolHeader: string | null,
-): Promise<WsBearerAuthorization> => {
-  const token = extractBearerSubprotocol(subprotocolHeader)
+export const authorizeWsBearer = async (auth: Auth, token: string | null): Promise<WsBearerAuthorization> => {
   if (!token) {
     return unauthorized
   }
@@ -133,20 +145,20 @@ export type WsSessionGuardTiming = { pollMs: number; cacheMs: number }
 export const defaultWsSessionGuardTiming: WsSessionGuardTiming = { pollMs: 5_000, cacheMs: 1_000 }
 
 /**
- * Share bearer validation across sockets in this process, including both WebSocket routes. A read that
+ * Share session validation across all WebSocket routes in this process. A read that
  * fails (1013) refuses only the handshake that made it; live sockets keep their last result and retry.
  */
-export const createWsSessionGuard = (
+export const createWsTokenGuard = (
   auth: Auth,
-  subprotocolHeader: string | null,
+  token: string | null,
   reject: (code: number, reason: string) => void,
   { pollMs, cacheMs }: WsSessionGuardTiming = defaultWsSessionGuardTiming,
 ) => {
   let stopped = false
-  const token = canonicalBearer(extractBearerSubprotocol(subprotocolHeader) ?? '')
+  const groupKey = canonicalBearer(token ?? '')
   const groups = guardGroups.get(auth) ?? new Map<string, GuardGroup>()
   guardGroups.set(auth, groups)
-  let group = groups.get(token)
+  let group = groups.get(groupKey)
   if (!group) {
     let inFlight: Promise<WsBearerAuthorization> | null = null
     let valid: Extract<WsBearerAuthorization, { ok: true }> | null = null
@@ -175,7 +187,7 @@ export const createWsSessionGuard = (
       }
       return result
     }
-    const freshLookup = () => authorizeWsBearer(auth, subprotocolHeader).then(applyResult)
+    const freshLookup = () => authorizeWsBearer(auth, token).then(applyResult)
     const liveLookup = async () => {
       const result = await freshLookup()
       return !result.ok && result.closeCode === wsCloseAuthUnavailable && valid ? valid : result
@@ -216,7 +228,7 @@ export const createWsSessionGuard = (
     }, pollMs)
     timer.unref()
     group = { callbacks, lookup, freshLookup, timer }
-    groups.set(token, group)
+    groups.set(groupKey, group)
   }
   const currentGroup = group
   currentGroup.callbacks.add(reject)
@@ -231,7 +243,7 @@ export const createWsSessionGuard = (
       currentGroup.callbacks.delete(reject)
       if (currentGroup.callbacks.size === 0) {
         clearInterval(currentGroup.timer)
-        groups.delete(token)
+        groups.delete(groupKey)
         if (groups.size === 0) {
           guardGroups.delete(auth)
         }

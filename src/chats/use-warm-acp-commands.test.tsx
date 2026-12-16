@@ -24,6 +24,7 @@ import { getClock } from '@/testing-library'
 import { beforeEach, describe, expect, it, mock } from 'bun:test'
 
 import { HttpClientProvider } from '@/contexts'
+import { isAgentActive as realIsAgentActive } from '@/dal/agents'
 import { ProxyFetchProvider } from '@/lib/proxy-fetch-context'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
@@ -192,6 +193,16 @@ describe('useWarmAcpCommands', () => {
 
     await flush()
     expect(isAgentActive).toHaveBeenCalledWith(fakeDb, remote)
+    expect(ensureSession).not.toHaveBeenCalled()
+  })
+
+  it('opens no session for an admin agent row still stored as remote-acp, with the real availability check', async () => {
+    const legacyAdmin: Agent = { ...remote, isSystem: 1, orgCategory: 'sealed', orgOrigin: 'admin' }
+    getOrConnectAdapter.mockResolvedValue(makeAdapter(legacyAdmin))
+    isAgentActive.mockImplementation(realIsAgentActive)
+    renderWarm({ id: 'thread-1', selectedAgent: legacyAdmin, chatThread: thread })
+
+    await flush()
     expect(ensureSession).not.toHaveBeenCalled()
   })
 

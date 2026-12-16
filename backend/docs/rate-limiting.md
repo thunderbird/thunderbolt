@@ -2,25 +2,25 @@
 
 Hardcoded per-tier budgets, enforced by a Postgres-backed limiter in [backend/src/middleware/rate-limit.ts](../src/middleware/rate-limit.ts) and wired per route group in [backend/src/index.ts](../src/index.ts).
 
-| Tier                       | Budget        | Keyed on                 | Routes                                                                                                |
-| -------------------------- | ------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `inference`                | 60 / minute   | user                     | `/v1/chat/*` (managed inference)                                                                      |
-| `pro`                      | 100 / minute  | user                     | `/v1/pro/*`, `/v1/proxy/*`, `/v1/proxy/ws`, `/v1/tinfoil/*`, `/v1/search`, `/v1/preview`              |
-| `auth`                     | 10 / minute   | client IP                | `/v1/api/auth/*` (except anonymous sign-in, device token, GET get-session and SCIM), `/v1/waitlist/*` |
-| `device-token`             | 60 / minute   | client IP                | `POST /v1/api/auth/device/token` (the CLI polling for login approval)                                 |
-| `integration-oauth`        | 30 / minute   | client IP                | `/v1/auth/google/*`, `/v1/auth/microsoft/*`. Always on.                                               |
-| `anonymous-sign-in`        | 10 / minute   | client IP                | `POST /v1/api/auth/sign-in/anonymous`                                                                 |
-| `anonymous-sign-in-global` | 2000 / hour   | one key, deployment-wide | `POST /v1/api/auth/sign-in/anonymous`, while `AUTH_ALLOW_ANONYMOUS=true`                              |
-| `captcha-challenge`        | 10 / minute   | client IP                | `GET /v1/captcha/challenge`                                                                           |
-| `debug-transcript`         | 10 / hour     | user                     | `POST /v1/debug-transcripts`                                                                          |
-| `debug-transcript-intake`  | 600 / hour    | intake client, and IP    | `POST /v1/debug-transcripts/intake`                                                                   |
-| `scim`                     | 1200 / minute | SCIM bearer token        | `/v1/api/auth/scim/v2/*`                                                                              |
-| `scim-auth-failure`        | 20 / minute   | client IP, 401s only     | `/v1/api/auth/scim/v2/*`                                                                              |
-| `scim-failure-record`      | 60 / hour     | SCIM credential          | audit rows for rejected SCIM requests; never refuses a request                                        |
-| `audit-admin-denied`       | 10 / hour     | user                     | the `admin.access_denied` audit event, not the request. Always on.                                    |
-| `audit-org-resource-denied` | 10 / hour   | user                     | the `org_resource.access_denied` audit event, not the request. Always on.                             |
-| `audit-client-event`       | 60 / hour     | user                     | `POST /v1/audit/client-events`. Always on.                                                            |
-| `admin-pass`               | 30 / minute   | user                     | `POST /v1/admin-pass`                                                                                 |
+| Tier                        | Budget        | Keyed on                 | Routes                                                                                                |
+| --------------------------- | ------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `inference`                 | 60 / minute   | user                     | `/v1/chat/*` (managed inference)                                                                      |
+| `pro`                       | 100 / minute  | user                     | `/v1/pro/*`, `/v1/proxy/*`, `/v1/proxy/ws`, `/v1/tinfoil/*`, `/v1/search`, `/v1/preview`              |
+| `auth`                      | 10 / minute   | client IP                | `/v1/api/auth/*` (except anonymous sign-in, device token, GET get-session and SCIM), `/v1/waitlist/*` |
+| `device-token`              | 60 / minute   | client IP                | `POST /v1/api/auth/device/token` (the CLI polling for login approval)                                 |
+| `integration-oauth`         | 30 / minute   | client IP                | `/v1/auth/google/*`, `/v1/auth/microsoft/*`. Always on.                                               |
+| `anonymous-sign-in`         | 10 / minute   | client IP                | `POST /v1/api/auth/sign-in/anonymous`                                                                 |
+| `anonymous-sign-in-global`  | 2000 / hour   | one key, deployment-wide | `POST /v1/api/auth/sign-in/anonymous`, while `AUTH_ALLOW_ANONYMOUS=true`                              |
+| `captcha-challenge`         | 10 / minute   | client IP                | `GET /v1/captcha/challenge`                                                                           |
+| `debug-transcript`          | 10 / hour     | user                     | `POST /v1/debug-transcripts`                                                                          |
+| `debug-transcript-intake`   | 600 / hour    | intake client, and IP    | `POST /v1/debug-transcripts/intake`                                                                   |
+| `scim`                      | 1200 / minute | SCIM bearer token        | `/v1/api/auth/scim/v2/*`                                                                              |
+| `scim-auth-failure`         | 20 / minute   | client IP, 401s only     | `/v1/api/auth/scim/v2/*`                                                                              |
+| `scim-failure-record`       | 60 / hour     | SCIM credential          | audit rows for rejected SCIM requests; never refuses a request                                        |
+| `audit-admin-denied`        | 10 / hour     | user                     | the `admin.access_denied` audit event, not the request. Always on.                                    |
+| `audit-org-resource-denied` | 10 / hour     | user                     | the `org_resource.access_denied` audit event, not the request. Always on.                             |
+| `audit-client-event`        | 60 / hour     | user                     | `POST /v1/audit/client-events`. Always on.                                                            |
+| `admin-pass`                | 30 / minute   | user                     | `POST /v1/admin-pass`                                                                                 |
 
 Limits are hardcoded in `tierConfigs` ([rate-limit.ts:49](../src/middleware/rate-limit.ts)), not configurable, so every deployment enforces a known floor and no env var can quietly raise it. The exceptions are `anonymous-sign-in` and `captcha-challenge`, whose budgets both come from `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS` (with ALTCHA, every anonymous sign-in fetches one challenge first) and cannot be raised without a captcha while anonymous auth is on, and `anonymous-sign-in-global`, sized by `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`. That last one is a single `anonymous-sign-in-global:all` bucket every client shares, and it is the cap on scripted anonymous sign-up. It counts only sign-ins that passed the captcha (all of them with `CAPTCHA_PROVIDER=none`): `createAuth` charges it through `createRateLimitConsumer` in the Better Auth before-hook, after captcha verification and the session-fixation guard, so the per-IP bucket runs first and an unsolved request never spends a point. Its 429 comes from Better Auth (`{ message }` with `Retry-After` and `RateLimit-*` headers), not from the Elysia limiter.
 
@@ -70,7 +70,7 @@ Public integration OAuth ignores that switch. `index.ts` builds its limiter with
 
 It reads `ctx.user`, populated by the auth macro's `resolve`. At app level the macro resolves _after_ `onBeforeHandle`, so the no-user branch returns without consuming a point ([rate-limit.ts:121](../src/middleware/rate-limit.ts)) and the route is silently unlimited. Call sites: [pro/routes.ts:17](../src/pro/routes.ts), [api/search.ts:37](../src/api/search.ts), and [inference/metered-route-guard.ts](../src/inference/metered-route-guard.ts), which `/v1/chat` and the hosted agent share; it uses a standalone `.guard({ auth: true })` and mounts the limiter after it, which is the same placement.
 
-The skip branch is deliberate (such requests 401 anyway), but mounted is not enforcing. The WebSocket proxy mounts `proRateLimit` at plugin level ([proxy/ws.ts:260](../src/proxy/ws.ts)) yet authorises the bearer subprotocol inside `open()` ([proxy/ws.ts:336](../src/proxy/ws.ts)), so the handshake is not user-limited.
+The skip branch is deliberate (such requests 401 anyway), but mounted is not enforcing. The WebSocket proxy mounts `proRateLimit` at plugin level ([proxy/ws.ts:260](../src/proxy/ws.ts)) yet authorises the session (bearer subprotocol or session cookie) inside `open()` ([proxy/ws.ts:336](../src/proxy/ws.ts)), so the handshake is not user-limited.
 
 ### Better Auth is mounted with `.all('/api/auth/*')`, not `.mount()`
 

@@ -15,7 +15,7 @@ import {
   uniqueEmail,
 } from './admin/helpers'
 
-const screens = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log']
+const screens = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log', 'Usage']
 
 const sectionToggle = (page: Page) => page.getByRole('navigation', { name: 'Sidebar sections' })
 
@@ -35,7 +35,7 @@ test('a bootstrap admin reaches every admin screen from the sidebar', async ({ p
     await page.locator('[data-sidebar="menu-button"]', { hasText: screen }).click()
     await expect(page.getByRole('heading', { name: screen, exact: true, level: 1 })).toBeVisible()
   }
-  await expect(page).toHaveURL(/\/admin\/audit-log$/)
+  await expect(page).toHaveURL(/\/admin\/usage$/)
 })
 
 test('Admin picked before the redirect from / lands stays open on /chats/new', async ({ page, browserName }) => {

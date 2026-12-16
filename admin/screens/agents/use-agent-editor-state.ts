@@ -11,6 +11,7 @@ import { AdminApiError } from '../../api/client'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
+import { priceChange, type PriceFields, priceFieldsOf, samePrices } from '../org-models/org-model-pricing'
 import { grantBodyTarget, grantTargetKey } from './use-grantable-groups'
 
 /** Config and grants, held together until Save, as one request saves them. */
@@ -19,6 +20,7 @@ export type AgentDraft = {
   description: string
   category: OrgAgentCategory
   url: string
+  prices: PriceFields
   /** Grant target keys: see `grantTargetKey`. */
   groupKeys: string[]
 }
@@ -29,6 +31,7 @@ export const agentDraft = (agent?: AdminOrgAgent): AgentDraft => ({
   description: agent?.description ?? '',
   category: agent?.category ?? 'sealed',
   url: agent?.url ?? '',
+  prices: priceFieldsOf(agent?.prices ?? null),
   groupKeys: agent?.grants.map((grant) => grantTargetKey(grantBodyTarget(grant))) ?? [],
 })
 
@@ -40,6 +43,7 @@ export const isAgentDraftDirty = (draft: AgentDraft, opened: AgentDraft) =>
   draft.description.trim() !== opened.description ||
   draft.category !== opened.category ||
   draft.url.trim() !== opened.url ||
+  !samePrices(draft.prices, opened.prices) ||
   !sameKeys(draft.groupKeys, opened.groupKeys)
 
 const irohRefused = msg`Enter a wss:// URL. Organization agents can't use iroh.`
@@ -63,11 +67,13 @@ export const updateBody = (
   const toTargets = (keys: string[]) => keys.flatMap((key) => targets.get(key) ?? [])
   const added = toTargets(draft.groupKeys.filter((key) => !opened.groupKeys.includes(key)))
   const removed = toTargets(opened.groupKeys.filter((key) => !draft.groupKeys.includes(key)))
+  const { prices } = priceChange(draft.prices, opened.prices)
   return {
     ...(draft.name.trim() !== opened.name && { name: draft.name.trim() }),
     ...(draft.description.trim() !== opened.description && { description: draft.description.trim() }),
     ...(draft.category !== opened.category && { category: draft.category }),
     ...(draft.url.trim() !== opened.url && { url: draft.url.trim() }),
+    ...(prices && { prices }),
     ...(added.length > 0 && { addedGroups: added }),
     ...(removed.length > 0 && { removedGroups: removed }),
   }
@@ -141,6 +147,7 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
   const isDirty = isAgentDraftDirty(draft, opened)
   const url = draft.url.trim()
   const validation = validateOrgAgentUrl(url)
+  const { prices, isInvalid: priceIsInvalid } = priceChange(draft.prices, opened.prices)
 
   const patch = (update: Partial<AgentDraft>) => {
     dispatch({ type: 'edited', update })
@@ -208,6 +215,7 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
           url,
           category: draft.category,
           grants: draft.groupKeys.flatMap((key) => targets.get(key) ?? []),
+          ...(prices && { prices }),
         })
       }
       return api.orgAgents.update(agent.id, updateBody(draft, opened, targets))
@@ -263,8 +271,10 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
     isNew: !agent,
     isDirty,
     validation,
-    /** A saved agent needs a name; a new one may leave it to the agent's own. */
-    canSave: 'transport' in validation && (!agent || (isDirty && draft.name.trim() !== '')) && !isSaving,
+    priceIsInvalid,
+    /** A saved agent needs a name. A new agent can supply its own. */
+    canSave:
+      'transport' in validation && !priceIsInvalid && (!agent || (isDirty && draft.name.trim() !== '')) && !isSaving,
     isSaving,
     save,
     submit,

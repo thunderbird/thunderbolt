@@ -324,6 +324,10 @@ shape at [`src/acp/acp-adapter.ts:110`](../../../src/acp/acp-adapter.ts#L110)). 
 the agent's business. Without the capability the fallback disclosure goes into the session
 ([`src/acp/acp-adapter.ts:536`](../../../src/acp/acp-adapter.ts#L536)).
 
+Agents that use the prompt as a search query can set `queryOnly: true` in the same namespace.
+The app then sends only the user's quote and reply as the query, leaving out project instructions,
+skills and earlier messages.
+
 **The CLI.** `cli/src/acp/harness-agent.ts` declares `skillsCapabilityMeta` in its `initialize`
 response ([`harness-agent.ts:244`](../../../cli/src/acp/harness-agent.ts#L244)), reads definitions with
 `readWireSkills` on `session/new` and `session/resume`, then builds its own catalog with

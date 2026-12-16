@@ -276,6 +276,6 @@ describe('MemoizedMarkdown text size', () => {
   it('leaves the text size to the surroundings by default', () => {
     const { container } = renderMarkdown('A paragraph.')
     const root = container.querySelector('.prose') as HTMLElement
-    expect(root.style.fontSize).toBe('')
+    expect(root.style.fontSize).toBe('inherit')
   })
 })

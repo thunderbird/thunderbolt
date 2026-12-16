@@ -137,8 +137,8 @@ export const MemoizedMarkdown = memo(({ content, id, components, chatSize }: Mem
         {
           // Override prose styles to match your design
           color: 'inherit',
-          // An inline `inherit` here would keep chat paragraphs at the page's 16px.
-          fontSize: chatSize ? 'var(--font-size-chat)' : undefined,
+          // Chat surfaces opt into the chat size; `inherit` there would keep paragraphs at the page's 16px.
+          fontSize: chatSize ? 'var(--font-size-chat)' : 'inherit',
           lineHeight: 'inherit',
           // Ensure proper styling for markdown elements
           '--tw-prose-body': 'inherit',

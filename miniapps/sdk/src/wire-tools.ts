@@ -58,32 +58,44 @@ const hostRejection = (tool: Tool): string | null => {
 }
 
 /**
- * The tools Thunderbolt can offer the model, and the ones it cannot.
+ * Does this tool take part in the wire protocol at all?
  *
  * A tool without natural language properties is skipped silently: WebMCP says
  * such a tool is not exposed to agents, so leaving it out is the intended
- * behavior rather than a mistake to report.
+ * behavior rather than a mistake to report. Both `tools/list` and `tools/call`
+ * use this, so a tool the list hides is never callable by name.
  */
+export const isExposed = (tool: Tool): boolean => tool.description !== '' && tool.inputSchema !== null
+
+/** The tool the host would call by this name, if it is exposed and the host would accept it. */
+export const findCallableTool = (tools: readonly Tool[], name: string): Tool | undefined =>
+  tools.find((tool) => tool.name === name && isExposed(tool) && hostRejection(tool) === null)
+
+/** The tools Thunderbolt can offer the model, and the ones it cannot. */
 export const toWireDescriptors = (
   tools: readonly Tool[],
 ): { descriptors: WireToolDescriptor[]; rejected: { name: string; reason: string }[] } => {
-  const exposed = tools.filter((tool) => tool.description !== '' && tool.inputSchema !== null)
-  const rejected = exposed.flatMap((tool) => {
+  const descriptors: WireToolDescriptor[] = []
+  const rejected: { name: string; reason: string }[] = []
+  for (const tool of tools) {
+    if (!isExposed(tool) || tool.inputSchema === null) {
+      continue
+    }
     const reason = hostRejection(tool)
-    return reason ? [{ name: tool.name, reason }] : []
-  })
-  const rejectedNames = new Set(rejected.map(({ name }) => name))
-  const descriptors = exposed
-    .filter((tool) => !rejectedNames.has(tool.name))
-    .map((tool) => ({
+    if (reason) {
+      rejected.push({ name: tool.name, reason })
+      continue
+    }
+    descriptors.push({
       name: tool.name,
       description: tool.description,
-      inputSchema: tool.inputSchema as object,
+      inputSchema: tool.inputSchema,
       annotations: {
         readOnlyHint: tool.annotations?.readOnlyHint ?? false,
         ...(tool.title ? { title: tool.title } : {}),
       },
-    }))
+    })
+  }
   return { descriptors, rejected }
 }
 

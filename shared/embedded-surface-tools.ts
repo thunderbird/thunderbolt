@@ -43,7 +43,13 @@ export const espToolMethods = {
  */
 export const espMaxToolNameChars = 60
 
-/** Longest serialised `inputSchema`. It rides every request the tool is offered in. */
+/**
+ * Longest serialised `inputSchema`. It rides every request the tool is offered in.
+ *
+ * The one source for these limits. The v3 wire protocol derives its own from
+ * here, and the SDK, which cannot import `shared/`, mirrors them in
+ * `miniapps/sdk/src/wire-tools.ts` with a test that pins the copies together.
+ */
 export const espMaxToolSchemaChars = 8_192
 
 /** Never throws: `JSON.stringify` throws on a `BigInt` or a cycle, and this parses untrusted input. */
@@ -99,13 +105,6 @@ export const parseEspTools = (
   const tools = items.filter((tool, index) => items.findIndex((other) => other.name === tool.name) === index)
   return { tools, dropped: result.tools.length - tools.length }
 }
-
-export const espToolCallParamsSchema = z.object({
-  name: z.string().min(1).max(espMaxToolNameChars),
-  arguments: z.record(z.string(), z.unknown()),
-})
-
-export type EspToolCallParams = z.infer<typeof espToolCallParamsSchema>
 
 /** The minimum result: one string. Clamped rather than rejected, so a tool that ran is never reported as failed. */
 export const espToolCallResultSchema = z.object({

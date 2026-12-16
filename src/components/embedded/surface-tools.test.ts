@@ -22,12 +22,16 @@ const descriptor = (name: string, description = `Runs ${name}.`) => ({
 
 const setup = ({ guestTools = true }: { guestTools?: boolean } = {}) => {
   const sent: EspMessage[] = []
+  const transportState = { failSends: false }
   let listener: SurfaceTransportListener | null = null
   const published: string[][] = []
   const surfaceTools = createSurfaceTools({ onChange: (tools) => published.push(tools.map((tool) => tool.name)) })
   const connection = createSurfaceConnection({
     transport: {
       send: (message) => {
+        if (transportState.failSends && 'method' in message && message.method === espToolMethods.list) {
+          throw new Error('socket closed')
+        }
         sent.push(message)
       },
       subscribe: (next) => {
@@ -59,7 +63,7 @@ const setup = ({ guestTools = true }: { guestTools?: boolean } = {}) => {
   const answer = (id: unknown, result: unknown) => deliver({ ...envelope, id, result })
   const listChanged = () => deliver({ ...envelope, method: espToolMethods.listChanged, params: {} })
 
-  return { sent, published, surfaceTools, connection, initialize, requestIds, answer, listChanged }
+  return { sent, published, surfaceTools, connection, transportState, initialize, requestIds, answer, listChanged }
 }
 
 /** Lets queued microtasks run without moving fake time. */
@@ -140,14 +144,32 @@ describe('createSurfaceTools', () => {
   })
 
   it('does not ask a guest that declared no tools capability', async () => {
-    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const warn = spyOn(console, 'warn')
     const { surfaceTools, initialize, requestIds } = setup({ guestTools: false })
     initialize()
     await flush()
 
     expect(requestIds(espToolMethods.list)).toEqual([])
     expect(surfaceTools.tools()).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it('keeps the previous list, and rejects nothing, when tools/list cannot be sent', async () => {
+    const error = spyOn(console, 'error').mockImplementation(() => {})
+    const { surfaceTools, transportState, initialize, requestIds, answer, listChanged } = setup()
+    initialize()
+    await flush()
+    answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+    await flush()
+
+    transportState.failSends = true
+    listChanged()
+    await flush()
+
+    expect(surfaceTools.tools().map((tool) => tool.name)).toEqual(['a'])
+    expect(error).toHaveBeenCalledTimes(1)
+    error.mockRestore()
   })
 
   it('stops listening to list_changed after the per-session cap', async () => {

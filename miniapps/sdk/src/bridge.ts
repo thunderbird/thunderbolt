@@ -26,7 +26,7 @@
 
 import { elementAtPoint, type HighlightedElement } from './selection-hit-test'
 import { installWebMcp } from './webmcp'
-import { toWireDescriptors, toWireError, toWireResult, type WireToolResult } from './wire-tools'
+import { findCallableTool, toWireDescriptors, toWireError, toWireResult, type WireToolResult } from './wire-tools'
 
 /**
  * The Thunderbolt origin `connect()` talks to when given none: the dev server.
@@ -480,9 +480,7 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
     const answerToolCall = async (requestId: unknown, name: string, args: unknown): Promise<void> => {
       const result = await (async (): Promise<WireToolResult> => {
         try {
-          const tool = (await modelContext.getTools()).find(
-            (candidate) => candidate.name === name && candidate.description !== '',
-          )
+          const tool = findCallableTool(await modelContext.getTools(), name)
           if (!tool) {
             return toWireError(name, new DOMException('', 'NotFoundError'))
           }
@@ -741,7 +739,8 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
           return currentToken
         }
         const next = (await request('ui/request-auth-token', {})) as
-          { token?: string; expiresAt?: string; error?: unknown } | undefined
+          | { token?: string; expiresAt?: string; error?: unknown }
+          | undefined
         currentToken = next?.token && next?.expiresAt ? { token: next.token, expiresAt: next.expiresAt } : null
         return currentToken
       }

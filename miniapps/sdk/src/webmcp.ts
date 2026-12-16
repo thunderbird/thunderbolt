@@ -136,6 +136,23 @@ const toolNamePattern = /^[a-zA-Z0-9_.-]{1,128}$/
 
 const invalidState = (message: string) => new DOMException(message, 'InvalidStateError')
 
+/** Orders by UTF-16 code unit, as the draft specifies for `getTools`; `localeCompare` would not. */
+const compareByCodeUnit = (a: { name: string }, b: { name: string }): number => {
+  if (a.name === b.name) {
+    return 0
+  }
+  return a.name < b.name ? -1 : 1
+}
+
+/** `JSON.stringify` that reports a value with no JSON form (a `BigInt`, a cycle, `undefined`) as `undefined`. */
+const tryStringify = (value: unknown): string | undefined => {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The draft's "serialize a JavaScript object to a JSON object string".
  *
@@ -367,48 +384,21 @@ export const createWebMcpShim = (): WebMcp => {
       return tool
     })
     // Code unit order, as the draft specifies; `localeCompare` would not be.
-    return tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    return tools.sort(compareByCodeUnit)
   }
 
-  modelContext.executeTool = (tool, inputObject = {}, options = {}) => {
-    const toolId = toolIds.get(tool)
-    if (!toolId) {
-      return Promise.reject(new TypeError('executeTool needs a Tool returned by getTools().'))
-    }
-    // Tagged rather than `instanceof Error`: a `toJSON()` can throw any value, and
-    // a failed serialisation must never reach the tool.
-    const serialized = ((): { ok: true; input: string } | { ok: false; error: unknown } => {
-      try {
-        return { ok: true, input: serializeJsonObject(requireObject(inputObject, 'inputObject')) }
-      } catch (error) {
-        return { ok: false, error }
-      }
-    })()
-    if (!serialized.ok) {
-      return Promise.reject(serialized.error)
-    }
-    const { input } = serialized
-    const { signal } = options
-    if (signal?.aborted) {
-      return Promise.reject(signal.reason)
-    }
-    const definition = toolMap.get(toolId)
-    if (!definition) {
-      return Promise.reject(new DOMException(`Tool "${tool.name}" is no longer registered.`, 'NotFoundError'))
-    }
-
-    return new Promise<string>((resolve, reject) => {
+  /**
+   * Runs one tool and settles with its JSON text, or with whichever comes first
+   * of completion and the caller's `signal`.
+   *
+   * Promise callbacks rather than `await` because cancelling must reject
+   * immediately while the tool, which cannot be interrupted, keeps running.
+   */
+  const runExecution = (definition: ToolDefinition, input: string, signal: AbortSignal | undefined) =>
+    new Promise<string>((resolve, reject) => {
       const executionId = Symbol(definition.name)
       const controller = new AbortController()
       pendingExecutions.set(executionId, controller)
-
-      const onAbort = () => {
-        reject(signal?.reason)
-        if (finish()) {
-          controller.abort()
-          toolManager.dispatchEvent(new ToolEvent('toolcancel', definition.name))
-        }
-      }
 
       /**
        * True once, for whichever of completion or cancellation gets there first.
@@ -420,37 +410,33 @@ export const createWebMcpShim = (): WebMcp => {
         return pendingExecutions.delete(executionId)
       }
 
+      const onAbort = () => {
+        reject(signal?.reason)
+        if (finish()) {
+          controller.abort()
+          toolManager.dispatchEvent(new ToolEvent('toolcancel', definition.name))
+        }
+      }
+
       signal?.addEventListener('abort', onAbort, { once: true })
 
-      // A synchronous throw is a rejected promise, as WebIDL converts it.
-      const outcome = (() => {
-        try {
-          return Promise.resolve(definition.execute(JSON.parse(input) as never, { signal: controller.signal }))
-        } catch (error) {
-          return Promise.reject(error)
-        }
-      })()
+      // `async` turns a synchronous throw into a rejection, as WebIDL converts it.
+      const execute = async () => definition.execute(JSON.parse(input) as never, { signal: controller.signal })
 
-      outcome.then(
+      void execute().then(
         (value: unknown) => {
           if (!finish()) {
             return
           }
-          const serialized = (() => {
-            try {
-              return JSON.stringify(value)
-            } catch {
-              return undefined
-            }
-          })()
-          if (typeof serialized !== 'string') {
+          const serialized = tryStringify(value)
+          if (serialized === undefined) {
             reject(new DOMException(`Tool "${definition.name}" returned a value with no JSON form.`, 'OperationError'))
             return
           }
           resolve(serialized)
         },
         (reason: unknown) => {
-          console.warn(`[webmcp] Tool "${definition.name}" failed:`, reason)
+          console.warn(`[thunderbolt] Tool "${definition.name}" failed:`, reason)
           if (finish()) {
             reject(new DOMException(`Tool "${definition.name}" failed.`, 'OperationError'))
           }
@@ -459,6 +445,22 @@ export const createWebMcpShim = (): WebMcp => {
 
       toolManager.dispatchEvent(new ToolEvent('toolactivated', definition.name))
     })
+
+  // `async`, so each validation failure below is a rejected promise rather than a throw.
+  modelContext.executeTool = async (tool, inputObject = {}, options = {}) => {
+    const toolId = toolIds.get(tool)
+    if (!toolId) {
+      throw new TypeError('executeTool needs a Tool returned by getTools().')
+    }
+    // Serialized before anything runs: a failed `toJSON()` must never reach the tool.
+    const input = serializeJsonObject(requireObject(inputObject, 'inputObject'))
+    const { signal } = options
+    signal?.throwIfAborted()
+    const definition = toolMap.get(toolId)
+    if (!definition) {
+      throw new DOMException(`Tool "${tool.name}" is no longer registered.`, 'NotFoundError')
+    }
+    return runExecution(definition, input, signal)
   }
 
   const pair: WebMcp = { toolManager, modelContext, native: false }
@@ -579,11 +581,7 @@ export const installWebMcp = (): WebMcp => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return createWebMcpShim()
   }
-  const denied = isToolsFeatureDenied()
-  const blocked = {
-    toolManager: denied && isBrowserAttribute(window, 'toolManager'),
-    modelContext: denied && isBrowserAttribute(document, 'modelContext'),
-  }
+  const blocked = blockedBrowserSlots()
   const native = nativeWebMcp()
   if (native && !blocked.toolManager && !blocked.modelContext) {
     return native
@@ -595,21 +593,36 @@ export const installWebMcp = (): WebMcp => {
     installed ??= adopted
     return installed
   }
-  if (!installed) {
-    const shim = createWebMcpShim()
-    const occupied = [
-      fillSlot(window, 'toolManager', shim.toolManager, blocked.toolManager) ? null : 'window.toolManager',
-      fillSlot(document, 'modelContext', shim.modelContext, blocked.modelContext) ? null : 'document.modelContext',
-    ].filter((slot) => slot !== null)
-    if (occupied.length > 0) {
-      console.warn(
-        `[thunderbolt] ${occupied.join(' and ')} already held something this SDK cannot read tools back from, ` +
-          'so it was left alone. Tools registered through it will not reach Thunderbolt.',
-      )
-    }
-    installed = shim
-  }
+  installed ??= installShim(blocked)
   return installed
+}
+
+/** Which of the browser's own slots a policy denying `tools` makes unusable here. */
+const blockedBrowserSlots = (): { toolManager: boolean; modelContext: boolean } => {
+  const denied = isToolsFeatureDenied()
+  return {
+    toolManager: denied && isBrowserAttribute(window, 'toolManager'),
+    modelContext: denied && isBrowserAttribute(document, 'modelContext'),
+  }
+}
+
+/** Installs a fresh shim, and warns about each slot that held something it could not displace. */
+const installShim = (blocked: { toolManager: boolean; modelContext: boolean }): WebMcp => {
+  const shim = createWebMcpShim()
+  const occupied: string[] = []
+  if (!fillSlot(window, 'toolManager', shim.toolManager, blocked.toolManager)) {
+    occupied.push('window.toolManager')
+  }
+  if (!fillSlot(document, 'modelContext', shim.modelContext, blocked.modelContext)) {
+    occupied.push('document.modelContext')
+  }
+  if (occupied.length > 0) {
+    console.warn(
+      `[thunderbolt] ${occupied.join(' and ')} already held something this SDK cannot read tools back from, ` +
+        'so it was left alone. Tools registered through it will not reach Thunderbolt.',
+    )
+  }
+  return shim
 }
 
 /**

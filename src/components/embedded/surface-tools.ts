@@ -39,6 +39,25 @@ export type SurfaceTools = {
 }
 
 /**
+ * Sends `tools/list`, reporting a failed send as no outcome rather than a
+ * rejection: discovery runs unattended, so nothing could catch one.
+ */
+const requestToolList = async (
+  connection: SurfaceConnection,
+): Promise<SurfaceRequestOutcome<z.infer<typeof espToolsListResultSchema>> | null> => {
+  try {
+    return await connection.request(
+      espToolMethods.list,
+      {},
+      { deadlineMs: espDeadlinesMs.toolDiscovery, resultSchema: espToolsListResultSchema, requires: 'tools' },
+    )
+  } catch (error) {
+    console.error('[esp] tools/list could not be sent; keeping the previous tool list', error)
+    return null
+  }
+}
+
+/**
  * Host-side tool discovery for one document session.
  *
  * One instance per session, so a new document always starts with an empty
@@ -51,34 +70,33 @@ export type SurfaceTools = {
  * Approval is not this module's concern. Every call still goes through the
  * host's approval step before `call`, whatever the descriptor's
  * `readOnlyHint` says.
+ *
+ * TODO(THU-1436): nothing calls this yet. The Mini App bridge moves onto it
+ * from the v3 wire in that ticket, and THU-1446 then removes the v3 wire.
  */
 export const createSurfaceTools = ({
   onChange,
 }: { onChange?: (tools: readonly EspTool[]) => void } = {}): SurfaceTools => {
-  let connection: SurfaceConnection | null = null
-  let current: readonly EspTool[] = []
-  let generation = 0
-  let listChanges = 0
+  const state: {
+    connection: SurfaceConnection | null
+    current: readonly EspTool[]
+    /** Bumped by every discovery and every close, so only the newest may publish. */
+    generation: number
+    listChanges: number
+  } = { connection: null, current: [], generation: 0, listChanges: 0 }
 
   const publish = (tools: readonly EspTool[]) => {
-    current = tools
+    state.current = tools
     onChange?.(tools)
   }
 
   const discover = async () => {
-    if (!connection) {
+    if (!state.connection) {
       return
     }
-    const mine = ++generation
-    const outcome = await connection.request(
-      espToolMethods.list,
-      {},
-      { deadlineMs: espDeadlinesMs.toolDiscovery, resultSchema: espToolsListResultSchema, requires: 'tools' },
-    )
-    if (mine !== generation) {
-      return
-    }
-    if (outcome.status === 'closed') {
+    const mine = ++state.generation
+    const outcome = await requestToolList(state.connection)
+    if (!outcome || mine !== state.generation || outcome.status === 'closed') {
       return
     }
     if (outcome.status !== 'ok') {
@@ -97,19 +115,19 @@ export const createSurfaceTools = ({
       [espToolMethods.listChanged]: defineSurfaceNotification({
         paramsSchema: z.unknown(),
         handle: () => {
-          if (listChanges >= maxToolListChangesPerSession) {
+          if (state.listChanges >= maxToolListChangesPerSession) {
             return
           }
-          listChanges += 1
+          state.listChanges += 1
           void discover()
         },
       }),
     },
     attach: (next) => {
-      connection = next
+      state.connection = next
       // An idle connection can close with no discovery in flight to notice.
       const clearOnClose = () => {
-        generation += 1
+        state.generation += 1
         publish([])
       }
       if (next.closed.aborted) {
@@ -118,18 +136,20 @@ export const createSurfaceTools = ({
       }
       next.closed.addEventListener('abort', clearOnClose, { once: true })
       const start = async () => {
-        if ((await next.ready).status === 'ready') {
+        const handshake = await next.ready
+        // A guest that never declared `tools` has nothing to list, which is not a failure to warn about.
+        if (handshake.status === 'ready' && handshake.guest.capabilities.tools === true) {
           await discover()
         }
       }
       void start()
     },
-    tools: () => current,
+    tools: () => state.current,
     call: async (name, args) => {
-      if (!connection || !current.some((tool) => tool.name === name)) {
+      if (!state.connection || !state.current.some((tool) => tool.name === name)) {
         return { status: 'error', error: { code: espErrorCodes.invalidParams, message: `Unknown tool ${name}` } }
       }
-      return connection.request(
+      return state.connection.request(
         espToolMethods.call,
         { name, arguments: args },
         { deadlineMs: espDeadlinesMs.toolCall, resultSchema: espToolCallResultSchema, requires: 'tools' },

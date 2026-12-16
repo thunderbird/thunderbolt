@@ -36,6 +36,7 @@
 
 import { z } from 'zod'
 
+import { espMaxToolNameChars, espMaxToolSchemaChars } from './embedded-surface-tools'
 import { clampedString } from './lib/clamped-string'
 
 /**
@@ -650,7 +651,7 @@ export const maxToolsPerApp = 64
  * before any provider limit helped. 8KB is far more than a real argument schema
  * needs and small enough that 64 of them cannot dominate a request.
  */
-export const maxToolSchemaChars = 8_192
+export const maxToolSchemaChars = espMaxToolSchemaChars
 
 /**
  * Is this schema serialisable, and within budget?
@@ -693,7 +694,7 @@ export type ParsedToolsList = {
  * handing them to a provider, and OpenAI caps the prefixed name at 64. See the
  * `name` field on {@link miniAppToolSchema}.
  */
-export const maxToolNameChars = 60
+export const maxToolNameChars = espMaxToolNameChars
 
 /**
  * A tool the app exposes. Mirrors WebMCP's tool descriptor minus `execute`,

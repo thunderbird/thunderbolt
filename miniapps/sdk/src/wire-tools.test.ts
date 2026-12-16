@@ -7,6 +7,8 @@ import { describe, expect, it } from 'bun:test'
 import type { Tool } from './webmcp'
 import {
   maxHostToolNameLength,
+  findCallableTool,
+  isExposed,
   maxHostToolSchemaChars,
   toWireDescriptors,
   toWireError,
@@ -91,5 +93,24 @@ describe('toWireError', () => {
       content: 'The t tool could not run: bad input',
       isError: true,
     })
+  })
+})
+
+describe('isExposed and findCallableTool', () => {
+  it('hides a tool without natural language properties from both list and call', () => {
+    const hidden = tool({ name: 'hidden', description: '', inputSchema: null })
+    expect(isExposed(hidden)).toBe(false)
+    expect(findCallableTool([hidden], 'hidden')).toBeUndefined()
+  })
+
+  it('refuses to call a tool the list would reject', () => {
+    const oversized = tool({ name: 'big', inputSchema: { pad: 'x'.repeat(maxHostToolSchemaChars) } })
+    expect(toWireDescriptors([oversized]).rejected.map(({ name }) => name)).toEqual(['big'])
+    expect(findCallableTool([oversized], 'big')).toBeUndefined()
+  })
+
+  it('finds an exposed tool by name', () => {
+    const wanted = tool({ name: 'wanted' })
+    expect(findCallableTool([tool(), wanted], 'wanted')).toBe(wanted)
   })
 })

@@ -36,6 +36,7 @@ import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
+import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import type { Agent } from '@/types/acp'
 import { acpEndpointLabel, agentProvenanceLine } from './agent-provenance'
 import type { TestAcpConnectionFn } from './add-custom-agent-form'
@@ -190,10 +191,12 @@ const BuiltInBody = () => {
   const db = useDatabase()
   const { skills } = useLibrarySkills()
   const enabledSkills = skills.filter((s) => s.enabled === 1).length
-  const { data: mcpServers = [] } = useQuery({
+  const { data: allMcpServers = [] } = useQuery({
     queryKey: ['mcp-servers'],
     query: toCompilableQuery(getAllMcpServers(db)),
   })
+  // Google's built-in servers count as the Google connection, not as the user's MCP servers.
+  const mcpServers = allMcpServers.filter((server) => !isGoogleMcpServerId(server.id))
 
   return (
     <>

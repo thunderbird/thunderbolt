@@ -32,14 +32,14 @@ describe('SearchableMenu', () => {
             { id: 'available', items: [{ id: 'public', label: 'Public model' }] },
             {
               id: 'private',
-              label: 'Only available in private chats.',
+              label: 'Needs an API key',
               items: [{ id: 'private-model', label: 'Private model', disabled: true }],
             },
           ]}
         />,
       )
       fireEvent.change(screen.getByRole('textbox', { name: 'Search…' }), { target: { value: '  private  ' } })
-      expect(screen.getByRole('heading', { name: 'Only available in private chats.' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Needs an API key' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Private model' })).toBeDisabled()
       expect(screen.queryByText('Public model')).toBeNull()
     })

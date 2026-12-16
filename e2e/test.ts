@@ -145,8 +145,13 @@ persistentWebkit.afterEach(async ({}, testInfo) => {
 
 const browserTest = process.env.E2E_EXTENDED_WEBKIT_PERSISTENT === 'true' ? persistentWebkit : base
 
-/** Isolate background attestation on every page, except in real-provider projects. */
+/**
+ * Isolate background analytics config and attestation on every page, except attestation in real-provider
+ * projects. A standalone install has no app server, so it asks the production one for its analytics key.
+ */
 export const isolateProviderRequests = async (context: BrowserContext, projectName: string) => {
+  // WebKit reports the production server's CORS refusal as a pageerror even though the app catches it.
+  await context.route('https://api.thunderbolt.io/v1/posthog/config', (route) => route.fulfill({ json: {} }))
   if (projectName.startsWith('extended-real-')) {
     return
   }
@@ -159,6 +164,12 @@ export const isolateProviderRequests = async (context: BrowserContext, projectNa
 export const test = browserTest.extend({
   context: async ({ context }, use, testInfo) => {
     await isolateProviderRequests(context, testInfo.project.name)
+    // Playwright can't drive Chromium's native save picker, so exports take the staged path, which ends in a
+    // `download` event in every browser. The picker path has unit coverage only.
+    await context.addInitScript(() => {
+      // Window is a global interface, so its operations live on the window itself.
+      delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker
+    })
     await use(context)
   },
 })

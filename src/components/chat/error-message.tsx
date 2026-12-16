@@ -12,6 +12,7 @@ import {
   isAgentInstructionsTooLargeError,
   isAgentRunInProgressError,
   isContextOverflowError,
+  isContextWindowTooSmallError,
   isRateLimitError,
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
@@ -29,6 +30,9 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
   network: msg`Connection problem. Check your internet and try again.`,
   'connection-lost': msg`The agent connection was lost during the previous turn. Retrying may repeat actions the agent already performed.`,
   'tools-unsupported': msg`This model doesn't support tools.`,
+  'context-too-small': msg`This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window.`,
+  'agent-unavailable': msg`This agent was disabled or deleted. Choose another agent to continue.`,
+  'output-limit': msg`The model ran out of room before it could answer. Try again, or ask for something smaller.`,
 }
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,
@@ -161,7 +165,8 @@ export const ErrorMessage = memo(
       )
     }
 
-    const offersTurnOffTools = Boolean(onTurnOffTools) && isToolSupportRejectionError(error)
+    const offersTurnOffTools =
+      Boolean(onTurnOffTools) && (isToolSupportRejectionError(error) || isContextWindowTooSmallError(error))
 
     return (
       <div className="px-4 py-3 rounded-2xl bg-destructive/10 mr-auto w-full mt-2">

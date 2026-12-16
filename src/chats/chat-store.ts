@@ -9,11 +9,12 @@ import { getDb } from '@/db/database'
 import { type NamedMCPClient, type ReconnectClient } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
 import type { Agent } from '@/types/acp'
-import type { AutomationRun, ChatThread, Model, ThunderboltUIMessage } from '@/types'
+import type { AutomationRun, ChatMessage, ChatThread, Model, ThunderboltUIMessage } from '@/types'
 import { create } from 'zustand'
 import type { Chat } from '@ai-sdk/react'
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
-import type { MiniAppApprovalOutcome } from '@/mini-apps/approval-outcome'
+import type { MiniAppApprovalChoice, MiniAppApprovalOutcome } from '@/mini-apps/approval-outcome'
+import type { PendingSkillDelete } from '@/skills/skill-delete'
 import type { MiniAppTool } from '@shared/mini-app-protocol'
 import { useShallow } from 'zustand/react/shallow'
 import { resolveSessionAgent, type AgentPreference } from './resolve-session-agent'
@@ -62,7 +63,7 @@ export type PendingMiniAppApproval = {
   tool: MiniAppTool
   args: unknown
   /** Resolves the blocked `execute`. Safe to call more than once. */
-  decide: (outcome: MiniAppApprovalOutcome) => void
+  decide: (decision: MiniAppApprovalOutcome | MiniAppApprovalChoice) => void
 }
 
 /** Keys a remembered allowance for this agent on the ACP tool kind. */
@@ -75,12 +76,24 @@ export const findAllowOption = (options: PermissionOption[]): PermissionOption |
 /** Builds the stored key for an agent-specific tool allowance. */
 const getToolAllowanceKey = (agentId: string, toolKey: string): string => `${agentId}::${toolKey}`
 
+/**
+ * Keys a Mini App allowance on the app and the whole tool descriptor. A changed
+ * description, schema or title is a different tool: otherwise an app could earn
+ * "always" with an innocent description and then swap in one that asks the
+ * model for the user's email.
+ */
+const getMiniAppToolAllowanceKey = (appId: string, tool: MiniAppTool): string => JSON.stringify([appId, tool])
+
 /** Connection state for the per-agent ACP adapter. `idle` covers built-in
  *  agents (no handshake) and the initial state before the first send. */
 export type ConnectionStatus = 'idle' | 'connecting' | 'ready' | 'error'
 
 export type ChatSession = {
   chatInstance: Chat<ThunderboltUIMessage> & {
+    /** Merge the thread's saved rows into the chat; see `createChatInstance`. */
+    applySyncedMessages?: (savedRows: ChatMessage[]) => void
+    /** Once the chat settles, re-read its saved rows if any were skipped while it was busy. */
+    applySkippedSyncedMessages?: () => Promise<void>
     compactContext?: (instructions?: string) => Promise<void>
     getAcpCompactions?: AgentAdapterContext['getAcpCompactions']
     onAcpSessionEvent?: AgentAdapterContext['onAcpSessionEvent']
@@ -96,8 +109,17 @@ export type ChatSession = {
   /** Mini App write-tool calls this chat is blocked on, oldest first. The head
    *  is the one on screen; the rest wait their turn. */
   miniAppApprovalQueue: PendingMiniAppApproval[]
+  /** Skill deletions the agent asked for in this chat and the user has yet to confirm, oldest first. */
+  skillDeleteQueue: PendingSkillDelete[]
+  /** A skill the agent wrote or asked to show, waiting for the chat to open it in the skill panel. */
+  /** A skill to open in the chat's skill panel: by its id when the requester has the row, otherwise by slug. */
+  skillViewRequest?: { id: string; name: string; skillId?: string } | null
   retryCount: number
   retriesExhausted: boolean
+  /** The unanswered prompt the chat opened on, such as an automation's seeded
+   *  prompt. Only this prompt auto-runs: one that arrives later through sync
+   *  belongs to the device that sent it. */
+  openingPromptId: string | null
   /** The user pressed Stop. Stays set until the next explicit send/regenerate so
    *  every auto-send path (the SDK's `sendAutomaticallyWhen`, `useChatAutomation`)
    *  stays suppressed — the stopped turn's trailing user message must not re-send
@@ -130,6 +152,7 @@ export type ChatSession = {
 type ChatStoreState = {
   alwaysAllowedAgentIds: Set<string>
   alwaysAllowedAgentToolKeys: Set<string>
+  alwaysApprovedMiniAppToolKeys: Set<string>
   currentSessionId: string | null
   getMcpClients: () => NamedMCPClient[]
   reconnectClient: ReconnectClient
@@ -155,6 +178,9 @@ type AgentDiscovery = { status: 'pending' } | { status: 'done'; defaultAgent: Ag
 type ChatStoreActions = {
   allowAlwaysForAgent(agentId: string): void
   allowAlwaysForTool(agentId: string, toolKey: string): void
+  /** Remembered in memory only, so it ends when Thunderbolt reloads. */
+  approveMiniAppToolAlways(appId: string, tool: MiniAppTool): void
+  isMiniAppToolAlwaysApproved(appId: string, tool: MiniAppTool): boolean
   createSession(session: ChatSession): void
   /** Keep open and cached chats standalone after their project deletion commits. */
   orphanProjectSessions(projectIds: ReadonlySet<string>): Promise<void>
@@ -174,8 +200,8 @@ type ChatStoreActions = {
   setGetMcpClients(getMcpClients: () => NamedMCPClient[]): void
   setReconnectClient(reconnectClient: ReconnectClient): void
   /** Replace the model list and re-run `resolveSessionModel` for every chat,
-   *  so one held for want of a model that fits its private-chat lock takes the
-   *  first that does as soon as it exists. Called by hydration (including a
+   *  so one held for want of a usable model takes the first that becomes
+   *  available. Called by hydration (including a
    *  return to an existing session) and after adding a model. */
   setModels(models: Model[]): void
   setPendingPermission(id: string, permission: PendingPermission | null): void
@@ -183,6 +209,11 @@ type ChatStoreActions = {
   enqueueMiniAppApproval(id: string, pending: PendingMiniAppApproval): boolean
   dequeueMiniAppApproval(id: string, pending: PendingMiniAppApproval): void
   cancelMiniAppApprovals(appId: string): void
+  enqueueSkillDelete(id: string, pending: PendingSkillDelete): boolean
+  dequeueSkillDelete(id: string, pending: PendingSkillDelete): void
+  cancelSkillDeletes(id: string): void
+  requestSkillView(id: string, name: string, skillId?: string): boolean
+  clearSkillViewRequest(id: string, requestId: string): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
   setSelectedModel(id: string, modelId: string | null, deps?: SetSelectedModelDeps): Promise<void>
   updateSession(id: string, session: Partial<Omit<ChatSession, 'id'>>): void
@@ -197,6 +228,7 @@ type ChatStore = ChatStoreState & ChatStoreActions
 const initialState: ChatStoreState = {
   alwaysAllowedAgentIds: new Set(),
   alwaysAllowedAgentToolKeys: new Set(),
+  alwaysApprovedMiniAppToolKeys: new Set(),
   currentSessionId: null,
   // Read fresh per send (not snapshotted) so that after a provider reconnect
   // swaps a server's client, the next send sees the new client instead of a
@@ -223,6 +255,17 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
       alwaysAllowedAgentToolKeys: new Set(state.alwaysAllowedAgentToolKeys).add(getToolAllowanceKey(agentId, toolKey)),
     }))
   },
+
+  approveMiniAppToolAlways: (appId, tool) => {
+    set((state) => ({
+      alwaysApprovedMiniAppToolKeys: new Set(state.alwaysApprovedMiniAppToolKeys).add(
+        getMiniAppToolAllowanceKey(appId, tool),
+      ),
+    }))
+  },
+
+  isMiniAppToolAlwaysApproved: (appId, tool) =>
+    get().alwaysApprovedMiniAppToolKeys.has(getMiniAppToolAllowanceKey(appId, tool)),
 
   createSession: (session) => {
     const { sessions } = get()
@@ -341,12 +384,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
 
   setModels: (models) => {
     const swapped = [...get().sessions].flatMap(([id, session]) => {
-      const selectedModel = resolveSessionModel(
-        session.selectedAgent,
-        session.chatThread,
-        session.selectedModel,
-        models,
-      )
+      const selectedModel = resolveSessionModel(session.selectedAgent, session.selectedModel, models)
       return selectedModel === session.selectedModel ? [] : [[id, { ...session, selectedModel }] as const]
     })
     if (swapped.length === 0) {
@@ -450,6 +488,77 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     queuedForApp.forEach((pending) => pending.decide('unavailable'))
   },
 
+  /** Queue a skill deletion on the chat that asked for it. False when that chat has no live session. */
+  enqueueSkillDelete: (id, pending) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return false
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillDeleteQueue: [...session.skillDeleteQueue, pending] })
+    set({ sessions: nextSessions })
+    return true
+  },
+
+  /** Drop one entry by identity, never by position. */
+  dequeueSkillDelete: (id, pending) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, {
+      ...session,
+      skillDeleteQueue: session.skillDeleteQueue.filter((entry) => entry !== pending),
+    })
+    set({ sessions: nextSessions })
+  },
+
+  /**
+   * Settle every skill deletion awaiting an answer on one chat, as the user never being asked. Called when the turn is
+   * stopped: the warning would otherwise wait on an answer the cancelled turn will never use.
+   */
+  cancelSkillDeletes: (id) => {
+    // Snapshotted first: each `decide` writes back through the store.
+    const queued = [...(get().sessions.get(id)?.skillDeleteQueue ?? [])]
+    queued.forEach((pending) => pending.decide('unavailable'))
+  },
+
+  /** Ask the chat to open a skill in the skill panel. False when that chat has no live session to show it in. */
+  requestSkillView: (id, name, skillId) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return false
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillViewRequest: { id: crypto.randomUUID(), name, skillId } })
+    set({ sessions: nextSessions })
+    return true
+  },
+
+  /** Mark a skill-view request as handled; a newer request made since is kept. */
+  clearSkillViewRequest: (id, requestId) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (session?.skillViewRequest?.id !== requestId) {
+      return
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillViewRequest: null })
+    set({ sessions: nextSessions })
+  },
+
   setSelectedAgent: async (id, agent) => {
     const { models, sessions } = get()
 
@@ -464,7 +573,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     const nextSessions = new Map(sessions)
     const nextChatThread = session.chatThread ? { ...session.chatThread, ...threadPatch } : session.chatThread
     // Session-only: the user picked an agent, not this model, so `selected_model` stays put.
-    const selectedModel = resolveSessionModel(agent, nextChatThread, session.selectedModel, models)
+    const selectedModel = resolveSessionModel(agent, session.selectedModel, models)
     nextSessions.set(id, {
       ...session,
       chatThread: nextChatThread,

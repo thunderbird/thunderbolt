@@ -94,7 +94,7 @@ Every tool is prefixed with the server name, lowercased, with each run of non-al
 
 ### Switching off and removing
 
-A disabled server is not connected and its tools are not offered. Deleting a server also deletes its stored credential. If a server is unreachable when you send a message, that server's tools are skipped for that message and Thunderbolt reconnects in the background. The rest of the chat is unaffected.
+A disabled server is not connected and its tools are not offered. Deleting a server also deletes its stored credential. If a server has dropped its connection when you send a message, Thunderbolt reconnects and keeps its tools for that message. If it can't reconnect within a few seconds, its tools are skipped for that message. Use **Retry connection** on the server if they don't come back. The rest of the chat is unaffected.
 
 ### Where server settings are stored
 
@@ -121,6 +121,8 @@ Test connection always connects directly from the device. A passing test proves 
 Custom agents sync to your other devices, name, URL and description together.
 
 Deleting a custom agent removes it from Thunderbolt and changes nothing on the remote server.
+
+Disabling or deleting an agent, on this device or another one, stops every chat from sending to it, including chats that are open. Disabling or deleting it on this device also ends a reply it is still writing. A chat that was using it keeps it selected and shows an error when you send. Choose another agent at the top of the chat to continue.
 
 > An address that only works on one machine, such as a local bridge, appears on your other devices without working there.
 
@@ -163,13 +165,15 @@ If the list cannot be fetched while you are offline, the agents you already had 
 
 The Connections screen also lists three ready-made integrations.
 
-| Provider    | What it adds                                                         |
-| ----------- | -------------------------------------------------------------------- |
-| Thunderbolt | Web search and fetching the contents of a public page. On by default |
-| Google      | Gmail inbox check, search and read, draft creation, Google Calendar  |
-| Microsoft   | Outlook messages, OneDrive file search and file contents             |
+| Provider    | What it adds                                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Thunderbolt | Web search and fetching the contents of a public page. On by default                                                        |
+| Google      | Gmail and Google Calendar by default, plus Drive, Docs and Sheets where your server offers them, through Google's own tools |
+| Microsoft   | Outlook messages, OneDrive file search and file contents                                                                    |
 
-Web search and page fetching need `EXA_API_KEY` on the server. Without it the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", while a page fetch returns only a generic server error. Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`). Disconnecting an integration removes the stored authorization. Google mail access stops at drafting: the assistant can create a draft, but cannot send one. Microsoft access is read-only.
+Web search and page fetching need `EXA_API_KEY` on the server. Without it the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", while a page fetch returns only a generic server error. Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`); `GOOGLE_MCP_SERVICES` chooses which Google products are offered. Disconnecting an integration removes the stored authorization. Microsoft access is read-only.
+
+Google's tools come from Google itself, so what the assistant can do is up to Google and can change without an app update. Connecting asks for broad access: reading, organizing and drafting mail (which Google's permission also allows sending), and reading and changing calendar events. Where your server offers Drive, Docs or Sheets, it also asks to read all your Drive files and to manage the files the app creates; Docs adds reading and changing all your documents, and Sheets all your spreadsheets. If an earlier version of the app connected your account, the Google entry shows **Reconnect** until you grant the wider access; until then some tools fail.
 
 ## What a connection can and cannot reach
 
@@ -181,7 +185,7 @@ Desktop and mobile can connect directly to custom model servers and HTTP/SSE MCP
 
 The agent the Thunderbolt command-line tool serves is confined to the directory the bridge was launched from and everything below it, ignores any working directory the app sends, has no shell tool, and refuses to fetch loopback or private addresses. A bridged third-party agent enforces its own scope, and whether it can run shell commands is up to that agent.
 
-Only peer identities on a bridge's allowlist can dial it, which means your own account's devices plus anything you allowed manually. To cut a paired machine off, revoke the device in **Settings → Devices**. Live sessions close within about a minute.
+Only peer identities on a bridge's allowlist can dial it, which means devices running the Thunderbolt app signed in to your account plus anything you allowed manually. If your bridge was started with an older version of the command-line tool, it stops trusting your app devices automatically; upgrade it and restart the bridge to turn automatic trust back on. To let the command-line tool on another of your machines connect, run `thunderbolt iroh allow <its node ID>` on the machine running the bridge. Find its node ID with `thunderbolt iroh id` on the connecting machine. For an app device whose node ID was not also allowed manually, revoking it in **Settings → Devices** closes its live sessions within about a minute. Any manually allowed peer stays trusted until you remove its node ID line from `~/.thunderbolt/iroh/allowlist` on the machine running the bridge.
 
 Peer-to-peer connections are encrypted end to end between the app and the bridge. The relay that introduces the two sides carries ciphertext and cannot read the traffic. By default these are public relays run by the authors of the underlying networking library; a deployment can point at its own instead with `VITE_IROH_RELAY_URL` when building the app and `THUNDERBOLT_IROH_RELAY_URL` for the command-line tool.
 
@@ -191,7 +195,7 @@ Peer-to-peer connections are encrypted end to end between the app and the bridge
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Server tests fine on desktop, fails on web                  | It is on a private or loopback address. Bridge it                                           |
 | Server card says it needs authorization                     | OAuth was never completed, or a token refresh failed. Use **Authorize**                     |
-| Tools vanished mid-conversation                             | The server dropped. Tools are skipped for that message and reconnect follows                |
+| Tools vanished mid-conversation                             | The server dropped and could not reconnect. Use **Retry connection**                        |
 | A tool name is not what the server documents                | It is prefixed with the connection name, and possibly numbered to avoid a clash             |
 | Servers missing on a second device                          | Expected. MCP servers do not sync. Add them again or import a backup                        |
 | Bridge URL stopped working after a restart                  | The loopback bridge mints a new token each run. Copy the new URL                            |

@@ -22,13 +22,16 @@ import { createHandleError } from '@/lib/error-utils'
 import { createAppDir, resetAppDir, runAppStorageOperation } from '@/lib/fs'
 import { isSsoMode } from '@/lib/auth-mode'
 import { createAuthenticatedClient } from '@/lib/http'
+import { clearStagedExports } from '@/lib/save-sink'
 import { beginInitRun, getInitRun, getInitTimingPayload, recordInitStep } from '@/lib/init-timing'
 import { pickModelsDefaults } from '@/lib/pick-defaults'
-import { getDatabasePath, getDatabaseType, getPlatform, isIndexedDbAvailable } from '@/lib/platform'
+import { getDatabasePath, getDatabaseType, getPlatform, isIndexedDbAvailable, isTauri } from '@/lib/platform'
 import { initPosthog, trackError, trackEvent } from '@/lib/posthog'
 import { withTimeout } from '@/lib/timeout'
 import { normalizeBackendUrl } from '@/lib/url-utils'
 import { runDataMigrations } from '@/lib/data-migrations'
+import { openLocalData } from '@/lib/local-data-owner'
+import { applyDeferredOnboardedMark } from '@/lib/returning-user-onboarding'
 import { reconcileDefaults, versionMarkerKeys, type VersionMarkerKey } from '@/lib/reconcile-defaults'
 import { defaultSettingsVersion } from '@/defaults/settings'
 import { defaultSkillsVersion } from '@/defaults/skills'
@@ -91,7 +94,7 @@ const initializeDatabase = async (appDirPath: string): Promise<{ db: AnyDrizzleD
   }
 
   const databaseType = await getDatabaseType()
-  const dbPath = await getDatabasePath(appDirPath)
+  const dbPath = await getDatabasePath(appDirPath, await openLocalData())
 
   const database = existing ?? new Database()
   // Keep the owner registered even if opening fails, so Retry/Reset can retire partial resources.
@@ -457,6 +460,8 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // failures itself (logging each one), so it never throws and never blocks
   // initialization — each migration retries on the next launch.
   await time('step4b_run_data_migrations', () => runDataMigrations(db))
+  // After reconcile, which seeds the `false` this overwrites.
+  await applyDeferredOnboardedMark(db)
 
   // Include the sidebar preference so mounting the layout doesn't add another
   // database round trip before the chat can start hydrating.
@@ -546,6 +551,9 @@ export const useAppInitialization = (httpClient?: HttpClient) => {
       console.info(`[init] complete (total ${initCoreMs}ms)`)
       performance.mark('thunderbolt:core-ready')
       setState({ success: true, data: initData })
+      if (!isTauri()) {
+        clearStagedExports().catch((error: unknown) => console.error('Failed to clear staged exports:', error))
+      }
       cancelAnalytics.current = afterPaint(async () => {
         const posthogClient = await initializePostHogSafely(initData.httpClient)
         if (!isCurrent()) {

@@ -11,6 +11,7 @@ export type AppConfig = {
   /** Public authentication capabilities for servers selected at runtime. */
   authMode?: 'consumer' | 'oidc' | 'saml'
   authAllowAnonymous?: boolean
+  openSignupEnabled?: boolean
   captchaProvider?: 'none' | 'altcha'
   /**
    * Whether the deployment escrows every AK to an operator-held key (THU-804).
@@ -41,6 +42,9 @@ export type AppConfig = {
   passkeyEnabled?: boolean
   /** The WebAuthn RP ID passkeys are registered under. Absent = the page's hostname. */
   passkeyRpId?: string
+  /** The admin server's API base (`…/v1`), where the admin screens send their requests. Null or
+   *  absent = this deployment runs no admin server. */
+  adminApiUrl?: string | null
   /** Minimum semver string the server allows. Clients below this are hard-blocked
    *  until they upgrade. Absent/empty = no enforcement. */
   minAppVersion?: string

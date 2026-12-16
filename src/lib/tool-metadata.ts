@@ -8,7 +8,7 @@ import { msg } from '@lingui/core/macro'
 import type { ToolConfig } from '@/types'
 import { http } from './http'
 import { memoize } from './memoize'
-import { Calendar, CloudSun, Globe, Inbox, Mail, MailSearch, Search } from 'lucide-react'
+import { CloudSun, Globe, Search } from 'lucide-react'
 
 export type ToolCategory = 'search' | 'data' | 'action' | 'analysis' | 'communication' | 'weather' | 'unknown'
 
@@ -154,6 +154,8 @@ const categoryMessage = (category: ToolCategory, name: string): MessageDescripto
   }
 }
 
+const creatingFileMessage = msg`Creating file…`
+
 const generateLoadingMessage = (
   toolName: string,
   category: ToolCategory,
@@ -203,18 +205,6 @@ const getToolIcon = (toolName: string) => {
 
     case 'search':
       return Search
-
-    case 'google_check_inbox':
-      return Inbox
-
-    case 'google_search_emails':
-      return MailSearch
-
-    case 'google_get_email':
-      return Mail
-
-    case 'google_check_calendar':
-      return Calendar
 
     case 'fetch_content':
       return Globe
@@ -278,7 +268,8 @@ export const getToolMetadataSync = (toolName: string, input?: unknown): ToolMeta
   const metadata: ToolMetadata = {
     displayName,
     initials: getDisplayNameInitials(displayName),
-    loadingMessage: generateLoadingMessage(toolName, category, input),
+    loadingMessage:
+      toolName === 'run_office_script' ? creatingFileMessage : generateLoadingMessage(toolName, category, input),
     category,
     icon: getToolIcon(toolName),
   }

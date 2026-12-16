@@ -15,7 +15,7 @@ import { getClock } from '@/testing-library'
 import { mockLocationData } from '@/test-utils/http-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { render, waitFor } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { MemoryRouter } from 'react-router'
@@ -28,6 +28,7 @@ import { SignInModalProvider, type AuthClient } from '@/contexts'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { thunderboltCloudUrl } from '@/lib/constants'
 import * as otariCapabilities from '@/integrations/otari-search/capabilities'
+import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 
 let consoleSpies: ConsoleSpies
 let originalCloudUrl: string
@@ -61,8 +62,11 @@ afterEach(async () => {
   await resetTestDatabase()
 })
 
+/** What the OAuth callback hands the wizard in `location.state`. */
+type OAuthLocationState = { oauth: { code?: string; state?: string; error?: string } }
+
 const createRouterWrapper =
-  (locationState?: unknown, authClient?: AuthClient) =>
+  (locationState?: OAuthLocationState, authClient?: AuthClient) =>
   ({ children }: { children: ReactNode }) => {
     const TestProvider = createTestProvider({ mockResponse: mockLocationData, authClient })
     const entries = [{ pathname: '/', state: locationState ?? null }]
@@ -76,6 +80,108 @@ const createRouterWrapper =
   }
 
 describe('OnboardingDialog', () => {
+  describe('recall consent', () => {
+    const flush = () =>
+      act(async () => {
+        await getClock().runAllAsync()
+      })
+
+    /** The stored values, null when missing. A missing `memory_enabled` means Saved memories is on. */
+    const recallSettings = () =>
+      getSettings(getDb(), {
+        memory_enabled: String,
+        session_history_enabled: String,
+        memory_default_notice_seen: String,
+      })
+
+    it('offers both features on, stores them only on Continue, and marks the default notice seen', async () => {
+      await updateSettings(getDb(), { onboarding_current_step: '11' })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      expect(screen.getByRole('switch', { name: 'Saved memories' })).toBeChecked()
+      expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).toBeChecked()
+      expect(
+        screen.getByText(
+          'Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory.',
+        ),
+      ).toBeVisible()
+      expect(
+        screen.getByText('Let agents search and read relevant parts of your other chats when useful.'),
+      ).toBeVisible()
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: null,
+        sessionHistoryEnabled: null,
+        memoryDefaultNoticeSeen: null,
+      })
+      expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: 'true',
+        sessionHistoryEnabled: 'true',
+        memoryDefaultNoticeSeen: 'true',
+      })
+      expect(screen.getByText("You're all set! 🎉")).toBeVisible()
+    })
+
+    it('persists independent opt-outs and preserves existing choices', async () => {
+      await updateSettings(getDb(), { onboarding_current_step: '11', memory_enabled: false })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      expect(screen.getByRole('switch', { name: 'Saved memories' })).not.toBeChecked()
+      fireEvent.click(screen.getByRole('switch', { name: 'Reference earlier chats' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+      expect(await getSettings(getDb(), { memory_enabled: true, session_history_enabled: true })).toEqual({
+        memoryEnabled: false,
+        sessionHistoryEnabled: false,
+      })
+    })
+
+    it('stores no recall choice for an existing onboarded account', async () => {
+      await updateSettings(getDb(), { user_has_completed_onboarding: true })
+      await reconcileDefaults(getDb())
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: null,
+        sessionHistoryEnabled: null,
+        memoryDefaultNoticeSeen: null,
+      })
+    })
+
+    it('cancels queued consent writes and navigation when the account identity changes', async () => {
+      await updateSettings(getDb(), { onboarding_current_step: '11' })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      const pending = Promise.withResolvers<void>()
+      const persist = dal.updateSettings
+      const write = spyOn(dal, 'updateSettings').mockImplementationOnce(async (...args) => {
+        await pending.promise
+        await persist(...args)
+      })
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        await flush()
+        expect(write).toHaveBeenCalledTimes(1)
+        invalidateIdentityLifetime()
+        pending.resolve()
+        await flush()
+        expect(await recallSettings()).toEqual({
+          memoryEnabled: null,
+          sessionHistoryEnabled: null,
+          memoryDefaultNoticeSeen: null,
+        })
+        expect(await getSettings(getDb(), { onboarding_current_step: '1' })).toEqual({ onboardingCurrentStep: '11' })
+        expect(write).toHaveBeenCalledTimes(1)
+        expect(screen.queryByText('Could not save setup. Please try again.')).toBeNull()
+      } finally {
+        pending.resolve()
+        write.mockRestore()
+      }
+    })
+  })
   describe('anonymous data donation', () => {
     const flush = async () => {
       await act(async () => {
@@ -151,60 +257,42 @@ describe('OnboardingDialog', () => {
       await act(async () => {
         await getClock().runAllAsync()
       })
+      // Lazy steps mount a PowerSync query after the first render settles.
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
     }
 
-    it('defaults to Local and offers optional AI setup after clicking Continue', async () => {
-      useLocalSettingsStore.setState({ cloudUrl: '' })
-      await reconcileDefaults(getDb())
-      await updateSettings(getDb(), { onboarding_current_step: '8' })
-      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
-      await flush()
-      expect(screen.queryByText('Choose your setup')).not.toBeNull()
-      expect(screen.getByRole('radio', { name: 'Cloud (Waitlist)' })).toBeInTheDocument()
-      expect(screen.getByRole('radio', { name: 'Enterprise' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-      expect(screen.getByRole('radio', { name: 'Local' })).toBeChecked()
-      expect(screen.getByText('Choose your setup')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      await flush()
-      expect(screen.getByRole('radio', { name: 'OpenRouter' })).toBeChecked()
-      // The lazily mounted provider step starts its own model query.
-      await flush()
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
-      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled()
-    })
-
-    it('uses the wizard Back button to leave the organization form before returning to privacy', async () => {
+    it('starts with email and opens provider setup without connecting a server', async () => {
       useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '8' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
-
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
-      expect(screen.getAllByRole('radio')[0]).toHaveAccessibleName('Local')
-      expect(screen.getByRole('radio', { name: 'Local' })).toBeChecked()
-      fireEvent.click(screen.getByRole('radio', { name: 'Enterprise' }))
-      expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
+      await flush()
+      expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
+      expect(screen.getByText('Sign in to use built-in models and sync your chats.')).toBeInTheDocument()
+      expect(screen.getByText('No Thunderbolt account needed')).toBeInTheDocument()
+      expect(screen.queryByRole('radio', { name: 'OpenRouter' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Want to continue without signing up?')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'Connect your AI' })).toBeInTheDocument()
+      expect(screen.queryByRole('radio', { name: 'Thunderbolt Cloud' })).not.toBeInTheDocument()
+      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('9')
+      fireEvent.click(screen.getByRole('radio', { name: 'OpenRouter' }))
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      expect(screen.getByLabelText('Thunderbolt server address')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Back to options' })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1)
-
+      expect(screen.getByRole('heading', { name: 'Connect OpenRouter' })).toBeInTheDocument()
+      expect(getLocalSetting('cloudUrl')).toBe('')
+      expect(getLocalSetting('syncEnabled')).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-      expect(screen.getByText('Choose your setup')).toBeInTheDocument()
-      expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
-      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('8')
-
+      expect(screen.getByRole('radio', { name: 'OpenRouter' })).toBeChecked()
       fireEvent.click(screen.getByRole('button', { name: 'Back' }))
       await flush()
-      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('1')
-      expect(screen.queryByText('Choose your setup')).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
     })
 
-    it('returns from Cloud waitlist to setup choices before continuing without a server', async () => {
+    it('hides Skip during email entry, then allows skipping provider setup', async () => {
       useLocalSettingsStore.setState({
         cloudUrl: thunderboltCloudUrl,
         localMode: true,
@@ -215,58 +303,92 @@ describe('OnboardingDialog', () => {
       await updateSettings(getDb(), { onboarding_current_step: '8' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
-      expect(screen.getByText('Want early access?')).toBeInTheDocument()
-      expect(screen.queryByText('Sign in to Thunderbolt')).not.toBeInTheDocument()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-      expect(screen.getByText('Choose your setup')).toBeInTheDocument()
-      expect(getLocalSetting('cloudUrl')).toBe('')
-      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('8')
-
-      fireEvent.click(screen.getByRole('radio', { name: 'Local' }))
-      expect(screen.getByText('Choose your setup')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
       await flush()
-      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('9')
-      expect(screen.queryByText('Want early access?')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'Add web search' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'What should we call you?' })).toBeInTheDocument()
+      expect((await getSettings(getDb(), { onboarding_current_step: '1' })).onboardingCurrentStep).toBe('3')
+      expect(getLocalSetting('cloudUrl')).toBe('')
+      expect(getLocalSetting('syncEnabled')).toBe(false)
     })
 
-    it('offers optional own-model setup after selecting a server without signing in', async () => {
-      useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
+    it('leaves an unclaimed Cloud server when choosing own AI', async () => {
+      useLocalSettingsStore.setState({
+        cloudUrl: thunderboltCloudUrl,
+        localMode: true,
+        serverHasAuthenticated: false,
+        syncEnabled: false,
+      })
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '8' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
-      act(() => useLocalSettingsStore.setState({ cloudUrl: 'https://chosen.example.com/v1' }))
-      expect(screen.queryByText('Selected server')).not.toBeNull()
-      expect(screen.queryByText('https://chosen.example.com/v1')).not.toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: 'Continue setup without signing in' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
       await flush()
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
-      expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled()
+      expect(getLocalSetting('cloudUrl')).toBe('')
+      fireEvent.click(screen.getByRole('radio', { name: 'Tinfoil' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(screen.getByRole('heading', { name: 'Connect Tinfoil' })).toBeInTheDocument()
     })
 
-    it('opens server sign-in and only switches to connected onboarding once an account exists', async () => {
+    it('resumes a custom server sign-in and switches onboarding only after authentication', async () => {
       useLocalSettingsStore.setState({ cloudUrl: 'https://chosen.example.com/v1', localMode: true })
       await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '8' })
       const authClient = createMockAuthClient()
       const signedInClient = createMockAuthClient({
-        session: { user: { id: 'anon-server-user', email: '', isAnonymous: true } },
+        session: { user: { id: 'server-user', email: 'person@example.com' } },
       })
       const sessionSpy = spyOn(authClient, 'useSession')
       const { rerender } = render(<OnboardingDialog />, { wrapper: createRouterWrapper(undefined, authClient) })
       await flush()
-      fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
       await flush()
-      expect(screen.queryByText('Sign in to Thunderbolt')).not.toBeNull()
+      expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
+      expect(getLocalSetting('cloudUrl')).toBe('https://chosen.example.com/v1')
+      expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
       act(() => setAuthToken('new-session'))
       sessionSpy.mockImplementation(signedInClient.useSession)
       rerender(<OnboardingDialog />)
       await flush()
-      expect(screen.queryByRole('heading', { name: 'Connect Google' })).not.toBeNull()
-      expect(screen.queryByText('Choose your setup')).toBeNull()
+      expect(screen.getByRole('heading', { name: 'Connect Google' })).toBeInTheDocument()
       sessionSpy.mockRestore()
+    })
+
+    it('leaves the connected steps usable after signing in through the Cloud waitlist', async () => {
+      useLocalSettingsStore.setState({
+        cloudUrl: thunderboltCloudUrl,
+        localMode: true,
+        serverHasAuthenticated: false,
+        syncEnabled: false,
+      })
+      clearAuthToken()
+      await reconcileDefaults(getDb())
+      await updateSettings(getDb(), { onboarding_current_step: '8' })
+      const signInEmailOtp = mock(async () => ({ data: { user: { id: 'cloud-user', isNew: true } }, error: null }))
+      render(<OnboardingDialog />, {
+        wrapper: createRouterWrapper(undefined, createMockAuthClient({ signInEmailOtp })),
+      })
+      await flush()
+      // The code field keeps a timer running, so the steps after it advance a bounded amount instead of draining all.
+      const settle = () => act(() => getClock().tickAsync(1000))
+
+      fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'new@thunderbolt.test' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await settle()
+      fireEvent.change(screen.getByRole('textbox', { name: /enter it here/ }), { target: { value: '12345678' } })
+      await settle()
+      expect(signInEmailOtp).toHaveBeenCalledTimes(1)
+      act(() => setAuthToken('cloud-session'))
+      await settle()
+
+      expect(screen.getByRole('heading', { name: 'Connect Google' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled()
     })
 
     it.each(['choices', 'OpenRouter', 'Tinfoil'] as const)(
@@ -337,6 +459,7 @@ describe('OnboardingDialog', () => {
         expect(screen.queryByText('Add web search')).toBeNull()
         expect(screen.queryByText('What should we call you?')).not.toBeNull()
         fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+        await flush()
         await flush()
         expect(screen.queryByRole('heading', { name: 'Connect your AI' })).not.toBeNull()
         expect(screen.queryByText('Add web search')).toBeNull()
@@ -721,12 +844,6 @@ describe('OnboardingDialog', () => {
       )
       await flush()
       expect(screen.queryByText(wizardTitle)).not.toBeNull()
-      expect(
-        queryClient
-          ?.getQueryCache()
-          .find({ queryKey: ['integrationStatus'] })
-          ?.getObserversCount(),
-      ).toBe(1)
 
       await updateSettings(getDb(), { user_has_completed_onboarding: true })
       await act(async () => {
@@ -735,20 +852,6 @@ describe('OnboardingDialog', () => {
       await flush()
 
       expect(screen.queryByText(wizardTitle)).toBeNull()
-
-      await updateSettings(getDb(), { user_has_completed_onboarding: false })
-      await act(async () => {
-        await queryClient?.invalidateQueries()
-      })
-      await flush()
-
-      expect(screen.queryByText(wizardTitle)).not.toBeNull()
-      expect(
-        queryClient
-          ?.getQueryCache()
-          .find({ queryKey: ['integrationStatus'] })
-          ?.getObserversCount(),
-      ).toBe(1)
     })
   })
 })

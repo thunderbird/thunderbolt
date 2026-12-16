@@ -258,7 +258,7 @@ export const McpServerForm = ({
 
       <div className="flex-1">
         {mode === 'simple' ? (
-          <div className="grid grid-cols-1 gap-4 pt-4 pb-2">
+          <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
             <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="name">
                 <Trans>Name</Trans>
@@ -348,6 +348,19 @@ export const McpServerForm = ({
                       )}
                     </Button>
                   )}
+                  {form.isStoredCredentialLeftBehind && (
+                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                      {form.isOAuthEdit ? (
+                        <Trans>
+                          The saved authorization only works with the previous URL. Authorize again after saving.
+                        </Trans>
+                      ) : (
+                        <Trans>
+                          The saved credential is only sent to the URL it was saved for. Enter it again to use this URL.
+                        </Trans>
+                      )}
+                    </p>
+                  )}
                 </div>
 
                 {isUrlReady && (
@@ -393,7 +406,7 @@ export const McpServerForm = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 pt-4 pb-2">
+          <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
             <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="json-config">
                 <Trans>Servers JSON</Trans>

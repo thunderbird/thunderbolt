@@ -58,7 +58,7 @@ Two PRs, to avoid sync rule mismatches.
 
 **PR 2: frontend** (`src/db/tables.ts`, step 3, plus DAL, defaults, reconciliation, UI). Merge only after PR 1's image is live. Frontend-first fails silently: the table works locally but never replicates.
 
-The provider-connections preparation follows this sequence: apply the generated backend migration and deploy all three sync-rule configurations before releasing the frontend that creates connections. The older frontend's `syncedTables` can be a subset of the shared backend registry during this rollout; it does not create or use the new local table yet. Existing model rows retain a null connection reference until the frontend migrates them.
+Provider connections are an explicitly approved exception to the two-PR procedure: schema, sync rules, and frontend ship together in PR #1511, with brief rollout downtime accepted. Apply backend migration `0043_provider-connections`, then deploy the PowerSync configuration before releasing the new frontend. Deployments updating these services together can temporarily fail connection sync until both backend and PowerSync are ready. Existing model rows retain a null connection reference until the frontend migrates them. Future synced tables still follow the two-PR procedure above.
 
 ### Adding Columns to an Existing Synced Table
 
@@ -140,9 +140,9 @@ Bridge and CLI rows share the shape and lifecycle, so the DAL guards carry the d
 
 Trust-sensitive columns are server-managed. `revoked_at`, `trusted`, `approval_pending`, `public_key`, `mlkem_public_key`, `app_version`, `device_type`, `node_id` and `node_id_attested_at` sit in `uploadDenyColumns`, stripped from any `PUT`/`PATCH`; `devices` sits in `uploadDenyDelete`, so a sync `DELETE` is rejected and a row goes only through the section 6 route ([backend/src/dal/powersync.ts](../../../backend/src/dal/powersync.ts), full gate in [powersync-upload-authorization.md](powersync-upload-authorization.md)). How `trusted`, `approval_pending` and `public_key` feed encryption setup and device approval: [e2e-encryption.md](e2e-encryption.md).
 
-Three routes set `node_id` / `node_id_attested_at`: canary-gated `POST /devices/:deviceId/node-id`, session-pinned `POST /devices/me/node-id`, and bridge registration (`registerBridgeDevice`). Revoke and deny clear them so a removed device stops being dialable.
+Three routes write `node_id` / `node_id_attested_at`: `POST /devices/:deviceId/node-id`, `POST /devices/me/node-id`, and bridge registration (`registerBridgeDevice`). Both node-id routes require a session bound to a device; the attestation route (`POST /devices/:deviceId/node-id`) also requires a signed challenge. App self-enrollment and bridge registration both accept caller-selected NodeIds, but bridge registration accepts an account credential without device binding. `GET /devices/allowlist` therefore lists bridge rows apart, in `bridgeNodeIds`, and CLI bridges use them only for self-revocation, never for automatic peer admission. A CLI from before that split turns account auto-trust off until upgraded. Revoke and deny clear these columns so a removed device stops being dialable.
 
-During a legacy encryption upgrade through `POST /encryption/upgrade`, trusted, non-revoked regular app devices other than the migrator return to pending approval, and their node IDs and attestation timestamps are cleared. Other device states remain unchanged.
+During a legacy encryption upgrade through `POST /encryption/upgrade`, trusted, non-revoked regular app devices other than the migrator return to pending approval, and their node IDs and attestation timestamps are cleared. When the migrator is a pending device recovering with the v1 phrase, it becomes trusted in the same transaction, and every other non-revoked regular app device ends untrusted and not pending (it asks for approval again when next opened). Other device states remain unchanged.
 
 ### Settings > Devices
 
@@ -210,6 +210,27 @@ it invented locally: the bundled defaults and the seeded settings keys, all with
 ids that collide with whatever another device already stored. Those writes are guesses, and a
 guess must not beat a stored value.
 
+Legacy provider-connection migrations also use create-only uploads on devices that have
+synced before. An offline upgrade may not have downloaded this newly introduced table, so
+its deterministic connection IDs can collide with remote edits or tombstones. Migration
+inserts attach a local `_metadata` marker through PowerSync's `trackMetadata` support;
+the connector converts marked provider-connection `PUT`s to `ifAbsent: true`. The marker
+stays with the queued operation across retries and is never a synced column. Ordinary
+connection creation and deliberate `PATCH` edits keep their usual semantics.
+
+Migration-generated model links use a separate durable marker containing the original
+provider. The connector sends those model `PATCH` operations with
+`ifProviderConnectionUnset: { provider }`; the backend applies only the connection field,
+only while the model is active, has the same provider, and still has no connection. A remote
+relink, provider change, or deletion wins, including when a successful upload is retried.
+Deliberate model edits carry no marker and remain unconditional.
+
+A pre-connection client can still change a legacy URL without changing the provider or
+setting a connection. The backend cannot compare that encrypted URL against the migration's
+plaintext snapshot. During the coordinated rollout, use the existing `MIN_APP_VERSION` gate
+to stop pre-connection clients from editing legacy routing after upgrade; this requires the
+release's actual minimum version and a backend restart, not a new gating mechanism.
+
 This is GH #1299: sync is off by default, so a second device seeds
 `user_has_completed_onboarding = false` at boot, and the moment the user enables sync that seed
 uploaded straight over the already-onboarded value on every other device.
@@ -222,7 +243,7 @@ mid-drain. A download _completing_ only lands ops in `ps_oplog`. By the time the
 there is nothing left to send.
 
 **Deploy the backend before the client.** Elysia drops body fields it does not declare, so a
-client sending `ifAbsent` to a backend that predates it is silently ignored and the overwrite
+client sending `ifAbsent` or `ifProviderConnectionUnset` to a backend that predates it is silently ignored and the overwrite
 behaviour returns, with no error anywhere.
 
 Two properties keep the rule safe:
@@ -232,7 +253,8 @@ Two properties keep the rule safe:
   anything), the row is created. Dropping it instead would leave the device holding rows the
   server has never heard of, and the first `PATCH` against one of those would miss, return 400,
   and wedge the upload queue permanently.
-- **Only `PUT` is constrained**, because `PUT` is the op with no user intent behind it. PowerSync
+- **Ordinary `PATCH` edits are unconditional**; only `PUT` and explicitly marked migration
+  links are constrained. PowerSync
   emits `PUT` from `INSERT` statements and `PATCH` from `UPDATE` statements (`UpdateType` in
   `@powersync/common`), so a `PUT` is a row the device made up while a `PATCH` is someone editing
   a row in front of them. That is what keeps resetting a setting to its default
@@ -312,19 +334,19 @@ A hard delete, deliberately narrow: only a **revoked bridge** device (**409** ot
 
 Encryption setup, device approval, iroh pairing, key recovery. Mounted on `/v1` without a sub-prefix (unlike the account routes above), so full paths are `/v1/devices/…` and `/v1/encryption/canary`. All need an authenticated session; several also need canary proof of CK possession. Defined in `backend/src/api/encryption.ts`; key hierarchy in [e2e-encryption.md](e2e-encryption.md).
 
-| Route                              | Purpose                                                                                         |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `POST /devices`                    | Register a device with its public key (encryption setup)                                        |
-| `POST /devices/:deviceId/envelope` | Store a wrapped content key; also marks the target device trusted                               |
-| `GET /devices/me/envelope`         | Fetch this device's own wrapped content key                                                     |
-| `GET /encryption/canary`           | Fetch the canary used to verify a recovery key                                                  |
-| `POST /devices/:deviceId/deny`     | Deny a pending device; requires `canarySecret`                                                  |
-| `POST /devices/me/cancel-pending`  | Withdraw this device's own pending request; `X-Device-ID`, no canary                            |
-| `POST /devices/:deviceId/node-id`  | Attest another device's iroh `node_id`; requires `canarySecret`                                 |
-| `POST /devices/me/node-id`         | Self-enroll this device's own `node_id`; no canary, it can only bind its own row                |
-| `GET /devices/allowlist`           | Trusted, non-revoked `node_id`s on the account (the bridge's peer allowlist)                    |
-| `POST /devices/bridge`             | Register an ACP/MCP bridge; the only way to create a `device_type = 'bridge'` row               |
-| `DELETE /devices/:deviceId`        | Hard-delete a revoked bridge row (see [Remove Device](#remove-device-delete-v1devicesdeviceid)) |
+| Route                              | Purpose                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `POST /devices`                    | Register a device with its public key (encryption setup)                                                     |
+| `POST /devices/:deviceId/envelope` | Store a wrapped content key; also marks the target device trusted                                            |
+| `GET /devices/me/envelope`         | Fetch this device's own wrapped content key                                                                  |
+| `GET /encryption/canary`           | Fetch the canary used to verify a recovery key                                                               |
+| `POST /devices/:deviceId/deny`     | Deny a pending device; requires `canarySecret`                                                               |
+| `POST /devices/me/cancel-pending`  | Withdraw this device's own pending request; `X-Device-ID`, no canary                                         |
+| `POST /devices/:deviceId/node-id`  | Attest another device's iroh `node_id`; requires `canarySecret`                                              |
+| `POST /devices/me/node-id`         | Self-enroll this device's own `node_id`; no canary, it can only bind its own row                             |
+| `GET /devices/allowlist`           | Trusted, non-revoked `node_id`s on the account; updated CLI bridges use bridge rows only for self-revocation |
+| `POST /devices/bridge`             | Register an ACP/MCP bridge; the only way to create a `device_type = 'bridge'` row                            |
+| `DELETE /devices/:deviceId`        | Hard-delete a revoked bridge row (see [Remove Device](#remove-device-delete-v1devicesdeviceid))              |
 
 ---
 

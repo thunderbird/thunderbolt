@@ -5,6 +5,7 @@
 import ChatUI from '@/components/chat/chat-ui'
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useLiveChatModels } from './use-live-chat-models'
+import { useLiveChatMessages } from './use-live-chat-messages'
 import { type PropsWithChildren, useEffect, useState } from 'react'
 import { SavePartialAssistantMessagesHandler } from './save-partial-assistant-messages-handler'
 import { useLocation, useParams, useSearchParams } from 'react-router'
@@ -39,13 +40,14 @@ export const ChatHydrateHandler = ({ children, existingId, projectId, newChatId 
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   useLiveChatModels()
 
-  const { hydrateChatStore, isReady, saveMessages, saveStreamingMessage } = useHydrateChatStore({
+  const { hydrateChatStore, isReady, saveStreamingMessage } = useHydrateChatStore({
     id,
     isNew,
     projectId,
   })
 
-  useHandleIntegrationCompletion({ saveMessages })
+  useHandleIntegrationCompletion()
+  useLiveChatMessages(id, isReady)
 
   useEffect(() => {
     const controller = new AbortController()

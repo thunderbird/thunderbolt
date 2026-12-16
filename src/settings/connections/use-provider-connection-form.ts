@@ -13,6 +13,8 @@ import {
   updateProviderConnection,
 } from '@/dal/provider-connections'
 import { getAvailableModels } from '@/dal/models'
+import { createIdentityController } from '@/lib/identity-lifetime'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 import { canConnectChatGPT } from '@/providers/chatgpt-auth'
 import { useChatStore } from '@/chats/chat-store'
 import { loadOtariSearchStatus } from '@/integrations/otari-search/capabilities'
@@ -45,8 +47,9 @@ export const useProviderConnectionForm = ({
   const { t } = useLingui()
   const db = useDatabase()
   const queryClient = useQueryClient()
+  const reportConnectionEvent = useReportConnectionEvent()
   const definition = getProviderDefinition(provider)
-  const pending = useRef<AbortController | null>(null)
+  const pending = useRef<ReturnType<typeof createIdentityController> | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const [state, dispatch] = useReducer(
     (state: FormState, action: FormAction): FormState => ({ ...state, [action.field]: action.value }),
@@ -66,10 +69,16 @@ export const useProviderConnectionForm = ({
   const urlChanged = state.url.trim() !== (connection?.url ?? definition.defaultUrl ?? '')
   const credentialsChanged = !editing || (!oauthLocked && (Boolean(state.apiKey.trim()) || urlChanged))
   const mutation = useMutation({
-    mutationFn: async (controller: AbortController) => {
+    mutationFn: async (controller: ReturnType<typeof createIdentityController>) => {
       if (editing && !credentialsChanged) {
         controller.signal.throwIfAborted()
         await updateProviderConnection(db, connection!.id, { name: state.name.trim() })
+        reportConnectionEvent({
+          action: 'user_connection.updated',
+          target: { type: 'provider_connection', id: connection!.id },
+          provider,
+          authMethod: connection!.authMethod ?? undefined,
+        })
         return {
           id: connection!.id,
           revision: (await getProviderConnectionRevision(db, connection!.id))!,
@@ -86,6 +95,12 @@ export const useProviderConnectionForm = ({
         credentials: { apiKey: state.apiKey.trim() },
         enabled: connection ? connection.enabled === 1 : true,
         signal: controller.signal,
+      })
+      reportConnectionEvent({
+        action: connection ? 'user_connection.credential_replaced' : 'user_connection.added',
+        target: { type: 'provider_connection', id: saved.id },
+        provider,
+        authMethod: 'api_key',
       })
       return { ...saved, controller, credentialsChanged: true }
     },
@@ -112,7 +127,9 @@ export const useProviderConnectionForm = ({
         await assertCurrent()
         useSearchProviderStore.getState().configureProviderSearch(id, status, { select: false })
       }
-      useChatStore.getState().setModels(await getAvailableModels(db))
+      const models = await getAvailableModels(db)
+      controller.signal.throwIfAborted()
+      useChatStore.getState().setModels(models)
       await queryClient.invalidateQueries({ queryKey: ['provider-connections'] })
       await queryClient.invalidateQueries({ queryKey: ['models'] })
       await assertCurrent()
@@ -143,7 +160,7 @@ export const useProviderConnectionForm = ({
       })
       return
     }
-    const controller = new AbortController()
+    const controller = createIdentityController()
     pending.current = controller
     mutation.mutate(controller)
   }

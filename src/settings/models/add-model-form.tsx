@@ -16,7 +16,7 @@ import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StatusCard } from '@/components/ui/status-card'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
-import type { ToolSupport } from '@/hooks/use-model-connection-test'
+import type { ModelConnectionTest } from '@/hooks/use-model-connection-test'
 import { useAppName } from '@/lib/branding-selectors'
 import { defaultOtariOrigin, getOtariEndpoints } from '@/lib/otari-auth'
 import type { Model } from '@/types'
@@ -27,16 +27,16 @@ import { SupportsToolsSwitch } from './supports-tools-switch'
 import type { AddModelFormValues } from './use-add-model-form'
 
 type AddModelFormProps = {
+  id?: string
+  showFooter?: boolean
+  showSupportsTools?: boolean
   form: UseFormReturn<AddModelFormValues>
   modelItems: ComboboxItem[]
   selectedModelId: string | null
   isLoadingCatalog: boolean
   catalogError: string | null
   isPending: boolean
-  isTesting: boolean
-  connectionStatus: 'idle' | 'success' | 'error'
-  connectionError: string | null
-  toolSupport: ToolSupport | null
+  connection: ModelConnectionTest
   submitError: string | null
   onSubmit: (values: AddModelFormValues) => void
   onCancel: () => void
@@ -52,16 +52,16 @@ type AddModelFormProps = {
 
 /** Presentational add-model form; provider and mutation behavior stays in the page controller. */
 export const AddModelForm = ({
+  id,
+  showFooter = true,
+  showSupportsTools = true,
   form,
   modelItems,
   selectedModelId,
   isLoadingCatalog,
   catalogError,
   isPending,
-  isTesting,
-  connectionStatus,
-  connectionError,
-  toolSupport,
+  connection,
   submitError,
   onSubmit,
   onCancel,
@@ -93,7 +93,7 @@ export const AddModelForm = ({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-1 flex-col gap-4 pb-2 pt-4">
+      <form id={id} onSubmit={form.handleSubmit(onSubmit)} className="flex flex-1 flex-col gap-4 pb-2 pt-4">
         {showProvider && (
           <FormField
             control={form.control}
@@ -275,17 +275,14 @@ export const AddModelForm = ({
           provider={provider}
           model={model}
           apiKey={apiKey}
-          isTesting={isTesting}
+          connection={connection}
           onTest={onTestConnection}
-          status={connectionStatus}
-          error={connectionError}
-          toolSupport={toolSupport}
         />
-        {provider !== 'thunderbolt' && (
+        {showSupportsTools && provider !== 'thunderbolt' && (
           <SupportsToolsSwitch
             checked={supportsTools}
             onCheckedChange={(checked) => form.setValue('supportsTools', checked)}
-            disabled={isTesting}
+            disabled={connection.isTesting}
           />
         )}
         {submitError && (
@@ -295,22 +292,24 @@ export const AddModelForm = ({
             description={submitError}
           />
         )}
-        <FormFooter>
-          {showCancel && <ResponsiveModalCancel onClick={onCancel} />}
-          <Button
-            type="submit"
-            isLoading={isPending}
-            loadingLabel={t`Adding…`}
-            disabled={shouldDisableAddModel({
-              isPending,
-              isFormValid: form.formState.isValid,
-              provider,
-              connectionStatus,
-            })}
-          >
-            <Trans>Add Model</Trans>
-          </Button>
-        </FormFooter>
+        {showFooter && (
+          <FormFooter>
+            {showCancel && <ResponsiveModalCancel onClick={onCancel} />}
+            <Button
+              type="submit"
+              isLoading={isPending}
+              loadingLabel={t`Adding…`}
+              disabled={shouldDisableAddModel({
+                isPending,
+                isFormValid: form.formState.isValid,
+                provider,
+                connectionStatus: connection.status,
+              })}
+            >
+              <Trans>Add Model</Trans>
+            </Button>
+          </FormFooter>
+        )}
       </form>
     </Form>
   )

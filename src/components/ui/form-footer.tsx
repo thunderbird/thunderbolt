@@ -38,8 +38,8 @@ export const FormFooter = ({ className, ...props }: ComponentProps<'div'>) => (
  *
  * Applied as a descendant selector because the panel owning the scroll
  * container doesn't render the footer — its children do. Every rule is `max-md:`
- * rather than a base rule with a `md:` reset, so desktop (where the footer sits
- * in flow with nothing passing behind it) is left entirely untouched.
+ * rather than a base rule with a `md:` reset, so desktop is left to
+ * `stickyFormFooterClass` below.
  *
  * The scroller must pad its own bottom so body content can clear the pinned
  * actions (see `DetailPanel`: `--touch-height-default` + `--modal-footer-inset`,
@@ -67,4 +67,23 @@ export const floatingFormFooterClass = [
   'max-md:[&_[data-slot=form-footer]]:before:backdrop-blur-[4px]',
   'max-md:[&_[data-slot=form-footer]]:before:[mask-image:linear-gradient(to_top,black_20%,transparent_100%)]',
   'max-md:[&_[data-slot=form-footer]]:before:[-webkit-mask-image:linear-gradient(to_top,black_20%,transparent_100%)]',
+].join(' ')
+
+/**
+ * Desktop treatment for a `FormFooter` inside the `DetailPanelSurface` card: keep the actions in view at
+ * the bottom of the panel's scroller while a long form scrolls behind them. The footer is opaque, on the
+ * card's `bg-sidebar`, with a hairline above it to mark the edge content passes under.
+ *
+ * Applied on the surface rather than in `DetailPanel` because the surface is what knows the background;
+ * a `DetailPanel` hosted in a dialog keeps the plain in-flow footer. `DetailPanel`'s body sets its
+ * `scroll-padding-bottom` past the footer's height, so a field scrolled into view on focus or validation
+ * isn't left under it.
+ */
+export const stickyFormFooterClass = [
+  'md:[&_[data-slot=form-footer]]:sticky',
+  'md:[&_[data-slot=form-footer]]:bottom-0',
+  'md:[&_[data-slot=form-footer]]:z-10',
+  'md:[&_[data-slot=form-footer]]:border-t',
+  'md:[&_[data-slot=form-footer]]:border-border/60',
+  'md:[&_[data-slot=form-footer]]:bg-sidebar',
 ].join(' ')

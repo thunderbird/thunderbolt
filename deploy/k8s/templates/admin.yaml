@@ -1,0 +1,110 @@
+{{- if include "thunderbolt.adminEnabled" . }}
+{{- include "thunderbolt.validateOidc" . }}
+{{- /* Read nil-safely: absent on an install upgraded with --reuse-values. */}}
+{{- $admin := .Values.admin | default dict }}
+{{- $ingress := $admin.ingress | default dict }}
+{{- $port := 8001 }}
+{{- /*
+  The admin API runs from the backend image in admin mode. It is reachable only
+  inside the cluster (ClusterIP, no route on the main Ingress): admins reach it
+  through a VPN or `kubectl port-forward`, or through the opt-in Ingress below.
+
+  The Service is not named `admin`: Kubernetes injects `<SERVICE>_PORT=tcp://…`
+  into every pod in the namespace, and ADMIN_PORT is a setting the image reads.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: thunderbolt-admin
+  labels:
+    {{- include "thunderbolt.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: admin
+  ports:
+    - port: {{ $port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+  labels:
+    {{- include "thunderbolt.labels" . | nindent 4 }}
+spec:
+  {{- /* `default` would turn an explicit 0 into 1. */}}
+  replicas: {{ ternary $admin.replicas 1 (hasKey $admin "replicas") }}
+  selector:
+    matchLabels:
+      app: admin
+  template:
+    metadata:
+      labels:
+        app: admin
+      {{- include "thunderbolt.podAnnotations" (dict "component" $admin "root" .) | nindent 6 }}
+    spec:
+      {{- include "thunderbolt.imagePullSecrets" . | nindent 6 }}
+      {{- include "thunderbolt.nodeSelector" . | nindent 6 }}
+      containers:
+        - name: admin
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          # The entrypoint's admin mode: no migrations, which the backend applies.
+          args: ["admin"]
+          ports:
+            - containerPort: {{ $port }}
+          env:
+            - name: ADMIN_PORT
+              value: {{ $port | quote }}
+            {{- include "thunderbolt.backendEnv" . | nindent 12 }}
+            # Its own proxy chain, not the backend's: empty trusts only the socket address.
+            - name: TRUSTED_PROXY
+              value: {{ $admin.trustedProxy | default "" | quote }}
+          {{- include "thunderbolt.resources" $admin.resources | nindent 10 }}
+          # It serves only once the backend has applied the latest migration. The
+          # entrypoint first waits up to 90 s for the database, then the server
+          # waits up to 5 minutes, so allow 7 before restarting it.
+          startupProbe:
+            httpGet:
+              path: /v1/health
+              port: {{ $port }}
+            periodSeconds: 10
+            failureThreshold: 42
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: {{ $port }}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: {{ $port }}
+            periodSeconds: 10
+{{- if $ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: admin
+  labels:
+    {{- include "thunderbolt.labels" . | nindent 4 }}
+  {{- with $ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- /* No fallback to `ingress.className`: that is the public controller. */}}
+  ingressClassName: {{ required "admin.ingress.className is required when admin.ingress.enabled is true: name an internal ingress class, never the public one" $ingress.className }}
+  rules:
+    - host: {{ required "admin.ingress.host is required when admin.ingress.enabled is true: without a host the admin rule would catch every hostname" $ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: thunderbolt-admin
+                port:
+                  number: {{ $port }}
+{{- end }}
+{{- end }}

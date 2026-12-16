@@ -5,7 +5,7 @@
 import { getSharedIsolatedTestDb } from '@/test-utils/db'
 import type { db as DbType } from '@/db/client'
 import { rateLimits } from '@/db/rate-limit-schema'
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { Elysia } from 'elysia'
 import {
   createAuthIpRateLimit,
@@ -45,13 +45,13 @@ const requestWithIp = (ip: string) => new Request('http://localhost/v1/test', { 
 describe('Rate Limiting', () => {
   let database: typeof DbType
 
-  // RateLimiterDrizzle issues its own `client.transaction()` calls, which open a
-  // nested raw BEGIN on the connection. On the shared `createTestDb` singleton
-  // (which is mid-BEGIN/ROLLBACK and serializes every test file through one WASM
-  // mutex) that breaks transaction isolation and, under CI CPU starvation, stalls
-  // the setup hook on the shared lock. Reuse the suite-wide isolated connection:
-  // creating a fresh PGlite for every `--rerun-each` pass accumulates WASM runtimes
-  // until initialization stalls. Each test still clears the table in beforeEach.
+  // RateLimiterDrizzle opens its own transactions. On the shared `createTestDb`
+  // singleton they would run as savepoints of the test's transaction, behind the
+  // one WASM mutex that every test file shares. This suite therefore uses the
+  // suite-wide isolated connection. It does not open a connection of its own,
+  // because a fresh PGlite for every `--rerun-each` pass accumulates WASM
+  // runtimes until initialization stalls. Each test still clears the table in
+  // beforeEach.
   beforeAll(async () => {
     const isolatedDb = await getSharedIsolatedTestDb()
     database = isolatedDb.db
@@ -74,6 +74,19 @@ describe('Rate Limiting', () => {
     expect(limited.status).toBe(429)
     expect(limited.headers.get('Retry-After')).toBeTruthy()
     expect((await app.handle(requestWithIp('203.0.113.11'))).status).toBe(200)
+  })
+
+  it('keys on the trusted hop of a fixed proxy chain and ignores forged leading hops', async () => {
+    const app = new Elysia()
+      .use(createIpTierRateLimit(database, { enabled: true, trustedProxy: 1 }, 'integration-oauth'))
+      .get('/v1/test', () => ({ ok: true }))
+    const requestThroughProxy = (forwarded: string) =>
+      app.handle(new Request('http://localhost/v1/test', { headers: { 'x-forwarded-for': forwarded } }))
+    for (let count = 0; count < 30; count++) {
+      expect((await requestThroughProxy(`192.0.2.${count}, 203.0.113.1`)).status).toBe(200)
+    }
+    expect((await requestThroughProxy('192.0.2.99, 203.0.113.1')).status).toBe(429)
+    expect((await requestThroughProxy('192.0.2.99, 203.0.113.2')).status).toBe(200)
   })
 
   describe('user-based rate limiting', () => {
@@ -542,6 +555,47 @@ describe('Rate Limiting', () => {
       for (let i = 0; i < 45; i++) {
         expect((await app.handle(authRequest('/sign-in/anonymous', '10.5.0.5'))).status).toBe(200)
       }
+    })
+
+    describe('CLI device-token polling', () => {
+      afterEach(() => {
+        setSystemTime()
+      })
+
+      it('never limits a CLI polling every 5 s for the whole 30-minute code lifetime', async () => {
+        const app = createPluginApp(pluginSettings)
+        const start = Date.now()
+
+        for (let poll = 0; poll < 360; poll++) {
+          setSystemTime(start + poll * 5000)
+          const response = await app.handle(authRequest('/device/token', '10.5.0.11'))
+          expect(response.status).toBe(200)
+          expect(response.headers.get('ratelimit-limit')).toBe('60')
+        }
+      })
+
+      it('leaves the auth bucket that the browser approval call uses untouched', async () => {
+        const app = createPluginApp(pluginSettings)
+
+        for (let i = 0; i < 15; i++) {
+          expect((await app.handle(authRequest('/device/token', '10.5.0.12'))).status).toBe(200)
+        }
+        const approve = await app.handle(authRequest('/device/approve', '10.5.0.12'))
+        expect(approve.status).toBe(200)
+        expect(approve.headers.get('ratelimit-limit')).toBe('10')
+        expect(approve.headers.get('ratelimit-remaining')).toBe('9')
+      })
+
+      it('still limits a burst to 60 per minute', async () => {
+        const app = createPluginApp(pluginSettings)
+
+        for (let i = 0; i < 60; i++) {
+          expect((await app.handle(authRequest('/device/token', '10.5.0.13'))).status).toBe(200)
+        }
+        const blocked = await app.handle(authRequest('/device/token', '10.5.0.13'))
+        expect(blocked.status).toBe(429)
+        expect(blocked.headers.get('retry-after')).toBeTruthy()
+      })
     })
   })
 

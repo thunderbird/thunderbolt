@@ -4,7 +4,7 @@
 
 import { type ContentPart, type ContentPartsState, parseContentPartsIncremental } from '@/ai/widget-parser'
 import { useSmoothText } from '@/hooks/use-smooth-text'
-import { sourceToCitation } from '@/lib/source-utils'
+import { findSourceByIndex, sourceToCitation } from '@/lib/source-utils'
 import {
   buildDocumentSideviewId,
   type CitationMap,
@@ -14,9 +14,11 @@ import {
 import type { HaystackReferenceMeta } from '@/types'
 import type { SourceMetadata } from '@/types/source'
 import { widgetSkeletons, type WidgetName } from '@/widgets'
+import { type AskData, AskSequence, Skeleton as AskSkeleton, groupAskSequences, messageAsksOf } from '@/widgets/ask'
 import { type TextUIPart } from 'ai'
 import { memo, useMemo, useRef } from 'react'
 import { CitationPopoverProvider } from './citation-popover'
+import { blankNonProse } from './markdown-blocks'
 import {
   CitationContext,
   citationMarkdownComponents,
@@ -33,6 +35,12 @@ type TextPartProps = {
   isStreaming?: boolean
   sources?: SourceMetadata[]
   haystackReferences?: HaystackReferenceMeta[]
+  /** Every ask in the owning message, across all its text parts; defaults to this part's own asks. */
+  messageAsks?: AskData[]
+  /** Index in `messageAsks` of this part's first ask. */
+  askOffset?: number
+  /** A later message exists in the thread, so the message's ask answers have gone out. */
+  hasReply?: boolean
 }
 
 /**
@@ -43,6 +51,20 @@ const groupedCitationRegex = /\[\d+\](?!\()(?:\s*\[\d+\](?!\())*/g
 
 /** Extracts individual [N] numbers from a matched group */
 const individualCitationRegex = /\[(\d+)\]/g
+
+/**
+ * Applies `replaceGroup` to each citation group in prose, leaving groups inside code
+ * and math verbatim — `arr[1]` in a code block is an index, not a citation.
+ */
+const replaceCitationGroups = (text: string, replaceGroup: (group: string) => string): string => {
+  if (!text.includes('[')) {
+    return text
+  }
+  const prose = blankNonProse(text)
+  return text.replace(groupedCitationRegex, (group, offset: number) =>
+    prose.startsWith(group, offset) ? replaceGroup(group) : group,
+  )
+}
 
 /** Normalize URL for dedup: lowercase host, strip trailing slash */
 const normalizeUrl = (url: string): string => {
@@ -79,8 +101,8 @@ export const deduplicateLinkPreviews = (parts: ContentPart[]): ContentPart[] => 
 
 /**
  * Detects `[N]` citation patterns in text and builds a CitationMap from SourceMetadata[].
- * Each `[N]` where `N-1` is a valid index into `sources` becomes a `{{CITE:mapKey}}` placeholder.
- * Out-of-range references are left as-is in the text.
+ * Each `[N]` matching a source's `index` becomes a `{{CITE:mapKey}}` placeholder.
+ * Unknown references are left as-is in the text.
  * @param startKey - Initial key value for the citation map (default 0). Use to avoid key collisions when processing multiple segments.
  * @returns fullText with placeholders, and the corresponding CitationMap
  */
@@ -92,11 +114,10 @@ export const buildSourceCitationPlaceholders = (
   const citations: CitationMap = new Map()
   let nextKey = startKey
 
-  const fullText = text.replace(groupedCitationRegex, (match) => {
+  const fullText = replaceCitationGroups(text, (match) => {
     const validSources: CitationSource[] = []
     for (const m of match.matchAll(individualCitationRegex)) {
-      const n = parseInt(m[1], 10)
-      const source = sources[n - 1]
+      const source = findSourceByIndex(sources, parseInt(m[1], 10))
       if (source) {
         validSources.push(sourceToCitation(source, validSources.length === 0))
       }
@@ -128,7 +149,7 @@ export const buildDocumentCitationPlaceholders = (
 
   const refsByPosition = new Map(references.map((r) => [r.position, r]))
 
-  const fullText = text.replace(groupedCitationRegex, (match) => {
+  const fullText = replaceCitationGroups(text, (match) => {
     const validSources: CitationSource[] = []
     for (const m of match.matchAll(individualCitationRegex)) {
       const n = parseInt(m[1], 10)
@@ -166,7 +187,16 @@ export const buildDocumentCitationPlaceholders = (
 
 // Streaming updates clone unchanged SDK parts; compare the inputs this renderer actually reads.
 export const TextPart = memo(
-  ({ part, messageId, isStreaming = false, sources, haystackReferences }: TextPartProps) => {
+  ({
+    part,
+    messageId,
+    isStreaming = false,
+    sources,
+    haystackReferences,
+    messageAsks,
+    askOffset = 0,
+    hasReply = false,
+  }: TextPartProps) => {
     const isPartStreaming = isStreaming && part.state === 'streaming'
     const revealedText = useSmoothText(part.text, isPartStreaming)
     // The parser strips complete native citations; withhold their unfinished suffix to avoid syntax flashes.
@@ -234,7 +264,8 @@ export const TextPart = memo(
       }
     }, [text, hasNewSources, hasDocumentRefs, sources, haystackReferences])
 
-    const dedupedParts = useMemo(() => deduplicateLinkPreviews(processedParts), [processedParts])
+    const renderParts = useMemo(() => groupAskSequences(deduplicateLinkPreviews(processedParts)), [processedParts])
+    const asksInMessage = useMemo(() => messageAsks ?? messageAsksOf(renderParts), [messageAsks, renderParts])
 
     if (!text) {
       return null
@@ -244,7 +275,7 @@ export const TextPart = memo(
       return (
         <CitationPopoverProvider>
           <CitationContext.Provider value={citations}>
-            {dedupedParts.map((part, index) => {
+            {renderParts.map((part, index) => {
               if (part.type === 'text') {
                 return (
                   <div key={`text-${index}`} className="p-4 my-2">
@@ -254,6 +285,26 @@ export const TextPart = memo(
                       content={part.content}
                       components={privateSources ? privateSourceCitationMarkdownComponents : citationMarkdownComponents}
                     />
+                  </div>
+                )
+              }
+              if (part.type === 'ask-sequence') {
+                return (
+                  <div
+                    key={`widget-${index}`}
+                    className="animate-in slide-in-from-bottom-2 fade-in duration-300 ease-out"
+                  >
+                    {isStreaming ? (
+                      <AskSkeleton />
+                    ) : (
+                      <AskSequence
+                        asks={part.asks}
+                        offset={askOffset + part.offset}
+                        messageAsks={asksInMessage}
+                        messageId={messageId}
+                        hasReply={hasReply}
+                      />
+                    )}
                   </div>
                 )
               }
@@ -288,7 +339,7 @@ export const TextPart = memo(
     // Default behavior for block-level widgets or no citations
     return (
       <>
-        {dedupedParts.map((contentPart, index) => {
+        {renderParts.map((contentPart, index) => {
           if (contentPart.type === 'text') {
             return (
               <div key={`text-${index}`} className="p-4 my-2">
@@ -298,6 +349,23 @@ export const TextPart = memo(
                   content={contentPart.content}
                   components={privateSources ? privateSourceMarkdownComponents : undefined}
                 />
+              </div>
+            )
+          }
+          if (contentPart.type === 'ask-sequence') {
+            return (
+              <div key={`widget-${index}`} className="animate-in slide-in-from-bottom-2 fade-in duration-300 ease-out">
+                {isStreaming ? (
+                  <AskSkeleton />
+                ) : (
+                  <AskSequence
+                    asks={contentPart.asks}
+                    offset={askOffset + contentPart.offset}
+                    messageAsks={asksInMessage}
+                    messageId={messageId}
+                    hasReply={hasReply}
+                  />
+                )}
               </div>
             )
           }
@@ -321,10 +389,18 @@ export const TextPart = memo(
     previous.part.text === next.part.text &&
     previous.part.state === next.part.state &&
     previous.messageId === next.messageId &&
+    previous.sources === next.sources &&
     (Boolean(previous.isStreaming) && previous.part.state === 'streaming') ===
       (Boolean(next.isStreaming) && next.part.state === 'streaming') &&
-    previous.sources === next.sources &&
-    previous.haystackReferences === next.haystackReferences,
+    previous.haystackReferences === next.haystackReferences &&
+    // Asks stay placeholders until the whole message stops streaming, so a
+    // finished part holding one still re-renders when the message does.
+    // A reply locks the answers, so it re-renders them too.
+    (!next.part.text.includes('<widget:ask') ||
+      (Boolean(previous.isStreaming) === Boolean(next.isStreaming) &&
+        Boolean(previous.hasReply) === Boolean(next.hasReply))) &&
+    previous.messageAsks === next.messageAsks &&
+    previous.askOffset === next.askOffset,
 )
 
 TextPart.displayName = 'TextPart'

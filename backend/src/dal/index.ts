@@ -9,6 +9,7 @@ export {
   maxActiveDevicesPerUser,
   withUserDeviceRegistrationLock,
   isCliDeviceId,
+  isPendingRegularAppDevice,
   isTrustedAppDevice,
   getDeviceById,
   touchDevice,
@@ -27,6 +28,14 @@ export {
   listDevicesAwaitingLockout,
   countActiveDevices,
 } from './devices'
+
+// Device approval sessions (short-code approval relay)
+export {
+  upsertApprovalSession,
+  getApprovalSession,
+  setApprovalChallenge,
+  setApprovalReveal,
+} from './device-approval-sessions'
 
 // Users
 export { getUserById, getUserByEmail, deleteUser, deleteIdleAnonymousUsers, markUserNotNew } from './users'
@@ -77,6 +86,7 @@ export {
   updateWrappedKey,
   issueChallengeNonce,
   consumeChallengeNonce,
+  deleteEnvelopesOfRevokedDevices,
   deleteExpiredOrConsumedNonces,
 } from './encryption'
 export type { PasskeySlot } from './encryption'

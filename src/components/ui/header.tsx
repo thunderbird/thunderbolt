@@ -4,7 +4,7 @@
 
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { Trans, useLingui } from '@lingui/react/macro'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { AgentSelector } from '@/components/ui/agent-selector'
@@ -13,7 +13,6 @@ import { useCreateItem } from '@/components/create-item/context'
 import { usePreviewControls } from '@/content-view/context'
 import { useAppContentOverlayContainer } from '@/components/app-content-overlay'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
-import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
 import { useSidebar } from '@/components/ui/sidebar'
 import { useAllAgents } from '@/dal'
@@ -26,9 +25,9 @@ import { useResolvedTheme } from '@/lib/theme-provider'
 import { cn } from '@/lib/utils'
 import { PanelLeftRounded } from '@/components/icons/panel-left-rounded'
 import { PanelRightRounded } from '@/components/icons/panel-right-rounded'
+import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
-import { exposesPrivateThread } from '@/chats/private-thread'
 import {
   selectAllowCustomAgents,
   selectBrandLogo,
@@ -189,7 +188,8 @@ export const Header = () => {
   const needsTrafficLightClearance = isMacDesktop() && !isMobile && sidebarState === 'collapsed'
   const { openCreateItem } = useCreateItem()
   const location = useLocation()
-  const allAgents = useAllAgents()
+  // Settings still lists a disabled agent so it can be turned back on; the chat picker leaves it out.
+  const allAgents = useAllAgents().filter((agent) => agent.enabled === 1)
   const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
   const minimalMode = useConfigCapability(selectMinimalMode)
   const configSettled = useConfigStore(selectConfigSettled)
@@ -220,19 +220,6 @@ export const Header = () => {
   const effectiveAgent = selectedAgent ?? builtInAgent
   const availableAgents = projectId ? allAgents.filter(canUseProjectAgent) : allAgents
   const hasThread = chatThread != null
-  // A switch that would send a private chat off the device waits here for the
-  // user to confirm it. Guarded in this handler rather than in `setSelectedAgent`
-  // so the store action stays a plain write. The agent outlives `open` so the
-  // dialog keeps its name through the close animation.
-  const [privateSwitch, setPrivateSwitch] = useState<{ agent: Agent; threadId: string; open: boolean } | null>(null)
-  const agentName = privateSwitch?.agent.name ?? ''
-  // The header outlives chat navigation, so a prompt raised in one chat closes
-  // when the user moves to another: its confirm must never land on the chat now
-  // shown. Adjusted during render, React's pattern for state that follows a prop.
-  if (privateSwitch?.open && privateSwitch.threadId !== chatThreadId) {
-    setPrivateSwitch({ ...privateSwitch, open: false })
-  }
-
   const isChatRoute = location.pathname.startsWith('/chats')
   // Wait for `/config` so a first visit never flashes the pill before minimal mode is known.
   const showAgentSelector =
@@ -272,28 +259,8 @@ export const Header = () => {
     if (projectId && !canUseProjectAgent(agent)) {
       return
     }
-    if (chatThreadId && agent.id !== effectiveAgent.id && exposesPrivateThread(chatThread, agent)) {
-      setPrivateSwitch({ agent, threadId: chatThreadId, open: true })
-      return
-    }
     switchAgent(chatThreadId, agent)
   }
-
-  const privateSwitchDialog = (
-    <ConfirmActionDialog
-      open={privateSwitch?.open ?? false}
-      title={t`Send this private chat to ${agentName}?`}
-      description={t`This conversation will be sent to ${agentName} unencrypted and will no longer be private.`}
-      confirmLabel={t`Switch Agent`}
-      onConfirm={() => {
-        if (privateSwitch) {
-          switchAgent(privateSwitch.threadId, privateSwitch.agent)
-        }
-        setPrivateSwitch((current) => current && { ...current, open: false })
-      }}
-      onCancel={() => setPrivateSwitch((current) => current && { ...current, open: false })}
-    />
-  )
 
   const agentSelector = showAgentSelector && chatInstance && (
     <HeaderAgentSelector
@@ -339,19 +306,19 @@ export const Header = () => {
           <Button
             variant="ghost"
             size="icon"
-            className={cn(mutedIconButtonClass, mobileHeaderControlFillClass)}
+            className={cn(mutedIconButtonClass, mobileHeaderControlFillClass, 'relative')}
             onClick={toggleSidebar}
           >
             <PanelLeftRounded className="size-[var(--icon-size-default)]" />
             <span className="sr-only">
               <Trans>Toggle Sidebar</Trans>
             </span>
+            <RecoveryContinuityNavDot placement="corner" />
           </Button>
         </div>
 
         {agentSelector}
         {brandLogoImage}
-        {privateSwitchDialog}
 
         {/* Empty right column — keeps the header row a drag surface on the
             Tauri desktop app. */}
@@ -420,7 +387,6 @@ export const Header = () => {
         {isChatRoute && <ProjectBadge chatThreadId={chatThreadId ?? null} />}
       </div>
       {brandLogoImage}
-      {privateSwitchDialog}
       {/* The bounded host includes the app's resize strip and escapes route
           overflow clipping. Only this control moves to the actual divider. */}
       {browserToggleContainer ? createPortal(browserButton, browserToggleContainer) : browserButton}

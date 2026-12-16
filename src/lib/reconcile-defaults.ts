@@ -18,7 +18,7 @@ import {
   type SharedModel,
 } from '@shared/defaults/models'
 import { defaultSettings, defaultSettingsVersion, hashSetting, shipsWithoutValue } from '../defaults/settings'
-import { defaultSkills, defaultSkillsVersion, hashSkill, isWidgetSkillId } from '../defaults/skills'
+import { defaultSkills, defaultSkillsVersion, hashSkill, isContractSkillId } from '../defaults/skills'
 import { defaultTasks, defaultTasksVersion, hashTask } from '../defaults/tasks'
 import type { ModelsDefaults } from './pick-defaults'
 import { restampWidgetSkillDefaultHashes } from './data-migrations/restamp-widget-skill-default-hashes'
@@ -158,7 +158,7 @@ const advanceVersionMarker = async (
  *   When updating, the existing row's value is kept for each listed field and
  *   the stored `defaultHash` reflects that post-freeze state. Protects
  *   identity-critical columns whose values establish downstream contracts —
- *   e.g. `isConfidential` on models (encrypted threads bind to it at creation)
+ *   e.g. `isConfidential` on models (it selects the enclave route)
  *   and `provider` (routing). A server-shipped OTA payload cannot flip these
  *   on a bundle-known id; a new value ships under a fresh id. Only applies to
  *   updates — inserts use the default as-is.
@@ -568,11 +568,8 @@ export const reconcileDefaults = async (db: AnyDrizzleDatabase, overrides?: Reco
     // a mid-sync device stays non-mutating.
     //
     // `frozenFields` protects two identity-critical columns from OTA drift:
-    // - `isConfidential`: an encrypted thread binds `isEncrypted` to the
-    //   model's `isConfidential` at creation and the send guard enforces
-    //   equality; a server slip that flips this on a live row would strand
-    //   every encrypted thread bound to that id (see the Flash-fresh-id
-    //   comment in `shared/defaults/models.ts`).
+    // - `isConfidential`: preserves the connection's declared confidentiality
+    //   across OTA catalog updates. This is a provider property, not a chat lock.
     // - `provider`: routes inference to the correct upstream; flipping it
     //   under an existing id would silently misroute or break sends.
     // OTA can still update name, description, contextWindow, tool flags, etc.
@@ -695,7 +692,7 @@ export const reconcileDefaults = async (db: AnyDrizzleDatabase, overrides?: Reco
       versionMarkerKeys.skills,
       defaultSkillsVersion,
       hasAnySkillRow,
-      { frozenFields: (skill) => (isWidgetSkillId(skill.id) ? ['enabled', 'pinnedOrder'] : []) },
+      { frozenFields: (skill) => (isContractSkillId(skill.id) ? ['enabled', 'pinnedOrder'] : []) },
     )
     await runGatedPass(
       settingsTable,

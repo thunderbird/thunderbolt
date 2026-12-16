@@ -17,7 +17,12 @@
 
 import { afterEach, describe, expect, it } from 'bun:test'
 import type { Context, SimpleStreamOptions } from '@earendil-works/pi-ai'
-import { buildAnthropicModel, isKnownAnthropicModel, type AgentFetch } from './anthropic-model.ts'
+import {
+  buildAnthropicModel,
+  isKnownAnthropicModel,
+  type AgentFetch,
+  type BuildAnthropicModelOptions,
+} from './anthropic-model.ts'
 
 /** Minimal well-formed Anthropic messages SSE: a start then an immediate stop, so
  *  the SDK parses a clean stream rather than erroring mid-iteration. */
@@ -56,7 +61,7 @@ const drive = async (
   modelId: string,
   options: SimpleStreamOptions,
   entry: 'streamSimple' | 'stream' = 'streamSimple',
-  managed?: { baseURL: string; catalogModelId: string; contextWindow?: number },
+  managed?: Pick<BuildAnthropicModelOptions, 'baseURL' | 'catalogModelId' | 'contextWindow' | 'thinkingLevelMap'>,
 ): Promise<DriveResult> => {
   let body: CapturedBody | null = null
   let headers: Headers | null = null
@@ -135,6 +140,33 @@ describe('buildAnthropicModel — resolution', () => {
       role: 'user',
       content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }],
     })
+  })
+})
+
+describe('buildAnthropicModel — thinking level overrides', () => {
+  const managed = { baseURL: 'https://cloud.example/v1/chat', catalogModelId: 'claude-opus-5' }
+
+  it('never sends disabled thinking when the override removes off, so the model runs adaptive', async () => {
+    const { body } = await drive('opus-5-5', {} as SimpleStreamOptions, 'streamSimple', {
+      ...managed,
+      thinkingLevelMap: { off: null },
+    })
+    expect(body?.thinking).toBeUndefined()
+    expect(body?.output_config).toBeUndefined()
+  })
+
+  it('keeps the borrowed levels it does not override', async () => {
+    const { body } = await drive('opus-5-5', { reasoning: 'xhigh' } as SimpleStreamOptions, 'streamSimple', {
+      ...managed,
+      thinkingLevelMap: { off: null },
+    })
+    expect(body?.thinking?.type).toBe('adaptive')
+    expect(body?.output_config).toEqual({ effort: 'xhigh' })
+  })
+
+  it('still disables thinking for the borrowed entry without an override', async () => {
+    const { body } = await drive('opus-5', {} as SimpleStreamOptions, 'streamSimple', managed)
+    expect(body?.thinking).toEqual({ type: 'disabled' })
   })
 })
 

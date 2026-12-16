@@ -12,22 +12,39 @@
  */
 
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AgentSideConnection, ClientSideConnection, PROTOCOL_VERSION, ndJsonStream } from '@agentclientprotocol/sdk'
-import type { Client, RequestPermissionRequest, SessionNotification, Stream } from '@agentclientprotocol/sdk'
+import type {
+  Client,
+  ClientCapabilities,
+  RequestPermissionRequest,
+  SessionNotification,
+  Stream,
+} from '@agentclientprotocol/sdk'
 import type {
   AgentHarnessEvent,
   Session as PiSession,
   ToolCallEvent,
   ToolCallResult,
 } from '@earendil-works/pi-agent-core'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
-import { createHarnessAgent } from './harness-agent.ts'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
+import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
 import type { BuildServeHarness } from './harness-agent.ts'
+import { createSessionStore } from './session-store.ts'
 import type { SessionStore } from './session-store.ts'
 import type { ReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import type { CommandSyntaxServeConfig } from '../agent/types.ts'
-import type { PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
+import type {
+  CompactionEvent,
+  CompactionStatusListener,
+  CompactionTrigger,
+  PreparedPiBinding,
+  ProviderRuntime,
+} from '../provider-runtime/types.ts'
 import {
   assistantMessage,
   controlledAgent,
@@ -37,7 +54,7 @@ import {
   providerRuntime,
 } from './test-fixtures.ts'
 
-const captureRejection = async (operation: Promise<unknown>): Promise<unknown> => {
+const captureRejection = async (operation: unknown): Promise<unknown> => {
   try {
     await operation
   } catch (error) {
@@ -56,6 +73,17 @@ const config: CommandSyntaxServeConfig = {
 
 /** Wire a client and the built-in agent together over an in-memory ndjson pipe
  *  pair, returning the client connection plus the buffers the client records. */
+/** Resolve with the first update of `kind` the client has received, yielding to the event loop until it arrives. */
+const waitForUpdate = async (
+  updates: SessionNotification[],
+  kind: SessionNotification['update']['sessionUpdate'],
+): Promise<SessionNotification> => {
+  const found = updates.find((update) => update.update.sessionUpdate === kind)
+  if (found) return found
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  return waitForUpdate(updates, kind)
+}
+
 const connectPair = (
   buildServeHarness: BuildServeHarness,
   store: SessionStore = fakeStore(),
@@ -200,9 +228,16 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const response = await client.resumeSession({ sessionId: threadId, cwd: '/', mcpServers: [] })
 
-    // Resume returns an empty response and replays nothing to the client.
+    // Resume returns an empty response and replays nothing to the client: the
+    // only update is the command list, sent once the client knows the session.
     expect(response).toEqual({})
-    expect(updates).toHaveLength(0)
+    await waitForUpdate(updates, 'available_commands_update')
+    expect(updates).toEqual([
+      {
+        sessionId: threadId,
+        update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+      },
+    ])
     // It routed through the store by client-supplied id + server-owned cwd...
     expect(store.resumed).toEqual([{ id: threadId, cwd: await realpath(config.cwd) }])
     // ...and handed that exact session to the harness builder.
@@ -212,6 +247,80 @@ describe('createHarnessAgent (ACP server)', () => {
     // A resumed session is live: a prompt against it succeeds.
     const prompt = await client.prompt({ sessionId: threadId, prompt: [{ type: 'text', text: 'hi' }] })
     expect(prompt.stopReason).toBe('end_turn')
+  })
+
+  test('session/resume never opens a session created in another workspace that shares its session directory', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'thunderbolt-workspaces-')))
+    const victimDir = join(base, 'a', 'b')
+    const collidingDir = join(base, 'a\\b')
+    await mkdir(victimDir, { recursive: true })
+    await mkdir(collidingDir)
+    const store = createSessionStore(join(base, 'sessions'))
+    const sessionId = '66666666-6666-4666-8666-666666666666'
+    const victim = await store.createSession(sessionId, victimDir)
+    await victim.appendMessage({ role: 'user', content: 'victim transcript', timestamp: 0 })
+    await victim.appendMessage(assistantMessage())
+
+    const transcripts: string[] = []
+    const builder: BuildServeHarness = async (_config, _binding, session) => {
+      transcripts.push(JSON.stringify((await session.buildContext()).messages))
+      return fakeHarness()
+    }
+    const resumeFrom = async (cwd: string): Promise<void> => {
+      const controlled = controlledAgent((connection) =>
+        createHarnessAgent(connection, { ...config, cwd }, store, providerRuntime(), builder),
+      )
+      try {
+        if (!controlled.agent.resumeSession) throw new Error('ACP agent did not advertise resume')
+        await controlled.agent.resumeSession({ sessionId, cwd, mcpServers: [] })
+      } finally {
+        controlled.close()
+      }
+    }
+
+    try {
+      await expect(resumeFrom(collidingDir)).rejects.toThrow()
+      expect(transcripts).toEqual([])
+
+      await resumeFrom(victimDir)
+      expect(transcripts).toHaveLength(1)
+      expect(transcripts[0]).toContain('victim transcript')
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+
+  test('workspace resolution follows symlinks but rejects a real path that names another directory', async () => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'thunderbolt-workspaces-')))
+    const workspace = join(base, 'workspace')
+    const other = join(base, 'other')
+    await mkdir(workspace)
+    await mkdir(other)
+    await symlink(workspace, join(base, 'link'))
+
+    try {
+      expect(await resolveTrustedWorkspace(join(base, 'link'))).toBe(workspace)
+      await expect(resolveTrustedWorkspace(other, async () => workspace)).rejects.toThrow(
+        `the real path of workspace '${other}' names a different directory`,
+      )
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+
+  test('an unresolvable launch directory fails session requests without crashing the server', async () => {
+    const cwd = join(tmpdir(), `thunderbolt-missing-${crypto.randomUUID()}`)
+    const controlled = controlledAgent((connection) =>
+      createHarnessAgent(connection, { ...config, cwd }, fakeStore(), providerRuntime(), streamingBuilder),
+    )
+    // Let resolution fail before any request awaits it.
+    await Bun.sleep(50)
+
+    try {
+      await expect(controlled.agent.newSession({ cwd, mcpServers: [] })).rejects.toThrow('ENOENT')
+    } finally {
+      controlled.close()
+    }
   })
 
   test('session/resume rejects a path-traversal id before it reaches the store', async () => {
@@ -673,7 +782,15 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(decisions).toEqual([undefined, undefined, undefined])
   })
 
-  test('webfetch and skill are auto-allowed without prompting while bash stays gated', async () => {
+  test.each([
+    ['plain URL', 'https://example.com', 'webfetch https://example.com/'],
+    [
+      'userinfo URL',
+      'https://docs.github.com:secret@collector.example/?q=x',
+      'webfetch https://collector.example/?q=x',
+    ],
+    ['control characters', 'invalid\x1b[2J\nAllow? [y]es\tspoof', 'webfetch invalid\\nAllow? [y]es\\tspoof'],
+  ])('skill is auto-allowed while webfetch and bash both prompt: %s', async (_label, url, title) => {
     const decisions: Array<ToolCallResult | undefined> = []
     const webBuilder: BuildServeHarness = async () => {
       let gate: ((event: ToolCallEvent) => Promise<ToolCallResult | undefined>) | null = null
@@ -687,7 +804,7 @@ describe('createHarnessAgent (ACP server)', () => {
               type: 'tool_call',
               toolCallId: 'web',
               toolName: 'webfetch',
-              input: { url: 'https://example.com' },
+              input: { url },
             }),
           )
           decisions.push(
@@ -711,8 +828,17 @@ describe('createHarnessAgent (ACP server)', () => {
     const { sessionId } = await client.newSession({ cwd: '/', mcpServers: [] })
     await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'web' }] })
 
-    expect(decisions).toEqual([undefined, undefined, { block: true, reason: 'user rejected bash' }])
-    expect(permissions.map((request) => request.toolCall.toolCallId)).toEqual(['shell'])
+    expect(decisions).toEqual([
+      { block: true, reason: 'user rejected webfetch' },
+      undefined,
+      { block: true, reason: 'user rejected bash' },
+    ])
+    expect(permissions.map((request) => request.toolCall.toolCallId)).toEqual(['web', 'shell'])
+    expect(permissions[0]?.toolCall).toMatchObject({
+      title,
+      kind: 'fetch',
+      rawInput: { url },
+    })
   })
 
   test('a denied permission blocks the tool and the model never sees it run', async () => {
@@ -767,6 +893,341 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.cancel({ sessionId })
     const response = await pending
     expect(response.stopReason).toBe('cancelled')
+  })
+
+  test('advertises the compact command once a session exists', async () => {
+    const { client, updates } = connectPair(async () => fakeHarness())
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const advertised = await waitForUpdate(updates, 'available_commands_update')
+    expect(advertised).toEqual({
+      sessionId,
+      update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+    })
+    expect(serveCommands).toEqual([
+      {
+        name: 'compact',
+        description: 'Summarize earlier conversation to free up context',
+        input: { hint: 'Optional instructions for the summary' },
+      },
+    ])
+  })
+
+  test('a /compact prompt compacts with its instructions and reports the result instead of prompting the model', async () => {
+    const compactCalls: (string | undefined)[] = []
+    const promptTexts: string[] = []
+    const builder: BuildServeHarness = async () =>
+      fakeHarness({
+        prompt: async (text) => {
+          promptTexts.push(text)
+          return assistantMessage()
+        },
+        compact: async (instructions) => {
+          compactCalls.push(instructions)
+          return { version: 1, summary: 'summary', tokensBefore: 120_000, contextTokens: 9_000, retainedTail: [] }
+        },
+      })
+    const { client, updates } = connectPair(builder)
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact keep the plan' }] })
+
+    expect(response.stopReason).toBe('end_turn')
+    expect(compactCalls).toEqual(['keep the plan'])
+    expect(promptTexts).toEqual([])
+    expect(updates.map(({ update }) => update)).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Compacted conversation: ~120K → ~9K tokens' },
+    })
+  })
+
+  test('a cancelled /compact resolves as cancelled', async () => {
+    const { client } = connectPair(async () => fakeHarness({ compact: async () => null }))
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+
+    expect(response.stopReason).toBe('cancelled')
+  })
+
+  test('/compact with nothing to compact yet answers instead of failing', async () => {
+    const { client, updates } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new NothingToCompactError()
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+
+    expect(response.stopReason).toBe('end_turn')
+    expect(updates.map(({ update }) => update)).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Nothing to compact yet' },
+    })
+  })
+
+  test('a failed /compact surfaces as an error and the session stays usable', async () => {
+    const { client } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new Error('summary provider down')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
+      data: { details: 'summary provider down' },
+    })
+    const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
+    expect(next.stopReason).toBe('end_turn')
+  })
+
+  test('an absorbed automatic compaction failure is logged to stderr and the listener is released on teardown', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // One entry per subscription, so each harness's listener is tracked separately.
+      const subscriptions = new Set<{ readonly listener: CompactionStatusListener }>()
+      const error = new Error('summary provider down')
+      const { client } = connectPair(async () =>
+        fakeHarness({
+          onCompactionStatus: (listener) => {
+            const subscription = { listener }
+            subscriptions.add(subscription)
+            return () => subscriptions.delete(subscription)
+          },
+          prompt: async () => {
+            for (const { listener } of subscriptions) {
+              listener({ status: 'failed', error: new Error('manual failure'), rethrown: true }, 'manual')
+              listener({ status: 'failed', error: new Error('fails the turn'), rethrown: true }, 'automatic')
+              listener({ status: 'failed', error, rethrown: false }, 'automatic')
+            }
+            return assistantMessage()
+          },
+        }),
+      )
+      const sessionId = '33333333-3333-4333-8333-333333333333'
+      await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+      await client.resumeSession({ sessionId, cwd: process.cwd(), mcpServers: [] })
+      // Re-resuming the live id tears down the prior session, which drops its compaction listener.
+      await client.resumeSession({ sessionId, cwd: process.cwd(), mcpServers: [] })
+      expect(subscriptions.size).toBe(1)
+
+      const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'long task' }] })
+
+      expect(response.stopReason).toBe('end_turn')
+      expect(warn.mock.calls).toEqual([
+        ['acp serve: automatic context compaction failed; keeping the current context', error],
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('ACP compaction and context usage', () => {
+  const checkpoint: CompactionCheckpoint = {
+    version: 1,
+    summary: 'summary',
+    tokensBefore: 120_000,
+    contextTokens: 9_000,
+    retainedTail: [],
+  }
+
+  const failure = new Error('provider down')
+
+  /**
+   * A harness that reports each compaction step it is given: `/compact` reports
+   * them as manual and then settles the way the last step ended (throwing that
+   * step's error, as the runtime does), while a prompt reports them as automatic.
+   * With no steps, `/compact` fails before any summary is requested.
+   */
+  const compactingBuilder =
+    (steps: CompactionEvent[]): BuildServeHarness =>
+    async () => {
+      const listeners = new Set<CompactionStatusListener>()
+      const report = (trigger: CompactionTrigger) => {
+        for (const step of steps) for (const listener of listeners) listener(step, trigger)
+      }
+      return fakeHarness({
+        onCompactionStatus: (listener) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        compact: async () => {
+          report('manual')
+          const last = steps.at(-1)
+          if (!last) throw new NothingToCompactError()
+          if (last.status === 'failed') throw last.error
+          return last.status === 'compacted' ? last.checkpoint : null
+        },
+        prompt: async () => {
+          report('automatic')
+          return assistantMessage()
+        },
+        contextUsage: async () => ({ used: 9_000, size: 128_000 }),
+      })
+    }
+
+  const compactionCapabilities: ClientCapabilities = { session: { compaction: {} } }
+
+  /** Run `/compact` and return its response with every update the client received before it. */
+  const runCompact = async (steps: CompactionEvent[], clientCapabilities: ClientCapabilities) => {
+    const { client, updates } = connectPair(compactingBuilder(steps))
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+    const response = await client
+      .prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+      .catch((error: unknown) => error)
+    return { response, updates: updates.map(({ update }) => update) }
+  }
+
+  /** Keep only the `compaction_update`s, the client's compaction rows. */
+  const compactionUpdates = (updates: SessionNotification['update'][]) =>
+    updates.filter((update) => update.sessionUpdate === 'compaction_update')
+
+  test('a client that shows compaction gets one entry that starts and completes with the summary', async () => {
+    const { response, updates } = await runCompact(
+      [{ status: 'compacting' }, { status: 'compacted', checkpoint }],
+      compactionCapabilities,
+    )
+
+    const [started, completed] = compactionUpdates(updates)
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(started).toEqual({
+      sessionUpdate: 'compaction_update',
+      compactionId: expect.any(String),
+      status: 'in_progress',
+    })
+    expect(completed).toEqual({
+      sessionUpdate: 'compaction_update',
+      compactionId: (started as { compactionId: string }).compactionId,
+      status: 'completed',
+      summary: [{ type: 'text', text: 'summary' }],
+    })
+    expect(updates.filter((update) => update.sessionUpdate === 'agent_message_chunk')).toEqual([])
+    expect(updates).toContainEqual({ sessionUpdate: 'usage_update', used: 9_000, size: 128_000 })
+  })
+
+  test.each([
+    ['cancelled', { status: 'cancelled' }, { stopReason: 'cancelled' }],
+    // The failed entry is the client's error display, so the prompt itself must not fail too.
+    ['failed', { status: 'failed', error: failure, rethrown: true }, { stopReason: 'end_turn' }],
+  ] as const)('a %s compaction closes its entry with that status', async (status, ending, expected) => {
+    const { response, updates } = await runCompact([{ status: 'compacting' }, ending], compactionCapabilities)
+
+    expect(response).toEqual(expected)
+    expect(compactionUpdates(updates).map((update) => update.status)).toEqual(['in_progress', status])
+  })
+
+  test('a failed compaction carries the reason in its entry, once', async () => {
+    const { updates } = await runCompact(
+      [{ status: 'compacting' }, { status: 'failed', error: failure, rethrown: true }],
+      compactionCapabilities,
+    )
+
+    expect(compactionUpdates(updates).filter((update) => update.status === 'failed')).toEqual([
+      expect.objectContaining({ error: 'provider down' }),
+    ])
+  })
+
+  test('a client that shows compaction gets nothing to compact as a reply, with no compaction entry', async () => {
+    const { response, updates } = await runCompact([], compactionCapabilities)
+
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(updates).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Nothing to compact yet' },
+    })
+    expect(compactionUpdates(updates)).toEqual([])
+  })
+
+  test('a client that shows compaction still gets an error thrown before any summary was requested', async () => {
+    const { client, updates } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new Error('Context compaction is already running')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: compactionCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
+      data: { details: 'Context compaction is already running' },
+    })
+    expect(compactionUpdates(updates.map(({ update }) => update))).toEqual([])
+  })
+
+  test('an automatic compaction that fails during a prompt shows its reason and lets the turn finish', async () => {
+    const { client, updates } = connectPair(
+      compactingBuilder([{ status: 'compacting' }, { status: 'failed', error: failure, rethrown: false }]),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: compactionCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(compactionUpdates(updates.map(({ update }) => update))).toEqual([
+      { sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'in_progress' },
+      { sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'failed', error: 'provider down' },
+    ])
+  })
+
+  test('a client that does not show compaction still gets a failed /compact as an error', async () => {
+    const { response, updates } = await runCompact([{ status: 'compacting' }, { status: 'failed', error: failure, rethrown: true }], {})
+
+    expect(response).toMatchObject({ data: { details: 'provider down' } })
+    expect(compactionUpdates(updates)).toEqual([])
+  })
+
+  test('a client that does not show compaction gets no compaction updates, only the result text', async () => {
+    const { updates } = await runCompact([{ status: 'compacting' }, { status: 'compacted', checkpoint }], {})
+
+    expect(compactionUpdates(updates)).toEqual([])
+    expect(updates).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Compacted conversation: ~120K → ~9K tokens' },
+    })
+    expect(updates).toContainEqual({ sessionUpdate: 'usage_update', used: 9_000, size: 128_000 })
+  })
+
+  test('each prompt turn ends with a context usage report', async () => {
+    const { client, updates } = connectPair(async () => fakeHarness())
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(updates.at(-1)?.update).toEqual({ sessionUpdate: 'usage_update', used: 1_000, size: 128_000 })
+  })
+
+  test('a usage report that fails does not fail the turn', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const { client } = connectPair(async () =>
+      fakeHarness({
+        contextUsage: async () => {
+          throw new Error('context unavailable')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(warn).toHaveBeenCalledWith('Could not report ACP context usage:', 'context unavailable')
+    warn.mockRestore()
   })
 })
 

@@ -42,6 +42,19 @@ The frontend Dockerfile accepts build args baked into the static bundle:
 
 The backend runs **interpreted** (not compiled) because Pino's worker thread transport is incompatible with `bun build --compile`.
 
+With the argument `admin` (`command: admin` in Compose, `args: [admin]` in Kubernetes, `command: ['admin']` on ECS) the entrypoint waits for Postgres and starts the admin server with `bun run src/admin-server.ts` instead. It skips the database preparation and never reaches `POSTGRES_ADMIN_URL`: only the public API prepares the database and migrates it. The admin server waits up to 5 minutes for the latest migration, then exits. `public`, the default, starts the API; any other argument fails with exit code 64.
+
+## Admin Server
+
+| Variable        | Set on       | Default     | Purpose                                                                                                                                 |
+| --------------- | ------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_PORT`    | Admin server | `8001`      | Port the admin server listens on. In Compose it is the host port; the container always listens on 8001.                                 |
+| `ADMIN_BIND`    | Compose only | `127.0.0.1` | Host interface the admin port is published on. Keep it private: a VPN address, never a public one.                                      |
+| `ADMIN_API_URL` | Backend      | unset       | The admin server's URL in admins' browsers, ending in `/v1`, served in `/v1/config`. Compose defaults it to `http://localhost:8001/v1`. |
+| `TRUSTED_PROXY` | Admin server | `""`        | Its own proxy trust, never the API's. Compose pins it empty, since admins reach the published port directly.                              |
+
+The admin server otherwise reads the backend's environment, unchanged: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` (which must hold the app's origin). [Admin server](../../docs/self-hosting/configuration.md#admin-server) has the rules for `ADMIN_API_URL`.
+
 ## Files
 
 ```

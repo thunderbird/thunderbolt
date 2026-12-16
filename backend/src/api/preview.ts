@@ -5,8 +5,20 @@
 import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
-import { acceptLanguageFor } from '@/utils/accept-language'
-import { createSafeFetch, ensureHttps, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
+import { acceptLanguageFor } from '@shared/i18n/accept-language'
+import {
+  BlockedUrlError,
+  createSafeFetch,
+  TooManyRedirectsError,
+  UnresolvableHostError,
+  validateSafeUrl,
+  type DnsLookup,
+} from '@/utils/url-validation'
+import {
+  extractLinkPreviewMetadata,
+  isBriefUpstreamStatus,
+  previewUnavailableCode,
+} from '@shared/link-preview-metadata'
 import { Elysia, t, type AnyElysia } from 'elysia'
 
 export type PreviewDto = {
@@ -17,11 +29,31 @@ export type PreviewDto = {
 }
 
 const maxHtmlBytes = 2 * 1024 * 1024
-const fetchTimeoutMs = 10_000
+const defaultFetchTimeoutMs = 10_000
 const userAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-const emptyPreview: PreviewDto = { previewImageUrl: null, summary: null, title: null, siteName: null }
+type PreviewUnavailable = { error: string; code: typeof previewUnavailableCode }
+
+/**
+ * The publisher's page cannot be previewed (a lasting error status, a blocked address, a domain that does not
+ * exist, a redirect loop, an empty or oversized body). An error status rather than an empty preview, so the app
+ * never saves it as the page's preview for good; never cached here. A 422 rather than a 5xx: the failure is the
+ * publisher's, so it stays out of our error rate. The code tells the app it may remember the failure for a
+ * while, so only failures that say something about the URL itself answer with it.
+ */
+const previewUnavailable = (set: { status?: number | string }): PreviewUnavailable => {
+  set.status = 422
+  return { error: 'Preview unavailable', code: previewUnavailableCode }
+}
+
+/**
+ * Whether a thrown fetch error says something lasting about the URL: a blocked address, a domain that does
+ * not exist or a redirect loop answers the same way on the next try. Anything else (our own timeout, a DNS
+ * timeout, a reset connection) may be ours or brief, so the app retries it on the next view.
+ */
+const isPublisherFailure = (error: unknown): boolean =>
+  error instanceof BlockedUrlError || error instanceof TooManyRedirectsError || error instanceof UnresolvableHostError
 
 /** Read up to `maxBytes` from a body stream, returning null if the cap is exceeded.
  *  Avoids buffering an entire response when Content-Length is missing or lying. */
@@ -54,74 +86,17 @@ const readCappedBody = async (body: ReadableStream<Uint8Array>, maxBytes: number
   return out
 }
 
-const decodeHtmlEntities = (text: string): string =>
-  text
-    .replace(/&#x([0-9A-Fa-f]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-
-const resolveUrl = (baseUrl: string, relativeUrl: string): string => {
-  try {
-    return new URL(relativeUrl, baseUrl).href
-  } catch {
-    return relativeUrl
-  }
-}
-
-const metaRegexCache = new Map<string, [RegExp, RegExp]>()
-const getMetaRegex = (attr: 'property' | 'name', value: string): [RegExp, RegExp] => {
-  const key = `${attr}:${value}`
-  const cached = metaRegexCache.get(key)
-  if (cached) {
-    return cached
-  }
-  const pair: [RegExp, RegExp] = [
-    new RegExp(`<meta[^>]*${attr}=["']${value}["'][^>]*content=["']([^"']+)["'][^>]*>`, 'i'),
-    new RegExp(`<meta[^>]*content=["']([^"']+)["'][^>]*${attr}=["']${value}["'][^>]*>`, 'i'),
-  ]
-  metaRegexCache.set(key, pair)
-  return pair
-}
-
-/** Match a meta tag in either content-first or property-first form. */
-const matchMeta = (html: string, attr: 'property' | 'name', value: string): string | null => {
-  const [propertyFirst, contentFirst] = getMetaRegex(attr, value)
-  return html.match(propertyFirst)?.[1] ?? html.match(contentFirst)?.[1] ?? null
-}
-
-const extractMetadata = (html: string, baseUrl: string): PreviewDto => {
-  const ogTitle = matchMeta(html, 'property', 'og:title')
-  const ogDesc = matchMeta(html, 'property', 'og:description')
-  const ogImage = matchMeta(html, 'property', 'og:image')
-  const ogSite = matchMeta(html, 'property', 'og:site_name')
-  const hasSocial = ogTitle || ogDesc || ogImage || ogSite
-
-  const fallbackTitle = hasSocial ? (html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? null) : null
-  const metaDesc = hasSocial ? matchMeta(html, 'name', 'description') : null
-
-  const decode = (s: string | null) => (s?.trim() ? decodeHtmlEntities(s.trim()) : null)
-  const previewImageUrl = ogImage ? ensureHttps(resolveUrl(baseUrl, ogImage)) : null
-  return {
-    previewImageUrl,
-    summary: decode(ogDesc) ?? decode(metaDesc),
-    title: decode(ogTitle) ?? decode(fallbackTitle),
-    siteName: decode(ogSite),
-  }
-}
-
 export type CreatePreviewRoutesOptions = {
   auth: Auth
   fetchFn?: typeof fetch
   rateLimit?: AnyElysia
   dnsLookup?: DnsLookup
+  /** How long the page fetch and body read may take. Tests pass a short one. Default 10s. */
+  fetchTimeoutMs?: number
 }
 
 export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, fetchTimeoutMs = defaultFetchTimeoutMs } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const safeFetch = createSafeFetch(fetchFn, dnsLookup)
 
@@ -135,7 +110,7 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
       // POST so target URLs do not appear in access logs.
       return g.post(
         '/preview',
-        async ({ body, request, set }): Promise<PreviewDto | { error: string }> => {
+        async ({ body, request, set }): Promise<PreviewDto | PreviewUnavailable | { error: string }> => {
           const targetUrl = body.url
           const validation = validateSafeUrl(targetUrl)
           if (!validation.valid) {
@@ -157,19 +132,26 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             })
 
             if (!response.ok) {
-              return emptyPreview
+              await response.body?.cancel()
+              if (isBriefUpstreamStatus(response.status)) {
+                set.status = 502
+                return { error: 'Preview fetch failed' }
+              }
+              return previewUnavailable(set)
             }
             const contentLength = response.headers.get('content-length')
             const parsed = contentLength ? parseInt(contentLength, 10) : null
             if (parsed !== null && Number.isFinite(parsed) && parsed > maxHtmlBytes) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             if (!response.body) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             const buffer = await readCappedBody(response.body, maxHtmlBytes)
-            if (!buffer) {
-              return emptyPreview
+            // An empty page would become an all-null preview that the app caches for good, so it is remembered
+            // as unavailable instead and tried again after the app's 12 hours.
+            if (!buffer || buffer.byteLength === 0) {
+              return previewUnavailable(set)
             }
             const html = new TextDecoder().decode(buffer)
             // Cache successful OG metadata per-user for 10 minutes. Safe here (unlike
@@ -177,12 +159,20 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             // raw upstream body — and the key space is bounded by the request body
             // plus the caller's app language (no `?token=` style explosion).
             // `private` keeps shared/CDN caches out.
-            // Only set on the success path so transient upstream failures (empty
-            // fallback) aren't sticky for 10 minutes.
+            // Only set on the success path so transient upstream failures (502)
+            // aren't sticky for 10 minutes.
             set.headers['Cache-Control'] = 'private, max-age=600'
-            return extractMetadata(html, targetUrl)
-          } catch {
-            return emptyPreview
+            return extractLinkPreviewMetadata(html, targetUrl)
+          } catch (error) {
+            if (isPublisherFailure(error)) {
+              return previewUnavailable(set)
+            }
+            if (controller.signal.aborted) {
+              set.status = 504
+              return { error: 'Preview timed out' }
+            }
+            set.status = 502
+            return { error: 'Preview fetch failed' }
           } finally {
             clearTimeout(timeoutId)
           }

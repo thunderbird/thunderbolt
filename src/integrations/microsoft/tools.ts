@@ -169,6 +169,9 @@ export const listMessages = async (params: ListMessagesParams, httpClient: HttpC
   if (params.filter) {
     searchParams.set('$filter', params.filter)
   }
+  if (params.includeBodyHtml) {
+    searchParams.set('$select', 'id,subject,body,bodyPreview,from,toRecipients,receivedDateTime')
+  }
 
   const response = await httpClient
     .get(`${microsoftGraphUrl}/v1.0/me/messages`, {
@@ -176,13 +179,6 @@ export const listMessages = async (params: ListMessagesParams, httpClient: HttpC
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     .json<GraphListMessagesResponse>()
-
-  if (params.includeBodyHtml && response.value) {
-    const messagesWithBodies = await Promise.all(
-      response.value.map(async (msg) => getMessage({ id: msg.id!, includeBodyHtml: true }, httpClient)),
-    )
-    return { ...response, value: messagesWithBodies }
-  }
 
   return response
 }
@@ -337,8 +333,7 @@ export const createConfigs = (httpClient: HttpClient): ToolConfig[] => [
   // These reads are `cacheable` only because Microsoft currently ships no
   // mail- or drive-mutating tool (no draft/send/move/delete/upload), so a
   // cached read can't go stale within a request. Adding such a write tool must
-  // revisit this — cf. the non-cacheable Gmail reads, which google_draft_email
-  // mutates within the same request.
+  // revisit this.
   {
     name: 'microsoft_list_messages',
     description: 'List Microsoft Outlook messages with optional filtering',

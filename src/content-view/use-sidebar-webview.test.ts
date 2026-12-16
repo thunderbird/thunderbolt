@@ -9,6 +9,7 @@ import { getClock } from '@/testing-library'
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import * as browserPanel from '@/lib/browser-panel'
 import { type RefObject } from 'react'
 import {
   getBrowserClip,
@@ -137,6 +138,18 @@ describe('useSidebarWebview', () => {
       expect(visibilityCalls(false)).toHaveLength(1)
     } finally {
       log.mockRestore()
+    }
+  })
+
+  it('never creates a native browser where the engine blocks previews', async () => {
+    const blockedSpy = spyOn(browserPanel, 'previewsBlockedByEngine').mockReturnValue(true)
+    try {
+      const { result } = renderHook(() => useSidebarWebview(defaultConfig, createViewport()))
+      await initialize()
+      expect(matchingCalls('browser_create')).toHaveLength(0)
+      expect(result.current.isInitialized).toBe(false)
+    } finally {
+      blockedSpy.mockRestore()
     }
   })
 

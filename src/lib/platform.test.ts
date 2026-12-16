@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { getClock } from '@/testing-library'
 import {
   deleteIndexedDbDatabase,
+  deleteOpfsFile,
   hasIndexedDbDatabase,
   hasOpfsFile,
   isIndexedDbAvailable,
   isPrPreview,
   isTouchPlatform,
+  parseUserAgent,
   prPreviewHostRegex,
 } from './platform'
 
@@ -231,6 +233,37 @@ describe('hasOpfsFile', () => {
   })
 })
 
+describe('deleteOpfsFile', () => {
+  const rootThat = (error?: DOMException) => {
+    const removed: string[] = []
+    const root = {
+      removeEntry: async (name: string) => {
+        if (error) {
+          throw error
+        }
+        removed.push(name)
+      },
+    }
+    return { root, removed }
+  }
+
+  it('removes the file', async () => {
+    const { root, removed } = rootThat()
+    await deleteOpfsFile('thunderbolt-sync-a.db', root)
+    expect(removed).toEqual(['thunderbolt-sync-a.db'])
+  })
+
+  it('counts a missing file as removed', async () => {
+    const { root } = rootThat(new DOMException('gone', 'NotFoundError'))
+    await expect(deleteOpfsFile('thunderbolt-sync-a.db', root)).resolves.toBeUndefined()
+  })
+
+  it('throws while another tab holds the file open', async () => {
+    const { root } = rootThat(new DOMException('in use', 'NoModificationAllowedError'))
+    await expect(deleteOpfsFile('thunderbolt-sync-a.db', root)).rejects.toThrow('in use')
+  })
+})
+
 describe('isTouchPlatform', () => {
   const originalUserAgent = navigator.userAgent
   const originalMaxTouchPoints = navigator.maxTouchPoints
@@ -268,5 +301,25 @@ describe('isTouchPlatform', () => {
   it('is false for a Windows touchscreen laptop', () => {
     stubNavigator('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36', 10)
     expect(isTouchPlatform()).toBe(false)
+  })
+})
+
+describe('parseUserAgent', () => {
+  it('reads the OS and browser from a stored user agent', () => {
+    expect(
+      parseUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0'),
+    ).toEqual({ os: 'macos', browser: 'firefox' })
+    expect(
+      parseUserAgent(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+      ),
+    ).toEqual({ os: 'windows', browser: 'edge' })
+    expect(
+      parseUserAgent(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      ),
+    ).toEqual({ os: 'ios', browser: 'safari' })
+    expect(parseUserAgent('curl/8.7.1')).toEqual({ os: 'unknown', browser: 'unknown' })
+    expect(parseUserAgent('Thunderbolt/1 CFNetwork/1490 Darwin/23.0.0').os).toBe('unknown')
   })
 })

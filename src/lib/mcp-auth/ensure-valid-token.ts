@@ -7,16 +7,18 @@ import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { resourceUrlFromServerUrl } from '@modelcontextprotocol/sdk/shared/auth-utils.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { eq } from 'drizzle-orm'
 import {
-  getMcpServerCredentialSnapshot,
+  getMcpServerCredentialSnapshotFor,
   updateMcpServerCredentialsIfCurrent,
+  type McpOAuthClientAuthMethod,
   type McpServerCredentials,
 } from '@/dal/mcp-secrets'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { mcpServersTable } from '@/db/tables'
 import { isTokenFresh } from '@/integrations/oauth-credentials'
+import { credentialDestination } from '@/lib/credential-destination'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
+import { backendOAuthRelay, type OAuthRelay } from './oauth-relay'
+import { findPreregisteredClient } from './preregistered-clients'
 
 /**
  * Thrown when an MCP OAuth token can no longer be refreshed (refresh token
@@ -45,21 +47,28 @@ export class McpOAuthNeedsReauthError extends Error {
  */
 const credentialRejectedCodes = new Set(['invalid_grant', 'invalid_request', 'invalid_client', 'unauthorized_client'])
 
-/** Builds the minimal AS metadata the SDK refresh path reads (token endpoint). */
-const buildMetadata = (issuer: string, tokenEndpoint: string): AuthorizationServerMetadata => ({
+/** Supply the token endpoint and registered client authentication method for refresh. */
+const buildMetadata = (
+  issuer: string,
+  tokenEndpoint: string,
+  authMethod?: McpOAuthClientAuthMethod,
+): AuthorizationServerMetadata => ({
   issuer,
   authorization_endpoint: issuer,
   token_endpoint: tokenEndpoint,
   response_types_supported: ['code'],
+  ...(authMethod ? { token_endpoint_auth_methods_supported: [authMethod] } : {}),
 })
 
 type RefreshFn = typeof sdkRefreshAuthorization
 
 /**
- * In-flight refreshes keyed by serverId so concurrent callers coalesce onto a
- * single refresh instead of each presenting the same rotating refresh token.
- * Entries belong to one database and identity; the credential compare-and-swap
- * below also rejects results superseded by another authorization.
+ * In-flight refreshes keyed by server id and destination, so concurrent callers
+ * for one credential coalesce onto a single refresh instead of each presenting
+ * the same rotating refresh token, and a caller for another URL never receives
+ * a token refreshed for the old one. Entries belong to one database and identity;
+ * the credential compare-and-swap below also rejects results superseded by
+ * another authorization.
  */
 const tokenRefreshInFlight = new Map<
   string,
@@ -77,20 +86,26 @@ const tokenRefreshInFlight = new Map<
  * On refresh the rotated refresh token replaces the stored one and `expires_at`
  * is recomputed from the new `expires_in` (a response without `expires_in` is
  * stored as non-expiring, never as the stale pre-refresh timestamp, which would
- * trigger a refresh on every subsequent connect). The RFC 8707 `resource` (the
- * canonical MCP server URL) is sent on the refresh request. A rejected refresh
+ * trigger a refresh on every subsequent connect). Only a credential saved for
+ * `url` is used. The refresh request sends the RFC 8707 `resource` pinned during
+ * authorization, or `url` for older credentials that have none. A rejected refresh
  * token or client (`credentialRejectedCodes`) surfaces as `McpOAuthNeedsReauthError`
- * so the UI can prompt a clean re-authorization. `refreshAuthorization` is injectable
- * for tests.
+ * so the UI can prompt a clean re-authorization. A pre-registered client's credential
+ * (one carrying `oauthRelayUrl`) refreshes through that backend relay, which holds the
+ * client secret; the relay reports a rejected grant as `InvalidGrantError`. `refreshAuthorization`
+ * and `relay` are injectable for tests.
  */
 export const ensureValidMcpOAuthToken = (
   db: AnyDrizzleDatabase,
   serverId: string,
+  url: string,
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn = sdkRefreshAuthorization,
+  relay: OAuthRelay = backendOAuthRelay,
 ): Promise<string> => {
   const signal = getIdentitySignal()
-  const inFlight = tokenRefreshInFlight.get(serverId)
+  const key = `${serverId} ${credentialDestination(url) ?? url}`
+  const inFlight = tokenRefreshInFlight.get(key)
   if (inFlight?.signal === signal && inFlight.db === db) {
     return inFlight.promise
   }
@@ -98,26 +113,28 @@ export const ensureValidMcpOAuthToken = (
   // is retried rather than replaying a poisoned promise.
   const promise = navigator.locks
     .request(`mcp-oauth:${serverId}`, { signal }, () =>
-      resolveValidMcpOAuthToken(db, serverId, fetchFn, refreshAuthorization, signal),
+      resolveValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, relay, signal),
     )
     .finally(() => {
-      if (tokenRefreshInFlight.get(serverId)?.promise === promise) {
-        tokenRefreshInFlight.delete(serverId)
+      if (tokenRefreshInFlight.get(key)?.promise === promise) {
+        tokenRefreshInFlight.delete(key)
       }
     })
-  tokenRefreshInFlight.set(serverId, { db, signal, promise })
+  tokenRefreshInFlight.set(key, { db, signal, promise })
   return promise
 }
 
 const resolveValidMcpOAuthToken = async (
   db: AnyDrizzleDatabase,
   serverId: string,
+  url: string,
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn,
+  relay: OAuthRelay,
   signal: AbortSignal,
 ): Promise<string> => {
   signal.throwIfAborted()
-  const snapshot = await getMcpServerCredentialSnapshot(db, serverId)
+  const snapshot = await getMcpServerCredentialSnapshotFor(db, serverId, url)
   signal.throwIfAborted()
   const cred = snapshot?.credentials
   if (!snapshot || cred?.type !== 'oauth') {
@@ -134,15 +151,30 @@ const resolveValidMcpOAuthToken = async (
     throw new McpOAuthNeedsReauthError(serverId)
   }
 
-  const server = await db.select().from(mcpServersTable).where(eq(mcpServersTable.id, serverId)).get()
-  signal.throwIfAborted()
-  const resource = server?.url ? resourceUrlFromServerUrl(server.url) : undefined
+  const resource = cred.resource ? new URL(cred.resource) : resourceUrlFromServerUrl(url)
+  const preregistered = findPreregisteredClient(issuer, url)
+  const relayRoute =
+    preregistered && cred.oauthRelayUrl
+      ? { provider: preregistered.relayProvider, relayUrl: cred.oauthRelayUrl }
+      : undefined
+  // A pre-registered client refreshes only through its relay, which holds the secret, and a relay
+  // credential only for a server that client is meant for. Neither half alone can refresh.
+  if (!relayRoute && (preregistered || cred.oauthRelayUrl)) {
+    throw new McpOAuthNeedsReauthError(serverId)
+  }
 
   const tokens = await (async () => {
     try {
+      if (relayRoute) {
+        return await relay.refresh(relayRoute.relayUrl, relayRoute.provider, refreshToken, signal)
+      }
       return await refreshAuthorization(issuer, {
-        metadata: buildMetadata(issuer, tokenEndpoint),
-        clientInformation: { client_id: clientId },
+        metadata: buildMetadata(issuer, tokenEndpoint, cred.tokenEndpointAuthMethod),
+        clientInformation: {
+          client_id: clientId,
+          client_secret: cred.clientSecret,
+          token_endpoint_auth_method: cred.tokenEndpointAuthMethod,
+        },
         refreshToken,
         resource,
         fetchFn: (input, init) => {
@@ -165,14 +197,17 @@ const resolveValidMcpOAuthToken = async (
 
   const credentials: McpServerCredentials = {
     ...cred,
+    approvedUrl: url,
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token ?? cred.refresh_token,
     expires_at: tokens.expires_in !== undefined ? Date.now() + tokens.expires_in * 1000 : undefined,
     scope: tokens.scope ?? cred.scope,
   }
+  // Only the credential that was refreshed, on the URL it was refreshed for, is replaced: a
+  // re-authorization that landed meanwhile (maybe for another URL) must not be overwritten.
   await updateMcpServerCredentialsIfCurrent(db, serverId, credentials, {
     expectedCredentials: snapshot.serialized,
-    expectedUrl: server?.url ?? null,
+    expectedUrl: url,
     signal,
   })
 

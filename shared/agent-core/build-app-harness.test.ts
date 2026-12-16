@@ -14,8 +14,9 @@ import * as fsp from '@zenfs/core/promises'
 import { BrowserExecutionEnv } from './browser-env/browser-execution-env.ts'
 import {
   buildAppHarness,
-  removeAgentWorkspace,
   readAgentWorkspaceFile,
+  readAgentWorkspaceHtml,
+  removeAgentWorkspace,
   workspaceDirFor,
   writeAgentWorkspaceFiles,
 } from './build-app-harness.ts'
@@ -41,6 +42,45 @@ describe('workspaceDirFor', () => {
     ['is empty', ''],
   ])('throws when the threadId %s', (_why, threadId) => {
     expect(() => workspaceDirFor(threadId)).toThrow(/unsafe threadId/)
+  })
+})
+
+describe('readAgentWorkspaceFile', () => {
+  it('reads the bytes of a file at a workspace-relative path', async () => {
+    const threadId = crypto.randomUUID()
+    await writeAgentWorkspaceFiles(threadId, [{ path: 'data/sales.json', content: '{"q1":10}' }])
+    const read = await readAgentWorkspaceFile(threadId, 'data/sales.json', 9)
+    expect(read.status === 'read' && new TextDecoder().decode(read.bytes)).toBe('{"q1":10}')
+    await removeAgentWorkspace(threadId)
+  })
+
+  it('refuses a file over the size limit without reading it', async () => {
+    const threadId = crypto.randomUUID()
+    await writeAgentWorkspaceFiles(threadId, [{ path: 'big.txt', content: '0123456789' }])
+    const read = spyOn(BrowserExecutionEnv.prototype, 'readBinaryFile')
+
+    expect(await readAgentWorkspaceFile(threadId, 'big.txt', 9)).toEqual({ status: 'too-large' })
+    expect(read).not.toHaveBeenCalled()
+    read.mockRestore()
+    await removeAgentWorkspace(threadId)
+  })
+
+  it('finds nothing for a missing file, a folder, or a path outside the workspace', async () => {
+    const threadId = crypto.randomUUID()
+    const otherThread = crypto.randomUUID()
+    await writeAgentWorkspaceFiles(threadId, [{ path: 'data/a.txt', content: 'a' }])
+    await writeAgentWorkspaceFiles(otherThread, [{ path: 'secret.txt', content: 'other chat' }])
+
+    for (const path of [
+      'missing.txt',
+      'data',
+      `../${otherThread}/secret.txt`,
+      `${workspaceDirFor(otherThread)}/secret.txt`,
+    ]) {
+      expect(await readAgentWorkspaceFile(threadId, path, 1024)).toEqual({ status: 'missing' })
+    }
+    await removeAgentWorkspace(threadId)
+    await removeAgentWorkspace(otherThread)
   })
 })
 
@@ -195,14 +235,14 @@ describe('buildAppHarness confidential model', () => {
   })
 })
 
-describe('readAgentWorkspaceFile', () => {
+describe('readAgentWorkspaceHtml', () => {
   it('reads a saved HTML page while preserving the sandbox jail', async () => {
     const id = crypto.randomUUID()
     try {
       await writeAgentWorkspaceFiles(id, [{ path: 'page.html', content: '<h1>Preview</h1>' }])
-      expect(await readAgentWorkspaceFile(id, 'page.html')).toBe('<h1>Preview</h1>')
-      await expect(readAgentWorkspaceFile(id, '../other/page.html')).rejects.toThrow()
-      await expect(readAgentWorkspaceFile(id, 'page.txt')).rejects.toThrow('.html')
+      expect(await readAgentWorkspaceHtml(id, 'page.html')).toBe('<h1>Preview</h1>')
+      await expect(readAgentWorkspaceHtml(id, '../other/page.html')).rejects.toThrow()
+      await expect(readAgentWorkspaceHtml(id, 'page.txt')).rejects.toThrow('.html')
     } finally {
       await removeAgentWorkspace(id)
     }
@@ -213,10 +253,10 @@ describe('readAgentWorkspaceFile', () => {
     try {
       await writeAgentWorkspaceFiles(id, [{ path: 'huge.html', content: 'x'.repeat(2 * 1024 * 1024 + 1) }])
       const env = new BrowserExecutionEnv({ cwd: workspaceDirFor(id) })
-      await expect(readAgentWorkspaceFile('unused', 'huge.html', { env, cwd: workspaceDirFor(id) })).rejects.toThrow(
+      await expect(readAgentWorkspaceHtml('unused', 'huge.html', { env, cwd: workspaceDirFor(id) })).rejects.toThrow(
         '2 MiB',
       )
-      await expect(readAgentWorkspaceFile(id, 'huge.html', undefined, AbortSignal.abort())).rejects.toThrow()
+      await expect(readAgentWorkspaceHtml(id, 'huge.html', undefined, AbortSignal.abort())).rejects.toThrow()
     } finally {
       await removeAgentWorkspace(id)
     }

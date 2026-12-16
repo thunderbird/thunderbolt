@@ -16,7 +16,7 @@ Thunderbolt is an open-source, cross-platform AI client that can be deployed on-
 make doctor    # verify your tools — prints exact install commands for anything missing
 make setup     # install frontend + backend dependencies, wire up agent symlinks
 make up        # start Postgres + PowerSync in Docker
-make run       # start the backend (:8000) and frontend (:1420)
+make run       # start the backend (:8000, admin server :8001) and frontend (:1420)
 ```
 
 For self-hosting with Docker Compose, Kubernetes, or Pulumi on AWS, see [`docs/self-hosting/`](./docs/self-hosting/README.md). For full dev-environment details, see [`docs/internals/development/quick-start.md`](docs/internals/development/quick-start.md).
@@ -61,7 +61,7 @@ Features:
 - [ACP Agents](docs/internals/architecture/acp-agents.md) — handing a thread to an external coding agent over WebSocket or iroh
 - [WebView](./docs/features/webview.md) — opening links in the app's side panel (desktop and mobile)
 - [Multi-Device Sync](docs/internals/architecture/multi-device-sync.md) and [End-to-End Encryption](docs/internals/architecture/e2e-encryption.md) — local-first SQLite, opt-in sync, opt-in E2EE
-- [Export Format](docs/internals/architecture/export-format.md) — the JSON snapshot behind Settings → Preferences → Export My Data
+- [Export Format](docs/internals/architecture/export-format.md) — the backup archive (and legacy JSON) behind Settings → Preferences → Export My Data
 
 ### Self-Hosting
 
@@ -107,4 +107,6 @@ If you discover a security vulnerability, please report it responsibly via our [
 
 ## License
 
-Thunderbolt is licensed under the [Mozilla Public License 2.0](./LICENSE).
+Thunderbolt's community code is licensed under the [Mozilla Public License 2.0](./LICENSE).
+The admin screens in `admin/` is **UNLICENSED — license TBD**, explicitly outside MPL.
+See [Licensing](./LICENSING.md) for the directory boundary and enterprise contact.

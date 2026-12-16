@@ -86,9 +86,44 @@ disconnects and throws.
 - registers a background rebuild with the reconnect scheduler, unless the termination carries
   `retryable: false` (redialing the same endpoint cannot succeed).
 
-`disposeAdapter` / `disposeAllAdapters` are the real teardown path (agent deleted, config edited,
-sign-out). `clearLocalData` calls the latter first so no transport survives an identity change
-([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)).
+`disposeAdapter` / `disposeAllAdapters` are the real teardown path (agent disabled or deleted,
+config edited, sign-out). `clearLocalData` calls the latter first so no transport survives an
+identity change ([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)).
+
+### A disabled or deleted agent gets no new prompt
+
+An open chat holds the `Agent` object it picked. Disabling or deleting the agent, in Settings or
+through a sync from another device, never updates that object, so the client rereads the row with
+`isAgentActive` ([src/dal/agents.ts](../../../src/dal/agents.ts)). A custom agent must be enabled and
+not soft-deleted. A system agent must still be listed by discovery. These places check it:
+
+- `connectToAgent`, before it opens any new connection. A send, the commands warm-up and a
+  background rebuild all go through it, so none of them dials a disabled or deleted agent.
+- The ACP adapter, before `initialize`, before each `session/new`, `session/resume` or
+  `session/load`, and right before each `session/prompt`. A sync can land while the transport opens
+  or a session is set up, and a cached connection never goes back through `connectToAgent`.
+- The send path (`createAgentRoutingFetch`), before it saves the user turn and again just before
+  `adapter.fetch` or `adapter.compact`. The second read is the last one for the hosted agent, which
+  posts as soon as `adapter.fetch` runs.
+- `useWarmAcpCommands`, before it opens a session on a cached connection.
+
+A refused send fails with the `agent-unavailable` chat error and is not retried. If its prompt was
+already saved, it is flagged like a stopped prompt, so the auto-run never sends it after a reload to
+whatever agent the thread falls back to.
+
+The race point is the last read before the prompt goes out: right before `session/prompt` for an
+ACP agent, right before `adapter.fetch` for the hosted agent. Nothing awaits between that read and
+the dispatch.
+
+A prompt dispatched before the change lands is already in flight. Disabling or deleting the agent on
+this device disposes the adapter, which ends the prompt. A change synced from another device lets it
+finish, and does not dispose the cached connection either: it sits idle until it closes, and is
+never rebuilt. A connection that was already opening when the agent was disabled or deleted may
+finish opening its transport, but it is closed before the ACP handshake.
+
+The chat keeps the disabled or deleted agent selected. Falling back on its own could hand the
+history to an agent the user never chose for that chat, so the user picks another one in the header
+instead.
 
 A stopped prompt closes its local stream and removes its notification and permission handlers immediately.
 The adapter keeps the session occupied until the remote prompt resolves or rejects: a second prompt or
@@ -155,8 +190,10 @@ that fails or completes silently is never automatically retried. Agents without 
 notifications can still describe the result through ordinary messages.
 
 The frontend pins ACP SDK **1.9.0**, which provides native compaction validation while retaining
-the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration;
-the CLI and backend keep their independent dependencies.
+the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration.
+The CLI pins its own copy at the same version, because older SDKs strip `clientCapabilities.session`
+during validation, and `acp serve` could not see that the app displays compaction. The backend keeps
+its independent dependency.
 
 ## Transport routing
 
@@ -222,15 +259,17 @@ The iroh transport ([src/acp/iroh/iroh-transport.ts](../../../src/acp/iroh/iroh-
 
 ### Two trust layers
 
-A bridge admits a peer whose handshake-authenticated NodeId is in **either** place
+An updated CLI bridge admits a peer whose handshake-authenticated NodeId is in **either** place
 ([cli/src/iroh/bridge.ts](../../../cli/src/iroh/bridge.ts), `isConnectionAllowed`):
 
-| Layer                    | Source                                                          | Notes                                                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account allowlist        | `GET /v1/devices/allowlist`, fetched with the stored credential | The trusted, non-revoked NodeIds of the account the CLI is logged in to. Cached in memory, refreshed on a 45s heartbeat. Checked first, and short-circuits.                     |
-| Manual `iroh allow` file | A newline-delimited NodeId list                                 | Mandatory for Standalone (no account), cross-account, and CI use. When the CLI has no credential the account layer is simply absent and the bridge falls back without erroring. |
+| Layer                    | Source                                                          | Notes                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account allowlist        | `GET /v1/devices/allowlist`, fetched with the stored credential | Admits only trusted, non-revoked `normal` app devices on the account. Bridge rows remain listed for self-revocation. Cached in memory, refreshed on a 45s heartbeat. Checked first, and short-circuits.        |
+| Manual `iroh allow` file | A newline-delimited NodeId list                                 | Mandatory for another CLI's bridge identity, Standalone (no account), cross-account, and CI use. When the CLI has no credential the account layer is simply absent and the bridge falls back without erroring. |
 
-#### Self-enrollment: no manual `iroh allow` for your own machines
+The server lists bridge rows apart, in `bridgeNodeIds`, so no CLI version admits them. A CLI from before that split reads only `nodeIds`, does not find its own row there, and turns account auto-trust off until it is upgraded and restarted; its manual `iroh allow` file keeps working.
+
+#### Self-enrollment: no manual `iroh allow` for your own app devices
 
 - `ensureSelfEnrollment` ([src/lib/iroh-enrollment.ts](../../../src/lib/iroh-enrollment.ts)) posts the
   app's dialer NodeId to `POST /v1/devices/me/node-id`, which pins the write to the session's bound
@@ -239,8 +278,10 @@ A bridge admits a peer whose handshake-authenticated NodeId is in **either** pla
 - Best-effort: the transport awaits it before dialling but it warns rather than rejects, and the
   add-agent panel posts through `fireAndForgetSelfEnrollment`, so a failure never blocks the add.
   Manual pairing is the fallback.
-- The bridge registers symmetrically via `POST /v1/devices/bridge`, creating a
-  `device_type = 'bridge'` row named after the host. Subject to the per-account device cap (422), and
+- The bridge registers via `POST /v1/devices/bridge`, creating a
+  `device_type = 'bridge'` row named after the host. Updated CLI bridges use it for self-revocation
+  only, because registration accepts an account credential with no device-bound session.
+  Registration is subject to the per-account device cap (422) and
   refuses to resurrect a revoked identity (409, surfaced as `BridgeDeviceRevokedError` telling the
   user to remove it in Settings → Devices). Lifecycle:
   [powersync-account-devices.md](powersync-account-devices.md).
@@ -347,9 +388,16 @@ for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatc
 half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
 ([sse-parser.ts](../../../backend/src/haystack/sse-parser.ts)).
 
-- Auth is the same bearer subprotocol the client attaches, validated in `open()` rather than
-  `beforeHandle`: Bun's adapter can invoke `beforeHandle` more than once per upgrade, `open()` runs
-  exactly once per accepted socket.
+- Auth uses the same bearer subprotocol the client attaches. The first validation runs in `open()`
+  rather than `beforeHandle`: Bun's adapter can invoke `beforeHandle` more than once per upgrade.
+  Sockets using the same bearer in one backend process share a successful session check for at most
+  one second on inbound frames. A forced database poll every five seconds ignores that short cache,
+  including while idle or streaming. Revocation closes all sockets for that bearer and aborts active
+  Deepset work. Inbound and server-initiated traffic may pass for up to five seconds after revocation,
+  plus lookup and close time. Checks do not refresh session expiry, and individual SSE chunks do not
+  trigger database lookups. A lookup that fails, for example while the database restarts, is not a
+  revocation: only the handshake that made it is refused with `1013`, and live sockets keep their last
+  result until a lookup succeeds or finds the session gone.
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
 
@@ -385,13 +433,9 @@ again. The operator's view is in
 The hosted agent takes no attachments for now: the composer hides the attach action and ignores
 dropped and pasted files (`agentAcceptsAttachments`), files queued before the chat moved onto it stay
 visible but hold the send until they are removed, and the adapter replaces any file already in
-the history (a chat that switched agents) with one "could not be delivered" note per user turn. Its
-threads are created with `isEncrypted` 0: the content reaches the backend unencrypted, so the thread
-is never a private chat, and the private-chat model lock is skipped while the hosted agent answers.
-When the built-in takes such a thread over, its model is swapped for one that fits the lock (see
-`resolveSessionModel` in [chat-runtime.md](chat-runtime.md)).
-Moving an existing private chat onto it, or onto any ACP agent, asks the user first
-([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
+the history (a chat that switched agents) with one "could not be delivered" note per user turn. The
+content reaches the backend unencrypted. Any chat can move onto it, or onto any ACP agent, without a
+confirmation ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
 
 ## Where the code lives
 

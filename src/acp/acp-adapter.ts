@@ -55,10 +55,19 @@ import {
   supportsWireSkills,
   type SkillDefinition,
 } from '@shared/agent-core/skills'
-import { blobToBase64, getAttachments, undeliverableAttachmentsNote, type HydratedAttachment } from '@/lib/attachments'
+import {
+  attachmentLabel,
+  blobToBase64,
+  getAttachments,
+  undeliverableAttachmentsNote,
+  unreadableAttachmentNote,
+  type HydratedAttachment,
+} from '@/lib/attachments'
 import { renderMessageQuotesAsText } from '@/lib/quotes'
 import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
+import { createAgentUnavailableError } from '@/lib/error-utils'
+import { getClientInfo } from '@/lib/client-identity'
 import { openTransport } from './transports'
 import type { AcpTransport } from './types'
 import { createTranslatorStream, toAcpCommands, type AcpCommand, type Translator } from './translators/acp-to-ai-sdk'
@@ -77,8 +86,6 @@ const defaultHandshakeTimeoutMs = 30_000
 /** ACP requires `cwd` on session/new + session/load. Browser clients cannot
  *  know a remote agent's absolute path, so use its launch-relative directory. */
 const sessionCwd = '.'
-const clientName = 'thunderbolt'
-const clientVersion = '0.2.0'
 
 /** Callback type the adapter invokes when the agent requests permission. The
  *  chat layer resolves it from a UI dialog; in tests it can be stubbed to
@@ -251,27 +258,38 @@ const resolveEmbeddedDelivery = async (
   | { kind: 'undeliverable'; filename: string }
 > => {
   if (attachment.deliverAs === undefined) {
-    const file = await deps.getAttachment(attachment.localFileId)
-    if (!file) {
-      return { kind: 'undeliverable', filename: attachment.filename }
+    try {
+      const file = await deps.getAttachment(attachment.localFileId)
+      if (!file) {
+        return { kind: 'undeliverable', filename: attachment.filename }
+      }
+      return { kind: 'resource', attachment: { ...attachment, base64: await blobToBase64(file.blob) } }
+    } catch (error) {
+      console.warn('Sending a note in place of an unreadable attachment', { filename: attachment.filename, error })
+      return { kind: 'text', text: unreadableAttachmentNote(attachment.filename, error) }
     }
-    return { kind: 'resource', attachment: { ...attachment, base64: await blobToBase64(file.blob) } }
   }
   return resolveTextDelivery(attachment, deps)
 }
 
-/** Resolve one attachment to an extracted-text block, or mark it undeliverable (no text transformer). */
+/** Resolve one attachment to an extracted-text block, to a could-not-be-read note
+ *  when reading it fails, or mark it undeliverable (no text transformer). */
 const resolveTextDelivery = async (
   attachment: ReturnType<typeof getAttachments>[number],
   deps: PromptBlockDeps,
 ): Promise<{ kind: 'text'; text: string } | { kind: 'undeliverable'; filename: string }> => {
-  const transformer = await deps.getTransformer(attachment.mimeType, 'text')
-  const file = transformer ? await deps.getAttachment(attachment.localFileId) : null
-  if (transformer && file) {
-    const output = await transformer(file)
-    if ('text' in output) {
-      return { kind: 'text', text: `[Attachment: ${attachment.filename}]\n\n${output.text}` }
+  try {
+    const transformer = await deps.getTransformer(attachment.mimeType, 'text')
+    const file = transformer ? await deps.getAttachment(attachment.localFileId) : null
+    if (transformer && file) {
+      const output = await transformer(file)
+      if ('text' in output) {
+        return { kind: 'text', text: `${attachmentLabel(attachment.filename)}\n\n${output.text}` }
+      }
     }
+  } catch (error) {
+    console.warn('Sending a note in place of an unreadable attachment', { filename: attachment.filename, error })
+    return { kind: 'text', text: unreadableAttachmentNote(attachment.filename, error) }
   }
   return { kind: 'undeliverable', filename: attachment.filename }
 }
@@ -338,6 +356,10 @@ export type AcpAdapterDeps = {
   /** Connect-phase timeout (ms). Defaults to a generous 30s. Tests inject a
    *  small value to exercise the timeout path deterministically. */
   handshakeTimeoutMs?: number
+  /** Reread whether the agent is still enabled and not deleted. Checked right
+   *  before the handshake, before each session request, and right before each
+   *  prompt, since a sync can disable or delete the agent while any of them waits. */
+  isAgentActive?: () => Promise<boolean>
 }
 
 /** Connection-scoped context — everything needed to open ONE shared transport.
@@ -449,6 +471,13 @@ export const connectAcpAdapter = async (
   const throwIfConnectionLost = (): void => {
     if (terminationError) {
       throw terminationError
+    }
+  }
+
+  const isAgentActive = deps.isAgentActive ?? (async () => true)
+  const throwIfAgentInactive = async (): Promise<void> => {
+    if (!(await isAgentActive())) {
+      throw createAgentUnavailableError(agent.id)
     }
   }
 
@@ -576,10 +605,12 @@ export const connectAcpAdapter = async (
   // machinery leak. The error still surfaces loudly so the chat fetch fails.
   const runInitialize = async (): Promise<AgentCapabilities> => {
     try {
+      // The transport may have taken a while to open (iroh enrollment and dial).
+      await throwIfAgentInactive()
       const initializeResponse = await withHandshakeGuard(
         connection.initialize({
           protocolVersion: protocolVersion,
-          clientInfo: { name: clientName, version: clientVersion },
+          clientInfo: getClientInfo(),
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             terminal: false,
@@ -647,6 +678,7 @@ export const connectAcpAdapter = async (
       skillsMeta: Record<string, unknown> | undefined,
     ): Promise<string> => {
       throwIfConnectionLost()
+      await throwIfAgentInactive()
       const newSession = await guardHandshake(
         connection.newSession({
           cwd: sessionCwd,
@@ -668,9 +700,13 @@ export const connectAcpAdapter = async (
     // evicted on the agent, wire still alive) into `false` so the caller degrades
     // to the next tier. A genuinely dead transport also lands here as `false`,
     // then surfaces loudly at `resolveNew`'s own guarded handshake.
-    const tryRestore = async (restore: Promise<{ configOptions?: SessionConfigOption[] | null }>): Promise<boolean> => {
+    const tryRestore = async (
+      restore: () => Promise<{ configOptions?: SessionConfigOption[] | null }>,
+    ): Promise<boolean> => {
+      // Outside the try, so an inactive agent ends the resolution instead of falling through to the next tier.
+      await throwIfAgentInactive()
       try {
-        const response = await guardHandshake(restore)
+        const response = await guardHandshake(restore())
         if (context.acpSessionId && !configs.has(context.acpSessionId)) {
           rememberConfig(context.acpSessionId, response.configOptions ?? [])
         }
@@ -690,7 +726,7 @@ export const connectAcpAdapter = async (
       if (
         stored &&
         capabilities.resume &&
-        (await tryRestore(
+        (await tryRestore(() =>
           connection.resumeSession({
             sessionId: stored,
             cwd: sessionCwd,
@@ -704,7 +740,7 @@ export const connectAcpAdapter = async (
       if (
         stored &&
         capabilities.loadSession &&
-        (await tryRestore(
+        (await tryRestore(() =>
           connection.loadSession({
             sessionId: stored,
             cwd: sessionCwd,
@@ -813,6 +849,7 @@ export const connectAcpAdapter = async (
         ) {
           throw new Error('This session does not support the requested compact command')
         }
+        await throwIfAgentInactive()
         return [{ type: 'text' as const, text }]
       }
 
@@ -835,6 +872,8 @@ export const connectAcpAdapter = async (
       init.signal?.throwIfAborted()
       throwIfConnectionLost()
       await persistFreshSession(context, sessionId)
+      // The last read before `session/prompt`: nothing awaits between here and the dispatch.
+      await throwIfAgentInactive()
       init.signal?.throwIfAborted()
       throwIfConnectionLost()
       return prompt

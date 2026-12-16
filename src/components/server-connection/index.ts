@@ -3,5 +3,3 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export { ServerConnectionForm } from './server-connection-form'
-export { ServerConnectionModal } from './server-connection-modal'
-export { ChangeServerButton } from './change-server-button'

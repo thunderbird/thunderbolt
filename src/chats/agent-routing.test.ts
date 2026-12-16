@@ -18,6 +18,7 @@ import { describe, expect, it, mock } from 'bun:test'
 import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
 import { builtInAgent } from '@/defaults/agents'
+import { defaultSkillOfficeXlsx } from '@/defaults/skills'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -70,6 +71,7 @@ const mockChatInstance = {
 const httpClient: HttpClient = {} as HttpClient
 const getProxyFetch: () => FetchFn = () => (async () => new Response('ok')) as unknown as FetchFn
 const saveMessages = mock(async () => {})
+const isAgentActive = async () => true
 
 /** Build an `AgentAdapter` that records every fetch + tracks disconnect. */
 const buildFakeAdapter = (agent: Agent) => {
@@ -99,8 +101,10 @@ const hydrateSessionWith = (
     id,
     pendingPermission: null,
     miniAppApprovalQueue: [],
+    skillDeleteQueue: [],
     retryCount: 0,
     retriesExhausted: false,
+    openingPromptId: null,
     stopping: false,
     selectedAgent: agent,
     agentChosenByUser: false,
@@ -136,6 +140,7 @@ describe('createAgentRoutingFetch', () => {
       {
         getChatReasoningEffort: async () => undefined,
         getAvailableModels: async () => useChatStore.getState().models,
+        isAgentActive,
         connectToAgent: mock(async () => adapter) as never,
       },
       { getDebugTranscriptTraceId: () => 'trace-engine' },
@@ -167,6 +172,7 @@ describe('createAgentRoutingFetch', () => {
       {
         getChatReasoningEffort: async () => undefined,
         getAvailableModels: async () => useChatStore.getState().models,
+        isAgentActive,
         connectToAgent: connectToAgent as never,
       },
       routingState,
@@ -207,8 +213,9 @@ describe('createAgentRoutingFetch', () => {
     }
     hydrateSessionWith('t-stopped', builtInAgent)
     const customFetch = createAgentRoutingFetch('t-stopped', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: async () => adapter,
     })
     const messages: ThunderboltUIMessage[] = [
@@ -237,6 +244,7 @@ describe('createAgentRoutingFetch', () => {
       {
         getChatReasoningEffort: async () => undefined,
         getAvailableModels: async () => useChatStore.getState().models,
+        isAgentActive,
         connectToAgent: connectToAgent as never,
       },
       regeneration,
@@ -261,8 +269,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-built-in', builtInAgent)
 
     const customFetch = createAgentRoutingFetch('t-built-in', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -282,8 +291,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-remote', remoteAgent)
 
     const customFetch = createAgentRoutingFetch('t-remote', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -301,8 +311,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-cache', remoteAgent)
 
     const customFetch = createAgentRoutingFetch('t-cache', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -324,8 +335,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-switch', remoteAgent)
 
     const customFetch = createAgentRoutingFetch('t-switch', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -375,8 +387,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('thread-77', remoteAgent, chatThread)
 
     const customFetch = createAgentRoutingFetch('thread-77', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
       updateChatThread: updateChatThread as never,
       getDb: (() => fakeDb) as never,
@@ -423,8 +436,9 @@ describe('createAgentRoutingFetch', () => {
     }
 
     const customFetch = createAgentRoutingFetch('t-save-builtin', saveMessagesSpy, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -452,8 +466,9 @@ describe('createAgentRoutingFetch', () => {
     }
 
     const customFetch = createAgentRoutingFetch('t-save-remote', saveMessagesSpy, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
     })
 
@@ -495,8 +510,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-no-thread', remoteAgent, null)
 
     const customFetch = createAgentRoutingFetch('t-no-thread', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
       updateChatThread: updateChatThread as never,
       getDb: (() => fakeDb) as never,
@@ -519,8 +535,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-skill', remoteAgent)
 
     const customFetch = createAgentRoutingFetch('t-skill', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
       getAllSkills: getAllSkills as never,
       getDb: (() => ({})) as never,
@@ -533,6 +550,44 @@ describe('createAgentRoutingFetch', () => {
     expect(ctx.skillInstructions).toEqual(['Tell a cat joke.'])
   })
 
+  it.each(['remote-acp', 'managed-http'] as const)(
+    'keeps an Office skill token from a %s agent, which has no Office tool',
+    async (type) => {
+      resetStore()
+      const agent: Agent = { ...remoteAgent, type, isSystem: type === 'managed-http' ? 1 : 0 }
+      const sent: Array<string[] | undefined> = []
+      const adapter: AgentAdapter = {
+        ...buildFakeAdapter(agent).adapter,
+        fetch: async (_init, { skillInstructions }) => {
+          sent.push(skillInstructions)
+          return new Response('streamed')
+        },
+      }
+      const getAllSkills = mock(async () => [
+        { ...defaultSkillOfficeXlsx },
+        { id: 's1', name: 'tell-a-joke', description: 'd', instruction: 'Tell a cat joke.', enabled: 1 },
+      ])
+      hydrateSessionWith('t-office-skill', agent)
+
+      const customFetch = createAgentRoutingFetch('t-office-skill', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+        getAllSkills: getAllSkills as never,
+        getDb: (() => ({})) as never,
+      })
+
+      const text = '/office-xlsx /tell-a-joke'
+      await customFetch('/chat', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text }] }] }),
+      })
+
+      expect(sent).toEqual([['Tell a cat joke.']])
+    },
+  )
+
   it.each(['remote-acp', 'managed-acp', 'managed-http'] as const)(
     'rejects %s inside a project before connecting without rewriting its selection',
     async (type) => {
@@ -542,6 +597,7 @@ describe('createAgentRoutingFetch', () => {
       const connectToAgent = mock(async () => adapter)
       hydrateSessionWith('t-project', agent, null, 'p1')
       const customFetch = createAgentRoutingFetch('t-project', saveMessages, httpClient, getProxyFetch, {
+        isAgentActive,
         connectToAgent: connectToAgent as never,
         getDb: (() => ({})) as never,
       })
@@ -594,8 +650,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-no-project', remoteAgent)
 
     const customFetch = createAgentRoutingFetch('t-no-project', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
       getAllSkills: (async () => []) as never,
       getDb: getDb as never,
@@ -619,8 +676,9 @@ describe('createAgentRoutingFetch', () => {
     hydrateSessionWith('t-builtin-skill', builtInAgent)
 
     const customFetch = createAgentRoutingFetch('t-builtin-skill', saveMessages, httpClient, getProxyFetch, {
-      getChatReasoningEffort: async () => undefined,
       getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
       getAllSkills: getAllSkills as never,
       getDb: (() => ({})) as never,

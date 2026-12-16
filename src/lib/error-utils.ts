@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
+import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
 
@@ -14,6 +15,9 @@ const chatErrorKinds = [
   'network',
   'connection-lost',
   'tools-unsupported',
+  'context-too-small',
+  'agent-unavailable',
+  'output-limit',
 ] as const
 export type ChatErrorKind = (typeof chatErrorKinds)[number]
 const inferenceQuotaWindowSchema = z.enum(['5h', '7d'])
@@ -130,6 +134,16 @@ export const createChatErrorResponse = (
   })
 
 /**
+ * The error a send or connection gets when its agent was disabled or deleted
+ * after the chat picked it. Serialized like {@link createChatErrorResponse};
+ * the 4xx status keeps the chat from retrying it on its own.
+ */
+export const createAgentUnavailableError = (agentId: string): Error =>
+  new Error(
+    JSON.stringify({ error: `Agent ${agentId} is disabled or deleted`, status: 410, kind: 'agent-unavailable' }),
+  )
+
+/**
  * Classify a raw pipeline error into a stable user-facing chat error kind.
  * Classification uses normalized error names, SDK categories, HTTP status, and message.
  */
@@ -158,6 +172,9 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
   // Ahead of `provider`, which would claim its 400 or 500; a 404 matches nothing else.
   if (message && isToolSupportRejectionMessage(message)) {
     return 'tools-unsupported'
+  }
+  if (message?.includes(contextWindowTooSmallMarker)) {
+    return 'context-too-small'
   }
   // ChatErrorKind has no content-rejection bucket, so use its existing provider class.
   if ((name && providerErrorNames.has(name)) || isContentRejectionStatus || (status !== undefined && status >= 500)) {
@@ -204,6 +221,14 @@ export const getChatErrorKind = (error?: Error | null): ChatErrorKind | undefine
  */
 export const isToolSupportRejectionError = (error?: Error | null): boolean =>
   getChatErrorKind(error) === 'tools-unsupported'
+
+/**
+ * Whether the built-in agent refused the turn because the model's context window
+ * leaves no room beside its instructions and tools. Identical input fails again
+ * until the user turns tools off or picks a larger model.
+ */
+export const isContextWindowTooSmallError = (error?: Error | null): boolean =>
+  getChatErrorKind(error) === 'context-too-small'
 
 /** Return an error-like value's string name, when present. */
 export const getErrorName = (error: unknown): string | undefined => {

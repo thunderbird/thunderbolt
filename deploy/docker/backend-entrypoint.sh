@@ -6,25 +6,32 @@
 
 set -e
 
+# `admin` starts the admin server instead of the public API. Only the public API
+# prepares the database and applies migrations, so admin mode just waits for it.
+MODE="${1:-public}"
+case "$MODE" in
+  public | admin) ;;
+  *)
+    echo "Unknown mode '$MODE': expected 'public' (the default) or 'admin'" >&2
+    exit 64
+    ;;
+esac
+
 # Render preview deploys: append the preview URL to allowed CORS origins
 if [ "$IS_PULL_REQUEST" = "true" ] && [ -n "$RENDER_EXTERNAL_URL" ]; then
   export CORS_ORIGINS="${CORS_ORIGINS:+${CORS_ORIGINS},}${RENDER_EXTERNAL_URL}"
 fi
 
-# Shared-postgres preview model (THU-495): when POSTGRES_ADMIN_URL is set, this
-# backend is one of many PR previews sharing a single Postgres instance. Each PR
-# gets its own logical database named after the stack (e.g. `pr_846`). The Pulumi
-# per-pr stack passes:
-#   - DATABASE_URL: postgres://...:.../pr_846
-#   - POSTGRES_ADMIN_URL: postgres://postgres:.../postgres   (admin on default DB)
-# We connect to admin first, ensure the per-stack DB and its PowerSync storage DB
-# (`<db>_ps_storage`) exist, then create the `powersync` publication the PR's own
+# When POSTGRES_ADMIN_URL is set (an admin URL on the server's default DB), we
+# connect to admin first, ensure the DATABASE_URL database and its PowerSync
+# storage DB (`<db>_ps_storage`) exist, then create the `powersync` publication
 # PowerSync replicates from. `FOR ALL TABLES` also covers tables created later,
 # so it can precede the migrations the server applies when it starts.
+# Pulumi previews no longer set it: their backend task's db-init container does this.
 #
-# Legacy stacks (POSTGRES_ADMIN_URL unset) skip this entirely: they have a
-# dedicated Postgres container with the target DB pre-created at boot.
-if [ -n "$POSTGRES_ADMIN_URL" ]; then
+# Without POSTGRES_ADMIN_URL this is skipped entirely: the target DB is expected
+# to exist already.
+if [ "$MODE" = public ] && [ -n "$POSTGRES_ADMIN_URL" ]; then
   WAIT_URL="$POSTGRES_ADMIN_URL"
 else
   WAIT_URL="$DATABASE_URL"
@@ -43,6 +50,11 @@ until WAIT_URL="$WAIT_URL" bun -e "import postgres from 'postgres'; const sql = 
   sleep 3
 done
 echo "Database server is ready."
+
+if [ "$MODE" = admin ]; then
+  echo "Starting admin server..."
+  exec bun run src/admin-server.ts
+fi
 
 if [ -n "$POSTGRES_ADMIN_URL" ]; then
   echo "Ensuring per-stack databases exist..."

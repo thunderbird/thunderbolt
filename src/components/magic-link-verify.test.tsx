@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createMockAuthClient } from '@/test-utils/auth-client'
+import { closeTestLocalData, openTestLocalData } from '@/test-utils/local-data'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
@@ -153,11 +154,11 @@ describe('MagicLinkVerify', () => {
   })
 
   describe('successful verification', () => {
-    it('shows success state on successful verification', async () => {
+    it('leaves verification without displaying a second success screen', async () => {
       renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
     })
 
     it('calls signIn.emailOtp with the exact email and code, without inventing a challenge header', async () => {
@@ -188,14 +189,13 @@ describe('MagicLinkVerify', () => {
       expect(call.fetchOptions.headers).toHaveProperty('X-Client-Platform')
     })
 
-    it('navigates to home on continue click', async () => {
+    it('navigates home immediately after verification', async () => {
       const { getLastPathname } = renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
 
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      fireEvent.click(continueButton)
+      expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 
       expect(getLastPathname()).toBe('/')
     })
@@ -204,7 +204,7 @@ describe('MagicLinkVerify', () => {
       renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
       expect(mockRefetchSession).toHaveBeenCalled()
     })
   })
@@ -308,13 +308,6 @@ describe('MagicLinkVerify', () => {
 
       expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
     })
-
-    it('shows continue button after success', async () => {
-      renderComponent('user@example.com', '123456')
-      await waitForStateChange()
-
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
-    })
   })
 
   /**
@@ -337,7 +330,10 @@ describe('MagicLinkVerify', () => {
       // Seeds `user_has_completed_onboarding = 'false'`, exactly as a fresh
       // device does at boot before it has ever seen the account.
       await reconcileDefaults(getDb())
+      await openTestLocalData()
     })
+
+    afterEach(closeTestLocalData)
 
     it('marks onboarding complete when the link signs in to an account that already existed', async () => {
       mockSignInEmailOtp = mock(() => Promise.resolve({ error: null, data: { user: { id: 'u1', isNew: false } } }))

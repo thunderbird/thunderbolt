@@ -28,6 +28,11 @@ import {
   updateProviderConnection,
 } from '@/dal/provider-connections'
 import { credentialBinding } from '@/providers/credentials'
+import * as credentials from '@/providers/credentials'
+import {
+  modelConnectionMigrationMetadataPrefix,
+  providerConnectionMigrationMetadata,
+} from '@/db/powersync/crud-metadata'
 import * as providerConnections from '@/dal/provider-connections'
 import { migrateProviderConnections } from './provider-connections'
 
@@ -126,6 +131,19 @@ it.each([
   expect((await getDb().select().from(modelsSecretsTable).get())?.apiKey).toBe('private-key')
   expect((await getDb().select().from(modelsTable).get())?.url).toBe(url)
 })
+it('leaves a key saved for another endpoint where it is instead of moving it to the model’s new URL', async () => {
+  await getDb()
+    .insert(modelsTable)
+    .values({ id: 'moved', provider: 'custom', name: 'moved', model: 'moved', url: 'https://moved.example/v1' })
+  await getDb()
+    .insert(modelsSecretsTable)
+    .values({ modelId: 'moved', apiKey: 'saved-key', provider: 'custom', url: 'https://saved.example/v1' })
+  await migrateProviderConnections(getDb())
+  expect((await getProviderCredentials(getDb(), 'legacy-model:moved'))?.apiKey ?? '').toBe('')
+  expect(
+    await getDb().select().from(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, 'moved')).get(),
+  ).toMatchObject({ apiKey: 'saved-key', url: 'https://saved.example/v1' })
+})
 it('honors a synced connection deletion without reviving the old credential', async () => {
   await legacyModel('removed', 'old-key', true)
   await syncedConnection('removed', { deletedAt: new Date().toISOString() })
@@ -190,9 +208,10 @@ it.each([
   expect(await getDb().select().from(modelsTable).where(eq(modelsTable.id, 'm-unsupported')).get()).toEqual(
     originalModel,
   )
+  // The key is bound to the endpoint its model has, and stays otherwise untouched.
   expect(
     await getDb().select().from(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, 'm-unsupported')).get(),
-  ).toEqual(originalSecret)
+  ).toEqual({ ...originalSecret!, provider: legacy.provider, url: legacy.url })
   expect(await getModel(getDb(), 'm-unsupported')).toMatchObject({
     url: legacy.url,
     apiKey: 'retained-key',
@@ -566,5 +585,61 @@ it('keeps different local keys and selected-model intent when metadata moves bet
     await deviceA.close()
     await deviceB.close()
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('marks only migration inserts while preserving validated names, endpoints and local credentials', async () => {
+  const db = getDb()
+  const name = "Personal's work — 東京"
+  await legacyModel('marked', 'migrated-key')
+  await db.update(modelsTable).set({ name }).where(eq(modelsTable.id, 'marked'))
+  await db.insert(integrationsSecretsTable).values({
+    provider: 'tinfoil',
+    enabled: 1,
+    credentials: JSON.stringify({ access_token: 'oauth-key', expires_at: Date.now() + 900_000 }),
+  })
+  await migrateProviderConnections(db)
+  await migrateProviderConnections(db)
+  await saveProviderConnectionInTransaction(db, {
+    id: 'ordinary',
+    provider: 'openai',
+    name: 'Explicit connection',
+    authMethod: 'api_key',
+    credentials: { apiKey: 'user-key' },
+  })
+
+  // Bun's schema exposes the special write field for inspection; the browser smoke
+  // checks the actual PowerSync queue, where this metadata belongs to each operation.
+  const rows = await db
+    .select({ id: providerConnectionsTable.id, metadata: sql<string | null>`_metadata` })
+    .from(providerConnectionsTable)
+    .orderBy(providerConnectionsTable.id)
+  expect(rows).toEqual([
+    { id: 'legacy-model:marked', metadata: providerConnectionMigrationMetadata },
+    { id: 'oauth:tinfoil', metadata: providerConnectionMigrationMetadata },
+    { id: 'ordinary', metadata: null },
+  ])
+  expect(await getProviderConnections(db)).toContainEqual(
+    expect.objectContaining({ id: 'legacy-model:marked', name: `Otari — ${name}`, url }),
+  )
+  expect((await getProviderCredentials(db, 'legacy-model:marked'))?.apiKey).toBe('migrated-key')
+  expect((await getProviderCredentials(db, 'oauth:tinfoil'))?.access_token).toBe('oauth-key')
+  expect((await getProviderConnections(db)).every((row) => !('_metadata' in row))).toBe(true)
+  expect(await db.select({ metadata: sql<string>`_metadata` }).from(modelsTable)).toEqual([
+    { metadata: `${modelConnectionMigrationMetadataPrefix}otari` },
+  ])
+})
+
+it('rolls back the marked insert and retains the legacy key if its local credential write fails', async () => {
+  await legacyModel('rollback', 'preserved-key')
+  const failed = spyOn(credentials, 'writeProviderCredentials').mockRejectedValueOnce(new Error('Storage failed'))
+  try {
+    await expect(migrateProviderConnections(getDb())).rejects.toThrow('Storage failed')
+    expect(await getDb().select().from(providerConnectionsTable)).toEqual([])
+    expect(await getDb().select().from(providerConnectionSecretsTable)).toEqual([])
+    expect(await getDb().select().from(modelsSecretsTable).get()).toMatchObject({ apiKey: 'preserved-key' })
+    expect(await getDb().select().from(modelsTable).get()).toMatchObject({ providerConnectionId: null, url })
+  } finally {
+    failed.mockRestore()
   }
 })

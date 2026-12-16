@@ -10,6 +10,7 @@ import type { PluggableList } from 'unified'
 
 import { blockHasMath, type IncrementalMarkdownState, parseMarkdownIntoBlocksIncremental } from './markdown-blocks'
 import { markdownComponents, markdownUrlTransform } from './markdown-utils'
+import { markdownImageComponents } from './markdown-image'
 
 // remark-gfm is small and used by every block, so it stays statically imported.
 // remark-math + rehype-katex + the KaTeX stylesheet (~70KB gzip) are lazy-loaded
@@ -78,7 +79,11 @@ const MemoizedMarkdownBlock = memo(
   ({ content, isCode, components }: { content: string; isCode: boolean; components: Components }) => {
     const hasMath = useMemo(() => !isCode && blockHasMath(content), [content, isCode])
     const mathPlugins = useMathPlugins(hasMath)
-    const remarkPlugins: PluggableList = mathPlugins ? [remarkGfm, mathPlugins.remark] : [remarkGfm]
+    // Single tildes stay literal so ranges like `5~10` are not struck through.
+    const remarkPlugins: PluggableList = [
+      [remarkGfm, { singleTilde: false }],
+      ...(mathPlugins ? [mathPlugins.remark] : []),
+    ]
     const rehypePlugins: PluggableList = mathPlugins ? [mathPlugins.rehype] : []
     return (
       <div className="overflow-x-scroll">
@@ -118,7 +123,10 @@ export const MemoizedMarkdown = memo(({ content, id, components }: MemoizedMarkd
     parseStateRef.current = state
     return blocks
   }, [content])
-  const resolvedComponents = components ?? markdownComponents
+  const resolvedComponents = useMemo(
+    () => ({ ...(components ?? markdownComponents), ...markdownImageComponents }),
+    [components],
+  )
 
   return (
     <div

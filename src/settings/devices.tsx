@@ -3,15 +3,17 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { Smartphone } from 'lucide-react'
 import { useDatabase } from '@/contexts'
 import { getAllDevices, getPendingDevices, type Device } from '@/dal'
 import { getDeviceId } from '@/lib/auth-token'
 import { PageHeader } from '@/components/ui/page-header'
-import { ApproveDeviceDialog } from '@/components/approve-device-dialog'
+import { ApproveDeviceDialog } from '@/components/approve-device'
 import { RevokeDeviceDialog } from '@/components/revoke-device-dialog'
 import { RemoveBridgeDialog } from '@/components/remove-bridge-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/empty-state'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
@@ -19,6 +21,7 @@ import { Link } from 'react-router'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useApproveDevice } from '@/hooks/use-approve-device'
+import { useDeviceKeyTrust } from '@/hooks/use-e2ee-ready'
 import { useDenyDevice } from '@/hooks/use-deny-device'
 import { useRefreshKeys, useRevokeDevice } from '@/hooks/use-revoke-device'
 import { useFinishLockout, useLockoutPending } from '@/hooks/use-lockout-pending'
@@ -64,6 +67,8 @@ type PendingDeviceRowProps = {
   isApprovingThisDevice: boolean
   isDenyPending: boolean
   isDenyingThisDevice: boolean
+  /** This device's account key is unverified, so it must not approve anyone. */
+  approveBlocked: boolean
   onApprove: () => void
   onDeny: () => void
 }
@@ -75,11 +80,13 @@ const PendingDeviceRow = ({
   isApprovingThisDevice,
   isDenyPending,
   isDenyingThisDevice,
+  approveBlocked,
   onApprove,
   onDeny,
 }: PendingDeviceRowProps) => {
   const { t } = useLingui()
   const deviceName = device.name
+  const blockedReasonId = `approve-blocked-${device.id}`
 
   return (
     <DeviceCard>
@@ -89,6 +96,14 @@ const PendingDeviceRow = ({
           <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
             <Trans>Waiting for approval</Trans>
           </p>
+          {approveBlocked && (
+            <p id={blockedReasonId} className="text-[length:var(--font-size-sm)] text-muted-foreground">
+              <Trans>
+                This device can't approve other devices because its encryption keys couldn't be verified. Approve from a
+                device that was trusted before.
+              </Trans>
+            </p>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2 md:flex md:shrink-0">
           <Button
@@ -105,8 +120,9 @@ const PendingDeviceRow = ({
           <Button
             size="sm"
             aria-label={t`Approve ${deviceName}`}
+            aria-describedby={approveBlocked ? blockedReasonId : undefined}
             onClick={onApprove}
-            disabled={isApprovePending}
+            disabled={isApprovePending || approveBlocked}
             isLoading={isApprovingThisDevice}
             loadingLabel={t`Approving…`}
           >
@@ -327,6 +343,7 @@ export default function DevicesSettingsPage() {
 
   const awaitingLockout = useLockoutPending()
   const finishLockoutMutation = useFinishLockout()
+  const { unverified } = useDeviceKeyTrust()
 
   const visibleDevices = devices.filter((d) => {
     if (d.revokedAt != null) {
@@ -463,6 +480,7 @@ export default function DevicesSettingsPage() {
                   }
                   isDenyPending={denyMutation.isPending}
                   isDenyingThisDevice={isMutatingDevice(denyMutation, device.id)}
+                  approveBlocked={unverified}
                   onApprove={() =>
                     setConfirmationTarget({ action: 'approve', deviceId: device.id, device: { ...device } })
                   }
@@ -479,9 +497,7 @@ export default function DevicesSettingsPage() {
           <Trans>Loading devices…</Trans>
         </p>
       ) : visibleDevices.length === 0 ? (
-        <p className="text-muted-foreground py-4">
-          <Trans>No devices yet. Sign in with sync to see devices here.</Trans>
-        </p>
+        <EmptyState icon={Smartphone} title={t`No devices yet. Sign in with sync to see devices here.`} />
       ) : (
         <section className="flex flex-col gap-2">
           {hasPendingDevices && (
@@ -518,12 +534,17 @@ export default function DevicesSettingsPage() {
         device={confirmationTarget?.action === 'approve' ? confirmationTarget.device : null}
         open={confirmationTarget?.action === 'approve'}
         onOpenChange={(open) => !open && setConfirmationTarget(null)}
-        onConfirm={async (fingerprint) => {
+        onConfirm={async (confirmation) => {
           if (confirmationTarget?.action !== 'approve') {
             return
           }
-          await approveMutation.mutateAsync({ device: confirmationTarget.device, fingerprint })
+          await approveMutation.mutateAsync({ device: confirmationTarget.device, confirmation })
           setConfirmationTarget(null)
+        }}
+        onDeny={() => {
+          if (confirmationTarget?.action === 'approve') {
+            setConfirmationTarget({ action: 'deny', deviceId: confirmationTarget.device.id })
+          }
         }}
         isPending={approveMutation.isPending}
       />

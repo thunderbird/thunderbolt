@@ -6,7 +6,7 @@ import { useIsMobile, useIsNativeMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, m, type Transition } from 'framer-motion'
 import { Loader2 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useChatScrollHandler } from '@/chats/use-chat-scroll-handler'
 import { useScrollToMessage } from '@/chats/use-scroll-to-message'
 import { loadChatMessageList } from './chat-messages-loader'
@@ -23,9 +23,15 @@ import { AppLogo } from '../app-logo'
 import { getGreeting } from './chat-ui-greeting'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
+import { useOpenRequestedSkillView } from '@/skills/use-open-requested-skill-view'
 
 const MiniAppApprovalHost = lazy(() =>
   import('@/mini-apps/mini-app-approval-host').then((module) => ({ default: module.MiniAppApprovalHost })),
+)
+
+// Like the Mini App prompt below: only a chat whose agent asked to delete a skill loads the warning.
+const SkillDeletePrompt = lazy(() =>
+  import('@/skills/skill-delete-prompt').then((module) => ({ default: module.SkillDeletePrompt })),
 )
 
 const ChatMessageList = lazy(() => loadChatMessageList().then((module) => ({ default: module.ChatMessageList })))
@@ -49,7 +55,14 @@ const EmptyChatGreeting = () => {
 
 export default function ChatUI() {
   const { i18n, t } = useLingui()
-  const { chatInstance, miniAppApprovalQueue, awaitingSyncedMessages } = useCurrentChatSession()
+  const {
+    id: chatThreadId,
+    chatInstance,
+    miniAppApprovalQueue,
+    skillDeleteQueue,
+    awaitingSyncedMessages,
+  } = useCurrentChatSession()
+  useOpenRequestedSkillView(chatThreadId)
   const modelNeedsSetup = useModelNeedsSetup()
 
   // ChatUI only needs the structural "are there any messages" signal (to switch
@@ -76,6 +89,7 @@ export default function ChatUI() {
 
   const {
     isAtBottom,
+    scrollContainer,
     scrollContainerRef,
     scrollHandlers,
     scrollTargetRef,
@@ -84,20 +98,7 @@ export default function ChatUI() {
     scrollToMessage,
   } = useChatScrollHandler()
 
-  // Track the scroll container element as state (not just via the hook's
-  // callback ref) so `useScrollToMessage`'s wait-for-element effect re-runs
-  // when the container attaches. Compose with the hook's ref so auto-scroll
-  // still owns the element too.
-  const [scrollContainerEl, setScrollContainerEl] = useState<HTMLDivElement | null>(null)
-  const setScrollContainer = useCallback(
-    (el: HTMLDivElement | null) => {
-      setScrollContainerEl(el)
-      scrollContainerRef(el)
-    },
-    [scrollContainerRef],
-  )
-
-  useScrollToMessage({ scrollContainer: scrollContainerEl, scrollToMessage, messages })
+  useScrollToMessage({ scrollContainer, scrollToMessage, messages })
 
   const { isMobile } = useIsMobile()
   const isNativeMobile = useIsNativeMobile()
@@ -139,7 +140,7 @@ export default function ChatUI() {
                   animation). Slide the list itself up instead, matching the
                   composer tween, so mobile mirrors the desktop motion. */}
               <m.div
-                ref={setScrollContainer}
+                ref={scrollContainerRef}
                 {...scrollHandlers}
                 initial={{ opacity: 0, y: isMobile ? 24 : 0 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -224,6 +225,12 @@ export default function ChatUI() {
             </AnimatePresence>
             <div className="w-full max-w-[696px] min-w-[268px]">
               <PermissionDialogHost />
+              {/* The head of the queue is on screen; the rest wait their turn. */}
+              {skillDeleteQueue[0] && (
+                <Suspense fallback={null}>
+                  <SkillDeletePrompt key={skillDeleteQueue[0].id} pending={skillDeleteQueue[0]} />
+                </Suspense>
+              )}
               {/* Mini App code is kept out of the chat bundle: `ChatUI` is on the
                   landing path, and a static import put the approval prompt —
                   and everything it reaches — into the entry chunk for every

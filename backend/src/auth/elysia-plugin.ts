@@ -2,23 +2,41 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getSettings, isRequestOriginAllowed } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import { getDeviceById } from '@/dal/devices'
+import { sessionRejectedCode } from '@shared/session-rejected'
+import { setAuditApiKey } from '@/identity/audit/request-context'
+import { createSharedLock, isPostgres } from '@/identity/scim/concurrency'
+import { createScimRequestHandler, isScimPath } from '@/identity/scim/request'
+import { extractClientIp } from '@/utils/request'
 import { APIError } from 'better-auth'
 import { Elysia, type AnyElysia } from 'elysia'
 import { type Auth, createAuth } from './auth'
 import { authBasePath, getSessionPath, passkeyVerifyPaths } from './paths'
 
 /**
- * Resolve a session while translating credential rejection into an unauthenticated result.
+ * Resolve a session while translating credential rejection into an unauthenticated result, and
+ * record for audit the API key the session came from, if any.
  *
  * Exported because a route that calls `auth.api.getSession` directly does not
  * get this: Better Auth *throws* an `APIError` for a rejected credential — a
  * stray `x-api-key` trips its before-hook — and an unhandled throw reaches the
  * error handler as a 500 rather than the 401 it is. Any route resolving its own
  * session should come through here.
+ *
+ * With `x-api-key` present, the api-key plugin answers with a session whose id is the key's id,
+ * so the audit events the key's owner causes in this request carry `metadata.apiKeyId`.
  */
 export const resolveAuthSession = async (auth: Auth, headers: Headers) => {
+  const session = await getSessionOrNull(auth, headers)
+  if (session && headers.has('x-api-key')) {
+    setAuditApiKey({ id: session.session.id, userId: session.user.id })
+  }
+  return session
+}
+
+const getSessionOrNull = async (auth: Auth, headers: Headers) => {
   try {
     return await auth.api.getSession({ headers })
   } catch (error) {
@@ -34,16 +52,25 @@ export const resolveAuthSession = async (auth: Auth, headers: Headers) => {
  * Reusable auth macro plugin. Use with `{ auth: true }` on routes
  * to require authentication and get typed `user`/`session` on context.
  */
-export const createAuthMacro = (auth: Auth) =>
-  new Elysia({ name: 'auth-macro' }).macro({
+export const createAuthMacro = (auth: Auth) => {
+  const settings = getSettings()
+  return new Elysia({ name: 'auth-macro' }).macro({
     auth: {
-      async resolve({ status, request: { headers } }) {
-        const session = await resolveAuthSession(auth, headers)
+      async resolve({ status, request }) {
+        // In SSO builds the session is a `SameSite=Lax` cookie, which a browser attaches to
+        // form posts and `text/plain` fetches from any same-site origin (a Mini App on a
+        // sibling subdomain). Neither is preflighted, so CORS never refuses them; this does.
+        // A request without `Origin` (the CLI, server-to-server callers) passes as before.
+        if (!isRequestOriginAllowed(request, settings)) {
+          return status(403, { code: 'ORIGIN_NOT_ALLOWED' })
+        }
+
+        const session = await resolveAuthSession(auth, request.headers)
 
         if (!session?.user) {
           // The code tells the client this 401 is ours, not an upstream provider's
           // relayed through the proxy, so it can treat the session as gone.
-          return status(401, { code: 'UNAUTHENTICATED' })
+          return status(401, { code: sessionRejectedCode })
         }
 
         return {
@@ -53,6 +80,7 @@ export const createAuthMacro = (auth: Auth) =>
       },
     },
   })
+}
 
 // Better Auth adds the `__Secure-` prefix whenever cookies are secure (HTTPS or
 // production), so both spellings must match.
@@ -160,6 +188,14 @@ const isRevokedDeviceSessionCheck = async (database: typeof DbType, request: Req
 /** Create a Better Auth plugin for Elysia with the provided database. */
 export const createBetterAuthPlugin = (database: typeof DbType, ipRateLimit?: AnyElysia) => {
   const auth = createAuth(database)
+  const settings = getSettings()
+  const handleScim = createScimRequestHandler({
+    handler: auth.handler,
+    database,
+    rateLimit: { enabled: settings.rateLimitEnabled },
+    // PGlite runs in one process, where the in-process lock already covers every write.
+    sharedLock: isPostgres(database) ? createSharedLock(database) : undefined,
+  })
 
   const plugin = new Elysia({ name: 'better-auth' })
   if (ipRateLimit) {
@@ -172,11 +208,15 @@ export const createBetterAuthPlugin = (database: typeof DbType, ipRateLimit?: An
   // path like /v1/x/v1/api/auth/sign-in/anonymous reach it and skip the path-keyed limits.
   plugin.all(
     '/api/auth/*',
-    async ({ request, status }) => {
+    async ({ request, status, server }) => {
+      const { pathname } = new URL(request.url)
+      if (isScimPath(pathname)) {
+        const socketIp = server?.requestIP(request)?.address || 'unknown'
+        return handleScim(request, extractClientIp(request.headers, socketIp, settings.trustedProxy))
+      }
       if (await isRevokedDeviceSessionCheck(database, request)) {
         return status(403, { code: 'DEVICE_DISCONNECTED' })
       }
-      const { pathname } = new URL(request.url)
       if (!pathname.includes('/passkey/')) {
         return auth.handler(request)
       }

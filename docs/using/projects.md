@@ -21,7 +21,7 @@ Instructions are plain prose, for example: `Reply in British English. Prefer bul
 
 ## What a chat gets from its project
 
-Every message in a chat carries the project's name and instructions, alongside the rest of the chat's context, once there are instructions to carry. On a tool-capable model the assistant can also keyword-search the project's other chats when you refer back to an earlier conversation. Beyond those two things the chats stay separate: nothing from one chat is pasted into another automatically, and the model sees another conversation only if it searches for it.
+Every message in a chat carries the project's name and instructions, alongside the rest of the chat's context, once there are instructions to carry. On a tool-capable model the assistant can also keyword-search the project's other chats when you refer back to an earlier conversation. Beyond those two things the chats stay separate: nothing from one chat is pasted into another automatically, and the model sees another conversation only if it searches for it. [Saved memory](./memory.md) is the exception. It belongs to your account rather than to a project, so while it is on, every chat with the Thunderbolt agent, in a project or not, can use the same saved facts.
 
 ## Add chats to a project
 
@@ -40,6 +40,8 @@ When a chat is in a project, ask something like "what did we decide about pricin
 - The current chat is excluded, since its history is already in view.
 - Chats outside the project are never searched.
 - Results are excerpts with the source chat named, not whole transcripts.
+
+This project search is used only while **Reference earlier chats** is off. With it on, the assistant searches all your chats instead, including this project's. See [Memory](./memory.md#reference-earlier-chats).
 
 ## Files and documents
 

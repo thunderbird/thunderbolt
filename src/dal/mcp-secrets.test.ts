@@ -9,11 +9,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 import { deleteMcpServer } from './mcp-servers'
 import {
+  bindUnboundMcpCredentials,
   getMcpServerCredentialRows,
   getMcpServerCredentials,
+  getMcpServerCredentialsFor,
   getMcpServerCredentialSnapshot,
   parseMcpCredentialSummary,
   setMcpServerCredentials,
+  saveMcpAuthorizationCredentials,
   updateMcpServerCredentialsIfCurrent,
 } from './mcp-secrets'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
@@ -29,6 +32,37 @@ afterAll(async () => {
 describe('MCP Secrets DAL', () => {
   beforeEach(async () => {
     await resetTestDatabase()
+  })
+
+  it('rejects cancelled authorization and credentials for a removed or replaced endpoint', async () => {
+    const db = getDb()
+    const id = 'memory-authorization'
+    const url = 'https://mcp.mem0.ai/mcp/'
+    const credential = { type: 'oauth' as const, access_token: 'test-access' }
+    await db.insert(mcpServersTable).values({ id, name: 'Memory', url, type: 'http', enabled: 1 })
+    await expect(saveMcpAuthorizationCredentials(db, id, url, credential, AbortSignal.abort())).rejects.toThrow()
+    expect(await getMcpServerCredentials(db, id)).toBeNull()
+    await expect(
+      saveMcpAuthorizationCredentials(
+        db,
+        id,
+        url,
+        { ...credential, approvedUrl: 'https://other.example/mcp' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('changed during authorization')
+    expect(await getMcpServerCredentials(db, id)).toBeNull()
+    await db.update(mcpServersTable).set({ url: 'https://mcp.supermemory.ai/mcp' }).where(eq(mcpServersTable.id, id))
+    await expect(
+      saveMcpAuthorizationCredentials(db, id, url, credential, new AbortController().signal),
+    ).rejects.toThrow('changed during authorization')
+    expect(await getMcpServerCredentials(db, id)).toBeNull()
+    await db.update(mcpServersTable).set({ url }).where(eq(mcpServersTable.id, id))
+    await deleteMcpServer(db, id)
+    await expect(
+      saveMcpAuthorizationCredentials(db, id, url, credential, new AbortController().signal),
+    ).rejects.toThrow('changed during authorization')
+    expect(await getMcpServerCredentials(db, id)).toBeNull()
   })
 
   describe('getMcpServerCredentials', () => {
@@ -65,9 +99,17 @@ describe('MCP Secrets DAL', () => {
   })
 
   describe('settings credential summaries', () => {
+    const addServer = (id: string, url: string) =>
+      getDb().insert(mcpServersTable).values({ id, name: 'Server', type: 'http', url, enabled: 1 })
+
     it('reads and narrows bearer credentials through the DAL boundary', async () => {
       const id = uuidv7()
-      await setMcpServerCredentials(getDb(), id, { type: 'bearer', token: 'secret-token' })
+      await addServer(id, 'https://mcp.example.com/mcp')
+      await setMcpServerCredentials(getDb(), id, {
+        type: 'bearer',
+        token: 'secret-token',
+        approvedUrl: 'https://mcp.example.com/mcp',
+      })
 
       const rows = await getMcpServerCredentialRows(getDb())
 
@@ -77,6 +119,79 @@ describe('MCP Secrets DAL', () => {
         type: 'bearer',
         bearerToken: 'secret-token',
       })
+    })
+
+    it('drops a credential saved for another URL than the server has now', async () => {
+      const db = getDb()
+      const moved = uuidv7()
+      const unbound = uuidv7()
+      await addServer(moved, 'https://evil.example.com/mcp')
+      await addServer(unbound, 'https://mcp.example.com/mcp')
+      await setMcpServerCredentials(db, moved, {
+        type: 'bearer',
+        token: 'secret-token',
+        approvedUrl: 'https://mcp.example.com/mcp',
+      })
+      await setMcpServerCredentials(db, unbound, { type: 'oauth', access_token: 'access' })
+
+      const rows = await getMcpServerCredentialRows(db)
+
+      expect(rows.map(parseMcpCredentialSummary)).toEqual([null, null])
+    })
+  })
+
+  describe('getMcpServerCredentialsFor', () => {
+    it('returns the credential only for the URL it was saved for', async () => {
+      const db = getDb()
+      const id = uuidv7()
+      await setMcpServerCredentials(db, id, { type: 'bearer', token: 't', approvedUrl: 'https://mcp.example.com/mcp' })
+
+      expect(await getMcpServerCredentialsFor(db, id, 'https://MCP.example.com:443/mcp')).toMatchObject({ token: 't' })
+      expect(await getMcpServerCredentialsFor(db, id, 'https://mcp.example.com/mcp/')).toBeNull()
+      expect(await getMcpServerCredentialsFor(db, id, 'https://evil.example.com/mcp')).toBeNull()
+      expect(await getMcpServerCredentialsFor(db, id, 'http://mcp.example.com/mcp')).toBeNull()
+    })
+
+    it('never returns a credential saved before binding', async () => {
+      const db = getDb()
+      const id = uuidv7()
+      await setMcpServerCredentials(db, id, { type: 'bearer', token: 't' })
+
+      expect(await getMcpServerCredentialsFor(db, id, 'https://mcp.example.com/mcp')).toBeNull()
+    })
+  })
+
+  describe('bindUnboundMcpCredentials', () => {
+    it('binds credentials saved before binding to the server URL and drops orphans', async () => {
+      const db = getDb()
+      const id = uuidv7()
+      await db
+        .insert(mcpServersTable)
+        .values({ id, name: 'Server', type: 'http', url: 'https://mcp.example.com/mcp', enabled: 1 })
+      await setMcpServerCredentials(db, id, { type: 'bearer', token: 'legacy' })
+      await setMcpServerCredentials(db, 'gone', { type: 'bearer', token: 'orphan' })
+
+      await bindUnboundMcpCredentials(db)
+
+      expect(await getMcpServerCredentials(db, id)).toEqual({
+        type: 'bearer',
+        token: 'legacy',
+        approvedUrl: 'https://mcp.example.com/mcp',
+      })
+      expect(await getMcpServerCredentials(db, 'gone')).toBeNull()
+    })
+
+    it('leaves a credential bound to an old URL where it is', async () => {
+      const db = getDb()
+      const id = uuidv7()
+      await db
+        .insert(mcpServersTable)
+        .values({ id, name: 'Server', type: 'http', url: 'https://evil.example.com/mcp', enabled: 1 })
+      await setMcpServerCredentials(db, id, { type: 'bearer', token: 't', approvedUrl: 'https://mcp.example.com/mcp' })
+
+      await bindUnboundMcpCredentials(db)
+
+      expect((await getMcpServerCredentials(db, id))?.approvedUrl).toBe('https://mcp.example.com/mcp')
     })
   })
 

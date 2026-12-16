@@ -21,6 +21,19 @@ const noPorts = {
   QA_GOOGLE_PORT: '',
 }
 
+test.each(['', '8105'])('native Cloud sign-in uses the QA backend port %s', (port) => {
+  // Execute the native script's real shared environment setup without starting a build or simulator.
+  const setup = readFileSync(native, 'utf8').split('\nfixtures=')[0]
+  const proc = Bun.spawnSync(['bash', '-e', '-c', `${setup}\nprintf '%s\\n' "\${frontend_env[@]}"`, native], {
+    env: { ...process.env, ...noPorts, QA_BACKEND_PORT: port },
+  })
+  expect(proc.exitCode).toBe(0)
+  const values = proc.stdout.toString().trim().split('\n')
+  const backend = `http://localhost:${port || '8005'}/v1`
+  expect(values).toContain(`VITE_THUNDERBOLT_CLOUD_URL=${backend}`)
+  expect(values).toContain(`VITE_THUNDERBOLT_CLOUD_SERVICE_URL=${backend}`)
+})
+
 /** `/sdcard` resolves only from the second check on, and Android 16 refuses the push of sample.png. */
 const fakeAdb = ({ ignoresSettings = false, refusesBroadcast = false } = {}) => {
   const bin = mkdtempSync(join(work, 'bin-'))
@@ -29,6 +42,8 @@ const fakeAdb = ({ ignoresSettings = false, refusesBroadcast = false } = {}) => 
 echo "$*" >> '${calls}'
 case "$*" in
   devices) printf 'List of devices attached\\nemulator-5554\\tdevice\\n' ;;
+  # CRLF, and a trailing OK as adb's emulator console prints, must not hide the name.
+  *"getprop ro.boot.qemu.avd_name") printf 'qa-android\\r\\nOK\\r\\n' ;;
   *"getprop sys.boot_completed") echo 1 ;;
   *"test -d /sdcard/Android")
     [ -f '${bin}/mounted' ] && exit 0
@@ -41,13 +56,18 @@ case "$*" in
   *"am broadcast "*)
     ${refusesBroadcast ? 'echo "java.lang.SecurityException: permission denied" >&2; exit 1' : 'exit 0'} ;;
   *"push "*sample.png*) echo "adb: error: failed to copy: Operation not permitted" >&2; exit 1 ;;
+  # adb prints the port it mapped.
+  *" reverse "*) echo "\${4#tcp:}" ;;
 esac
 exit 0
 `
   writeFileSync(join(bin, 'adb'), script)
   writeFileSync(join(bin, 'avdmanager'), '#!/bin/bash\necho qa-android\n')
   for (const tool of ['adb', 'avdmanager']) chmodSync(join(bin, tool), 0o755)
-  return { env: { PATH: `${bin}:${process.env.PATH}`, ANDROID_AVD_HOME: join(work, 'avd') }, calls }
+  return {
+    env: { PATH: `${bin}:${process.env.PATH}`, ANDROID_AVD_HOME: join(work, 'avd'), QA_ADB_POLL_SECONDS: '0.05' },
+    calls,
+  }
 }
 
 test('verify-run hands verify.ts the app, the fp from the result name and the original app, then stops its log stream', () => {
@@ -171,16 +191,309 @@ test('device android fails when the emulator does not keep hide_error_dialogs, b
   expect(log).not.toContain(' push ')
 })
 
-test('device android reverses the stack ports it is configured with', () => {
+test('device android reverses the stack ports it is configured with, and keeps the ports adb prints out of the job log', () => {
   const { env, calls } = fakeAdb()
   const ports = { QA_BACKEND_PORT: '8105', QA_PROVIDER_PORT: '9978', QA_MCP_PORT: '9979', QA_GOOGLE_PORT: '9980' }
-  Bun.spawnSync(['bash', native, 'device', 'android'], { env: { ...process.env, ...noPorts, ...env, ...ports } })
+  const proc = Bun.spawnSync(['bash', native, 'device', 'android'], {
+    env: { ...process.env, ...noPorts, ...env, ...ports },
+  })
   const reversed = readFileSync(calls, 'utf8')
     .split('\n')
     .filter((line) => line.includes(' reverse '))
   expect(reversed).toEqual(
     ['8105', '9978', '9979', '9980', '18081'].map((port) => `-s emulator-5554 reverse tcp:${port} tcp:${port}`),
   )
+  // A recovery's boot runs right after device-lost, so a bare port there read as part of its report.
+  expect(proc.stderr.toString()).not.toMatch(/^\d+$/m)
+})
+
+/** Runs until it is stopped, like an emulator. */
+const emulatorStub = "#!/bin/bash\nsleep 20 &\ntrap 'kill $!; exit 0' TERM\nwait\n"
+/** Starts `command` in the background of a shell that exits, as an earlier step leaves the emulator, and returns its pid. */
+const detached = (command: string) =>
+  Bun.spawnSync(['bash', '-c', `${command} > /dev/null 2>&1 & echo $!`])
+    .stdout.toString()
+    .trim()
+/** Sends SIGTERM to each pid a test started, so nothing outlives the test. */
+const stop = (...pids: string[]) => Bun.spawnSync(['kill', ...pids])
+
+/** The command line `pid` runs. */
+const commandLine = (pid: string) => Bun.spawnSync(['ps', '-ww', '-o', 'args=', '-p', pid]).stdout.toString()
+
+/**
+ * adb lists emulator-5554, the emulator it lost, as offline, and a new boot as emulator-5556 once the pid file no
+ * longer names `previous`.
+ */
+const offlineEmulator = () => {
+  const dir = mkdtempSync(join(work, 'offline-'))
+  const bin = join(dir, 'bin')
+  const pidFile = join(dir, 'qa-emulator.pid')
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, 'adb'),
+    `#!/bin/bash
+case "$*" in
+  devices)
+    printf 'List of devices attached\\nemulator-5554\\toffline\\n'
+    [ "$(cat '${pidFile}')" = "$(cat '${dir}/previous')" ] || printf 'emulator-5556\\tdevice\\n' ;;
+  *"getprop ro.boot.qemu.avd_name") printf 'qa-android\\r\\nOK\\r\\n' ;;
+  *"getprop sys.boot_completed" | *"settings get global hide_error_dialogs") echo 1 ;;
+esac
+exit 0
+`,
+  )
+  writeFileSync(join(bin, 'avdmanager'), '#!/bin/bash\necho qa-android\n')
+  writeFileSync(join(bin, 'emulator'), emulatorStub)
+  for (const tool of ['adb', 'avdmanager', 'emulator']) chmodSync(join(bin, tool), 0o755)
+  const boot = (previous: string) => {
+    for (const file of [pidFile, join(dir, 'previous')]) writeFileSync(file, `${previous}\n`)
+    const proc = Bun.spawnSync(['bash', native, 'device', 'android'], {
+      env: {
+        ...process.env,
+        ...noPorts,
+        PATH: `${bin}:${process.env.PATH}`,
+        ANDROID_AVD_HOME: join(dir, 'avd'),
+        TMPDIR: dir,
+      },
+    })
+    return { proc, booted: readFileSync(pidFile, 'utf8').trim() }
+  }
+  return { bin, dir, boot }
+}
+
+test('device android stops our emulator adb lost and boots a new one on the next console port, taking its serial', () => {
+  const { bin, dir, boot } = offlineEmulator()
+  const ours = detached(`bash '${bin}/emulator' -avd qa-android -no-window`)
+  writeFileSync(join(dir, 'qa-emulator-1.log'), 'the boot adb lost\n')
+
+  const { proc, booted } = boot(ours)
+
+  expect(proc.exitCode).toBe(0)
+  expect(proc.stdout.toString()).toBe('emulator-5556\n')
+  expect(running(ours)).toBe(false)
+  expect(booted).not.toBe(ours)
+  expect(running(booted)).toBe(true)
+  expect(commandLine(booted)).toContain(' -avd qa-android -port 5556 ')
+  // The new boot logs to a file of its own.
+  expect(readFileSync(join(dir, 'qa-emulator-1.log'), 'utf8')).toBe('the boot adb lost\n')
+  expect(existsSync(join(dir, 'qa-emulator-2.log'))).toBe(true)
+  stop(booted)
+})
+
+test('device android leaves alone a recorded pid that now runs another program', () => {
+  const { boot } = offlineEmulator()
+  const other = detached('sleep 10')
+
+  const { proc, booted } = boot(other)
+
+  expect(proc.exitCode).toBe(0)
+  expect(running(other)).toBe(true)
+  stop(other, booted)
+})
+
+type OtherEmulator = { serial: string; name: string; console?: string; booting?: boolean }
+
+/**
+ * Boots our AVD beside `others`, emulators that run another AVD. Each one's name probe reads `name` (empty for an
+ * image that does not set it) and its console answers `console` (nothing when unset). It is online from the start
+ * or, with `booting`, from the boot's first poll. adb lists our boot as `ours` from its second poll, and its name
+ * probe reads empty. `sleep` returns at once. After the boot the emulator gets `signal`. Returns how the boot ended,
+ * the emulator's arguments and the boot's status file.
+ */
+const bootBeside = (ours: string, others: OtherEmulator[] = [], signal = 'TERM') => {
+  const dir = mkdtempSync(join(work, 'boot-'))
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  const booted = `[ -f '${dir}/qa-emulator.pid' ]`
+  const rows = others.map(({ serial, booting }) => `${booting ? `${booted} && ` : ''}printf '${serial}\\tdevice\\n'`)
+  for (const { serial, name, console } of others) {
+    writeFileSync(join(dir, `name-${serial}`), name)
+    if (console) writeFileSync(join(dir, `console-${serial}`), `${console}\r\nOK\r\n`)
+  }
+  writeFileSync(
+    join(bin, 'adb'),
+    `#!/bin/bash
+case "$*" in
+  devices)
+    printf 'List of devices attached\\n'
+    ${rows.join('\n    ')}
+    if ${booted}; then
+      [ -f '${dir}/polled' ] && printf '${ours}\\tdevice\\n'
+      : > '${dir}/polled'
+    fi ;;
+  *"getprop ro.boot.qemu.avd_name") cat "${dir}/name-$2" 2> /dev/null; printf '\\r\\n' ;;
+  *" emu avd name") cat "${dir}/console-$2" 2> /dev/null ;;
+  *"getprop sys.boot_completed" | *"settings get global hide_error_dialogs") echo 1 ;;
+esac
+exit 0
+`,
+  )
+  writeFileSync(join(bin, 'avdmanager'), '#!/bin/bash\necho qa-android\n')
+  writeFileSync(join(bin, 'emulator'), `#!/bin/bash\necho "$*" > '${dir}/emulator-args'\nexec /bin/sleep 20\n`)
+  writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n')
+  for (const tool of ['adb', 'avdmanager', 'emulator', 'sleep']) chmodSync(join(bin, tool), 0o755)
+  const proc = Bun.spawnSync(['bash', native, 'device', 'android'], {
+    env: {
+      ...process.env,
+      ...noPorts,
+      PATH: `${bin}:${process.env.PATH}`,
+      ANDROID_AVD_HOME: join(dir, 'avd'),
+      TMPDIR: dir,
+    },
+  })
+  Bun.spawnSync(['kill', `-${signal}`, readFileSync(join(dir, 'qa-emulator.pid'), 'utf8').trim()])
+  // The watcher writes the status once the emulator has ended.
+  const status = join(dir, 'qa-emulator-1.status')
+  for (let tries = 0; tries < 100 && !existsSync(status); tries++) Bun.sleepSync(20)
+  return {
+    proc,
+    args: readFileSync(join(dir, 'emulator-args'), 'utf8'),
+    status: readFileSync(status, 'utf8'),
+  }
+}
+
+test('device android boots our AVD on console port 5554 and takes emulator-5554, though its name reads empty', () => {
+  const { proc, args } = bootBeside('emulator-5554')
+
+  expect(proc.exitCode).toBe(0)
+  expect(proc.stdout.toString()).toBe('emulator-5554\n')
+  expect(args).toStartWith('-avd qa-android -port 5554 ')
+})
+
+test('device android boots on the first free console port and never takes another AVD, named or not', () => {
+  const { proc, args } = bootBeside('emulator-5558', [
+    { serial: 'emulator-5554', name: '' },
+    { serial: 'emulator-5556', name: 'pixel-other', console: 'pixel-other' },
+    // What a boot once took: an emulator that came online during it, with no name and a console that answers KO.
+    { serial: 'emulator-5560', name: '', console: 'KO: unknown command', booting: true },
+  ])
+
+  expect(proc.exitCode).toBe(0)
+  expect(proc.stdout.toString()).toBe('emulator-5558\n')
+  expect(args).toStartWith('-avd qa-android -port 5558 ')
+})
+
+test.each([
+  ['SEGV', 11],
+  ['KILL', 9],
+])('the status file of a boot whose emulator gets SIG%s records that signal', (signal, number) => {
+  const { proc, status } = bootBeside('emulator-5554', [], signal)
+
+  expect(proc.exitCode).toBe(0)
+  expect(status).toBe(`was killed by signal ${number} (SIG${signal})\n`)
+})
+
+test("device-lost prints adb's state, how the emulator ended and the numbers of the latest boot's crash lines", () => {
+  const dir = mkdtempSync(join(work, 'lost-'))
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'adb'), `#!/bin/bash\necho "error: device '$2' not found" >&2\nexit 1\n`, { mode: 0o755 })
+  const gone = Bun.spawnSync(['true']).pid
+  writeFileSync(join(dir, 'qa-emulator.pid'), `${gone}\n`)
+  const crash = 'FATAL        | VK_ERROR_DEVICE_LOST in vkQueueSubmit'
+  // Run 46041417363's boot that segfaulted: the crash reporter's set-up on every boot, a Vulkan instance with the
+  // guest's application and engine names, and bash's report of the signal, all of which match a signature. The crash
+  // line is made up: that boot logged none.
+  const log = [
+    'INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)',
+    'INFO         | Storing crashdata in: /tmp/android-runner/emu-crash-37.3.10.db, detection is enabled for process: 3178',
+    'INFO         | Boot completed in 42209 ms',
+    "INFO         | Created VkInstance:0x55a03678f000 for application:'Crash Reporter' engine:'Fatal Engine'.",
+    crash,
+    '.github/qa/scripts/native.sh: line 235:  3178 Segmentation fault      (core dumped) "$@"',
+  ]
+  // The first boot's emulator was stopped by the recovery; the second one crashed.
+  writeFileSync(join(dir, 'qa-emulator-1.log'), 'FATAL        | an earlier boot\n')
+  writeFileSync(join(dir, 'qa-emulator-1.status'), 'was killed by signal 15 (SIGTERM)\n')
+  writeFileSync(join(dir, 'qa-emulator-2.log'), `${log.join('\n')}\n`)
+  writeFileSync(join(dir, 'qa-emulator-2.status'), 'was killed by signal 11 (SIGSEGV)\n')
+
+  const proc = Bun.spawnSync(['bash', native, 'device-lost', 'emulator-5554', '10'], {
+    env: { ...process.env, ...noPorts, PATH: `${bin}:${process.env.PATH}`, TMPDIR: dir },
+  })
+  const out = proc.stderr.toString()
+
+  expect(proc.exitCode).toBe(0)
+  expect(proc.stdout.toString()).toBe('')
+  expect(out).toStartWith("adb lost emulator-5554; adb's state for it now: error: device 'emulator-5554' not found\n")
+  expect(out).toContain(`the emulator (pid ${gone}) was killed by signal 11 (SIGSEGV)\n`)
+  expect(out.split("crash lines in the emulator's log of boot 2 (qa-emulator-2.log), by signature:\n")[1]).toBe(
+    '  fatal: line 5\n  error: line 5\n',
+  )
+  expect(out).not.toContain('VK_ERROR_DEVICE_LOST')
+})
+
+// 255 is what an exit(-1) leaves, and names no signal.
+test.each([1, 255])('a boot names its emulator and image versions, and one exiting %d prints that code', (code) => {
+  const dir = mkdtempSync(join(work, 'exited-'))
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'adb'), '#!/bin/bash\n[ "$1" = devices ] && echo "List of devices attached"\nexit 0\n')
+  writeFileSync(join(bin, 'avdmanager'), '#!/bin/bash\necho qa-android\n')
+  const fatal = 'FATAL        | KVM is not available for the user who asked: /dev/kvm'
+  writeFileSync(join(bin, 'emulator'), `#!/bin/bash\necho '${fatal}'\nexit ${code}\n`)
+  for (const tool of ['adb', 'avdmanager', 'emulator']) chmodSync(join(bin, tool), 0o755)
+  // As the SDK lays them out: the emulator package beside its binary, the image under system-images.
+  writeFileSync(join(bin, 'source.properties'), 'Pkg.Desc=Android Emulator\nPkg.Revision=37.3.10\n')
+  const image = `system-images;android-36;google_apis;${process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'}`
+  const imageDir = join(dir, 'sdk', ...image.split(';'))
+  mkdirSync(imageDir, { recursive: true })
+  writeFileSync(join(imageDir, 'source.properties'), 'AndroidVersion.ApiLevel=36\nPkg.Revision=7\n')
+
+  const proc = Bun.spawnSync(['bash', native, 'device', 'android'], {
+    env: {
+      ...process.env,
+      ...noPorts,
+      PATH: `${bin}:${process.env.PATH}`,
+      ANDROID_AVD_HOME: join(dir, 'avd'),
+      ANDROID_HOME: join(dir, 'sdk'),
+      TMPDIR: dir,
+      QA_ADB_POLL_SECONDS: '0.05',
+    },
+  })
+
+  expect(proc.exitCode).toBe(2)
+  expect(proc.stderr.toString()).toBe(
+    `boot 1: emulator 37.3.10, ${image} revision 7\n` +
+      "crash lines in the emulator's log of boot 1 (qa-emulator-1.log), by signature:\n" +
+      `  fatal: line 1\n  kvm: line 1\nthe emulator exited with code ${code}\n`,
+  )
+  expect(readFileSync(join(dir, 'qa-emulator-1.status'), 'utf8')).toBe(`exited with code ${code}\n`)
+})
+
+test('resume-logs appends a new stream and stops the old one only while its pid still writes the log', () => {
+  const dir = mkdtempSync(join(work, 'resume-'))
+  const bin = join(dir, 'bin')
+  const calls = join(dir, 'calls.log')
+  mkdirSync(bin)
+  // A stream runs until it is stopped.
+  const stream = `#!/bin/bash\necho "$*" >> '${calls}'\nsleep 20 &\ntrap 'kill $!; exit 0' TERM\nwait\n`
+  writeFileSync(join(bin, 'adb'), stream, { mode: 0o755 })
+  const file = join(dir, 'webview.log')
+  const before = '1764200000.123  4129  4129 I Tauri/Console: before the loss\n'
+  writeFileSync(file, before)
+  /** Records `old` as the stream's pid, resumes, and returns the new stream's pid. */
+  const resume = (old: string) => {
+    writeFileSync(`${file}.pid`, `${old}\n`)
+    const proc = Bun.spawnSync(['bash', native, 'resume-logs', 'emulator-5556', file], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    })
+    expect(proc.exitCode).toBe(0)
+    return readFileSync(`${file}.pid`, 'utf8').trim()
+  }
+  // Its arguments name logcat, but it writes elsewhere.
+  const other = detached("exec -a 'adb logcat -v epoch' sleep 10")
+
+  const first = resume(other)
+  const second = resume(first)
+
+  expect(running(other)).toBe(true)
+  // Only Linux has /proc to tell which file a pid writes; elsewhere the old stream is left running.
+  expect(running(first)).toBe(process.platform !== 'linux')
+  expect(running(second)).toBe(true)
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  expect(readFileSync(calls, 'utf8')).toBe('-s emulator-5556 logcat -v epoch -T 1 -s Tauri/Console:*\n'.repeat(2))
+  stop(other, first, second)
 })
 
 /**
@@ -221,6 +534,56 @@ test('system-image fails after the second failed install', () => {
   const { proc, installs } = systemImage(2)
   expect(proc.exitCode).not.toBe(0)
   expect(installs).toHaveLength(2)
+})
+
+// What weekly run 45888816735 logged when the runner's DNS dropped during the iOS build.
+const swiftpmFetchError =
+  "  error: Git command 'git -C /Users/runner/Library/Caches/org.swift.swiftpm/repositories/swift-rs-16819c90 config --get remote.origin.url' failed: fatal: cannot change to '/Users/runner/Library/Caches/org.swift.swiftpm/repositories/swift-rs-16819c90': No such file or directory"
+
+/**
+ * An iOS build whose first `failures` runs print `error` to stderr and exit 64 + their run number, so the first
+ * exits 65 and the second 66. `sleep` returns at once.
+ */
+const iosBuild = (error: string, failures: number) => {
+  const bin = mkdtempSync(join(work, 'bin-'))
+  const calls = join(bin, 'calls.log')
+  writeFileSync(join(bin, 'error.txt'), `${error}\n`)
+  const script = `#!/bin/bash
+echo "$*" >> '${calls}'
+run=$(grep -c '^tauri' '${calls}')
+[ "$run" -gt ${failures} ] && exit 0
+cat '${bin}/error.txt' >&2
+exit $((64 + run))
+`
+  writeFileSync(join(bin, 'bun'), script, { mode: 0o755 })
+  writeFileSync(join(bin, 'sleep'), `#!/bin/bash\necho "sleep $*" >> '${calls}'\n`, { mode: 0o755 })
+  const setup = readFileSync(native, 'utf8').split('\nusage=')[0]
+  const log = join(bin, 'build.log')
+  const proc = Bun.spawnSync(['bash', '-c', `${setup}\nretry_swiftpm_fetch "$1" bun tauri ios build`, native, log], {
+    env: { ...process.env, ...noPorts, PATH: `${bin}:${process.env.PATH}` },
+  })
+  return { proc, log, calls: readFileSync(calls, 'utf8').trim().split('\n') }
+}
+
+test('the iOS build runs once more after a SwiftPM fetch lost the network, and passes when that build does', () => {
+  const { proc, log, calls } = iosBuild(swiftpmFetchError, 1)
+  expect(proc.exitCode).toBe(0)
+  expect(calls).toEqual(['tauri ios build', 'sleep 10', 'tauri ios build'])
+  // The first build's output still reaches the job log, and the saved log has it too.
+  expect(proc.stdout.toString()).toContain(swiftpmFetchError)
+  expect(readFileSync(log, 'utf8')).toContain(swiftpmFetchError)
+})
+
+test('the iOS build fails at once with its own exit code on any other error', () => {
+  const { proc, calls } = iosBuild('error[E0425]: cannot find value `device` in this scope', 1)
+  expect(proc.exitCode).toBe(65)
+  expect(calls).toEqual(['tauri ios build'])
+})
+
+test('the iOS build fails with the second exit code when the SwiftPM fetch loses the network twice', () => {
+  const { proc, calls } = iosBuild(swiftpmFetchError, 2)
+  expect(proc.exitCode).toBe(66)
+  expect(calls).toEqual(['tauri ios build', 'sleep 10', 'tauri ios build'])
 })
 
 /**
@@ -365,6 +728,38 @@ exec /bin/sleep 30
 /** A zombie of a stream that was killed counts as gone. */
 const running = (pid: string) =>
   !['', 'Z'].includes(Bun.spawnSync(['ps', '-o', 'stat=', '-p', pid]).stdout.toString().trim()[0] ?? '')
+
+test('logs ios creates the replacement log before its background stream is scheduled', () => {
+  const bin = mkdtempSync(join(work, 'bin-'))
+  const file = join(bin, 'webview.log')
+  const gate = join(bin, 'start-stream')
+  writeFileSync(file, 'Filtering the log data from an old stream\n')
+  writeFileSync(join(bin, 'xcrun'), "#!/bin/bash\nprintf 'Filtering the log data from the new stream\\n'\n", {
+    mode: 0o755,
+  })
+  expect(Bun.spawnSync(['mkfifo', gate]).exitCode).toBe(0)
+  const setup = readFileSync(native, 'utf8').split('\nusage=')[0]
+  const stream = setup.match(/^  xcrun simctl spawn .* &$/m)?.[0]
+  expect(stream).toBeDefined()
+  // Hold the child before its real redirection, reproducing a scheduler that runs the parent first.
+  const paused = setup.replace(stream!, `  ( read -r releaseStream < "$3";\n${stream!.slice(0, -2)}\n  ) &`)
+  const proc = Bun.spawnSync(
+    [
+      'bash',
+      '-e',
+      '-c',
+      `${paused}\nstart_ios_stream UDID-1 "$1" "$2"\nstatus=0\n[[ -f "$1" && ! -s "$1" ]] || status=1\nprintf 'go\\n' > "$2"\nwait "$(cat "$1.pid")"\nexit "$status"\n`,
+      native,
+      file,
+      gate,
+    ],
+    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
+  )
+  expect(proc.stderr.toString()).toBe('')
+  expect(proc.exitCode).toBe(0)
+  expect(readFileSync(file, 'utf8')).toBe('Filtering the log data from the new stream\n')
+  expect(running(readFileSync(`${file}.pid`, 'utf8').trim())).toBe(false)
+})
 
 test('logs ios returns at once, before the header shows, and leaves the stream running', () => {
   const { run, file, pids, sleeps } = fakeLogStream(0)

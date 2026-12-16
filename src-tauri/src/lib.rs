@@ -6,6 +6,9 @@
 // The compiler can't see the usage, so we allow dead_code warnings
 pub mod agent_execution;
 mod agent_output_files;
+#[cfg(test)]
+mod app_commands;
+mod app_origin;
 #[cfg(desktop)]
 mod browser;
 #[cfg(desktop)]
@@ -23,18 +26,30 @@ mod browser_resize;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
+mod engine_support;
+#[cfg(test)]
+mod frame_origin_acl;
+mod navigation_guard;
 pub mod oauth_server;
 pub mod page_preview;
 pub mod platform_utils;
 #[cfg(desktop)]
 mod tray;
+mod webview_permissions;
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
+mod webview_recovery;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "ios"))]
 use tauri::Manager;
 
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = tauri::Builder::default();
+    let mut builder = webview_permissions::configure(tauri::Builder::default());
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        builder = webview_recovery::native::configure(builder);
+    }
 
     // Single-instance: focus existing window when a second instance is launched (desktop only)
     #[cfg(desktop)]
@@ -137,6 +152,8 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
                 commands::start_oauth_server,
                 commands::stop_oauth_server,
                 commands::install_thunderbolt_cli,
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                webview_recovery::native::retry_webview_after_crash,
             ];
             move |invoke| {
                 #[cfg(desktop)]
@@ -160,6 +177,9 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         builder = builder.plugin(tauri_plugin_devtools::init());
     }
+
+    // Keeps previews on web pages and main on the app (see navigation_guard).
+    builder = builder.plugin(navigation_guard::init());
 
     // macOS window vibrancy is configured declaratively in tauri.macos.conf.json
     // (`windowEffects: hudWindow` + `transparent` + `macOSPrivateApi` +

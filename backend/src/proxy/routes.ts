@@ -6,8 +6,10 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import {
+  BlockedUrlError,
   ensureHttps,
   isAllowedTestProxyTarget,
+  UnresolvableHostError,
   validateAndPin,
   type DnsLookup,
   type PinnedTls,
@@ -19,6 +21,7 @@ import {
   passthroughPrefix,
   passthroughPrefixCased,
   redirectStatuses,
+  targetErrorHeader,
   targetUrlHeader,
 } from '@shared/proxy-protocol'
 import { Elysia, type AnyElysia } from 'elysia'
@@ -32,7 +35,7 @@ import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } fr
  *  performs decompression and bears that risk for its own traffic. */
 const maxBodyBytes = 10 * 1024 * 1024
 const maxHops = 5
-const dnsTimeoutMs = 5_000
+const defaultDnsTimeoutMs = 5_000
 const streamCapBytes = 10 * 1024 * 1024
 const streamIdleMs = 30_000
 
@@ -45,7 +48,7 @@ const followRedirectsHeaderLower = followRedirectsHeader.toLowerCase()
 /** Race a promise against a DNS timeout. Throws `Error('DNS_TIMEOUT')` on expiry.
  *  Note: dns.promises.lookup does not honor an AbortSignal in Node 22, so this only
  *  unblocks the handler — the underlying lookup runs to completion in background. */
-const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
+const withDnsTimeout = <T>(p: Promise<T>, dnsTimeoutMs: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout>
   return Promise.race([
     p,
@@ -56,22 +59,28 @@ const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
 }
 
 /** DNS-pin a hop under the DNS timeout. Returns the fetch-ready pinned request, or the
- *  failure message (`'DNS_TIMEOUT'` on expiry) for the caller to map to a response. */
+ *  failure message (`'DNS_TIMEOUT'` on expiry) for the caller to map to a response, with
+ *  `targetFault` set when the target itself is at fault: a blocked address or a host that
+ *  does not exist, which answer the same way on the next try. */
 const pinHop = async (
   url: string,
   dnsLookup: DnsLookup | undefined,
-): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string }> => {
+  dnsTimeoutMs: number,
+): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string; targetFault: boolean }> => {
   try {
-    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup))
+    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup), dnsTimeoutMs)
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return {
+      error: err instanceof Error ? err.message : String(err),
+      targetFault: err instanceof BlockedUrlError || err instanceof UnresolvableHostError,
+    }
   }
 }
 
 const isPrintableAscii = (value: string) => /^[\x20-\x7E]*$/.test(value)
 
-const textResponse = (status: number, body: string): Response =>
-  new Response(body, { status, headers: { 'Content-Type': 'text/plain' } })
+const textResponse = (status: number, body: string, headers: Record<string, string> = {}): Response =>
+  new Response(body, { status, headers: { 'Content-Type': 'text/plain', ...headers } })
 
 /** Auto-upgrade `http://` URLs to `https://` and reject all other non-https schemes. */
 const normaliseTargetUrl = (raw: string): URL | { error: string } => {
@@ -166,10 +175,12 @@ export type CreateUniversalProxyRoutesOptions = {
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
   dnsLookup?: DnsLookup
+  /** How long a hop may spend resolving its host; tests shorten it. */
+  dnsTimeoutMs?: number
 }
 
 export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, dnsTimeoutMs = defaultDnsTimeoutMs } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const observability = options.observability ?? noopObservability
 
@@ -218,11 +229,20 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
             /** Build + emit a failure Response in one shot. Status is derived
              *  from the textResponse, so observability never disagrees with
              *  what the caller actually sees. */
-            const fail = (status: number, body: string, errorType: ProxyErrorType, targetUrl = ''): Response => {
-              const response = textResponse(status, body)
+            const fail = (
+              status: number,
+              body: string,
+              errorType: ProxyErrorType,
+              targetUrl = '',
+              headers: Record<string, string> = {},
+            ): Response => {
+              const response = textResponse(status, body, headers)
               emit({ response, targetUrl, bytesIn: 0, bytesOut: 0, errorType })
               return response
             }
+            /** A failure the target caused, marked so the caller can tell it from the proxy's own errors. */
+            const targetFail = (status: number, body: string, errorType: ProxyErrorType, targetUrl: string) =>
+              fail(status, body, errorType, targetUrl, { [targetErrorHeader]: 'true' })
 
             if (!allowedMethods.has(method)) {
               return fail(405, 'Method not allowed', 'invalid_target')
@@ -323,13 +343,14 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
 
             for (let hop = 0; hop <= maxHops; hop++) {
               // DNS-pin each hop so cross-origin redirects can't bypass SSRF.
-              const pinned = await pinHop(currentUrl, dnsLookup)
+              const pinned = await pinHop(currentUrl, dnsLookup, dnsTimeoutMs)
               if ('error' in pinned) {
                 const errorType = pinned.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf'
+                const failHop = pinned.targetFault ? targetFail : fail
                 if (hop === 0) {
-                  return fail(400, `Blocked: ${pinned.error}`, errorType, currentUrl)
+                  return failHop(400, 'Blocked: target could not be validated', errorType, currentUrl)
                 }
-                return fail(502, 'Bad gateway (SSRF or DNS error on redirect)', errorType, currentUrl)
+                return failHop(502, 'Bad gateway (SSRF or DNS error on redirect)', errorType, currentUrl)
               }
               const [pinnedUrl, pinnedExtraHeaders, pinnedTls] = pinned
 
@@ -457,7 +478,7 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               currentBufferedBody = nextBody
             }
 
-            return fail(502, 'Too many redirects', 'upstream_5xx', currentUrl)
+            return targetFail(502, 'Too many redirects', 'upstream_5xx', currentUrl)
           },
           { parse: 'none' },
         )

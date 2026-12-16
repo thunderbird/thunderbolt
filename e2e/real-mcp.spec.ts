@@ -25,6 +25,7 @@ test('the model calls an MCP tool through the proxy and displays its result', as
   await loginViaOidc(page)
   await page.goto('/settings/connections')
   await page.getByRole('button', { name: 'New Connection' }).click()
+  await page.getByRole('button', { name: 'MCP server' }).click()
   await page.getByPlaceholder('Server name (used to prefix tools)').fill('Test Echo')
   await page.getByPlaceholder('http://localhost:8000/mcp/').fill(mcpUrl)
   await page.getByRole('button', { name: 'Test connection' }).click()
@@ -47,10 +48,12 @@ test('the model calls an MCP tool through the proxy and displays its result', as
 
   await expect.poll(() => toolCalls.length, { timeout: 90_000 }).toBeGreaterThan(0)
   expect(toolCalls.some((body) => body.includes(marker))).toBe(true)
-  await expect(page.locator('.tool-invocation-card')).toBeVisible()
-  await page.locator('.tool-invocation-card').getByRole('button').first().click()
-  await page
-    .locator('.tool-invocation-card')
+  // The model loads the echo tool with `load_tools` first; if it writes text between the two calls they land
+  // in separate cards, and the echo call is in the last one.
+  const toolCard = page.locator('.tool-invocation-card').last()
+  await expect(toolCard).toBeVisible()
+  await toolCard.getByRole('button').first().click()
+  await toolCard
     .getByRole('region')
     .getByRole('button', { name: /Test Echo.*echo/i })
     .click()

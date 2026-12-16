@@ -55,8 +55,6 @@ Not what it stores. End-to-end encryption (E2EE) is always on, so the server hol
 | Custom agent names, URLs, and descriptions    |                                                  |
 | Setting values                                |                                                  |
 
-End-to-end encryption is in preview. It has not yet had a cryptography audit.
-
 ### Does my data leave my network?
 
 Sync and authentication stay inside your deployment, and prompts go wherever your chosen model lives. Web search reaches an external search provider, and only when the deployment sets `EXA_API_KEY` and the user leaves the **Thunderbolt** connection switched on.
@@ -72,7 +70,7 @@ Desktop and mobile call providers directly from the device by default. **Setting
 
 ### Are file attachments stored on the server?
 
-No. The file contents are held on the device. The file itself travels only in the request that answers that turn, though the text read out of it rides along in later messages in the same conversation. Nothing is written to your server or your database, so an attachment is not available on the user's other devices and is not included in a data export.
+No. The file contents are held on the device. The file itself travels only in the request that answers that turn, though the text read out of it rides along in later messages in the same conversation. Nothing is written to your server or your database, so an attachment is not available on the user's other devices. A data export does include it, and importing that file restores it.
 
 One exception: if you connect an external coding agent that stages files on its own service, that agent receives the file under its own retention rules, not Thunderbolt's.
 
@@ -100,7 +98,7 @@ Tinfoil is a confidential inference provider. Confidential means the model runs 
 
 ### Which models does a fresh install ship with?
 
-Three system-managed models: DeepSeek V4.1 Flash (the default on a new install), GLM 5.3, and Opus 5.5. The first two run in confidential enclaves; Opus 5.5 is routed to Anthropic.
+Four system-managed models: DeepSeek V4.1 Flash (the default on a new install), GLM 5.3, Kimi K3.1 Pro, and Opus 5.5. The first three run in confidential enclaves; Opus 5.5 is routed to Anthropic.
 
 A backend you host serves these only if you give it the matching keys.
 
@@ -109,7 +107,7 @@ ANTHROPIC_API_KEY=...
 TINFOIL_API_KEY=...
 ```
 
-Without them, the three entries still appear in the model list but every request to them fails. Add your own provider key or a local model instead.
+Without them, the four entries still appear in the model list but every request to them fails. Add your own provider key or a local model instead.
 
 ### Are there usage limits on system-managed models?
 
@@ -160,7 +158,7 @@ We don't test air-gapped operation today, so treat it as a pilot.
 
 ### How many devices can one account use?
 
-Ten active devices. Devices awaiting approval do not count against the limit.
+Ten active devices. Devices awaiting approval do not count against the limit, and recovering with your recovery phrase or a passkey is never blocked by it.
 
 ### What happens if a device is lost or stolen?
 

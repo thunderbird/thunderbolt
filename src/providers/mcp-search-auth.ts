@@ -61,7 +61,7 @@ export const mcpSearchCredentials = (
       clientId: credentials.clientId,
       issuer: credentials.issuer,
       tokenEndpoint: credentials.tokenEndpoint,
-      resource: resourceUrlFromServerUrl(searchMcpUrls[provider]).href,
+      resource: credentials.resource ?? resourceUrlFromServerUrl(searchMcpUrls[provider]).href,
       scope: credentials.scope,
     },
   }

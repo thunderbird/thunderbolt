@@ -23,11 +23,12 @@
  */
 
 import { isReasoningEffort } from '../../../shared/reasoning-effort.ts'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk'
 import type {
   Agent,
   AgentSideConnection,
+  AvailableCommand,
   SessionConfigOption,
   SetSessionConfigOptionRequest,
   SetSessionConfigOptionResponse,
@@ -52,12 +53,26 @@ import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agen
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
+import { settleCompaction } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
-import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
+import { summarizeWebUrl } from '../agent/webfetch.ts'
+import { sanitizePermissionText } from '../agent/terminal-text.ts'
+import type {
+  CompactionStatusListener,
+  HarnessRuntime,
+  PreparedPiBinding,
+  ProviderRuntime,
+} from '../provider-runtime/types.ts'
+import { parseSlashCommand, slashCommands } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
-import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
+import {
+  createCompactionToAcpTranslator,
+  createHarnessToAcpTranslator,
+  toAcpStopReason,
+  toToolKind,
+} from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
 
 /**
@@ -66,7 +81,15 @@ import type { SessionStore } from './session-store.ts'
  */
 export type ServeHarness = Pick<
   HarnessRuntime,
-  'subscribe' | 'registerToolCallGate' | 'prompt' | 'abort' | 'dispose' | 'reasoning'
+  | 'subscribe'
+  | 'registerToolCallGate'
+  | 'prompt'
+  | 'compact'
+  | 'onCompactionStatus'
+  | 'contextUsage'
+  | 'abort'
+  | 'dispose'
+  | 'reasoning'
 >
 
 /** Builds a {@link ServeHarness} for one disk-backed Pi session. */
@@ -99,12 +122,43 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
   throw failure
 }
 
+/**
+ * Leaves a stderr trace when an automatic compaction's failure was absorbed: the
+ * turn carries on near the context limit, and stdout is the JSON-RPC channel. A
+ * rethrown failure, including any manual `/compact` one, already reaches the
+ * client as the prompt's error.
+ */
+const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event) => {
+  if (event.status !== 'failed' || event.rethrown) return
+  console.warn('acp serve: automatic context compaction failed; keeping the current context', event.error)
+}
+
 /** Canonical UUID shape that `crypto.randomUUID()` mints for every `session/new`.
  *  A `session/resume` id is always a past mint, so a legitimate one matches; the
  *  guard exists because the resumed id is client-supplied (ACP `z.string()`) and
  *  flows into the on-disk path builder, which `path.join`s it — a crafted `..`
  *  id would escape the sessions root and overwrite an arbitrary `.jsonl`. */
 const sessionIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Resolve the launch directory to its real path and confirm both name the same
+ * directory. Older Bun releases read a `\` in a POSIX path as a separator, so
+ * `realpath('/w/a\\b')` returned `/w/a/b`, a different workspace.
+ *
+ * @param cwd - the directory `acp serve` was launched in
+ * @param resolveRealPath - real-path resolver; injected by tests, defaults to `realpath`
+ */
+export const resolveTrustedWorkspace = async (
+  cwd: string,
+  resolveRealPath: (path: string) => Promise<string> = realpath,
+): Promise<string> => {
+  const resolved = await resolveRealPath(cwd)
+  const [launch, canonical] = await Promise.all([stat(cwd), stat(resolved)])
+  if (launch.dev !== canonical.dev || launch.ino !== canonical.ino) {
+    throw new Error(`the real path of workspace '${cwd}' names a different directory`)
+  }
+  return resolved
+}
 
 /** The permission choices offered to the ACP client for a gated tool call.
  *  `allow-always` allows that tool for the rest of the session; the others are
@@ -114,6 +168,15 @@ const permissionOptions: PermissionOption[] = [
   { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },
   { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },
 ]
+
+/**
+ * Slash commands advertised to the client. The Thunderbolt app sends a
+ * `/compact` prompt only to agents that list `compact`, and the input hint lets
+ * it pass instructions after the command.
+ */
+export const serveCommands: AvailableCommand[] = slashCommands.flatMap(({ name, description, serveInputHint }) =>
+  serveInputHint === undefined ? [] : [{ name, description, input: { hint: serveInputHint } }],
+)
 
 /** Flatten an ACP prompt's content blocks into the plain text the harness takes.
  *  Only text blocks are kept — image/audio/resource blocks are not advertised in
@@ -151,7 +214,7 @@ const toToolCallResult = (
 /**
  * Register tool-permission gate. Reads auto-run only when their real path is
  * inside workspace, including in `yolo` mode. Outside reads always prompt;
- * mutating tools prompt unless `yolo` or session-allowed.
+ * `skill` always runs, and other tools prompt unless `yolo` or session-allowed.
  */
 const attachAcpPermissionGate = (
   harness: ServeHarness,
@@ -163,7 +226,7 @@ const attachAcpPermissionGate = (
   const sessionAllowed = new Set<string>()
 
   harness.registerToolCallGate(async ({ toolCallId, toolName, input }) => {
-    if (toolName === 'webfetch' || toolName === 'skill') return undefined
+    if (toolName === 'skill') return undefined
     if (isReadOnlyAgentTool(toolName)) {
       const path =
         typeof input === 'object' && input !== null && 'path' in input && typeof input.path === 'string'
@@ -174,10 +237,14 @@ const attachAcpPermissionGate = (
       return undefined
     }
 
+    const title =
+      toolName === 'webfetch'
+        ? `webfetch ${sanitizePermissionText(summarizeWebUrl(String(input.url ?? '')))}`
+        : toolName
     const { outcome } = await conn.requestPermission({
       sessionId,
       options: permissionOptions,
-      toolCall: { toolCallId, title: toolName, kind: toToolKind(toolName), rawInput: input, status: 'pending' },
+      toolCall: { toolCallId, title, kind: toToolKind(toolName), rawInput: input, status: 'pending' },
     })
     return toToolCallResult(outcome, toolName, sessionAllowed)
   })
@@ -204,7 +271,9 @@ export const createHarnessAgent = (
 ): Agent => {
   const sessions = new Map<SessionId, Session>()
   const pendingSessionChanges = new Map<SessionId, Promise<unknown>>()
-  const trustedWorkspace = realpath(config.cwd)
+  const trustedWorkspace = resolveTrustedWorkspace(config.cwd)
+  // Each session request awaits and reports the failure; this only stops an early rejection crashing the server.
+  trustedWorkspace.catch(() => {})
 
   // Release every session's execution environment when the connection ends, so
   // a dropped client never leaks the harness's temp dirs / shell. Deferred a
@@ -251,7 +320,27 @@ export const createHarnessAgent = (
     }
   }
 
-  const initialize = async (_params: InitializeRequest): Promise<InitializeResponse> => ({
+  // ACP lets an agent send `compaction_update` only to a client that advertised it.
+  let clientShowsCompaction = false
+  // Failures the client already shows as a failed compaction_update, so /compact
+  // does not report them a second time as a failed prompt.
+  const shownCompactionFailures = new WeakSet<Error>()
+
+  /**
+   * Report how full the session's context is, so the client's meter tracks each
+   * turn and compaction. Never rejects: a meter update must not decide a prompt's
+   * outcome, and a closed stream is ordinary teardown.
+   */
+  const reportUsage = async (sessionId: SessionId, harness: ServeHarness): Promise<void> => {
+    try {
+      const usage = await harness.contextUsage()
+      await conn.sessionUpdate({ sessionId, update: { sessionUpdate: 'usage_update', ...usage } })
+    } catch (error) {
+      if (!conn.signal.aborted) console.warn('Could not report ACP context usage:', toError(error).message)
+    }
+  }
+
+  const initializeResponse: InitializeResponse = {
     // We implement exactly one protocol version, so we always answer with it —
     // the only version we could honestly negotiate. A client that can't speak it
     // disconnects (per ACP initialization).
@@ -266,7 +355,12 @@ export const createHarnessAgent = (
       _meta: skillsCapabilityMeta,
     },
     authMethods: [],
-  })
+  }
+
+  const initialize = async (params: InitializeRequest): Promise<InitializeResponse> => {
+    clientShowsCompaction = Boolean(params.clientCapabilities?.session?.compaction)
+    return initializeResponse
+  }
 
   /** Per-session harness config rooted at server-owned launch directory. */
   const harnessConfigFor = (workspaceRoot: string, skills: readonly SkillDefinition[]): HarnessConfig => ({
@@ -306,9 +400,26 @@ export const createHarnessAgent = (
       // real signal that ends the run.
       void conn.sessionUpdate({ sessionId, update }).catch(() => {})
     })
+    const compactionTranslator = createCompactionToAcpTranslator((update) => {
+      void conn.sessionUpdate({ sessionId, update }).catch(() => {})
+    })
     const candidate: Session = { harness, unsubscribe: () => {} }
     try {
-      candidate.unsubscribe = harness.subscribe((event) => translator.handle(event))
+      const unsubscribes = [
+        harness.subscribe((event) => translator.handle(event)),
+        harness.onCompactionStatus((event, trigger) => {
+          warnOnAutomaticCompactionFailure(event, trigger)
+          if (clientShowsCompaction) {
+            compactionTranslator.handle(event)
+            if (event.status === 'failed') shownCompactionFailures.add(event.error)
+          }
+          // A manual `/compact` reports usage itself, before its prompt ends.
+          if (event.status === 'compacted' && trigger === 'automatic') void reportUsage(sessionId, harness)
+        }),
+      ]
+      candidate.unsubscribe = () => {
+        for (const unsubscribe of unsubscribes) unsubscribe()
+      }
       attachAcpPermissionGate(harness, conn, sessionId, config.yolo, workspaceRoot)
     } catch (error) {
       return rejectWiring(candidate, toError(error))
@@ -330,6 +441,23 @@ export const createHarnessAgent = (
       return rejectWiring(candidate, RequestError.internalError(undefined, `connection closed during ${phase}`))
     }
     sessions.set(sessionId, candidate)
+    // A macrotask, so the session/new or session/resume response is written
+    // first and the client knows the id this update addresses. That holds while
+    // nothing between here and the SDK queueing the response waits on a timer or
+    // I/O; the Thunderbolt app also keeps an update for a session it has not
+    // seen yet, so a late response would only delay the command list.
+    setTimeout(() => {
+      void conn
+        .sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+        })
+        .catch((error: unknown) => {
+          // A closed connection is ordinary teardown; anything else would
+          // silently hide /compact from the client, so say so.
+          if (!conn.signal.aborted) console.warn('Could not advertise ACP commands:', toError(error).message)
+        })
+    }, 0)
     return candidate
   }
 
@@ -416,12 +544,44 @@ export const createHarnessAgent = (
     })
   }
 
+  /**
+   * Run `/compact`. A client that shows compaction already has the summary, or
+   * the failure with its reason, from the compaction_update, so the prompt just
+   * ends. A conversation with nothing to summarize yet never requested one, so
+   * every client gets that as a reply: a JSON-RPC error reads as a failure to
+   * retry. Other errors thrown before a summary is requested still reject.
+   */
+  const compactCommand = async (
+    sessionId: SessionId,
+    harness: ServeHarness,
+    instructions: string | undefined,
+  ): Promise<PromptResponse> => {
+    try {
+      const outcome = await settleCompaction(harness.compact(instructions))
+      if (outcome.kind === 'cancelled') return { stopReason: 'cancelled' }
+      if (outcome.kind === 'compacted') await reportUsage(sessionId, harness)
+      if (outcome.kind === 'compacted' && clientShowsCompaction) return { stopReason: 'end_turn' }
+      await conn.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: outcome.text } },
+      })
+      return { stopReason: 'end_turn' }
+    } catch (error) {
+      if (error instanceof Error && shownCompactionFailures.has(error)) return { stopReason: 'end_turn' }
+      throw error
+    }
+  }
+
   const prompt = async (params: PromptRequest): Promise<PromptResponse> => {
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
     }
     const { harness } = requireSession(params.sessionId)
-    const result = await harness.prompt(promptText(params.prompt))
+    const text = promptText(params.prompt)
+    const parsed = parseSlashCommand(text)
+    if (parsed?.command.mode === 'compact') return compactCommand(params.sessionId, harness, parsed.args)
+    const result = await harness.prompt(text)
+    await reportUsage(params.sessionId, harness)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
     // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
     if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')

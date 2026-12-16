@@ -2,42 +2,48 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
+import type { ComponentProps } from 'react';
 import '../styles/marketing.css';
+import '@fontsource-variable/lora';
+import { getReleaseSnapshot } from '../server/release-snapshot';
+import { SiteHeader } from '../components/marketing/spark/site-header';
+import SiteFrame from './SiteFrame.astro';
+import SiteHead from '../components/SiteHead.astro';
 
 type Props = {
 	title?: string;
 	description?: string;
 	ogImage?: string;
+	ogType?: 'website' | 'article';
 	canonical?: string;
+	mainId?: string;
+	currentPage?: ComponentProps<typeof SiteHeader>['currentPage'];
+	hasOwnHeader?: boolean;
+	enableAnalytics?: boolean;
 };
 
 const {
 	title = 'Thunderbolt — AI You Control',
 	description = 'The Open-Source, Cross-Platform, Extensible AI Client',
 	ogImage = 'https://thunderbolt.io/social.png',
+	ogType,
 	canonical,
+	mainId = 'main-content',
+	currentPage,
+	hasOwnHeader = false,
+	enableAnalytics = false,
 } = Astro.props;
+
+// The home and download pages render the header in the same island as their installer picker.
+const snapshot = hasOwnHeader ? undefined : await getReleaseSnapshot();
 ---
 
 <!doctype html>
 <html lang="en">
 	<head>
-		<meta charset="UTF-8" />
-		<link rel="icon" type="image/png" href="/favicon.png" />
-		<link rel="apple-touch-icon" href="/favicon.png" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>{title}</title>
-		<meta name="description" content={description} />
-		{canonical && <link rel="canonical" href={canonical} />}
+		<SiteHead {title} {description} {ogImage} {ogType} {canonical} />
 
-		<meta property="og:title" content={title} />
-		<meta property="og:description" content={description} />
-		<meta property="og:image" content={ogImage} />
-		<meta property="og:type" content="website" />
-		<meta name="twitter:card" content="summary_large_image" />
-		<meta name="twitter:image" content={ogImage} />
-
-		<script is:inline>
+		{enableAnalytics && <script is:inline>
 			var _paq = (window._paq = window._paq || []);
 			_paq.push(['setCookieDomain', '*.thunderbolt.io']);
 			_paq.push(['trackPageView']);
@@ -53,9 +59,13 @@ const {
 				g.src = 'https://cdn.matomo.cloud/thunderbird.innocraft.cloud/matomo.js';
 				s.parentNode.insertBefore(g, s);
 			})();
-		</script>
+		</script>}
 	</head>
-	<body style="background: #f9fafb">
-		<slot />
+	<body>
+		<SiteFrame>
+			<a class="spark-skip" href={`#${mainId}`}>Skip to content</a>
+			{snapshot && <SiteHeader release={snapshot.release} {currentPage} client:load />}
+			<slot />
+		</SiteFrame>
 	</body>
 </html>

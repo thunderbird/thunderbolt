@@ -29,13 +29,22 @@ for (const viewport of [
       const menu = page.getByRole('dialog', { name: 'Account menu', exact: true })
       await expect(menu).toBeVisible()
       await expect(menu.getByText(email, { exact: true })).toBeVisible()
-      const syncToggle = menu.getByRole('switch', { name: 'Enable cloud sync' })
-      await expect(syncToggle).toBeEnabled()
-      await expect(syncToggle).not.toBeChecked()
+      await expect(menu.getByRole('switch', { name: 'Enable cloud sync' })).toHaveCount(0)
+      await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
 
       if (viewport.width < 768) {
         await expect(menu).toHaveAttribute('data-slot', 'drawer-content')
         await expect(menu).toHaveAttribute('data-swipe-direction', 'down')
+        const backdrop = menu.locator('..').locator('xpath=preceding-sibling::*[@data-slot="drawer-overlay"]')
+        await expect(backdrop).toBeVisible()
+        await expect
+          .poll(() => backdrop.evaluate((element) => getComputedStyle(element).backdropFilter))
+          .toContain('blur(')
+        const backdropBounds = await backdrop.boundingBox()
+        expect(backdropBounds!.x).toBe(0)
+        expect(backdropBounds!.y).toBe(0)
+        expect(backdropBounds!.width).toBe(viewport.width)
+        expect(backdropBounds!.height).toBeGreaterThanOrEqual(viewport.height)
         await expect(menu.locator('[data-slot="drawer-handle"]')).toBeVisible()
         await expect
           .poll(async () => {
@@ -57,18 +66,6 @@ for (const viewport of [
         await expect(menu).toHaveAttribute('data-slot', 'popover-content')
         expect((await menu.boundingBox())!.width).toBeLessThan(viewport.width / 2)
       }
-
-      await syncToggle.click()
-      const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-      await expect(setup).toBeVisible()
-      await expect(menu).toBeHidden()
-      await expect(setup.getByRole('button', { name: 'Continue', exact: true })).toBeFocused()
-      await setup.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect(setup).toBeHidden()
-      await expect(trigger).toBeFocused()
-      await page.keyboard.press('Enter')
-      await expect(menu).toBeVisible()
-      await expect(syncToggle).not.toBeChecked()
 
       await page.keyboard.press('Escape')
       await expect(menu).toBeHidden()

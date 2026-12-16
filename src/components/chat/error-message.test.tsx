@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { maxRetries } from '@/chats/chat-instance'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
@@ -78,6 +79,19 @@ describe('ErrorMessage', () => {
       {
         kind: 'tools-unsupported',
         message: "This model doesn't support tools.",
+      },
+      {
+        kind: 'context-too-small',
+        message:
+          "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window.",
+      },
+      {
+        kind: 'agent-unavailable',
+        message: 'This agent was disabled or deleted. Choose another agent to continue.',
+      },
+      {
+        kind: 'output-limit',
+        message: 'The model ran out of room before it could answer. Try again, or ask for something smaller.',
       },
     ] as const
 
@@ -323,6 +337,23 @@ describe('ErrorMessage', () => {
 
       expect(screen.queryByText('Turn off tools and retry')).toBeNull()
       expect(screen.getByText('Retry')).toBeTruthy()
+    })
+
+    it('offers to turn tools off when the window is too small for them', () => {
+      const error = new Error(new ContextWindowTooSmallError(16_384, 6_500, 17_408).message)
+      render(
+        <ErrorMessage
+          retryCount={0}
+          retriesExhausted={true}
+          error={error}
+          onRetry={mock(() => {})}
+          onTurnOffTools={mock(() => {})}
+        />,
+      )
+
+      expect(screen.getByText(/context window is too small for the assistant's instructions and tools/)).toBeTruthy()
+      expect(screen.getByText('Turn off tools and retry')).toBeTruthy()
+      expect(screen.queryByText('Retry')).toBeNull()
     })
 
     it('shows no button for other errors', () => {

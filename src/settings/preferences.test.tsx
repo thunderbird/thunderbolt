@@ -107,7 +107,7 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: 'Use Cloud Proxy' }))
 
-    expect(await screen.findByRole('heading', { name: 'Connect your account' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
   })
 
   it('shows Sign In button and no sync toggle for anonymous users', () => {
@@ -329,6 +329,61 @@ describe('PreferencesSettingsPage — Localization layout', () => {
     expect(screen.getByLabelText('Temperature unit')).toHaveTextContent('Celsius (°C)')
     // A rendered example, not the stored '24h' token.
     expect(screen.getByLabelText('Time format')).toHaveTextContent('13:30')
+  })
+})
+
+describe('PreferencesSettingsPage — text fields commit on Enter', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  // A reload fires no blur, so a field that only saves on blur loses what was
+  // typed unless Enter commits it too. happy-dom has no implicit submission, so
+  // the test pins its precondition (a form with no submit button and a single
+  // field) and submits directly; the browser's Enter → submit path is covered by
+  // e2e/consumer-qa-087a1147.spec.ts.
+  const typeAndSubmit = async (input: HTMLElement, value: string) => {
+    input.focus()
+    fireEvent.change(input, { target: { value } })
+    const form = input.closest('form')
+    expect(form?.elements).toHaveLength(1)
+    await act(async () => {
+      fireEvent.submit(form!)
+      await getClock().runAllAsync()
+    })
+  }
+
+  it('saves the preferred name when Enter is pressed', async () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+    const input = screen.getByPlaceholderText('Your name')
+
+    await typeAndSubmit(input, 'Bobby')
+
+    expect(document.activeElement).not.toBe(input)
+    const [stored] = await getSettingsRecords(getDb(), ['preferred_name'])
+    expect(stored?.value).toBe('Bobby')
+  })
+
+  it('saves the typed location when Enter is pressed', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    renderPage(createMockAuthClient({ session: null }))
+
+    await typeAndSubmit(screen.getByRole('textbox', { name: 'Location' }), 'Lisbon')
+
+    const [stored] = await getSettingsRecords(getDb(), ['location_name'])
+    expect(stored?.value).toBe('Lisbon')
   })
 })
 

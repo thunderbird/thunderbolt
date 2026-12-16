@@ -7,6 +7,7 @@ import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { Elysia } from 'elysia'
+import { targetErrorHeader } from '@shared/proxy-protocol'
 import { createUniversalProxyRoutes } from './routes'
 
 // Deterministic DNS resolver injected as a `createUniversalProxyRoutes` dep —
@@ -398,15 +399,60 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/resource'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
   })
 
   it('returns 400 when DNS times out on the initial hop', async () => {
     mockDnsLookup.mockImplementation(() => new Promise(() => {}))
+    // Only this app gets a short timeout: its lookup never resolves, so the timer always wins. On the shared
+    // app a short one would race the instant mocked lookups of every other test.
+    const slowDnsApp = new Elysia().use(
+      createUniversalProxyRoutes({
+        auth: fakeAuth,
+        fetchFn: mockFetch as unknown as typeof fetch,
+        dnsLookup: mockDnsLookup,
+        dnsTimeoutMs: 20,
+      }),
+    )
     const target = 'https://slow-dns.example.com/resource'
-    const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
+    const res = await drain(await slowDnsApp.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(400)
+    expect(res.headers.has(targetErrorHeader)).toBe(false)
     expect(mockFetch).not.toHaveBeenCalled()
-  }, 10_000)
+  })
+
+  it('waits for a slow lookup instead of timing out early on the default timeout', async () => {
+    mockDnsLookup.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve([{ address: '1.1.1.1', family: 4 }]), 300)),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://slow-dns.example.com/resource', { method: 'GET' })))
+    expect(res.status).toBe(200)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("marks a target whose domain does not exist as the target's failure", async () => {
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo ENOTFOUND invented.example.com'), { code: 'ENOTFOUND' })),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://invented.example.com/x', { method: 'GET' })))
+    expect(res.status).toBe(400)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("marks a blocked first hop as the target's failure, but not a failing resolver", async () => {
+    mockDnsLookup.mockImplementationOnce(() => Promise.resolve([{ address: '10.0.0.1', family: 4 }]))
+    const blocked = await drain(await app.handle(proxyRequest('https://internal.example.com/x', { method: 'GET' })))
+    expect(blocked.status).toBe(400)
+    expect(blocked.headers.get(targetErrorHeader)).toBe('true')
+
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo EAI_AGAIN example.com'), { code: 'EAI_AGAIN' })),
+    )
+    const resolverDown = await drain(await app.handle(proxyRequest('https://example.com/x', { method: 'GET' })))
+    expect(resolverDown.status).toBe(400)
+    expect(resolverDown.headers.has(targetErrorHeader)).toBe(false)
+  })
 
   // ---------------------------------------------------------------------------
   // Redirect behaviour
@@ -506,6 +552,7 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/start'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
     expect(mockFetch).toHaveBeenCalledTimes(6)
   })
 
@@ -885,6 +932,46 @@ describe('createUniversalProxyRoutes', () => {
       // reflects the full upload size — not 0 from a pre-drain read.
       expect(events[0].bytes_in).toBe(payload.byteLength)
       expect(events[0].bytes_out).toBe(2) // 'ok'
+    })
+
+    it('keeps first-hop DNS details out of rejection responses', async () => {
+      const { app: a, events } = buildApp()
+      const cases = [
+        { target: 'https://private.synthetic.test/x', addresses: [{ address: '192.168.80.2', family: 4 }] },
+        {
+          target: 'http://user:pass@PRIVATE.synthetic.test:8081/x?q=1',
+          addresses: [{ address: 'fd00::2', family: 6 }],
+        },
+        {
+          target: 'https://private.synthetic.test./x',
+          addresses: [
+            { address: '1.1.1.1', family: 4 },
+            { address: '10.0.0.2', family: 4 },
+          ],
+        },
+        { target: 'https://private.synthetic.test/x', addresses: [] },
+        { target: 'https://private.synthetic.test/x', error: 'getaddrinfo EAI_AGAIN resolver 192.168.80.53' },
+        { target: 'https://private.synthetic.test/x', error: 'DNS_TIMEOUT' },
+      ]
+      for (const entry of cases) {
+        mockDnsLookup.mockImplementationOnce(() =>
+          entry.error ? Promise.reject(new Error(entry.error)) : Promise.resolve(entry.addresses ?? []),
+        )
+        const res = await a.handle(proxyRequest(entry.target))
+        expect(res.status).toBe(400)
+        expect(await res.text()).toBe('Blocked: target could not be validated')
+        expect(events.at(-1)?.error_type).toBe(entry.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf')
+        expect(mockFetch).not.toHaveBeenCalled()
+      }
+
+      const res = await a.handle(proxyRequest('https://public.synthetic.test/ok'))
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('ok')
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(url).toBe('https://1.1.1.1/ok')
+      expect(new Headers(init.headers).get('host')).toBe('public.synthetic.test')
+      expect(events.at(-1)?.error_type).toBeUndefined()
     })
 
     it('tags error_type="ssrf" when target resolves to a private address', async () => {

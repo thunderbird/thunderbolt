@@ -2,14 +2,14 @@
 
 Thunderbolt is an MCP **client**. A Model Context Protocol server added in Settings → Connections
 (`/settings/connections`, routed in [src/app.tsx](../../../src/app.tsx)) has its tools merged into the
-model's toolset on every send. This page covers that client, in the app. The hosted agent has a second,
+model's toolset on every send and loaded into the active set on demand. This page covers that client, in the app. The hosted agent has a second,
 server-side client for the operator's `AGENT_MCP_SERVERS` ([acp-agents.md](acp-agents.md#hosted-agent)).
 
 ## Transports
 
 | `type`  | SDK transport                   | Routing                                                                         |
 | ------- | ------------------------------- | ------------------------------------------------------------------------------- |
-| `http`  | `StreamableHTTPClientTransport` | Proxy on web; native HTTP on Tauri with the proxy off or for loopback             |
+| `http`  | `StreamableHTTPClientTransport` | Proxy on web; native HTTP on Tauri with the proxy off or for loopback           |
 | `sse`   | `SSEClientTransport`            | Same as `http`                                                                  |
 | `iroh`  | `createMcpIrohTransport`        | Peer-to-peer over an iroh relay; no URL, proxy, or bearer applies               |
 | `stdio` | none                            | In the enum, never connected ([below](#stdio-is-in-the-enum-but-not-connected)) |
@@ -119,6 +119,20 @@ these two ([src/db/powersync/schema.test.ts](../../../src/db/powersync/schema.te
   `mcp_secrets` row in the same transaction.
 - `getMcpServerCredentialRows` ([src/dal/mcp-secrets.ts](../../../src/dal/mcp-secrets.ts)) projects blobs
   in SQL down to `{ id, type, bearerToken }`; those rows reach the settings page's query cache.
+- A credential is bound to the URL it was saved or authorized for (`approvedUrl` in the blob) and is
+  sent nowhere else. `connectMcpClient` reads it through `getMcpServerCredentialsFor`, and
+  `parseMcpCredentialSummary` drops a credential whose URL no longer matches the server row, so the
+  edit form never offers it. `credentialDestination`
+  ([src/lib/credential-destination.ts](../../../src/lib/credential-destination.ts)) decides when two
+  URLs are the same destination: scheme, host, effective port, the exact path (a trailing slash
+  included, since the transport sends to that path) and the query count; letter case in the scheme
+  and host, a default port and the fragment don't. An OAuth refresh reads, shares and stores the
+  credential for one id and URL together, so a refresh still running for an old URL can't hand its
+  token to the new one or overwrite a newer authorization.
+- Changing a server's URL to another destination leaves its credential behind. The edit form probes
+  without it, and once saved the server connects unauthenticated: a bearer server needs its token
+  typed again, and an OAuth server shows Authorize. Changing the URL back makes the old credential
+  usable again.
 - Export includes both tables; import writes them locally without uploading
   ([export-format.md](export-format.md)).
 - Sign-out, account deletion, and device revocation run `clearLocalData`
@@ -136,15 +150,15 @@ precedence:
 | Probe outcome    | Meaning                                                                | UI                                   |
 | ---------------- | ---------------------------------------------------------------------- | ------------------------------------ |
 | `token-rejected` | 401 **with** a credential, so the static token is wrong                | Generic failure, no Authorize button |
-| `needs-oauth`    | 401, no credential, AS supports DCR or CIMD                            | "Add & Authorize"                    |
+| `needs-oauth`    | 401, no credential, DCR, CIMD or a pre-registered client               | "Add & Authorize"                    |
 | `needs-token`    | 401, no credential, OAuth advertised but no usable client registration | Ask for a PAT / API key              |
 | `error`          | Anything else, including a 401 with no discoverable OAuth              | Generic failure                      |
 
 - A bare 401 cannot distinguish "wants OAuth" from "wrong token", so a user-supplied credential wins
   and OAuth discovery runs only when there is none.
 - `needs-token` covers servers like GitHub: RFC 9728 metadata, but an AS with neither Dynamic Client
-  Registration nor CIMD, so the SDK cannot obtain a client and an Authorize button would only fail
-  cryptically.
+  Registration nor CIMD and no [pre-registered client](#pre-registered-clients), so the SDK cannot
+  obtain a client and an Authorize button would only fail cryptically.
 - `deriveOAuthCardDecision` applies the same fix on the server card: a _bearer_ server's 401 shows a
   connection error, an OAuth or credential-less 401 shows "needs auth".
 - 401 detection is structural (`code === 401`, `name === 'UnauthorizedError'`, message fallbacks), not
@@ -160,15 +174,61 @@ the driver's registration precedence.
 
 - **Discovery:** RFC 9728 (Protected Resource Metadata) then RFC 8414 (Authorization Server Metadata).
   Rejects the server if the discovered `issuer` differs from the URL it was fetched from, or the AS
-  does not advertise PKCE `S256`.
-- **Scopes:** the resource's `scopes_supported` requested verbatim. Otherwise a scope-gated server
+  does not advertise PKCE `S256`. A trailing slash is ignored in that comparison (`isSameIssuer`):
+  Google's resource metadata names `https://accounts.google.com/`, its AS metadata
+  `https://accounts.google.com`.
+- **Scopes:** the resource's `scopes_supported` requested verbatim, unless a
+  [pre-registered client](#pre-registered-clients) names its own. Otherwise a scope-gated server
   (Metabase gates every tool behind `agent:*`) issues a token authorized for nothing and `tools/list`
   comes back empty.
-- **Registration:** Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
+- **Registration:** a [pre-registered client](#pre-registered-clients) when the app has one for the
+  server, else Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
   `cimdEnabled = false` in
   [src/lib/mcp-auth/oauth-client-provider.ts](../../../src/lib/mcp-auth/oauth-client-provider.ts): the
   client-metadata document is not hosted, and CIMD needs the AS to fetch it server-side from a stable
   production HTTPS origin. Do not re-enable before it exists.
+
+### Pre-registered clients
+
+An authorization server with neither DCR nor CIMD can still be authorized when the app ships a
+client for it: [src/lib/mcp-auth/preregistered-clients.ts](../../../src/lib/mcp-auth/preregistered-clients.ts)
+maps an issuer, and the MCP servers it may serve, to one. Google Workspace's MCP servers are the case
+today; their AS
+(`accounts.google.com`) accepts only a client created in a Cloud project, and only with a secret
+(`client_secret_post`/`client_secret_basic`; a PKCE-only exchange is refused).
+
+- **The secret never reaches the device.** The client ID comes from the backend relay's
+  `/v1/auth/<provider>/config`, and the code exchange and every refresh go through
+  `/exchange` and `/refresh` on the same relay
+  ([src/lib/mcp-auth/oauth-relay.ts](../../../src/lib/mcp-auth/oauth-relay.ts)), the routes the
+  Google and Microsoft integrations already use ([integrations.md](../development/integrations.md#the-backends-role)).
+- **The client is bound to its servers, not just its issuer.** The issuer comes from the MCP
+  server's own metadata, so any server could name `accounts.google.com`. Lending it the app's client
+  would have Google mint a token, for scopes the server picks, that the app then sends to that server.
+  Only the servers an entry lists get the client; any other server naming the same issuer is
+  `needs-token`, and a stored relay credential for one asks to re-authorize instead of refreshing.
+- **The relay is pinned.** Its URL rides in the handshake and is stored in the credential as
+  `oauthRelayUrl`, so a callback or refresh reaches the relay that issued the client ID even if the
+  selected cloud server changes. A credential without it refreshes through the SDK, as before, unless
+  its server has a pre-registered client, which needs the relay's secret and so asks to re-authorize.
+- **The relay's 400 means re-authorize.** The relay answers a rejected grant with HTTP 400 and
+  never echoes the provider's body, so the relay client reports it as the SDK's `InvalidGrantError`,
+  which `ensureValidMcpOAuthToken` maps to `McpOAuthNeedsReauthError` like any other rejected grant;
+  a 502 stays retryable. Relay failures the user can act on (no Thunderbolt session, relay
+  unreachable) show the integrations' translated message on the server card.
+- **Per-client authorization tweaks.** An entry can add authorization-URL parameters (Google's
+  offline-access pair, explained in [integrations.md](../development/integrations.md#token-refresh))
+  and names the scopes for each server. Google's servers advertise far more than their tools need
+  (Gmail includes full `https://mail.google.com/` access), so each product gets the set Google
+  documents for it.
+  A caller can also pass `scope` to `startMcpOAuthFlow` to override it, which the built-in Google
+  connection does to cover every enabled product in one consent
+  ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
+- **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
+  AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
+  product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it. It is
+  the deployment's `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` client, with the redirect URIs listed in
+  [integrations.md](../development/integrations.md#configuring-a-deployment).
 
 ### Redirect strategies, one per platform
 
@@ -196,7 +256,9 @@ The handshake lives in `localStorage` under `mcp_oauth_flow_state`
 ([src/lib/mcp-auth/mcp-oauth-state.ts](../../../src/lib/mcp-auth/mcp-oauth-state.ts)), not
 `sessionStorage`: the web leg is a full-page `window.location.assign`, and iOS/Android may terminate
 the app mid-browser. It is single-use, read-then-cleared before the exchange, so a replayed callback
-cannot double-exchange the code.
+cannot double-exchange the code. An account switch and a full wipe clear it too
+([`clearLocalData`](../../../src/lib/cleanup.ts)), so a callback that arrives later can never store the
+previous account's tokens in the next account's database.
 
 One slot, so one authorization in flight. Two guards, both needed:
 
@@ -220,7 +282,7 @@ rejected whenever the AS advertised `authorization_response_iss_parameter_suppor
 
 ### Callback routing
 
-`/oauth/callback` is shared with the Google/Microsoft integrations flow. `isMcpOAuthCallback` claims a
+`/oauth/callback` is shared with the Microsoft integration flow. `isMcpOAuthCallback` claims a
 callback by **handshake ownership**, not by the shared `oauth_flow_state` slot (which the MCP flow
 never writes).
 
@@ -234,6 +296,11 @@ The web callback component
 ([src/components/oauth-callback.tsx](../../../src/components/oauth-callback.tsx)) and the deep-link
 listener share the predicate, and both coalesce `error_description || error` so a description-only
 error is not misrouted.
+
+A handshake started by a built-in integration (`startMcpOAuthFlow`'s `integration` argument, used by
+the Google connection) is the exception: `isMcpOAuthCallback` leaves it alone and
+`isIntegrationMcpOAuthCallback` claims it under the same rules, so it routes by `returnContext` back
+to whichever surface started the integration ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 
 ### Token refresh
 
@@ -278,8 +345,19 @@ overlapping work:
 
 Recovery is at the `tools()` boundary, not on a timer: `mergeMcpTools`
 ([src/ai/fetch.ts](../../../src/ai/fetch.ts)) catches an expected discovery error (`isMcpDiscoveryError`),
-skips that server's tools for the current send, and kicks off one background reconnect. Unexpected
+reconnects, and retries discovery once in the same send. The reconnect and the retried discovery
+share a 3s limit per server, past which that server is skipped for the turn; the first discovery on a
+connected client has no limit, so a slow but healthy server isn't cut off. Servers are discovered in
+parallel and merged in order, so the send waits for the slowest server rather than the sum. Unexpected
 errors propagate.
+
+- `getEnabledClients` returns a server whose first connect or reconnect is in flight as `client: null`
+  plus that `connecting` promise, so a send that starts mid-connect waits for it rather than dropping the
+  tools.
+- The client → server lookup is never pruned, so a send still holding a client the provider has
+  replaced joins the in-flight reconnect, or gets the current client, without redialing.
+- A connect or reconnect fails after 30s, so one that never settles cannot keep every later send, or
+  **Retry connection**, waiting on it.
 
 ## Tool namespacing and attribution
 
@@ -288,8 +366,26 @@ Tools merge as `<prefix>_<toolName>`; the prefix is the server name through `san
 
 - Colliding prefixes disambiguate upward (`render`, `render_2`), with every final prefix reserved so a
   later server that itself sanitizes to `render_2` is bumped again.
-- A tool name that still collides with a registered tool is skipped; first registration wins.
-- Per-server tool counts are summarized into the system prompt.
+- A tool name that still collides with a registered tool, or with `load_tools`, is skipped; first
+  registration wins.
+- A prefixed name outside `^[a-zA-Z0-9_-]{1,64}$` (`isProviderSafeToolName`) is skipped. Names reach
+  the system prompt, so a server cannot put arbitrary text there.
+- Each server's tool names are listed under `## Connected MCP Servers` in the system prompt.
+
+## On-demand loading
+
+Connection tools are registered on every send but start outside the active set, so their definitions
+do not ride every request. The model calls `load_tools` with names from the system prompt to activate
+them ([src/ai/load-tools-tool.ts](../../../src/ai/load-tools-tool.ts)). No state is stored: the loaded
+set is derived from the chat history, as every finished `load_tools` call plus every finished call to
+a connection tool. The second rule keeps tools working in chats that used them before `load_tools`
+existed. Both engines apply it: the AI SDK path in `prepareStep` (`selectStepActiveToolNames`, with the
+final step's empty set decided by `buildStepOverrides`; an empty-response retry starts with no steps, so
+it carries over the tools earlier attempts loaded), and Pi through `setTools` per send plus a
+`tool_result` listener that activates tools mid-turn (`src/acp/built-in-adapter.ts`).
+
+Memory-provider tools are the exception. The memory instructions tell the model they are available, so
+they stay active, and the `## Connected MCP Servers` list leaves them out.
 
 `mergeMcpTools` owns the name→server mapping and returns an `mcpTools` map (`<prefix>_<tool>` →
 `{ name, url, toolName }`). `createMessageMetadata`

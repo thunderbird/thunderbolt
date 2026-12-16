@@ -739,8 +739,7 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
           return currentToken
         }
         const next = (await request('ui/request-auth-token', {})) as
-          | { token?: string; expiresAt?: string; error?: unknown }
-          | undefined
+          { token?: string; expiresAt?: string; error?: unknown } | undefined
         currentToken = next?.token && next?.expiresAt ? { token: next.token, expiresAt: next.expiresAt } : null
         return currentToken
       }

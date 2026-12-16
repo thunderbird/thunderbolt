@@ -45,6 +45,32 @@ describe('useYieldToStoredKeys', () => {
     expect(onYield).toHaveBeenCalledTimes(1)
   })
 
+  it('yields on becoming idle when the keys were stored while it was not', async () => {
+    const onYield = mock(() => {})
+    const { rerender } = renderHook(({ idle }) => useYieldToStoredKeys({ idle, onYield }), {
+      initialProps: { idle: false },
+    })
+
+    // The announcement lands while the wizard is still checking the account, so nothing hears it.
+    await provision()
+    postKeysSyncMessage({ type: 'invalidate' })
+    await flush()
+    expect(onYield).not.toHaveBeenCalled()
+
+    rerender({ idle: true })
+    await flush()
+
+    expect(onYield).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not yield on becoming idle while the device is still keyless', async () => {
+    const onYield = mock(() => {})
+    renderHook(() => useYieldToStoredKeys({ idle: true, onYield }))
+    await flush()
+
+    expect(onYield).not.toHaveBeenCalled()
+  })
+
   it('still yields when the parent re-renders with a new callback mid-announcement', async () => {
     const firstOnYield = mock(() => {})
     const latestOnYield = mock(() => {})

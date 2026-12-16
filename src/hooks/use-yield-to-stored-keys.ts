@@ -24,6 +24,9 @@ type UseYieldToStoredKeysOptions = {
  * a message that does not leave a complete keyring here changes nothing. Limited
  * to the idle step, so it never cuts across this tab's own enrollment, whose key
  * store announces itself to every other channel handle in this tab too.
+ *
+ * It also reads the keyring once when it becomes idle: an announcement that arrived while the
+ * wizard was still checking the account (not idle) was ignored, and nothing announces it again.
  */
 export const useYieldToStoredKeys = ({ idle, onYield }: UseYieldToStoredKeysOptions): void => {
   // `onYield` changes identity on every parent render, and the announcement that triggers
@@ -37,16 +40,19 @@ export const useYieldToStoredKeys = ({ idle, onYield }: UseYieldToStoredKeysOpti
       return
     }
     let active = true
-    const keysSync = createBroadcastKeysSyncChannel()
-    keysSync?.channel.onMessage(async (message) => {
-      if (!announcesStoredKeys(message)) {
-        return
-      }
+    const yieldIfKeysStored = async () => {
       const missing = await needsSyncSetupWizard().catch(() => true)
       if (active && !missing) {
         yieldNow()
       }
+    }
+    const keysSync = createBroadcastKeysSyncChannel()
+    keysSync?.channel.onMessage(async (message) => {
+      if (announcesStoredKeys(message)) {
+        await yieldIfKeysStored()
+      }
     })
+    void yieldIfKeysStored()
     return () => {
       active = false
       keysSync?.close()

@@ -24,10 +24,27 @@ describe('OnboardingCelebrationStep', () => {
   })
 
   const renderComponent = () => {
-    return render(<OnboardingCelebrationStep donateUsageData onDonationChange={() => {}} donationDisabled={false} />, {
+    return render(<OnboardingCelebrationStep donation={{ enabled: true, onChange: () => {}, disabled: false }} />, {
       wrapper: createQueryTestWrapper(),
     })
   }
+
+  describe('donation choice', () => {
+    it('shows the donation switch when given a donation control', () => {
+      renderComponent()
+
+      expect(screen.getByRole('switch', { name: 'Donate anonymous usage data' })).toBeChecked()
+      expect(screen.getByText(/Help make .+ better\./)).toBeInTheDocument()
+    })
+
+    it('hides the donation choice without a donation control', () => {
+      render(<OnboardingCelebrationStep />, { wrapper: createQueryTestWrapper() })
+
+      expect(screen.getByText("You're all set! 🎉")).toBeInTheDocument()
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Help make/)).not.toBeInTheDocument()
+    })
+  })
 
   describe('UI rendering', () => {
     it('should render celebration UI correctly', () => {

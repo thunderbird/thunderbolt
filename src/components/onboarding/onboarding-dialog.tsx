@@ -33,6 +33,7 @@ import { useNeedsOwnModel } from '@/hooks/use-needs-own-model'
 import { preloadInBackground } from '@/lib/after-paint'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
+import { useTelemetryAvailable } from '@/lib/posthog'
 
 /** Share the AI setup bundle between lazy rendering and background preloading. */
 const loadOnboardingModelStep = () => import('./onboarding-model-step')
@@ -82,6 +83,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const queryClient = useQueryClient()
   const reportConnectionEvent = useReportConnectionEvent()
   const { dataCollection } = useSettings({ data_collection: true })
+  const telemetryAvailable = useTelemetryAvailable()
   const { memoryEnabled, sessionHistoryEnabled } = useSettings({ memory_enabled: true, session_history_enabled: true })
   const [recallDraft, setRecallDraft] = useReducer(
     (state: { memory?: boolean; history?: boolean }, patch: { memory?: boolean; history?: boolean }) => ({
@@ -138,7 +140,9 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
     (state.currentStep === 11 && (memoryEnabled.isLoading || sessionHistoryEnabled.isLoading)) ||
     (!isCelebration && !state.canGoNext) ||
     (state.currentStep === passkeyStep && !accountPasskey.isSettled) ||
-    (isCelebration && (dataCollection.isLoading || donationMutation.isPending || donationMutation.isError))
+    (isCelebration &&
+      telemetryAvailable &&
+      (dataCollection.isLoading || donationMutation.isPending || donationMutation.isError))
 
   const runAction = (action: (signal: AbortSignal) => Promise<void>) => {
     const identity = getIdentitySignal()
@@ -252,9 +256,15 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
             {state.currentStep === passkeyStep && shouldOfferPasskeyStep && <OnboardingPasskeyStep />}
             {state.currentStep === onboardingStepCount && (
               <OnboardingCelebrationStep
-                donateUsageData={dataCollection.value}
-                onDonationChange={donationMutation.mutate}
-                donationDisabled={dataCollection.isLoading || donationMutation.isPending || isNavigating}
+                donation={
+                  telemetryAvailable
+                    ? {
+                        enabled: dataCollection.value,
+                        onChange: donationMutation.mutate,
+                        disabled: dataCollection.isLoading || donationMutation.isPending || isNavigating,
+                      }
+                    : undefined
+                }
               />
             )}
             {isCelebration && donationMutation.isError && (

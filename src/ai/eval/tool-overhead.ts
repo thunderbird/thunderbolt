@@ -2,9 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { composeAppHarnessSystemPrompt } from '@/acp/built-in-adapter'
+import { buildToolSearchNote, composeAppHarnessSystemPrompt } from '@/acp/built-in-adapter'
+import { describeToolCapabilities, withSearchKeywords } from '@/acp/tool-search-hints'
 import { prepareAiRequestConfig } from '@/ai/fetch'
-import { BrowserExecutionEnv, shouldSearchTools, toPiAgentTools } from '../../../shared/agent-core/index.ts'
+import {
+  BrowserExecutionEnv,
+  createToolSearchTool,
+  shouldSearchTools,
+  toPiAgentTools,
+} from '../../../shared/agent-core/index.ts'
 import { createBrowserCodingTools } from '../../../shared/agent-core/coding-tools/index.ts'
 import { estimatePromptOverhead, minimumContextWindowFor } from '../../../shared/agent-core/compaction.ts'
 import { getEvalHttpClient } from './runner'
@@ -20,7 +26,15 @@ export type ToolOverhead = {
   readonly minimumWindow: number
   /** Whether a send on this model searches for tools instead of receiving them all. */
   readonly searchesForTools: boolean
+  /** The compact prompt, the search note, the always-loaded tools and `search_tools`: the overhead on a
+   *  first turn for a model whose window cannot hold the full prompt. */
+  readonly compactSearchTokens: number
+  /** The compact prompt alone, with the search note. */
+  readonly compactSystemPromptTokens: number
+  readonly compactPrompt: string
 }
+
+const alwaysLoadedToolNames = new Set(['skill', 'get_app_context', 'load_tools'])
 
 /**
  * Measure the built-in agent's fixed prompt and tool overhead for a model in the
@@ -41,7 +55,19 @@ export const measureToolOverhead = async (modelId: string, modelName: string): P
   const tools = [...createBrowserCodingTools(env, { cwd: '/workspace' }), ...(await toPiAgentTools(config.toolset))]
   const eagerTools = tools.filter(({ name }) => !config.connectionToolNames.has(name))
   const totalTokens = estimatePromptOverhead(systemPrompt, eagerTools)
+  const deferred = eagerTools.filter(({ name }) => !alwaysLoadedToolNames.has(name))
+  const builtInNames = deferred.map(({ name }) => name)
+  const compactPrompt = composeAppHarnessSystemPrompt(
+    { ...config, stableSystemPrompt: config.compactStableSystemPrompt },
+    [buildToolSearchNote(builtInNames)],
+    null,
+  )
+  const searchTool = createToolSearchTool(() => withSearchKeywords(deferred), describeToolCapabilities(builtInNames))
+  const activeTools = [...eagerTools.filter(({ name }) => alwaysLoadedToolNames.has(name)), searchTool]
   return {
+    compactSearchTokens: estimatePromptOverhead(compactPrompt, activeTools),
+    compactSystemPromptTokens: estimatePromptOverhead(compactPrompt, []),
+    compactPrompt,
     modelName,
     contextWindow: config.model.contextWindow,
     systemPromptTokens: estimatePromptOverhead(systemPrompt, []),

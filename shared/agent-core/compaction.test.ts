@@ -22,12 +22,19 @@ import {
   type CompactionCheckpoint,
   type CompactionEvent,
 } from './compaction.ts'
+import { replyMarginTokens } from './reply-budget.ts'
 
 /**
- * Where the fixture's 10K window compacts: the window less Pi's 4,096-token
- * reply margin and the 2,000-token (20%) summary reserve, well below 80%.
+ * Where the fixture's 10K window compacts: the window less the 1,000-token (10%)
+ * reply margin and the 2,000-token (20%) summary reserve, below 80%.
  */
-const fixtureThreshold = 10_000 - 4_096 - 2_000
+const fixtureThreshold = 10_000 - replyMarginTokens(10_000) - 2_000
+
+/** Where the fixture's 10K window leaves a reply fewer than 256 tokens, so compaction may not wait past it. */
+const fixtureReplyLimit = 10_000 - replyMarginTokens(10_000) - 256
+
+/** Prompt overhead that leaves 2,004 tokens of history under the threshold: just past room for a 1,000-token summary and its 1,000-token tail. */
+const tightOverhead = fixtureThreshold - 2_004
 
 /** About 2,400 tokens: enough history to clear the manual compaction floor on its own. */
 const filler = 'Project detail. '.repeat(600)
@@ -198,46 +205,51 @@ describe('Pi context compaction', () => {
     const f = await fixture()
     await f.harness.appendMessage({ role: 'user', content: 'Continue', timestamp: 1 })
     const { messages } = await f.session.buildContext()
-    // 3,000 tokens of overhead leave no room to compact in a 10K window, but the chat is still under its threshold.
-    expect(await f.compaction.prepareRequest(messages, { overheadTokens: 3_000 })).toBe(messages)
+    // 5,500 tokens of overhead leave no room to compact in a 10K window, but the chat is still under its threshold.
+    expect(await f.compaction.prepareRequest(messages, { overheadTokens: 5_500 })).toBe(messages)
     expect(f.requests).toHaveLength(0)
   })
 
   it('rejects a window with no room for a summary and the retained tail once a summary is needed', async () => {
-    // The 10K window compacts at 3,904 tokens; a 1,000-token summary and its 1,000-token tail need 2,000 of them.
+    // A 1,000-token summary and its 1,000-token tail need 2,000 of the tokens under the threshold.
     const fits = await fixture()
-    await fits.seed(4_000)
-    await fits.compaction.prepareRequest((await fits.session.buildContext()).messages, { overheadTokens: 1_904 })
+    await fits.seed(fixtureThreshold + 100)
+    await fits.compaction.prepareRequest((await fits.session.buildContext()).messages, {
+      overheadTokens: fixtureThreshold - 2_000,
+    })
     expect(fits.requests.length).toBeGreaterThan(0)
 
     const f = await fixture()
-    await f.seed(4_000)
+    await f.seed(fixtureThreshold + 100)
     const { messages } = await f.session.buildContext()
-    await expect(f.compaction.prepareRequest(messages, { overheadTokens: 1_905 })).rejects.toThrow(
-      "This model's context window of 10000 tokens is too small for the instructions and tools (about 1905 tokens). " +
-        'Choose a model with a window of at least 16384 tokens',
+    const overheadTokens = fixtureThreshold - 1_999
+    await expect(f.compaction.prepareRequest(messages, { overheadTokens })).rejects.toThrow(
+      `This model's context window of 10000 tokens is too small for the instructions and tools (about ${overheadTokens} tokens). ` +
+        `Choose a model with a window of at least ${minimumContextWindowFor(overheadTokens)} tokens`,
     )
     expect(f.requests).toHaveLength(0)
   })
 
   it('names the smallest window that leaves room for the prompt and tools', async () => {
-    // 6,500 tokens of instructions and tools need a 1,000-token summary and a 1,740-token tail beside them.
-    expect(minimumContextWindowFor(6_500)).toBe(17_408)
-    expect(minimumContextWindowFor(0)).toBe(16_384)
-    const f = await fixture(undefined, undefined, { contextWindow: 17_408 })
-    await f.seed(9_500)
+    // 6,500 tokens of instructions and tools need a 1,000-token summary and a 1,332-token tail beside them.
+    expect(minimumContextWindowFor(6_500)).toBe(13_312)
+    // The CLI's prompt and tools, and the built-in agent's compact prompt with tool search.
+    expect(minimumContextWindowFor(1_758)).toBeLessThanOrEqual(8_192)
+    expect(minimumContextWindowFor(2_700)).toBeLessThanOrEqual(8_192)
+    const f = await fixture(undefined, undefined, { contextWindow: 13_312 })
+    await f.seed(9_000)
     const { messages } = await f.session.buildContext()
-    // 9,500 reported tokens: under the 17,408 window's 9,831 threshold, over the 16,384 window's 9,012.
+    // 9,000 reported tokens: under the 13,312 window's 9,318 threshold, over the 12,288 window's 8,602.
     expect(await f.compaction.prepareRequest(messages, { overheadTokens: 6_500 })).toBe(messages)
-    await f.harness.setModel({ ...f.harness.getModel(), contextWindow: 16_384 })
-    await expect(f.compaction.prepareRequest(messages, { overheadTokens: 6_500 })).rejects.toThrow('at least 17408')
+    await f.harness.setModel({ ...f.harness.getModel(), contextWindow: 12_288 })
+    await expect(f.compaction.prepareRequest(messages, { overheadTokens: 6_500 })).rejects.toThrow('at least 13312')
   })
 
   it('waits for 2,000 tokens of new history after a compaction that leaves the context just under the threshold', async () => {
     // A small window where the summary, retained tail and overhead land just under
     // the threshold, as a coding agent's prompt does in a 16K window.
     const f = await fixture(undefined, 'Summary detail. '.repeat(150))
-    const overheadTokens = 1_900
+    const overheadTokens = tightOverhead
     const { append, contextTokens, compactOnce } = growing(f, overheadTokens)
     await compactOnce()
     const compacted = (await f.session.buildContext()).messages
@@ -258,7 +270,7 @@ describe('Pi context compaction', () => {
 
   it('ends the post-compaction wait once the conversation is replaced', async () => {
     const f = await fixture(undefined, 'Summary detail. '.repeat(150))
-    const overheadTokens = 1_900
+    const overheadTokens = tightOverhead
     const { compactOnce, contextTokens } = growing(f, overheadTokens)
     await compactOnce()
     const compacted = contextTokens((await f.session.buildContext()).messages)
@@ -282,16 +294,15 @@ describe('Pi context compaction', () => {
 
   it('summarizes again before the backoff would starve the reply budget', async () => {
     const f = await fixture(undefined, 'Summary detail. '.repeat(250))
-    const overheadTokens = 1_900
+    const overheadTokens = tightOverhead
     const f2 = growing(f, overheadTokens)
     await f2.compactOnce()
-    // A full 2,000-token wait would pass the point where Pi leaves the reply fewer
-    // than 256 tokens (10,000 - 4,096 - 256 = 5,648).
+    // A full 2,000-token wait would pass the point where the reply gets fewer than 256 tokens.
     const compacted = f2.contextTokens((await f.session.buildContext()).messages)
-    expect(compacted + 2_000).toBeGreaterThan(5_648)
+    expect(compacted + 2_000).toBeGreaterThan(fixtureReplyLimit)
 
-    const grown = await f2.append('Mid detail. '.repeat(Math.ceil((5_648 - compacted) / 3) + 10))
-    expect(f2.contextTokens(grown)).toBeGreaterThanOrEqual(5_648)
+    const grown = await f2.append('Mid detail. '.repeat(Math.ceil((fixtureReplyLimit - compacted) / 3) + 10))
+    expect(f2.contextTokens(grown)).toBeGreaterThanOrEqual(fixtureReplyLimit)
     expect(f2.contextTokens(grown)).toBeLessThan(compacted + 2_000)
     await f.compaction.prepareRequest(grown, { overheadTokens })
     expect(f.requests).toHaveLength(2)
@@ -436,7 +447,7 @@ describe('Pi context compaction', () => {
   it('waits for the context to grow by 5% of the window before retrying a failed proactive summary', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
     // Low enough that a full growth step stays inside the reply-budget cap.
-    await f.seed(4_500)
+    await f.seed(fixtureThreshold + 600)
     const events: CompactionEvent[] = []
     const onStatus = (event: CompactionEvent) => events.push(event)
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
@@ -457,9 +468,9 @@ describe('Pi context compaction', () => {
 
   it('retries a failed proactive summary before the backoff would starve the reply budget', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    // A failure at 5,400 would wait for 5,900, past the 5,648 (10,000 - 4,096 - 256)
-    // where Pi leaves the reply fewer than 256 tokens.
-    await f.seed(5_400)
+    // A failure 250 tokens short of the reply limit would wait 500 tokens, past the
+    // point where the reply gets fewer than 256 tokens.
+    await f.seed(fixtureReplyLimit - 250)
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
     expect(f.requests).toHaveLength(1)
 
@@ -470,7 +481,7 @@ describe('Pi context compaction', () => {
 
   it('retries a failed proactive summary once the prompt no longer fits the window', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    // The reply-budget cap keeps every backoff below the window (5,648 here), so
+    // The reply-budget cap keeps every backoff below the window (8,744 here), so
     // once the prompt no longer fits, the next request summarizes again, and the
     // turn fails when that summary fails too.
     await f.seed(9_800)
@@ -485,9 +496,9 @@ describe('Pi context compaction', () => {
 
   it('retries at once after the context drops below the threshold and fills up again', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    // Low enough that the backoff (5,000) stays under the reply-budget cap, so only
+    // Low enough that the 500-token backoff stays under the reply-budget cap, so only
     // the reset lets the third request through.
-    await f.seed(4_500)
+    await f.seed(fixtureThreshold + 600)
     const { messages } = await f.session.buildContext()
     await f.compaction.prepareRequest(messages, {})
     // A short context, as after a model switch or a cleared conversation, ends the wait.
@@ -794,13 +805,13 @@ describe('Pi context compaction', () => {
   })
 
   it('starts the post-compaction wait from a restored checkpoint, so a rebuilt harness does not summarize again', async () => {
-    const overheadTokens = 1_900
-    // A 20K window compacts at 11,904 tokens. The checkpoint left 11,000, so the wait runs to 13,000.
+    const overheadTokens = 4_000
+    // A 20K window compacts at 14,000 tokens. The checkpoint left 13,100, so the wait runs to 15,100.
     const checkpoint: CompactionCheckpoint = {
       version: 1,
       summary: 'Saved task.',
-      tokensBefore: 15_000,
-      contextTokens: 11_000,
+      tokensBefore: 17_100,
+      contextTokens: 13_100,
       retainedTail: [],
     }
     const rebuild = async () => {
@@ -814,8 +825,8 @@ describe('Pi context compaction', () => {
     const f = await rebuild()
     const { messages } = await f.session.buildContext()
     const tokens = estimateContextTokens(messages).tokens + overheadTokens
-    expect(tokens).toBeGreaterThanOrEqual(11_904)
-    expect(tokens).toBeLessThan(13_000)
+    expect(tokens).toBeGreaterThanOrEqual(14_000)
+    expect(tokens).toBeLessThan(15_100)
 
     await createHarnessCompaction(f.harness, f.session, checkpoint).prepareRequest(messages, { overheadTokens })
     expect(f.requests).toHaveLength(0)
@@ -827,20 +838,20 @@ describe('Pi context compaction', () => {
 
   it('does not summarize less than 2,000 tokens of history until the request no longer fits', async () => {
     const f = await fixture()
-    const overheadTokens = 1_900
+    const overheadTokens = tightOverhead
     const { append, contextTokens } = growing(f, overheadTokens)
     for (let turn = 0; turn < 4; turn++) {
       await f.compaction.prepareRequest(await append('Old detail. '.repeat(130)), { overheadTokens })
     }
-    // Past the 3,904 threshold, but Pi would summarize only what lies beyond the 1,000-token tail.
+    // Past the threshold, but Pi would summarize only what lies beyond the 1,000-token tail.
     const crossed = await append('New detail. '.repeat(200))
     expect(contextTokens(crossed)).toBeGreaterThanOrEqual(fixtureThreshold)
     expect(await f.compaction.prepareRequest(crossed, { overheadTokens })).toBe(crossed)
     expect(f.requests).toHaveLength(0)
 
-    // Past 5,648 (10,000 - 4,096 - 256) the reply would starve, so even a small summary goes ahead.
+    // Past the reply limit the reply would starve, so even a small summary goes ahead.
     const full = await append('x'.repeat(6_400))
-    expect(contextTokens(full)).toBeGreaterThanOrEqual(5_648)
+    expect(contextTokens(full)).toBeGreaterThanOrEqual(fixtureReplyLimit)
     await f.compaction.prepareRequest(full, { overheadTokens })
     expect(f.requests).toHaveLength(1)
   })
@@ -856,7 +867,7 @@ describe('Pi context compaction', () => {
       timestamp,
     })
     await f.harness.appendMessage({ role: 'user', content: 'Read the files', timestamp: 1 })
-    await f.harness.appendMessage(toolResult('old', 'a'.repeat(14_000), 2))
+    await f.harness.appendMessage(toolResult('old', 'a'.repeat(26_400), 2))
     await f.harness.appendMessage(toolResult('recent', 'b'.repeat(4_400), 3))
     await f.harness.appendMessage({ role: 'user', content: 'Now compare them', timestamp: 4 })
     const { messages } = await f.session.buildContext()
@@ -871,7 +882,7 @@ describe('Pi context compaction', () => {
     // The newest 1,000 tokens (10% of the window) stay as they were.
     expect(output(prepared, 'recent')).toEqual(output(messages, 'recent'))
     expect(f.requests).toHaveLength(0)
-    expect(JSON.stringify((await f.session.buildContext()).messages)).toContain('a'.repeat(14_000))
+    expect(JSON.stringify((await f.session.buildContext()).messages)).toContain('a'.repeat(26_400))
     // Below the threshold now, the request still leaves it cleared, so the prompt stays stable.
     expect(output(await f.compaction.prepareRequest(messages, {}), 'old')).toEqual(output(prepared, 'old'))
   })

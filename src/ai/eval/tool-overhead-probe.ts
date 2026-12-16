@@ -14,6 +14,7 @@ import './memory-environment'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { configureEvalModels } from './memory-runtime'
 import { getModelId } from './scenarios'
+import { minimumContextWindowFor } from '../../../shared/agent-core/compaction.ts'
 import { measureToolOverhead } from './tool-overhead'
 
 await setupTestDatabase()
@@ -27,4 +28,11 @@ console.table([
 ])
 console.log(`Total: ${overhead.totalTokens} tokens. Smallest window with room for history: ${overhead.minimumWindow}.`)
 console.log(`Searches for tools: ${overhead.searchesForTools ? 'yes' : 'no'}`)
+console.log(
+  `Compact prompt with search note: ${overhead.compactSystemPromptTokens} tokens; with always-loaded tools and search_tools: ${overhead.compactSearchTokens} tokens (smallest window: ${minimumContextWindowFor(overhead.compactSearchTokens)}).`,
+)
+if (process.env.EVAL_PRINT_COMPACT_PROMPT) {
+  console.log(overhead.compactPrompt)
+}
 await teardownTestDatabase()
+process.exit(0)

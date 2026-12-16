@@ -54,7 +54,14 @@ export {
 } from './compaction.ts'
 export { ensureBufferPolyfill } from './ensure-buffer.ts'
 export { toPiAgentTools } from './mcp-tools.ts'
-export { createToolSearchTool, rankTools, shouldSearchTools, type SearchableTool } from './tool-search.ts'
+export {
+  createToolSearchTool,
+  keywordToolRanker,
+  rankTools,
+  shouldSearchTools,
+  type SearchableTool,
+  type ToolRanker,
+} from './tool-search.ts'
 export type { SeedTurn } from './seed-history.ts'
 export { piHarnessToUiMessageStream, type AiSdkChunk, type PiStreamMetadata } from './pi-to-aisdk-stream.ts'
 export { BrowserExecutionEnv, mountAgentFs, mountInMemoryFs, type MountedBackend } from './browser-env/index.ts'

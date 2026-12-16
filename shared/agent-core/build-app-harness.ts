@@ -39,6 +39,7 @@ import { createBrowserCodingTools } from './coding-tools/index.ts'
 import { ensureBufferPolyfill } from './ensure-buffer.ts'
 import { buildSeedMessages, type SeedTurn } from './seed-history.ts'
 import { installOutputLimitRecovery } from './output-limit.ts'
+import { installReplyBudget } from './reply-budget.ts'
 import {
   createHarnessCompaction,
   restoreCompaction,
@@ -302,6 +303,7 @@ export const buildAppHarness = async (options: BuildAppHarnessOptions): Promise<
     systemPrompt: options.systemPrompt,
   })
   installOutputLimitRecovery(harness)
+  installReplyBudget(harness)
 
   // Seed prior turns into the (idle) session so the first prompt runs with full
   // conversational context. `appendMessage` writes straight to the session while

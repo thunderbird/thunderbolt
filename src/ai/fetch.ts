@@ -644,6 +644,8 @@ export type PreparedAiRequestConfig = {
   /** MCP connection tools: registered in `toolset` but inactive until `load_tools` loads them. */
   readonly connectionToolNames: ReadonlySet<string>
   readonly stableSystemPrompt: string
+  /** A short replacement for `stableSystemPrompt` for models whose context window cannot hold it. */
+  readonly compactStableSystemPrompt: string
   /** Per-send tail of the system prompt: the date/time, plus the open Mini App's
    *  current view when that is the surface the model is answering about. */
   readonly volatileSystemPrompt: string
@@ -970,6 +972,7 @@ export const prepareAiRequestConfig = async ({
     mcpToolsMetadata: merged.mcpTools,
     connectionToolNames: merged.connectionToolNames,
     stableSystemPrompt: prompt.stablePrompt,
+    compactStableSystemPrompt: prompt.compactStablePrompt,
     // The note rides the volatile prompt rather than a separate field so every
     // engine that composes stable + volatile (this file and the ACP harness)
     // carries it without knowing it exists.

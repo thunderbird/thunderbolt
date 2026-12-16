@@ -81,6 +81,20 @@ describe('createToolSearchTool', () => {
     expect((await execute('render_html')).details.loaded[0]).toBe('render_html')
   })
 
+  it('loads only the matches the caller admits and tells the model the rest found no room', async () => {
+    const tool = createToolSearchTool(
+      () => tools,
+      'run shell commands',
+      (names) => names.filter((name) => name !== 'bash'),
+    )
+    const result = await tool.execute('call-1', { query: 'bash read' }, undefined, undefined)
+    const text = (result.content[0] as { text: string }).text
+    expect(result.details.loaded).toEqual(['read'])
+    expect(text).toContain('- read: Read a file')
+    expect(text).not.toContain('- bash:')
+    expect(text).toContain("Not loaded, because this model's context window has no room left for them: bash.")
+  })
+
   it('says in its description what the deferred tools unlock', () => {
     expect(createToolSearchTool(() => tools, 'run shell commands').description).toContain(
       'Call this first whenever you need to run shell commands.',

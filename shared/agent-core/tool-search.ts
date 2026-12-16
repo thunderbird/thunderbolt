@@ -137,6 +137,21 @@ export const rankTools = <T extends SearchableTool>(
 }
 
 /**
+ * Picks the tools a request most likely needs, by name, best first. The app runs
+ * one before each send for a model that searches for tools, and loads the top
+ * picks up front, so a small model can act without searching first.
+ */
+export type ToolRanker = (
+  request: string,
+  tools: readonly SearchableTool[],
+  limit: number,
+) => Promise<readonly string[]>
+
+/** The default {@link ToolRanker}: {@link rankTools}' keyword matching, on the device. */
+export const keywordToolRanker: ToolRanker = async (request, tools, limit) =>
+  rankTools(request, tools, limit).map(({ name }) => name)
+
+/**
  * Whether a model should search for tools instead of receiving every definition:
  * true when the prompt and all tools would leave no room for a compaction summary
  * and the recent tail, the same rule compaction enforces. Models with room keep
@@ -171,11 +186,14 @@ const toolSearchSchema = Type.Object({
  *
  * @param catalog - the deferred tools to search, read on every call so it follows tool refreshes
  * @param capabilities - what the deferred tools let the model do, as a phrase that follows "you need to"
+ * @param admit - picks which matched tools can load, such as those that still fit the context window; the
+ *   result names only those, and tells the model the rest found no room
  * @returns the Pi tool
  */
 export const createToolSearchTool = (
   catalog: () => readonly SearchableTool[],
   capabilities: string,
+  admit: (names: readonly string[]) => readonly string[] = (names) => names,
 ): AgentTool<typeof toolSearchSchema, ToolSearchDetails> => ({
   name: toolSearchToolName,
   label: toolSearchToolName,
@@ -198,10 +216,19 @@ export const createToolSearchTool = (
         details: { loaded: [] },
       }
     }
-    const listing = matches.map((tool) => `- ${tool.name}: ${summarize(tool.description)}`).join('\n')
+    const admitted = new Set(admit(matches.map(({ name }) => name)))
+    const loaded = matches.filter(({ name }) => admitted.has(name))
+    const refused = matches.filter(({ name }) => !admitted.has(name)).map(({ name }) => name)
+    const listing = loaded.map((tool) => `- ${tool.name}: ${summarize(tool.description)}`).join('\n')
+    const lines = [
+      ...(loaded.length ? [`Loaded these tools. Call them directly now:\n${listing}`] : []),
+      ...(refused.length
+        ? [`Not loaded, because this model's context window has no room left for them: ${refused.join(', ')}.`]
+        : []),
+    ]
     return {
-      content: [{ type: 'text', text: `Loaded these tools. Call them directly now:\n${listing}` }],
-      details: { loaded: matches.map(({ name }) => name) },
+      content: [{ type: 'text', text: lines.join('\n') }],
+      details: { loaded: loaded.map(({ name }) => name) },
     }
   },
 })

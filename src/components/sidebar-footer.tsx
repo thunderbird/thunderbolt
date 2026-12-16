@@ -45,6 +45,7 @@ import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
 import { isWebDesktopPlatform, isTauri } from '@/lib/platform'
 import { cn } from '@/lib/utils'
+import { PrototypeSwitcher } from '@/devtools/prototype-switcher'
 
 const showAppDownloads = import.meta.env.VITE_SHOW_APP_DOWNLOADS === 'true'
 
@@ -421,7 +422,12 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   // pill + New Chat, desktop expanded pill.
   const footerControl = (() => {
     if (isDesktopCollapsed) {
-      return <div className="flex flex-col items-center py-1">{renderAccountControl(true)}</div>
+      return (
+        <div className="flex flex-col items-center gap-1 py-1">
+          <PrototypeSwitcher />
+          {renderAccountControl(true)}
+        </div>
+      )
     }
     if (isMobile) {
       return (
@@ -436,7 +442,12 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
         </div>
       )
     }
-    return <div className="min-w-0">{renderAccountControl()}</div>
+    return (
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <div className="min-w-0">{renderAccountControl()}</div>
+        <PrototypeSwitcher />
+      </div>
+    )
   })()
 
   // Minimal mode has no account or cloud control, and with it goes the dev menu;

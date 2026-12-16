@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
+import type { ReactNode } from 'react'
 
 import { ResponsivePopover } from '@/components/ui/responsive-popover'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -15,6 +16,8 @@ type RetentionPopoverProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   picker: RetentionPickerProps
+  /** Extra actions under the picker. */
+  footer?: ReactNode
 }
 
 /**
@@ -22,7 +25,7 @@ type RetentionPopoverProps = {
  * the content is a small form (a radio group plus a segmented control), and
  * choices apply live without closing it. Mobile gets the shared drawer card.
  */
-export const RetentionPopover = ({ open, onOpenChange, picker }: RetentionPopoverProps) => {
+export const RetentionPopover = ({ open, onOpenChange, picker, footer }: RetentionPopoverProps) => {
   const { i18n } = useLingui()
   const { isMobile } = useIsMobile()
   const title = i18n._(retentionTitle)
@@ -40,6 +43,7 @@ export const RetentionPopover = ({ open, onOpenChange, picker }: RetentionPopove
           {...picker}
           heading={isMobile ? undefined : <p className="text-[length:var(--font-size-sm)] font-medium">{title}</p>}
         />
+        {footer}
       </div>
     </ResponsivePopover>
   )

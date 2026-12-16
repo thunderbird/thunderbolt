@@ -14,6 +14,7 @@ import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-sett
 import { isTauri } from '@/lib/platform'
 import { useShallow } from 'zustand/react/shallow'
 import { Trans, useLingui } from '@lingui/react/macro'
+import { RetentionPrototypeControls } from '@/devtools/retention-prototype-controls'
 
 export default function DevSettingsPage() {
   const { t } = useLingui()
@@ -111,6 +112,11 @@ export default function DevSettingsPage() {
             <Switch checked={debugPosthog} onCheckedChange={(value) => setLocalSetting('debugPosthog', value)} />
           </div>
         </div>
+      </SectionCard>
+
+      <SectionCard title="Design prototypes">
+        <p className="text-sm text-muted-foreground">Also available from the flask at the bottom of the sidebar.</p>
+        <RetentionPrototypeControls />
       </SectionCard>
     </SettingsPageShell>
   )

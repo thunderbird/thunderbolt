@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { InAppIncognitoFrame } from '@/components/chat/retention-prototype/in-app/in-app-retention'
 import { CreateItemLayout } from '@/components/create-item/create-item-layout'
 import { DownloadAppBannerDesktop } from '@/components/download-app-banner-desktop'
 import { DownloadAppBannerMobile } from '@/components/download-app-banner-mobile'
@@ -63,7 +64,8 @@ export default function Page() {
             re-derive that literal. */}
           <ResizablePanel minSize={isMobile ? '0%' : '360px'}>
             <CreateItemLayout>
-              <div className="relative flex flex-col h-full">
+              {/* Dev-only retention prototype: frames the pane while the session is incognito. */}
+              <InAppIncognitoFrame className="h-full">
                 {/* Wherever it has something to show — see `sharedHeaderHasControls`.
                   `/apps/` was chromeless for a while, on the reasoning that a
                   customer's app is the content and a bar above it duplicates the
@@ -98,7 +100,7 @@ export default function Page() {
                     <Outlet />
                   </Suspense>
                 </div>
-              </div>
+              </InAppIncognitoFrame>
             </CreateItemLayout>
           </ResizablePanel>
           {isDesktopPanelOpen && (

@@ -57,17 +57,17 @@ const useNoticeBody = (retention: Retention, cause: NoticeCause): string => {
   const labels = useRetentionLabels()
 
   if (cause === 'org') {
-    return t`Set by your organization for every chat.`
+    return t`Set by your organization for every session.`
   }
   if (cause === 'project') {
-    return t`This chat follows the Lisbon project’s setting.`
+    return t`This session follows the Lisbon project’s setting.`
   }
   if (retention === 'keep') {
-    return t`This chat is saved and synced to your devices.`
+    return t`This session is saved and synced to your devices.`
   }
   if (retention === 'incognito') {
-    return t`This chat is no longer saved or synced. Your other devices remove their copy.`
+    return t`This session is no longer saved or synced. Your other devices remove their copy.`
   }
   const date = labels.deletesOn(retention)
-  return t`This chat will be deleted everywhere on ${date}.`
+  return t`This session will be deleted everywhere on ${date}.`
 }

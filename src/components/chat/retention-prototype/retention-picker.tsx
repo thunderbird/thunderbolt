@@ -4,6 +4,7 @@
 
 import { useLingui } from '@lingui/react/macro'
 import { Lock } from 'lucide-react'
+import type { MessageDescriptor } from '@lingui/core'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,12 @@ export type RetentionPickerProps = {
    * link follows the project sentence inline.
    */
   heading?: ReactNode
+  /**
+   * Options this session can't take for a reason other than org policy, each
+   * with the hint shown in place of its description (e.g. incognito once a
+   * session has messages).
+   */
+  unavailable?: Partial<Record<RetentionKind, MessageDescriptor>>
 }
 
 /** A kind is selectable when at least one of its values passes the policy. */
@@ -80,6 +87,7 @@ export const RetentionPicker = ({
   onChoose,
   size = 'compact',
   heading,
+  unavailable = {},
 }: RetentionPickerProps) => {
   const { i18n } = useLingui()
   const compact = size === 'compact'
@@ -143,7 +151,8 @@ export const RetentionPicker = ({
       >
         {kindOrder.map((kind) => {
           const copy = kindCopy[kind]
-          const allowed = kindAllowed(kind, policy)
+          const unavailableHint = unavailable[kind]
+          const allowed = kindAllowed(kind, policy) && !unavailableHint
           const selected = selectedKind === kind
           return (
             <div
@@ -175,7 +184,7 @@ export const RetentionPicker = ({
                     {i18n._(copy.title)}
                   </span>
                   <span className={cn('leading-snug text-muted-foreground', detailText)}>
-                    {i18n._(allowed ? copy.description : notAllowedLabel)}
+                    {i18n._(allowed ? copy.description : (unavailableHint ?? notAllowedLabel))}
                   </span>
                 </span>
               </button>

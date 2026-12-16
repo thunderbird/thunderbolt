@@ -88,7 +88,7 @@ export const ChatDetailsPanel = ({ open, onClose, name, onRename, picker, varian
         <DetailDivider />
         <section className="flex flex-col gap-2.5">
           <DetailSectionTitle>
-            <Trans>In this chat</Trans>
+            <Trans>In this session</Trans>
           </DetailSectionTitle>
           {variant === 'session' && (
             <>
@@ -199,12 +199,12 @@ const ExportMenu = () => {
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={t`Export chat`} className={mutedIconButtonClass}>
+            <Button variant="ghost" size="icon" aria-label={t`Export session`} className={mutedIconButtonClass}>
               <Download />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>{t`Export chat`}</TooltipContent>
+        <TooltipContent>{t`Export session`}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
@@ -242,7 +242,7 @@ const DeleteChat = ({ name }: { name: string }) => {
         className="-mx-2 w-fit gap-2 px-2 font-normal text-destructive hover:bg-destructive/10 hover:text-destructive"
       >
         <Trash2 aria-hidden="true" className="size-4" />
-        <Trans>Delete chat</Trans>
+        <Trans>Delete session</Trans>
       </Button>
       <ConfirmActionDialog
         open={confirming}

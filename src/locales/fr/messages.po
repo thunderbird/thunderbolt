@@ -1853,8 +1853,8 @@ msgid "Chat actions"
 msgstr "Actions de la conversation"
 
 #: src/components/chat/retention-prototype/retention-prototype.tsx
-msgid "Chat details"
-msgstr ""
+#~ msgid "Chat details"
+#~ msgstr ""
 
 #: src/components/chat/retention-prototype/editable-title.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
@@ -1862,12 +1862,12 @@ msgid "Chat name"
 msgstr "Nom de la conversation"
 
 #: src/components/chat/retention-prototype/retention-copy.ts
-msgid "Chat retention"
-msgstr ""
+#~ msgid "Chat retention"
+#~ msgstr ""
 
 #: src/components/chat/retention-prototype/use-retention-labels.ts
-msgid "Chat retention: {current}"
-msgstr ""
+#~ msgid "Chat retention: {current}"
+#~ msgstr ""
 
 #: src/providers/chatgpt-registration.ts
 #~ msgid "ChatGPT account"
@@ -2045,7 +2045,11 @@ msgstr ""
 #~ msgstr ""
 
 #: src/components/chat/retention-prototype/retention-modal.tsx
-msgid "Choose how long this chat is kept and where it syncs."
+#~ msgid "Choose how long this chat is kept and where it syncs."
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/retention-modal.tsx
+msgid "Choose how long this session is kept and where it syncs."
 msgstr ""
 
 #: src/components/sso-sign-in/sso-connection-list.tsx
@@ -3652,8 +3656,8 @@ msgid "Delete all projects?"
 msgstr ""
 
 #: src/components/chat/retention-prototype/chat-details-panel.tsx
-msgid "Delete chat"
-msgstr ""
+#~ msgid "Delete chat"
+#~ msgstr ""
 
 #: src/components/delete-chat-dialog.tsx
 msgid "Delete Chat"
@@ -3704,6 +3708,10 @@ msgstr "Supprimer le projet"
 #: src/settings/connections/index.tsx
 msgid "Delete Server"
 msgstr "Supprimer le serveur"
+
+#: src/components/chat/retention-prototype/chat-details-panel.tsx
+msgid "Delete session"
+msgstr ""
 
 #: src/skills/delete-skill-dialog.tsx
 #: src/skills/dependents-dialog.tsx
@@ -3760,7 +3768,11 @@ msgid "Deleted from your account and devices after a set time."
 msgstr ""
 
 #: src/components/chat/retention-prototype/use-retention-labels.ts
-msgid "Deletes {date}"
+#~ msgid "Deletes {date}"
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/use-retention-labels.ts
+msgid "Deletes on {date}, {length} after the last message"
 msgstr ""
 
 #: src/components/chat/retention-prototype/use-retention-labels.ts
@@ -3957,6 +3969,10 @@ msgstr "Les agents désactivés n'apparaissent pas dans le sélecteur d'agent de
 #: src/skills/discard-create-dialog.tsx
 msgid "Discard"
 msgstr "Abandonner"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Discard and leave"
+msgstr ""
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -4389,6 +4405,10 @@ msgstr ""
 msgid "Encryption is set up on this device, but the 24-word recovery phrase was not confirmed. Without it you cannot recover your data if you lose access to this device. The previous phrase cannot be shown again — generate a new one now."
 msgstr ""
 
+#: src/components/chat/retention-prototype/incognito-look.tsx
+#~ msgid "End incognito session"
+#~ msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Endpoint"
 msgstr "Point de terminaison"
@@ -4592,8 +4612,8 @@ msgid "Export as"
 msgstr ""
 
 #: src/components/chat/retention-prototype/chat-details-panel.tsx
-msgid "Export chat"
-msgstr ""
+#~ msgid "Export chat"
+#~ msgstr ""
 
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "Export failed"
@@ -4605,6 +4625,10 @@ msgstr "Exporter mes données"
 
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "Export saved"
+msgstr ""
+
+#: src/components/chat/retention-prototype/chat-details-panel.tsx
+msgid "Export session"
 msgstr ""
 
 #: src/layout/sidebar/index.tsx
@@ -4931,6 +4955,10 @@ msgstr "Retour"
 #: src/components/ui/header.tsx
 msgid "Go forward"
 msgstr "Suivant"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Go incognito"
+msgstr ""
 
 #: src/search/palette/search-palette.tsx
 msgid "Go to"
@@ -5317,7 +5345,11 @@ msgid "In project: {0}"
 msgstr ""
 
 #: src/components/chat/retention-prototype/chat-details-panel.tsx
-msgid "In this chat"
+#~ msgid "In this chat"
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/chat-details-panel.tsx
+msgid "In this session"
 msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
@@ -5332,9 +5364,22 @@ msgstr ""
 msgid "Include the version prefix (e.g. /v1). Then hit “Load models” to populate the pickers below."
 msgstr "Incluez le préfixe de version (par ex. /v1). Cliquez ensuite sur « Charger les modèles » pour remplir les sélecteurs ci-dessous."
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 #: src/components/chat/retention-prototype/retention-copy.ts
 #: src/components/chat/retention-prototype/use-retention-labels.ts
 msgid "Incognito"
+msgstr ""
+
+#: src/components/chat/retention-prototype/incognito-look.tsx
+msgid "Incognito session"
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Incognito sessions aren’t saved or synced, and stay out of your history and search. Save one anytime to keep it."
+msgstr ""
+
+#: src/components/chat/retention-prototype/use-retention-labels.ts
+msgid "Incognito: not saved or synced"
 msgstr ""
 
 #: admin/screens/members/link-review-panel.tsx
@@ -5551,6 +5596,10 @@ msgstr "Elle a peut-être expiré, déjà été utilisée ou été retirée. Dem
 msgid "It was created before a security update. A new phrase lets recovery confirm your keys are yours."
 msgstr ""
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "It will appear in your history and sync to your devices, like any other session."
+msgstr ""
+
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 msgid "It won't be shown again."
@@ -5709,6 +5758,10 @@ msgstr ""
 msgid "Learn more"
 msgstr ""
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Leave and discard…"
+msgstr ""
+
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Leave blank to keep the current one."
 msgstr ""
@@ -5720,6 +5773,14 @@ msgstr ""
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "Laisser les données sur l'appareil"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Leave incognito session"
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Leave incognito session?"
+msgstr ""
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6153,7 +6214,11 @@ msgid "Membership source suspended"
 msgstr ""
 
 #: src/components/chat/retention-prototype/retention-copy.ts
-msgid "Memories made from this chat, and anything already sent to your model provider, aren’t deleted."
+#~ msgid "Memories made from this chat, and anything already sent to your model provider, aren’t deleted."
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/retention-copy.ts
+msgid "Memories made from this session, and anything already sent to your model provider, aren’t deleted."
 msgstr ""
 
 #: src/layout/sidebar/settings-sidebar.tsx
@@ -6223,6 +6288,7 @@ msgstr "Paramètres de mémoire"
 msgid "Memory text"
 msgstr "Texte de la mémoire"
 
+#: src/components/chat/chat-prompt-input.tsx
 #: src/components/chat/retention-prototype/retention-prototype.tsx
 msgid "Message in incognito"
 msgstr ""
@@ -6946,7 +7012,11 @@ msgid "Not now"
 msgstr "Pas maintenant"
 
 #: src/components/chat/retention-prototype/retention-copy.ts
-msgid "Not saved or synced. Gone when you leave this chat."
+#~ msgid "Not saved or synced. Gone when you leave this chat."
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/retention-copy.ts
+msgid "Not saved or synced. Gone when you leave this session."
 msgstr ""
 
 #: src/components/xlsx-preview/sheet-overlay.tsx
@@ -7084,6 +7154,14 @@ msgstr ""
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Only available in private chats."
 #~ msgstr "Disponible uniquement dans les conversations privées."
+
+#: src/components/chat/retention-prototype/retention-copy.ts
+msgid "Only new sessions can go incognito."
+msgstr ""
+
+#: src/components/chat/retention-prototype/retention-copy.ts
+#~ msgid "Only new sessions can go incognito. To remove this one, use Auto-delete."
+#~ msgstr ""
 
 #: src/settings/data-transfer/conversation-import-summary.tsx
 #~ msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
@@ -8412,6 +8490,7 @@ msgstr ""
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 #: src/components/chat/retention-prototype/retention-modal.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
@@ -8452,6 +8531,14 @@ msgstr "Échec de l'enregistrement"
 #~ msgid "Save name"
 #~ msgstr ""
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Save session"
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Save session?"
+msgstr ""
+
 #: src/app.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
@@ -8463,6 +8550,10 @@ msgstr ""
 msgid "Save your recovery phrase"
 msgstr "Enregistrez votre phrase de récupération"
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Saved"
+msgstr ""
+
 #: src/components/saved-file-notice/saved-file-notice.tsx
 msgid "Saved {name} to Downloads."
 msgstr "{name} a été enregistré dans Téléchargements."
@@ -8470,6 +8561,10 @@ msgstr "{name} a été enregistré dans Téléchargements."
 #: src/components/saved-file-notice/saved-file-notice.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} a été enregistré dans l'application Fichiers."
+
+#: src/components/chat/retention-prototype/use-retention-labels.ts
+msgid "Saved and synced to your devices"
+msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
@@ -8978,12 +9073,28 @@ msgstr ""
 msgid "Service provider metadata"
 msgstr ""
 
+#: src/components/chat/retention-prototype/retention-prototype.tsx
+msgid "Session details"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr ""
 
+#: src/components/chat/retention-prototype/retention-copy.ts
+msgid "Session retention"
+msgstr ""
+
+#: src/components/chat/retention-prototype/use-retention-labels.ts
+msgid "Session retention: {current}"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Session revoked"
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Session type"
 msgstr ""
 
 #: admin/screens/identity-providers/connection-labels.ts
@@ -9003,7 +9114,11 @@ msgid "Set by your organization"
 msgstr ""
 
 #: src/components/chat/retention-prototype/retention-notice.tsx
-msgid "Set by your organization for every chat."
+#~ msgid "Set by your organization for every chat."
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/retention-notice.tsx
+msgid "Set by your organization for every session."
 msgstr ""
 
 #: src/search/commands/use-commands.ts
@@ -9545,6 +9660,10 @@ msgstr "Graphique en aires empilées"
 msgid "Stacked line chart"
 msgstr "Graphique en courbes empilées"
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+#~ msgid "Start a session that isn't saved or synced"
+#~ msgstr ""
+
 #: src/components/chat/retention-prototype/retention-prototype.tsx
 msgid "Start at the miradouro above Alfama, then walk down before the cruise crowds arrive."
 msgstr ""
@@ -9578,6 +9697,10 @@ msgstr "Démarrage…"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
 msgstr "Statut"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Stay"
+msgstr ""
 
 #. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
 #: src/skills/skill-change-panel.tsx
@@ -10299,16 +10422,16 @@ msgid "This can happen in private windows or when site data is blocked. Enable s
 msgstr "Cela peut se produire dans les fenêtres privées ou lorsque les données de site sont bloquées. Activez le stockage pour ce site puis rechargez."
 
 #: src/components/chat/retention-prototype/retention-notice.tsx
-msgid "This chat follows the Lisbon project’s setting."
-msgstr ""
+#~ msgid "This chat follows the Lisbon project’s setting."
+#~ msgstr ""
 
 #: src/components/chat/retention-prototype/retention-notice.tsx
-msgid "This chat is no longer saved or synced. Your other devices remove their copy."
-msgstr ""
+#~ msgid "This chat is no longer saved or synced. Your other devices remove their copy."
+#~ msgstr ""
 
 #: src/components/chat/retention-prototype/retention-notice.tsx
-msgid "This chat is saved and synced to your devices."
-msgstr ""
+#~ msgid "This chat is saved and synced to your devices."
+#~ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #~ msgid "This chat session, including the messages you sent and the responses from agent, the data inputs and outputs of any tools used, errors, and timestamps."
@@ -10332,8 +10455,8 @@ msgid "This chat was exported without attachments."
 msgstr ""
 
 #: src/components/chat/retention-prototype/retention-notice.tsx
-msgid "This chat will be deleted everywhere on {date}."
-msgstr ""
+#~ msgid "This chat will be deleted everywhere on {date}."
+#~ msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "This code expired."
@@ -10748,6 +10871,26 @@ msgstr ""
 msgid "This server uses OAuth. Add it and authorize to connect."
 msgstr "Ce serveur utilise OAuth. Ajoutez-le et autorisez-le pour vous connecter."
 
+#: src/components/chat/retention-prototype/retention-notice.tsx
+msgid "This session follows the Lisbon project’s setting."
+msgstr ""
+
+#: src/components/chat/retention-prototype/retention-notice.tsx
+msgid "This session is no longer saved or synced. Your other devices remove their copy."
+msgstr ""
+
+#: src/components/chat/retention-prototype/retention-notice.tsx
+msgid "This session is saved and synced to your devices."
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "This session isn't saved anywhere. Leaving discards it for good."
+msgstr ""
+
+#: src/components/chat/retention-prototype/retention-notice.tsx
+msgid "This session will be deleted everywhere on {date}."
+msgstr ""
+
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "This sheet is too large to preview"
 msgstr "Cette feuille est trop volumineuse pour l'aperçu"
@@ -11131,6 +11274,14 @@ msgstr "Modèle TTS"
 #: src/settings/voice.tsx
 msgid "TTS voice"
 msgstr "Voix TTS"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+#~ msgid "Turn off"
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Turn off incognito"
+msgstr ""
 
 #: src/components/chat/error-message.tsx
 msgid "Turn off tools and retry"
@@ -12028,6 +12179,10 @@ msgstr "Tout est prêt ! 🎉"
 msgid "You're already signed in"
 msgstr "Vous êtes déjà connecté"
 
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "You’re incognito"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "You're no longer an admin of this organization."
 msgstr ""
@@ -12264,7 +12419,11 @@ msgid "Your old recovery phrase no longer works. Write down these 24 words in or
 msgstr ""
 
 #: src/components/chat/retention-prototype/retention-copy.ts
-msgid "Your organization deletes chats within 30 days."
+#~ msgid "Your organization deletes chats within 30 days."
+#~ msgstr ""
+
+#: src/components/chat/retention-prototype/retention-copy.ts
+msgid "Your organization deletes sessions within 30 days."
 msgstr ""
 
 #: src/lib/sso-error-messages.ts

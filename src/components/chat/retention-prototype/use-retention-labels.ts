@@ -31,22 +31,23 @@ export const useRetentionLabels = () => {
     return t`Auto-delete after ${length}`
   }
 
-  /** Short label for the header pill. `undefined` for Keep, which shows as an icon only. */
-  const pill = (retention: Retention): string | undefined => {
-    if (retention === 'keep') {
-      return undefined
-    }
-    if (retention === 'incognito') {
-      return t`Incognito`
-    }
-    const date = deletesOn(retention)
-    return t`Deletes ${date}`
-  }
-
   /** Full accessible name for any control that opens the retention settings. */
   const controlName = (retention: Retention): string => {
     const current = summary(retention)
-    return t`Chat retention: ${current}`
+    return t`Session retention: ${current}`
+  }
+
+  /** Hover text for the icon-only header control: the state, and for auto-delete the date and duration. */
+  const tooltip = (retention: Retention): string => {
+    if (retention === 'keep') {
+      return t`Saved and synced to your devices`
+    }
+    if (retention === 'incognito') {
+      return t`Incognito: not saved or synced`
+    }
+    const date = deletesOn(retention)
+    const length = duration(retention)
+    return t`Deletes on ${date}, ${length} after the last message`
   }
 
   /** One line under the duration choices explaining when deletion happens. */
@@ -58,5 +59,5 @@ export const useRetentionLabels = () => {
     return t`Deletes on ${date}. New messages push the date back.`
   }
 
-  return { duration, deletesOn, summary, pill, controlName, deletionHint }
+  return { duration, deletesOn, summary, controlName, tooltip, deletionHint }
 }

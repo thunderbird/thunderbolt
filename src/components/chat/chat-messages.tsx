@@ -26,6 +26,7 @@ import type { ThunderboltUIMessage } from '@/types'
 import { useShowCompactionSummary } from '@/content-view/context'
 import { CompactionNotice } from '../context-usage'
 import { isAskAnswersMessage } from '@/widgets/ask/lib'
+import { InAppRetentionNotices } from './retention-prototype/in-app/in-app-retention'
 
 const ShareDebugTranscriptAction = lazy(async () => {
   const module = await import('@/components/share-debug-transcript')
@@ -229,6 +230,8 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
       })}
 
       {compacting && !compactionInLastMessage && <CompactionNotice status="compacting" />}
+      {/* Dev-only retention prototype: one line per retention change in this session. */}
+      <InAppRetentionNotices sessionId={sessionId} />
 
       {/* Keep a loading indicator up while remediation re-delivers + retries, so
           the suppressed error doesn't leave a blank gap. */}

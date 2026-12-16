@@ -7,9 +7,11 @@ import { ArrowUp, PanelRight } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 import { ChatDetailsPanel } from './chat-details-panel'
 import { ChatTitleMenu } from './chat-title-menu'
+import { IncognitoFrame, incognitoComposerClass } from './incognito-look'
 import { isLocked, type DefaultSource, type OrgPolicy, type Retention } from './retention-model'
 import { RetentionModal } from './retention-modal'
 import { RetentionNotice } from './retention-notice'
@@ -34,10 +36,12 @@ export type RetentionPrototypeProps = {
   surface?: RetentionSurface
   /** What the organization enforces. */
   policy?: OrgPolicy
-  /** `project` starts the chat on the project's 30-day rule instead of the account's Keep. */
+  /** `project` starts the session on the project's 30-day rule instead of the account's Keep. */
   defaultSource?: DefaultSource
   /** Open the surface on first paint. */
   startOpen?: boolean
+  /** Start the session in this retention instead of the account or project default. */
+  initialRetention?: Retention
 }
 
 export const RetentionPrototype = ({
@@ -45,20 +49,25 @@ export const RetentionPrototype = ({
   policy = 'none',
   defaultSource = 'account',
   startOpen = false,
+  initialRetention,
 }: RetentionPrototypeProps) => (
   <RetentionPrototypeScreen
-    key={`${surface}:${policy}:${defaultSource}:${startOpen}`}
+    key={`${surface}:${policy}:${defaultSource}:${startOpen}:${initialRetention}`}
     surface={surface}
     policy={policy}
     defaultSource={defaultSource}
     startOpen={startOpen}
+    initialRetention={initialRetention}
   />
 )
 
 const defaultFor = (source: DefaultSource): Retention => (source === 'project' ? '30d' : 'keep')
 
-const RetentionPrototypeScreen = ({ surface, policy, defaultSource, startOpen }: Required<RetentionPrototypeProps>) => {
-  const defaultRetention = defaultFor(defaultSource)
+type ScreenProps = Required<Omit<RetentionPrototypeProps, 'initialRetention'>> &
+  Pick<RetentionPrototypeProps, 'initialRetention'>
+
+const RetentionPrototypeScreen = ({ surface, policy, defaultSource, startOpen, initialRetention }: ScreenProps) => {
+  const defaultRetention = initialRetention ?? defaultFor(defaultSource)
   const state = useRetentionPrototypeState({ policy, defaultSource, defaultRetention, startOpen })
   const { t } = useLingui()
   const [open, setOpen] = useState(startOpen)
@@ -87,6 +96,7 @@ const RetentionPrototypeScreen = ({ surface, policy, defaultSource, startOpen }:
     onChoose: state.choose,
   }
 
+  const incognito = state.retention === 'incognito'
   const latestId = state.notices.at(-1)?.id
   const canChange = !isLocked(policy)
   const noticeFor = (notice: Notice) => (
@@ -100,13 +110,14 @@ const RetentionPrototypeScreen = ({ surface, policy, defaultSource, startOpen }:
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <IncognitoFrame active={incognito} className="min-w-0 flex-1">
         <header className="flex h-[var(--touch-height-xl)] shrink-0 items-center justify-between gap-3 px-3">
           {surface === 'title' ? (
             <ChatTitleMenu name={name} retention={state.retention} onOpenRetention={() => changeOpen(true)} />
           ) : (
             <h1 className="truncate px-2 text-[length:var(--font-size-body)] font-medium">{name}</h1>
           )}
+          <span className="flex-1" />
           {surface === 'popover' && <RetentionPopover open={open} onOpenChange={changeOpen} picker={picker} />}
           {surface === 'modal' && (
             <RetentionModal open={open} onOpenChange={changeOpen} picker={picker} onSave={state.commit} />
@@ -125,8 +136,8 @@ const RetentionPrototypeScreen = ({ surface, policy, defaultSource, startOpen }:
             {state.notices.filter((notice) => notice.cause === 'change').map(noticeFor)}
           </div>
         </main>
-        <PrototypeComposer incognito={state.retention === 'incognito'} />
-      </div>
+        <PrototypeComposer incognito={incognito} />
+      </IncognitoFrame>
       {usesPanel && (
         <ChatDetailsPanel
           open={open}
@@ -147,7 +158,7 @@ const PanelToggle = ({ open, onToggle }: { open: boolean; onToggle: () => void }
     <Button
       variant="ghost"
       size="icon"
-      aria-label={t`Chat details`}
+      aria-label={t`Session details`}
       aria-expanded={open}
       data-state={open ? 'open' : 'closed'}
       onClick={onToggle}
@@ -163,7 +174,12 @@ const PrototypeComposer = ({ incognito }: { incognito: boolean }) => {
   const { t } = useLingui()
   return (
     <div className="mx-auto w-full max-w-[696px] shrink-0 px-4 pb-4">
-      <div className="flex items-end gap-2 composer-surface rounded-3xl border border-transparent p-2 shadow-glow dark:shadow-none">
+      <div
+        className={cn(
+          'flex items-end gap-2 composer-surface rounded-3xl border border-transparent p-2 shadow-glow dark:shadow-none',
+          incognito && incognitoComposerClass,
+        )}
+      >
         <p className="flex-1 px-2 py-2 text-[length:var(--font-size-body)] text-muted-foreground">
           {incognito ? t`Message in incognito` : t`Reply to Thunderbolt`}
         </p>

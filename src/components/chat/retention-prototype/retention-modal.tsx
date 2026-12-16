@@ -64,7 +64,7 @@ export const RetentionModal = ({ open, onOpenChange, picker, onSave }: Retention
         <ResponsiveModalHeader>
           <ResponsiveModalTitle>{i18n._(retentionTitle)}</ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            <Trans>Choose how long this chat is kept and where it syncs.</Trans>
+            <Trans>Choose how long this session is kept and where it syncs.</Trans>
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
         <ResponsiveModalContent>

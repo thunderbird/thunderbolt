@@ -16,38 +16,30 @@ import { useRetentionLabels } from './use-retention-labels'
 type TriggerProps = { retention: Retention } & Omit<ComponentProps<'button'>, 'children'>
 
 /**
- * Header control for the popover surface. Keep is the default, so it stays a
- * quiet icon; anything else earns a labelled pill so the state is visible
- * without opening anything.
+ * Header control for the popover surface: icon only, so it never competes
+ * with the conversation. The icon names the state (cloud = kept, timer =
+ * auto-delete, dashed bubble = incognito) and hovering shows the detail.
+ * Touch devices have no hover; there the popover itself carries the detail.
  */
 export const RetentionPill = ({ retention, className, ...props }: TriggerProps) => {
   const labels = useRetentionLabels()
   const copy = kindCopy[kindOf(retention)]
-  const pill = labels.pill(retention)
-  const name = labels.controlName(retention)
-
-  if (pill === undefined) {
-    return (
-      <Button variant="ghost" size="icon" aria-label={name} className={cn(mutedIconButtonClass, className)} {...props}>
-        <copy.icon />
-      </Button>
-    )
-  }
-
+  // Popover/drawer triggers pass their props (ref, onClick, aria-*) through here onto the button.
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      aria-label={name}
-      className={cn(
-        'h-[var(--touch-height-sm)] gap-1.5 rounded-xl px-2.5 text-[length:var(--font-size-sm)] font-normal text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground',
-        className,
-      )}
-      {...props}
-    >
-      <copy.icon aria-hidden="true" className="size-[var(--icon-size-sm)]" />
-      {pill}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={labels.controlName(retention)}
+          className={cn(mutedIconButtonClass, retention !== 'keep' && 'text-foreground', className)}
+          {...props}
+        >
+          <copy.icon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{labels.tooltip(retention)}</TooltipContent>
+    </Tooltip>
   )
 }
 

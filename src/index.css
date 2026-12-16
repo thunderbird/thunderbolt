@@ -66,8 +66,8 @@
   --color-white: #faf8f5;
   --color-black: #1c1e20;
 
-  --color-background: #f5f2ee;
-  --color-foreground: #1f1b1a;
+  --color-background: #f8f6f2;
+  --color-foreground: #262120;
   --color-card: #faf8f5;
   --color-card-foreground: #262120;
   --color-popover: #faf8f5;
@@ -77,7 +77,7 @@
   --color-secondary: #f0ede6;
   --color-secondary-foreground: #262120;
   --color-muted: #f0ede6;
-  --color-muted-foreground: #6c655d;
+  --color-muted-foreground: #7f7870;
   /* Hover/selected tint. Deliberately low-saturation: at these near-white
      lightness levels a yellow-warm beige reads as a color change rather than
      a shading change, which makes hovers feel louder than they are. Keep it
@@ -159,7 +159,7 @@
    --theme-shadow-* values below. Light mode runs
    at roughly two-thirds of Tailwind's default opacity so surfaces read as
    gently lifted rather than floating; dark mode raises opacity because a 6%
-   black shadow is invisible on #1b1e1f. */
+   black shadow is invisible on #171a1b. */
 :root {
   --elevation-faint: rgb(0 0 0 / 0.03);
   --elevation-medium: rgb(0 0 0 / 0.06);
@@ -424,8 +424,8 @@
 }
 
 .dark {
-  --color-background: #1b1e1f;
-  --color-foreground: #f8f7f4;
+  --color-background: #171a1b;
+  --color-foreground: #f2f1ee;
   --color-card: #282a2b;
   --color-card-foreground: #f2f1ee;
   --color-popover: #282a2b;
@@ -435,7 +435,7 @@
   --color-secondary: #313334;
   --color-secondary-foreground: #f2f1ee;
   --color-muted: #313334;
-  --color-muted-foreground: #b2aba2;
+  --color-muted-foreground: #a19a91;
   --color-accent: #383a39;
   --color-accent-foreground: #f2f1ee;
   /* Same brand pair as light mode: the stops are mid-luminance, so they
@@ -461,7 +461,7 @@
   /* Lighter than --color-border (dark mode inverts: "stronger" = lighter). */
   --color-border-strong: #95958f;
   /* Translucent white so field fills (dark:bg-input on Input/Textarea/Select)
-     lift slightly off WHATEVER surface they sit on — page (#1b1e1f), cards,
+     lift slightly off WHATEVER surface they sit on — page (#171a1b), cards,
      modals, and slide-in panels (#282a2b) all get the same gentle one-step
      raise instead of a fixed grey that matches one surface and clashes with
      another. */

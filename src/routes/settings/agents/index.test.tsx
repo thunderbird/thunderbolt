@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { AuthClient } from '@/contexts'
+import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { useConfigStore } from '@/api/config-store'
 import { createAgent, getAllAgents } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -187,6 +188,7 @@ describe('AgentsSettingsPage — transparent same-account enrollment', () => {
     })
 
     expect((await getAllAgents(getDb())).some((agent) => agent.url === irohTarget)).toBe(true)
+    finishDetailPanelClose()
     expect(screen.queryByPlaceholderText(/paste an iroh ticket/i)).not.toBeInTheDocument()
   })
 

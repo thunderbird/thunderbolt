@@ -40,95 +40,57 @@ WebMCP has no UI transport at all, and never will: it assumes the page is alread
 declare tools. It can replace `tools/list` + `tools/call` and nothing else — not context reads, selection,
 theme, or chat-open. So it cannot be the protocol.
 
-It is, however, the right **API**, and since THU-1434 the SDK implements one pinned revision of it: the WebMCP Draft
-Community Group Report of 14 December 2026 (spec commit `fe892a91`). The SDK README records the revision, and
-`miniapps/sdk/src/webmcp.ts` follows its algorithms. That draft splits the API in two. A page registers tools with
-`window.toolManager.registerTool()`, and a consumer reads them back with `document.modelContext.getTools()` and runs
-them with `executeTool()`. App authors write the first; the bridge is the second, and answers `tools/list` and
-`tools/call` out of whatever registry the page has:
+It is, however, the right **API**, and since THU-910 it is the one app authors write against. The SDK installs a
+`document.modelContext` shim at import (`miniapps/sdk/src/model-context.ts`) and the bridge answers `tools/list`
+and `tools/call` out of whatever registry is there:
 
-| The page has                                                    | What the SDK does                                                  |
-| --------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Native `window.toolManager` and `document.modelContext`         | Uses them, unmodified                                              |
-| Neither                                                         | Installs the shim into both                                        |
-| One half, or something else in either slot (an earlier draft's) | Leaves what is there alone, installs the shim beside it, and warns |
-| Native WebMCP, but the permissions policy denies `tools`        | Installs the shim, shadowing each half the browser itself defines  |
+| The browser has                      | What the SDK does                                           |
+| ------------------------------------ | ----------------------------------------------------------- |
+| Native `document.modelContext`       | Uses it, unmodified, and reads tools back with `getTools()` |
+| Nothing                              | Installs a shim with the same shape                         |
+| Something else claiming the property | Leaves it alone, warns, and uses a detached registry        |
 
-The last row is every Mini App frame in a browser that ships WebMCP: the frame's `allow` is empty (see below), so
-native WebMCP rejects every call there with `NotAllowedError`, and the shim is the only registry that works. Chrome
-with `--enable-features=WebMCP` behaves this way today. Only an attribute the browser defines (its getter is native
-code) is shadowed: a script polyfill keeps a plain JavaScript registry the policy does not gate, so it is kept.
-Outside that case, native is never reassigned. Overwriting it would silently drop every tool registered by code that has never heard
-of Thunderbolt, such as another SDK on the page or the app's own WebMCP support, and the app author would have no
-way to see why. The shim carries a `Symbol.for` brand so we can tell our own installation from the browser's, which
-duck-typing cannot do: the shim satisfies the interface, so it answers every check native would.
-
-The shim is the draft, not a lookalike. A duplicate name rejects with `InvalidStateError`, `executeTool` resolves to
-`JSON.stringify` of what the tool returned, and a tool that throws surfaces only as `OperationError`, with its
-message withheld. Tools come back sorted by name, and a `Tool` handed out for one registration never runs a later
-tool with the same name. A tool without `naturalLanguageProperties` is not exposed to agents, so the bridge leaves it
-out. One contract suite (`webmcp.contract.ts`) runs the same tool definitions against the shim and, where the runtime
-has it, against native WebMCP, so the two cannot drift apart unnoticed. Today no test runtime implements this draft,
-so the native run is skipped.
-
-The bridge narrows two things on the way out, because a model provider is stricter than WebMCP. A name with a dot or
-over 60 characters, or an `inputSchema` over 8,192 characters, is left out of `tools/list` and reported once through
-`ui/notifications/error`. The host would drop it anyway, but it would warn in Thunderbolt's console, where the app
-author never looks. A string result is unwrapped before it reaches the model, so the text does not arrive as a
-quoted JSON literal.
+Native is never reassigned. Overwriting it would silently drop every tool registered by code that has never heard
+of Thunderbolt — another SDK on the page, or the app's own pre-existing WebMCP support — and the app author would
+have no way to see why. The shim carries a `Symbol.for` brand so we can tell our own installation from the
+browser's, which duck-typing cannot do: the shim satisfies the interface, so it answers every check native would.
 
 The frame's `allow` attribute stays **empty**, `tools` included. That feature is not how the host reads tools — it
 reads them from inside the frame over the bridge. What `allow="tools"` grants is cross-frame discovery by an agent
 in the _embedder_, which in a Thunderbolt window means the browser's agent, not ours: it would route a customer
-app's tools around the host-side approval prompt, to a caller we have no relationship with. Registrations still
-name the Thunderbolt origin in `exposedTo`, so that native WebMCP would let a Thunderbolt document discover them; the
-shim validates it as the draft does and otherwise ignores it. Samples build the list with `exposedToHost`, which leaves
-out an origin WebMCP refuses (plain http, not loopback): naming one rejects the whole registration with
-`SecurityError`, while leaving it out costs nothing, since the bridge reads tools from the app's own document.
+app's tools around the host-side approval prompt, to a caller we have no relationship with.
+
+Two spellings reach the same registry, and which one to use is about the framework, not about portability:
 
 ```ts
-// Canonical, and what a non-React app writes.
-window.toolManager.registerTool(
-  {
-    name: 'set_assumption',
-    naturalLanguageProperties: {
-      description: 'Change one input of the model.',
-      inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
-      outputSchema: { type: 'string' },
-    },
-    execute: ({ key }) => `Set ${key}.`,
-  },
-  { exposedTo: ['https://thunderbolt.example'] },
-)
+// Canonical, portable, and what a non-React app should write.
+document.modelContext.registerTool({
+  name: 'set_assumption',
+  description: 'Change one input of the model.',
+  inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
+  execute: ({ key }) => ({ content: [{ type: 'text', text: `Set ${key}.` }] }),
+})
 
-// React: the same object, registered for the component's lifetime.
-useRegisterTool(tool, { exposedTo: exposedToHost(hostOrigin) })
+// The `tools` option — same descriptor, `execute` returns a plain string.
+useThunderbolt('Finance Model', tools, { getContext })
 ```
 
-`useRegisterTool` exists because a React `execute` closes over current state. It registers once, re-registers only
-when the name, natural language properties or `exposedTo` change, and always runs the latest render's `execute`.
-The old `tools` option on `useThunderbolt`, which mirrored an array into the registry, is gone: it was a second API
-for the same thing, built on lookalike semantics.
+The samples use the option, deliberately. A React `execute` closes over current state, so the array is rebuilt
+every render and the bridge re-resolves it per call; the equivalent `registerTool` is an effect that re-registers
+on every keystroke, which is a worse example, not a more modern one. Non-React apps have no such pull and should
+use `registerTool`.
 
-Registering after the handshake is normal. The guest always declares the `tools` capability, the host lists tools
-right after `ui/initialize`, and an effect that registers later fires `toolchange`, which the bridge forwards as
-`ui/notifications/tools-changed` so the host lists again. WebMCP fires one `toolchange` per registration, so the
-bridge coalesces a burst into one notification. The notification carries no descriptors: making it a prompt to ask
+Registering after the handshake is normal — an effect runs later than `ui/initialize`, so the `tools` capability
+could not have been declared. The guest sends `ui/notifications/tools-changed` (WebMCP's `toolchange` event,
+forwarded) and the host re-runs `tools/list`. The notification carries no descriptors: making it a prompt to ask
 again rather than a push keeps `parseToolsList` the only way a tool ever enters the host, caps and all. The host
-honors 20 of them per document, which is far above real use and bounds what a guest stuck in a
+honours 20 of them per document, which is far above real use and bounds what a guest stuck in a
 register/unregister loop can cost.
-
-On the Embedded Surface Protocol the same three steps use MCP's names: `tools/list`, `tools/call` and
-`notifications/tools/list_changed` (`shared/embedded-surface-tools.ts`). `createSurfaceTools` in
-`src/components/embedded/` is the host side: it starts every document session with an empty list, lists after the
-handshake and after each `list_changed`, and lets only the newest discovery publish. The Mini App bridge moves onto
-it in THU-1436, which also exports it; until then the v3 wire above carries the same descriptors. Both wires fence
-guest text through one module, `src/components/embedded/tool-fence.ts`.
 
 Its other natural home in Thunderbolt is the **native webview** (`src/content-view/sidebar-webview.tsx`), which
 loads arbitrary third-party sites that refuse to be iframed — the same shape as ChatGPT desktop's built-in
 browser, which shipped WebMCP support in August 2026. That's also where the constraint bites: Tauri is WKWebView
-on macOS and WebKitGTK on Linux, and neither implements WebMCP. Only Windows (WebView2) could.
+on macOS and WebKitGTK on Linux, and neither implements `document.modelContext`. Only Windows (WebView2) could.
 
 ## Surfaces: one embed path
 
@@ -312,8 +274,7 @@ request is built, matching on the call ids the history and its session share.
   nothing to publish and nothing to keep in sync: the app supplies a `getContext()` the host calls, so the contract
   is "answer with what is on screen", not "remember to tell us when it changes". The failure mode is an unanswered
   read, which the model is told about — not a stale one, which it could not detect.
-- `app_<name>` calls the app's own tools. Arguments come from the model; results come back as text, fenced in
-  `<app-tool-result>` and labelled as data from the app, because a result is as untrusted as a description.
+- `app_<name>` calls the app's own tools. Arguments come from the model; results come back as text.
 
 ### What the model can and cannot cause
 
@@ -331,13 +292,13 @@ tool's description, schema or title.
 
 ### Where the trust boundaries actually are
 
-| Boundary                 | Enforced by                                                                           | What it stops                                |
-| ------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------- |
-| app → Thunderbolt        | origin + source check on every message; zod on every payload                          | Another frame impersonating the app          |
-| app → model              | length caps, `<app-provided-tool-list>`, `<app-tool-result>` and `<app_view>` fencing | An app's text being read as instructions     |
-| model → app              | host-side approval on every app tool call, unless the user waived it for that tool    | The model sending the user's data to the app |
-| app → the user's disk    | confirm prompt, type allowlist, 50 MB cap, name sanitising                            | An app saving files nobody agreed to         |
-| app → Thunderbolt's data | the browser's same-origin policy                                                      | Reading Thunderbolt's storage, cookies, DOM  |
+| Boundary                 | Enforced by                                                                        | What it stops                                |
+| ------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| app → Thunderbolt        | origin + source check on every message; zod on every payload                       | Another frame impersonating the app          |
+| app → model              | length caps, `<app-provided-tool-list>` and `<app_view>` fencing                   | An app's text being read as instructions     |
+| model → app              | host-side approval on every app tool call, unless the user waived it for that tool | The model sending the user's data to the app |
+| app → the user's disk    | confirm prompt, type allowlist, 50 MB cap, name sanitising                         | An app saving files nobody agreed to         |
+| app → Thunderbolt's data | the browser's same-origin policy                                                   | Reading Thunderbolt's storage, cookies, DOM  |
 
 The last one is the only boundary the _browser_ enforces rather than us, and it is by far the strongest. Everything
 above it is our code, and worth reading with that in mind.
@@ -373,8 +334,9 @@ manager. It asks with `ui/download-file`, MCP Apps' method and params (one embed
 
 1. User opens the app. The frame loads; the guest posts `ui/initialize`; the host replies with its capabilities and,
    if asked, a scoped identity token.
-2. The host asks `tools/list`, and registers what comes back as `app_*` tools. A tool the app registers later, in
-   an effect, arrives through `ui/notifications/tools-changed`, which asks the same question a moment later.
+2. The host asks `tools/list` if the app declared the capability, and registers what comes back as `app_*` tools.
+   An app that registers through `document.modelContext` in an effect declares nothing here and sends
+   `ui/notifications/tools-changed` instead, which asks the same question a moment later.
 3. The user asks a question. `src/ai/fetch.ts` builds the toolset, adds a prompt section naming the app, asks the
    frame `ui/get-context`, and puts what it says now in the volatile tail of the system prompt.
 4. The model answers from that view. If it needs the full `data`, it calls `get_app_context`, which asks the frame

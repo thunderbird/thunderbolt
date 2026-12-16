@@ -21,6 +21,8 @@ import {
   type HostContext,
   type MiniAppContext,
 } from './bridge'
+import { descriptorSignature } from './model-context'
+import type { ThunderboltTool } from './tools'
 
 export type ThunderboltState = {
   /** True once the host has answered the handshake. */
@@ -50,21 +52,26 @@ export type ThunderboltState = {
 }
 
 /**
- * Connect a React Mini App to Thunderbolt.
+ * `tools` accepts a getter as well as an array — the bridge itself already does,
+ * and it lets a component call this hook *before* the tools are defined. That
+ * matters when the tool bodies need something the hook returns (the host locale,
+ * say), which would otherwise be a chicken-and-egg between the two.
  *
- * Tools are not passed here. Register them with
- * `window.toolManager.registerTool()`, or `useRegisterTool()` in a component;
- * the bridge reads them back through `document.modelContext`.
+ * It is also optional. `document.modelContext.registerTool()` works in any Mini
+ * App, React or not, and is what a tool meant to run outside Thunderbolt should
+ * use; see `model-context.ts`. The array is the ergonomic choice *in React*, not
+ * the only one.
  */
 export const useThunderbolt = (
   appName: string,
+  tools: ThunderboltTool[] | (() => ThunderboltTool[]) = [],
   options: {
     auth?: boolean
     /**
      * What the user is looking at, right now.
      *
      * Read on every `get_app_context`, so it must reflect live state — that is
-     * the point. Passed through a ref, so redefining it each render
+     * the point. Passed through a ref like `tools`, so redefining it each render
      * (which any component closing over state will) does not tear down the
      * connection.
      */
@@ -87,10 +94,52 @@ export const useThunderbolt = (
   const [hostContext, setHostContext] = useState<HostContext>({ theme: 'light', locale: 'en', platform: 'web' })
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const connectionRef = useRef<Connection | null>(null)
-  // Read through a ref: an app's `getContext` closes over its own state, so
+  // Tools are read through a ref so redefining the array each render (which any
+  // app using closures over state will do) doesn't tear down and rebuild the
+  // connection. The closures inside stay live because the ref is reassigned.
+  const toolsRef = useRef(tools)
+  toolsRef.current = tools
+  // Same reason as `tools`: an app's `getContext` closes over its own state, so
   // it is a new function every render and must not be an effect dependency.
   const getContextRef = useRef(options.getContext)
   getContextRef.current = options.getContext
+
+  /*
+   * A cheap signature of the tool set, so the effect below can fire on a real
+   * change rather than on every render.
+   *
+   * `execute` is deliberately excluded: it is a new closure every render by
+   * construction, so including it would make every render a change. What the
+   * host actually holds is the descriptor, and that is what has to be resynced
+   * when it moves.
+   *
+   * Through `descriptorSignature`, never a bare `JSON.stringify`. This runs
+   * during render, and `inputSchema` is arbitrary app-supplied JSON Schema that
+   * may hold a cycle or a `BigInt`, both of which throw — taking down the whole
+   * app component rather than the one descriptor. Such a schema is rejected at
+   * registration (`assertValidTool`), so the fallback is for the window before
+   * that, not a way to ship one.
+   */
+  const resolved = typeof tools === 'function' ? tools() : tools
+  const toolSignature = resolved
+    .map((tool) => descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`)
+    .join('\u0000')
+
+  /**
+   * Keep the host's tool list in step with the app's.
+   *
+   * The `tools` option is resolved lazily and nothing observes it, so an app
+   * whose tools appear once data has loaded — `tools: () => loaded ? [...] : []`
+   * — declared no `tools` capability at connect, the host never asked, and no
+   * registry change ever fired to make it ask. The tools existed and the model
+   * could not see them.
+   *
+   * Keyed on the signature, so this is a no-op on an ordinary re-render, and
+   * `syncTools` is itself idempotent if one slips through.
+   */
+  useEffect(() => {
+    void connectionRef.current?.syncTools()
+  }, [connected, toolSignature])
 
   useEffect(() => {
     let cancelled = false
@@ -112,6 +161,7 @@ export const useThunderbolt = (
         const connection = await connect({
           appName,
           onHostContextChange: (patch) => setHostContext((current) => ({ ...current, ...patch })),
+          tools: () => (typeof toolsRef.current === 'function' ? toolsRef.current() : toolsRef.current),
           auth: options.auth,
           hostOrigin: options.hostOrigin,
           // Declared only when the app supplied one, so the capability the host

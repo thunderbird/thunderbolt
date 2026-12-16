@@ -109,34 +109,6 @@ is a host bug, not a guest outcome.
 The host puts no deadline on a guest-request handler. A handler doing I/O must bound its own wait, or stuck calls use
 up the concurrency slots for the rest of the session.
 
-## Tools
-
-Guest tools are WebMCP tools. The guest keeps descriptors and callbacks in its own registry (native WebMCP or the
-SDK's shim) and ESP carries MCP's three methods, defined in `shared/embedded-surface-tools.ts`:
-
-| Method                             | Direction    | Carries                                                        |
-| ---------------------------------- | ------------ | -------------------------------------------------------------- |
-| `tools/list`                       | host → guest | Descriptors only: name, description, input schema, annotations |
-| `tools/call`                       | host → guest | One tool name and JSON arguments; the result is one string     |
-| `notifications/tools/list_changed` | guest → host | Nothing. The host lists again                                  |
-
-`createSurfaceTools` (`src/components/embedded/surface-tools.ts`) is the host side. One instance serves one document
-session, so a new document starts with an empty list. It lists after the handshake and after each `list_changed`,
-honors 20 of those per session, and lets only the newest discovery publish. Descriptors parse one at a time: a bad
-name, a missing description or an oversized schema drops that tool only, a duplicate name keeps the first, and a
-malformed annotation reads as absent. A name must be 1-60 characters of `[a-zA-Z0-9_-]`, because the host offers it to
-the model as `app_<name>`.
-
-Descriptions and results are untrusted guest text, and the host fences them before a model reads them. The fence lives
-in one place, `src/components/embedded/tool-fence.ts`: `createSurfaceTools` fences every result it returns, and the
-tool-list helpers fence descriptions for the system prompt. Both neutralize the fence's own markers in the guest's text,
-case-insensitively and tolerant of whitespace, so a guest cannot end its own fence.
-
-Approval is the consumer's step, not the tools module's. Whatever calls `createSurfaceTools.call` must wait for the
-user first, and an app's `readOnlyHint` never skips it: every call waits for the user's approval mode, never the
-guest's word. `createMiniAppTools` does this today on the v3 wire. `createSurfaceTools` is not exported from the
-`@/components/embedded` barrel until THU-1436 gives it a first caller.
-
 ## Bounds
 
 Untrusted text is **clamped, not rejected**: an over-long title or error message is cut to its limit, and the message

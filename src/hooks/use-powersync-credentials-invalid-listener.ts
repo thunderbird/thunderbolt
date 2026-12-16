@@ -5,9 +5,13 @@
 import { useDatabase, useHttpClient } from '@/contexts'
 import { getDevice } from '@/dal'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
-import { powersyncCredentialsInvalid, takeUndeliveredCredentialsInvalid } from '@/db/powersync/connector'
+import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
 import type { CredentialsInvalidReason } from '@/db/powersync/connector'
-import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
+import {
+  requestSignInModal,
+  signInSuccessEvent,
+  takeUndeliveredCredentialsInvalid,
+} from '@/hooks/use-credential-events'
 import { clearAuthToken, getAuthToken, getDeviceId } from '@/lib/auth-token'
 import { clearLocalData as defaultClearLocalData } from '@/lib/cleanup'
 import { getLocalDataStatus, subscribeLocalDataStatus } from '@/lib/local-data-owner'
@@ -106,7 +110,7 @@ export const usePowerSyncCredentialsInvalidListener = ({
         // encryption keys, and device id. Sign-in success re-enables sync (sign-in-modal-context).
         clearAuthToken()
         void setSyncEnabled(false)
-        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+        requestSignInModal()
         // A 401 can't tell an expired session from a revoked device (revocation deletes
         // its sessions). Ask now: the session check answers a revoked device with a 403
         // that the HttpClient turns into device_revoked, wiping it. If this request is

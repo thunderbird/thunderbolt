@@ -16,6 +16,7 @@ import { isLocalDataOwnedBy } from '@/lib/local-data-owner'
 import { getCachedSession } from '@/lib/session-cache'
 import { normalizeBackendUrl } from '@/lib/url-utils'
 import type { CommonPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/web'
+import { holdCredentialsInvalid } from '@/hooks/use-credential-events'
 import { encodeForUpload, hasAccountKey, postKeysSyncMessage } from '@/db/encryption'
 import { getAK, getPrimaryKeyId } from '@/crypto'
 import { initialKeyId } from '@shared/e2ee-types'
@@ -91,25 +92,11 @@ const powerSyncTokenSubject = (token: string): string | undefined => {
   }
 }
 
-let undeliveredCredentialsInvalid: CredentialsInvalidReason | null = null
-
-/**
- * Take the last rejection that no listener has handled yet, clearing it. The listener calls this
- * for every event it handles and once when it mounts: the keyless boot probe starts with the
- * database, so its answer can arrive before the app has mounted anything to listen for it, and
- * a window event is not replayed to a listener added afterwards.
- */
-export const takeUndeliveredCredentialsInvalid = (): CredentialsInvalidReason | null => {
-  const reason = undeliveredCredentialsInvalid
-  undeliveredCredentialsInvalid = null
-  return reason
-}
-
 export const handleCredentialsInvalidIfNeeded = (status: number, body: ErrorBody): boolean => {
   const reason = getCredentialsInvalidReason(status, body)
   if (reason) {
     // Held until a listener takes it, so the dispatch below cannot be lost to one that has not mounted.
-    undeliveredCredentialsInvalid = reason
+    holdCredentialsInvalid(reason)
     window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason } }))
     return true
   }

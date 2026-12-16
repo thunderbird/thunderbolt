@@ -9,7 +9,7 @@ import { SyncSetupModal } from '@/components/sync-setup/sync-setup-modal'
 import { useAuth } from '@/contexts/auth-context'
 import { isSyncEnabled, setSyncEnabled } from '@/db/powersync/sync-state'
 import { hasAccountKey, needsSyncSetupWizard } from '@/db/encryption'
-import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
+import { showSignInModalEvent, signInSuccessEvent, takePendingSignInRequest } from '@/hooks/use-credential-events'
 import { captureAuthRequestLifetime } from '@/lib/auth-token'
 import { isSsoMode } from '@/lib/auth-mode'
 import { isPrPreview } from '@/lib/platform'
@@ -122,13 +122,21 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   }
 
   useEffect(() => {
-    const handler = () => {
+    const show = () => {
       dismissRedirectsToLoggedOutRef.current = true
       setSyncSetupOpen(false)
       setSyncSetupPending(false)
       setSignInOpen(true)
     }
+    const handler = () => {
+      takePendingSignInRequest()
+      show()
+    }
     window.addEventListener(showSignInModalEvent, handler)
+    // The credentials listener runs above the gate that mounts this provider, so its request can come first.
+    if (takePendingSignInRequest()) {
+      show()
+    }
     return () => window.removeEventListener(showSignInModalEvent, handler)
   }, [])
 

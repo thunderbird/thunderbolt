@@ -19,23 +19,28 @@ const keepCachedModels = (config: AppConfig): AppConfig => {
  * Fetches the public app config from the backend and updates the config store on success.
  * On failure the store retains its persisted localStorage value, and the config still counts as loaded.
  * @param httpClient - Optional pre-configured client; when omitted, creates an unauthenticated client with `cloudUrl`.
+ * @param signal - Aborted when a newer fetch replaced this one; the request is cancelled and its reply never reaches the store.
  */
-export const fetchConfig = async (cloudUrl: string, httpClient?: HttpClient): Promise<AppConfig | null> => {
+export const fetchConfig = async (
+  cloudUrl: string,
+  httpClient?: HttpClient,
+  signal?: AbortSignal,
+): Promise<AppConfig | null> => {
   if (!cloudUrl) {
     useConfigStore.setState({ config: {}, configLoaded: true, forceUpgrade: false, forceUpgradeMinVersion: undefined })
     return {}
   }
   try {
     const client = httpClient ?? createClient({ prefixUrl: cloudUrl })
-    const response = await client.get('config', { timeout: 5_000 }).json<AppConfig>()
-    if (!isCurrentServer(cloudUrl)) {
+    const response = await client.get('config', { timeout: 5_000, signal }).json<AppConfig>()
+    if (!isCurrentServer(cloudUrl) || signal?.aborted) {
       return null
     }
     const config = keepCachedModels(response)
     useConfigStore.getState().updateConfig(config)
     return config
   } catch {
-    if (!isCurrentServer(cloudUrl)) {
+    if (!isCurrentServer(cloudUrl) || signal?.aborted) {
       return null
     }
     console.warn('Failed to fetch app config, using cached value')

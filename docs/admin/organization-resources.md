@@ -142,10 +142,10 @@ A member's own skill with the same slug or name hides the organization's for tha
 connections and their keys never reach members' devices: members see only the models on them.
 
 Your models reach a member's app through the same channel as the built-in ones, so they appear without
-an extra step at the member's next launch. Some things follow from that:
+an extra step: an open app picks up a change when it regains focus, or within five minutes. Some things
+follow from that:
 
-- A Members only model reaches a member's app at the next launch after they sign in. A signed-out person
-  doesn't get it.
+- A Members only model reaches a member's app once they are signed in. A signed-out person doesn't get it.
 - Removing a model, or turning it off, behaves like retiring a built-in: the app drops it at its next
   refresh, and a chat on it moves to the first model the member can use. Until then, sending to it shows
   the model as unavailable. Adding it back restores it, including a member's own edits to it.

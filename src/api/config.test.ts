@@ -96,6 +96,21 @@ describe('fetchConfig', () => {
     expect(useConfigStore.getState().configLoaded).toBe(true)
   })
 
+  it('leaves the store alone when the fetch was superseded', async () => {
+    useConfigStore.getState().updateConfig({ builtInAgentEnabled: true })
+    const controller = new AbortController()
+    controller.abort()
+
+    const result = await fetchConfig(
+      'http://test-api.local',
+      createMockHttpClient({ builtInAgentEnabled: false }),
+      controller.signal,
+    )
+
+    expect(result).toBeNull()
+    expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
+  })
+
   it('marks the config as loaded when the fetch succeeds', async () => {
     await fetchConfig('http://test-api.local', createMockHttpClient({ builtInAgentEnabled: true }))
 

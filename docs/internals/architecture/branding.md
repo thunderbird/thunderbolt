@@ -112,7 +112,7 @@ Fonts are cosmetic, so a download failure is logged rather than fatal, and the a
 
 A failed download is logged without holding back the others. One that can clear up (a network error, a timeout, a 5xx, 408 or 429) is retried after 30 seconds, then doubling up to 15 minutes, until it succeeds, so a pod that boots while Google or the logo host is down brands itself once the host is back. One no retry can fix (any other 4xx, a wrong type, an empty or oversized file, a redirect loop, a URL the SSRF guard refuses) is logged once as an error and not retried (`isRetryable` in `backend/src/branding/download.ts`). Anything Google Fonts serves is the exception: the stylesheet and the file URLs in it come from Google rather than `BRANDING`, so even a final 4xx or an oversized response is retried, and the retry fetches the stylesheet afresh. Logs name the logo host only, never the full URL, and carry the attempt number.
 
-Every process downloads on its own, so behind a load balancer two of them can briefly disagree: one lists a file in `/config` that another, still retrying, answers 404 for. The client then shows the default font or logo and picks the file up on its next launch, when it fetches `/config` again.
+Every process downloads on its own, so behind a load balancer two of them can briefly disagree: one lists a file in `/config` that another, still retrying, answers 404 for. The client then shows the default font or logo and picks the file up the next time it fetches `/config`: at launch, when the app becomes visible, or within five minutes (see `useConfigSync`).
 
 ### Transcript recipient
 

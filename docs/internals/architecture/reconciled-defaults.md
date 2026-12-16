@@ -185,7 +185,10 @@ payload synchronously. The device has no bundled lineup and never imports `share
 returns the cached payload when it is well formed and `null` otherwise, and `null` makes reconcile skip
 models and their profiles. That is the state in Local mode and on an offline first launch, and a
 failed read on the backend omits `defaults.models` so a device keeps the lineup it has. A fresh online
-install waits briefly for `/config` before its first reconcile.
+install waits briefly for `/config` before its first reconcile. While the app is visible,
+[`useConfigSync`](../../../src/hooks/use-config-sync.ts) fetches it again when the app becomes visible, on reconnect,
+every five minutes and when the session changes, and reconciles the models it carries; a payload that
+is not newer than the applied version leaves the device alone.
 
 The payload is the org models table's rows the caller may use: each model that is on, on a connection
 that is on, with `members`-only ones kept for a signed-in member. The backend seeds one row per slug in

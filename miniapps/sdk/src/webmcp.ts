@@ -19,13 +19,15 @@
  *   - `document.modelContext.getTools()` / `executeTool()` — a consumer reads
  *     them back and runs them. The bridge is that consumer.
  *
- * Runtime order, per the Embedded Surface Protocol:
+ * Runtime order:
  *
  *   1. A usable native pair is used as it is, never wrapped or patched.
  *   2. Otherwise the shim is installed into whichever of the two slots is empty.
  *   3. A slot that already holds something is never overwritten, usable or not.
  *      Overwriting would drop every tool registered through it by code that has
  *      never heard of Thunderbolt.
+ *   4. Except where the permissions policy denies `tools`, as in a Mini App
+ *      frame: native rejects every call there, so the shim takes both slots.
  *
  * The shim follows the draft's algorithms rather than resembling them: a
  * duplicate name rejects with `InvalidStateError`, `executeTool` resolves to the
@@ -498,16 +500,37 @@ export const nativeWebMcp = (): WebMcp | null => {
   return { toolManager, modelContext, native: true }
 }
 
+type FeaturePolicy = { allowsFeature: (feature: string) => boolean }
+type PolicyDocument = Document & { permissionsPolicy?: FeaturePolicy; featurePolicy?: FeaturePolicy }
+
+/**
+ * True when this document's permissions policy denies the `tools` feature.
+ *
+ * The draft gates every WebMCP method on that feature, so native WebMCP in
+ * such a document rejects `registerTool`, `getTools` and `executeTool` alike
+ * with `NotAllowedError`. Thunderbolt embeds Mini Apps with an empty `allow`,
+ * which denies it on purpose: the host reads tools over the bridge, not through
+ * the browser. Chrome answers through `document.permissionsPolicy` or the older
+ * `document.featurePolicy`; a browser with neither is taken to allow it.
+ */
+const isToolsFeatureDenied = (): boolean => {
+  const policy = (document as PolicyDocument).permissionsPolicy ?? (document as PolicyDocument).featurePolicy
+  return policy?.allowsFeature('tools') === false
+}
+
 let installed: WebMcp | null = null
 
 /**
- * Puts a shim half into its slot when the slot is empty.
+ * Puts a shim half into its slot, when the slot is empty or when `displace` is
+ * set because what holds it cannot be used in this document.
  *
  * `defineProperty` because a native attribute that came back empty can still be
  * an accessor, and plain assignment to a getter-only property fails silently.
+ * Displacing defines an own property that shadows the native accessor on the
+ * prototype; the native object itself is untouched.
  */
-const fillSlot = (target: object, key: string, value: unknown): boolean => {
-  if ((target as Record<string, unknown>)[key] !== undefined) {
+const fillSlot = (target: object, key: string, value: unknown, displace = false): boolean => {
+  if (!displace && (target as Record<string, unknown>)[key] !== undefined) {
     return false
   }
   Object.defineProperty(target, key, { value, configurable: true, writable: false, enumerable: true })
@@ -523,6 +546,12 @@ const fillSlot = (target: object, key: string, value: unknown): boolean => {
  * the only way an author finds out their registrations are going somewhere
  * Thunderbolt does not read.
  *
+ * The exception is a document whose permissions policy denies `tools`, such as
+ * a Mini App frame in Thunderbolt. Native WebMCP there refuses every call, so
+ * it is not usable and the shim takes both slots, shadowing whatever the
+ * browser put there. Without that, a browser shipping WebMCP would lose every
+ * tool of every Mini App.
+ *
  * On the server, where a Next.js Mini App imports this during SSR, it returns
  * a detached shim and installs nothing: there is no document to install onto,
  * and one request's registrations must not be served to the next.
@@ -531,8 +560,9 @@ export const installWebMcp = (): WebMcp => {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return createWebMcpShim()
   }
+  const denied = isToolsFeatureDenied()
   const native = nativeWebMcp()
-  if (native) {
+  if (native && !denied) {
     return native
   }
   const adopted = pairOf((window as WebMcpWindow).toolManager) ?? pairOf((document as WebMcpDocument).modelContext)
@@ -545,8 +575,8 @@ export const installWebMcp = (): WebMcp => {
   if (!installed) {
     const shim = createWebMcpShim()
     const occupied = [
-      fillSlot(window, 'toolManager', shim.toolManager) ? null : 'window.toolManager',
-      fillSlot(document, 'modelContext', shim.modelContext) ? null : 'document.modelContext',
+      fillSlot(window, 'toolManager', shim.toolManager, denied) ? null : 'window.toolManager',
+      fillSlot(document, 'modelContext', shim.modelContext, denied) ? null : 'document.modelContext',
     ].filter((slot) => slot !== null)
     if (occupied.length > 0) {
       console.warn(

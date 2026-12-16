@@ -52,8 +52,11 @@ them with `executeTool()`. App authors write the first; the bridge is the second
 | Native `window.toolManager` and `document.modelContext`         | Uses them, unmodified                                              |
 | Neither                                                         | Installs the shim into both                                        |
 | One half, or something else in either slot (an earlier draft's) | Leaves what is there alone, installs the shim beside it, and warns |
+| Native WebMCP, but the permissions policy denies `tools`        | Installs the shim into both, shadowing native                      |
 
-Native is never reassigned. Overwriting it would silently drop every tool registered by code that has never heard
+The last row is every Mini App frame in a browser that ships WebMCP: the frame's `allow` is empty (see below), so
+native WebMCP rejects every call there with `NotAllowedError`, and the shim is the only registry that works. Chrome
+with `--enable-features=WebMCP` behaves this way today. Outside that case, native is never reassigned. Overwriting it would silently drop every tool registered by code that has never heard
 of Thunderbolt, such as another SDK on the page or the app's own WebMCP support, and the app author would have no
 way to see why. The shim carries a `Symbol.for` brand so we can tell our own installation from the browser's, which
 duck-typing cannot do: the shim satisfies the interface, so it answers every check native would.

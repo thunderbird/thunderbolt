@@ -27,7 +27,7 @@ import {
   type ToolManager,
 } from './webmcp'
 
-type Globals = { toolManager?: unknown; modelContext?: unknown }
+type Globals = { toolManager?: unknown; modelContext?: unknown; permissionsPolicy?: unknown; featurePolicy?: unknown }
 const win = window as unknown as Globals
 const doc = document as unknown as Globals
 
@@ -78,7 +78,12 @@ const setGlobal = (target: object, key: string, value: unknown) =>
 const clearGlobals = () => {
   delete win.toolManager
   delete doc.modelContext
+  delete doc.permissionsPolicy
+  delete doc.featurePolicy
 }
+
+/** A permissions policy answering for `tools` the way a framed document's would. */
+const toolsPolicy = (allowed: boolean) => ({ allowsFeature: (feature: string) => feature !== 'tools' || allowed })
 
 beforeEach(() => {
   resetWebMcpForTests()
@@ -133,6 +138,60 @@ describe('installWebMcp', () => {
     expect(webMcp).toEqual({ toolManager, modelContext, native: true })
     expect(win.toolManager).toBe(toolManager)
     expect(doc.modelContext).toBe(modelContext)
+  })
+
+  it('keeps native WebMCP when the permissions policy allows tools', () => {
+    const toolManager = fakeNativeToolManager()
+    const modelContext = fakeNativeModelContext()
+    setGlobal(window, 'toolManager', toolManager)
+    setGlobal(document, 'modelContext', modelContext)
+    setGlobal(document, 'permissionsPolicy', toolsPolicy(true))
+
+    expect(installWebMcp()).toEqual({ toolManager, modelContext, native: true })
+  })
+
+  it.each(['permissionsPolicy', 'featurePolicy'])(
+    'puts the shim in both slots when %s denies tools, as in a Mini App frame',
+    async (policyName) => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      setGlobal(window, 'toolManager', fakeNativeToolManager())
+      setGlobal(document, 'modelContext', fakeNativeModelContext())
+      setGlobal(document, policyName, toolsPolicy(false))
+
+      const webMcp = installWebMcp()
+
+      expect(webMcp.native).toBe(false)
+      expect(win.toolManager).toBe(webMcp.toolManager)
+      expect(doc.modelContext).toBe(webMcp.modelContext)
+      expect(warn).not.toHaveBeenCalled()
+
+      const controller = new AbortController()
+      await (win.toolManager as ToolManager).registerTool(
+        {
+          name: 'framed',
+          naturalLanguageProperties: { description: 'Framed.', inputSchema: {}, outputSchema: {} },
+          execute: () => 'ran',
+        },
+        { signal: controller.signal },
+      )
+      const modelContext = doc.modelContext as ModelContext
+      expect(await modelContext.executeTool(await onlyTool(modelContext))).toBe('"ran"')
+      controller.abort()
+      warn.mockRestore()
+    },
+  )
+
+  it('replaces an earlier-draft document.modelContext too when tools are denied', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    setGlobal(document, 'modelContext', Object.assign(fakeNativeModelContext(), { registerTool: async () => {} }))
+    setGlobal(document, 'permissionsPolicy', toolsPolicy(false))
+
+    const webMcp = installWebMcp()
+
+    expect(doc.modelContext).toBe(webMcp.modelContext)
+    expect(win.toolManager).toBe(webMcp.toolManager)
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it('keeps a document.modelContext from an earlier draft, and installs window.toolManager beside it', () => {

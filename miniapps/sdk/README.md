@@ -31,6 +31,10 @@ The SDK installs itself on import, so `window.toolManager` exists before your co
 3. It never replaces something already in a slot. If a slot holds something the SDK can't
    use, such as a `document.modelContext` from an earlier draft, it is left alone and the
    console says so.
+4. The exception: when the page's permissions policy denies the `tools` feature, the shim
+   takes both slots. Thunderbolt embeds Mini Apps with an empty `allow`, which denies it,
+   and native WebMCP there rejects every call with `NotAllowedError`. Without the shim, a
+   browser that ships WebMCP would leave a Mini App with no tools.
 
 ## What the shim follows
 

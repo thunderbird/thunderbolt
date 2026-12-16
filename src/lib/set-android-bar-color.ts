@@ -13,7 +13,7 @@ type SetAndroidBarColorDeps = {
 const defaultDeps: SetAndroidBarColorDeps = { isTauri, invoke }
 
 /**
- * Sets the Android status bar and navigation bar icon appearance.
+ * Sends the preferred icon style. The Rust handler currently leaves system bar contrast to the native window.
  * @param style - "dark" for dark icons (use on light backgrounds), "light" for light icons (use on dark backgrounds)
  */
 export const setAndroidBarColor = async (

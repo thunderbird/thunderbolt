@@ -147,6 +147,14 @@ export const ProviderConnectionFormView = ({
   const name = providerDisplayName(i18n, state.definition)
   const oauthConnect = canSignIn && state.authMethod === 'oauth' && !state.editing
   const existingSignIn = canSignIn && !connection && state.authMethod === 'oauth' ? existingOAuth : undefined
+  const urlPlaceholder = () => {
+    if (provider === 'otari') {
+      return t`http://localhost:8099`
+    }
+    return provider === 'haystack'
+      ? t`https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>`
+      : t`http://localhost:11434/v1`
+  }
   const toggleAuthMethod = () => {
     authorization?.cancel()
     if (state.authMethod === 'api_key' && existingOAuth) {
@@ -210,7 +218,7 @@ export const ProviderConnectionFormView = ({
               type="url"
               value={state.url}
               onChange={(event) => state.dispatch({ field: 'url', value: event.target.value })}
-              placeholder={provider === 'otari' ? t`http://localhost:8099` : t`http://localhost:11434/v1`}
+              placeholder={urlPlaceholder()}
               required
               disabled={state.busy || state.oauthLocked}
               autoComplete="url"

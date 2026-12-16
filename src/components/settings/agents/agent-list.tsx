@@ -6,7 +6,7 @@ import { Trans } from '@lingui/react/macro'
 import type { ReactNode } from 'react'
 import type { Agent } from '@/types/acp'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
-import { isAdminOrgAgent } from '@/dal/org-agents'
+import { isOrgAgent } from '@/dal/org-agents'
 import { canManageAgent } from './agent-permissions'
 import { AgentRow } from './agent-row'
 
@@ -50,8 +50,8 @@ export const AgentList = ({
   yourAgentsExtra,
 }: AgentListProps) => {
   const yourAgents = agents.filter((a) => a.type === 'built-in' || a.isSystem !== 1)
-  const organizationAgents = agents.filter(isAdminOrgAgent)
-  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isAdminOrgAgent(a))
+  const organizationAgents = agents.filter(isOrgAgent)
+  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isOrgAgent(a))
   const hasYourAgents = yourAgents.length > 0 || Boolean(yourAgentsExtra)
   const showSections =
     [hasYourAgents, organizationAgents.length > 0, systemAgents.length > 0].filter(Boolean).length > 1

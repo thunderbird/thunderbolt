@@ -52,7 +52,6 @@ import type {
 } from '@shared/admin-api'
 import { createOrgAgentsApi } from './org-agents'
 import { createOrgConnectionsApi } from './org-connections'
-import { createOrgDeploymentAgentsApi } from './org-deployment-agents'
 import { createOrgMcpServersApi } from './org-mcp-servers'
 import { createOrgModelsApi } from './org-models'
 import { createOrgPoliciesApi } from './org-policies'
@@ -288,7 +287,6 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
     orgModels: createOrgModelsApi(http, helpers),
     orgSkills: createOrgSkillsApi(http, helpers),
     orgAgents: createOrgAgentsApi(http, helpers),
-    orgDeploymentAgents: createOrgDeploymentAgentsApi(http, helpers),
   }
 }
 

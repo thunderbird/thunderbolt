@@ -32,9 +32,7 @@ export const deploymentProviders = {
     defaultUrl: orgProviderDefaultUrls.fireworks,
   },
   exa: { name: 'Exa', keyVar: 'EXA_API_KEY', urlVar: null, defaultUrl: orgDeploymentUrls.exa },
-  // Imported only when its URL variable is set, so it has no default.
-  haystack: { name: 'Haystack', keyVar: 'HAYSTACK_API_KEY', urlVar: 'HAYSTACK_BASE_URL', defaultUrl: null },
-} as const satisfies Record<string, { name: string; keyVar: string; urlVar: string | null; defaultUrl: string | null }>
+} as const satisfies Record<string, { name: string; keyVar: string; urlVar: string | null; defaultUrl: string }>
 
 export type DeploymentProvider = keyof typeof deploymentProviders
 

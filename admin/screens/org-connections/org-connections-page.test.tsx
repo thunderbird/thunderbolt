@@ -9,7 +9,7 @@ import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { adminQueryKeys } from '../../api/query-keys'
-import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
+import { createAdminTestHarness, type FakeRequest, flush } from '../../test-utils'
 import { OrgConnectionsPage } from './org-connections-page'
 
 const timestamp = '2026-11-30T12:00:00.000Z'
@@ -24,7 +24,7 @@ const openAi: OrgProviderConnection = {
   enabled: true,
   credential: { set: true, last4: '0123' },
   config: {},
-  stops: { features: [], models: [] },
+  stops: { features: [], models: [], agents: [] },
   createdAt: timestamp,
   updatedAt: timestamp,
 }
@@ -122,11 +122,17 @@ describe('OrgConnectionsPage', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
-  it('offers the five providers and an MCP server, with no type filter', async () => {
+  it('offers the creatable providers and an MCP server, with no type filter', async () => {
     await renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
     await flush()
-    for (const name of ['OpenAI Models', 'Anthropic Models', 'OpenRouter Models', 'Fireworks Models']) {
+    for (const name of [
+      'OpenAI Models',
+      'Anthropic Models',
+      'OpenRouter Models',
+      'Fireworks Models',
+      'Haystack Agents',
+    ]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
     expect(screen.getByRole('button', { name: 'OpenAI-compatible model provider' })).toBeInTheDocument()
@@ -381,40 +387,22 @@ describe('OrgConnectionsPage with deployment rows', () => {
     url: 'https://api.anthropic.com/',
     origin: 'deployment',
     credential: { set: true, last4: null },
-    stops: { features: ['hostedAgent'], models: ['Claude Opus 5.5'] },
-  }
-  const haystack: OrgProviderConnection = {
-    ...openAi,
-    id: 'conn-haystack',
-    provider: 'haystack',
-    name: 'Haystack',
-    url: 'https://haystack.example.com/',
-    origin: 'deployment',
-    credential: { set: false },
-    config: { workspace: 'docs' },
+    stops: { features: ['hostedAgent'], models: ['Claude Opus 5.5'], agents: [] },
   }
 
   let removedRows: RemovedOrgConnection[] = []
 
-  /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
-  const renderDeployment = async (
-    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
-  ) => {
+  /** A backend holding one deployment row. */
+  const renderDeployment = async (connections: OrgProviderConnection[] = [anthropic]) => {
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
         return { body: { items: removedRows } }
       }
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
-        return { body: { items: [anthropic, haystack] } }
+        return { body: { items: connections } }
       }
       if (request.method === 'GET' && request.path === 'admin/org-mcp-servers') {
         return { body: { items: [] } }
-      }
-      if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
-        return pipelines()
-      }
-      if (request.path === 'admin/deployment-agents/hr-docs') {
-        return { body: { ...hr, ...(request.body as object) } }
       }
       if (request.path === 'admin/org-connections/conn-anthropic') {
         return { body: anthropic }
@@ -425,8 +413,6 @@ describe('OrgConnectionsPage with deployment rows', () => {
     await flush()
     return harness
   }
-  const hr = { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: true }
-  const legal = { id: 'legal', name: 'Legal', description: null, enabled: true, allowedByEnv: false }
 
   it('shows a deployment row as provided by the deployment, with "Key set" and a Remove to choose', async () => {
     await renderDeployment()
@@ -519,72 +505,81 @@ describe('OrgConnectionsPage with deployment rows', () => {
     ])
   })
 
-  it("lists Haystack's pipelines with their switches and the workspace in its edit form", async () => {
-    const harness = await renderDeployment()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
-    await flush()
-    // The list row and the panel header name the connection; the summary under the header names its provider.
-    expect(screen.getAllByText('Haystack')).toHaveLength(3)
-    expect(screen.getByText('Pipelines')).toBeInTheDocument()
-    expect(screen.getByText(/Hidden by the deployment's/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('switch', { name: 'HR Docs' }))
-    await flush()
-    expect(writes(harness.requests)).toEqual([
-      expect.objectContaining({ method: 'PATCH', path: 'admin/deployment-agents/hr-docs', body: { enabled: false } }),
-    ])
-    await chooseMenuItem('Edit')
-    expect(screen.getByLabelText('Workspace')).toHaveValue('docs')
-  })
-
-  it('lets a keyless Haystack row move to a new URL, with the key marked optional and not required', async () => {
-    await renderDeployment()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
-    await flush()
-    await chooseMenuItem('Edit')
-    const keyInput = screen.getByLabelText('API key (optional)')
-    expect(keyInput).toHaveAttribute('placeholder', 'No key')
-    fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://haystack2.example.com' } })
-    expect(keyInput).not.toHaveAttribute('required')
-    expect(screen.getByRole('button', { name: 'Save Changes' })).not.toHaveAttribute('disabled')
-  })
-
-  it('says where the deployment Tinfoil key goes, and that a Haystack row without pipelines has none', async () => {
-    const tinfoil: OrgProviderConnection = { ...anthropic, id: 'conn-tinfoil', provider: 'tinfoil', name: 'Tinfoil' }
-    const harness = createAdminTestHarness((request) => {
-      if (request.method === 'GET' && request.path === 'admin/org-connections') {
-        return { body: { items: [tinfoil, haystack] } }
-      }
-      if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
-        return { body: { items: [] } }
-      }
-      return { body: { items: [] } }
-    })
-    render(<OrgConnectionsPage />, { wrapper: harness.wrapper })
-    await flush()
+  it('says where the deployment Tinfoil key goes', async () => {
+    await renderDeployment([{ ...anthropic, id: 'conn-tinfoil', provider: 'tinfoil', name: 'Tinfoil' }])
     fireEvent.click(screen.getByRole('button', { name: 'Open Tinfoil' }))
     await flush()
     fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it.',
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
-    await flush()
-    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Provided by your deployment. Its environment variable is no longer read.',
-    )
-    expect(await screen.findByText('This deployment has no pipelines.')).toBeInTheDocument()
+  })
+})
+
+describe('OrgConnectionsPage with a Haystack workspace', () => {
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
+  afterEach(() => {
+    cleanup()
   })
 
-  it('renders no pipeline switch before the list arrives', async () => {
-    const pending = Promise.withResolvers<FakeReply>()
-    await renderDeployment(() => pending.promise)
-    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+  const haystack: OrgProviderConnection = {
+    ...openAi,
+    id: 'conn-haystack',
+    provider: 'haystack',
+    name: 'Docs workspace',
+    url: 'https://api.cloud.deepset.ai/api/v1/workspaces/docs',
+    credential: { set: false },
+    stops: { features: [], models: [], agents: ['HR Docs'] },
+  }
+
+  const renderHaystack = async () => {
+    const harness = createAdminTestHarness((request) => {
+      if (request.method === 'GET' && request.path === 'admin/org-connections') {
+        return { body: { items: [haystack] } }
+      }
+      if (request.method === 'POST' && request.path === 'admin/org-connections') {
+        return { body: { ...haystack, id: 'conn-haystack-2' } }
+      }
+      return { body: { items: [] } }
+    })
+    render(<OrgConnectionsPage />, { wrapper: harness.wrapper })
     await flush()
-    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'HR Docs' })).not.toBeInTheDocument()
-    pending.resolve({ body: { items: [hr] } })
+    return harness
+  }
+
+  it('names the agents that stop in the remove confirm', async () => {
+    await renderHaystack()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Docs workspace' }))
     await flush()
-    expect(screen.getByRole('switch', { name: 'HR Docs' })).toBeChecked()
+    await chooseMenuItem('Remove')
+    expect(screen.getByText('HR Docs stops working.')).toBeInTheDocument()
+  })
+
+  it('adds another workspace without a key from its panel', async () => {
+    const harness = await renderHaystack()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Docs workspace' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Add another instance via API key' }))
+    await flush()
+    expect(screen.getByLabelText('Server URL')).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Legal workspace' } })
+    fireEvent.change(screen.getByLabelText('Server URL'), {
+      target: { value: 'https://api.cloud.deepset.ai/api/v1/workspaces/legal' },
+    })
+    expect(screen.getByLabelText('API key (optional)')).not.toHaveAttribute('required')
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    await flush()
+    expect(writes(harness.requests)).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: 'admin/org-connections',
+        body: {
+          provider: 'haystack',
+          name: 'Legal workspace',
+          url: 'https://api.cloud.deepset.ai/api/v1/workspaces/legal',
+        },
+      }),
+    ])
   })
 })

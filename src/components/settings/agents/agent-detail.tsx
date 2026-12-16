@@ -35,7 +35,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDatabase } from '@/contexts'
 import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
-import { isAdminOrgAgent, isDeploymentOrgAgent } from '@/dal/org-agents'
+import { isOrgAgent } from '@/dal/org-agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
 import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
@@ -256,17 +256,13 @@ const BuiltInBody = () => {
   )
 }
 
-/** Who manages a read-only agent. An admin can switch a deployment pipeline off, so it isn't "always available". */
-const ManagedByLine = ({ agent }: { agent: Agent }) => {
-  if (isAdminOrgAgent(agent)) {
-    return <Trans>Managed by your organization</Trans>
-  }
-  return isDeploymentOrgAgent(agent) ? (
-    <Trans>Managed by your deployment</Trans>
+/** Who manages a read-only agent: the organization, or the deployment for a system agent. */
+const ManagedByLine = ({ agent }: { agent: Agent }) =>
+  isOrgAgent(agent) ? (
+    <Trans>Managed by your organization</Trans>
   ) : (
     <Trans>Managed by your deployment — always available, no setup needed.</Trans>
   )
-}
 
 /** Read-only info view for a deployment-provided or organization agent. */
 const SystemBody = ({ agent }: { agent: Agent }) => {
@@ -292,7 +288,7 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
         <div className="flex flex-col gap-1">
           <FieldLabel>{t`Endpoint`}</FieldLabel>
           <p className="truncate text-base text-foreground">
-            {agent.type === 'managed-http' || isAdminOrgAgent(agent)
+            {agent.type === 'managed-http' || isOrgAgent(agent)
               ? t`Your deployment's server`
               : acpEndpointLabel(i18n, agent)}
           </p>

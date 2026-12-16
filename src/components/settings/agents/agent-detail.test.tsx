@@ -84,31 +84,6 @@ describe('AgentDetail — system agents', () => {
     expect(screen.queryByText('tb.corp.test')).not.toBeInTheDocument()
   })
 
-  it('keeps the host as the endpoint of a deployment pipeline', () => {
-    renderDetail(
-      customAgent({
-        isSystem: 1,
-        userId: null,
-        orgCategory: 'sealed',
-        orgOrigin: 'deployment',
-        url: 'wss://rag.corp.test/acp',
-      }),
-    )
-
-    expect(screen.getByText('rag.corp.test')).toBeInTheDocument()
-    expect(screen.queryByText("Your deployment's server")).not.toBeInTheDocument()
-  })
-
-  it('says a pipeline the deployment serves is managed by the deployment, never that it is always available', () => {
-    renderDetail(
-      customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', orgOrigin: 'deployment', type: 'managed-acp' }),
-    )
-
-    expect(screen.getByText('Managed by your deployment')).toBeInTheDocument()
-    expect(screen.queryByText(/always available/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Managed by your organization')).not.toBeInTheDocument()
-  })
-
   it("calls the deployment's own agents always available", () => {
     renderDetail(customAgent({ isSystem: 1, userId: null, type: 'managed-acp' }))
 

@@ -70,7 +70,7 @@ import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
 import { createAgentUnavailableError } from '@/lib/error-utils'
 import { getClientInfo } from '@/lib/client-identity'
-import { isAdminOrgAgent } from '@/dal/org-agents'
+import { isOrgAgent } from '@/dal/org-agents'
 import { openTransport } from './transports'
 import type { AcpTransport } from './types'
 import { createTranslatorStream, toAcpCommands, type AcpCommand, type Translator } from './translators/acp-to-ai-sdk'
@@ -436,7 +436,7 @@ export const connectAcpAdapter = async (
     url: agent.url,
     transport: agent.transport,
     agentType: agent.type,
-    isAdminOrgAgent: isAdminOrgAgent(agent),
+    isAdminOrgAgent: isOrgAgent(agent),
     signal: transportController.signal,
     webSocketFactory: deps.webSocketFactory,
     // Managed-ACP uses `httpClient` presence to offer its signed bearer

@@ -59,16 +59,6 @@ describe('createDeploymentConnectionReader', () => {
     },
   )
 
-  it('reads Haystack with no key as `key: null`, with its workspace', async () => {
-    const id = await seedDeploymentConnection(db, { provider: 'haystack', workspace: 'docs' })
-    expect(await read(db)('haystack')).toEqual({
-      id,
-      url: 'https://haystack.example.test/',
-      key: null,
-      workspace: 'docs',
-    })
-  })
-
   it('reads a change on the next call', async () => {
     await seedDeploymentConnection(db, { provider: 'exa', key: 'exa-stored-key-0123' })
     const reader = read(db)

@@ -26,9 +26,8 @@ import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
 import type { HaystackSearchSession } from './types'
 
 const buildUpstream = (overrides: Partial<HaystackUpstream> = {}): HaystackUpstream => ({
-  baseUrl: 'https://haystack.test/',
+  workspaceUrl: testWorkspaceUrl,
   apiKey: 'test-key',
-  workspace: 'ws-test',
   ...overrides,
 })
 
@@ -109,6 +108,7 @@ const buildServer = (opts: {
   const wrappedFetch = Object.assign(wrappedFetchImpl, { preconnect: () => {} }) as unknown as typeof fetch
   const idQueue = [...(opts.sessionIds ?? [])]
   const server = new HaystackAcpServer({
+    agentId: 'agent-1',
     userId: opts.userId ?? 'user-1',
     send: (payload) => sent.push(payload),
     pipelineId: opts.pipelineId ?? 'pipe-uuid-1',
@@ -182,6 +182,7 @@ describe('HaystackAcpServer', () => {
       protocolVersion: PROTOCOL_VERSION,
       agentInfo: { name: 'Thunderbolt Haystack Adapter', version: '1.0.0' },
       agentCapabilities: {
+        _meta: { 'thunderbird.net/thunderbolt': { queryOnly: true } },
         loadSession: true,
         promptCapabilities: { image: false, audio: false, embeddedContext: false },
       },
@@ -234,8 +235,8 @@ describe('HaystackAcpServer', () => {
 
   it("reads the connection once per turn, so a turn never pairs one connection's URL with another's key", async () => {
     const connections = [
-      buildUpstream({ workspace: 'ws-a', apiKey: 'key-a' }),
-      buildUpstream({ workspace: 'ws-b', apiKey: 'key-b' }),
+      buildUpstream({ workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-a', apiKey: 'key-a' }),
+      buildUpstream({ workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-b', apiKey: 'key-b' }),
     ]
     let reads = 0
     const { server, captures } = buildServer({
@@ -267,7 +268,10 @@ describe('HaystackAcpServer', () => {
 
   it('starts a new search session when the connection moves to another workspace URL', async () => {
     const persistentSearchSessions = new Map<string, HaystackSearchSession>()
-    const connections = [buildUpstream({ workspace: 'ws-a' }), buildUpstream({ workspace: 'ws-b' })]
+    const connections = [
+      buildUpstream({ workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-a' }),
+      buildUpstream({ workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-b' }),
+    ]
     let reads = 0
     const { server, captures } = buildServer({
       upstream: workspaceSessionUpstream,
@@ -449,16 +453,16 @@ describe('HaystackAcpServer', () => {
     expect(updates.length).toBe(2)
     expect(updates[0].update.content.text).toBe('hi')
     expect(updates[1]._meta).toEqual({
-      haystackReferences: [{ position: 1, fileId: 'f1', fileName: 'a.pdf', pageNumber: undefined }],
+      haystackReferences: [{ position: 1, fileId: 'agent-1.f1', fileName: 'a.pdf', pageNumber: undefined }],
     })
 
     const promptReply = findResponse(sent, 2)
     expect(promptReply.result.stopReason).toBe('end_turn')
     expect(promptReply.result._meta.haystackReferences).toEqual([
-      { position: 1, fileId: 'f1', fileName: 'a.pdf', pageNumber: undefined },
+      { position: 1, fileId: 'agent-1.f1', fileName: 'a.pdf', pageNumber: undefined },
     ])
     expect(promptReply.result._meta.haystackDocuments).toEqual([
-      { id: 'd1', content: 'content', score: 0.9, file: { id: 'f1', name: 'a.pdf' } },
+      { id: 'd1', content: 'content', score: 0.9, file: { id: 'agent-1.f1', name: 'a.pdf' } },
     ])
   })
 

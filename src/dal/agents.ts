@@ -16,14 +16,7 @@ import { nowIso } from '../lib/utils'
 import type { Agent } from '@/types/acp'
 import { customAgentTypes, type CustomAgentType } from '@shared/acp-types'
 import { clearAcpSessionIdsForAgent } from './chat-threads'
-import {
-  getAllOrgAgents,
-  getOrgAgentCategory,
-  isAdminOrgAgent,
-  isOrgAgent,
-  orgRowToAgent,
-  useOrgAgents,
-} from './org-agents'
+import { getAllOrgAgents, getOrgAgentCategory, isOrgAgent, orgRowToAgent, useOrgAgents } from './org-agents'
 
 /** Shape persisted in the local-only `agents_secrets` table. */
 export type AgentSecrets = {
@@ -165,7 +158,7 @@ export const isAgentActive = async (db: AnyDrizzleDatabase, agent: Agent): Promi
   if (agent.type === 'built-in') {
     return true
   }
-  if (isAdminOrgAgent(agent) && agent.type !== 'managed-acp') {
+  if (isOrgAgent(agent) && agent.type !== 'managed-acp') {
     return false
   }
   if (isOrgAgent(agent)) {

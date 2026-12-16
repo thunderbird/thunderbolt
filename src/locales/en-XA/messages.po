@@ -334,6 +334,10 @@ msgstr ""
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "{agent} stops working."
+msgstr ""
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "{agentName} can't take attachments. Remove the attached files to send."
 msgstr ""
@@ -841,6 +845,10 @@ msgstr ""
 msgid "Accepts connections from your devices"
 msgstr ""
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Accepts files"
+msgstr ""
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Accepts images"
 msgstr ""
@@ -867,6 +875,10 @@ msgstr ""
 
 #: src/components/sidebar-footer.tsx
 msgid "Account menu"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "ACP server address"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
@@ -1241,6 +1253,10 @@ msgstr ""
 msgid "Agent settings"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Agent source"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Agent updated"
 msgstr ""
@@ -1250,6 +1266,7 @@ msgstr ""
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/connections/new-connection-picker.tsx
 msgid "Agents"
 msgstr ""
 
@@ -2146,6 +2163,10 @@ msgstr ""
 msgid "Choose a connection"
 msgstr ""
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Choose a Haystack connection"
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Choose a model"
 msgstr ""
@@ -2831,6 +2852,7 @@ msgstr ""
 msgid "Connecting…"
 msgstr ""
 
+#: admin/screens/agents/agent-haystack-fields.tsx
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -4001,8 +4023,8 @@ msgid "Denying…"
 msgstr ""
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Deployment agent · {host}"
-msgstr ""
+#~ msgid "Deployment agent · {host}"
+#~ msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Depositing rime fog"
@@ -5274,9 +5296,13 @@ msgstr ""
 msgid "Having a problem with this chat?"
 msgstr ""
 
-#: admin/screens/org-connections/org-connections-page.tsx
-msgid "Haystack pipelines stop."
+#: admin/screens/agents/agent-editor.tsx
+msgid "Haystack pipeline"
 msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+#~ msgid "Haystack pipelines stop."
+#~ msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
@@ -5312,8 +5338,8 @@ msgid "Helps the agent decide when to use this skill. Be specific about when it 
 msgstr ""
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
-msgstr ""
+#~ msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+#~ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Hide QR"
@@ -5353,6 +5379,10 @@ msgstr ""
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "http://localhost:8099"
+msgstr ""
+
+#: src/settings/connections/provider-connection-form.tsx
+msgid "https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>"
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
@@ -5837,7 +5867,11 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models return with it. Enter a key to use."
 msgstr ""
 
 #: admin/screens/members/members-page.tsx
@@ -5845,8 +5879,8 @@ msgid "Its name and groups never apply. The person who joined stays a member."
 msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its pipelines return with it. The key is optional."
-msgstr ""
+#~ msgid "Its pipelines return with it. The key is optional."
+#~ msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
@@ -6333,8 +6367,8 @@ msgid "Managed by {managedBy}"
 msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
-msgid "Managed by your deployment"
-msgstr ""
+#~ msgid "Managed by your deployment"
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Managed by your deployment — always available, no setup needed."
@@ -8020,9 +8054,17 @@ msgstr ""
 msgid "Pinned skill {label}"
 msgstr ""
 
-#: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Pipelines"
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline ID"
 msgstr ""
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline name"
+msgstr ""
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+#~ msgid "Pipelines"
+#~ msgstr ""
 
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
@@ -11099,8 +11141,8 @@ msgid "This deployment has no admin server configured."
 msgstr ""
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "This deployment has no pipelines."
-msgstr ""
+#~ msgid "This deployment has no pipelines."
+#~ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
@@ -11933,6 +11975,10 @@ msgstr ""
 msgid "Unauthenticated requests aren't listed."
 msgstr ""
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Unavailable connection"
+msgstr ""
+
 #: admin/screens/members/member-actions.tsx
 msgid "Unblock"
 msgstr ""
@@ -12686,8 +12732,8 @@ msgid "Work email"
 msgstr ""
 
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
-msgid "Workspace"
-msgstr ""
+#~ msgid "Workspace"
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Would you like to change the language to {suggestedLanguageLabel}?"

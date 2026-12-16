@@ -19,21 +19,21 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 | `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                               | Soft   |
 | `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`) | Soft   |
 | `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                   | Soft   |
-| `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack pipeline the deployment ships                   | Soft   |
+| `org_agent`               | An admin's ACP agent (a URL) or Haystack pipeline (a connection), with its category and capabilities                          | Soft   |
 | `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                      | Hard   |
 | `org_policy`              | One policy override as text. A missing row reads as the default                                                               | Never  |
 
 - **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
   no sync rule reads them.
 - **Two origins.** `origin` (`shared/org-resources.ts`) is `admin` for what an admin made and
-  `deployment` for what the server imported from its own env: provider connections, Haystack
-  pipeline agents, and the built-in models. The deployment rows' unique indexes count soft-deleted
+  `deployment` for what the server imported from its own env: provider connections and the
+  built-in models. The deployment rows' unique indexes count soft-deleted
   rows, so a removed one is never imported or seeded again. An admin can remove a deployment
   connection like any other and add it back: a connection added with the same provider and URL
   restores the removed row with its id and models. The import is in
   [managed-inference.md](managed-inference.md#deployment-connections).
 - **Open or granted.** Models, skills, connections and MCP servers are open to every member with
-  access. Admin agents need a grant reaching one of the member's groups; deployment agents don't.
+  access. Agents need a grant reaching one of the member's groups.
   `org_resource_grant.resource_id` has no foreign key, so a grant on a removed resource stays inert.
 - **Policies** are a registry in [`shared/org-policies.ts`](../../../shared/org-policies.ts): each key,
   its default and its parser: `personal_models_allowed`, `personal_agents_allowed` and
@@ -82,9 +82,8 @@ Nothing in the module logs, and no error carries a key or its URL.
 Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin` on the admin server
 (`createOrgAdminRoutes` in `backend/src/org/routes.ts`), behind an admin pass or an admin API key: `org-connections` (with `/test`), `org-mcp-servers` (with `/test`), `org-models` (with
 `/catalog`, `/prices` and `/test`), `org-skills`, `org-agents` (with `/:agentId/probe`,
-`/grants`, `/member-access/:userId` and `/open-access`), `deployment-agents` and `policies`. The
-member-access and open-access reads apply the same deployment-agent rule as the member's own list
-(`isUsableDeploymentAgent` in `backend/src/org/access.ts`), so the admin previews match it. Each write is audited;
+`/grants` and `/member-access/:userId`) and `policies`. `/open-access` is kept only for released admin builds and
+always answers an empty list; it can go once no released build calls it. Each write is audited;
 the actions are `auditActions` in [`shared/admin-api.ts`](../../../shared/admin-api.ts) and their labels are in [`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
 
 ## Distribution
@@ -130,7 +129,7 @@ use, whatever the device holds.
 | Model                   | `/v1/chat/*` and `/v1/tinfoil/*`, `resolveModelForCall` in [`org/models.ts`](../../../backend/src/org/models.ts) | The model and its connection on and not removed; `members` visibility needs a member; the wire matches the route; then admission |
 | Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                                         | A member with access; the server live and on; the target is its stored URL                                                       |
 | Org agent               | `/v1/org/agents/ws`, [`org/agent-ws.ts`](../../../backend/src/org/agent-ws.ts)                                   | A live admin agent of the org, on, and granted to one of the member's groups; checked at every connection                        |
-| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                                                |
+| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | A live admin agent on an admin `haystack` connection, both on, and `canUseOrgResource`; checked at open and before every turn    |
 
 - A member's refusal of an agent or MCP server is recorded as `org_resource.access_denied`, at most 10
   per user an hour ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
@@ -170,24 +169,24 @@ OpenTelemetry upgrade.
 - **Policies are UI only.** Nothing on the server refuses a personal model or agent.
 - **Older app builds lose the Haystack agents.** Pipelines left agent discovery for
   `GET /v1/org/resources`; `MIN_APP_VERSION` is the lever
-  ([upgrading.md](../../self-hosting/upgrading.md#provider-keys-move-into-the-database)).
+  ([upgrading.md](../../self-hosting/upgrading.md#haystack-pipelines-become-agents)).
 
 ## Files
 
-| File                                                     | What it is                                         |
-| -------------------------------------------------------- | -------------------------------------------------- |
-| `backend/src/db/org-schema.ts`                           | the tables                                         |
-| `backend/src/org/secrets.ts`                             | the key store                                      |
-| `backend/src/lib/secret-box.ts`                          | the ML-KEM + AES-256-GCM envelope                  |
-| `backend/src/db/encrypted-text.ts`                       | the column codec that seals on write               |
-| `backend/src/db/reencrypt-secrets.ts`                    | the boot and hourly backfill and rotation sweep    |
-| `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`         |
-| `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                            |
-| `backend/src/org/deployment-import.ts`                   | the boot import of env keys and Haystack pipelines |
-| `backend/src/org/audit.ts`                               | the access-denied recorder and its budget          |
-| `backend/src/config/trace-redaction.ts`                  | the span redaction                                 |
-| `shared/org-policies.ts`                                 | the policy registry                                |
-| `shared/org-resources.ts`                                | origins, audit target types, the member reply      |
-| `src/org/org-resources-sync.ts`                          | the fetch-and-replace of the local tables          |
-| `src/org/use-org-resources-sync.ts`                      | when the app refreshes                             |
-| `src/org/agent-policies.ts`, `src/org/model-policies.ts` | the member-side policy reads                       |
+| File                                                     | What it is                                      |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| `backend/src/db/org-schema.ts`                           | the tables                                      |
+| `backend/src/org/secrets.ts`                             | the key store                                   |
+| `backend/src/lib/secret-box.ts`                          | the ML-KEM + AES-256-GCM envelope               |
+| `backend/src/db/encrypted-text.ts`                       | the column codec that seals on write            |
+| `backend/src/db/reencrypt-secrets.ts`                    | the boot and hourly backfill and rotation sweep |
+| `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`      |
+| `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                         |
+| `backend/src/org/deployment-import.ts`                   | the boot import of env provider keys            |
+| `backend/src/org/audit.ts`                               | the access-denied recorder and its budget       |
+| `backend/src/config/trace-redaction.ts`                  | the span redaction                              |
+| `shared/org-policies.ts`                                 | the policy registry                             |
+| `shared/org-resources.ts`                                | origins, audit target types, the member reply   |
+| `src/org/org-resources-sync.ts`                          | the fetch-and-replace of the local tables       |
+| `src/org/use-org-resources-sync.ts`                      | when the app refreshes                          |
+| `src/org/agent-policies.ts`, `src/org/model-policies.ts` | the member-side policy reads                    |

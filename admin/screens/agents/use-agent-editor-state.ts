@@ -6,7 +6,13 @@ import { msg } from '@lingui/core/macro'
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useReducer, useState } from 'react'
 import { validateAgentUrl } from '@/components/settings/agents/validate-agent-url'
-import type { AdminOrgAgent, OrgAgentCategory, OrgAgentGrantTarget, UpdateOrgAgentBody } from '@shared/org-agents'
+import type {
+  AdminOrgAgent,
+  OrgAgentCategory,
+  OrgAgentGrantTarget,
+  OrgHaystackEndpoint,
+  UpdateOrgAgentBody,
+} from '@shared/org-agents'
 import { AdminApiError } from '../../api/client'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
@@ -14,35 +20,64 @@ import type { ResourcePageState } from '../../components/use-resource-page-state
 import { priceChange, type PriceFields, priceFieldsOf, samePrices } from '../org-models/org-model-pricing'
 import { grantBodyTarget, grantTargetKey } from './use-grantable-groups'
 
+/** Where the agent runs: its own ACP server, or a Haystack pipeline behind this backend. */
+export type AgentSource = 'url' | 'haystack'
+
 /** Config and grants, held together until Save, as one request saves them. */
 export type AgentDraft = {
   name: string
   description: string
   category: OrgAgentCategory
+  /** Fixed once the agent is saved. */
+  source: AgentSource
   url: string
+  haystack: OrgHaystackEndpoint
   prices: PriceFields
   /** Grant target keys: see `grantTargetKey`. */
   groupKeys: string[]
 }
+
+const emptyHaystack: OrgHaystackEndpoint = { connectionId: '', pipelineName: '', pipelineId: '', files: false }
 
 /** The draft of a saved agent, or of a new one. */
 export const agentDraft = (agent?: AdminOrgAgent): AgentDraft => ({
   name: agent?.name ?? '',
   description: agent?.description ?? '',
   category: agent?.category ?? 'sealed',
+  source: agent?.url === null ? 'haystack' : 'url',
   url: agent?.url ?? '',
+  haystack: agent?.haystack ?? emptyHaystack,
   prices: priceFieldsOf(agent?.prices ?? null),
   groupKeys: agent?.grants.map((grant) => grantTargetKey(grantBodyTarget(grant))) ?? [],
 })
 
 const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((key) => b.includes(key))
 
+/** The pipeline fields as they are sent, without surrounding spaces. */
+const trimmedHaystack = (haystack: OrgHaystackEndpoint): OrgHaystackEndpoint => ({
+  ...haystack,
+  pipelineName: haystack.pipelineName.trim(),
+  pipelineId: haystack.pipelineId.trim(),
+})
+
+const sameHaystack = (draft: OrgHaystackEndpoint, opened: OrgHaystackEndpoint) => {
+  const trimmed = trimmedHaystack(draft)
+  return (
+    trimmed.connectionId === opened.connectionId &&
+    trimmed.pipelineName === opened.pipelineName &&
+    trimmed.pipelineId === opened.pipelineId &&
+    trimmed.files === opened.files
+  )
+}
+
 /** Whether `draft` differs from `opened`, ignoring surrounding spaces and the order of groups. */
 export const isAgentDraftDirty = (draft: AgentDraft, opened: AgentDraft) =>
   draft.name.trim() !== opened.name ||
   draft.description.trim() !== opened.description ||
   draft.category !== opened.category ||
+  draft.source !== opened.source ||
   draft.url.trim() !== opened.url ||
+  !sameHaystack(draft.haystack, opened.haystack) ||
   !samePrices(draft.prices, opened.prices) ||
   !sameKeys(draft.groupKeys, opened.groupKeys)
 
@@ -73,6 +108,7 @@ export const updateBody = (
     ...(draft.description.trim() !== opened.description && { description: draft.description.trim() }),
     ...(draft.category !== opened.category && { category: draft.category }),
     ...(draft.url.trim() !== opened.url && { url: draft.url.trim() }),
+    haystack: sameHaystack(draft.haystack, opened.haystack) ? undefined : trimmedHaystack(draft.haystack),
     ...(prices && { prices }),
     ...(added.length > 0 && { addedGroups: added }),
     ...(removed.length > 0 && { removedGroups: removed }),
@@ -148,6 +184,13 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
   const url = draft.url.trim()
   const validation = validateOrgAgentUrl(url)
   const { prices, isInvalid: priceIsInvalid } = priceChange(draft.prices, opened.prices)
+  const isHaystack = draft.source === 'haystack'
+  // A pipeline needs a name of its own; a new URL agent can take the one its server reports.
+  const isComplete = isHaystack
+    ? [draft.name, draft.haystack.connectionId, draft.haystack.pipelineName, draft.haystack.pipelineId].every(
+        (value) => value.trim() !== '',
+      )
+    : 'transport' in validation && !priceIsInvalid && (!agent || draft.name.trim() !== '')
 
   const patch = (update: Partial<AgentDraft>) => {
     dispatch({ type: 'edited', update })
@@ -208,13 +251,23 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
 
   const save = useMutation({
     mutationFn: () => {
+      const grants = draft.groupKeys.flatMap((key) => targets.get(key) ?? [])
+      if (!agent && isHaystack) {
+        return api.orgAgents.create({
+          name: draft.name.trim(),
+          description: draft.description.trim() || undefined,
+          category: draft.category,
+          grants,
+          haystack: trimmedHaystack(draft.haystack),
+        })
+      }
       if (!agent) {
         return api.orgAgents.create({
           ...(draft.name.trim() && { name: draft.name.trim() }),
           ...(draft.description.trim() && { description: draft.description.trim() }),
           url,
           category: draft.category,
-          grants: draft.groupKeys.flatMap((key) => targets.get(key) ?? []),
+          grants,
           ...(prices && { prices }),
         })
       }
@@ -272,9 +325,8 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
     isDirty,
     validation,
     priceIsInvalid,
-    /** A saved agent needs a name. A new agent can supply its own. */
-    canSave:
-      'transport' in validation && !priceIsInvalid && (!agent || (isDirty && draft.name.trim() !== '')) && !isSaving,
+    isHaystack,
+    canSave: isComplete && (!agent || isDirty) && !isSaving,
     isSaving,
     save,
     submit,

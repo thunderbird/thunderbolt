@@ -26,11 +26,13 @@ granted to groups. Every change is recorded in the **Audit Log**. What they cost
 ## Connections
 
 **Connections** → **New Connection** (on an empty list, **Add connection**) offers OpenAI, Anthropic, OpenRouter, Fireworks, an
-OpenAI-compatible model provider, and an MCP server.
+OpenAI-compatible model provider, a Haystack workspace, and an MCP server.
 
 - **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
   connection** checks the key before you save. A connection on its own gives members nothing; add
   models on it under **Models**.
+- **Haystack workspaces.** Give it a name, the workspace URL and, optionally, an API key. See
+  [Haystack pipelines](#haystack-pipelines).
 - **MCP servers.** Give it a name, an HTTPS URL and, optionally, a key. With a key, members reach the
   server only through your Thunderbolt server, which adds the key to each request, so the key never
   reaches a device. Without one, members connect to it directly. An SSE server can't take a key.
@@ -48,12 +50,11 @@ refresh. The dialog lists what stops. Removing an MCP server with a key stops it
 ### Connections your deployment provides
 
 The provider keys in your server's environment (`ANTHROPIC_API_KEY`, `TINFOIL_API_KEY`,
-`FIREWORKS_API_KEY`, `EXA_API_KEY` and the `HAYSTACK_*` settings) appear here as connections; the API key
+`FIREWORKS_API_KEY` and `EXA_API_KEY`) appear here as connections; the API key
 tooltip on each says "Provided by your deployment". They are imported once, at the first start that sees them, and from
 then on the environment variable is no longer read. Change their key or URL here, turn them off, or
 remove them: a removed one is never imported again, and **New Connection** → **Add back** restores it
-with its models once you enter a key. The Haystack connection also has a **Pipelines** section, which turns each
-Haystack pipeline agent on or off. See
+with its models once you enter a key. See
 [Configuration](../self-hosting/configuration.md#models-and-inference).
 
 ## Models
@@ -120,6 +121,15 @@ Thunderbolt agent** is on. A member who can't sign in has none.
 > See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
 
+### Haystack pipelines
+
+A Haystack pipeline is an agent that answers from a Deepset workspace. Set it up in two steps.
+
+1. **Connections** → **New Connection** → **Haystack**. Enter a name, the workspace URL, `https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>`, and the API key if the workspace needs one. To add a second workspace, choose **Add another instance via API key** on the connection.
+2. **Agents** → **Register Agent** → **Haystack pipeline**. Pick the connection, then enter the pipeline name, the pipeline ID and whether it accepts files, and choose the groups with access.
+
+Members open a pipeline like any other agent, and only through a group grant. Pipelines have no prices and no usage figures. Removing or turning off the connection hides its agents from members. They stay in your list until you remove them.
+
 ## Usage
 
 **Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
@@ -169,7 +179,7 @@ deployment's app name in place of "Thunderbolt" when you set one.
 | The model picker       | Your models next to the built-in ones. Models that are off, removed or Members only for a non-member are gone                                                                                      |
 | Settings → Skills      | Organization skills under **Organization**, read-only                                                                                                                                              |
 | The `/` menu           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
-| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
+| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's own agents under **System agents**, labeled "System agent". Read-only |
 | The agent picker       | The same agents in one list without headings, after the built-in assistant and before the member's own                                                                                             |
 
 A member's own skill with the same slug or name hides the organization's for that member. Provider

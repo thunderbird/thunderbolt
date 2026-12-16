@@ -83,6 +83,13 @@ export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewC
     memory: t`Memory`,
   }
   const typeOptions = filterTypes.map((id) => ({ id, label: typeLabels[id] }))
+  // A provider with neither models nor search, such as Haystack, serves agents.
+  const describeCapabilities = (capabilities: readonly ProviderCapability[]) => {
+    if (capabilities.includes('models')) {
+      return capabilities.includes('search') ? t`Models and search` : t`Models`
+    }
+    return capabilities.includes('search') ? t`Search` : t`Agents`
+  }
   const custom = choices.find(({ definition }) => definition.id === 'custom')
   const query = search.trim().toLowerCase()
   /** Match the visible labels without making case or surrounding spaces significant. */
@@ -122,11 +129,7 @@ export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewC
     .map(({ definition: provider, select }) => ({
       ...provider,
       select,
-      description: provider.capabilities.includes('models')
-        ? provider.capabilities.includes('search')
-          ? t`Models and search`
-          : t`Models`
-        : t`Search`,
+      description: describeCapabilities(provider.capabilities),
     }))
     .filter((provider) => matchesSearch(`${provider.name} ${provider.description}`))
   const options = [

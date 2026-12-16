@@ -64,29 +64,17 @@ describe('agentProvenanceLine for an org agent', () => {
     ).toBe('Organization agent')
   })
 
-  it('names the deployment for a pipeline the deployment serves', () => {
+  it('names only the organization for a Haystack pipeline on this backend', () => {
     expect(
       agentProvenanceLine(
         i18n,
         customAgent({
           isSystem: 1,
           orgCategory: 'sealed',
-          orgOrigin: 'deployment',
           type: 'managed-acp',
-          url: 'wss://tb.corp.test/v1/haystack/ws',
+          url: 'wss://tb.corp.test/v1/haystack/ws?agent=org-1&rev=abc',
         }),
       ),
-    ).toBe('Deployment agent · tb.corp.test')
-  })
-
-  it('names the deployment for a deployment agent on a URL of its own, by its origin', () => {
-    const agent = customAgent({
-      isSystem: 1,
-      orgCategory: 'sealed',
-      orgOrigin: 'deployment',
-      url: 'wss://rag.corp.test/acp',
-    })
-    expect(agentProvenanceLine(i18n, agent)).toBe('Deployment agent · rag.corp.test')
-    expect(agentProvenanceLine(i18n, { ...agent, orgOrigin: 'admin' })).toBe('Organization agent')
+    ).toBe('Organization agent')
   })
 })

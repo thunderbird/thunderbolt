@@ -263,9 +263,19 @@ describe('MemoizedMarkdown — LaTeX', () => {
 describe('MemoizedMarkdown text size', () => {
   afterEach(cleanup)
 
-  it('sets the chat text size on the prose root instead of inheriting the page size', () => {
-    const { container } = renderMarkdown('A paragraph.')
+  it('sets the chat text size on the prose root when asked, instead of inheriting the page size', () => {
+    const { container } = render(
+      <ExternalLinkDialogProvider>
+        <MemoizedMarkdown id="test" content="A paragraph." chatSize />
+      </ExternalLinkDialogProvider>,
+    )
     const root = container.querySelector('.prose') as HTMLElement
     expect(root.style.fontSize).toBe('var(--font-size-chat)')
+  })
+
+  it('leaves the text size to the surroundings by default', () => {
+    const { container } = renderMarkdown('A paragraph.')
+    const root = container.querySelector('.prose') as HTMLElement
+    expect(root.style.fontSize).toBe('')
   })
 })

@@ -73,16 +73,20 @@ SkillListItem.displayName = 'SkillListItem'
 
 const skillBadgeComponents: Components = { ...markdownComponents, p: SkillParagraph, li: SkillListItem }
 
-type SkillBadgeMarkdownProps = { id: string; content: string }
+type SkillBadgeMarkdownProps = { id: string; content: string; chatSize?: boolean }
 
 /** Markdown for a user message that shows the skills it mentions as badges instead of `/slug` text. */
-export const SkillBadgeMarkdown = ({ id, content }: SkillBadgeMarkdownProps) => {
+export const SkillBadgeMarkdown = ({ id, content, chatSize }: SkillBadgeMarkdownProps) => {
+  // Only enabled skills were injected at send time, so only they badge.
   const { skills } = useSkillsQuery()
-  const labels = useMemo(() => new Map(skills.map((skill) => [skill.name, skillDisplayName(skill)])), [skills])
+  const labels = useMemo(
+    () => new Map(skills.filter((skill) => skill.enabled === 1).map((skill) => [skill.name, skillDisplayName(skill)])),
+    [skills],
+  )
 
   return (
     <SkillLabelContext.Provider value={labels}>
-      <MemoizedMarkdown id={id} content={content} components={skillBadgeComponents} />
+      <MemoizedMarkdown id={id} content={content} components={skillBadgeComponents} chatSize={chatSize} />
     </SkillLabelContext.Provider>
   )
 }

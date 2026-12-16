@@ -87,7 +87,7 @@ export const MessageBubbles = ({ message, onResendAttachment }: MessageBubblesPr
               className="ml-auto mt-6 max-w-3/4 cursor-text select-text rounded-2xl bg-accent px-4 dark:bg-secondary/60"
             >
               <div className="space-y-2">
-                <Markdown id={`${message.id}_${j}`} content={part.text || ''} />
+                <Markdown id={`${message.id}_${j}`} content={part.text || ''} chatSize />
               </div>
             </div>
           )

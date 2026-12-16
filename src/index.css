@@ -830,7 +830,7 @@ body {
 
 /* Code is sized in em from the prose root, so the smaller chat text would shrink it too. Pin body
    code and `pre` to the size they had at main's 16px root (0.857em); heading code keeps scaling. */
-.prose-sm :where(code):not(:where(h2, h3) code, [class~='not-prose'] *),
+.prose-sm :where(code):not(:where(h1, h2, h3, h4, h5, h6) code, [class~='not-prose'] *),
 .prose-sm :where(pre):not([class~='not-prose'] *) {
   font-size: 0.8571429rem;
 }

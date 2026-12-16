@@ -107,9 +107,11 @@ type MemoizedMarkdownProps = {
   content: string
   id: string
   components?: Components
+  /** Sizes the text to the chat transcript; other surfaces keep inheriting their surroundings. */
+  chatSize?: boolean
 }
 
-export const MemoizedMarkdown = memo(({ content, id, components }: MemoizedMarkdownProps) => {
+export const MemoizedMarkdown = memo(({ content, id, components, chatSize }: MemoizedMarkdownProps) => {
   // Thread incremental parse state across renders so a streamed message re-parses
   // only its last block + appended tail instead of the whole growing content.
   const parseStateRef = useRef<IncrementalMarkdownState | null>(null)
@@ -135,8 +137,8 @@ export const MemoizedMarkdown = memo(({ content, id, components }: MemoizedMarkd
         {
           // Override prose styles to match your design
           color: 'inherit',
-          // Chat text size; an inline `inherit` here would keep paragraphs at the page's 16px.
-          fontSize: 'var(--font-size-chat)',
+          // An inline `inherit` here would keep chat paragraphs at the page's 16px.
+          fontSize: chatSize ? 'var(--font-size-chat)' : undefined,
           lineHeight: 'inherit',
           // Ensure proper styling for markdown elements
           '--tw-prose-body': 'inherit',

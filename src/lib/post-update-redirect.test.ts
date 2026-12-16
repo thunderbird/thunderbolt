@@ -55,7 +55,7 @@ describe('handlePostUpdateRedirect', () => {
 
   it('removes the flag, redirects to root, and returns true when on a non-root path', () => {
     localStorage.setItem('thunderbolt_post_update', '1')
-    const replaceSpy = mockLocation('/waitlist/verify')
+    const replaceSpy = mockLocation('/sign-in/verify')
 
     expect(handlePostUpdateRedirect()).toBe(true)
     expect(replaceSpy).toHaveBeenCalledWith('/')

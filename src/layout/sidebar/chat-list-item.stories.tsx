@@ -71,7 +71,7 @@ export const Expanded: Story = {
     onChatClick: () => console.log('Chat clicked'),
     onRename: (threadId: string, title: string) => console.log('Rename', threadId, title),
     onMoveToProject: (threadId: string) => console.log('Move to project', threadId),
-    onExport: (threadId: string) => console.log('Export', threadId),
+    onExport: (chat: { id: string }) => console.log('Export', chat.id),
   },
   parameters: {
     docs: {
@@ -98,7 +98,7 @@ export const ExpandedActive: Story = {
     onChatClick: () => console.log('Chat clicked'),
     onRename: (threadId: string, title: string) => console.log('Rename', threadId, title),
     onMoveToProject: (threadId: string) => console.log('Move to project', threadId),
-    onExport: (threadId: string) => console.log('Export', threadId),
+    onExport: (chat: { id: string }) => console.log('Export', chat.id),
   },
   parameters: {
     docs: {
@@ -125,12 +125,12 @@ export const ExpandedEncrypted: Story = {
     onChatClick: () => console.log('Chat clicked'),
     onRename: (threadId: string, title: string) => console.log('Rename', threadId, title),
     onMoveToProject: (threadId: string) => console.log('Move to project', threadId),
-    onExport: (threadId: string) => console.log('Export', threadId),
+    onExport: (chat: { id: string }) => console.log('Export', chat.id),
   },
   parameters: {
     docs: {
       description: {
-        story: 'Expanded view of an encrypted chat thread (shows lock icon).',
+        story: 'Expanded view of a legacy encrypted chat thread, which renders like any other.',
       },
     },
   },
@@ -152,7 +152,7 @@ export const Deleting: Story = {
     onChatClick: () => console.log('Chat clicked'),
     onRename: (threadId: string, title: string) => console.log('Rename', threadId, title),
     onMoveToProject: (threadId: string) => console.log('Move to project', threadId),
-    onExport: (threadId: string) => console.log('Export', threadId),
+    onExport: (chat: { id: string }) => console.log('Export', chat.id),
   },
   parameters: {
     docs: {

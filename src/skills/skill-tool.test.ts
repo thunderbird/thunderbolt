@@ -5,7 +5,8 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import type { ToolCallOptions } from 'ai'
-import { defaultSkillOfficeXlsx } from '@/defaults/skills'
+import { useConfigStore } from '@/api/config-store'
+import { defaultSkillAboutThunderbolt, defaultSkillOfficeXlsx } from '@/defaults/skills'
 import * as officeSkills from '@/office/skills'
 import { officeXlsxSkill } from '@/office/skills/xlsx'
 import { stubAppServer } from '@/test-utils/app-server'
@@ -148,4 +149,16 @@ it.each(['', '   '])('does not notify for disabled or empty instructions (%j)', 
     }
     expect(loaded).toEqual([])
   }
+})
+
+describe('selectEnabledSkillDefinitions', () => {
+  afterEach(() => useConfigStore.setState({ config: {} }))
+
+  it('offers About Thunderbolt only on a deployment that keeps the Thunderbolt name', () => {
+    const names = () => selectEnabledSkillDefinitions([defaultSkillAboutThunderbolt]).map(({ name }) => name)
+    expect(names()).toEqual(['about-thunderbolt'])
+
+    useConfigStore.setState({ config: { branding: { appName: 'Acme AI' } } })
+    expect(names()).toEqual([])
+  })
 })

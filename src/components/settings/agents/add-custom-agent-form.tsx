@@ -182,7 +182,7 @@ export const AddCustomAgentForm = ({
       <p className="text-sm text-muted-foreground">
         <Trans>Connect a remote agent that speaks the Agent Client Protocol.</Trans>
       </p>
-      <div className="grid grid-cols-1 gap-4 pt-4 pb-2">
+      <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
         <div className="grid grid-cols-1 gap-2">
           <Label htmlFor="agent-name">
             <Trans>Name</Trans>

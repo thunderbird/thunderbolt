@@ -38,6 +38,10 @@ on:
         description: 'Preview hostname for powersync (e.g. powersync-pr-123.preview.thunderbolt.io)'
         type: string
         required: false
+      admin_hostname:
+        description: 'Preview hostname for the admin server (e.g. admin-pr-123.preview.thunderbolt.io). Required when shared_stack_name is set, unused otherwise: outside shared-stack previews the admin server stays private.'
+        type: string
+        required: false
       cloudflare_zone_id:
         description: 'Cloudflare zone ID. Required when any hostname is set.'
         type: string
@@ -206,6 +210,7 @@ jobs:
           INPUT_API_HOSTNAME: ${{ inputs.api_hostname }}
           INPUT_AUTH_HOSTNAME: ${{ inputs.auth_hostname }}
           INPUT_POWERSYNC_HOSTNAME: ${{ inputs.powersync_hostname }}
+          INPUT_ADMIN_HOSTNAME: ${{ inputs.admin_hostname }}
           INPUT_CLOUDFLARE_ZONE_ID: ${{ inputs.cloudflare_zone_id }}
           INPUT_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           INPUT_THUNDERBOLT_INFERENCE_URL: ${{ inputs.thunderbolt_inference_url }}
@@ -227,7 +232,7 @@ jobs:
           fi
 
           # Any hostname set implies subdomain routing mode — require zone ID + API token, and set all provided hostnames.
-          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME"
+          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME$INPUT_ADMIN_HOSTNAME"
           if [ -n "$ANY_HOSTNAME" ]; then
             [ -n "$INPUT_CLOUDFLARE_ZONE_ID" ] || { echo "hostname(s) set but cloudflare_zone_id is missing"; exit 1; }
             [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] || { echo "hostname(s) set but CLOUDFLARE_API_TOKEN secret is missing"; exit 1; }
@@ -238,6 +243,7 @@ jobs:
             [ -n "$INPUT_API_HOSTNAME" ]       && pulumi config set apiHostname       "$INPUT_API_HOSTNAME"       -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_AUTH_HOSTNAME" ]      && pulumi config set authHostname      "$INPUT_AUTH_HOSTNAME"      -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_POWERSYNC_HOSTNAME" ] && pulumi config set powersyncHostname "$INPUT_POWERSYNC_HOSTNAME" -s "$INPUT_STACK_NAME" --non-interactive
+            [ -n "$INPUT_ADMIN_HOSTNAME" ]     && pulumi config set adminHostname     "$INPUT_ADMIN_HOSTNAME"     -s "$INPUT_STACK_NAME" --non-interactive
           fi
 
           # Shared-stack mode (THU-495): when set, the per-PR stack reads VPC, ALB,
@@ -356,20 +362,80 @@ jobs:
           AWS_REGION: ${{ inputs.region }}
         run: ./scripts/drop-preview-db.sh "${INPUT_STACK_NAME#preview-pr-}"
 
+      # The Cloudflare provider keeps the token it was deployed with in the stack's
+      # state, and a plain refresh or destroy uses that one. Write the current token
+      # into the config and run both with --run-program, so a stack deployed before
+      # a token rotation can still delete its DNS records. Stacks without DNS are
+      # left alone. Running the program also reads the previews-shared stack, so a
+      # broken shared stack now blocks teardown too.
+      - name: Use the current Cloudflare token
+        id: config
+        if: steps.stack_check.outputs.exists == 'true'
+        working-directory: deploy/pulumi
+        env:
+          INPUT_STACK_NAME: ${{ inputs.stack_name }}
+          INPUT_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+        run: |
+          # Stack config files are gitignored, so restore the config of the stack's
+          # newest deploy from its history. Not `pulumi config refresh`: that reads the
+          # newest operation, and a failed destroy is recorded with an empty config.
+          # Secrets are skipped; the program only requires the Cloudflare token, set
+          # below. A stack that never deployed has nothing to delete, so it is
+          # destroyed from state alone, without running the program.
+          # Its own command, so a failed history read fails the step instead of
+          # looking like a stack that never deployed.
+          history=$(pulumi stack history -s "$INPUT_STACK_NAME" --output json --page-size 1000)
+          config=$(jq -c 'map(select(.kind == "update" and ((.config // {}) | length) > 0)) | first | .config // empty' <<< "$history")
+          if [ -z "$config" ]; then
+            echo "run_program=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Base64 keeps multi-line values such as branding JSON intact. Assigned
+          # first so a jq error fails the step, as above.
+          entries=$(jq -r 'to_entries[] | select(.value.secret | not) | {key, value: .value.value} | @base64' <<< "$config")
+          for entry in $entries; do
+            key=$(base64 -d <<< "$entry" | jq -r '.key')
+            value=$(base64 -d <<< "$entry" | jq -r '.value')
+            pulumi config set -s "$INPUT_STACK_NAME" --non-interactive "$key" -- "$value"
+          done
+          echo "run_program=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] && pulumi config get cloudflareZoneId -s "$INPUT_STACK_NAME" > /dev/null 2>&1; then
+            pulumi config set --secret cloudflareApiToken "$INPUT_CLOUDFLARE_API_TOKEN" -s "$INPUT_STACK_NAME" --non-interactive
+          fi
+          # The program requires adminHostname, which previews deployed before #1633
+          # never set. Give it the name preview-deploy.yml uses; the stack has no
+          # admin resources to delete either way.
+          case "$INPUT_STACK_NAME" in
+            preview-pr-*)
+              if ! pulumi config get adminHostname -s "$INPUT_STACK_NAME" > /dev/null 2>&1; then
+                pulumi config set adminHostname "admin-pr-${INPUT_STACK_NAME#preview-pr-}.preview.thunderbolt.io" -s "$INPUT_STACK_NAME" --non-interactive
+              fi
+              ;;
+          esac
+
+      # Reconcile state with reality first: a cancelled deploy can leave resources
+      # (e.g. the Keycloak OIDC client) deleted out-of-band, and destroying against
+      # stale state 404s on the phantom delete. Refresh runs as its own step so it
+      # also uses the program's provider config. pulumi/actions has no input for
+      # --run-program, so these call the CLI directly.
+      - name: Refresh
+        if: steps.stack_check.outputs.exists == 'true'
+        working-directory: deploy/pulumi
+        env:
+          INPUT_STACK_NAME: ${{ inputs.stack_name }}
+          RUN_PROGRAM: ${{ steps.config.outputs.run_program }}
+          PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+        run: pulumi refresh --yes --non-interactive ${RUN_PROGRAM:+"--run-program"} -s "$INPUT_STACK_NAME"
+
       - name: Destroy
         if: steps.stack_check.outputs.exists == 'true'
-        uses: pulumi/actions@8e5e406f4007fca908480587cb9893c07090f58d # v7.0.0
+        working-directory: deploy/pulumi
         env:
+          INPUT_STACK_NAME: ${{ inputs.stack_name }}
+          RUN_PROGRAM: ${{ steps.config.outputs.run_program }}
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-        with:
-          command: destroy
-          stack-name: ${{ inputs.stack_name }}
-          work-dir: deploy/pulumi
-          remove: true
-          # Reconcile state with reality first: a cancelled deploy can leave
-          # resources (e.g. the Keycloak OIDC client) deleted out-of-band, and
-          # destroying against stale state 404s on the phantom delete.
-          refresh: true
+        run: pulumi destroy --yes --non-interactive ${RUN_PROGRAM:+"--run-program"} --remove -s "$INPUT_STACK_NAME"
 
       # The destroy removes what the script needs to find the databases, so a failed
       # drop can't be retried. Fail the job to make it visible: the hourly cleanup

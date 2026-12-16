@@ -125,6 +125,7 @@
   --color-chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.625rem;
   --color-sidebar: #fefdfb;
+  --color-panel: #fefdfb;
   /* Two steps softer than --color-foreground so sidebar labels/icons read as
      chrome and never compete with the chat content beside them. */
   --color-sidebar-foreground: #5f5953;
@@ -473,6 +474,7 @@
   --color-chart-4: oklch(0.627 0.265 303.9);
   --color-chart-5: oklch(0.645 0.246 16.439);
   --color-sidebar: #282a2b;
+  --color-panel: #282a2b;
   /* Two steps dimmer than --color-foreground so sidebar labels/icons read as
      chrome and never compete with the chat content beside them. */
   --color-sidebar-foreground: #b8b4ad;
@@ -603,6 +605,17 @@
     position: absolute;
     inset-block: 0;
     inset-inline-end: 0;
+  }
+}
+
+/* Lazy detail panels may first mount already open; width alone reveals their
+   fixed-width content while shrinking the adjacent page at the same pace. */
+@keyframes slide-in-panel-open {
+  from {
+    width: 0;
+  }
+  to {
+    width: var(--slide-panel-width);
   }
 }
 

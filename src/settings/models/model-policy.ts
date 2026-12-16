@@ -88,18 +88,6 @@ export const isModelReady = (model: Model, cloudUrl = getLocalSetting('cloudUrl'
 export const isStandaloneModelReady = (model: Model): boolean => isModelReady(model, '')
 
 /**
- * Whether a model may run in a thread. A thread is locked to models whose
- * `isConfidential` matches its `isEncrypted`; a chat with no thread row yet
- * takes any model. The model picker greys out what this rejects,
- * `resolveSessionModel` swaps the built-in off it, the composer holds the send
- * on it, and the send guard in `chat-instance.ts` throws on it.
- */
-export const matchesThreadConfidentiality = (
-  model: Pick<Model, 'isConfidential'>,
-  chatThread: { isEncrypted: number } | null,
-): boolean => !chatThread || chatThread.isEncrypted === model.isConfidential
-
-/**
  * Whether fetching the provider's model catalog needs a user-supplied API key.
  * Narrower than `providerRequiresApiKey`: Tinfoil needs a key to chat, but its
  * catalog loads without one.
@@ -123,3 +111,12 @@ export const shouldDisableAddModel = ({
   provider: Model['provider']
   connectionStatus: 'idle' | 'success' | 'error'
 }): boolean => isPending || !isFormValid || (providerRequiresConnectionTest(provider) && connectionStatus !== 'success')
+
+/**
+ * Whether a model's switch reads as on: the user's own toggle, while its connection is
+ * usable on this device (`connectionReady` is only false for connection-backed models).
+ * A removed or disconnected connection shows its models off without overwriting the
+ * toggle, so adding the connection back restores them as they were.
+ */
+export const isModelUsable = (model: Pick<Model, 'enabled' | 'connectionReady'>): boolean =>
+  model.enabled === 1 && model.connectionReady !== false

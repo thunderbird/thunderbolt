@@ -58,11 +58,12 @@ export const parseMcpCredentialSummary = (row: McpCredentialSummaryRow): McpCred
   return row.type === 'oauth' ? { id: row.id, type: 'oauth' } : null
 }
 
+export type McpOAuthClientAuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic'
+
 /**
- * Credential blob stored on-device for an MCP server. Forward-supports OAuth
- * token sets. `approvedUrl` is the server URL the credential was saved or
- * authorized for, and the only place it is sent. A blob without it (saved by
- * an older version) is sent nowhere until {@link bindUnboundMcpCredentials} runs.
+ * Local bearer or OAuth credentials for an MCP server. The client sends them only to
+ * `approvedUrl`. Older credentials become usable after {@link bindUnboundMcpCredentials}
+ * binds them to a destination.
  */
 export type McpServerCredentials = (
   | { type: 'bearer'; token: string }
@@ -72,11 +73,21 @@ export type McpServerCredentials = (
       refresh_token?: string
       expires_at?: number // epoch ms
       clientId?: string // DCR-issued client_id (per-AS); absent for CIMD
+      clientSecret?: string // DCR-issued secret, device-local like the token set
+      tokenEndpointAuthMethod?: McpOAuthClientAuthMethod
       issuer?: string // AS issuer (per-AS binding)
       tokenEndpoint?: string // discovered token endpoint (for refresh)
+      resource?: string // validated protected-resource audience pinned at authorization
       scope?: string
+      /** Backend relay that refreshes a pre-registered client's tokens; absent for DCR/CIMD clients. */
+      oauthRelayUrl?: string
+      /** The account that granted access, shown in Settings; only built-in connections record it. */
+      profile?: { email: string; name: string }
     }
 ) & { approvedUrl?: string }
+
+/** The OAuth variant of {@link McpServerCredentials}. */
+export type McpOAuthCredentials = Extract<McpServerCredentials, { type: 'oauth' }>
 
 export type McpCredentialSnapshot = { serialized: string; credentials: McpServerCredentials }
 
@@ -176,6 +187,40 @@ export const setMcpServerCredentials = async (
   } else {
     await db.insert(mcpSecretsTable).values({ id, credentials: json })
   }
+}
+
+export class McpAuthorizationChangedError extends Error {
+  constructor() {
+    super('MCP connection changed during authorization')
+    this.name = 'McpAuthorizationChangedError'
+  }
+}
+
+/** Commit an authorization only while its originating identity, server, and endpoint still exist. */
+export const saveMcpAuthorizationCredentials = async (
+  db: AnyDrizzleDatabase,
+  id: string,
+  url: string,
+  credentials: McpServerCredentials,
+  signal: AbortSignal,
+): Promise<void> => {
+  await db.transaction(async (tx) => {
+    signal.throwIfAborted()
+    const server = await tx
+      .select({ id: mcpServersTable.id })
+      .from(mcpServersTable)
+      .where(and(eq(mcpServersTable.id, id), eq(mcpServersTable.url, url), isNull(mcpServersTable.deletedAt)))
+      .get()
+    if (
+      !server ||
+      (credentials.approvedUrl !== undefined && !isSameCredentialDestination(credentials.approvedUrl, url))
+    ) {
+      throw new McpAuthorizationChangedError()
+    }
+    signal.throwIfAborted()
+    await setMcpServerCredentials(tx, id, { ...credentials, approvedUrl: url })
+    signal.throwIfAborted()
+  })
 }
 
 /** Delete credentials for an MCP server. */

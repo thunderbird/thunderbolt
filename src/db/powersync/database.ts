@@ -85,36 +85,45 @@ const isWithoutOpfs = (path: string) => !path.includes('/')
 const toDbFilename = (path: string) => (path.includes('/') ? path.split('/').pop() || 'thunderbolt.db' : path)
 
 /**
- * OPFS when usable, except on a `default`-config device whose data already lives in IndexedDB:
- * it stays there, so switching never drops local-only rows or queued uploads, until a reset
- * leaves an OPFS database file behind (`resetAppDir`).
+ * Whether the database falls back to IndexedDB without OPFS, so data left on the device outlives
+ * the tabs and launches that held it. Elsewhere it falls back to memory.
+ */
+const hasIndexedDbFallback = (config: PowerSyncDatabaseConfig, platform: ReturnType<typeof getPlatform>) =>
+  // For Tauri Linux when WebKitGTK does not expose OPFS; Apple WebKit keeps memory, where IDBBatchAtomicVFS overflowed the stack.
+  config === 'default' || platform === 'linux'
+
+/**
+ * OPFS when usable, except on a device with an IndexedDB fallback whose data already lives in
+ * IndexedDB: it stays there, so switching never drops local-only rows or queued uploads, until a
+ * reset leaves an OPFS database file behind (`resetAppDir`).
  * @internal Exported for testing
  */
 export const shouldUseOpfs = async (
   path: string,
   config: PowerSyncDatabaseConfig,
   storage: { opfsRoot?: Pick<FileSystemDirectoryHandle, 'getFileHandle'>; idb?: Pick<IDBFactory, 'databases'> } = {},
+  platform: ReturnType<typeof getPlatform> = getPlatform(),
 ): Promise<boolean> => {
   if (isWithoutOpfs(path)) {
     return false
   }
   const dbFilename = toDbFilename(path)
-  if (config === 'safari-tauri' || (await hasOpfsFile(dbFilename, storage.opfsRoot))) {
+  if (!hasIndexedDbFallback(config, platform) || (await hasOpfsFile(dbFilename, storage.opfsRoot))) {
     return true
   }
   return !(await hasIndexedDbDatabase(dbFilename, storage.idb))
 }
 
-/**
- * Without OPFS the default config keeps each slot's database in IndexedDB under its own name, so
- * data left on the device outlives the tabs that held it. Safari and Tauri keep it in memory: they
- * avoid the IndexedDB VFS, and they lost the data on every reload before slots too.
- */
-const pickVfs = (config: PowerSyncDatabaseConfig, useOpfs: boolean): WASQLiteVFS => {
+/** Without OPFS each slot's database keeps its own name, in IndexedDB or in memory (`hasIndexedDbFallback`). */
+const pickVfs = (
+  config: PowerSyncDatabaseConfig,
+  useOpfs: boolean,
+  platform: ReturnType<typeof getPlatform>,
+): WASQLiteVFS => {
   if (useOpfs) {
     return WASQLiteVFS.OPFSCoopSyncVFS
   }
-  return config === 'default' ? WASQLiteVFS.IDBBatchAtomicVFS : WASQLiteVFS.InMemoryVfs
+  return hasIndexedDbFallback(config, platform) ? WASQLiteVFS.IDBBatchAtomicVFS : WASQLiteVFS.InMemoryVfs
 }
 
 /**
@@ -122,9 +131,14 @@ const pickVfs = (config: PowerSyncDatabaseConfig, useOpfs: boolean): WASQLiteVFS
  * @param useOpfs - Whether the database lives on OPFS (see `shouldUseOpfs`); otherwise see `pickVfs`.
  * On 'safari-tauri' it also decides whether sync runs in a worker or in the tab.
  */
-export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfig, useOpfs: boolean) => {
+export const getPowerSyncOptions = (
+  path: string,
+  config: PowerSyncDatabaseConfig,
+  useOpfs: boolean,
+  platform: ReturnType<typeof getPlatform> = getPlatform(),
+) => {
   const dbFilename = toDbFilename(path)
-  const vfs = pickVfs(config, useOpfs)
+  const vfs = pickVfs(config, useOpfs, platform)
 
   if (config === 'default') {
     return {
@@ -148,7 +162,7 @@ export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfi
    * Safari (web) + Tauri (iOS/Desktop).
    * OPFSCoopSyncVFS avoids IDBBatchAtomicVFS + Asyncify ("Maximum call stack size exceeded"
    * on Safari/iOS) and SharedArrayBuffer + SharedWorker (iOS WKWebView black-screen crash).
-   * Without OPFS (e.g. WebKitGTK on Tauri Linux) the database stays in memory (`pickVfs`).
+   * Without OPFS (WebKitGTK on Tauri Linux) the database lives in IndexedDB, elsewhere in memory (`pickVfs`).
    *
    * `enableMultiTabs: true` selects SharedWebStreamingSyncImplementation, which drives the sync
    * worker over Comlink — a dedicated Worker (valid under tauri://) stands in for the SharedWorker,
@@ -157,9 +171,9 @@ export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfi
    * The DB worker is PowerSync's prebuilt worker, loaded from an absolute path because
    * `import.meta.url` fails under tauri:// for node_modules workers. It must be a URL, not a
    * factory: PowerSync posts the DB options to the sync worker, and a function can't be cloned.
-   * With a URL PowerSync opens OPFS in a dedicated worker, but the in-memory fallback in a
-   * SharedWorker whenever `enableMultiTabs` is on. So the fallback turns it off and syncs in the
-   * tab instead.
+   * With a URL PowerSync opens OPFS in a dedicated worker, but the IndexedDB and in-memory
+   * fallbacks in a SharedWorker whenever `enableMultiTabs` is on. So the fallbacks turn it off and
+   * sync in the tab instead.
    *
    * Docs: https://docs.powersync.com/debugging/troubleshooting#common-issues
    */
@@ -240,6 +254,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     this.vfs = options.database.vfs
     console.info(`[PowerSync] Storage: ${options.database.dbFilename} (${this.vfs})`)
     // A reset deletes the IndexedDB database, but another tab holding it open can delay that.
+    // Web only: Tauri has one window, and its IndexedDB may hold newer chats if OPFS vanished for a launch.
     if (
       this.vfs === WASQLiteVFS.OPFSCoopSyncVFS &&
       config === 'default' &&

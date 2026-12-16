@@ -13,7 +13,9 @@ import type {
   ProviderRuntimeError,
   SessionCredential,
 } from '../provider-runtime/types.ts'
+import { isSessionRejection } from '../provider-runtime/session-rejection.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
+import { assertSupportedAppVersion } from '../update/version-gate.ts'
 import { apiBaseUrl, authBaseUrl, backendHeaders } from './config.ts'
 import { systemClock } from './device-grant.ts'
 import { createHttpTransport } from './http-transport.ts'
@@ -173,6 +175,7 @@ export const ensureRegisteredSession = async (
 
     const response = await registerSession(current, metadata, fetchFn, signal)
     signal?.throwIfAborted()
+    await assertSupportedAppVersion(response)
 
     if (await abortable(isRegisteredResponse(response, current), signal)) {
       signal?.throwIfAborted()
@@ -180,8 +183,11 @@ export const ensureRegisteredSession = async (
       return current
     }
 
-    if (response.status === 401) {
-      await persistAuth({ kind: 'exact', auth: expectedAuth }, toAuth(current, 'authentication-required'))
+    if (await abortable(isSessionRejection(response), signal)) {
+      // A login registering a new bearer must not clear the older one it was about to replace.
+      if (expectedAuth.bearer === current.bearer) {
+        await persistAuth({ kind: 'exact', auth: expectedAuth }, toAuth(current, 'authentication-required'))
+      }
       throw createAccountClientError('authentication-required', 'the stored Thunderbolt session is no longer valid')
     }
 
@@ -197,10 +203,11 @@ export const ensureRegisteredSession = async (
       }
     }
 
-    throw createAccountClientError(
-      response.status >= 500 ? 'network' : 'authentication-rejected',
-      `Thunderbolt CLI device registration failed (${response.status} ${response.statusText})`,
-    )
+    const failureMessage = `Thunderbolt CLI device registration failed (${response.status} ${response.statusText})`
+    if (response.status >= 500) throw createAccountClientError('network', failureMessage)
+    // This attempt stored its installation without a bearer, so after a refusal no usable session is left.
+    if (expectedAuth.bearer === null) throw createAccountClientError('authentication-required', failureMessage)
+    throw createAccountClientError('authentication-rejected', failureMessage)
   }
 
   try {

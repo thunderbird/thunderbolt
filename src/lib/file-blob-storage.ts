@@ -21,7 +21,10 @@ import { attachmentDatabaseName } from './local-data-owner'
 import { promptFileName } from './safe-file-name'
 
 const storeName = 'attachments'
-const dbVersion = 1
+const dbVersion = 2
+
+/** Index on `[id, size]`, so a file's size can be looked up by id without loading its bytes. */
+const sizeIndexName = 'idSize'
 
 /** A locally-stored attachment: metadata plus the raw bytes. */
 export type StoredFile = {
@@ -41,8 +44,12 @@ const openDB = (): Promise<IDBDatabase> =>
     const request = indexedDB.open(attachmentDatabaseName(), dbVersion)
     request.onupgradeneeded = () => {
       const db = request.result
-      if (!db.objectStoreNames.contains(storeName)) {
-        db.createObjectStore(storeName, { keyPath: 'id' })
+      // `transaction` is the version-change transaction, the only way to reach a store that already exists.
+      const store = db.objectStoreNames.contains(storeName)
+        ? request.transaction!.objectStore(storeName)
+        : db.createObjectStore(storeName, { keyPath: 'id' })
+      if (!store.indexNames.contains(sizeIndexName)) {
+        store.createIndex(sizeIndexName, ['id', 'size'])
       }
     }
     request.onsuccess = () => resolve(request.result)
@@ -120,6 +127,97 @@ export const getAttachment = async (id: string): Promise<StoredFile | null> => {
     request.onerror = () => {
       db.close()
       reject(new Error(`Failed to read attachment: ${id}`, { cause: request.error }))
+    }
+  })
+}
+
+/** Whether an attachment is on this device, without reading its bytes. */
+export const hasAttachment = async (id: string): Promise<boolean> => {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(storeName, 'readonly').objectStore(storeName).getKey(id)
+    request.onsuccess = () => {
+      db.close()
+      resolve(request.result !== undefined)
+    }
+    request.onerror = () => {
+      db.close()
+      reject(new Error(`Failed to look up attachment: ${id}`, { cause: request.error }))
+    }
+  })
+}
+
+/** Which of `ids` are on this device, in one read-only transaction that never loads the bytes. */
+export const storedAttachmentIds = async (ids: readonly string[]): Promise<Set<string>> => {
+  if (ids.length === 0) {
+    return new Set()
+  }
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly')
+    const store = tx.objectStore(storeName)
+    const found = new Set<string>()
+    ids.forEach((id) => {
+      const request = store.getKey(id)
+      request.onsuccess = () => {
+        if (request.result !== undefined) {
+          found.add(id)
+        }
+      }
+    })
+    tx.oncomplete = () => {
+      db.close()
+      resolve(found)
+    }
+    tx.onabort = () => {
+      db.close()
+      reject(new Error('Failed to look up attachments', { cause: tx.error }))
+    }
+  })
+}
+
+/**
+ * The sizes in bytes of those of `ids` that are on this device. A keys-only cursor over the `[id, size]` index jumps
+ * from one wanted id to the next, so no bytes are loaded and files that weren't asked for are skipped.
+ */
+export const attachmentSizes = async (ids: ReadonlySet<string>): Promise<Map<string, number>> => {
+  if (ids.size === 0) {
+    return new Map()
+  }
+  const wanted = [...ids].sort((a, b) => indexedDB.cmp(a, b))
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly')
+    const sizes = new Map<string, number>()
+    const request = tx
+      .objectStore(storeName)
+      .index(sizeIndexName)
+      .openKeyCursor(IDBKeyRange.lowerBound([wanted[0]]))
+    const next = { index: 0 }
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) {
+        return
+      }
+      const [id, size] = cursor.key as [string, number]
+      while (next.index < wanted.length && indexedDB.cmp(wanted[next.index], id) < 0) {
+        next.index += 1
+      }
+      if (wanted[next.index] === id) {
+        sizes.set(id, size)
+        next.index += 1
+      }
+      if (next.index < wanted.length) {
+        cursor.continue([wanted[next.index]])
+      }
+    }
+    tx.oncomplete = () => {
+      db.close()
+      resolve(sizes)
+    }
+    tx.onabort = () => {
+      db.close()
+      reject(new Error('Failed to read attachment sizes', { cause: tx.error }))
     }
   })
 }

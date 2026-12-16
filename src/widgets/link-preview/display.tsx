@@ -55,9 +55,20 @@ const LinkPreviewImage = ({ src, alt }: { src: string; alt: string }) => {
   )
 }
 
+/**
+ * A blob URL is bytes this app already fetched. Any other value still has to be a public web URL,
+ * which is how Storybook renders a card without the backend.
+ */
+const previewImageSrc = (value: string | null): string | null => {
+  if (value?.startsWith('blob:')) {
+    return value
+  }
+  return publicWebMediaUrl(value)
+}
+
 export const LinkPreview = ({ description, image, title, url }: LinkPreviewProps) => {
   const openExternalLink = useOpenExternalLink()
-  const safeImage = publicWebMediaUrl(image)
+  const safeImage = previewImageSrc(image)
 
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()

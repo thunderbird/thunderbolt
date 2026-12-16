@@ -60,3 +60,56 @@ export const parseToolOutput = <T>(schema: z.ZodType<T>, part: ToolUIPart | Dyna
     .safeParse(text)
   return parsedText.success ? parsedText.data : undefined
 }
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The part with its output rewritten by `map`, in whichever shape {@link parseToolOutput} reads it from: the bare
+ * output, the envelope's `details`, or the copy re-serialized into its text block. `map` gets the raw value that
+ * matched `schema`, so fields the schema doesn't name are kept. A part no shape matches is returned as it is.
+ */
+export const mapToolOutput = <P extends ToolUIPart | DynamicToolUIPart>(
+  schema: z.ZodType,
+  part: P,
+  map: (value: unknown) => unknown,
+): P => {
+  const output: unknown = part.output
+  if (output === undefined || output === null) {
+    return part
+  }
+  const withOutput = (value: unknown) => ({ ...part, output: value }) as P
+  if (schema.safeParse(output).success) {
+    return withOutput(map(output))
+  }
+  const envelope = envelopeSchema.safeParse(output)
+  if (!envelope.success || typeof output !== 'object') {
+    return part
+  }
+  const { details, content } = output as { details?: unknown; content?: Array<{ type: string; text?: unknown }> }
+  const textIndex = envelope.data.content?.findIndex((entry) => entry.type === 'text') ?? -1
+  const text = envelope.data.content?.[textIndex]?.text
+  const parsedText = text === undefined ? undefined : parseJson(text)
+  const isDetailsMatch = schema.safeParse(details).success
+  const isTextMatch = !!content && parsedText !== undefined && schema.safeParse(parsedText).success
+  if (!isDetailsMatch && !isTextMatch) {
+    return part
+  }
+  // An MCP result carries the same output twice, as `details` and as JSON text, and both must change.
+  return withOutput({
+    ...output,
+    ...(isDetailsMatch ? { details: map(details) } : {}),
+    ...(isTextMatch
+      ? {
+          content: content.map((entry, index) =>
+            index === textIndex ? { ...entry, text: JSON.stringify(map(parsedText)) } : entry,
+          ),
+        }
+      : {}),
+  })
+}

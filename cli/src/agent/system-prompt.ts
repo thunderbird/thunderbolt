@@ -41,7 +41,7 @@ Use read before edit. Make the smallest change that fully solves the task.`
 Web access priority:
 1. Use web_search when available to search for current information and discover URLs.
 2. Use webfetch to read a specific URL.
-3. Use bash with curl only as a last resort because bash requires user permission.
+3. Use bash with curl only as a last resort.
 
 Prefer bash for local exploration (grep/find/ls) and for running builds and tests. Use \
 read before edit. Make the smallest change that fully solves the task.`

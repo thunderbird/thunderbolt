@@ -7,7 +7,7 @@ export const initializeDocsMenu = (host: HTMLElement) => {
   const button = host.querySelector('button')!
   const navigation = host.closest('nav')!
   const desktop = window.matchMedia('(min-width: 50rem)')
-  const content = document.querySelectorAll<HTMLElement>('.main-frame, .sl-skip-link')
+  const content = document.querySelectorAll<HTMLElement>('.main-frame, .sl-skip-link, .spark-footer')
 
   const setExpanded = (expanded: boolean) => {
     host.setAttribute('aria-expanded', String(expanded))

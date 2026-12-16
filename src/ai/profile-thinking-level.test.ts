@@ -80,6 +80,14 @@ it('shows configured budgets as On for toggles and rejects unsupported profile e
   expect(resolveProfileReasoningEffort({ reasoningEffort: 'high' }, { efforts: [] })).toBeNull()
 })
 
+it('lets a disabled profile fall back on a model that cannot turn thinking off', () => {
+  const alwaysThinks = { efforts: ['low', 'medium', 'high'] } as const
+  expect(resolveProfileReasoningEffort({ thinking: { type: 'disabled' } }, alwaysThinks)).toBeUndefined()
+  expect(resolveProfileReasoningEffort({ reasoningEffort: 'none' }, alwaysThinks)).toBeUndefined()
+  // OpenRouter turns reasoning off apart from its effort list, so that native option is kept.
+  expect(resolveProfileReasoningEffort({ reasoning: { enabled: false } }, alwaysThinks)).toBeNull()
+})
+
 it('does not invent a selection when native profile reasoning is outside the advertised effort scale', () => {
   const capabilities = { efforts: ['low', 'high'] } as const
   expect(resolveProfileReasoningEffort({ reasoning: { max_tokens: 1024 } }, capabilities)).toBeNull()

@@ -13,7 +13,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import type { Skill } from '@/types'
 
 export type DependentsAction = 'disable' | 'delete'
 
@@ -26,25 +25,40 @@ export const DependentsDialog = ({
   onOpenChange,
   action,
   targetName,
-  dependents,
+  slug,
+  dependentCount,
   onConfirm,
+  confirmDisabled = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   action: DependentsAction
   /** Human display name of the skill being disabled/deleted. */
   targetName: string
-  dependents: Skill[]
+  /** The target's slug, named in a delete title so two skills with the same display name can be told apart. */
+  slug?: string
+  /** How many skills mention the target. */
+  dependentCount: number
   onConfirm: () => void
+  /** Holds the confirm button off, for a host that must not take a click yet. */
+  confirmDisabled?: boolean
 }) => {
-  const count = dependents.length
+  const count = dependentCount
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {action === 'disable' ? <Trans>Disable {targetName}?</Trans> : <Trans>Delete {targetName}?</Trans>}
+            {action === 'disable' ? (
+              <Trans>Disable {targetName}?</Trans>
+            ) : slug ? (
+              <Trans>
+                Delete {targetName} (/{slug})?
+              </Trans>
+            ) : (
+              <Trans>Delete {targetName}?</Trans>
+            )}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {action === 'disable' ? (
@@ -66,7 +80,7 @@ export const DependentsDialog = ({
           <AlertDialogCancel>
             <Trans>Cancel</Trans>
           </AlertDialogCancel>
-          <Button variant="destructive" onClick={onConfirm}>
+          <Button variant="destructive" onClick={onConfirm} disabled={confirmDisabled}>
             {action === 'disable' ? <Trans>Disable skill</Trans> : <Trans>Delete skill</Trans>}
           </Button>
         </AlertDialogFooter>

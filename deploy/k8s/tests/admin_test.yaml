@@ -1,0 +1,240 @@
+suite: Admin server
+templates:
+  - templates/admin.yaml
+  - templates/backend.yaml
+  - templates/ingress.yaml
+set:
+  backend.betterAuthSecretBase64: dGVzdA==
+tests:
+  - it: deploys the admin server from the backend image, in admin mode, behind a ClusterIP Service
+    template: templates/admin.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: kind, value: Service }
+        documentIndex: 0
+      # Kubernetes would inject ADMIN_PORT=tcp://… into every pod for a Service named `admin`.
+      - equal: { path: metadata.name, value: thunderbolt-admin }
+        documentIndex: 0
+      - equal: { path: spec.type, value: ClusterIP }
+        documentIndex: 0
+      - equal: { path: spec.ports, value: [{ port: 8001 }] }
+        documentIndex: 0
+      - equal: { path: kind, value: Deployment }
+        documentIndex: 1
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/thunderbird/thunderbolt/thunderbolt-backend:latest
+        documentIndex: 1
+      - equal: { path: 'spec.template.spec.containers[0].args', value: [admin] }
+        documentIndex: 1
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
+        documentIndex: 1
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
+        documentIndex: 1
+      # 420 s: the entrypoint's 90 s database wait plus the server's 5-minute migration wait.
+      - equal: { path: 'spec.template.spec.containers[0].startupProbe.periodSeconds', value: 10 }
+        documentIndex: 1
+      - equal: { path: 'spec.template.spec.containers[0].startupProbe.failureThreshold', value: 42 }
+        documentIndex: 1
+      - equal: { path: spec.replicas, value: 1 }
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ADMIN_PORT, value: '8001' }
+        documentIndex: 1
+      # Shares the backend's secrets.
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BETTER_AUTH_SECRET
+            valueFrom: { secretKeyRef: { name: thunderbolt-secrets, key: better-auth-secret } }
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: CORS_ORIGINS, value: http://localhost }
+        documentIndex: 1
+
+  - it: gives the admin server no route on the main Ingress and no Ingress of its own by default
+    asserts:
+      # The positive control keeps the filter below from passing on a path that never matches.
+      - exists: { path: 'spec.rules[*].http.paths[?(@.backend.service.name == "backend")]' }
+        template: templates/ingress.yaml
+        documentIndex: 0
+      - notExists: { path: 'spec.rules[*].http.paths[?(@.backend.service.name == "thunderbolt-admin")]' }
+        template: templates/ingress.yaml
+        documentIndex: 0
+      - containsDocument: { kind: Ingress, apiVersion: networking.k8s.io/v1 }
+        template: templates/admin.yaml
+        not: true
+      # Reached directly, forwarded headers are not trusted.
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: TRUSTED_PROXY, value: '' }
+        template: templates/admin.yaml
+        documentIndex: 1
+
+  - it: renders an admin Ingress on the internal class and host it is given
+    template: templates/admin.yaml
+    set:
+      ingress.className: public-nginx
+      admin.ingress.enabled: true
+      admin.ingress.host: admin.internal.example.com
+      admin.ingress.className: internal-nginx
+      admin.ingress.annotations:
+        nginx.ingress.kubernetes.io/whitelist-source-range: 10.0.0.0/8
+    asserts:
+      - hasDocuments: { count: 3 }
+      - equal: { path: kind, value: Ingress }
+        documentIndex: 2
+      - equal: { path: spec.ingressClassName, value: internal-nginx }
+        documentIndex: 2
+      - equal:
+          path: metadata.annotations
+          value: { nginx.ingress.kubernetes.io/whitelist-source-range: 10.0.0.0/8 }
+        documentIndex: 2
+      - equal:
+          path: spec.rules
+          value:
+            - host: admin.internal.example.com
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend: { service: { name: thunderbolt-admin, port: { number: 8001 } } }
+        documentIndex: 2
+
+  - it: refuses an admin Ingress without a host
+    template: templates/admin.yaml
+    set:
+      admin.ingress.enabled: true
+      admin.ingress.className: internal-nginx
+    asserts:
+      - failedTemplate:
+          errorPattern: admin.ingress.host is required
+
+  # Falling back to `ingress.className` would put the admin API on the public controller.
+  - it: refuses an admin Ingress without its own class
+    template: templates/admin.yaml
+    set:
+      admin.ingress.enabled: true
+      admin.ingress.host: admin.internal.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: admin.ingress.className is required
+
+  - it: trusts forwarded headers only per admin.trustedProxy, never the backend's setting
+    template: templates/admin.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      backend.env.trustedProxy: cloudflare
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: TRUSTED_PROXY, value: '' }
+
+  - it: takes the admin server's own proxy trust
+    template: templates/admin.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      admin.trustedProxy: '1'
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: TRUSTED_PROXY, value: '1' }
+
+  - it: applies replicas, resources, annotations, pull secrets and the node selector
+    template: templates/admin.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      admin.replicas: 0
+      admin.resources: { requests: { cpu: 100m, memory: 256Mi } }
+      admin.podAnnotations: { team: admins }
+      podAnnotations: { team: everyone, scrape: 'true' }
+      imagePullSecrets: [{ name: ghcr-pull }]
+      nodeSelector: { kubernetes.io/arch: amd64 }
+    asserts:
+      # An explicit 0 stays 0.
+      - equal: { path: spec.replicas, value: 0 }
+      - equal: { path: 'spec.template.spec.containers[0].resources', value: { requests: { cpu: 100m, memory: 256Mi } } }
+      - equal: { path: spec.template.metadata.annotations, value: { team: admins, scrape: 'true' } }
+      - equal: { path: spec.template.spec.imagePullSecrets, value: [{ name: ghcr-pull }] }
+      - equal: { path: spec.template.spec.nodeSelector, value: { kubernetes.io/arch: amd64 } }
+
+  # The admin server reads the backend's settings: only the port differs.
+  - it: gets the same environment as the backend
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 30 }
+        template: templates/admin.yaml
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 30 }
+        template: templates/backend.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: PORT, value: '8000' }
+        template: templates/admin.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: MIN_APP_VERSION, value: '' }
+        template: templates/admin.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: AUTH_MODE, value: oidc }
+        template: templates/admin.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: BETTER_AUTH_URL, value: http://localhost }
+        template: templates/admin.yaml
+
+  - it: sets ADMIN_API_URL on the backend from admin.publicUrl
+    template: templates/backend.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      admin.publicUrl: https://admin.internal.example.com/v1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ADMIN_API_URL, value: https://admin.internal.example.com/v1 }
+
+  - it: leaves ADMIN_API_URL unset without a publicUrl
+    template: templates/backend.yaml
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ADMIN_API_URL }
+          any: true
+
+  - it: renders no admin objects when disabled
+    template: templates/admin.yaml
+    set:
+      admin.enabled: false
+      admin.ingress.enabled: true
+      admin.ingress.host: admin.internal.example.com
+    asserts:
+      - hasDocuments: { count: 0 }
+
+  # `helm upgrade --reuse-values` from a release that predates the `admin` map
+  # leaves it absent; Helm deletes a key set to null, which reproduces that.
+  - it: still deploys the admin server when an upgrade predates the admin values
+    set:
+      admin: null
+    asserts:
+      - hasDocuments: { count: 2 }
+        template: templates/admin.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ADMIN_API_URL }
+          any: true
+        template: templates/backend.yaml
+        documentSelector: { path: kind, value: Deployment }
+
+  - it: renders no admin Ingress when an upgrade predates admin.ingress
+    template: templates/admin.yaml
+    set:
+      admin.ingress: null
+    asserts:
+      - hasDocuments: { count: 2 }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: TRUSTED_PROXY, value: '' }
+        documentIndex: 1

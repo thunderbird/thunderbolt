@@ -6,9 +6,12 @@ description: >-
   desktop, iOS simulator or Android emulator, then try to break new work. Use for any
   request in any language to check that something works in the running app ("check
   login still works on Android", "confere se o fluxo funciona no app"), including
-  before merge or release. In this repo it replaces generic browser/device QA skills
-  and loads them itself. Not for code review, unit-test-only runs, or device setup
-  without validating app behavior.
+  before merge or release, and for a full validation of a change, where it also
+  offers the code-review, performance and E2EE stages and delegates them. In this
+  repo it replaces generic browser/device QA skills and loads them itself. Not for a
+  request that is only code review, only performance profiling or only E2EE
+  red-teaming, nor for unit-test-only runs or device setup without validating app
+  behavior.
 ---
 
 # Thunderbolt runtime validation
@@ -20,12 +23,19 @@ folder (`.agents/skills/thunder-validate` in the repo); bundled paths are relati
 
 ## Completion contract
 
-Deliver one row per acceptance check × requested platform, with PASS, FAIL or BLOCKED.
+For the app stage, deliver one row per acceptance check × requested platform, with PASS,
+FAIL or BLOCKED.
 A PASS needs a fresh successful action, an explicit assertion, and inspectable evidence
 from that exact target/revision. Mark unexecuted, unavailable or inconclusive checks
 BLOCKED with a reason and next action. Use a separate N/A gate field for code-verified
 inapplicability; do not count N/A as a pass. Preserve failures and coverage gaps.
-New implementations also get the break section from step 5.
+New implementations also get the break section and the runtime angles from step 5.
+
+The run opens with the stage menu (step 0) and the report opens with the stages the user
+chose. Running the app is this skill's own stage. Code review, performance and E2EE
+attacks are stages it delegates to the skills that own them; it never does that work
+itself. For a change (PR, ticket, branch) the report also gives one verdict per review
+angle: regressed, improved, unchanged or not measured against the merge-base.
 
 Validate the checkout the user points at (main or a worktree) and keep its tracked files unchanged.
 Put snapshots, logs, overrides, reports and helper output in a private scratch directory outside the checkout.
@@ -37,7 +47,8 @@ index/status too; preserve pre-existing changes. Stop if the target revision cha
 
 | Action | Claude Code | Any other harness |
 | --- | --- | --- |
-| Ask the user | AskUserQuestion. | Print the options as a numbered list, then wait for the reply. |
+| Ask the user | AskUserQuestion; multi-select for the stage menu. | The harness's question tool, multi-select for the stage menu. With none, print the options as a numbered list, then wait for the reply. |
+| Run another skill | The Skill tool, inside a delegated agent when the stage runs beside other work. | Invoke the skill by name, or have a subagent read its `SKILL.md`; without subagents, run the stages one after another. |
 | Delegate a phase | Agent tool. Pick the model and effort per job from what it needs (a cold native build or log forensics needs more than a one-click recheck) and state model, effort and reason in one line before delegating. | The same judgement with that harness's subagent tool; without one, run the phase yourself. |
 | Drive macOS windows | Native Computer Use tools, only if they answer in this session; otherwise the Claude Desktop prompt in [references/desktop.md](references/desktop.md). | The harness's native GUI tool if it has one; otherwise the same desktop alternatives. |
 | Drive iOS/Android | Argent MCP when installed. | Argent, or the device tool the harness provides. |
@@ -55,6 +66,31 @@ Kinds: `snapshot` and `scratch` (directory paths, which must sit under `$TMPDIR`
 inside the target checkout; `record.sh` refuses anything else), `compose-project` (name),
 `ios-simulator` (UDID of a simulator you created), `android-avd` (name of an AVD you
 created), `pid` (process group of an owned service). Reused devices are never recorded.
+
+## 0. Offer the stages
+
+Do this before any other work, in this order:
+
+1. Read [references/stages.md](references/stages.md).
+2. Identify the target only as far as the menu needs: which checkout, and whether the
+   request is a change (PR, ticket, branch), a bounded flow or the whole app; a PR that is
+   not checked out needs its file list (stages.md §1).
+3. Run `node <skill>/scripts/stage-menu.mjs --target <change|flow|whole-app> --repo <repo>`.
+4. Put its four options to the user as one multi-select question (Harness notes), in the
+   user's language and the script's order. Each option shows three fields from the script,
+   in full: the label (plus "(recommended)" when flagged), the description and the note.
+   That question and its four options are the whole message: it ends with the last option.
+5. Stop until the user answers. Start no preflight, service, build, test, review or delegate.
+
+The script's recommendation is not the user's answer, even when it matches the request: a
+bounded request (one flow, or the whole app) gets the question too, with the app stage
+alone recommended. Skip the question only when the request names its stages ("only the
+app", "app and code", "everything") or another skill or automation called this one with
+the stages chosen; then say which stages you took.
+
+Run only the chosen stages. Steps 2 to 5 are the app stage. Without it: keep from step 1
+only the diff and the acceptance criteria, start the delegated stages right after it in
+the order stages.md §3 fixes, and in step 6 skip the matrix and device rechecks.
 
 ## 1. Resolve scope
 
@@ -101,6 +137,8 @@ Read [references/stack.md](references/stack.md) when starting/reusing services, 
 in or building isolated native apps. Verify repo commands/configuration on disk first.
 Read [references/orchestration.md](references/orchestration.md) when delegating runtime
 or GUI work, or when handing desktop work to the user.
+Start the chosen code and cryptography stages now, beside bring-up (stages.md §3): they
+read files and need no app.
 Complete Phase A with a no-secrets handoff: services/URLs/ports, owned PIDs/logs, disposable
 email + code retrieval command, launch state, capabilities, exact checks and log marks.
 
@@ -132,13 +170,18 @@ every action it covers; `xcrun simctl`/`adb` stay for builds, installs, port for
 and logs. With Argent, load settings-permissions only for permission changes the
 app/dialog cannot perform, and screen-recording or screenshot-diff only for those needs.
 
-## 5. Try to break new work
+## 5. Try to break new work, then check the runtime angles
 
 When the target is a new implementation (PR, ticket or branch), run the break stage
 after the normal checks: read [references/break.md](references/break.md) now and work
-through it. Whole-app runs of main skip this step.
+through it. Then read [references/angles.md](references/angles.md) and check the runtime
+angles this diff can affect: environments, accessibility and layout, visual consistency,
+upgrade over existing data. Whole-app runs of main skip this step.
 
-## 6. Verify coverage, then report
+## 6. Finish the delegated stages, verify coverage, then report
+
+Run what is left of the chosen stages in the order stages.md §3 fixes: the bundle builds
+once the UI workers are done, performance last and alone. Collect each owner's report unchanged.
 
 Reconcile every scoped criterion, enabled route, related fixed ticket and checklist row
 with the matrix. Split grouped rows where only part ran. Recheck the actual target
@@ -149,15 +192,21 @@ Reproduce candidate bugs twice from clean conditions; label a one-off observatio
 inconclusive rather than a confirmed regression. Preserve evidence of genuine failures.
 Finish with:
 
-1. Revision, mode/depth, platforms, flags/auth config and time of run.
-2. Matrix: check/ticket, platform/device/build, gate, expected/observed, verdict,
+1. Stages chosen by the user (or taken from the request) and stages not run, then any
+   blocker notice from stages.md §5.
+2. Revision, mode/depth, platforms, flags/auth config and time of run.
+3. Matrix: check/ticket, platform/device/build, gate, expected/observed, verdict,
    evidence path/assertion, blocker/next action. Every PASS links evidence.
-3. Counts per platform, verified exclusions, related-ticket coverage and remaining gaps.
-4. Break attempts (new implementations): the table and counts from break.md.
-5. Reproduced issues with steps/impact; media/report links where appropriate.
-6. Tracked/index integrity, secret-scan result, owned services still running and cleanup
+4. Counts per platform, verified exclusions, related-ticket coverage and remaining gaps.
+5. Break attempts (new implementations): the table and counts from break.md, then the
+   runtime angles table from angles.md.
+6. The angle table from stages.md §6, with each owner's full report linked.
+7. Reproduced issues with steps/impact; media/report links where appropriate.
+8. Tracked/index integrity, secret-scan result, owned services still running and cleanup
    commands. Ask before teardown; `make down` retains volumes, `make nuke` destroys data.
    After merge, `thunder-cleanup` removes everything the ledger recorded.
+
+Items 3 to 5 exist only when the app stage ran.
 
 Scan all artifacts for configured secret values before sharing; review screenshots and
 traces for OTPs/tokens too. A failed scan blocks delivery of affected artifacts. Retain
@@ -175,3 +224,7 @@ only safe evidence. Do not print keys, codes, raw auth responses or backend log 
 | “The Bun process crashed but printed many passes” | Crash is failure/incomplete; rerun and preserve exit status/seed. |
 | “A browser tool can drive the macOS app” | Verify native Computer Use availability or record desktop BLOCKED. |
 | “The happy path passed, so the PR holds” | Run the break stage on every new behaviour before reporting. |
+| “The request is clear and the menu recommends what was asked” | The recommendation is not the answer. Ask and wait, unless the request names its stages. |
+| “I can read the diff and review it myself” | Delegate the code stage to `thunder-deep-review`; this skill has no review rules. |
+| “The stack is already up, I'll time it now” | Timing comes only from `thunder-performance`, on production builds, last and alone. |
+| “No finding, so the angle improved” | `improved` needs a number or a before/after pair; otherwise unchanged. |

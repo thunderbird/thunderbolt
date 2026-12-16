@@ -37,6 +37,9 @@ export type AppDeps = {
    *  avoid `mock.module('exa-js')`, which leaks across files. Default:
    *  resolved from EXA_API_KEY at request time. */
   searchExaClient?: SearchExaClient | null
+  /** Deadline for the /preview page fetch. Tests pass a short one to cover the timeout without waiting
+   *  10s. Default: 10s. */
+  previewFetchTimeoutMs?: number
   /** Branding fonts and logos served under `/config`. `startServer` passes the
    *  instance it downloaded with; without one, `createApp` serves none. */
   brandingAssets?: BrandingAssets

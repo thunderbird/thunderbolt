@@ -481,4 +481,56 @@ describe('SearchPalette commands', () => {
     expect(screen.getByRole('option', { name: /Models/ })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /All agents/ })).not.toBeInTheDocument()
   })
+
+  describe('before the search debounce settles', () => {
+    beforeEach(() => {
+      buildCommands = () => [
+        { id: 'create-chat', title: 'New chat', icon: Plus, section: 'create', to: '/chats/new' },
+        { id: 'nav-agents', title: 'All agents', icon: Bot, section: 'navigation', to: '/settings/agents' },
+      ]
+    })
+
+    it('runs the filtered command on Enter, not the first unfiltered one', async () => {
+      renderPalette()
+      const input = screen.getByPlaceholderText(/Search chats/)
+
+      fireEvent.change(input, { target: { value: 'agents' } })
+      await act(async () => {
+        fireEvent.keyDown(input, { key: 'Enter' })
+      })
+
+      expect(screen.getByTestId('location')).toHaveTextContent('/settings/agents')
+    })
+
+    it('keeps the same command row when the debounced search lands', async () => {
+      renderPalette()
+
+      fireEvent.change(screen.getByPlaceholderText(/Search chats/), { target: { value: 'agents' } })
+      const row = screen.getByRole('option', { name: /All agents/ })
+      await act(async () => {
+        await getClock().tickAsync(debounceMs)
+      })
+
+      // A row replaced between mousedown and mouseup never receives the click. Checked through
+      // isConnected because toBe on two DOM nodes dumps gigabytes of diff when it fails.
+      expect(row.isConnected).toBe(true)
+    })
+
+    it('runs the first search result on Enter once it lands, when no command matches', async () => {
+      searchResults = [{ id: 'c1', entityType: 'chat', title: 'Trip notes', snippet: '', to: '/chats/c1' }]
+      renderPalette()
+      const input = screen.getByPlaceholderText(/Search chats/)
+
+      fireEvent.change(input, { target: { value: 'trip' } })
+      expect(screen.queryAllByRole('option')).toHaveLength(0)
+      await act(async () => {
+        await getClock().tickAsync(debounceMs)
+      })
+      await act(async () => {
+        fireEvent.keyDown(input, { key: 'Enter' })
+      })
+
+      expect(screen.getByTestId('location')).toHaveTextContent('/chats/c1')
+    })
+  })
 })

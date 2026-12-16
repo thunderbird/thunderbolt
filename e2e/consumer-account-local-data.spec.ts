@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { readFile } from 'node:fs/promises'
 import { defaultModelOpus55 } from '../shared/defaults/models'
+import { readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
 import { expect, test as baseTest, type Page } from './test'
 import { collectPageErrors, enterEmailCode, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
@@ -63,8 +63,9 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test.afterEach(() => {
-  expect(offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
+test.afterEach(async () => {
+  // A request can be seen a moment before the route handler answers it, so poll rather than read once.
+  await expect.poll(() => offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
   console.warn(`[THU-963] off-machine requests answered locally: ${JSON.stringify(offMachine.answered)}`)
 })
 
@@ -96,6 +97,7 @@ const logOut = async (page: Page, option: 'keep' | 'delete') => {
   }
   await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByPlaceholder('Email', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/\/sign-in$/)
 }
 
 /** Runs "Export My Data" and parses the file. The file holds the bearer, so it is read here and not kept. */
@@ -106,8 +108,25 @@ const exportData = async (page: Page): Promise<{ payload: Export; raw: string }>
   await page.getByRole('button', { name: 'Preferences', exact: true }).click()
   const download = page.waitForEvent('download', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Export Your Data' }).click()
-  const raw = await readFile(await (await download).path(), 'utf8')
-  return { payload: JSON.parse(raw) as Export, raw }
+  await page
+    .getByRole('alertdialog', { name: 'Export your data' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click()
+  const archive = await readExportArchive(await (await download).path())
+  // The export ends in its dialog, which has to close before the page can be used again.
+  await page
+    .getByRole('alertdialog', { name: 'Export saved' })
+    .getByRole('button', { name: 'Done', exact: true })
+    .click()
+  // A table with no rows has no part in the archive.
+  const rows = (table: string) => archive.tables[table] ?? []
+  return {
+    payload: {
+      user: archive.manifest.user,
+      tables: { mcp_servers: rows('mcp_servers'), mcp_secrets: rows('mcp_secrets') },
+    },
+    raw: archive.raw,
+  }
 }
 
 /** A finds its server and credential again, in Connections and in the export. */
@@ -383,6 +402,7 @@ test('a tab still showing A’s data leaves it when another tab signs B in', asy
   // Without being navigated, the first tab drops A's connections and exports only B's data.
   await expect(page.getByText(serverName, { exact: true })).toBeHidden({ timeout: 30_000 })
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
 })
 
 test('a tab reloading while another removes A’s keys opens nothing until B’s data is ready', async ({
@@ -435,5 +455,6 @@ test('a tab reloading while another removes A’s keys opens nothing until B’s
 
   await releaseKeyStore.evaluate((release) => release())
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
   expect(usesOfA).toEqual([])
 })

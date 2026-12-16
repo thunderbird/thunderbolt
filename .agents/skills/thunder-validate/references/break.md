@@ -43,7 +43,8 @@ Fill the remaining attempts from these families, choosing what the change makes 
 - **Security basics:** HTML and `<script>` in every new text field render as text; every new
   screen or route opened signed out redirects to sign-in; a second disposable account cannot read
   the first account's data by changing ids in URLs or requests. Deeper E2EE attacks belong to the
-  `thunder-red-team` skill; name them as follow-ups instead of running them here.
+  `thunder-red-team` skill: it runs them when the user chose the cryptography stage (stages.md);
+  otherwise name them as follow-ups. Never run them from here.
 
 ## 3. Budget
 
@@ -63,14 +64,17 @@ Give every attempt exactly one verdict:
 
 ## 5. Origin check on main
 
-For each BROKE, decide whether this change introduced it:
+For each BROKE, and each matrix FAIL of a change, decide whether this change introduced it:
 
-- The broken behaviour also exists on main: rerun the same attack on main, same platform, in its own
-  snapshot of `origin/main` with its own stack (record both in the cleanup ledger). Label the item
+- The broken behaviour also exists on main: rerun the same attack on main, same platform, in the
+  run's one baseline: a snapshot of the merge-base with `origin/main` with its own stack (stages.md
+  §4; record both in the cleanup ledger). Label the item
   **introduced by this PR** when main holds and **pre-existing** when main breaks the same way.
 - The behaviour is 100% new (main has no equivalent path): skip the rerun and label it
   **introduced by this PR (new code)**.
 - Mixed change: rerun only the part that exists on main; the new part takes the new-code label.
+
+Write a matrix FAIL's label in that row's "Blocker / next action" cell.
 
 ## 6. Report
 

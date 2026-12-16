@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect, useRef, type ReactNode, type TransitionEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TransitionEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -38,6 +38,12 @@ export const SlideInPanel = ({
   children: ReactNode
 }) => {
   const previousOpenRef = useRef(open)
+  // Lazy panels can arrive after their parent's opening frames. CSS keyframes
+  // give that first mount an entrance too, including on older WebKit versions.
+  const [enteringOnMount, setEnteringOnMount] = useState(open)
+  if (enteringOnMount && !open) {
+    setEnteringOnMount(false)
+  }
 
   useEffect(() => {
     const wasOpen = previousOpenRef.current
@@ -48,7 +54,7 @@ export const SlideInPanel = ({
   }, [onCloseComplete, open])
 
   const handleTransitionEnd = (event: TransitionEvent<HTMLElement>) => {
-    if (!open && event.target === event.currentTarget) {
+    if (!open && event.target === event.currentTarget && event.propertyName === 'width') {
       onCloseComplete?.()
     }
   }
@@ -60,13 +66,26 @@ export const SlideInPanel = ({
       // gradient fades out over the list only and never washes over the panel's
       // top edge. The panel starts below the header, so nothing else competes.
       className={cn(
-        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none',
+        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none motion-reduce:animate-none',
+        enteringOnMount && 'animate-[slide-in-panel-open_200ms]',
         className,
       )}
-      style={{ width: open ? width : '0px', transitionTimingFunction: slideEasing }}
+      style={
+        {
+          '--slide-panel-width': width,
+          width: open ? width : '0px',
+          transitionTimingFunction: slideEasing,
+          animationTimingFunction: slideEasing,
+        } as CSSProperties
+      }
       aria-hidden={!open}
       inert={!open}
       onTransitionEnd={handleTransitionEnd}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) {
+          setEnteringOnMount(false)
+        }
+      }}
     >
       <div className="h-full" style={{ width }}>
         {children}

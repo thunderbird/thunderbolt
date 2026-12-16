@@ -176,6 +176,26 @@ describe('createPrompt', () => {
     expect(result.stablePrompt).not.toContain('Built-in web search is unavailable')
   })
 
+  test('discloses selected provider memory only for authorized tools actually present in the request', () => {
+    const active = createPromptParts({
+      ...baseParams,
+      availableToolNames: ['personal_notes_search'],
+      selectedMemoryToolNames: ['personal_notes_search'],
+    })
+    expect(active.stablePrompt).toContain("Your selected memory provider's tools are available")
+    expect(active.stablePrompt).not.toContain('Saved-memory tools are unavailable')
+    expect(active.stablePrompt).not.toContain('expectedRevision')
+
+    for (const params of [
+      { availableToolNames: ['personal_notes_search'], selectedMemoryToolNames: [] },
+      { availableToolNames: [], selectedMemoryToolNames: ['personal_notes_search'] },
+    ]) {
+      const unavailable = createPromptParts({ ...baseParams, ...params })
+      expect(unavailable.stablePrompt).toContain('Saved-memory tools are unavailable')
+      expect(unavailable.stablePrompt).not.toContain("Your selected memory provider's tools are available")
+    }
+  })
+
   test('explains missing web access before search rules and prevents unrelated tool detours', () => {
     const result = createPromptParts({ ...baseParams, availableToolNames: [] })
 
@@ -432,4 +452,39 @@ test('includes coordinates on the equator and prime meridian', () => {
   expect(createPrompt({ ...baseParams, location: { name: 'Null Island', lat: 0, lng: 0 } })).toContain(
     'User location: Null Island (0, 0)',
   )
+})
+
+describe('Thunderbolt section', () => {
+  const aboutSkill = { name: 'about-thunderbolt', description: 'About Thunderbolt', instruction: 'FAQ' }
+
+  test('says what Thunderbolt is, ahead of user-controlled context', () => {
+    const prompt = createPrompt(baseParams)
+    expect(prompt).toStartWith("You are Thunderbolt's executive assistant, using the **Test Model** model.")
+    expect(prompt).toContain('It is its own product, not part of Thunderbird.')
+    expect(prompt).toContain('\n# Thunderbolt\n')
+    expect(prompt.indexOf('\n# Thunderbolt\n')).toBeLessThan(prompt.indexOf('\n# Context\n'))
+  })
+
+  test('sends product questions to the skill when the request offers it', () => {
+    const prompt = createPrompt({ ...baseParams, skills: [aboutSkill] })
+    expect(prompt).toContain('load the `about-thunderbolt` skill')
+    expect(prompt).toContain('if the skill does not load, point the user to https://thunderbolt.io/docs')
+  })
+
+  test.each([
+    ['the request does not offer the skill', baseParams],
+    ['the model cannot call tools', { ...baseParams, skills: [aboutSkill], supportsTools: false }],
+  ])('points to the docs when %s', (_case, params) => {
+    const prompt = createPrompt(params)
+    expect(prompt).not.toContain('load the `about-thunderbolt` skill')
+    expect(prompt).toContain('point the user to https://thunderbolt.io/docs instead')
+  })
+
+  test("speaks as the operator's product on a rebranded deployment", () => {
+    const prompt = createPrompt({ ...baseParams, operatorAppName: 'Acme AI', skills: [aboutSkill] })
+    expect(prompt).toStartWith("You are Acme AI's executive assistant, using the **Test Model** model.")
+    expect(prompt).not.toContain('# Thunderbolt')
+    expect(prompt).not.toContain('thunderbolt.io')
+    expect(prompt).toContain('provided\n\n# Context\n')
+  })
 })

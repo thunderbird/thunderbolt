@@ -2,7 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useConfigStore } from '@/api/config-store'
 import { useDatabase } from '@/contexts'
+import { selectListedSkillRows } from '@/defaults/skills'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import {
   createSkill,
   getAllSkills,
@@ -28,22 +31,32 @@ import { useMemo } from 'react'
 // `throttleTrailing` (`DEFAULT_WATCH_THROTTLE_MS` in `@powersync/common`),
 // so the row a mutation just wrote can miss the very next render. Explicit
 // invalidation on mutation success cuts that to zero latency.
-const skillsQueryKey = ['skills']
+export const skillsQueryKey = ['skills']
 
 /**
- * Read-only subscription to all non-deleted skills, for callers that only read
- * them: {@link useLibrarySkills}, {@link useEnabledSkills}, and the sent-message
+ * Read-only subscription to all non-deleted skills a deployment lists (see
+ * `selectListedSkillRows`), for callers that only read them:
+ * {@link useLibrarySkills}, {@link useEnabledSkills}, and the sent-message
  * skill badges. Reading through this hook avoids registering `useMutation`s for
  * create/update/remove a caller won't use — React Query already deduplicates the
  * underlying query by key.
  */
 export const useSkillsQuery = () => {
   const db = useDatabase()
-  const { data: skills = [], isLoading } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isFetching,
+  } = useQuery({
     queryKey: skillsQueryKey,
     query: toCompilableQuery(getAllSkills(db)),
   })
-  return { skills: skills as Skill[], isLoading }
+  const keepsThunderboltName = useConfigStore((state) => selectOperatorAppName(state.config) === undefined)
+  const skills = useMemo(
+    () => selectListedSkillRows(data as Skill[], keepsThunderboltName) as Skill[],
+    [data, keepsThunderboltName],
+  )
+  return { skills, isLoading, isFetching }
 }
 
 /**
@@ -53,7 +66,7 @@ export const useLibrarySkills = () => {
   const db = useDatabase()
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: skillsQueryKey })
-  const { skills, isLoading } = useSkillsQuery()
+  const { skills, isLoading, isFetching } = useSkillsQuery()
 
   const create = useMutation({
     mutationFn: (input: CreateSkillInput) => createSkill(db, input),
@@ -71,6 +84,8 @@ export const useLibrarySkills = () => {
   return {
     skills,
     isLoading,
+    /** True while a refetch is in flight, such as the one after another writer (the agent) changed the table. */
+    isFetching,
     createSkill: create.mutateAsync,
     updateSkill: update.mutateAsync,
     softDeleteSkill: remove.mutateAsync,

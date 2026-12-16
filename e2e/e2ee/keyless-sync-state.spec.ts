@@ -11,6 +11,10 @@
  * Preferences then show sync as off, the wizard stops reopening on every launch, and the
  * Preferences switch is the way back in.
  *
+ * A keyless device never builds a connector, so the canary probe it runs at boot is the only request
+ * that can tell it the session expired. That 401 can come back before the app has mounted the
+ * listener for it, and it must still end in the sign-in prompt.
+ *
  * Requires the PowerSync + Postgres harness. Run with:
  *   bash scripts/run-e2ee-powersync.sh keyless-sync-state.spec.ts
  */
@@ -19,7 +23,7 @@ import type { Page } from '@playwright/test'
 import { waitForUserId } from './db'
 import { expect, test } from './fixtures'
 import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from './helpers'
-import { dismissSyncSetup, wipeLocalKeyStore } from './keystore'
+import { deleteKeyRecords, dismissSyncSetup, wipeLocalKeyStore } from './keystore'
 
 /** Read the persisted sync preference, not the switch's displayed state. */
 const savedSyncPreference = (page: Page) =>
@@ -63,5 +67,47 @@ test.describe.serial('sync state on a device that lost its keys', () => {
     await wizard.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(wizard).toBeHidden()
     await expect(syncSwitch).not.toBeChecked()
+  })
+})
+
+test.describe.serial('session expiry on a device that lost its keys', () => {
+  test('prompts sign-in when the canary probe is rejected before the app has mounted', async ({ page }) => {
+    test.setTimeout(240_000)
+
+    const email = createE2eeEmail()
+    await loginViaConsumerOtp(page, email)
+    await waitForUserId(email)
+    await completeFirstDeviceSetup(page)
+    // Lose the account key and the wrapped DEKs but keep the device key pair: boot then binds the session
+    // before it renders, which gives this spec a request to hold.
+    await deleteKeyRecords(page, { startsWith: ['thunderbolt_dek_'], equals: ['thunderbolt_ak'] })
+
+    // The session is dead as far as the server is concerned, but only the boot probe is told so: the
+    // app's later canary reads would raise the sign-in prompt themselves and hide the lost event.
+    // The probe is answered at once while the app is still starting, so the rejection arrives before
+    // anything has mounted to listen for it.
+    let canaryProbes = 0
+    await page.route('**/v1/encryption/canary', async (route) => {
+      canaryProbes += 1
+      if (canaryProbes > 1) {
+        await route.continue()
+        return
+      }
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Unauthorized' }),
+      })
+    })
+    await page.route('**/v1/devices/me/bind-challenge', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 4_000))
+      await route.continue()
+    })
+    await page.reload()
+
+    await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
+    await expect(page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })).toBeVisible({
+      timeout: 20_000,
+    })
   })
 })

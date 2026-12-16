@@ -5,7 +5,7 @@
 import { useDatabase, useHttpClient } from '@/contexts'
 import { getDevice } from '@/dal'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
-import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
+import { powersyncCredentialsInvalid, takeUndeliveredCredentialsInvalid } from '@/db/powersync/connector'
 import type { CredentialsInvalidReason } from '@/db/powersync/connector'
 import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
 import { clearAuthToken, getAuthToken, getDeviceId } from '@/lib/auth-token'
@@ -90,12 +90,10 @@ export const usePowerSyncCredentialsInvalidListener = ({
 
   // Handle 401/410/403 from verify endpoint or PowerSync token refresh (event-driven).
   useEffect(() => {
-    const handler = (event: Event) => {
+    const handleReason = (reason: CredentialsInvalidReason) => {
       if (hasTriggeredResetRef.current) {
         return
       }
-
-      const reason = (event as CustomEvent<{ reason: CredentialsInvalidReason }>).detail?.reason
 
       if (reason === 'session_expired') {
         // A revocation or account deletion already returned above via hasTriggeredResetRef,
@@ -129,7 +127,17 @@ export const usePowerSyncCredentialsInvalidListener = ({
       void performCredentialsInvalidReset(resetRedirects[reason] ?? '/', clearLocalData)
     }
 
+    const handler = (event: Event) => {
+      takeUndeliveredCredentialsInvalid()
+      handleReason((event as CustomEvent<{ reason: CredentialsInvalidReason }>).detail?.reason)
+    }
+
     window.addEventListener(powersyncCredentialsInvalid, handler)
+    // A rejection reported before this listener mounted, such as the keyless boot probe's, is handled now.
+    const undelivered = takeUndeliveredCredentialsInvalid()
+    if (undelivered) {
+      handleReason(undelivered)
+    }
     return () => window.removeEventListener(powersyncCredentialsInvalid, handler)
   }, [clearLocalData, httpClient])
 

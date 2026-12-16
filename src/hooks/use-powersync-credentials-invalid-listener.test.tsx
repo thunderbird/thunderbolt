@@ -4,7 +4,11 @@
 
 import { getDevice } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
+import {
+  handleCredentialsInvalidIfNeeded,
+  powersyncCredentialsInvalid,
+  takeUndeliveredCredentialsInvalid,
+} from '@/db/powersync/connector'
 import { devicesTable } from '@/db/tables'
 import { getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { createClient } from '@/lib/http'
@@ -166,6 +170,46 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       expect(getAuthToken()).toBeNull()
       expect(mockClearLocalData).not.toHaveBeenCalled()
       expect(mockReplace).not.toHaveBeenCalled()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('handles a session rejection that arrived before the listener mounted', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is answered while the app is still starting, with nothing listening yet.
+      handleCredentialsInvalidIfNeeded(401, {})
+      expect(signInModalListener).not.toHaveBeenCalled()
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(getAuthToken()).toBeNull()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('does not replay a rejection the listener already handled when it mounts again', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+      const options = { clearLocalData: mockClearLocalData }
+      const first = renderHook(() => usePowerSyncCredentialsInvalidListener(options), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        handleCredentialsInvalidIfNeeded(401, {})
+      })
+      first.unmount()
+      renderHook(() => usePowerSyncCredentialsInvalidListener(options), { wrapper: createQueryTestWrapper() })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(takeUndeliveredCredentialsInvalid()).toBeNull()
 
       window.removeEventListener(showSignInModalEvent, signInModalListener)
     })

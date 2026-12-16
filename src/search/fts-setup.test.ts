@@ -7,7 +7,15 @@ import { describe, expect, it } from 'bun:test'
 import { LockContext, type RawQueryResult, type SqliteRecord, type Transaction } from '@powersync/common'
 import { AppSchema } from '@/db/powersync/schema'
 import type { SearchEntityConfig } from './registry'
-import { buildBackfillSql, buildCreateSql, buildDropSql, buildTriggerSql, createSearchIndex } from './fts-setup'
+import {
+  buildBackfillSql,
+  buildCreateSql,
+  buildDropSql,
+  buildRemoveSql,
+  buildSchemaSql,
+  buildTriggerSql,
+  createSearchIndex,
+} from './fts-setup'
 import { searchEntities, searchIndexVersion } from './registry'
 
 const configOf = (type: string): SearchEntityConfig => {
@@ -17,6 +25,19 @@ const configOf = (type: string): SearchEntityConfig => {
   }
   return cfg
 }
+
+const runAll = (db: Database, statements: string[]) => {
+  for (const statement of statements) {
+    db.run(statement)
+  }
+}
+
+const expectedTriggerCount = searchEntities.length * buildTriggerSql(configOf('chat'), 'ps_data__chat_threads').length
+
+const triggerNamesIn = (db: Database): string[] =>
+  (db.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]).map(
+    ({ name }) => name,
+  )
 
 describe('buildCreateSql', () => {
   const sql = buildCreateSql()
@@ -42,17 +63,46 @@ describe('buildCreateSql', () => {
   })
 })
 
+describe('buildRemoveSql', () => {
+  it('deletes the FTS row by its mapped rowid, then the key, scoped to id AND the literal entity_type', () => {
+    expect(buildRemoveSql(configOf('chat'), 'OLD.id')).toEqual([
+      "DELETE FROM search_index WHERE rowid = (SELECT fts_rowid FROM search_index_keys WHERE entity_type = 'chat' AND id = OLD.id)",
+      "DELETE FROM search_index_keys WHERE entity_type = 'chat' AND id = OLD.id",
+    ])
+  })
+})
+
 describe('buildTriggerSql', () => {
+  const removeOldChatRow = buildRemoveSql(configOf('chat'), 'OLD.id').join('; ')
+
   it('emits insert/update/delete triggers on the given internal table', () => {
-    const [insert, update, remove] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
+    const triggers = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
+    const [insert, update, remove] = triggers
+    expect(triggers).toHaveLength(3)
     expect(insert).toContain('CREATE TRIGGER search_index_ai_chat AFTER INSERT ON ps_data__chat_threads')
     expect(update).toContain('CREATE TRIGGER search_index_au_chat AFTER UPDATE ON ps_data__chat_threads')
     expect(remove).toContain('CREATE TRIGGER search_index_ad_chat AFTER DELETE ON ps_data__chat_threads')
   })
 
+  it('removes a replaced row in the AFTER INSERT trigger, before inserting', () => {
+    const [insert] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
+    expect(insert).toContain(
+      `BEGIN ${buildRemoveSql(configOf('chat'), 'NEW.id').join('; ')}; INSERT INTO search_index_keys`,
+    )
+  })
+
+  it('only uses trigger names that older builds drop on rebuild', () => {
+    for (const cfg of searchEntities) {
+      for (const trigger of buildTriggerSql(cfg, 'ps_data__any')) {
+        expect(trigger).toMatch(/^CREATE TRIGGER search_index_a[iud]_\w+ AFTER /)
+      }
+    }
+  })
+
   it('inserts the literal entity_type and NEW.id', () => {
     const [insert] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(insert).toContain("SELECT NEW.id, 'chat',")
+    expect(insert).toContain("SELECT 'chat', NEW.id")
+    expect(insert).toContain("NEW.id, 'chat',")
   })
 
   it('guards insert and update re-insert against soft-deleted rows (deleted_at not null)', () => {
@@ -60,7 +110,7 @@ describe('buildTriggerSql', () => {
     expect(insert).toContain(`WHERE json_extract(NEW.data, '$.deleted_at') IS NULL`)
     // the update deletes then conditionally re-inserts, so setting deleted_at
     // hard-deletes the index row and clearing it re-adds the row
-    expect(update).toContain(`DELETE FROM search_index WHERE id = OLD.id AND entity_type = 'chat'`)
+    expect(update).toContain(removeOldChatRow)
     expect(update).toContain(`WHERE json_extract(NEW.data, '$.deleted_at') IS NULL`)
   })
 
@@ -96,36 +146,39 @@ describe('buildTriggerSql', () => {
     )
   })
 
-  it('scopes the delete predicate to id AND the literal entity_type', () => {
+  it('deletes through the key map on update and delete', () => {
     const [, update, remove] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(remove).toContain(`DELETE FROM search_index WHERE id = OLD.id AND entity_type = 'chat'`)
+    expect(remove).toContain(removeOldChatRow)
     // update re-syncs by deleting the old row first, then inserting
-    expect(update).toContain(`DELETE FROM search_index WHERE id = OLD.id AND entity_type = 'chat'`)
-    expect(update).toContain('INSERT INTO search_index')
+    expect(update).toContain(`${removeOldChatRow}; INSERT INTO search_index_keys`)
   })
 })
 
 describe('buildBackfillSql', () => {
   it('selects from the internal table into the index with the literal entity_type', () => {
-    const sql = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(sql).toContain('INSERT INTO search_index(id, entity_type, parent_id, title, body) SELECT')
+    const [keys, sql] = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
+    expect(keys).toContain(
+      "INSERT INTO search_index_keys(entity_type, id) SELECT 'chat', id FROM ps_data__chat_threads",
+    )
+    expect(sql).toContain('INSERT INTO search_index(rowid, id, entity_type, parent_id, title, body) SELECT')
     expect(sql).toContain(`'chat'`)
     expect(sql).toContain('FROM ps_data__chat_threads')
   })
 
   it('reads fields from the bare data column (not NEW.data) in backfill', () => {
-    const sql = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
+    const [, sql] = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
     expect(sql).toContain(`json_extract(data, '$.title')`)
     expect(sql).not.toContain('NEW.data')
   })
 
   it('skips soft-deleted rows in the backfill', () => {
-    const sql = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(sql).toContain(`FROM ps_data__chat_threads WHERE json_extract(data, '$.deleted_at') IS NULL`)
+    for (const sql of buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')) {
+      expect(sql).toContain(`FROM ps_data__chat_threads WHERE json_extract(data, '$.deleted_at') IS NULL`)
+    }
   })
 
   it('emits empty-string title and NULL parent for an entity lacking both (device)', () => {
-    const sql = buildBackfillSql(configOf('device'), 'ps_data__devices')
+    const [, sql] = buildBackfillSql(configOf('device'), 'ps_data__devices')
     expect(sql).toContain(`json_extract(data, '$.name')`)
     expect(sql).not.toContain('parentId')
     expect(sql).toContain('NULL')
@@ -135,17 +188,20 @@ describe('buildBackfillSql', () => {
 describe('buildDropSql', () => {
   const statements = buildDropSql()
 
-  it('drops every trigger for every registered entity, then the table last', () => {
+  it('drops every trigger for every registered entity, then the key map and the table last', () => {
     for (const cfg of searchEntities) {
       expect(statements).toContain(`DROP TRIGGER IF EXISTS search_index_ai_${cfg.type}`)
       expect(statements).toContain(`DROP TRIGGER IF EXISTS search_index_au_${cfg.type}`)
       expect(statements).toContain(`DROP TRIGGER IF EXISTS search_index_ad_${cfg.type}`)
     }
-    expect(statements.at(-1)).toBe('DROP TABLE IF EXISTS search_index')
+    expect(statements.slice(-2)).toEqual([
+      'DROP TABLE IF EXISTS search_index_keys',
+      'DROP TABLE IF EXISTS search_index',
+    ])
   })
 
-  it('drops 3 triggers per entity plus one table statement', () => {
-    expect(statements).toHaveLength(searchEntities.length * 3 + 1)
+  it('drops every trigger buildTriggerSql installs plus two table statements', () => {
+    expect(statements).toHaveLength(expectedTriggerCount + 2)
   })
 })
 
@@ -161,17 +217,20 @@ describe('FTS SQL end-to-end against real SQLite', () => {
 
   type IndexRow = { id: string; title: string; snippet: string }
 
-  const makeDb = (installTriggers = true): Database => {
+  const messageCfg = configOf('message')
+  const messageTable = 'ps_data__chat_messages'
+
+  const makeDb = ({ cfg = modelCfg, table = internalName, installTriggers = true } = {}): Database => {
     const db = new Database(':memory:')
-    db.run(`CREATE TABLE ${internalName} (id TEXT PRIMARY KEY, data TEXT)`)
-    db.run(buildCreateSql())
+    db.run(`CREATE TABLE ${table} (id TEXT PRIMARY KEY, data TEXT)`)
+    runAll(db, buildSchemaSql())
     if (installTriggers) {
-      for (const statement of buildTriggerSql(modelCfg, internalName)) {
-        db.run(statement)
-      }
+      runAll(db, buildTriggerSql(cfg, table))
     }
     return db
   }
+
+  const totalChanges = (db: Database) => (db.query('SELECT total_changes() AS count').get() as { count: number }).count
 
   const insertRow = (db: Database, id: string, data: Record<string, unknown>) => {
     db.run(`INSERT INTO ${internalName}(id, data) VALUES (?, ?)`, [id, JSON.stringify(data)])
@@ -224,11 +283,23 @@ describe('FTS SQL end-to-end against real SQLite', () => {
     db.close()
   })
 
+  it('keeps the stored index row on a metadata-only update and rewrites it when an indexed value changes', () => {
+    const db = makeDb()
+    insertRow(db, 'm1', { name: 'Beta', deleted_at: null })
+    // Overwrite the stored body directly, so a rewrite by the trigger is visible.
+    db.run(`UPDATE search_index SET body = 'untouched'`)
+
+    setData(db, 'm1', { name: 'Beta', deleted_at: null, updated_at: 'now' })
+    expect(search(db, 'untouched').map((row) => row.id)).toEqual(['m1'])
+    setData(db, 'm1', { name: 'Beta', description: 'fresh' })
+    expect(search(db, 'untouched')).toHaveLength(0)
+    db.close()
+  })
+
   it('does not write the FTS index when only non-searchable fields or equivalent empty body fields change', () => {
     const db = makeDb()
     insertRow(db, 'm1', { name: 'Stable model', description: null, deleted_at: null })
-    const totalChanges = () => (db.query('SELECT total_changes() AS count').get() as { count: number }).count
-    const before = totalChanges()
+    const before = totalChanges(db)
 
     setData(db, 'm1', {
       name: 'Stable model',
@@ -240,7 +311,7 @@ describe('FTS SQL end-to-end against real SQLite', () => {
     })
 
     // The backing row changes once; no writes reach the FTS shadow tables.
-    expect(totalChanges() - before).toBe(1)
+    expect(totalChanges(db) - before).toBe(1)
     expect(search(db, 'stable').map(({ id }) => id)).toEqual(['m1'])
     db.close()
   })
@@ -270,21 +341,15 @@ describe('FTS SQL end-to-end against real SQLite', () => {
   })
 
   it('updates a message parent while skipping metadata-only writes', () => {
-    const db = new Database(':memory:')
-    const messageTable = 'ps_data__chat_messages'
-    db.run(`CREATE TABLE ${messageTable} (id TEXT PRIMARY KEY, data TEXT)`)
-    db.run(buildCreateSql())
-    for (const statement of buildTriggerSql(configOf('message'), messageTable)) {
-      db.run(statement)
-    }
+    const db = makeDb({ cfg: messageCfg, table: messageTable })
     const insert = db.prepare(`INSERT INTO ${messageTable}(id, data) VALUES (?, ?)`)
     const update = db.prepare(`UPDATE ${messageTable} SET data = ? WHERE id = ?`)
     const data = { content: 'Searchable reply', chat_thread_id: 'first-chat', deleted_at: null }
     insert.run('message', JSON.stringify(data))
-    const before = (db.query('SELECT total_changes() AS count').get() as { count: number }).count
+    const before = totalChanges(db)
 
     update.run(JSON.stringify({ ...data, metadata: { contextTokens: 1000 }, cache: { key: 'value' } }), 'message')
-    expect((db.query('SELECT total_changes() AS count').get() as { count: number }).count - before).toBe(1)
+    expect(totalChanges(db) - before).toBe(1)
     update.run(JSON.stringify({ ...data, chat_thread_id: 'second-chat' }), 'message')
 
     expect(db.query("SELECT id, parent_id FROM search_index WHERE search_index MATCH 'searchable'").all()).toEqual([
@@ -294,13 +359,7 @@ describe('FTS SQL end-to-end against real SQLite', () => {
   })
 
   it('leaves hidden ask-answer messages out, whatever shape or state their metadata is in', () => {
-    const db = new Database(':memory:')
-    const messageTable = 'ps_data__chat_messages'
-    db.run(`CREATE TABLE ${messageTable} (id TEXT PRIMARY KEY, data TEXT)`)
-    db.run(buildCreateSql())
-    for (const statement of buildTriggerSql(configOf('message'), messageTable)) {
-      db.run(statement)
-    }
+    const db = makeDb({ cfg: messageCfg, table: messageTable })
     const insert = db.prepare(`INSERT INTO ${messageTable}(id, data) VALUES (?, ?)`)
     const row = (metadata: unknown) =>
       JSON.stringify({ content: 'Quizanswer text', chat_thread_id: 'chat', deleted_at: null, metadata })
@@ -310,6 +369,8 @@ describe('FTS SQL end-to-end against real SQLite', () => {
           id: string
         }[]
       ).map(({ id }) => id)
+    const keyMapIds = () =>
+      (db.query('SELECT id FROM search_index_keys ORDER BY id').all() as { id: string }[]).map(({ id }) => id)
 
     // A drizzle JSON column arrives as a JSON string; a nested object must work too.
     insert.run('hidden-string', row(JSON.stringify({ askAnswers: true })))
@@ -319,39 +380,39 @@ describe('FTS SQL end-to-end against real SQLite', () => {
     // Malformed metadata must not fail the write the trigger runs in.
     insert.run('malformed', row('{not json'))
     expect(hits()).toEqual(['malformed', 'no-metadata', 'plain'])
+    expect(keyMapIds()).toEqual(['malformed', 'no-metadata', 'plain'])
 
     db.run(`UPDATE ${messageTable} SET data = ? WHERE id = ?`, [row(JSON.stringify({ askAnswers: true })), 'plain'])
     expect(hits()).toEqual(['malformed', 'no-metadata'])
+    expect(keyMapIds()).toEqual(['malformed', 'no-metadata'])
     db.close()
   })
 
   it('backfills messages without the hidden ask-answer ones', () => {
-    const db = new Database(':memory:')
-    const messageTable = 'ps_data__chat_messages'
-    db.run(`CREATE TABLE ${messageTable} (id TEXT PRIMARY KEY, data TEXT)`)
-    db.run(buildCreateSql())
+    const db = makeDb({ cfg: messageCfg, table: messageTable, installTriggers: false })
     const data = { content: 'Quizanswer text', chat_thread_id: 'chat', deleted_at: null }
     db.run(`INSERT INTO ${messageTable}(id, data) VALUES (?, ?)`, ['shown', JSON.stringify(data)])
     db.run(`INSERT INTO ${messageTable}(id, data) VALUES (?, ?)`, [
       'hidden',
       JSON.stringify({ ...data, metadata: JSON.stringify({ askAnswers: true }) }),
     ])
-    db.run(buildBackfillSql(configOf('message'), messageTable))
+    runAll(db, buildBackfillSql(messageCfg, messageTable))
 
     expect(db.query("SELECT id FROM search_index WHERE search_index MATCH 'quizanswer'").all()).toEqual([
       { id: 'shown' },
     ])
+    expect(db.query('SELECT id FROM search_index_keys').all()).toEqual([{ id: 'shown' }])
     db.close()
   })
 
   it('skips index writes when a deleted row only changes its deletion timestamp', () => {
     const db = makeDb()
     insertRow(db, 'm1', { name: 'Deleted', deleted_at: 'first timestamp' })
-    const before = (db.query('SELECT total_changes() AS count').get() as { count: number }).count
+    const before = totalChanges(db)
 
     setData(db, 'm1', { name: 'Deleted', deleted_at: 'later timestamp' })
 
-    expect((db.query('SELECT total_changes() AS count').get() as { count: number }).count - before).toBe(1)
+    expect(totalChanges(db) - before).toBe(1)
     expect(search(db, 'deleted')).toHaveLength(0)
     db.close()
   })
@@ -377,14 +438,96 @@ describe('FTS SQL end-to-end against real SQLite', () => {
     db.close()
   })
 
-  it('backfills pre-existing rows and skips soft-deleted ones', () => {
-    const db = makeDb(false) // rows pre-exist before any trigger — the backfill must catch them
+  it('keeps the index in step with synced REPLACE (live → live, live → deleted, deleted → live) and a later delete', () => {
+    const db = makeDb()
+    insertRow(db, 'm1', { name: 'Alpha', deleted_at: null })
+    // PowerSync applies a synced PUT as REPLACE INTO, which does not fire the DELETE trigger
+    // while recursive_triggers is off (SQLite's default).
+    db.run(`REPLACE INTO ${internalName}(id, data) VALUES (?, ?)`, ['m1', JSON.stringify({ name: 'Beta' })])
+
+    expect(search(db, 'alpha')).toHaveLength(0)
+    expect(search(db, 'beta').map((row) => row.id)).toEqual(['m1'])
+    db.run(`REPLACE INTO ${internalName}(id, data) VALUES (?, ?)`, ['m1', '{"name":"Beta","deleted_at":"yes"}'])
+    expect(search(db, 'beta')).toHaveLength(0)
+    db.run(`REPLACE INTO ${internalName}(id, data) VALUES (?, ?)`, ['m1', JSON.stringify({ name: 'Beta' })])
+    expect(search(db, 'beta').map((row) => row.id)).toEqual(['m1'])
+
+    db.run(`DELETE FROM ${internalName} WHERE id = ?`, ['m1'])
+    expect(search(db, 'beta')).toHaveLength(0)
+    db.close()
+  })
+
+  it('keeps the index entry when an insert is ignored or resolves to an update with the same values', () => {
+    const db = makeDb()
+    const data = JSON.stringify({ name: 'Alpha', deleted_at: null })
+    insertRow(db, 'm1', { name: 'Alpha', deleted_at: null })
+
+    db.run(`INSERT OR IGNORE INTO ${internalName}(id, data) VALUES (?, ?)`, ['m1', data])
+    db.run(`INSERT INTO ${internalName}(id, data) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, ['m1', data])
+    db.run(`INSERT INTO ${internalName}(id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`, [
+      'm1',
+      data,
+    ])
+
+    expect(search(db, 'alpha').map((row) => row.id)).toEqual(['m1'])
+    expect(db.query('SELECT id FROM search_index_keys').all()).toEqual([{ id: 'm1' }])
+    db.close()
+  })
+
+  it("leaves another entity's index row with the same id alone", () => {
+    const db = makeDb()
+    const skillTable = 'ps_data__skills'
+    db.run(`CREATE TABLE ${skillTable} (id TEXT PRIMARY KEY, data TEXT)`)
+    for (const statement of buildTriggerSql(configOf('skill'), skillTable)) {
+      db.run(statement)
+    }
+    insertRow(db, 'shared', { name: 'Epsilon', deleted_at: null })
+    db.run(`INSERT INTO ${skillTable}(id, data) VALUES (?, ?)`, ['shared', JSON.stringify({ name: 'Epsilon' })])
+
+    setData(db, 'shared', { name: 'Epsilon', deleted_at: 'yes' })
+    expect(db.query(`SELECT entity_type FROM search_index WHERE search_index MATCH 'epsilon'`).all()).toEqual([
+      { entity_type: 'skill' },
+    ])
+    db.close()
+  })
+
+  // Every write to an indexed row runs these deletes. FTS5 can only seek by rowid
+  // or MATCH, so a predicate on an UNINDEXED column scans the whole index — once
+  // per written row, which made deleting chats scale with the size of the whole index.
+  it('finds the index row to remove by rowid instead of scanning the whole index', () => {
+    const db = makeDb()
+    const planOf = (sql: string) =>
+      (db.query(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(({ detail }) => detail)
+    const [ftsDelete, keyDelete] = buildRemoveSql(modelCfg, "'m1'")
+
+    // FTS5's plan string, as the SQLite bundled with Bun renders it: a rowid seek
+    // ends in ':=', a full scan in a bare ':'.
+    expect(planOf(ftsDelete).find((detail) => detail.startsWith('SCAN search_index VIRTUAL TABLE'))).toMatch(/:=$/)
+    expect(planOf(keyDelete)).toEqual([expect.stringMatching(/^SEARCH search_index_keys USING .*INDEX/)])
+    for (const trigger of buildTriggerSql(modelCfg, internalName)) {
+      expect(trigger).toMatch(/DELETE FROM search_index WHERE rowid = \(SELECT fts_rowid FROM search_index_keys /)
+    }
+    db.close()
+  })
+
+  it('backfills pre-existing rows, skips soft-deleted ones, then updates/deletes a backfilled row through the key map', () => {
+    const db = makeDb({ installTriggers: false }) // rows exist before any trigger — the backfill must catch them
+    // Another entity's key takes rowid 1, so this entity's keys and the FTS table's
+    // own rowids no longer line up: anything that skips the key map hits the wrong row.
+    db.run(`INSERT INTO search_index_keys(fts_rowid, entity_type, id) VALUES (1, 'skill', 'unrelated')`)
     insertRow(db, 'keep', { name: 'Keeper', deleted_at: null })
     insertRow(db, 'skip', { name: 'Skipper', deleted_at: 'yes' })
-    db.run(buildBackfillSql(modelCfg, internalName))
+    runAll(db, [...buildBackfillSql(modelCfg, internalName), ...buildTriggerSql(modelCfg, internalName)])
 
     expect(search(db, 'keep*').map((row) => row.id)).toEqual(['keep'])
     expect(search(db, 'skip*')).toHaveLength(0)
+
+    setData(db, 'keep', { name: 'Renamed', deleted_at: null })
+    expect(search(db, 'keep*')).toHaveLength(0)
+    expect(search(db, 'renamed').map((row) => row.id)).toEqual(['keep'])
+
+    db.run(`DELETE FROM ${internalName} WHERE id = ?`, ['keep'])
+    expect(search(db, 'renamed')).toHaveLength(0)
     db.close()
   })
 })
@@ -438,7 +581,7 @@ describe('createSearchIndex transactions', () => {
   it('rolls back an interrupted same-version repair and retries without accepting a partial index', async () => {
     const lastEntity = searchEntities.at(-1)!
     const table = AppSchema.tables.find((candidate) => candidate.name === lastEntity.tableName)!
-    const lastBackfill = buildBackfillSql(lastEntity, table.internalName)
+    const lastBackfill = buildBackfillSql(lastEntity, table.internalName).at(-1)
     const failure = { enabled: false }
     const { sqlite, powerSync } = makeDatabase(async (sql) => {
       if (failure.enabled && sql === lastBackfill) {
@@ -448,8 +591,6 @@ describe('createSearchIndex transactions', () => {
     const insert = (id: string) =>
       sqlite.run(`INSERT INTO ${table.internalName} (id, data) VALUES (?, ?)`, [id, JSON.stringify({ item: id })])
     const indexedIds = () => sqlite.query('SELECT id FROM search_index ORDER BY id').all()
-    const triggerCount = () =>
-      sqlite.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'search_index_a%'").all().length
     try {
       insert('original')
       await createSearchIndex(powerSync)
@@ -459,15 +600,92 @@ describe('createSearchIndex transactions', () => {
 
       await expect(createSearchIndex(powerSync)).rejects.toThrow('Interrupted last backfill')
       expect(indexedIds()).toEqual([{ id: 'original' }])
-      expect(triggerCount()).toBe(searchEntities.length * 3 - 1)
+      expect(triggerNamesIn(sqlite)).toHaveLength(expectedTriggerCount - 1)
       expect(sqlite.query('SELECT version FROM search_index_meta').all()).toEqual([{ version: searchIndexVersion }])
 
       failure.enabled = false
       await createSearchIndex(powerSync)
       expect(indexedIds()).toEqual([{ id: 'missed' }, { id: 'original' }])
-      expect(triggerCount()).toBe(searchEntities.length * 3)
+      expect(triggerNamesIn(sqlite)).toHaveLength(expectedTriggerCount)
       insert('subsequent')
       expect(indexedIds()).toEqual([{ id: 'missed' }, { id: 'original' }, { id: 'subsequent' }])
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('rebuilds when the key map is missing so indexed writes stop failing', async () => {
+    const entity = searchEntities[0]
+    const table = AppSchema.tables.find((candidate) => candidate.name === entity.tableName)!
+    const { sqlite, powerSync } = makeDatabase(async () => {})
+    const insert = (id: string) =>
+      sqlite.run(`INSERT INTO ${table.internalName} (id, data) VALUES (?, ?)`, [id, JSON.stringify({ item: id })])
+    try {
+      insert('original')
+      await createSearchIndex(powerSync)
+      sqlite.run('DROP TABLE search_index_keys')
+      expect(() => insert('blocked')).toThrow('no such table')
+      await createSearchIndex(powerSync)
+      insert('subsequent')
+      expect(sqlite.query('SELECT id FROM search_index ORDER BY id').all()).toEqual([
+        { id: 'original' },
+        { id: 'subsequent' },
+      ])
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  // An older build opening this database rebuilds the index with its own drop
+  // list, which names only the AFTER INSERT/UPDATE/DELETE triggers. Anything else
+  // would outlive that rebuild and keep firing against renumbered rowids.
+  it('leaves no trigger behind when an older build drops its own generation', async () => {
+    const { sqlite, powerSync } = makeDatabase(async () => {})
+    try {
+      await createSearchIndex(powerSync)
+      for (const cfg of searchEntities) {
+        for (const prefix of ['ai', 'au', 'ad']) {
+          sqlite.run(`DROP TRIGGER IF EXISTS search_index_${prefix}_${cfg.type}`)
+        }
+      }
+      sqlite.run('DROP TABLE IF EXISTS search_index')
+
+      expect(triggerNamesIn(sqlite)).toEqual([])
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('upgrades an index built before the key map, then updates and deletes its rows through the map', async () => {
+    const { sqlite, powerSync } = makeDatabase(async () => {})
+    const config = configOf('chat')
+    const table = AppSchema.tables.find((candidate) => candidate.name === config.tableName)!.internalName
+    const title = "json_extract(NEW.data, '$.title')"
+    const scanDelete = `DELETE FROM search_index WHERE id = OLD.id AND entity_type = 'chat'`
+    const indexNew = `INSERT INTO search_index(id, entity_type, parent_id, title, body) SELECT NEW.id, 'chat', NULL, ${title}, ''`
+    const titles = () => sqlite.query('SELECT id, title FROM search_index ORDER BY id').all()
+    try {
+      // The previous generation: no key map, and deletes that scan by id.
+      sqlite.run(buildCreateSql())
+      sqlite.run('CREATE TABLE search_index_meta (version INTEGER)')
+      sqlite.run('INSERT INTO search_index_meta (version) VALUES (?)', [searchIndexVersion - 1])
+      sqlite.run(`CREATE TRIGGER search_index_ai_chat AFTER INSERT ON ${table} BEGIN ${indexNew}; END`)
+      sqlite.run(`CREATE TRIGGER search_index_au_chat AFTER UPDATE ON ${table} BEGIN ${scanDelete}; ${indexNew}; END`)
+      sqlite.run(`CREATE TRIGGER search_index_ad_chat AFTER DELETE ON ${table} BEGIN ${scanDelete}; END`)
+      sqlite.run(`INSERT INTO ${table}(id, data) VALUES (?, ?)`, ['a', JSON.stringify({ title: 'First' })])
+      sqlite.run(`INSERT INTO ${table}(id, data) VALUES (?, ?)`, ['b', JSON.stringify({ title: 'Second' })])
+
+      await createSearchIndex(powerSync)
+      expect(sqlite.query('SELECT version FROM search_index_meta').all()).toEqual([{ version: searchIndexVersion }])
+      expect(titles()).toEqual([
+        { id: 'a', title: 'First' },
+        { id: 'b', title: 'Second' },
+      ])
+
+      sqlite.run(`UPDATE ${table} SET data = ? WHERE id = 'a'`, [JSON.stringify({ title: 'Renamed' })])
+      sqlite.run(`DELETE FROM ${table} WHERE id = 'b'`)
+      expect(titles()).toEqual([{ id: 'a', title: 'Renamed' }])
+      expect(sqlite.query('SELECT id FROM search_index_keys').all()).toEqual([{ id: 'a' }])
     } finally {
       sqlite.close()
     }
@@ -494,9 +712,7 @@ describe('createSearchIndex transactions', () => {
 
       expect(creates).toHaveLength(1)
       expect(sqlite.query('SELECT version FROM search_index_meta').all()).toEqual([{ version: searchIndexVersion }])
-      expect(
-        sqlite.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'search_index_a%'").all(),
-      ).toHaveLength(searchEntities.length * 3)
+      expect(triggerNamesIn(sqlite)).toHaveLength(expectedTriggerCount)
     } finally {
       release.resolve()
       sqlite.close()

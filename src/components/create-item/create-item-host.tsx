@@ -5,17 +5,23 @@
 import { useLocation, useNavigate } from 'react-router'
 import { lazy, Suspense, useState } from 'react'
 
-import { createItemTitle, type CreateItemRequest, useCreateItem } from './context'
-import { CreateItemLoadingPanel } from './create-item-panel-shell'
+import { type CreateItemRequest, useCreateItem } from './context'
 
 const CreateSkillPanel = lazy(() =>
   import('./create-skill-panel').then((module) => ({ default: module.CreateSkillPanel })),
+)
+const SkillDetailPanel = lazy(() =>
+  import('./skill-detail-panel').then((module) => ({ default: module.SkillDetailPanel })),
 )
 const CreateAgentPanel = lazy(() =>
   import('./create-agent-panel').then((module) => ({ default: module.CreateAgentPanel })),
 )
 const CreateModelPanel = lazy(() =>
   import('./create-model-panel').then((module) => ({ default: module.CreateModelPanel })),
+)
+
+const MemoryDocumentPanel = lazy(() =>
+  import('@/settings/memory/memory-document-panel').then((module) => ({ default: module.MemoryDocumentPanel })),
 )
 
 const CreateConnectionPanel = lazy(() =>
@@ -29,7 +35,7 @@ const CreateConnectionPanel = lazy(() =>
 export const CreateItemHost = () => {
   const location = useLocation()
   const navigate = useNavigate()
-  const { request, isSurfaceOpen, closeCreateItem } = useCreateItem()
+  const { request, isSurfaceOpen, closeCreateItem, setCreateItemDirty } = useCreateItem()
   const [renderedRequest, setRenderedRequest] = useState<CreateItemRequest | null>(request)
 
   if (request && request.id !== renderedRequest?.id) {
@@ -43,17 +49,7 @@ export const CreateItemHost = () => {
       navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
     }
     return (
-      <Suspense
-        fallback={
-          <CreateItemLoadingPanel
-            kind="connection"
-            title={createItemTitle({ kind: 'connection', id: 0 })}
-            open
-            onClose={close}
-            onCloseComplete={() => {}}
-          />
-        }
-      >
+      <Suspense fallback={null}>
         <CreateConnectionPanel
           key={location.state.connectionOAuthReturn}
           open
@@ -89,6 +85,15 @@ export const CreateItemHost = () => {
             skillId={renderedRequest.skillId}
           />
         )
+      case 'skill-detail':
+        return (
+          <SkillDetailPanel
+            {...sharedProps}
+            skillName={renderedRequest.skillName}
+            skillId={renderedRequest.skillId}
+            onDirtyChange={(dirty) => setCreateItemDirty(renderedRequest.id, dirty)}
+          />
+        )
       case 'agent':
         return <CreateAgentPanel {...sharedProps} />
       case 'connection':
@@ -96,9 +101,13 @@ export const CreateItemHost = () => {
           <CreateConnectionPanel
             {...sharedProps}
             connectionId={renderedRequest.connectionId}
+            mcpServerId={renderedRequest.mcpServerId}
+            memoryOnly={renderedRequest.memoryOnly}
             initialAction={renderedRequest.action}
           />
         )
+      case 'memory':
+        return <MemoryDocumentPanel {...sharedProps} initialEditContent={renderedRequest.initialEditContent} />
       case 'model':
         return <CreateModelPanel {...sharedProps} />
       default:
@@ -107,18 +116,9 @@ export const CreateItemHost = () => {
   })()
 
   return (
-    <Suspense
-      key={renderedRequest.id}
-      fallback={
-        <CreateItemLoadingPanel
-          kind={renderedRequest.kind}
-          title={createItemTitle(renderedRequest)}
-          open={isSurfaceOpen}
-          onClose={closeRequest}
-          onCloseComplete={handleCloseComplete}
-        />
-      }
-    >
+    // Only the actual panel owns the animated surface. A temporary surface here
+    // would be replaced mid-transition as soon as the lazy body resolves.
+    <Suspense key={renderedRequest.id} fallback={null}>
       {panel}
     </Suspense>
   )

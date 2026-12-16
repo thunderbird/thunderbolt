@@ -55,6 +55,7 @@ on:
       - 'shared/**'
       - 'public/**'
       - '.storybook/**'
+      - 'admin/**'
       - 'scripts/prune-unreachable-deps.ts'
       - 'scripts/copy-powersync-assets.ts'
       - 'scripts/webkit-compat.ts'

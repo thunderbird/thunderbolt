@@ -77,6 +77,18 @@ describe('MemoizedMarkdown image privacy', () => {
   })
 })
 
+describe('MemoizedMarkdown — strikethrough', () => {
+  afterEach(cleanup)
+
+  it('strikes through double tildes only, leaving single-tilde ranges as text', () => {
+    const { container } = renderMarkdown('Takes 5~10 minutes, or 20~30 if busy. This is ~~gone~~ now.')
+
+    expect(container.querySelectorAll('del')).toHaveLength(1)
+    expect(container.querySelector('del')?.textContent).toBe('gone')
+    expect(container.textContent).toContain('5~10 minutes, or 20~30')
+  })
+})
+
 describe('MemoizedMarkdown — LaTeX', () => {
   afterEach(cleanup)
 

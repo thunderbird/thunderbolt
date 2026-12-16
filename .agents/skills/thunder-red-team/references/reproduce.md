@@ -9,7 +9,11 @@ at a time. The Rails in `SKILL.md` apply throughout.
    than none.
 2. **Write the spec** at `e2e/e2ee/attacks/<name>.spec.ts`, named for the claim it defends. Assert
    the **secure** behavior (the exploit must NOT succeed, e.g. "no plaintext on the wire") and tag it
-   `test.fail()` while the vuln is open: the assertion fails today (the break is real), but the
+   `test.fail()` while the vuln is open, with its severity annotation (the form and the four valid
+   values are in the
+   [spec convention](../../../../docs/internals/architecture/red-team-harness.md#spec-convention--ci-polarity);
+   `Info` is not a spec severity, so it never becomes an open spec). A critical or unrated open spec
+   blocks the release. The assertion fails today (the break is real), but the
    expected-failure marker keeps the suite **green** so it never blocks unrelated work, and the
    moment someone fixes the bug the assertion starts passing, Playwright flags the unexpected pass →
    **red**, forcing whoever fixed it to drop the tag and leave a permanent green regression gate.

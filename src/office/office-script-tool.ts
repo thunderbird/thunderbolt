@@ -5,7 +5,7 @@
 import { docxMime, pptxMime, xlsmMime, xlsxMime } from '@/files/transformers'
 import { getAttachment, putAttachments, type StoredFile } from '@/lib/file-blob-storage'
 import { promptFileName, safeFileName } from '@/lib/safe-file-name'
-import { parseToolOutput } from '@/lib/tool-output'
+import { mapToolOutput, parseToolOutput } from '@/lib/tool-output'
 import type { ToolConfig } from '@/types'
 import { type DynamicToolUIPart, getToolName, isToolOrDynamicToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
 import { z } from 'zod'
@@ -56,6 +56,16 @@ const createdFilesSchema = z.object({
 /** The files a finished, successful call created, or `undefined` while it runs and when it failed. */
 export const officeScriptFiles = (part: OfficeScriptPart): CreatedFile[] | undefined =>
   parseToolOutput(createdFilesSchema, part)?.files
+
+/**
+ * The call with every file id in its result renamed, in each shape {@link officeScriptFiles} reads. Everything else
+ * stays as it is.
+ */
+export const renameOfficeFileIds = (part: OfficeScriptPart, rename: (id: string) => string): OfficeScriptPart =>
+  mapToolOutput(createdFilesSchema, part, (value) => {
+    const result = value as { files: Array<{ id: string }> }
+    return { ...result, files: result.files.map((file) => ({ ...file, id: rename(file.id) })) }
+  })
 
 const fileTypes = [
   { extension: 'docx', mimeType: docxMime },

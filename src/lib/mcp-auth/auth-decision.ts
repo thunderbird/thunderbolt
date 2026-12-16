@@ -19,7 +19,7 @@ export type TestConnectionResult =
   /** A 401 with a user-supplied credential: the static token was rejected. No
    *  Authorize affordance — the config is wrong, exactly like Claude Code/Cline. */
   | { kind: 'token-rejected' }
-  /** A 401 with no credential and OAuth actionable (DCR/CIMD): offer "Add & Authorize". */
+  /** A 401 with no credential and OAuth actionable (DCR, CIMD or a pre-registered client): offer "Add & Authorize". */
   | { kind: 'needs-oauth' }
   /** A 401 with no credential where the server advertises OAuth (PRM present) but
    *  the authorization server supports NEITHER Dynamic Client Registration NOR
@@ -33,8 +33,8 @@ export type TestConnectionResult =
 /**
  * How a remote MCP server can authenticate, resolved by OAuth discovery on an
  * empty-credential 401:
- *  - `authorizable`: the authorization server supports a usable client-registration
- *    path (DCR or CIMD) → offer "Add & Authorize".
+ *  - `authorizable`: the app can obtain a client (DCR, CIMD, or a client pre-registered
+ *    for this server) → offer "Add & Authorize".
  *  - `token-only`: OAuth is advertised (PRM) but the AS supports no usable
  *    registration → the user must supply a static token (PAT / API key).
  *  - `none`: no OAuth discoverable → a plain connection failure.

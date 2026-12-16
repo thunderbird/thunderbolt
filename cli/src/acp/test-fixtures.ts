@@ -22,7 +22,6 @@ export const preparedBinding = (
   piModel: { provider: `profile-${id}`, id: `model-${id}` } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose,
 })
 
@@ -98,8 +97,10 @@ export const fakeHarness = (overrides: Partial<ServeHarness> = {}): ServeHarness
     },
   },
   subscribe: () => () => {},
+  onCompactionStatus: () => () => {},
   registerToolCallGate: () => {},
   prompt: async () => assistantMessage(),
+  compact: async () => null,
   abort: async () => {},
   dispose: async () => {},
   ...overrides,

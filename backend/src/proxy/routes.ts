@@ -6,8 +6,10 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import {
+  BlockedUrlError,
   ensureHttps,
   isAllowedTestProxyTarget,
+  UnresolvableHostError,
   validateAndPin,
   type DnsLookup,
   type PinnedTls,
@@ -19,6 +21,7 @@ import {
   passthroughPrefix,
   passthroughPrefixCased,
   redirectStatuses,
+  targetErrorHeader,
   targetUrlHeader,
 } from '@shared/proxy-protocol'
 import { Elysia, type AnyElysia } from 'elysia'
@@ -56,22 +59,27 @@ const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
 }
 
 /** DNS-pin a hop under the DNS timeout. Returns the fetch-ready pinned request, or the
- *  failure message (`'DNS_TIMEOUT'` on expiry) for the caller to map to a response. */
+ *  failure message (`'DNS_TIMEOUT'` on expiry) for the caller to map to a response, with
+ *  `targetFault` set when the target itself is at fault: a blocked address or a host that
+ *  does not exist, which answer the same way on the next try. */
 const pinHop = async (
   url: string,
   dnsLookup: DnsLookup | undefined,
-): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string }> => {
+): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string; targetFault: boolean }> => {
   try {
     return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup))
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return {
+      error: err instanceof Error ? err.message : String(err),
+      targetFault: err instanceof BlockedUrlError || err instanceof UnresolvableHostError,
+    }
   }
 }
 
 const isPrintableAscii = (value: string) => /^[\x20-\x7E]*$/.test(value)
 
-const textResponse = (status: number, body: string): Response =>
-  new Response(body, { status, headers: { 'Content-Type': 'text/plain' } })
+const textResponse = (status: number, body: string, headers: Record<string, string> = {}): Response =>
+  new Response(body, { status, headers: { 'Content-Type': 'text/plain', ...headers } })
 
 /** Auto-upgrade `http://` URLs to `https://` and reject all other non-https schemes. */
 const normaliseTargetUrl = (raw: string): URL | { error: string } => {
@@ -218,11 +226,20 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
             /** Build + emit a failure Response in one shot. Status is derived
              *  from the textResponse, so observability never disagrees with
              *  what the caller actually sees. */
-            const fail = (status: number, body: string, errorType: ProxyErrorType, targetUrl = ''): Response => {
-              const response = textResponse(status, body)
+            const fail = (
+              status: number,
+              body: string,
+              errorType: ProxyErrorType,
+              targetUrl = '',
+              headers: Record<string, string> = {},
+            ): Response => {
+              const response = textResponse(status, body, headers)
               emit({ response, targetUrl, bytesIn: 0, bytesOut: 0, errorType })
               return response
             }
+            /** A failure the target caused, marked so the caller can tell it from the proxy's own errors. */
+            const targetFail = (status: number, body: string, errorType: ProxyErrorType, targetUrl: string) =>
+              fail(status, body, errorType, targetUrl, { [targetErrorHeader]: 'true' })
 
             if (!allowedMethods.has(method)) {
               return fail(405, 'Method not allowed', 'invalid_target')
@@ -326,10 +343,11 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               const pinned = await pinHop(currentUrl, dnsLookup)
               if ('error' in pinned) {
                 const errorType = pinned.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf'
+                const failHop = pinned.targetFault ? targetFail : fail
                 if (hop === 0) {
-                  return fail(400, 'Blocked: target could not be validated', errorType, currentUrl)
+                  return failHop(400, 'Blocked: target could not be validated', errorType, currentUrl)
                 }
-                return fail(502, 'Bad gateway (SSRF or DNS error on redirect)', errorType, currentUrl)
+                return failHop(502, 'Bad gateway (SSRF or DNS error on redirect)', errorType, currentUrl)
               }
               const [pinnedUrl, pinnedExtraHeaders, pinnedTls] = pinned
 
@@ -457,7 +475,7 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               currentBufferedBody = nextBody
             }
 
-            return fail(502, 'Too many redirects', 'upstream_5xx', currentUrl)
+            return targetFail(502, 'Too many redirects', 'upstream_5xx', currentUrl)
           },
           { parse: 'none' },
         )

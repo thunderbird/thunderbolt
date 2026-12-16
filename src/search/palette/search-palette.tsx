@@ -145,7 +145,9 @@ export const SearchPalette = ({
     [],
   )
   const commands = useCommands(commandOpts)
-  const visibleCommands = hasQuery ? commands.filter((command) => commandMatchesQuery(command, trimmedQuery)) : commands
+  // Filter on the typed query: Enter pressed before the debounce lands would otherwise run the first unfiltered command.
+  const typedQuery = query.trim()
+  const visibleCommands = typedQuery ? commands.filter((command) => commandMatchesQuery(command, typedQuery)) : commands
   const navCommands = visibleCommands.filter((command) => command.section === 'navigation')
   const actionCommands = visibleCommands.filter((command) => command.section === 'actions')
   const createCommands = visibleCommands.filter((command) => command.section === 'create')
@@ -279,29 +281,26 @@ export const SearchPalette = ({
           value={query}
           onValueChange={handleQueryChange}
         />
+        {/* Same tree with or without a query, so the debounced query landing between mousedown and click doesn't remount the command rows. */}
         <CommandList ref={listRef}>
-          {!hasQuery ? (
-            commandSections
-          ) : (
-            <>
-              <CommandEmpty>
-                <Trans>No results found.</Trans>
-              </CommandEmpty>
-              {commandSections}
-              {groups.map(({ entity, hits }) => (
-                <CommandGroup key={entity.type} heading={i18n._(entityLabels[entity.type])}>
-                  {hits.map((result) => (
-                    <SearchResultItem
-                      key={`${result.entityType}-${result.id}`}
-                      result={result}
-                      query={trimmedQuery}
-                      onSelect={handleSelect}
-                    />
-                  ))}
-                </CommandGroup>
+          {hasQuery ? (
+            <CommandEmpty>
+              <Trans>No results found.</Trans>
+            </CommandEmpty>
+          ) : null}
+          {commandSections}
+          {groups.map(({ entity, hits }) => (
+            <CommandGroup key={entity.type} heading={i18n._(entityLabels[entity.type])}>
+              {hits.map((result) => (
+                <SearchResultItem
+                  key={`${result.entityType}-${result.id}`}
+                  result={result}
+                  query={trimmedQuery}
+                  onSelect={handleSelect}
+                />
               ))}
-            </>
-          )}
+            </CommandGroup>
+          ))}
         </CommandList>
       </CommandDialog>
       <LogoutModal open={logoutOpen} onOpenChange={setLogoutOpen} />

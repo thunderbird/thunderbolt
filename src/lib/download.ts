@@ -37,10 +37,11 @@
  * binary, so an app build older than them refuses the save no matter what this
  * file does.
  *
- * Every save goes through here (`downloadJson` in `export-download.ts`, Mini
- * App downloads and the side view's file previews included). Anything that
+ * Every save that fits in memory goes through here (Mini App downloads and the
+ * side view's file previews included). Anything that
  * reimplements the anchor trick for itself is silently web-only, which is the
- * bug above wearing a different filename.
+ * bug above wearing a different filename. Files too large to hold in memory,
+ * such as the backup archive, stream through `save-sink.ts` instead.
  */
 
 import type { MessageDescriptor } from '@lingui/core'
@@ -89,13 +90,18 @@ export type DownloadNative = {
   invoke: (command: string, args: SaveToDownloadsArgs) => Promise<{ name: string }>
 }
 
-const loadNative = async (): Promise<DownloadNative> => {
-  const { writeTextFile, writeFile } = await import('@tauri-apps/plugin-fs')
-  return { platform: getPlatform(), fs: { writeTextFile, writeFile }, invoke }
+/**
+ * The Tauri pieces every native save uses, loaded on demand: the platform, `invoke`, and the plugin-fs calls. Both
+ * {@link downloadFile} and the streaming saves in `save-sink.ts` take what they need from it.
+ */
+export const loadTauriNative = async () => {
+  const { writeTextFile, writeFile, remove } = await import('@tauri-apps/plugin-fs')
+  return { platform: getPlatform(), invoke, fs: { writeTextFile, writeFile, remove } }
 }
 
 /**
- * Write into the app's `Documents` on iOS, without overwriting anything already there.
+ * Creates a file in the app's `Documents` on iOS, without overwriting anything already there, and resolves to the
+ * name it got. `create` makes the file under one candidate name, refusing an existing one.
  *
  * `createNew` rather than asking `exists()` first: two calls are two moments,
  * and anything that lands in between — a second download of the same artifact,
@@ -113,24 +119,29 @@ const loadNative = async (): Promise<DownloadNative> => {
  * text, and it is the only thing that distinguishes a missing permission from a
  * crowded folder.
  */
-const saveToDocuments = async (request: DownloadRequest, fs: DownloadFs): Promise<string> => {
+export const createInDocuments = async (
+  name: string,
+  create: (candidate: string, options: { baseDir: number; createNew: true }) => Promise<void>,
+): Promise<string> => {
   let lastError: unknown
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const name = withSuffix(request.name, attempt)
-    const options = { baseDir: BaseDirectory.Document, createNew: true }
+    const candidate = withSuffix(name, attempt)
     try {
-      await (typeof request.contents === 'string'
-        ? fs.writeTextFile(name, request.contents, options)
-        : fs.writeFile(name, request.contents, options))
-      return name
+      await create(candidate, { baseDir: BaseDirectory.Document, createNew: true })
+      return candidate
     } catch (error) {
       lastError = error
     }
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error(`Could not save ${request.name} to Documents: ${String(lastError)}`)
+  throw lastError instanceof Error ? lastError : new Error(`Could not save ${name} to Documents: ${String(lastError)}`)
 }
+
+const saveToDocuments = (request: DownloadRequest, fs: DownloadFs): Promise<string> =>
+  createInDocuments(request.name, (name, options) =>
+    typeof request.contents === 'string'
+      ? fs.writeTextFile(name, request.contents, options)
+      : fs.writeFile(name, request.contents, options),
+  )
 
 /** What `save_to_downloads` rejects with. Tauri's own failures, such as a missing command, carry no `code`. */
 const nativeRejection = z.object({ code: z.string().optional(), message: z.string() })
@@ -150,6 +161,23 @@ export class SaveError extends Error {
 }
 
 /**
+ * Any failure of a save as a {@link SaveError}. Native rejections are a plain `{ code, message }`, which callers'
+ * `String(error)` shows as "[object Object]"; a browser's full-storage error gets the `no_space` code.
+ */
+export const toSaveError = (error: unknown): SaveError => {
+  if (error instanceof SaveError) {
+    return error
+  }
+  if (error instanceof Error) {
+    return new SaveError(error.name === 'QuotaExceededError' ? 'no_space' : undefined, error.message, { cause: error })
+  }
+  const rejection = nativeRejection.safeParse(error)
+  return rejection.success
+    ? new SaveError(rejection.data.code, rejection.data.message, { cause: error })
+    : new SaveError(undefined, String(error), { cause: error })
+}
+
+/**
  * Hand the file to `save_to_downloads`. The Rust and the Kotlin side both
  * suffix a taken name themselves, so the name it reports is the one to show. Text goes in as UTF-8
  * bytes, so one command covers both kinds: a `Blob` encodes it exactly as
@@ -165,11 +193,7 @@ const saveToDownloads = async (request: DownloadRequest, invoke: DownloadNative[
     })
     return saved.name
   } catch (error) {
-    // Both sides reject with a plain `{ code, message }`, which callers' `String(error)` shows as "[object Object]".
-    const rejection = nativeRejection.safeParse(error)
-    throw rejection.success
-      ? new SaveError(rejection.data.code, rejection.data.message, { cause: error })
-      : new SaveError(undefined, String(error), { cause: error })
+    throw toSaveError(error)
   }
 }
 
@@ -186,27 +210,36 @@ export const subscribeToMobileSaves = (listener: (save: MobileSave) => void): ((
   }
 }
 
+/** Tell the listeners from {@link subscribeToMobileSaves} that a phone saved a file. */
+export const notifyMobileSave = (save: MobileSave): void => {
+  mobileSaveListeners.forEach((listener) => listener(save))
+}
+
 const saveNatively = async (request: DownloadRequest, { platform, fs, invoke }: DownloadNative): Promise<string> => {
   const name = await (platform === 'ios' ? saveToDocuments(request, fs) : saveToDownloads(request, invoke))
   if (platform === 'ios' || platform === 'android') {
-    mobileSaveListeners.forEach((listener) => listener({ name, platform }))
+    notifyMobileSave({ name, platform })
   }
   return name
 }
 
-const saveViaBrowser = (request: DownloadRequest): string => {
-  const url = URL.createObjectURL(new Blob([request.contents], { type: request.mimeType }))
+/** Hand a blob to the browser's Downloads through the anchor trick. Web only; returns `name`. */
+export const saveBlobViaBrowser = (name: string, blob: Blob): string => {
+  const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = request.name
+  anchor.download = name
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
   // Deferred so the browser has time to start reading the blob — revoking
   // synchronously after click() can cancel the download.
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return request.name
+  return name
 }
+
+const saveViaBrowser = (request: DownloadRequest): string =>
+  saveBlobViaBrowser(request.name, new Blob([request.contents], { type: request.mimeType }))
 
 /**
  * Save a file, resolving to the name it was actually written under.
@@ -227,13 +260,17 @@ export const downloadFile = async (request: DownloadRequest, native?: DownloadNa
   if (native) {
     return saveNatively(safe, native)
   }
-  return isTauri() ? saveNatively(safe, await loadNative()) : saveViaBrowser(safe)
+  return isTauri() ? saveNatively(safe, await loadTauriNative()) : saveViaBrowser(safe)
 }
 
 const namesTaken = msg`Too many files with this name are already in the folder. Rename or move some of them, then try again.`
 const noFolder = msg`The folder to save into does not exist.`
+const noSpace = msg`There is not enough free space on this device.`
 
-/** The reasons `save_to_downloads` (Rust and Kotlin) rejects with, by their stable code. */
+/**
+ * The save refusals that get their own words, by stable code: from `save_to_downloads` and the chunked saves (Rust and
+ * Kotlin), and `no_space` from {@link toSaveError}.
+ */
 const saveErrorCodes = new Map<string, MessageDescriptor>([
   ['names_taken', namesTaken],
   [
@@ -242,6 +279,7 @@ const saveErrorCodes = new Map<string, MessageDescriptor>([
   ],
   ['no_downloads_folder', noFolder],
   ['needs_android_10', msg`Saving files needs Android 10 or later.`],
+  ['no_space', noSpace],
 ])
 
 /**
@@ -250,7 +288,7 @@ const saveErrorCodes = new Map<string, MessageDescriptor>([
  */
 const osErrorReasons: [RegExp, MessageDescriptor][] = [
   [/os error 17\b|file exists/i, namesTaken],
-  [/os error (28|112)\b|no space left|not enough space/i, msg`There is not enough free space on this device.`],
+  [/os error (28|112)\b|no space left|not enough space/i, noSpace],
   [/os error (2|3)\b|no such file|cannot find the path/i, noFolder],
   [
     /os error (1|5|13|30)\b|permission denied|access is denied|forbidden path|read-only/i,
@@ -266,6 +304,9 @@ export const saveErrorMessage = (error: Error | string): MessageDescriptor => {
   const coded = error instanceof SaveError && error.code ? saveErrorCodes.get(error.code) : undefined
   if (coded) {
     return coded
+  }
+  if (error instanceof Error && error.name === 'QuotaExceededError') {
+    return noSpace
   }
   const message = error instanceof Error ? error.message : error
   return (

@@ -21,9 +21,9 @@ import { Suspense } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
 import { Outlet, useLocation } from 'react-router'
 import { PageFallback } from '@/loading'
-import { RecoveryContinuityColumn } from '@/components/recovery-continuity'
 import { routeHostsContentView } from './content-view-host'
 import { sharedHeaderHasControls } from './shared-header'
+import { TopBannerColumn } from './top-banner-column'
 import { contentViewPanelId, useContentViewPanel } from './use-content-view-panel'
 
 /** The main app shell: sidebar-inset content area, floating header, and the
@@ -51,7 +51,7 @@ export default function Page() {
 
   return (
     <SidebarInset className="h-full flex flex-col">
-      <RecoveryContinuityColumn>
+      <TopBannerColumn>
         <ResizablePanelGroup
           orientation="horizontal"
           onLayoutChanged={(layout) => {
@@ -146,7 +146,7 @@ export default function Page() {
             </ResizablePanel>
           )}
         </ResizablePanelGroup>
-      </RecoveryContinuityColumn>
+      </TopBannerColumn>
       {isMobile && (
         <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && close()}>
           <ResponsiveModalContentComposable className="gap-0 p-0" flush>

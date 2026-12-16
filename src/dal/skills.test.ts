@@ -246,6 +246,21 @@ describe('skills DAL', () => {
     })
   })
 
+  describe('updateSkill on a deleted skill', () => {
+    it('leaves the tombstone untouched instead of reviving it', async () => {
+      const skill = await seed({ name: 'gone' })
+      await softDeleteSkill(getDb(), skill.id)
+
+      await updateSkill(getDb(), skill.id, { name: 'revived', instruction: 'back' })
+
+      const row = await getDb().select().from(skillsTable).where(eq(skillsTable.id, skill.id)).get()
+      expect(row?.name).toBeNull()
+      expect(row?.instruction).toBeNull()
+      expect(row?.deletedAt).not.toBeNull()
+      expect(await getSkillByName(getDb(), 'revived')).toBeNull()
+    })
+  })
+
   describe('softDeleteSkill', () => {
     it('wipes name/description/instruction and stamps deletedAt', async () => {
       const skill = await seed({ name: 'wipeme' })

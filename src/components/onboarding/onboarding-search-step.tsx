@@ -45,15 +45,6 @@ export const OnboardingSearchStep = (props: OnboardingSearchStepProps) => {
                     value={choice.id}
                     label={choice.name}
                     accessibleLabel={choice.name}
-                    description={
-                      choice.connected && choice.provider !== 'exa' ? (
-                        <Trans>Use this connection.</Trans>
-                      ) : choice.provider === 'brave' ? (
-                        <Trans>Connect with an API key.</Trans>
-                      ) : (
-                        <Trans>Sign in to connect your account.</Trans>
-                      )
-                    }
                     icon={
                       <span className="[&>svg]:size-6 [&>img]:size-6">
                         <ProviderConnectionIcon provider={choice.provider} />

@@ -53,32 +53,22 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    `resolveSessionAgent` against the refreshed agent list for chats with no
    thread row, no messages, and no agent or model the user picked in them
    (`agentChosenByUser`). Once the agent is resolved, `resolveSessionModel`
-   (`src/chats/resolve-session-model.ts`) checks the model against the thread's
-   private-chat lock. A hosted-agent thread (`isEncrypted` 0) that lands on
-   the built-in while the session holds a confidential model, either because
-   `agents_system` has no hosted row yet on this device or because the user
-   switched agents in `setSelectedAgent`, gets the first model the picker
-   enables for the thread instead, held in the session only. When no model
-   fits, the model stays and the composer holds the send with a notice until
-   the model list changes: `setModels` (hydration, including a return to an
-   existing session, and adding a model) re-runs `resolveSessionModel` for
-   every chat.
+   (`src/chats/resolve-session-model.ts`) checks the built-in agent's model
+   against the current model list. An edited model that is still usable keeps
+   its id and picks up the edits. One that lost its credentials or was removed
+   gives way to the first usable model, held in the session only. When no model is usable, the model stays and the composer
+   holds the send with a notice until the model list changes: `setModels`
+   (hydration, including a return to an existing session, and adding a model)
+   re-runs `resolveSessionModel` for every chat. Any chat can use any model,
+   whatever its legacy `isEncrypted` value.
 2. **Send.** `createChatInstance` overrides `instance.sendMessage`:
    `startNewTurn()` (cancel any pending auto-retry, mint a turn budget and
-   telemetry, clear the Stop suppression), reject a model whose confidentiality
-   mismatches `chatThread.isEncrypted` (skipped for the hosted agent, which
-   ignores the model and whose threads are created with `isEncrypted` 0), stamp `modelId` and debug-transcript
-   metadata on the message, emit `chat_send_prompt`. That lock covers models
-   only. Agent changes are guarded where they happen, with
-   `exposesPrivateThread` (`src/chats/private-thread.ts`): the header picker's
-   `handleAgentSelect` (`src/components/ui/header.tsx`) asks before moving a
-   thread with `isEncrypted` 1 to a non-built-in agent, and `useChatAutomation`
-   will not auto-send such a thread. The composer shows a notice and holds the
-   send on the same check (`isPrivateAutoRunBlocked`), since a typed message
-   would carry the history out just the same. An automation thread has no
-   `agentId`, so it takes the fallback chain's agent without any confirmation
-   and needs that second check.
-   `setSelectedAgent` itself does not check.
+   telemetry, clear the Stop suppression), reject a built-in model that is no
+   longer usable (`requireRunnableModel`), stamp `modelId` and debug-transcript
+   metadata on the message, emit `chat_send_prompt`. Switching agents, from the
+   header picker or by an automation thread taking the fallback chain's agent,
+   asks for no confirmation. Requests to a confidential model stay encrypted
+   for the enclave whatever chat they come from.
 3. **Transport.** One `DefaultChatTransport({ fetch: customFetch })`, where
    `customFetch` is `createAgentRoutingFetch`. Every send, every agent type.
 4. **Check the agent, then persist the user turn.** `customFetch` first
@@ -202,9 +192,9 @@ Hence `stopRequested` (closure) mirrored by `session.stopping` (store), set by
 re-open the auto-sends the flags block. Consumers:
 
 - `sendAutomaticallyWhen` in `chat-instance.ts`.
-- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs a
-  thread ending in a user message: what automations produce, and what a stopped
-  turn leaves behind (THU-791).
+- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs the
+  unanswered prompt the chat opened on: what automations produce, and what a
+  stopped turn leaves behind (THU-791).
 - The composer's Stop spinner, via the pure `getTurnActivity`
   (`src/chats/turn-activity.ts`), which masks `stopping` with a live request so
   a stale flag cannot strand the button. The thread's loading indicator derives
@@ -221,11 +211,11 @@ reasoning part left `streaming`, and persists a partial answer.
 
 ## Persistence: three writers, one winner
 
-| Writer                        | When                        | Path                                                              |
-| ----------------------------- | --------------------------- | ----------------------------------------------------------------- |
-| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update |
-| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery only  |
-| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                          |
+| Writer                        | When                        | Path                                                                      |
+| ----------------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update         |
+| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery and live sync |
+| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                                  |
 
 `SavePartialAssistantMessagesHandler`
 (`src/chats/save-partial-assistant-messages-handler.ts`) throttles writes to
@@ -245,6 +235,40 @@ During streaming the handler skips an empty assistant shell: it outlives the
 in-memory drop an aborted turn performs, and would resurface on reload as a
 failed turn the user cancelled. The error branch is the exception, where that
 shell is what hydration reads to show the failure.
+
+### Saves from another device
+
+A turn runs on one device. The others see it through the rows it saves.
+`useLiveChatMessages` (`src/chats/use-live-chat-messages.ts`) watches the open
+thread's `chat_messages` and hands each result to the chat instance's
+`applySyncedMessages` (`src/chats/chat-instance.ts`). The instance merges it
+with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
+
+- **Work in flight is never interrupted**: a live request (including one
+  unwinding after Stop), a turn whose finish is still saving, an auto-retry
+  loop until it succeeds or runs out, or a compaction. The device running the
+  turn keeps its own copy. The instance records that rows arrived meanwhile
+  and, once it settles, re-reads the thread with `getChatMessages` and merges
+  that, checked after each finish and on every session update. It re-reads
+  rather than merging the skipped rows because those predate this device's
+  final save, and merging them would roll the reply back. A re-read that a
+  newer watch result overtook is dropped. A stopped or failed turn that has
+  settled follows other devices again. When a synced message replaces its
+  trailing message, the instance resets its retry state and clears the error,
+  since they described the replaced turn.
+- **Three-way merge.** The base is the saved list as of the previous merge,
+  starting with the messages the instance was created with. A saved change
+  replaces, restores or drops a message only when this device left it unchanged
+  since the base. The window between `ready` and the `onFinish` save therefore
+  never rolls a reply back to an older partial, and a reply removed by
+  regenerate stays removed.
+- **No second run.** Hydration records the unanswered prompt the chat opened on
+  as `openingPromptId`, and `useChatAutomation` auto-runs only that prompt. A
+  prompt that reaches the chat later belongs to the device that sent it. A chat
+  opened after the prompt is saved but before the first reply chunk still
+  auto-runs it, since hydration cannot tell it apart from its own. A send
+  still goes through `sendMessage`, which saves the prompt; a prompt written to
+  the database beside it would show twice once the merge adopts the row.
 
 ## Permissions
 
@@ -309,9 +333,6 @@ word is ready each paint.
 
 - A new auto-send path must consult `stopping` (or `stopRequested`), or Stop
   stops working.
-- A new auto-send path or a new way to change a thread's agent must check
-  `exposesPrivateThread`, or a private chat leaves the device unencrypted
-  without the user agreeing to it.
 - A new request in the send path must draw from the turn budget, or it escapes
   the per-turn spend ceiling.
 - A new terminal state must decide explicitly whether `onFinish` persists; the
@@ -335,9 +356,9 @@ word is ready each paint.
 | Session agent and model resolution       | `src/chats/resolve-session-agent.ts`, `src/chats/resolve-session-model.ts`         |
 | Route entry, new-chat id                 | `src/chats/detail.tsx`                                                             |
 | Streaming crash-recovery saves           | `src/chats/save-partial-assistant-messages-handler.ts`                             |
+| Saves from another device                | `src/chats/use-live-chat-messages.ts`, `src/chats/synced-messages.ts`              |
 | Derived turn state for the UI            | `src/chats/turn-activity.ts`                                                       |
 | Auto-run for automations                 | `src/chats/use-chat-automation.tsx`                                                |
-| Private-chat agent guard                 | `src/chats/private-thread.ts`                                                      |
 | Render throttle tiers                    | `src/chats/chat-throttle.ts`                                                       |
 | Warming an ACP agent's slash commands    | `src/chats/use-warm-acp-commands.ts`                                               |
 | Composer quote-reply channel             | `src/chats/pending-quotes-store.ts`                                                |

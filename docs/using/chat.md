@@ -12,9 +12,9 @@ A model whose provider key is not configured is shown as **API key not configure
 
 If an external agent is handling the conversation, the picker is hidden and nothing under **Settings → Models** reaches it. That agent runs whichever model it is configured with, at its end. Some let you switch models through their own commands or configuration, some offer no choice at all.
 
-Some models are marked **Private**. These run in a hardware enclave the app verifies before sending, so the server relaying the request cannot read it. A chat started on one is locked to that mode: ordinary models are greyed out inside it, and private models are greyed out in an ordinary chat. Start a new chat to switch modes. See [Models and providers](../customize.md#models).
+Some models are marked **Private**. These run in a hardware enclave the app verifies before sending, so the server relaying the request cannot read it. The badge belongs to the model: you can switch any chat between private and ordinary models, and only the requests sent to a private model are protected this way. See [Models and providers](../customize.md#models).
 
-The lock covers models, not agents. Moving a private chat to any agent other than Thunderbolt from the chat header asks first, because that agent receives the conversation unencrypted and the chat is no longer private. An automation that runs on a private model will not send its prompt to another agent. The chat says so above the composer and holds new messages until you switch it to Thunderbolt, which runs it. On a deployment that turns Thunderbolt off, the notice only says the chat won't run on that agent.
+Moving a chat to another agent from the chat header needs no confirmation. That agent can read the history sent to it with your next message.
 
 Models that show their working display a collapsible **Thought for …** block above the answer. The reasoning is part of the saved message.
 
@@ -59,7 +59,7 @@ Thunderbolt stores file contents in the browser or app's local storage and sends
 Three consequences follow:
 
 - Attachments do not follow a conversation to your other devices. The message and the filename sync; the file itself does not. On a second device the model is told a file was attached and that it is unavailable there.
-- Attachments are not included in a data export. Export carries your conversations, not the files you attached to them.
+- A data export includes the files your messages refer to, and importing it restores them.
 - Deleting the conversation leaves an attached file in local storage. Signing out with **Delete data from device**, deleting your account, or having the device revoked clears it, as does clearing site data (browser) or removing the app (desktop and mobile).
 
 ### How a file reaches the model
@@ -116,13 +116,14 @@ A conversation is titled automatically from your first message. Drag a chat onto
 
 Projects group related chats and add instructions every chat in the project inherits. A chat in a project can also search the project's other chats when the model needs earlier context. Deleting a project does not delete its chats; they are returned to the ungrouped list. See [Projects](./projects.md).
 
-**Export** in a chat's `⋯` menu (or its right-click or long-press menu) saves that one conversation as a JSON file, for example to send to support or to someone else.
+**Export** in a chat's `⋯` menu (or its right-click or long-press menu) saves that one conversation as a file, for example to send to support or to someone else. It is a ZIP file that includes the chat's attachments. On Android, saving it needs Android 10 or later.
 
 - **Reading it back:** **Settings → Preferences → Data → Import Data** reads the file. Only the chat is imported, whatever else the file holds.
 - **Your own chat, while signed in:** importing it updates the chat with the file's version and brings it back if you deleted it. Messages the file doesn't have stay.
 - **Someone else's chat, or any import while signed out:** importing it adds a copy to your chats. Importing the same file again updates that copy, as long as you stay in the same account (or, signed out, on the same device).
+- **Closing the dialog:** a chat import keeps running after you close its dialog. If it fails partway, what it already imported stays, and importing the same file again finishes it.
 - **What the file includes:** the whole conversation, with tool calls and their results, and your email address and account id, which tell your own chats apart from someone else's.
-- **Not in the file:** attached files, and the full addresses of the MCP servers the chat used.
+- **Not in the file:** the full addresses of the MCP servers the chat used. An older JSON chat file holds no attached files either.
 
 Search (`Cmd/Ctrl + K`) runs entirely on the device, so your query is never sent anywhere. Matching is on keywords rather than meaning: try the wording you used at the time. See [Search](./search.md).
 

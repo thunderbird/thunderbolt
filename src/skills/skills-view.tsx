@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { useCallback, useReducer } from 'react'
 
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
-import { isContractSkillId, officeSkillManual } from '@/defaults/skills'
+import { isContractSkillId, skillManual } from '@/defaults/skills'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useConsumeNavState } from '@/hooks/use-consume-nav-state'
 import { useEntityActionIntent } from '@/search/actions/use-entity-action-intent'
@@ -189,7 +189,7 @@ export const SkillsView = () => {
     })
   }
 
-  const handleSubmit = async (values: SkillFormValues) => {
+  const handleSubmit = async (values: SkillFormValues, changed: Partial<SkillFormValues>) => {
     const attempt = submission.begin()
     if (!attempt) {
       return
@@ -201,9 +201,8 @@ export const SkillsView = () => {
           dispatch({ type: 'SUBMIT_SUCCESS', activeId: created.id })
         }
       } else if (activeSkill) {
-        const renamed = values.name !== activeSkill.name
-        await updateSkill({ id: activeSkill.id, patch: values })
-        trackSkillEvent('skill_edited', { renamed })
+        await updateSkill({ id: activeSkill.id, patch: changed })
+        trackSkillEvent('skill_edited', { renamed: changed.name !== undefined })
         if (attempt.isCurrent()) {
           dispatch({ type: 'SUBMIT_SUCCESS', activeId: activeSkill.id })
         }
@@ -256,7 +255,7 @@ export const SkillsView = () => {
           name={skillDisplayName(activeSkill)}
           description={activeSkill.description}
           instruction={activeSkill.instruction}
-          officeManual={officeSkillManual(activeSkill.id)}
+          manual={skillManual(activeSkill.id)}
           readOnly={isContractSkillId(activeSkill.id)}
           onEdit={() => onEdit(activeSkill.id)}
           onDelete={() => onDelete(activeSkill.id)}
@@ -320,7 +319,7 @@ export const SkillsView = () => {
           }}
           action={pendingDependents.action}
           targetName={skillDisplayName(pendingDependents.skill)}
-          dependents={pendingDependents.dependents}
+          dependentCount={pendingDependents.dependents.length}
           onConfirm={confirmPendingDependents}
         />
       )}

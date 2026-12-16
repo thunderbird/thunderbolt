@@ -58,7 +58,6 @@ type RuntimeProbe = {
   readonly saved: CliConfig[]
   readonly calls: {
     producer: number
-    promptObservation: number
     sessionAuthenticationRequired: number
     dispose: number
   }
@@ -112,9 +111,6 @@ const createObservedBinding = (
     piModel: faux.getModel(),
     install: (models) => models.setProvider(faux.provider),
     attach: () => () => {},
-    observePromptError: async () => {
-      calls.promptObservation += 1
-    },
     dispose: async () => {
       calls.dispose += 1
       disposed.resolve()
@@ -125,7 +121,7 @@ const createObservedBinding = (
 /** Builds a real ProviderRuntime around observable binding producers and persistence. */
 const createRuntimeProbe = async (provenance: ParityProvenance): Promise<RuntimeProbe> => {
   const saved: CliConfig[] = []
-  const calls = { producer: 0, promptObservation: 0, sessionAuthenticationRequired: 0, dispose: 0 }
+  const calls = { producer: 0, sessionAuthenticationRequired: 0, dispose: 0 }
   const disposed = Promise.withResolvers<void>()
   const selection = selectionFor(provenance)
   const dependencies: ProviderRuntimeDependencies = {
@@ -197,7 +193,7 @@ const harnessConfig: HarnessConfig = {
   thinking: 'off',
 }
 
-/** Drives the direct path through the shared HarnessRuntime prompt observer. */
+/** Drives the direct path through the shared HarnessRuntime. */
 const runDirectPrompt = async (probe: RuntimeProbe): Promise<void> => {
   const binding = await probe.runtime.prepare(probe.selection)
   const harness = await createHarnessRuntime(harnessConfig, binding)
@@ -290,12 +286,12 @@ describe('direct and ACP ProviderRuntime parity', () => {
     test(`${provenance} ignores synthetic prompt status with identical direct/ACP behavior`, async () => {
       const direct = await createRuntimeProbe(provenance)
       await runDirectPrompt(direct)
-      expect(direct.calls).toMatchObject({ producer: 1, promptObservation: 1, dispose: 1 })
+      expect(direct.calls).toMatchObject({ producer: 1, dispose: 1 })
       expectNoEvidenceMutation(direct, provenance)
 
       const acp = await createRuntimeProbe(provenance)
       await runAcpPrompts(acp)
-      expect(acp.calls).toMatchObject({ producer: 1, promptObservation: 1, dispose: 1 })
+      expect(acp.calls).toMatchObject({ producer: 1, dispose: 1 })
       expectNoEvidenceMutation(acp, provenance)
     })
   }

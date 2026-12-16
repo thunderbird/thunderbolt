@@ -2176,3 +2176,34 @@ describe('analytics opt-in (`data_collection` ships on)', () => {
     },
   )
 })
+
+// A missing value means on (`savedMemoriesDefault`), so reconcile must never write a row that could outvote the user.
+describe('Saved memories ships no value (`memory_enabled`)', () => {
+  const recallKeys = ['memory_enabled', 'session_history_enabled', 'memory_default_notice_seen']
+
+  const storedRow = (key: string) => getDb().select().from(settingsTable).where(eq(settingsTable.key, key)).get()
+
+  /** Put the account's settings marker one version behind the bundle, as the next default bump does. */
+  const rewindSettingsMarker = () =>
+    getDb()
+      .update(settingsTable)
+      .set({ value: String(defaultSettingsVersion - 1) })
+      .where(eq(settingsTable.key, 'defaults_version.settings'))
+
+  test('writes no recall row for a new account or through a default bump', async () => {
+    await reconcileDefaults(getDb())
+    await rewindSettingsMarker()
+    await reconcileDefaults(getDb())
+    for (const key of recallKeys) {
+      expect(await storedRow(key)).toBeUndefined()
+    }
+  })
+
+  test.each(['true', 'false'] as const)('leaves an explicit %s untouched through a default bump', async (value) => {
+    await reconcileDefaults(getDb())
+    await updateSettings(getDb(), { memory_enabled: value })
+    await rewindSettingsMarker()
+    await reconcileDefaults(getDb())
+    expect((await storedRow('memory_enabled'))?.value).toBe(value)
+  })
+})

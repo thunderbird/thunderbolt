@@ -54,7 +54,7 @@ const bootLocale = getActiveLocale()
 document.documentElement.lang = bootLocale
 void activateLocale(bootLocale)
 
-// After an update+relaunch, the WebView may restore a stale route (e.g. /waitlist
+// After an update+relaunch, the WebView may restore a stale route (e.g. /sign-in
 // verify screen). Detect this and force a clean start at root.
 const redirecting = handlePostUpdateRedirect()
 

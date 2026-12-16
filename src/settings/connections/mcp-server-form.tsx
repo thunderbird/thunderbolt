@@ -258,7 +258,7 @@ export const McpServerForm = ({
 
       <div className="flex-1">
         {mode === 'simple' ? (
-          <div className="grid grid-cols-1 gap-4 pt-4 pb-2">
+          <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
             <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="name">
                 <Trans>Name</Trans>
@@ -406,7 +406,7 @@ export const McpServerForm = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 pt-4 pb-2">
+          <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
             <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="json-config">
                 <Trans>Servers JSON</Trans>

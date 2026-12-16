@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Session } from '@/contexts/auth-context'
+import { getAppVersion } from '@/lib/app-version'
 import { getPlatform } from '@/lib/platform'
 import type { ThunderboltUIMessage } from '@/types'
 import { debugTranscriptClientPayloadTargetBytes } from '@shared/debug-transcript-contract'
@@ -130,7 +131,7 @@ export const buildDebugTranscriptPayload = ({
   threadId,
   messages,
   authSession,
-  appVersion = import.meta.env.VITE_APP_VERSION ?? 'unknown',
+  appVersion = getAppVersion() ?? 'unknown',
   platform = getPlatform(),
   capturedAt = new Date().toISOString(),
 }: BuildDebugTranscriptPayloadInput): DebugTranscriptPayloadV1 => {

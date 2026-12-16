@@ -7,6 +7,7 @@ import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { Elysia } from 'elysia'
+import { targetErrorHeader } from '@shared/proxy-protocol'
 import { createUniversalProxyRoutes } from './routes'
 
 // Deterministic DNS resolver injected as a `createUniversalProxyRoutes` dep —
@@ -398,6 +399,7 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/resource'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
   })
 
   it('returns 400 when DNS times out on the initial hop', async () => {
@@ -405,8 +407,33 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://slow-dns.example.com/resource'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(400)
+    expect(res.headers.has(targetErrorHeader)).toBe(false)
     expect(mockFetch).not.toHaveBeenCalled()
   }, 10_000)
+
+  it("marks a target whose domain does not exist as the target's failure", async () => {
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo ENOTFOUND invented.example.com'), { code: 'ENOTFOUND' })),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://invented.example.com/x', { method: 'GET' })))
+    expect(res.status).toBe(400)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("marks a blocked first hop as the target's failure, but not a failing resolver", async () => {
+    mockDnsLookup.mockImplementationOnce(() => Promise.resolve([{ address: '10.0.0.1', family: 4 }]))
+    const blocked = await drain(await app.handle(proxyRequest('https://internal.example.com/x', { method: 'GET' })))
+    expect(blocked.status).toBe(400)
+    expect(blocked.headers.get(targetErrorHeader)).toBe('true')
+
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo EAI_AGAIN example.com'), { code: 'EAI_AGAIN' })),
+    )
+    const resolverDown = await drain(await app.handle(proxyRequest('https://example.com/x', { method: 'GET' })))
+    expect(resolverDown.status).toBe(400)
+    expect(resolverDown.headers.has(targetErrorHeader)).toBe(false)
+  })
 
   // ---------------------------------------------------------------------------
   // Redirect behaviour
@@ -506,6 +533,7 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/start'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
     expect(mockFetch).toHaveBeenCalledTimes(6)
   })
 

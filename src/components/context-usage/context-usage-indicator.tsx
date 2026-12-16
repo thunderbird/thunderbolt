@@ -45,6 +45,8 @@ export const ContextUsageIndicator = ({
   const formatters = useFormatters()
   const hasUsage = usedTokens !== null && usedTokens >= 0 && maxTokens !== null && maxTokens > 0
   const percentage = hasUsage ? Math.min((usedTokens / maxTokens) * 100, 100) : 0
+  const roundedPercentage = Math.round(percentage)
+  const percentageText = hasUsage && usedTokens > 0 ? formatters.percent(roundedPercentage / 100) : null
   const usedTokensLabel = formatters.compactNumber(usedTokens ?? 0)
   const maxTokensLabel = formatters.compactNumber(maxTokens ?? 0)
 
@@ -69,7 +71,8 @@ export const ContextUsageIndicator = ({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={t`Context usage`}
+                // Names the percentage the ring shows, so assistive tech and voice control can read the value.
+                aria-label={percentageText ? t`${percentageText} of context used` : t`Context usage`}
                 aria-busy={pending}
                 className="flex h-[var(--touch-height-control)] min-w-[var(--touch-height-control)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >

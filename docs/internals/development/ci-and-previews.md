@@ -88,7 +88,10 @@ license-check).
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
   one of `main`'s `backend-tests` runs: each is a separate process with its own seed, which `bun test`
-  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added.
+  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added and
+  `TEST_POSTGRES_URL` pointing at a Postgres, as the job's is: without it the Postgres suites skip,
+  the run holds different tests and the seed no longer gives the job's order. The full command is in
+  [backend/docs/testing.md](../../../backend/docs/testing.md).
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the

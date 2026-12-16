@@ -55,8 +55,6 @@ Not what it stores. End-to-end encryption (E2EE) is always on, so the server hol
 | Custom agent names, URLs, and descriptions    |                                                  |
 | Setting values                                |                                                  |
 
-End-to-end encryption is in preview. It has not yet had a cryptography audit.
-
 ### Does my data leave my network?
 
 Sync and authentication stay inside your deployment, and prompts go wherever your chosen model lives. Web search reaches an external search provider, and only when the deployment sets `EXA_API_KEY` and the user leaves the **Thunderbolt** connection switched on.

@@ -3,8 +3,6 @@
 What Thunderbolt stores, what leaves your infrastructure, and what you can and cannot see as the
 operator of a deployment.
 
-> **End-to-end encryption is a preview feature** and has not had a cryptography audit.
-
 ## The short version
 
 Conversations live on each device first, and reach your server only once sync is on for that device.
@@ -87,7 +85,6 @@ request.
 - Rows synced in plain text before a deployment upgraded to always-on encryption are not
   re-encrypted. See the [upgrade note](../self-hosting/configuration.md#encryption).
 - A user is capped at 10 trusted devices per account when one device approves another and when a bridge or CLI device is added. Recovering with the recovery phrase or a passkey can go past it.
-- No cryptography audit yet.
 
 > With [organizational key escrow](../self-hosting/configuration.md#organizational-key-escrow) on,
 > each account key is also sealed to your organization's public key when it is created or replaced,

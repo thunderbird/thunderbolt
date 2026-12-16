@@ -14,6 +14,20 @@ We recommend OIDC wherever you have the choice. Both SSO modes put sign-in and a
 
 Every deployment path (Docker Compose, Kubernetes, AWS) ships with `oidc` set and a Keycloak container preloaded with a realm and a `demo@thunderbolt.io` / `demo` user, so sign-in works on first boot. Replace that with your own provider before real users arrive.
 
+The bundled realm has self-registration turned off, so only users an operator creates in Keycloak can sign in. This matters because SSO does not use the waitlist: Thunderbolt creates an account the first time anyone the identity provider vouches for signs in.
+
+## Existing bundled realms
+
+Earlier releases shipped the bundled realm with self-registration turned on, which let anyone who could reach the Keycloak sign-in page create an account and sign in to Thunderbolt.
+
+[Keycloak skips its startup import for a realm that already exists](https://www.keycloak.org/server/importExport), so upgrading does not change a running realm, whether you update the image, the realm file or the Helm values. Close it by hand:
+
+1. In the Keycloak admin console, select the **thunderbolt** realm, open **Realm settings → Login**, and turn off **User registration**.
+2. Under **Users**, look for accounts you did not create. Disable or delete them in Keycloak.
+3. Disabling a Keycloak user stops new SSO sign-ins, but not access Thunderbolt has already issued: sessions, personal access tokens, and passkeys, which sign in without Keycloak. As an organization admin, open **Members** in the admin screens and choose **Block** for each of those accounts. Blocking deletes their sessions and refuses every way back in until an admin unblocks them.
+
+If your Keycloak keeps its database inside the container (the Docker Compose and Helm defaults), recreating the container after upgrading imports the new realm instead: `docker compose up -d --force-recreate keycloak` on Docker Compose, or `kubectl rollout restart deployment/keycloak -n thunderbolt` on Kubernetes. That discards every user and setting in that Keycloak, so recreate your users afterward. Step 3 still applies.
+
 ## The mode is set in two places
 
 | Where     | Setting                             | Values                                        |
@@ -153,7 +167,7 @@ On Docker Compose, delete the `keycloak` service from the Compose file and set y
 
 The AWS stack installs that same chart only when you set `platform` to `k8s`. On the default Fargate platform Keycloak runs as an ECS task from a prebuilt image whose realm, demo user included, is baked in at build time, so there is no `demoUserEnabled` to set: point `OIDC_*` at your own provider and remove the Keycloak service instead.
 
-> Whichever path you are on, the bundled Keycloak stores nothing outside its own container and re-imports its realm from a file on startup. Anything you configure in its admin console is lost when the container is replaced.
+> On the Docker Compose, Helm and standalone Fargate defaults, the bundled Keycloak stores nothing outside its own container and re-imports its realm from a file on startup. Anything you configure in its admin console is lost when the container is replaced. The shared Pulumi preview stack is the exception: it keeps Keycloak in PostgreSQL, so a restart does not re-import the realm. Change that realm in the admin console, as in [Existing bundled realms](#existing-bundled-realms).
 
 ## Email sign-in codes
 

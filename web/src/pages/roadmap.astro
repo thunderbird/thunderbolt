@@ -1,0 +1,184 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+import MarketingLayout from '../layouts/MarketingLayout.astro';
+import { timeline } from '../data/timeline';
+import Valley from '../components/roadmap/Valley.astro';
+---
+
+<MarketingLayout
+  title="Roadmap · Thunderbolt"
+  currentPage="Roadmap"
+  description="Explore the features we’re planning and considering for Thunderbolt, with target quarters and short descriptions."
+>
+  <main id="main-content" class="spark-shell spark-editorial">
+    <header class="vista">
+      <h1 class="spark-editorial-title">Roadmap</h1>
+      <Valley />
+    </header>
+
+    <div class="route">
+      {timeline.map(({ id, label, features }) => (
+        <section id={id} aria-labelledby={`${id}-title`}>
+          <div class="period">
+            <h2 id={`${id}-title`}>{label}</h2>
+            <span>{features.length} {features.length === 1 ? 'feature' : 'features'}</span>
+          </div>
+          <div class="entries">
+            {features.map((feature) => (
+              <details id={feature.id}>
+                <summary>
+                  {feature.title}
+                  <svg class="toggle" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+                    <path d="M2 9h14" />
+                    <path d="M9 2v14" />
+                  </svg>
+                </summary>
+                <p>{feature.description}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  </main>
+</MarketingLayout>
+
+<style>
+  .vista {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 18px;
+  }
+  h1 {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+  }
+  .route {
+    --rail: 26.5%;
+    --gap: clamp(30px, 3vw, 42px);
+    --accent: var(--spark-red);
+    margin-top: 40px;
+    position: relative;
+  }
+  .route::before {
+    content: '';
+    position: absolute;
+    top: 40px;
+    left: var(--rail);
+    width: 1px;
+    bottom: 0;
+    background: linear-gradient(var(--spark-amber), var(--spark-amber-soft) 700px, var(--spark-border-strong) calc(100% - 90px), transparent);
+  }
+  section {
+    display: grid;
+    grid-template-columns: var(--rail) 1fr;
+    align-items: start;
+    scroll-margin-top: 24px;
+  }
+  section + section { margin-top: 40px; }
+  .period {
+    position: sticky;
+    top: 20px;
+    margin: 22px var(--gap) 0 0;
+    text-align: right;
+  }
+  h2 {
+    margin: 0 0 6px;
+    font-size: clamp(24px, 2.65vw, 34px);
+    font-weight: 500;
+    letter-spacing: -.05em;
+    line-height: 1.2;
+  }
+  .period span {
+    color: var(--spark-muted);
+    font-size: 13px;
+  }
+  .entries {
+    margin-left: var(--gap);
+  }
+  details { scroll-margin-top: 12px; }
+  details + details { border-top: 1px solid var(--spark-border); }
+  summary {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    list-style: none;
+    min-height: 84px;
+    padding-block: 18px;
+    cursor: pointer;
+    font-size: clamp(18px, 1.75vw, 22px);
+    font-weight: 530;
+    line-height: 1.35;
+    letter-spacing: -.035em;
+    transition: color .18s;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid var(--spark-red); outline-offset: 5px; }
+  summary::before {
+    content: '';
+    position: absolute;
+    left: calc(.5px - var(--gap));
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1px solid var(--spark-amber);
+    background: var(--spark-background);
+    box-shadow: 0 0 0 4px var(--spark-background);
+  }
+  details[open] summary::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .toggle {
+    color: var(--spark-muted);
+    flex: none;
+  }
+  summary:is(:hover, :focus-visible), summary:is(:hover, :focus-visible) .toggle, details[open] .toggle {
+    color: var(--accent);
+  }
+  details[open] .toggle path:last-child { display: none; }
+  details p {
+    max-width: 62ch;
+    margin: -12px 32px 28px 0;
+    color: var(--spark-secondary);
+    font-size: 16px;
+    line-height: 1.7;
+    text-wrap: pretty;
+  }
+  @media (max-width: 960px) {
+    .route { --rail: 28%; }
+  }
+  @media (max-width: 760px) {
+    .vista { border-radius: 12px; }
+    .route { --rail: 10px; --gap: 24px; margin-top: 36px; }
+    .route::before { top: 20px; }
+    section { display: block; padding-left: calc(var(--rail) + var(--gap)); }
+    section + section { margin-top: 28px; }
+    .period { position: relative; top: auto; margin: 0; text-align: left; }
+    .period::before {
+      content: '';
+      position: absolute;
+      left: calc(.5px - var(--gap));
+      top: 17px;
+      width: 11px;
+      height: 11px;
+      background: var(--spark-red);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 0 4px var(--spark-background), 0 0 0 5px var(--spark-amber);
+    }
+    .period span { display: none; }
+    h2 { font-size: 28px; }
+    .entries { margin-left: 0; }
+    summary { min-height: 68px; font-size: 17px; gap: 10px; }
+    details p { margin: -6px 0 22px; font-size: 15px; }
+  }
+</style>

@@ -8,14 +8,17 @@ import { IconCircle } from '@/components/onboarding/icon-circle'
 import { Fingerprint } from 'lucide-react'
 import { ConfirmIdentityStep } from './confirm-identity-step'
 import { usePasskeyEnrollState } from './use-passkey-enroll-state'
+import { WizardStep, type WizardStepLayout } from '@/components/ui/wizard-step'
 
 type PasskeyEnrollStepProps = {
+  layout?: WizardStepLayout
+  isFinishing?: boolean
   /** Enroll the passkey to unlock sync; false creates a sign-in-only passkey. */
   unlocksSync: boolean
   /** Leaves the step — after enrolling, after skipping, or after a passkey that can't unlock sync. */
   onDone: () => void
   /** Reports an enrollment in flight, so the modal can't be closed mid-way. */
-  onBusyChange: (isBusy: boolean) => void
+  onBusyChange?: (isBusy: boolean) => void
 }
 
 /**
@@ -23,7 +26,13 @@ type PasskeyEnrollStepProps = {
  * devices, so they don't need approval from another device. With `unlocksSync`
  * off, it adds a passkey for sign-in only.
  */
-export const PasskeyEnrollStep = ({ unlocksSync, onDone, onBusyChange }: PasskeyEnrollStepProps) => {
+export const PasskeyEnrollStep = ({
+  unlocksSync,
+  onDone,
+  onBusyChange,
+  layout = 'inline',
+  isFinishing = false,
+}: PasskeyEnrollStepProps) => {
   const { hasPasskey, isLoading, status, enroll, onReauthenticated } = usePasskeyEnrollState({
     unlocksSync,
     onEnrolled: onDone,
@@ -31,72 +40,61 @@ export const PasskeyEnrollStep = ({ unlocksSync, onDone, onBusyChange }: Passkey
   })
 
   if (status === 'needs-reauth') {
-    return <ConfirmIdentityStep onConfirmed={onReauthenticated} onSkip={onDone} />
+    return <ConfirmIdentityStep onConfirmed={onReauthenticated} onSkip={onDone} layout={layout} />
   }
 
   return (
-    <div className="w-full flex flex-col">
-      <div className="text-center space-y-4">
+    <WizardStep
+      layout={layout}
+      icon={
         <IconCircle>
           <Fingerprint className="size-8 text-primary" />
         </IconCircle>
-        {unlocksSync ? (
-          <>
-            <h2 className="text-2xl font-bold">
-              <Trans>Unlock sync with a passkey</Trans>
-            </h2>
-            <p className="text-muted-foreground">
-              <Trans>
-                Turn on sync on new devices with just your passkey, no approval needed. Anyone with access to your
-                passkey can unlock your data.
-              </Trans>
-            </p>
-          </>
+      }
+      title={unlocksSync ? <Trans>Unlock sync with a passkey</Trans> : <Trans>Sign in faster next time</Trans>}
+      description={
+        unlocksSync ? (
+          <Trans>
+            Turn on sync on new devices with just your passkey, no approval needed. Anyone with access to your passkey
+            can unlock your data.
+          </Trans>
         ) : (
-          <>
-            <h2 className="text-2xl font-bold">
-              <Trans>Sign in faster next time</Trans>
-            </h2>
-            <p className="text-muted-foreground">
-              <Trans>
-                Use your fingerprint, face, or device PIN to sign in instead of an email code. Email sign-in still works
-                too.
-              </Trans>
-            </p>
-          </>
-        )}
-      </div>
-
-      <div className="pt-5 space-y-4">
-        {status === 'no-prf' && (
-          <p className="text-sm text-muted-foreground">
-            <Trans>
-              This passkey can sign you in, but it can&apos;t unlock sync. You can still approve new devices or use your
-              recovery phrase.
-            </Trans>
-          </p>
-        )}
-        {status === 'error' && (
-          <p className="text-sm text-destructive">
-            <Trans>Couldn&apos;t set up the passkey. Please try again.</Trans>
-          </p>
-        )}
-
-        {status === 'no-prf' ? (
-          <Button className="w-full" onClick={onDone}>
+          <Trans>
+            Use your fingerprint, face, or device PIN to sign in instead of an email code. Email sign-in still works
+            too.
+          </Trans>
+        )
+      }
+      actions={
+        status === 'no-prf' || status === 'enrolled' ? (
+          <Button onClick={onDone} isLoading={isFinishing}>
             <Trans>Continue</Trans>
           </Button>
         ) : (
           <>
-            <Button className="w-full" onClick={enroll} isLoading={status === 'working'} disabled={isLoading}>
-              {hasPasskey ? <Trans>Use passkey</Trans> : <Trans>Create passkey</Trans>}
-            </Button>
-            <Button variant="ghost" className="w-full" onClick={onDone} disabled={status === 'working'}>
+            <Button variant="ghost" onClick={onDone} disabled={status === 'working' || isFinishing}>
               <Trans>Not now</Trans>
             </Button>
+            <Button onClick={enroll} isLoading={status === 'working'} disabled={isLoading || isFinishing}>
+              {hasPasskey ? <Trans>Use passkey</Trans> : <Trans>Create passkey</Trans>}
+            </Button>
           </>
-        )}
-      </div>
-    </div>
+        )
+      }
+    >
+      {status === 'no-prf' && (
+        <p className="text-center text-sm text-muted-foreground">
+          <Trans>
+            This passkey can sign you in, but it can&apos;t unlock sync. You can still approve new devices or use your
+            recovery phrase.
+          </Trans>
+        </p>
+      )}
+      {status === 'error' && (
+        <p role="alert" className="text-center text-sm text-destructive">
+          <Trans>Couldn&apos;t set up the passkey. Please try again.</Trans>
+        </p>
+      )}
+    </WizardStep>
   )
 }

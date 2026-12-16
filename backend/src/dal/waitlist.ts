@@ -19,7 +19,7 @@ export const getWaitlistByEmail = async (database: typeof DbType, email: string)
 export const createWaitlistEntry = async (
   database: typeof DbType,
   entry: { id: string; email: string; status: 'pending' | 'approved' },
-) => database.insert(waitlist).values(entry).onConflictDoNothing()
+) => database.insert(waitlist).values(entry).onConflictDoNothing().returning()
 
 /** Approve a waitlist entry by ID. */
 export const approveWaitlistEntry = async (database: typeof DbType, id: string) =>

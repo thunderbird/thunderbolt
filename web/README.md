@@ -6,6 +6,7 @@ The public web surfaces for Thunderbolt, unified as a single Astro project:
 - **Privacy** — `/privacy`, privacy choices and confidential inference
 - **Enterprise** — `/enterprise`, the organization and self-hosting overview
 - **Contact** — `/contact` (a React island wrapped in an Astro page). `/announcing-thunderbolt` is a redirect to `/blog/mozilla-introduces-thunderbolt`, configured in `redirects` in `astro.config.mjs`
+- **Roadmap** — `/roadmap/`, the quarterly feature timeline
 - **Blog** — `/blog/*` (`src/content/blog/`)
 - **Docs** — `/docs/*` (Starlight). The content is not in this directory: `src/loaders/repo-docs-loader.ts` walks the repo-root `/docs/` tree so GitHub and the docs site share one source of truth
 
@@ -13,9 +14,10 @@ The public web surfaces for Thunderbolt, unified as a single Astro project:
 
 - Astro 7 (with `@astrojs/react` for marketing islands, `@astrojs/starlight` for docs)
 - Tailwind 4 via `@tailwindcss/vite`
-- Docs styling is hand-rolled: `src/styles/starlight.css` plus `Head`, `Header`, `PageTitle`, `PageSidebar`, `MobileMenuToggle`, and `ThemeSelect` overrides in `src/components/starlight/`, wired up in `astro.config.mjs`
-- Blog and docs share Spark’s palette (`src/styles/spark-palette.css`), editorial styles (`src/styles/spark-editorial.css`), and navigation (`SparkHeader` and `spark-chrome.css`). Docs retain Starlight search and sidebar navigation. Blog posts retain their canonical Markdown content and use `BlogPost.astro` for the reading layout.
-- Spark, blog, docs, enterprise, and contact share system-based light/dark mode through `src/components/site-theme/`. `ThemeProvider.astro` applies the OS palette before first paint and follows OS changes. Only development builds show a theme toggle and honor the saved `starlight-theme` preview preference; production ignores saved overrides. New themed layouts must include this provider, and colors belong in `spark-palette.css`.
+- Docs styling is hand-rolled: `src/styles/starlight.css` plus `Head`, `Header`, `PageFrame`, `PageTitle`, `PageSidebar`, `MobileMenuToggle`, and `ThemeSelect` overrides in `src/components/starlight/`, wired up in `astro.config.mjs`
+- The homepage, roadmap, blog, and other public pages use `MarketingLayout.astro`. It shares `SiteFrame.astro` with Starlight’s `PageFrame.astro` override for the page background and footer. All pages use `SparkHeader`. Home and Download render it alongside their installer picker to share release state. Docs keep Starlight search and navigation. Blog posts use `BlogPost.astro` for the reading layout.
+- Use the [`thunder-roadmap` skill](../.agents/skills/thunder-roadmap/SKILL.md) to compare `src/data/timeline.ts` with Thunderbolt projects labeled `Public Roadmap` in Linear. Group target dates by calendar quarter in one timeline, with undated projects under Unscheduled.
+- All public pages share system-based light/dark mode through `src/components/site-theme/`. `ThemeProvider.astro` applies the OS palette before first paint and follows OS changes. Only development builds show a theme toggle and honor the saved `starlight-theme` preview preference; production ignores saved overrides. New themed layouts must include this provider, and colors belong in `spark-palette.css`.
 - Spark’s product demos use `ProductDemo`, backed by `product-demos.ts`. H.264 videos live in `public/videos/marketing/`; WebP posters in `public/images/marketing/screenshots/`. Only the selected client and theme loads a video. Playback pauses outside the viewport or in a background tab, respects reduced motion, and offers a keyboard-accessible play/pause button. Posters use `<picture>` for production OS themes and CSS for development overrides.
 - Fontsource for self-hosted fonts (Lora for marketing and blog headings, Mozilla Headline for the wordmark, Inter for body text and docs), imported in `src/styles/tokens.css`. The shared tokens mirror the app’s warm palette and amber-to-raspberry brand gradient
 
@@ -30,6 +32,7 @@ bun run test         # isolated website tests
 bun run test:coverage
 bun run typecheck    # Astro types + TypeScript
 bun run build        # static output in ./dist
+bun test ./test/roadmap.test.ts --timeout 5000  # rendered site checks after bun run build
 bun run preview      # serve the build locally
 ```
 
@@ -37,7 +40,7 @@ bun run preview      # serve the build locally
 
 Spark is the production homepage at `/`, with shared components in `src/components/marketing/spark/`. The old `/designs/spark` preview redirects to `/`; the alternate concepts and font explorer are excluded from the production site.
 
-The shared header shows Privacy, Enterprise, and Docs directly when space permits. Links progressively move into More on narrower screens; Blog and Contact always live there. Add destinations to `primaryPages` or `morePages` in `spark-header.tsx`, with paired visibility rules in `spark-chrome.css` for any new primary link. Download and community destinations live in `src/data/website-product.ts`; public mobile store URLs are still pending.
+The shared header shows Privacy, Enterprise, and Docs directly when space permits. Links progressively move into More on narrower screens. The menu is called Explore below 40rem and always includes Roadmap, Blog, and Contact. Add destinations to `primaryPages` or `morePages` in `spark-header.tsx`, with paired visibility rules in `spark-chrome.css` for any new primary link. Download and community destinations live in `src/data/website-product.ts`; public mobile store URLs are still pending.
 
 ## Deploys
 

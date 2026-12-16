@@ -2,17 +2,61 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useChatStore } from '@/chats/chat-store'
 import { useObjectView } from '@/content-view/context'
 import { useAutoScroll } from '@/hooks/use-auto-scroll'
 import { type ReasoningGroupItem, type ToolOrDynamicToolUIPart } from '@/lib/assistant-message'
+import { parseToolOutput } from '@/lib/tool-output'
 import { computeWallClockTime } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
-import { type ReasoningUIPart } from 'ai'
+import { getToolName, type ReasoningUIPart } from 'ai'
 import { CheckIcon, Loader2 } from 'lucide-react'
+import { z } from 'zod'
 import { Expandable } from '../ui/expandable'
 import { ReasoningDisplay } from './reasoning-display'
 import { ReasoningGroupTitle } from './reasoning-group-title'
 import { ReasoningItem } from './reasoning-item'
+
+const savedSkill = z.object({ skill: z.object({ name: z.string() }) })
+
+/** A create or update result: the tool returns it as JSON text, which the Pi harness wraps in its result envelope. */
+const savedSkillOutput = z.union([
+  savedSkill,
+  z
+    .string()
+    .transform((text, ctx) => {
+      try {
+        return JSON.parse(text) as unknown
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'not JSON' })
+        return z.NEVER
+      }
+    })
+    .pipe(savedSkill),
+])
+
+/** The skill a finished skill-tool call read or wrote, which its row opens in the skill panel rather than as raw output. */
+const touchedSkillName = (part: ReasoningGroupItem): string | null => {
+  if (part.type !== 'tool') {
+    return null
+  }
+  const tool = part.content as ToolOrDynamicToolUIPart
+  if (tool.state !== 'output-available') {
+    return null
+  }
+  const name = (value: unknown) => (typeof value === 'string' ? value : null)
+  switch (getToolName(tool)) {
+    case 'get_skill':
+    case 'view_skill':
+      return name((tool.input as { name?: unknown } | undefined)?.name)
+    // The saved slug, which after a rename is no longer the one the call named.
+    case 'create_skill':
+    case 'update_skill':
+      return parseToolOutput(savedSkillOutput, tool)?.skill.name ?? null
+    default:
+      return null
+  }
+}
 
 type ReasoningGroupProps = {
   parts: ReasoningGroupItem[]
@@ -101,7 +145,14 @@ export const ReasoningGroup = ({
               <ReasoningItem
                 key={index}
                 part={part}
-                onClick={() => openObjectSidebar(part.content as ToolOrDynamicToolUIPart | ReasoningUIPart, mcpTools)}
+                onClick={() => {
+                  const skillName = touchedSkillName(part)
+                  const chatId = useChatStore.getState().currentSessionId
+                  if (skillName && chatId && useChatStore.getState().requestSkillView(chatId, skillName)) {
+                    return
+                  }
+                  openObjectSidebar(part.content as ToolOrDynamicToolUIPart | ReasoningUIPart, mcpTools)
+                }}
                 reasoningTime={reasoningTime?.[part.id]}
                 isGroupReasoning={isGroupReasoning}
                 mcpTools={mcpTools}

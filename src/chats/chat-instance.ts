@@ -56,6 +56,7 @@ import {
   isContentRejectionError,
   isContextOverflowError,
   isRateLimitError,
+  isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
 import type { HttpClient } from '@/lib/http'
@@ -66,6 +67,7 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import type { ChatMessage, Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
 import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { Chat } from '@ai-sdk/react'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
@@ -1210,8 +1212,9 @@ export const createChatInstance = (
         return
       }
 
-      // A model that rejects tools rejects the identical retry too.
-      if (isToolSupportRejectionError(lastError)) {
+      // A model that rejects tools rejects the identical retry too, and so does a
+      // window too small for the instructions and tools.
+      if (isToolSupportRejectionError(lastError) || isContextWindowTooSmallError(lastError)) {
         markRetriesExhausted(finishedTurn)
         return
       }
@@ -1435,7 +1438,7 @@ export const createChatInstance = (
     const messagesToCompact = sourceMessages.slice(0, boundaryIndex + 1)
     const lastMessage = messagesToCompact.at(-1)
     if (!lastMessage) {
-      throw new Error('Nothing to compact')
+      throw new NothingToCompactError()
     }
     const controller = new AbortController()
     compaction.controller = controller
@@ -1548,6 +1551,8 @@ export const createChatInstance = (
     // dialog on screen awaiting an answer the cancelled turn will never use.
     // No-ops when nothing is pending.
     useChatStore.getState().resolvePendingPermission(id, { outcome: { outcome: 'cancelled' } })
+    // Likewise a skill deletion the agent asked for: confirming it after Stop would change the library behind a finished reply.
+    useChatStore.getState().cancelSkillDeletes(id)
     if (inFlight) {
       // Tearing the turn down is asynchronous — an ACP `session/cancel` is a
       // round-trip, and the in-browser harness has to unwind its loop — so the

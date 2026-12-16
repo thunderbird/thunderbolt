@@ -369,7 +369,12 @@ describe('SAML Integration', () => {
       await claimEmailDomain(existing.email)
       await signInThroughIdp(existing.email)
 
-      const [success] = (await signInEvents(existing.id)).filter((event) => event.outcome === 'success').slice(-1)
+      // Creating the existing user also writes an email-code sign-in. SQL row order is unspecified.
+      const successes = (await signInEvents(existing.id)).filter(
+        (event) => event.outcome === 'success' && event.connectionId === 'sso',
+      )
+      expect(successes).toHaveLength(1)
+      const [success] = successes
       expect(success).toMatchObject({ connectionId: 'sso', metadata: { method: 'saml' } })
       expect((success.metadata as { sessionId?: string }).sessionId).toBeString()
 

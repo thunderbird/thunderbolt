@@ -52,6 +52,10 @@ Version numbers are not frozen, either. The images are rebuilt and republished u
 >
 > The Helm chart ships `latest` as its default image tag with a pull policy of `IfNotPresent`. On a node that already holds an image tagged `latest`, an upgrade will reuse the old one and appear to do nothing. This is the most common cause of "the upgrade ran but nothing changed".
 
+## Bundled Keycloak registration
+
+New bundled Keycloak realms have self-registration turned off. An existing realm keeps the setting it was created with, because Keycloak skips its startup import for a realm that already exists, so upgrading does not close it. Turn off **User registration** by hand and block any accounts you did not create, as described in [Existing bundled realms](./authentication.md#existing-bundled-realms).
+
 ## Single sign-on changes
 
 If you run SAML or OIDC and upgrade to a release after 0.1.144, four things change. The [rate limiting changes](#rate-limiting-changes) below apply to you as well.

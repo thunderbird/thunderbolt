@@ -207,6 +207,7 @@ export const useSignInFormState = ({
         otp: value,
         challengeToken: state.challengeToken,
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: () => {
           attempt.commit()
           if (attempt.isCurrent()) {
@@ -252,6 +253,7 @@ export const useSignInFormState = ({
       }
       await signInWithPasskey(authClient, {
         signal: attempt.signal,
+        onSyncSignIn: attempt.commit,
         onAuthenticated: () => {
           attempt.commit()
           if (attempt.isCurrent()) {

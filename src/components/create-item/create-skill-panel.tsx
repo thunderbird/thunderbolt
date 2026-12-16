@@ -90,11 +90,11 @@ export const CreateSkillPanel = ({ open, onClose, onCloseComplete, initialName, 
     onClose()
   }
 
-  const handleSubmit = async (values: SkillFormValues) => {
+  const handleSubmit = async (values: SkillFormValues, changed: Partial<SkillFormValues>) => {
     try {
       if (activeSkill) {
-        await updateSkill({ id: activeSkill.id, patch: values })
-        trackSkillEvent('skill_edited', { renamed: values.name !== activeSkill.name })
+        await updateSkill({ id: activeSkill.id, patch: changed })
+        trackSkillEvent('skill_edited', { renamed: changed.name !== undefined })
       } else {
         await createSkillTracked(values)
       }

@@ -2,12 +2,33 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/* The app locks page scrolling (html, body { overflow: hidden } in
-   src/index.css) because it renders inside its own scroll containers. The
-   Storybook preview iframe relies on body scrolling — docs pages and tall
-   stories are unscrollable otherwise. Imported after ../src/index.css so
-   these equal-specificity rules win the cascade. */
-html,
+/* The app locks the viewport (html, body { overflow: hidden } in
+   src/index.css) and hides every scrollbar, because the product scrolls
+   inside its own containers. The preview iframe is the scroll container
+   for docs pages and tall stories. A plain `body` rule loses to the mobile
+   lock (`:root:not(.force-desktop) body` under 768px) — the width used to
+   check the mobile tokens — so these overrides have to win outright.
+
+   Body stays overflow: visible. If it is also a scroll container, the wheel
+   lands on a box that does not overflow, and overscroll-behavior: none on
+   html/body refuses to pass that gesture to the viewport. Dragging the
+   scrollbar still works, because that scrollbar belongs to the viewport. */
+html {
+  height: auto !important;
+  overflow: auto !important;
+  overscroll-behavior: auto !important;
+  scrollbar-width: thin;
+  -ms-overflow-style: auto;
+}
+
 body {
-  overflow: auto;
+  height: auto !important;
+  overflow: visible !important;
+  overscroll-behavior: auto !important;
+}
+
+html::-webkit-scrollbar {
+  display: block;
+  width: 10px;
+  height: 10px;
 }

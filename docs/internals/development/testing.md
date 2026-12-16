@@ -452,13 +452,16 @@ See [CI and previews](ci-and-previews.md) for the remaining risk.
 
 ### Preview Smoke
 
-A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, signs in as the Keycloak demo user, and checks that chat opens.
+A separate suite runs against a deployed preview rather than local servers. [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) drives [`e2e/preview-smoke.spec.ts`](../../../e2e/preview-smoke.spec.ts) at the `app-pr-N` and `api-pr-N` services: it waits for API health, checks that Keycloak refuses self-registration, signs in as the Keycloak demo user, and checks that chat opens.
+
+`PREVIEW_AUTH_URL` is required and names the trusted Keycloak origin independently of the PR-built app. Before inspecting the sign-in form, the smoke checks that the browser reached that origin under `/realms/thunderbolt/`, and that the form posts to the same origin. A fake Keycloak page served by the preview app cannot pass the registration check.
 
 The `smoke` job in [`.github/workflows/preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml) runs it after a successful preview deploy and reports a check on the PR. It is deliberately not a required check, so preview infrastructure trouble does not block a merge.
 
 ```sh
 PREVIEW_APP_URL=https://app-pr-N.preview.thunderbolt.io \
 PREVIEW_API_URL=https://api-pr-N.preview.thunderbolt.io \
+PREVIEW_AUTH_URL=https://auth.shared.preview.thunderbolt.io \
 bun run e2e:preview
 ```
 

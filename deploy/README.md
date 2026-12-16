@@ -90,7 +90,7 @@ deploy/
     security-headers.conf   # Shared nginx security-header snippet, included by nginx.conf.template
     marketing-nginx.conf.template  # Marketing/docs site nginx; caches the latest desktop release from GitHub
     powersync-config.yaml   # Sync rules + replication config
-    keycloak-realm.json     # Thunderbolt realm + demo user
+    keycloak-realm.json     # Thunderbolt realm (self-registration off) + demo user
   k8s/                      # Helm chart
     Chart.yaml
     values.yaml
@@ -173,7 +173,7 @@ docker compose down -v       # Stop containers + delete volumes (full reset)
 - **Startup order**: Postgres and Keycloak start first (with health checks). Backend waits for both. PowerSync waits for Postgres (it uses the `powersync_storage` database on the same instance for bucket storage).
 - **Backend entrypoint**: `docker/backend-entrypoint.sh` polls Postgres until it's ready, then starts the server, which applies pending migrations before it accepts traffic.
 - **Admin server**: `admin-backend` runs the same image as `entrypoint.sh admin`. It applies no migrations, so it waits for the backend's health check, which passes only once the server listens, after migrating.
-- **Keycloak**: Auto-imports `config/keycloak-realm.json` on first boot, creating the `thunderbolt` realm, `thunderbolt-app` OIDC client, and a demo user.
+- **Keycloak**: Auto-imports `config/keycloak-realm.json` on first boot, creating the `thunderbolt` realm, `thunderbolt-app` OIDC client, and a demo user. Self-registration is turned off.
 - **PowerSync**: Uses `config/powersync-config.yaml` for sync rules. Connects to Postgres via a dedicated `powersync_role` with replication privileges.
 
 ---
@@ -652,6 +652,7 @@ The PowerSync JWT secret is long rather than friendly because the backend reject
 The realm `thunderbolt` is auto-imported from `config/keycloak-realm.json` on first boot:
 
 - OIDC client: `thunderbolt-app` (confidential)
+- Self-registration is turned off. An existing realm keeps its old setting after an upgrade, because startup imports skip existing realms; see [Existing bundled realms](../docs/self-hosting/authentication.md#existing-bundled-realms).
 - Demo user: `demo@thunderbolt.io` / `demo`
 - Admin console at `/admin` on the Keycloak service itself — the images set no `KC_HTTP_RELATIVE_PATH`, so Keycloak serves from the root. Under Docker Compose that is http://localhost:8180/admin. On Kubernetes and Fargate it is reachable through the `auth` hostname when one is configured; the path-based fallback routes only `/realms` (plus `/resources` on Kubernetes and `/auth/*` on the ALB), so without an `auth` hostname use `kubectl port-forward` instead.
 

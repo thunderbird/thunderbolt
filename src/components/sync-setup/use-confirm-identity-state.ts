@@ -15,7 +15,7 @@ const sendFailed = msg`Failed to send verification code. Please check your conne
 const verifyFailed = msg`Verification failed. Please try again.`
 
 export type ConfirmIdentityState = {
-  status: 'idle' | 'sending' | 'sent' | 'verifying'
+  status: 'idle' | 'sending' | 'sent' | 'resending' | 'verifying'
   otp: string
   challengeToken: string
   errorMessage: string
@@ -23,6 +23,7 @@ export type ConfirmIdentityState = {
 
 export type ConfirmIdentityAction =
   | { type: 'CODE_REQUESTED' }
+  | { type: 'RESEND_REQUESTED' }
   | { type: 'CODE_SENT'; payload: string }
   | { type: 'CODE_FAILED'; payload: string }
   | { type: 'OTP_CHANGED'; payload: string }
@@ -44,11 +45,13 @@ export const confirmIdentityReducer = (
   switch (action.type) {
     case 'CODE_REQUESTED':
       return { ...state, status: 'sending', errorMessage: '' }
+    case 'RESEND_REQUESTED':
+      return { ...state, status: 'resending', errorMessage: '' }
     case 'CODE_SENT':
       return { ...state, status: 'sent', otp: '', challengeToken: action.payload, errorMessage: '' }
     case 'CODE_FAILED':
       // A failed resend keeps the code screen; a failed first send stays on the prompt.
-      return { ...state, status: state.status === 'sending' ? 'idle' : state.status, errorMessage: action.payload }
+      return { ...state, status: state.status === 'sending' ? 'idle' : 'sent', errorMessage: action.payload }
     case 'OTP_CHANGED':
       return { ...state, otp: action.payload, errorMessage: '' }
     case 'VERIFY_STARTED':
@@ -80,9 +83,7 @@ export const useConfirmIdentityState = ({ onConfirmed }: { onConfirmed: () => vo
     if (!attempt) {
       return false
     }
-    if (!resend) {
-      dispatch({ type: 'CODE_REQUESTED' })
-    }
+    dispatch({ type: resend ? 'RESEND_REQUESTED' : 'CODE_REQUESTED' })
     try {
       const { challengeToken } = await httpClient
         .post('waitlist/join', { json: { email } })

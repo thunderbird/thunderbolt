@@ -203,7 +203,7 @@ jobs:
       TINFOIL_API_KEY: ${{ secrets.TINFOIL_API_KEY }}
       TINFOIL_ENCLAVE_URL: ${{ secrets.TINFOIL_ENCLAVE_URL }}
 
-  # Reports a red check when the preview does not open or sign in. Intentionally
+  # Reports a red check when the preview allows self-registration, or does not open or sign in. Intentionally
   # not a required check in branch protection, so preview hiccups never block merge.
   smoke:
     needs: [resolve, deploy]
@@ -247,6 +247,7 @@ jobs:
         env:
           PREVIEW_APP_URL: https://app-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
           PREVIEW_API_URL: https://api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
+          PREVIEW_AUTH_URL: https://auth.shared.preview.thunderbolt.io
 
       - name: Upload smoke test results
         if: failure()

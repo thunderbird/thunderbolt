@@ -42,6 +42,7 @@ import {
   officeWorkbookPrompt,
   officeWorkbookScript,
 } from './office-script-fixture'
+import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt, performanceStreamReply } from './streaming-fixture'
 
 test('the triggers set the pace, and a cut text is cut only once', () => {
@@ -183,6 +184,30 @@ test('plays a model that reads an email and passes its body to the open Mini App
     // The app's answer when the tool is missing is not an email either.
     const missing = await send([ask, { role: 'assistant', content: read.content }, toolResult('Tool not found')])
     expect(missing.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+})
+
+test('plays a model that proposes a skill with create_skill, then replies', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+    const send = (messages: Anthropic.MessageParam[]) =>
+      client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
+    const ask: Anthropic.MessageParam = { role: 'user', content: createSkillPrompt }
+
+    const call = await send([ask])
+    expect(call.content).toMatchObject([{ type: 'tool_use', name: 'create_skill', input: createdSkill }])
+
+    const reply = await send([
+      ask,
+      { role: 'assistant', content: call.content },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: '{"status":"created"}' }] },
+    ])
+    expect(reply.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
   } finally {
     server.close()
     server.closeAllConnections()

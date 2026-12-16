@@ -3,14 +3,16 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import type { AgentHarness } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, MutableModels } from '@earendil-works/pi-ai'
+import { InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import type { AgentHarness, Session } from '@earendil-works/pi-agent-core'
+import type { AssistantMessage, Context, MutableModels } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
   type FauxResponseStep,
 } from '@earendil-works/pi-ai/providers/faux'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { HarnessBindingTransaction, HarnessRuntime, PreparedPiBinding } from './types.ts'
 
@@ -47,6 +49,7 @@ const createTestBinding = (
   modelId: string,
   options: {
     readonly reasoning?: boolean
+    readonly contextWindow?: number
     readonly responses?: FauxResponseStep[]
     readonly events?: string[]
     readonly onAttach?: (harness: AgentHarness) => (() => void) | undefined
@@ -58,7 +61,7 @@ const createTestBinding = (
   const faux = fauxProvider({
     api: `${providerId}-faux`,
     provider: providerId,
-    models: [{ id: modelId, reasoning: options.reasoning }],
+    models: [{ id: modelId, reasoning: options.reasoning, contextWindow: options.contextWindow }],
   })
   if (options.responses) faux.setResponses(options.responses)
 
@@ -130,13 +133,14 @@ const persistenceTransaction = (
   },
 })
 
-const createRuntime = async (binding: PreparedPiBinding): Promise<HarnessRuntime> => {
+const createRuntime = async (binding: PreparedPiBinding, session?: Session): Promise<HarnessRuntime> => {
   const runtime = await createHarnessRuntime(
     {
       cwd: process.cwd(),
       thinking: 'off',
     },
     binding,
+    session,
   )
   runtimes.push(runtime)
   return runtime
@@ -377,10 +381,10 @@ describe('HarnessRuntime', () => {
     const promptPromise = runtime.prompt('slow')
     let deactivatePersistCalls = 0
 
-    await expect(runtime.prompt('concurrent')).rejects.toThrow('prompt is active')
+    await expect(runtime.prompt('concurrent')).rejects.toThrow('operation is active')
     await expect(
       runtime.switchBinding(candidate.binding, persistenceTransaction([]), { forceReplace: false }),
-    ).rejects.toThrow('prompt is active')
+    ).rejects.toThrow('operation is active')
     await expect(
       runtime.deactivate(
         async () => {
@@ -388,7 +392,7 @@ describe('HarnessRuntime', () => {
         },
         { onPersistFailure: 'restore-binding' },
       ),
-    ).rejects.toThrow('prompt is active')
+    ).rejects.toThrow('operation is active')
 
     expect(candidate.counts.dispose).toBe(1)
     expect(deactivatePersistCalls).toBe(0)
@@ -688,5 +692,345 @@ describe('HarnessRuntime', () => {
     await expect(runtime.deactivate(async () => {}, { onPersistFailure: 'restore-binding' })).rejects.toThrow(
       'disposed',
     )
+  })
+})
+
+describe('HarnessRuntime compaction', () => {
+  const isSummaryRequest = (context: Context): boolean =>
+    context.systemPrompt?.includes('context summarization assistant') ?? false
+
+  /** Answer summary requests with a fixed summary and every other request with `reply`. */
+  const conversation = (reply: string, summaryRequests: Context[] = []): FauxResponseStep[] =>
+    Array.from({ length: 12 }, () => (context: Context) => {
+      if (!isSummaryRequest(context)) return fauxAssistantMessage(reply)
+      summaryRequests.push(context)
+      return fauxAssistantMessage('Summary of earlier work.')
+    })
+
+  /** About 2,500 tokens, so one turn clears the 2,000-token floor for a manual compaction. */
+  const longReply = 'done '.repeat(2_000)
+
+  const statusLog = (runtime: HarnessRuntime): string[] => {
+    const statuses: string[] = []
+    runtime.onCompactionStatus((event, trigger) => statuses.push(`${trigger}:${event.status}`))
+    return statuses
+  }
+
+  test('/compact summarizes earlier turns with the given instructions and the session keeps working', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('compact', 'model', { responses: conversation(longReply, summaryRequests) })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+
+    const checkpoint = await runtime.compact('keep the API decisions')
+
+    expect(checkpoint?.summary).toContain('Summary of earlier work.')
+    expect(checkpoint?.tokensBefore).toBeGreaterThan(0)
+    expect(statuses).toEqual(['manual:compacting', 'manual:compacted'])
+    expect(JSON.stringify(summaryRequests[0]?.messages)).toContain('keep the API decisions')
+    expect((await runtime.prompt('third task')).stopReason).toBe('stop')
+  })
+
+  test('compacts automatically before a request that would fill the model window', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('auto', 'model', {
+      contextWindow: 16_384,
+      responses: conversation('y'.repeat(12_000), summaryRequests),
+    })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+
+    for (const task of ['one', 'two', 'three', 'four']) {
+      expect((await runtime.prompt(task)).stopReason).toBe('stop')
+    }
+
+    expect(summaryRequests.length).toBeGreaterThan(0)
+    expect(statuses).toContain('automatic:compacted')
+    expect(statuses).not.toContain('manual:compacting')
+  })
+
+  test('does not compact a short conversation automatically', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('short', 'model', { responses: conversation('done', summaryRequests) })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+
+    await runtime.prompt('one')
+    await runtime.prompt('two')
+
+    expect(summaryRequests).toEqual([])
+    expect(statuses).toEqual([])
+  })
+
+  test('abort cancels a running /compact and leaves the conversation as it was', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const active = createTestBinding('cancel', 'model', {
+      responses: [
+        fauxAssistantMessage(longReply),
+        (_context, options) => {
+          summaryStarted.resolve()
+          return new Promise((resolve) => {
+            options?.signal?.addEventListener('abort', () =>
+              resolve(fauxAssistantMessage('', { stopReason: 'aborted' })),
+            )
+          })
+        },
+        fauxAssistantMessage('still here'),
+      ],
+    })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    const before = await session.getBranch()
+
+    const compaction = runtime.compact()
+    await summaryStarted.promise
+    await runtime.abort()
+
+    expect(await compaction).toBeNull()
+    expect(statuses).toEqual(['manual:compacting', 'manual:cancelled'])
+    expect(await session.getBranch()).toEqual(before)
+    expect((await runtime.prompt('next task')).stopReason).toBe('stop')
+  })
+
+  test('dispose cancels a running /compact and waits for it before releasing the binding', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const active = createTestBinding('dispose', 'model', {
+      responses: [
+        fauxAssistantMessage(longReply),
+        (_context, options) => {
+          summaryStarted.resolve()
+          return new Promise((resolve) => {
+            options?.signal?.addEventListener('abort', () =>
+              resolve(fauxAssistantMessage('', { stopReason: 'aborted' })),
+            )
+          })
+        },
+      ],
+    })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    const before = await session.getBranch()
+
+    const compaction = runtime.compact()
+    await summaryStarted.promise
+    await runtime.dispose()
+
+    expect(await compaction).toBeNull()
+    expect(statuses).toEqual(['manual:compacting', 'manual:cancelled'])
+    expect(await session.getBranch()).toEqual(before)
+    await expect(runtime.compact()).rejects.toThrow('Harness runtime is disposed.')
+  })
+
+  test('abort waits for a /compact that is already writing the session before it returns', async () => {
+    const active = createTestBinding('write', 'model', { responses: conversation(longReply) })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    const appendCompaction = session.appendCompaction.bind(session)
+    session.appendCompaction = async (...args) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return appendCompaction(...args)
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    let abortReturned = false
+    const aborting = (async () => {
+      await runtime.abort()
+      abortReturned = true
+    })()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(abortReturned).toBe(false)
+
+    releaseWrite.resolve()
+    await aborting
+    // The write finished before abort returned, so a caller reopening the
+    // history (ACP resume) sees the whole compaction, not part of it.
+    expect((await session.getBranch()).some((entry) => entry.type === 'compaction')).toBe(true)
+    await compaction
+  })
+
+  test('abort still waits for a writing /compact when the harness abort rejects', async () => {
+    const active = createTestBinding('abort-fails', 'model', {
+      responses: conversation(longReply),
+      onAttach: (harness) => {
+        harness.abort = async () => {
+          throw new Error('abort failed')
+        }
+        return undefined
+      },
+    })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    const appendCompaction = session.appendCompaction.bind(session)
+    session.appendCompaction = async (...args) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return appendCompaction(...args)
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    let abortSettled = false
+    const aborting = (async () => {
+      try {
+        await runtime.abort()
+      } finally {
+        abortSettled = true
+      }
+    })()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(abortSettled).toBe(false)
+
+    releaseWrite.resolve()
+    await expect(aborting).rejects.toThrow('abort failed')
+    await compaction
+  })
+
+  test('abort does not wait for an operation that claims the lane after it was called', async () => {
+    const abortGate = Promise.withResolvers<void>()
+    const replyGate = Promise.withResolvers<void>()
+    const active = createTestBinding('abort-race', 'model', {
+      responses: [
+        async () => {
+          await replyGate.promise
+          return fauxAssistantMessage('done')
+        },
+      ],
+      onAttach: (harness) => {
+        // Nothing is running yet, so the stand-in only has to stay unsettled
+        // while the next turn claims the lane.
+        harness.abort = async () => {
+          await abortGate.promise
+          return { clearedSteer: [], clearedFollowUp: [] }
+        }
+        return undefined
+      },
+    })
+    const runtime = await createRuntime(active.binding)
+
+    const aborting = runtime.abort()
+    // A new turn claims the lane while the harness abort is still settling.
+    const turn = runtime.prompt('next task')
+    abortGate.resolve()
+
+    await aborting
+    replyGate.resolve()
+    expect((await turn).stopReason).toBe('stop')
+  })
+
+  test('a failure that races the abort of a /compact is reported, not treated as a cancel', async () => {
+    const active = createTestBinding('race', 'model', { responses: conversation(longReply) })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    session.appendCompaction = async () => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      throw new Error('disk full')
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    const aborting = runtime.abort()
+    releaseWrite.resolve()
+
+    await expect(compaction).rejects.toThrow('disk full')
+    await aborting
+    expect(statuses).toEqual(['manual:compacting', 'manual:failed'])
+  })
+
+  test('abort during an automatic compaction stops the turn as aborted', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const replies: FauxResponseStep[] = Array.from({ length: 6 }, () => (context: Context, options) => {
+      // Two replies stay under the 16K window's compaction threshold; a third crosses it.
+      if (!isSummaryRequest(context)) return fauxAssistantMessage('y'.repeat(16_000))
+      summaryStarted.resolve()
+      return new Promise((resolve) => {
+        options?.signal?.addEventListener('abort', () => resolve(fauxAssistantMessage('', { stopReason: 'aborted' })))
+      })
+    })
+    const active = createTestBinding('auto-cancel', 'model', { contextWindow: 16_000, responses: replies })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('one')
+    await runtime.prompt('two')
+
+    const turn = runtime.prompt('three')
+    await summaryStarted.promise
+    await runtime.abort()
+
+    expect((await turn).stopReason).toBe('aborted')
+    expect(statuses).toEqual(['automatic:compacting', 'automatic:cancelled'])
+  })
+
+  test('abort before Pi starts its run still stops the turn as aborted', async () => {
+    const active = createTestBinding('early-cancel', 'model', { responses: conversation('done') })
+    const runtime = await createRuntime(active.binding)
+
+    // Pi creates its run controller only after building the turn, so this
+    // abort lands while harness.abort() alone would be a no-op.
+    const turn = runtime.prompt('one')
+    await runtime.abort()
+
+    expect((await turn).stopReason).toBe('aborted')
+  })
+
+  test('/compact shares the prompt lane, so it cannot run during a turn', async () => {
+    const release = Promise.withResolvers<void>()
+    const active = createTestBinding('busy', 'model', {
+      responses: [
+        async () => {
+          await release.promise
+          return fauxAssistantMessage('done')
+        },
+      ],
+    })
+    const runtime = await createRuntime(active.binding)
+
+    const turn = runtime.prompt('long task')
+    await expect(runtime.compact()).rejects.toThrow('A harness operation is active.')
+    release.resolve()
+    await turn
+  })
+
+  test('/compact on an empty conversation reports that there is nothing to compact', async () => {
+    const active = createTestBinding('empty', 'model')
+    const runtime = await createRuntime(active.binding)
+
+    await expect(runtime.compact()).rejects.toBeInstanceOf(NothingToCompactError)
+  })
+
+  test('a summary request that fails reports a failed compaction', async () => {
+    const active = createTestBinding('fail', 'model', {
+      responses: [
+        fauxAssistantMessage(longReply),
+        fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'provider down' }),
+      ],
+    })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+
+    await expect(runtime.compact()).rejects.toThrow('provider down')
+    expect(statuses).toEqual(['manual:compacting', 'manual:failed'])
   })
 })

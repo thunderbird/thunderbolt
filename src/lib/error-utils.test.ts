@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { describe, expect, it } from 'bun:test'
 import {
   type ChatErrorKind,
@@ -18,6 +19,7 @@ import {
   isContentRejectionError,
   isContextOverflowError,
   isRateLimitError,
+  isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from './error-utils'
 import type { HandleErrorCode } from '@/types/handle-errors'
@@ -697,6 +699,28 @@ describe('hosted agent refusals', () => {
     expect(isAgentRunInProgressError(agentError('AGENT_RUN_IN_PROGRESS', 429))).toBe(true)
     expect(isAgentRunInProgressError(agentError('AGENT_INSTRUCTIONS_TOO_LARGE', 429))).toBe(false)
     expect(isAgentRunInProgressError(agentError('AGENT_RUN_IN_PROGRESS', 400))).toBe(false)
+  })
+})
+
+describe('context window too small for the instructions and tools', () => {
+  const message = new ContextWindowTooSmallError(16_384, 6_500, 17_408).message
+
+  it.each([
+    ['plain stream error text', message],
+    ['serialized envelope', JSON.stringify({ error: message })],
+  ])('recognizes %s', (_label, text) => {
+    const error = new Error(text)
+
+    expect(getChatErrorKind(error)).toBe('context-too-small')
+    expect(isContextWindowTooSmallError(error)).toBe(true)
+    expect(isContextOverflowError(error)).toBe(false)
+    expect(isContentRejectionError(error)).toBe(false)
+  })
+
+  it('leaves an ordinary context overflow alone', () => {
+    const error = new Error('400: prompt is too long: 20000 tokens > 16384 maximum')
+    expect(isContextWindowTooSmallError(error)).toBe(false)
+    expect(isContextOverflowError(error)).toBe(true)
   })
 })
 

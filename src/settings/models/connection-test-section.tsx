@@ -70,7 +70,7 @@ export const ConnectionTestSection = ({
         <StatusCard
           icon={<AlertTriangle className="h-4 w-4 text-warning" />}
           title={t`Connected without tools`}
-          description={t`This model doesn't support tools, so chats will run without them. Tools have been turned off below.`}
+          description={t`This model doesn't support tools, so chats will run without them.`}
         />
       )}
       {status === 'success' && toolSupport !== 'unsupported' && (

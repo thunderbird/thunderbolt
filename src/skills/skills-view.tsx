@@ -189,7 +189,7 @@ export const SkillsView = () => {
     })
   }
 
-  const handleSubmit = async (values: SkillFormValues) => {
+  const handleSubmit = async (values: SkillFormValues, changed: Partial<SkillFormValues>) => {
     const attempt = submission.begin()
     if (!attempt) {
       return
@@ -201,9 +201,8 @@ export const SkillsView = () => {
           dispatch({ type: 'SUBMIT_SUCCESS', activeId: created.id })
         }
       } else if (activeSkill) {
-        const renamed = values.name !== activeSkill.name
-        await updateSkill({ id: activeSkill.id, patch: values })
-        trackSkillEvent('skill_edited', { renamed })
+        await updateSkill({ id: activeSkill.id, patch: changed })
+        trackSkillEvent('skill_edited', { renamed: changed.name !== undefined })
         if (attempt.isCurrent()) {
           dispatch({ type: 'SUBMIT_SUCCESS', activeId: activeSkill.id })
         }
@@ -320,7 +319,7 @@ export const SkillsView = () => {
           }}
           action={pendingDependents.action}
           targetName={skillDisplayName(pendingDependents.skill)}
-          dependents={pendingDependents.dependents}
+          dependentCount={pendingDependents.dependents.length}
           onConfirm={confirmPendingDependents}
         />
       )}

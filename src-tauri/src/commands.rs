@@ -148,14 +148,10 @@ mod tests {
     use serde_json::{json, Value};
 
     #[test]
-    fn http_capability_is_scoped_to_main_webview_and_http_schemes() {
+    // Which webviews hold this capability is pinned by tests/capability_policy.rs.
+    fn http_capability_allows_only_http_schemes() {
         let capability: Value =
             serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        assert_eq!(capability["webviews"], json!(["main"]));
-        assert!(capability.get("windows").is_none());
-        // Tauri treats its configured devUrl as local. Production must not grant
-        // these permissions to a separate service listening on the dev port.
-        assert!(capability.get("remote").is_none());
         let http = capability["permissions"]
             .as_array()
             .unwrap()

@@ -137,7 +137,8 @@ try {
               thinkingLevel: 'off',
               threadId: providerId,
             })
-            const first = await harness.prompt('hello first turn')
+            // Manual compaction needs 2,000 tokens of history; this turn alone is about 2,400.
+            const first = await harness.prompt(`hello first turn. ${'Greeting detail. '.repeat(600)}`)
             const second = await harness.prompt('hello second turn')
             const checkpoint = await harness.compaction.compact({ instructions: 'Keep the greeting preference' })
             const resumed = await core.buildAppHarness({

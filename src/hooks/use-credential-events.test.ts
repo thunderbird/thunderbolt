@@ -2,13 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it, mock } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 import {
   clearPendingCredentialEvents,
   holdCredentialsInvalid,
-  requestSignInModal,
-  showSignInModalEvent,
-  takePendingSignInRequest,
   takeUndeliveredCredentialsInvalid,
 } from './use-credential-events'
 
@@ -27,25 +24,11 @@ describe('held credential events', () => {
     expect(takeUndeliveredCredentialsInvalid()).toBe('account_deleted')
   })
 
-  it('dispatches a sign-in request and holds it until claimed once', () => {
-    const heard = mock(() => {})
-    window.addEventListener(showSignInModalEvent, heard)
-
-    requestSignInModal()
-    window.removeEventListener(showSignInModalEvent, heard)
-
-    expect(heard).toHaveBeenCalledTimes(1)
-    expect(takePendingSignInRequest()).toBe(true)
-    expect(takePendingSignInRequest()).toBe(false)
-  })
-
-  it('drops everything held when cleared', () => {
+  it('drops a held rejection when cleared', () => {
     holdCredentialsInvalid('device_revoked')
-    requestSignInModal()
 
     clearPendingCredentialEvents()
 
     expect(takeUndeliveredCredentialsInvalid()).toBeNull()
-    expect(takePendingSignInRequest()).toBe(false)
   })
 })

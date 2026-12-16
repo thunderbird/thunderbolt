@@ -13,12 +13,7 @@ import { getClock } from '@/testing-library'
 import { eq } from 'drizzle-orm'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import {
-  showSignInModalEvent,
-  signInSuccessEvent,
-  takePendingSignInRequest,
-  takeUndeliveredCredentialsInvalid,
-} from './use-credential-events'
+import { showSignInModalEvent, signInSuccessEvent, takeUndeliveredCredentialsInvalid } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
 import { getDb } from '@/db/database'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -192,18 +187,6 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       expect(getAuthToken()).toBeNull()
 
       window.removeEventListener(showSignInModalEvent, signInModalListener)
-    })
-
-    it('holds the sign-in request for a modal provider that has not mounted yet', () => {
-      setAuthToken(authToken)
-      handleCredentialsInvalidIfNeeded(401, {})
-
-      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
-        wrapper: createQueryTestWrapper(),
-      })
-
-      // The listener sits above the gate that mounts the provider, so nothing has claimed it yet.
-      expect(takePendingSignInRequest()).toBe(true)
     })
 
     it('does not replay a rejection the listener already handled when it mounts again', () => {

@@ -11,7 +11,6 @@ export const showSignInModalEvent = 'show_sign_in_modal'
 export const signInSuccessEvent = 'sign_in_success'
 
 let undeliveredCredentialsInvalid: CredentialsInvalidReason | null = null
-let pendingSignInRequest = false
 
 /**
  * Hold a credentials rejection until a listener handles it. The keyless boot probe starts with the
@@ -29,24 +28,7 @@ export const takeUndeliveredCredentialsInvalid = (): CredentialsInvalidReason | 
   return reason
 }
 
-/**
- * Ask for the sign-in modal, and hold the request until the provider that shows it has claimed it.
- * The credentials listener runs above the gate that mounts that provider, so it can ask first.
- */
-export const requestSignInModal = (): void => {
-  pendingSignInRequest = true
-  window.dispatchEvent(new CustomEvent(showSignInModalEvent))
-}
-
-/** Claim a held sign-in request, clearing it. The provider calls this for every event it handles and once on mount. */
-export const takePendingSignInRequest = (): boolean => {
-  const pending = pendingSignInRequest
-  pendingSignInRequest = false
-  return pending
-}
-
-/** Drop anything held, so one test's rejection cannot reach the next test's listener. */
+/** Drop a held rejection, so one test's rejection cannot reach the next test's listener. */
 export const clearPendingCredentialEvents = (): void => {
   undeliveredCredentialsInvalid = null
-  pendingSignInRequest = false
 }

@@ -110,4 +110,60 @@ test.describe.serial('session expiry on a device that lost its keys', () => {
       timeout: 20_000,
     })
   })
+
+  test('prompts sign-in when the rejection arrives while the cached session is expired and the slot is unbound', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000)
+
+    const email = createE2eeEmail()
+    await loginViaConsumerOtp(page, email)
+    await waitForUserId(email)
+    await completeFirstDeviceSetup(page)
+    await deleteKeyRecords(page, { startsWith: ['thunderbolt_dek_'], equals: ['thunderbolt_ak'] })
+
+    // A cached session past its expiry cannot stand in for `/get-session`, so the reloaded tab opens its
+    // account's slot `unbound` and renders nothing but the waiting screen until the server answers.
+    const expired = await page.evaluate(() => {
+      const key = 'thunderbolt_session_cache'
+      const cached = JSON.parse(localStorage.getItem(key) ?? 'null') as { session?: { expiresAt?: string } } | null
+      if (!cached?.session) {
+        return false
+      }
+      cached.session.expiresAt = new Date(Date.now() - 60_000).toISOString()
+      localStorage.setItem(key, JSON.stringify(cached))
+      return true
+    })
+    expect(expired, 'the signed-in device had no cached session to expire').toBe(true)
+
+    let canaryProbes = 0
+    await page.route('**/v1/encryption/canary', async (route) => {
+      canaryProbes += 1
+      if (canaryProbes > 1) {
+        await route.continue()
+        return
+      }
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Unauthorized' }),
+      })
+    })
+    // The probe is rejected before the app mounts, and the session answer arrives after the listener
+    // has handled it, so the handler runs while no modal provider exists to receive its request.
+    await page.route('**/v1/devices/me/bind-challenge', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 4_000))
+      await route.continue()
+    })
+    await page.route('**/api/auth/get-session*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 10_000))
+      await route.continue()
+    })
+    await page.reload()
+
+    await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
+    // Without the modal provider the request for it is lost, but the cleared token still leaves the
+    // signed-out app on its sign-in screen, so the user is asked to sign in either way.
+    await expect(page.getByText('Continue with email').first()).toBeVisible({ timeout: 40_000 })
+  })
 })

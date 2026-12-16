@@ -9,6 +9,7 @@ import {
   inferenceUsage,
   orgAgent,
   orgMembership,
+  orgProviderConnection,
   orgResourceGrant,
   user,
 } from '@/db/schema'
@@ -87,6 +88,74 @@ describe('/v1/admin/org-agents', () => {
       .where(eq(auditEvent.action, action as typeof auditEvent.$inferSelect.action))
 
   const errorCode = async (response: Response) => ((await response.json()) as { code: string }).code
+
+  describe('Haystack pipelines', () => {
+    const haystack = { connectionId: 'workspace', pipelineId: 'abc', pipelineName: 'docs', files: true }
+    const body = { name: 'Docs', category: 'sealed', grants: [], haystack }
+    const seedWorkspace = (values: Partial<typeof orgProviderConnection.$inferInsert> = {}) =>
+      harness.db.insert(orgProviderConnection).values({
+        id: 'workspace',
+        orgId,
+        provider: 'haystack',
+        name: 'Docs',
+        url: 'https://example.test/api/v1/workspaces/docs',
+        ...values,
+      })
+
+    it('registers and edits a pipeline without probing, and refuses a server URL or prices', async () => {
+      await makeAdmin()
+      await seedWorkspace()
+      const response = await call('POST', '', body)
+      expect(response.status).toBe(200)
+      const saved: AdminOrgAgent = await response.json()
+      expect(saved).toMatchObject({
+        url: null,
+        haystack,
+        prices: null,
+        capabilities: { promptCapabilities: { embeddedContext: true } },
+      })
+      const path = `/${saved.id}`
+      expect((await call('PATCH', path, { url: agent.url })).status).toBe(400)
+      expect((await call('PATCH', path, { prices: { input: 1, output: 2 } })).status).toBe(400)
+      const updated = await call('PATCH', path, { haystack: { ...haystack, files: false } })
+      expect(await updated.json()).toMatchObject({ haystack: { files: false } })
+      const [event] = (await events('org_agent.updated')).filter((row) => row.targetId === saved.id)
+      expect(event.metadata).toEqual({ pipelineChanged: true })
+      expect(await (await call('POST', `${path}/probe`)).json()).toMatchObject({
+        capabilities: { promptCapabilities: { embeddedContext: false } },
+      })
+      await harness.db.update(orgProviderConnection).set({ enabled: false })
+      expect((await call('POST', '', body)).status).toBe(404)
+    })
+
+    it('records the connection, not a URL origin, in the created event', async () => {
+      await makeAdmin()
+      await seedWorkspace()
+      const saved: AdminOrgAgent = await (await call('POST', '', body)).json()
+      const [event] = (await events('org_agent.created')).filter((row) => row.targetId === saved.id)
+      expect(event.metadata).toEqual({ name: 'Docs', category: 'sealed', connectionId: 'workspace' })
+    })
+
+    it('refuses a deployment-origin or non-Haystack connection with a 404', async () => {
+      await makeAdmin()
+      await seedWorkspace({ origin: 'deployment' })
+      const deployment = await call('POST', '', body)
+      expect(deployment.status).toBe(404)
+      expect(await errorCode(deployment)).toBe('ORG_CONNECTION_NOT_FOUND')
+      await harness.db.update(orgProviderConnection).set({ origin: 'admin', provider: 'custom' })
+      expect((await call('POST', '', body)).status).toBe(404)
+      expect(await harness.db.select().from(orgAgent)).toEqual([])
+    })
+
+    it('requires a name, and refuses a body with both a URL and a pipeline', async () => {
+      await makeAdmin()
+      await seedWorkspace()
+      const blank = await call('POST', '', { ...body, name: '  ' })
+      expect(blank.status).toBe(400)
+      expect(await errorCode(blank)).toBe('ORG_AGENT_NAME_REQUIRED')
+      expect((await call('POST', '', { ...body, url: agent.url })).status).toBe(422)
+    })
+  })
 
   it('creates an agent from its probe, naming it after the reported title', async () => {
     await makeAdmin()
@@ -655,7 +724,6 @@ describe('/v1/admin/org-agents', () => {
       expect(response.status).toBe(200)
       const { items } = (await response.json()) as { items: MemberOrgAgentAccess[] }
       expect(items).toEqual([
-        { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
         {
           agent: { id: granted.id, name: 'Granted', origin: 'admin' },
           sources: expect.arrayContaining([
@@ -666,18 +734,14 @@ describe('/v1/admin/org-agents', () => {
       ])
     })
 
-    it('lists what every member reaches before any group: the deployment agents, open to everyone', async () => {
+    it('returns an empty open-access list for older clients', async () => {
       await makeAdmin()
       await seedLocalGroup(harness.db, 'group-a')
       await seedAgents({ local: ['group-a'], scim: [] })
 
       const response = await call('GET', '/open-access')
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({
-        items: [
-          { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
-        ],
-      })
+      expect(await response.json()).toEqual({ items: [] })
     })
 
     it("leaves turned-off agents out of a member's access, as the lister does", async () => {

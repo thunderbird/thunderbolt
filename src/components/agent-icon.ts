@@ -6,7 +6,7 @@ import { Bot, Brain, Globe, MessageCircle, Server, Sparkles } from 'lucide-react
 import type { ComponentType } from 'react'
 
 import { AppLogo } from '@/components/app-logo'
-import { isAdminOrgAgent } from '@/dal/org-agents'
+import { isOrgAgent } from '@/dal/org-agents'
 import type { Agent } from '@/types/acp'
 
 /** Icons a deployment may name for its own agents through the descriptor's
@@ -30,7 +30,7 @@ export const iconForAgent = (agent: Agent): ComponentType<{ className?: string }
   if (agent.type === 'built-in') {
     return AppLogo
   }
-  if (isAdminOrgAgent(agent)) {
+  if (isOrgAgent(agent)) {
     return Globe
   }
   if (agent.type === 'managed-acp' || agent.type === 'managed-http') {

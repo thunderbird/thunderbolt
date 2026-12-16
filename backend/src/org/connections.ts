@@ -4,7 +4,7 @@
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { getSettings } from '@/config/settings'
-import { orgModel, orgProviderConnection, orgSecret } from '@/db/schema'
+import { orgAgent, orgModel, orgProviderConnection, orgSecret } from '@/db/schema'
 import { auditRefusals } from '@/identity/admin/route-helpers'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
@@ -15,7 +15,8 @@ import {
   type OrgConnectionStops,
   type OrgConnectionTestResult,
   isOrgCreatableProvider,
-  type OrgCreatableProviderType,
+  isOrgAdminCreatableProvider,
+  type OrgAdminCreatableProviderType,
   isOrgDeploymentUrlProvider,
   maskOrgUrlCredentials,
   orgConnectionTakesNoKey,
@@ -27,7 +28,7 @@ import {
 } from '@shared/org-connections'
 import type { OrgResourceOrigin } from '@shared/org-resources'
 import { APIError } from 'better-auth'
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm'
 import {
   refuseBlockedOrgUrl,
   credentialState,
@@ -43,7 +44,7 @@ import { isSameOrgUrl, isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
  * The org's provider connections, managed by admins. Soft-deleted; a removed connection's key is
- * hard-deleted with it. Only `custom` takes a URL, and every other provider needs a key.
+ * hard-deleted with it. Custom and Haystack connections take a URL and an optional key.
  *
  * A deployment connection, imported from the env at startup, is removed like any other but never renamed. Its
  * key can change, and so can its URL for the providers whose env gave one. Its URL may break the org rules (an
@@ -117,7 +118,6 @@ const stoppedFeatures = (provider: OrgProviderType): OrgConnectionStopFeature[] 
   const features: Partial<Record<OrgProviderType, OrgConnectionStopFeature>> = {
     tinfoil: 'voice',
     exa: 'webSearch',
-    haystack: 'haystackAgents',
   }
   const own = features[provider]
   return [...(hostedAgent ? ['hostedAgent' as const] : []), ...(own ? [own] : [])]
@@ -125,11 +125,24 @@ const stoppedFeatures = (provider: OrgProviderType): OrgConnectionStopFeature[] 
 
 type ViewRow = { last4: string | null } & Omit<OrgProviderConnectionView, 'credential' | 'stops'>
 
-/** The views of `rows`, each with what stops when it is removed: its features and its live models by name. */
+/** The views of `rows`, each with what stops when it is removed: its features, models and agents. */
 const toViews = async (database: QueryableDatabase, rows: ViewRow[]): Promise<OrgProviderConnectionView[]> => {
   if (rows.length === 0) {
     return []
   }
+  const ids = rows.map((row) => row.id)
+  const agents = await database
+    .select({ connectionId: orgAgent.providerConnectionId, name: orgAgent.name })
+    .from(orgAgent)
+    .where(
+      and(
+        eq(orgAgent.orgId, getCurrentOrganizationId()),
+        eq(orgAgent.origin, 'admin'),
+        isNull(orgAgent.deletedAt),
+        inArray(orgAgent.providerConnectionId, ids),
+      ),
+    )
+    .orderBy(asc(orgAgent.name))
   const models = await database
     .select({ connectionId: orgModel.providerConnectionId, name: orgModel.name })
     .from(orgModel)
@@ -137,10 +150,7 @@ const toViews = async (database: QueryableDatabase, rows: ViewRow[]): Promise<Or
       and(
         eq(orgModel.orgId, getCurrentOrganizationId()),
         isNull(orgModel.deletedAt),
-        inArray(
-          orgModel.providerConnectionId,
-          rows.map((row) => row.id),
-        ),
+        inArray(orgModel.providerConnectionId, ids),
       ),
     )
     .orderBy(asc(orgModel.name), asc(orgModel.id))
@@ -150,6 +160,7 @@ const toViews = async (database: QueryableDatabase, rows: ViewRow[]): Promise<Or
     credential: toOrgSecretView(last4 === null ? null : { last4 }),
     stops: {
       features: row.origin === 'deployment' ? stoppedFeatures(row.provider) : [],
+      agents: agents.filter(({ connectionId }) => connectionId === row.id).map(({ name }) => name),
       models: models.flatMap(({ connectionId, name }) => (connectionId === row.id && name ? [name] : [])),
     },
   }))
@@ -177,6 +188,7 @@ export const listRemovedOrgConnections = async (database: QueryableDatabase): Pr
       and(
         eq(orgProviderConnection.orgId, getCurrentOrganizationId()),
         eq(orgProviderConnection.origin, 'deployment'),
+        ne(orgProviderConnection.provider, 'haystack'),
         isNotNull(orgProviderConnection.deletedAt),
       ),
     )
@@ -197,12 +209,15 @@ export const getOrgProviderConnection = async (
   return view
 }
 
+/** Custom endpoints and Haystack workspaces have no fixed URL, so the admin always gives one. */
+const takesAdminUrl = (provider: OrgProviderType) => provider === 'custom' || provider === 'haystack'
+
 /**
- * The URL a connection of `provider` is looked up or stored with: the admin's for `custom`, the provider's own for
- * the other creatable ones unless the admin sends one, and none for the rest unless sent.
+ * The URL a connection of `provider` is looked up or stored with: the admin's for custom and Haystack, the
+ * provider's own for the other creatable ones unless the admin sends one, and none for the rest unless sent.
  */
 const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
-  if (provider === 'custom') {
+  if (takesAdminUrl(provider)) {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
@@ -214,9 +229,9 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
   return isOrgCreatableProvider(provider) ? orgProviderDefaultUrls[provider] : undefined
 }
 
-/** The URL a draft test of a creatable provider runs against: the admin's for `custom`, the provider's own otherwise. */
-const connectionUrl = (provider: OrgCreatableProviderType, url: string | undefined) => {
-  if (provider === 'custom') {
+/** The URL a draft test runs against: the admin's for custom and Haystack, the provider's own otherwise. */
+const connectionUrl = (provider: OrgAdminCreatableProviderType, url: string | undefined) => {
+  if (takesAdminUrl(provider)) {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
@@ -267,6 +282,7 @@ const restoreRemovedConnection = (
         and(
           eq(orgProviderConnection.orgId, getCurrentOrganizationId()),
           eq(orgProviderConnection.provider, provider),
+          provider === 'haystack' ? eq(orgProviderConnection.origin, 'admin') : undefined,
           isNotNull(orgProviderConnection.deletedAt),
         ),
       )
@@ -306,9 +322,10 @@ const restoreRemovedConnection = (
 
 /**
  * Add a connection. A removed connection with the same provider and URL, or the one named by `restoreId`, is restored
- * instead (see `restoreRemovedConnection`; an unknown `restoreId` is a 404); that is the only way to add back Tinfoil, Exa, Haystack or a fixed-URL provider's own
- * URL. Otherwise only the creatable providers are accepted, every one but `custom` needs `apiKey` (a 422
- * `ORG_SECRET_REQUIRED`), and only `custom` takes a URL.
+ * instead (see `restoreRemovedConnection`; an unknown `restoreId` is a 404); that is the only way to add back Tinfoil,
+ * Exa or a fixed-URL provider's own URL. Otherwise only the admin-creatable providers are accepted, custom and Haystack
+ * need a URL and take an optional key, and every other provider needs `apiKey` (a 422 `ORG_SECRET_REQUIRED`) and
+ * takes no URL.
  */
 export const createOrgProviderConnection = async (
   database: typeof DbType,
@@ -326,7 +343,7 @@ export const createOrgProviderConnection = async (
     return getOrgProviderConnection(database, restoredId)
   }
   const target = requestedUrl(provider, url)
-  if (provider === 'custom' && target !== undefined) {
+  if (takesAdminUrl(provider) && target !== undefined) {
     await refuseBlockedOrgUrl(target, deps)
   }
   const restoredId =
@@ -336,10 +353,14 @@ export const createOrgProviderConnection = async (
   if (restoredId) {
     return getOrgProviderConnection(database, restoredId)
   }
-  if (!isOrgCreatableProvider(provider) || target === undefined || (provider !== 'custom' && url !== undefined)) {
+  if (
+    !isOrgAdminCreatableProvider(provider) ||
+    target === undefined ||
+    (!takesAdminUrl(provider) && url !== undefined)
+  ) {
     throw orgInvalidRequest()
   }
-  if (provider !== 'custom' && apiKey === undefined) {
+  if (!orgConnectionTakesNoKey({ provider }) && apiKey === undefined) {
     throw secretRequired()
   }
   const id = crypto.randomUUID()
@@ -384,15 +405,15 @@ export type UpdateOrgProviderConnectionInput = {
 
 /**
  * The fields a save may send for this row, checked before any parse or DNS. A connection's provider never changes,
- * so only `custom`, and a deployment connection whose env gave its URL, take a URL. A deployment connection takes
- * no name, and only `custom` and the deployment's Haystack may clear their key.
+ * so only custom and Haystack, and a deployment connection whose env gave its URL, take a URL. A deployment
+ * connection takes no name, and only custom and Haystack may clear their key.
  */
 const refuseUnsupportedFields = (
   row: { provider: OrgProviderType; origin: OrgResourceOrigin },
   { name, url, apiKey }: Pick<UpdateOrgProviderConnectionInput, 'name' | 'url' | 'apiKey'>,
 ) => {
   if (row.origin === 'admin') {
-    if ((url !== undefined || apiKey === null) && row.provider !== 'custom') {
+    if ((url !== undefined || apiKey === null) && !orgConnectionTakesNoKey(row)) {
       throw orgInvalidRequest()
     }
     return
@@ -442,7 +463,7 @@ const turnOffConnectionModels = async (tx: QueryableDatabase, connectionId: stri
 
 /**
  * Rename, toggle, repoint or rekey a connection. Changing the URL without a new key (or, for
- * `custom`, clearing it) is a 409 `ORG_SECRET_URL_CHANGED`, recorded as a denied attempt. A change
+ * custom and Haystack, clearing it) is a 409 `ORG_SECRET_URL_CHANGED`, recorded as a denied attempt. A change
  * that changes nothing writes nothing.
  */
 export const updateOrgProviderConnection = (
@@ -597,12 +618,12 @@ export const testOrgProviderConnection = async (
     return testDeploymentConnection(database, saved, { url, expectedUrl, apiKey }, deps)
   }
   if (!saved || apiKey !== undefined) {
-    if (!isOrgCreatableProvider(provider)) {
+    if (!isOrgAdminCreatableProvider(provider)) {
       throw orgInvalidRequest()
     }
     return testOrgProviderUpstream({ provider, url: connectionUrl(provider, url), key: apiKey ?? null }, deps)
   }
-  if (!isOrgCreatableProvider(saved.provider)) {
+  if (!isOrgAdminCreatableProvider(saved.provider)) {
     throw orgInvalidRequest()
   }
   const target = url === undefined ? saved.url : validateOrgUrl(url)

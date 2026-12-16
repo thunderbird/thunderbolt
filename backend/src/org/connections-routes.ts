@@ -5,7 +5,7 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
-import { orgCreatableProviderTypes, orgProviderTypes } from '@shared/org-connections'
+import { orgAdminCreatableProviderTypes, orgProviderTypes } from '@shared/org-connections'
 import { t } from 'elysia'
 import {
   createOrgProviderConnection,
@@ -22,7 +22,7 @@ const id = t.String({ maxLength: 255 })
 const name = t.String({ minLength: 1, maxLength: 100 })
 const url = t.String({ minLength: 1, maxLength: 2048 })
 const apiKey = t.String({ minLength: 1, maxLength: 4096 })
-const provider = t.Union(orgCreatableProviderTypes.map((type) => t.Literal(type)))
+const provider = t.Union(orgAdminCreatableProviderTypes.map((type) => t.Literal(type)))
 // Adding back a removed deployment connection names its provider, which admins can't otherwise create.
 const anyProvider = t.Union(orgProviderTypes.map((type) => t.Literal(type)))
 

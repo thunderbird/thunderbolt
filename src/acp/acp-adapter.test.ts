@@ -269,10 +269,10 @@ const enabledSkills: SkillDefinition[] = [
 
 describe('connectAcpAdapter — transport inputs', () => {
   it.each([
-    ['an admin org agent', 'admin' as const, true],
-    ['a deployment pipeline', 'deployment' as const, false],
-  ])('tells the transport whether %s is one an admin registered', async (_, orgOrigin, expected) => {
-    const agent: Agent = { ...remoteAgent, type: 'managed-acp', isSystem: 1, orgCategory: 'sealed', orgOrigin }
+    ['an org agent', 'sealed' as const, true],
+    ['a system agent', undefined, false],
+  ])('tells the transport whether %s is one an admin registered', async (_, orgCategory, expected) => {
+    const agent: Agent = { ...remoteAgent, type: 'managed-acp', isSystem: 1, orgCategory }
     const seen: Array<boolean | undefined> = []
     await connectAcpAdapter(agent, baseCtx(), {
       openTransport: async (inputs) => {

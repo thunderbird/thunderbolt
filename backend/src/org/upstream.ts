@@ -9,7 +9,7 @@ import { BlockedUrlError, createSafeFetch, type DnsLookup } from '@/utils/url-va
 import type {
   OrgConnectionTestFailure,
   OrgConnectionTestResult,
-  OrgCreatableProviderType,
+  OrgAdminCreatableProviderType,
   OrgMcpServerTestFailure,
   OrgMcpServerTestResult,
   OrgMcpServerType,
@@ -73,26 +73,28 @@ const bearer = (key: string): Record<string, string> => ({ authorization: `Beare
 export const anthropicApiVersion = '2023-06-01'
 
 /** The headers that carry `key` to each provider's API. */
-export const orgProviderCredentialHeaders: Record<OrgCreatableProviderType, (key: string) => Record<string, string>> = {
+export const orgProviderCredentialHeaders = {
   openai: bearer,
   anthropic: (key) => ({ 'x-api-key': key, 'anthropic-version': anthropicApiVersion }),
   openrouter: bearer,
   fireworks: bearer,
   custom: bearer,
-}
+  haystack: bearer,
+} satisfies Record<OrgAdminCreatableProviderType, (key: string) => Record<string, string>>
 
 /**
  * The path of an authenticated, unbilled read per provider, so a bad key fails. OpenRouter's
  * `/models` is public, so it reads `/key`. Fireworks' `/inference/v1/models` answered 401 both to a
  * made-up key and to no key (checked 2026-11-30), so it is a real key check.
  */
-const providerCheckPaths: Record<OrgCreatableProviderType, string> = {
+const providerCheckPaths = {
   openai: '/models',
   anthropic: '/v1/models',
   openrouter: '/key',
   fireworks: '/models',
   custom: '/models',
-}
+  haystack: '/pipelines',
+} satisfies Record<OrgAdminCreatableProviderType, string>
 
 /** `path` under a stored base URL, with no doubled slash. */
 export const orgUpstreamUrl = (url: string, path: string) => `${url.replace(/\/+$/, '')}${path}`
@@ -132,7 +134,7 @@ export const orgUpstreamStatusFailure = (status: number): OrgConnectionTestFailu
  * never the upstream's body.
  */
 export const testOrgProviderUpstream = async (
-  { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },
+  { provider, url, key }: { provider: OrgAdminCreatableProviderType; url: string; key: string | null },
   deps: OrgUpstreamDeps = {},
 ): Promise<OrgConnectionTestResult> => {
   const orgFetch = createOrgUpstreamFetch(deps)

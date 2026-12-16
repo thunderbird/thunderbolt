@@ -5,14 +5,7 @@
 import { getDb } from '@/db/database'
 import { orgAgentsTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import {
-  agentTakesMemberSkills,
-  getAllOrgAgents,
-  getOrgAgentCategory,
-  isAdminOrgAgent,
-  isDeploymentOrgAgent,
-  orgRowToAgent,
-} from './org-agents'
+import { agentTakesMemberSkills, getAllOrgAgents, getOrgAgentCategory, isOrgAgent, orgRowToAgent } from './org-agents'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 const row = {
@@ -52,12 +45,6 @@ describe('org agents DAL', () => {
     })
   })
 
-  it('tells a deployment agent from an admin one by origin', () => {
-    const agent = (overrides: Partial<typeof orgAgentsTable.$inferSelect>) => orgRowToAgent({ ...row, ...overrides })
-    expect(isDeploymentOrgAgent(agent({ origin: 'deployment', type: 'remote-acp' }))).toBe(true)
-    expect(isDeploymentOrgAgent(agent({ origin: 'admin', type: 'remote-acp' }))).toBe(false)
-  })
-
   it("reads an admin agent on this backend's route, which is managed-acp, as an admin agent", () => {
     const routed = orgRowToAgent({
       ...row,
@@ -65,8 +52,7 @@ describe('org agents DAL', () => {
       url: 'wss://app.test/v1/org/agents/ws?agent=org-1&rev=abc',
       origin: 'admin',
     })
-    expect(isAdminOrgAgent(routed)).toBe(true)
-    expect(isDeploymentOrgAgent(routed)).toBe(false)
+    expect(isOrgAgent(routed)).toBe(true)
   })
 
   it('lists the rows by name', async () => {

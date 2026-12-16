@@ -73,6 +73,22 @@ test('an admin adds an OpenAI-compatible connection, tests it, and sees only its
   expect(responses.filter(({ headers, body }) => `${JSON.stringify(headers)}${body}`.includes(providerKey))).toEqual([])
 })
 
+test('an admin adds a Haystack workspace without a key, then starts another one from its panel', async ({ page }) => {
+  const name = uniqueName('Workspace')
+  await openPicker(page)
+  await page.getByRole('button', { name: 'Haystack Agents' }).click()
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByLabel('Server URL').fill('http://localhost:9878/api/v1/workspaces/e2e')
+  await expect(page.getByLabel('API key (optional)')).toHaveValue('')
+  await page.getByRole('button', { name: 'Save connection' }).click()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByText('No key', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Add another instance via API key' }).click()
+  await expect(page.getByRole('heading', { name: 'Haystack', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Server URL')).toHaveValue('')
+})
+
 test('a member uses an org MCP server through the proxy, never holding its key, until it is turned off', async ({
   page,
   request,

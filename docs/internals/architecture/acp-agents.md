@@ -13,14 +13,13 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `built-in`     | The in-process Thunderbolt assistant. No ACP wire is involved.  | Nowhere: a hardcoded constant, `builtInAgent` in [src/defaults/agents.ts](../../../src/defaults/agents.ts) |
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
-| `managed-acp`  | An agent the member reaches through a backend route             | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack pipeline or an admin's org agent)        |
+| `managed-acp`  | An agent the member reaches through a backend route             | Local-only `org_agents`, from `GET /v1/org/resources` (an admin's org agent or a Haystack pipeline)        |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
 | org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
 - An org agent is a `managed-acp` agent whose row carries a `category`; it reads as a system agent,
   read-only to the member. An admin's agent points at `/v1/org/agents/ws` and a Haystack pipeline at
-  `/v1/haystack/ws`. The one exception is a deployment agent with its own URL, which stays
-  `remote-acp`. See [Org agents](#org-agents).
+  `/v1/haystack/ws`. See [Org agents](#org-agents).
 - The local-only tables sit under `localOnlyTables` in
   [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
   deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
@@ -205,11 +204,11 @@ its independent dependency.
 `openTransport` ([src/acp/transports/index.ts](../../../src/acp/transports/index.ts)) picks a socket
 from the agent type and the runtime, in order:
 
-| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 2   | `managed-acp`       | Haystack pipelines and admin org agents connect directly. With an `httpClient`, the app offers the `thunderbolt.v1` carrier and any available `thunderbolt.bearer.<token>` ([shared/ws-bearer.ts](../../../shared/ws-bearer.ts)). Without one, it offers no subprotocol. Only admin org agents require the active backend's origin.                                                                                                                                                             |
-| 3   | `remote-acp`        | The member's own agents. `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                                                                                                                                                                                                    |
+| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                              |
+| --- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                                  |
+| 2   | `managed-acp`       | Org agents, Haystack pipelines included, connect directly, and only to the active backend's origin; any other is refused. With an `httpClient`, the app offers the `thunderbolt.v1` carrier and any available `thunderbolt.bearer.<token>` ([shared/ws-bearer.ts](../../../shared/ws-bearer.ts)). Without one, the app offers none. |
+| 3   | `remote-acp`        | The member's own agents. `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                                        |
 
 - Rule 2 ignores the universal-proxy toggle: the endpoint is the cloud backend itself, and the
   toggle governs _external_ traffic. Tunnelling through `/v1/proxy/ws` breaks auth, because the
@@ -340,16 +339,16 @@ cleared secret.
 
 Visibility settings ([backend/src/config/settings.ts](../../../backend/src/config/settings.ts)):
 
-| Env                      | Effect                                                                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered. Also filters Haystack pipelines, by slug, in the org resources and the socket. |
-| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                                      |
-| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list.                    |
+| Env                      | Effect                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered.                                                             |
+| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                   |
+| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list. |
 
 Providers live in a module-level registry
 ([backend/src/agents/discovery.ts](../../../backend/src/agents/discovery.ts)). Registration is
 side-effectful (`createHostedAgentRoutes()` registers during construction) and idempotent on `id`, so
-HMR and repeated test setup cannot double-register. Haystack no longer registers one: its pipelines
+HMR and repeated test setup cannot double-register. Haystack doesn't register one: its pipelines
 reach the app as org agents only, since `composeAllAgents` doesn't dedupe and a pipeline would list
 twice. Until a device's first discovery refresh prunes its old `agents_system` row, it can still show
 twice; a thread resolves to the first match, on the same URL. A provider whose `list()` throws is logged and
@@ -361,49 +360,23 @@ skipped.
 
 ### Haystack / Deepset
 
-One of the two server-run agents today, alongside the hosted agent below. Each entry in the
-`HAYSTACK_PIPELINES` JSON array is imported once, at boot, as an `org_agent` row with
-`origin = 'deployment'` on the Haystack deployment connection
-([backend/src/org/deployment-import.ts](../../../backend/src/org/deployment-import.ts)), and the
-member's app gets it from `GET /v1/org/resources` as a `managed-acp` agent pointing at
-`/v1/haystack/ws?pipeline=<id>` ([backend/src/haystack/](../../../backend/src/haystack)):
+One of the two server-run agents today, alongside the hosted agent below. A pipeline is an admin
+org agent: an `org_agent` row with no URL, on an admin `haystack` connection, with `config`
+holding `pipelineName`, `pipelineId` and `supportedContent`
+([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). The connection holds the
+workspace URL, `https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>`, and an optional key.
+Nothing is read from the environment. The member's app gets the agent from `GET /v1/org/resources`
+as a `managed-acp` agent pointing at `/v1/haystack/ws?agent=<id>`
+([backend/src/haystack/](../../../backend/src/haystack)).
 
-```json
-[
-  {
-    "id": "support",
-    "name": "Support Assistant",
-    "pipelineName": "support-rag",
-    "pipelineId": "3f0c2b4e-...",
-    "description": "Answers from the support knowledge base"
-  }
-]
-```
-
-The three id-like fields are not interchangeable:
-
-| Field          | Is                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS`. Also the `org_agent` id and `deployment_key` |
-| `pipelineName` | The Deepset URL slug                                                                                        |
-| `pipelineId`   | The Deepset UUID                                                                                            |
-
-- **Imported per pipeline.** The import is keyed by `deployment_key` = `id`, and the unique index
-  counts soft-deleted rows, so an entry added later is imported on the next boot. A changed entry, or
-  one whose row was removed, leaves the stored row alone and logs `deployment_pipeline_ignored`; an
-  entry dropped from the list is silent. The row's id is the slug,
-  so `chat_threads.agent_id` from before the import still resolves. `pipelineName`, `pipelineId`
-  and `supportedContent` live in the row's `config` (`OrgDeploymentAgentConfig`), and the category
-  is `extensible`, so the member's skills reach it as they did before.
-- **Every member, gated three ways.** A pipeline needs no grant. `listMemberAgents` lists it while
-  it is on, its connection is on and not removed, and `ENABLED_AGENTS` (not imported, so it keeps filtering every request) lets
-  its slug through. Admins switch pipelines in the Haystack connection's Pipelines section
-  (`/v1/admin/deployment-agents`).
-- **Parsing is fail-soft.** A missing, empty, malformed-JSON or schema-mismatched value imports
-  nothing, with a WARN log and no error
-  ([provider.ts](../../../backend/src/haystack/provider.ts)). If pipelines do not appear, check the
-  log for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatch` first, then
-  for `deployment_pipeline_skipped`, which means no live Haystack connection exists.
+- **Granted like any org agent.** `listMemberAgents` lists a pipeline while a grant reaches one of
+  the member's groups and the agent and its connection are on and not removed. Admins register
+  pipelines in the Agents screen. There are no prices and no usage metering for them.
+- **Capabilities are static.** The agent's capabilities come from the adapter's own `initialize`
+  response (`haystackInitializeResponse`), not from a probe. It advertises `queryOnly`.
+- **Files are agent-scoped.** Citation file ids are `<agentId>.<deepsetFileId>`, in both
+  `_meta.haystackReferences[].fileId` and `haystackDocuments[].file.id`, so the files route knows
+  which workspace to read from.
 
 #### The `WS /v1/haystack/ws` wire
 
@@ -421,18 +394,21 @@ half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
   trigger database lookups. A lookup that fails, for example while the database restarts, is not a
   revocation: only the handshake that made it is refused with `1013`, and live sockets keep their last
   result until a lookup succeeds or finds the session gone.
-- After auth, `open()` resolves the slug: `ENABLED_AGENTS` must allow it, the deployment agent and
-  its connection must be live and on (`findUsableDeploymentAgent`), and `canUseOrgResource` must
-  find a member with access. Every refusal closes `4001 unknown pipeline`. The server then gets the
-  connection's URL, workspace and key; an open socket keeps the key it opened with, and the next
-  socket picks up a change.
+- After auth, `open()` reads `?agent=<id>`. A missing one closes `4001 missing agent parameter`.
+  The agent and its connection must be live and on (`findUsableHaystackAgent`), and
+  `canUseOrgResource` must find a member with a grant. Every refusal closes `4001 unknown pipeline`.
+  The same check runs again before every turn, so a grant, agent or connection turned off while
+  the socket is open stops the next prompt. The server gets the connection's workspace URL and
+  key, read with `readOrgSecretForUrl`.
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
 
-#### `GET /v1/haystack/files/:fileId`
+#### `GET /v1/haystack/files/:ref`
 
-Proxies Deepset file downloads with the stored Haystack connection's workspace and key, read per
-request, streaming the body straight through. A connection that is off or removed answers 503. File ids are constrained to `^[\w-]+$` before the upstream call. An upstream 401/403
+Proxies Deepset file downloads, streaming the body straight through. `:ref` is
+`<agentId>.<deepsetFileId>` and must match `^[\w-]+\.[\w-]+$`. The route resolves the agent and
+runs the same grant check as the socket: an unknown or ungranted agent answers 404, and a failed
+lookup answers 503. It then uses that agent's connection workspace and key, read per request. An upstream 401/403
 becomes a 502: it means a misconfigured server key, and passing it through would send the client to
 re-authenticate for no reason.
 
@@ -469,16 +445,16 @@ confirmation ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
 
 An org admin registers ACP agents in the admin Agents screen and grants each one to groups
 ([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). A member sees an org agent only
-while a grant reaches one of their groups; a deployment (Haystack) agent is open to every member,
-while it and its connection are on and `ENABLED_AGENTS` allows it.
+while a grant reaches one of their groups; a Haystack pipeline is an org agent too, with the same
+grants, and it is hidden while it or its connection is off or removed.
 
 On the device the rows live in `org_agents` ([src/dal/org-agents.ts](../../../src/dal/org-agents.ts))
 and join the agent list between the system agents and the member's own. `isAgentActive` rereads
 the row before every connect and send, so an agent whose grant was removed stops at the next
 refresh, even in an open chat. A refresh that changes the URL or category of an agent still listed
 clears its threads' ACP sessions and disposes its adapter
-([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). Each row carries its
-`origin`, `admin` or `deployment`, which labels it an organization or a deployment agent. An
+([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). Every agent the server lists
+has the `admin` origin. An
 agent the reply no longer gives has its adapter disposed but keeps its sessions, as a removed system
 agent does: `chat_threads` is synced, and turning an agent off for a minute must not end its chats
 on every device. Only the tab that ran the refresh disposes; another tab's warm adapter closes on
@@ -548,7 +524,7 @@ the app drop that agent's sessions. The route ignores it.
   It checks the session again on each frame from the app and every five seconds.
   A bearer offered without the carrier is refused with a 400 before the upgrade, so
   Bun can't pick it as the response protocol. A revoked session closes both sockets. The route has
-  no rate limit, like Haystack, and is exempt from the app version gate.
+  no rate limit, like the Haystack route, and is exempt from the app version gate.
 - **Access** is checked once, at open: a live admin agent of the current org, enabled, and granted to
   one of the member's groups. A refusal closes 4003 and dials nothing. A lookup that throws closes
   with 1013. An open connection is not cut when the grant goes; the next one is refused.

@@ -379,10 +379,10 @@ describe('agents DAL', () => {
         expect(await isAgentActive(getDb(), asOrgAgent(row))).toBe(false)
       })
 
-      it('leaves a deployment agent with a URL of its own available', async () => {
+      it('is unavailable when a deployment row is still stored with a URL of its own', async () => {
         const row = legacyRow('deployment-remote', 'deployment')
         await getDb().insert(orgAgentsTable).values(row)
-        expect(await isAgentActive(getDb(), asOrgAgent(row))).toBe(true)
+        expect(await isAgentActive(getDb(), asOrgAgent(row))).toBe(false)
       })
 
       it('is never dialed, by the warm-up or a send, which both connect through the adapter cache', async () => {
@@ -615,7 +615,7 @@ describe('agents DAL', () => {
           name: 'RAG Chat',
           type: 'managed-acp',
           transport: 'websocket',
-          url: 'wss://thunderbolt.example/v1/haystack/ws?pipeline=rag',
+          url: 'wss://thunderbolt.example/v1/haystack/ws?agent=rag',
           description: 'Retrieval-augmented chat',
           icon: null,
           isSystem: 1,

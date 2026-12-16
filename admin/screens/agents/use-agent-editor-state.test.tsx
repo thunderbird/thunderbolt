@@ -10,7 +10,7 @@ import type { AdminOrgAgent, OrgAgentGrantTarget } from '@shared/org-agents'
 import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
 import { useResourcePageState } from '../../components/use-resource-page-state'
-import { agentBackend, makeOrgAgent } from './agent-fixtures'
+import { agentBackend, makeHaystackAgent, makeOrgAgent } from './agent-fixtures'
 import { useAgentEditorState, validateOrgAgentUrl } from './use-agent-editor-state'
 
 const targets = new Map<string, OrgAgentGrantTarget>([
@@ -272,6 +272,52 @@ describe('useAgentEditorState', () => {
       expect(saves(harness.requests).map((request) => request.body)).toEqual([
         { prices: { input: 0, output: 0, cacheRead: null } },
       ])
+    })
+  })
+
+  describe('a Haystack pipeline', () => {
+    it('registers with a name, the connection and the pipeline, and no URL or prices', async () => {
+      const { harness, result } = renderEditor()
+      act(() => result.current.editor.patch({ source: 'haystack', name: ' HR Docs ' }))
+      expect(result.current.editor.canSave).toBe(false)
+      act(() =>
+        result.current.editor.patch({
+          haystack: { connectionId: 'conn-haystack', pipelineName: ' hr-rag ', pipelineId: 'p-1', files: true },
+          groupKeys: ['local:g1'],
+        }),
+      )
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        {
+          name: 'HR Docs',
+          category: 'sealed',
+          grants: [{ localGroupId: 'g1' }],
+          haystack: { connectionId: 'conn-haystack', pipelineName: 'hr-rag', pipelineId: 'p-1', files: true },
+        },
+      ])
+    })
+
+    it('opens a saved pipeline on its fields and sends the pipeline as one object when it changes', async () => {
+      const { harness, result } = renderEditor(makeHaystackAgent())
+      expect(result.current.editor.isHaystack).toBe(true)
+      expect(result.current.editor.draft.haystack.connectionId).toBe('conn-haystack')
+      expect(result.current.editor.isDirty).toBe(false)
+
+      act(() => result.current.editor.patch({ haystack: { ...result.current.editor.draft.haystack, files: false } }))
+      expect(result.current.editor.canSave).toBe(true)
+      await submit(result.current.editor)
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([
+        { haystack: { connectionId: 'conn-haystack', pipelineName: 'hr-rag', pipelineId: 'p-1', files: false } },
+      ])
+    })
+
+    it('cannot save without a pipeline ID', () => {
+      const { result } = renderEditor(makeHaystackAgent())
+      act(() => result.current.editor.patch({ haystack: { ...result.current.editor.draft.haystack, pipelineId: ' ' } }))
+      expect(result.current.editor.canSave).toBe(false)
     })
   })
 

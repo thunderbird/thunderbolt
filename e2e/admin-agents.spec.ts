@@ -5,8 +5,14 @@
 import { expect } from '@playwright/test'
 import type { AdminOrgAgent } from '../shared/org-agents'
 import type { OrgResourcesResponse } from '../shared/org-resources'
-import { memberInNewGroup, openMemberAgents, orgResourcesReply, uniqueAgentUrl } from './admin/agents'
-import { adminTest as test } from './admin/helpers'
+import {
+  memberInNewGroup,
+  openMemberAgents,
+  orgResourcesReply,
+  seedHaystackConnection,
+  uniqueAgentUrl,
+} from './admin/agents'
+import { adminTest as test, uniqueName } from './admin/helpers'
 import { collectPageErrors } from './helpers'
 
 /*
@@ -72,6 +78,50 @@ test('an admin registers an agent for a group, whose members see it and others d
     agentId,
   )
   await expect(granted.page.getByRole('button', { name: `Open ${title}`, exact: true })).toHaveCount(0)
+})
+
+test('an admin registers a Haystack pipeline for a group, whose members see it and others do not', async ({
+  page,
+  adminApi,
+  memberPage,
+}) => {
+  const granted = await memberInNewGroup(memberPage, adminApi)
+  const outsider = await memberPage()
+  const connection = await seedHaystackConnection(adminApi)
+  const name = uniqueName('Pipeline')
+
+  await page.goto('/admin/agents')
+  await page.getByRole('button', { name: /^(Register Agent|Register your first agent)$/ }).click()
+  await page.getByRole('radio', { name: 'Haystack pipeline' }).click()
+  await page.getByRole('combobox', { name: 'Connection' }).click()
+  await page.getByRole('option', { name: connection.name, exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByLabel('Pipeline name').fill('hr-rag')
+  await page.getByLabel('Pipeline ID').fill('pipeline-e2e')
+  await page.getByRole('combobox', { name: 'Add group' }).click()
+  await page.getByPlaceholder('Search groups').fill(granted.group.name)
+  await page.getByRole('option').filter({ hasText: granted.group.name }).click()
+  await page.getByRole('button', { name: 'Register agent' }).last().click()
+
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Prices' })).toHaveCount(0)
+  const agentId = (await adminApi.request<{ items: AdminOrgAgent[] }>('GET', 'admin/org-agents')).items.find(
+    (agent) => agent.name === name,
+  )!.id
+
+  const grantedReply = orgResourcesReply(granted.page)
+  await openMemberAgents(granted.page)
+  const listed = ((await (await grantedReply).json()) as OrgResourcesResponse).agents.find(
+    (agent) => agent.id === agentId,
+  )
+  expect(listed).toMatchObject({ type: 'managed-acp', url: expect.stringContaining('/v1/haystack/ws?agent=') })
+  await expect(granted.page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
+
+  const outsiderReply = orgResourcesReply(outsider.page)
+  await openMemberAgents(outsider.page)
+  const resources = (await (await outsiderReply).json()) as OrgResourcesResponse
+  expect(resources.agents.map((agent) => agent.id)).not.toContain(agentId)
+  await expect(outsider.page.getByRole('button', { name: `Open ${name}`, exact: true })).toHaveCount(0)
 })
 
 test('an admin registers an agent with a price, and reopening it shows the price', async ({ page, adminApi }) => {

@@ -17,14 +17,14 @@ import type { AuthAdapter } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { clearSettingsCache } from '@/config/settings'
 import { createTestDb } from '@/test-utils/db'
-import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { seedHaystackAgent } from '@/test-utils/deployment-connections'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup, seedScimConnection, seedScimMembership } from '@/test-utils/org-groups'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { loadMemberGroups } from './access'
 import { listMemberAgents } from './agents'
-import { listMemberAgentAccess, listOpenAgentAccess } from './grants'
+import { listMemberAgentAccess } from './grants'
 
 const orgId = getCurrentOrganizationId()
 const request = new Request('https://app.example.test/v1/org/resources')
@@ -151,11 +151,11 @@ describe('listMemberAgents', () => {
     const member = await seedMember()
     await seedLocalGroup(db, 'group-a', [member.membershipId])
     await grantLocal('group-a')
-    const connectionId = await seedDeploymentConnection(db, { provider: 'haystack', url: 'https://haystack.test/' })
-    await seedDeploymentAgent(db, { slug: 'research', name: 'Research', connectionId })
+    await seedHaystackAgent(db)
+    await grantLocal('group-a', 'rag')
     const groups = (await loadMemberGroups({ adapter, database: db }, member.userId))!
     const managed = (await listMemberAgents(db, groups, request)).filter((agent) => agent.type === 'managed-acp')
-    expect(managed.map((agent) => agent.origin).sort()).toEqual(['admin', 'deployment'])
+    expect(managed.map((agent) => agent.origin).sort()).toEqual(['admin', 'admin'])
     for (const agent of managed) {
       expect(new URL(agent.url).host).toBe('app.example.test')
     }
@@ -189,113 +189,53 @@ describe('listMemberAgents', () => {
     expect(await agentIdsOf(member.userId)).toEqual([])
   })
 
-  it('lists a deployment agent with no grant, until it is turned off or removed', async () => {
+  it('lists a granted pipeline only while its workspace is available', async () => {
     const member = await seedMember()
-    await db.insert(orgProviderConnection).values({
-      id: 'haystack-connection',
-      orgId,
-      name: 'Haystack',
-      provider: 'haystack',
-      url: 'https://haystack.test',
-      origin: 'deployment',
-    })
-    await db.insert(orgAgent).values({
-      id: 'pipeline',
-      orgId,
-      name: 'Pipeline',
-      providerConnectionId: 'haystack-connection',
-      origin: 'deployment',
-      deploymentKey: 'research',
-    })
-    const groups = await loadMemberGroups({ adapter, database: db }, member.userId)
-    expect(await listMemberAgents(db, groups!, request)).toMatchObject([
+    await seedHaystackAgent(db)
+    await seedLocalGroup(db, 'group-a', [member.membershipId])
+    const groups = (await loadMemberGroups({ adapter, database: db }, member.userId))!
+    expect(await listMemberAgents(db, groups, request)).toEqual([])
+    await grantLocal('group-a', 'rag')
+    expect(await listMemberAgents(db, groups, request)).toMatchObject([
       {
-        id: 'pipeline',
-        url: 'wss://app.example.test/v1/haystack/ws?pipeline=research',
+        id: 'rag',
+        url: expect.stringMatching(/^wss:\/\/app\.example\.test\/v1\/haystack\/ws\?agent=rag&rev=[\w-]{16}$/),
         type: 'managed-acp',
-        origin: 'deployment',
+        origin: 'admin',
       },
     ])
-
-    await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'pipeline'))
-    expect(await agentIdsOf(member.userId)).toEqual([])
-    await db.update(orgAgent).set({ enabled: true, deletedAt: new Date() }).where(eq(orgAgent.id, 'pipeline'))
-    expect(await agentIdsOf(member.userId)).toEqual([])
+    expect(await listMemberAgentAccess(db, groups)).toHaveLength(1)
+    for (const change of [{ enabled: false }, { enabled: true, deletedAt: new Date() }]) {
+      await db.update(orgProviderConnection).set(change)
+      expect(await listMemberAgents(db, groups, request)).toEqual([])
+      expect(await listMemberAgentAccess(db, groups)).toEqual([])
+    }
   })
 
-  describe('an imported pipeline', () => {
-    const seedPipeline = async () => {
-      const connectionId = await seedDeploymentConnection(db, { provider: 'haystack' })
-      await seedDeploymentAgent(db, { slug: 'hr-docs', connectionId })
-    }
-
-    /** The agent ids of the three lists that must agree: what the member gets, their admin view, and the invite preview's. */
-    const listedEverywhere = async (userId: string) => {
-      const groups = await loadMemberGroups({ adapter, database: db }, userId)
-      const ids = (items: { agent: { id: string } }[]) => items.map((item) => item.agent.id)
-      return {
-        member: await agentIdsOf(userId),
-        memberAccess: ids(await listMemberAgentAccess(db, groups)),
-        openAccess: ids(await listOpenAgentAccess(db)),
-      }
-    }
-    const nowhere = { member: [], memberAccess: [], openAccess: [] }
-    const everywhere = { member: ['hr-docs'], memberAccess: ['hr-docs'], openAccess: ['hr-docs'] }
-
-    it('is listed for every member with no grant, as a managed agent', async () => {
-      await seedPipeline()
-      const first = await seedMember()
-      const second = await seedMember()
-      expect(await agentIdsOf(first.userId)).toEqual(['hr-docs'])
-      expect(await agentIdsOf(second.userId)).toEqual(['hr-docs'])
-    })
-
-    it('is listed nowhere while its connection is off or removed', async () => {
-      await seedPipeline()
-      const member = await seedMember()
-      expect(await listedEverywhere(member.userId)).toEqual(everywhere)
-      await db.update(orgProviderConnection).set({ enabled: false })
-      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
-      await db.update(orgProviderConnection).set({ enabled: true, deletedAt: new Date() })
-      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
-    })
-
-    it('is listed nowhere while ENABLED_AGENTS leaves it out', async () => {
-      await seedPipeline()
-      const member = await seedMember()
-      const saved = process.env.ENABLED_AGENTS
-      process.env.ENABLED_AGENTS = 'another-agent'
-      clearSettingsCache()
-      try {
-        expect(await listedEverywhere(member.userId)).toEqual(nowhere)
-        process.env.ENABLED_AGENTS = 'another-agent,hr-docs'
-        clearSettingsCache()
-        expect(await listedEverywhere(member.userId)).toEqual(everywhere)
-      } finally {
-        if (saved === undefined) {
-          delete process.env.ENABLED_AGENTS
-        } else {
-          process.env.ENABLED_AGENTS = saved
-        }
-        clearSettingsCache()
-      }
-    })
-  })
-
-  it('makes a deployment agent with a stored URL remote, and keeps its origin', async () => {
+  it("changes a pipeline's URL when its workspace or pipeline settings change, and only then", async () => {
     const member = await seedMember()
-    await db.insert(orgAgent).values({
-      id: 'stored',
+    await seedHaystackAgent(db)
+    await seedLocalGroup(db, 'group-a', [member.membershipId])
+    await grantLocal('group-a', 'rag')
+    const groups = (await loadMemberGroups({ adapter, database: db }, member.userId))!
+    const routeUrl = async () => (await listMemberAgents(db, groups, request))[0].url
+    const first = await routeUrl()
+    await db.update(orgAgent).set({ name: 'Renamed', description: 'New' }).where(eq(orgAgent.id, 'rag'))
+    expect(await routeUrl()).toBe(first)
+    const config = { pipelineName: 'other', pipelineId: 'rag-uuid', supportedContent: { text: true, files: false } }
+    await db.update(orgAgent).set({ config }).where(eq(orgAgent.id, 'rag'))
+    const renamedPipeline = await routeUrl()
+    expect(renamedPipeline).not.toBe(first)
+    const secondConnection = crypto.randomUUID()
+    await db.insert(orgProviderConnection).values({
+      id: secondConnection,
       orgId,
-      name: 'Stored',
-      url: 'wss://stored.test/acp',
-      origin: 'deployment',
-      deploymentKey: 'stored',
+      provider: 'haystack',
+      name: 'Second',
+      url: 'https://haystack.test/api/v1/workspaces/second',
     })
-    const groups = await loadMemberGroups({ adapter, database: db }, member.userId)
-    expect(await listMemberAgents(db, groups!, request)).toMatchObject([
-      { id: 'stored', url: 'wss://stored.test/acp', type: 'remote-acp', origin: 'deployment' },
-    ])
+    await db.update(orgAgent).set({ providerConnectionId: secondConnection }).where(eq(orgAgent.id, 'rag'))
+    expect(await routeUrl()).not.toBe(renamedPipeline)
   })
 
   it('gives a blocked member no groups to list agents for', async () => {

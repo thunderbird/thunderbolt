@@ -283,7 +283,6 @@ export const createApp = async (deps?: AppDeps) => {
           settings,
           auth,
           database,
-          deploymentConnections,
           deps: { fetchFn, dnsLookup: deps?.dnsLookup },
         }),
       )

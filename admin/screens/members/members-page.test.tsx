@@ -111,13 +111,6 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   if (method === 'GET' && path === 'admin/groups') {
     return { body: { items: [{ id: 'g1', name: 'Engineering', source: { kind: 'local' } }], nextCursor: null } }
   }
-  if (method === 'GET' && path === 'admin/org-agents/open-access') {
-    return {
-      body: {
-        items: [{ agent: { id: 'p1', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] }],
-      },
-    }
-  }
   if (method === 'GET' && path === 'admin/org-agents/grants') {
     return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
   }
@@ -396,7 +389,6 @@ describe('MembersPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
     await flush()
-    expect(screen.getByText('Pipeline')).toBeInTheDocument()
     expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Grace Hopper ' } })

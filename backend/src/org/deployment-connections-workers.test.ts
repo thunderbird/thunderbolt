@@ -5,7 +5,7 @@
 import { user } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { seedOrgModels } from '@/org/seed-models'
-import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { grantHaystackAgent, seedDeploymentConnection, seedHaystackAgent } from '@/test-utils/deployment-connections'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
@@ -19,7 +19,7 @@ import { eq } from 'drizzle-orm'
  * case serves a request through the other worker first, so a cache it filled would still send the old key.
  */
 
-describe('a deployment key changed on one worker', () => {
+describe('a provider key changed on one worker', () => {
   let database: Awaited<ReturnType<typeof createTestDb>>['db']
   let cleanup: () => Promise<void>
   let workerA: TestAppHandle
@@ -126,13 +126,13 @@ describe('a deployment key changed on one worker', () => {
   })
 
   it('reaches the Haystack files route through the other worker', async () => {
-    const id = await seedDeploymentConnection(database, {
-      provider: 'haystack',
+    const id = await seedHaystackAgent(database, {
       key: 'haystack-before-rotation',
-      workspace: 'docs',
+      url: 'https://haystack.test/api/v1/workspaces/docs',
     })
+    await grantHaystackAgent(database, workerB.email)
     const { before, after } = await beforeAndAfterRotation(id, 'haystack-after-rotation-01', () =>
-      throughB('/haystack/files/file-1'),
+      throughB('/haystack/files/rag.file-1'),
     )
     expect(before).toContainEqual(expect.objectContaining({ authorization: 'Bearer haystack-before-rotation' }))
     expect(after).toEqual([

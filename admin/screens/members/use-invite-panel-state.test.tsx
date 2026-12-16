@@ -16,9 +16,6 @@ const respond = ({ method, path }: FakeRequest): FakeReply => {
   if (path === 'admin/groups') {
     return { body: { items: [{ id: 'g1', name: 'Ops', source: localSource }], nextCursor: null } }
   }
-  if (path === 'admin/org-agents/open-access') {
-    return { body: { items: [] } }
-  }
   if (path === 'admin/org-agents/grants') {
     return { body: { items: [] } }
   }

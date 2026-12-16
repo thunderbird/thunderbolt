@@ -159,7 +159,7 @@ describe('org resource access', () => {
     expect(await canUse(outsider.userId, 'agent', 'custom-agent')).toBe(false)
   })
 
-  it('opens an agent the deployment ships to every member with access, with no grant', async () => {
+  it('refuses a legacy deployment agent without a grant', async () => {
     await db.insert(orgProviderConnection).values({
       id: 'haystack',
       orgId,
@@ -177,7 +177,7 @@ describe('org resource access', () => {
       deploymentKey: 'pipeline-1',
     })
     const member = await seedMember()
-    expect(await canUse(member.userId, 'agent', 'pipeline-agent')).toBe(true)
+    expect(await canUse(member.userId, 'agent', 'pipeline-agent')).toBe(false)
     expect(await canUse(member.userId, 'agent', 'missing-agent')).toBe(false)
   })
 

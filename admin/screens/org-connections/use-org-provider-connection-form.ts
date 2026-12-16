@@ -11,14 +11,18 @@ import {
   type ProviderConnectionFormState,
   useProviderConnectionFields,
 } from '@/settings/connections/use-provider-connection-form'
-import type { OrgCreatableProviderType, OrgProviderConnection } from '@shared/org-connections'
+import {
+  orgConnectionTakesNoKey,
+  type OrgAdminCreatableProviderType,
+  type OrgProviderConnection,
+} from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { providerTestMutationOutcome } from './org-connection-test-copy'
 
 type Options = {
-  definition: ProviderDefinition<OrgCreatableProviderType>
+  definition: ProviderDefinition<OrgAdminCreatableProviderType>
   /** The connection an edit opens with; none to create one. */
   connection?: OrgProviderConnection
   onSaved: (id: string) => void
@@ -38,12 +42,14 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
   const api = useAdminApi()
   const queryClient = useQueryClient()
   const [opened] = useState(connection)
+  const keyOptional = orgConnectionTakesNoKey({ provider: definition.id })
   const fields = useProviderConnectionFields({
     definition,
     connection: opened && { name: opened.name, url: opened.url, authMethod: 'api_key' },
     mode: opened ? 'edit' : 'connect',
+    keyOptional,
   })
-  const isCustom = definition.id === 'custom'
+  const takesUrl = definition.requiresUrl
   const name = fields.name.trim()
   const url = fields.url.trim()
   const apiKey = fields.apiKey.trim() || undefined
@@ -53,11 +59,11 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
       opened
         ? api.orgConnections.update(opened.id, {
             name: name === opened.name ? undefined : name,
-            url: isCustom && fields.urlChanged ? url : undefined,
+            url: takesUrl && fields.urlChanged ? url : undefined,
             expectedUrl: apiKey ? opened.url : undefined,
             apiKey,
           })
-        : api.orgConnections.create({ provider: definition.id, name, url: isCustom ? url : undefined, apiKey }),
+        : api.orgConnections.create({ provider: definition.id, name, url: takesUrl ? url : undefined, apiKey }),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
       // A new key or URL lists other models: no catalog read with the old one stays.
@@ -69,7 +75,7 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
     mutationFn: () =>
       api.orgConnections.test({
         provider: definition.id,
-        url: isCustom ? url : undefined,
+        url: takesUrl ? url : undefined,
         apiKey,
         connectionId: opened && !apiKey ? opened.id : undefined,
       }),
@@ -91,7 +97,7 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
     },
     error: save.error ? i18n._(getAdminErrorMessage(save.error)) : null,
   }
-  const testOutcome = providerTestMutationOutcome(i18n, test, isCustom)
+  const testOutcome = providerTestMutationOutcome(i18n, test, definition.id === 'custom')
   const connectionTest: ProviderConnectionTest = {
     run: () => test.mutate(),
     isTesting: test.isPending,

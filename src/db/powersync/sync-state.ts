@@ -12,7 +12,7 @@
  * instance through the database registry in `../database`.
  */
 
-import { needsSyncSetupWizard } from '@/db/encryption'
+import { hasAccountKey } from '@/db/encryption'
 import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { withTimeout } from '@/lib/timeout'
 import type { PowerSyncDatabase, SyncStatus } from '@powersync/web'
@@ -134,17 +134,19 @@ export const setSyncEnabled = async (enabled: boolean): Promise<void> => {
 }
 
 /**
- * Called when the sync setup wizard is dismissed without finishing. A device that still holds no
- * keyring cannot sync, so declining recovery turns the saved preference off; otherwise the switches
- * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch. A no-op when sync is already off or setup did finish.
+ * Called when the sync setup wizard is dismissed without finishing. A device that holds no Account
+ * Key cannot sync, so declining recovery turns the saved preference off; otherwise the switches
+ * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch.
+ * A device that still has its AK is left alone even without its wrapped DEKs, because it connects
+ * and restores them itself. A no-op when sync is already off or the device can sync.
  */
 export const declineSyncSetup = async (): Promise<void> => {
   if (!isSyncEnabled()) {
     return
   }
   // A key store that cannot be read proves nothing about the keyring, so declining fails closed.
-  const needsSetup = await needsSyncSetupWizard().catch(() => true)
-  if (needsSetup) {
+  const canSync = await hasAccountKey().catch(() => false)
+  if (!canSync) {
     await setSyncEnabled(false)
   }
 }

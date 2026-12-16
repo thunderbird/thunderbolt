@@ -44,6 +44,13 @@ describe('declineSyncSetup', () => {
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
 
+  it('leaves the preference on when the device kept its AK but lost its wrapped DEKs', async () => {
+    // It connects and restores the DEKs through the codec's key request, so it can still sync.
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    await declineSyncSetup()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
   it('turns the preference off when the key store cannot be read, instead of rejecting', async () => {
     const read = spyOn(cryptoModule, 'getAK').mockRejectedValue(new Error('storage blocked'))
     try {

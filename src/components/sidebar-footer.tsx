@@ -196,7 +196,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const e2eeReady = useE2eeReady()
   const syncUnsupported = syncEnabled && e2eeReady && !supportsKeyStoreLock()
-  // The preference can stay on while this device holds no keyring: the connect refuses
+  // The preference can stay on while this device holds no Account Key: the connect refuses
   // to open the stream then, so show sync as off. Dismissing the setup wizard turns it off for real.
   const keysMissing = useKeysMissing()
   const syncActive = syncEnabled && !keysMissing

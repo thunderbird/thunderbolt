@@ -11,8 +11,12 @@ import type { PowerSyncDatabase, WebPowerSyncDatabaseOptions } from '@powersync/
 import { wrapPowerSyncWithDrizzle } from '@powersync/drizzle-driver'
 import type { DatabaseInterface, AnyDrizzleDatabase, InitialSyncOutcome } from '../database-interface'
 import { isSyncEnabled } from './sync-state'
-import { announcesStoredKeys, createBroadcastKeysSyncChannel, type OwnedKeysSyncChannel } from '@/db/encryption'
-import { getAK } from '@/crypto'
+import {
+  announcesStoredKeys,
+  createBroadcastKeysSyncChannel,
+  hasAccountKey,
+  type OwnedKeysSyncChannel,
+} from '@/db/encryption'
 import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { getDeviceId } from '@/lib/auth-token'
 import { AppSchema, drizzleSchema } from './schema'
@@ -616,7 +620,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    */
   private async refusesKeylessConnect(): Promise<boolean> {
     try {
-      if (await getAK()) {
+      if (await hasAccountKey()) {
         return false
       }
     } catch (error) {

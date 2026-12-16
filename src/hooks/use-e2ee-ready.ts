@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { DeviceKeyTrust } from '@/components/recovery-continuity/recovery-continuity-status'
 import { isAKUnverified } from '@/crypto'
-import { createBroadcastKeysSyncChannel, needsSyncSetupWizard } from '@/db/encryption'
+import { createBroadcastKeysSyncChannel, hasAccountKey, needsSyncSetupWizard } from '@/db/encryption'
 
 /**
  * Whether E2EE v2 is fully operational on this device: the local key hierarchy
@@ -52,11 +52,16 @@ export const dispatchE2eeProvisioningSettled = (): void => {
 export const useE2eeReady = (readReady: () => Promise<boolean> = isE2eeReady): boolean =>
   useProvisioningRead(readReady, false)
 
-/** The inverse of `isE2eeReady`. A module-level function, so the default reader keeps one identity across renders. */
-const isKeysMissing = async (): Promise<boolean> => !(await isE2eeReady())
+/**
+ * Whether this device cannot sync: it holds no Account Key. This is the connect's rule, not
+ * `isE2eeReady`'s, so a device that only lost its wrapped DEKs, and is connected while the codec
+ * restores them, does not show sync as off. A module-level function, so the default reader keeps
+ * one identity across renders.
+ */
+const isKeysMissing = async (): Promise<boolean> => !(await hasAccountKey())
 
 /**
- * True only once the keyring is known to be missing. Unlike `!useE2eeReady()`, it starts
+ * True only once the Account Key is known to be missing. Unlike `!useE2eeReady()`, it starts
  * false, so a device that does hold its keys never flashes a "keys missing" state while the
  * first IndexedDB read is in flight. Re-read like `useE2eeReady`.
  */

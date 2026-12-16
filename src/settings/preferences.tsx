@@ -189,7 +189,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const httpClient = useHttpClient()
   const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =
     useSyncEnabledToggle()
-  // The preference can stay on while this device holds no keyring; sync cannot run then.
+  // The preference can stay on while this device holds no Account Key; sync cannot run then.
   const keysMissing = useKeysMissing()
   const syncActive = syncEnabled && !keysMissing
   const { connectionStatus } = usePowerSyncStatus()

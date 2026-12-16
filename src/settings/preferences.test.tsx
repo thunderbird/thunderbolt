@@ -166,6 +166,22 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     })
   })
 
+  describe('with an Account Key but no wrapped DEKs', () => {
+    afterEach(async () => {
+      await clearAllKeys()
+      useLocalSettingsStore.setState({ syncEnabled: false })
+    })
+
+    it('shows sync as on, since the connect only needs the AK and restores the DEKs itself', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+      await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+      renderPage(createMockAuthClient({ session: authedSession }), undefined, createMockHttpClient(null))
+      await act(async () => getClock().runAllAsync())
+
+      expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud', hidden: true })).toBeChecked()
+    })
+  })
+
   it('shows the cloud proxy setting in Network immediately above Data', () => {
     const authClient = createMockAuthClient({ session: authedSession })
     renderPage(authClient)

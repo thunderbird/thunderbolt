@@ -459,6 +459,20 @@ describe('sync retry flow', () => {
     expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
   })
 
+  it('treats a device that kept its AK but lost its wrapped DEKs as syncing, since the connect restores them', async () => {
+    await clearAllKeys()
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
+    await act(async () => getClock().runAllAsync())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
+    await act(async () => getClock().runAllAsync())
+
+    // Not the keyless "Sync is off" state: the preference is on and the device can connect.
+    expect(screen.queryByText('Sync is off. You can enable it in Settings.')).toBeNull()
+    expect(screen.getByText('Offline. Changes will sync when back online.')).toBeInTheDocument()
+  })
+
   it('does not offer Retry when sync is disabled', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     renderWithProviders(loggedInAuthClient())

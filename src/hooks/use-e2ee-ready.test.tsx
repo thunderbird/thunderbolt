@@ -124,7 +124,7 @@ describe('useKeysMissing', () => {
   })
 
   it('reads the key store once per mount, not once per render', async () => {
-    const reads = spyOn(dbEncryption, 'needsSyncSetupWizard')
+    const reads = spyOn(dbEncryption, 'hasAccountKey')
     const { result, rerender } = renderHook(() => useKeysMissing())
     await settle(() => result.current === true)
     const readsAfterMount = reads.mock.calls.length
@@ -149,6 +149,19 @@ describe('useKeysMissing', () => {
     })
     await settle(() => result.current === false)
     expect(result.current).toBe(false)
+  })
+
+  it('stays false for a device that kept its AK but lost its wrapped DEKs, which still connects', async () => {
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    const reads = spyOn(dbEncryption, 'hasAccountKey')
+    const { result } = renderHook(() => useKeysMissing())
+    await act(async () => getClock().runAllAsync())
+
+    // The read finished and found the AK; without this the initial `false` would pass on its own.
+    expect(reads).toHaveBeenCalled()
+    expect(await reads.mock.results[0]?.value).toBe(true)
+    expect(result.current).toBe(false)
+    reads.mockRestore()
   })
 
   it('re-reads when another tab stores the keys, with no event in this window', async () => {

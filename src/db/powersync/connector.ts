@@ -16,7 +16,7 @@ import { isLocalDataOwnedBy } from '@/lib/local-data-owner'
 import { getCachedSession } from '@/lib/session-cache'
 import { normalizeBackendUrl } from '@/lib/url-utils'
 import type { CommonPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/web'
-import { encodeForUpload, postKeysSyncMessage } from '@/db/encryption'
+import { encodeForUpload, hasAccountKey, postKeysSyncMessage } from '@/db/encryption'
 import { getAK, getPrimaryKeyId } from '@/crypto'
 import { initialKeyId } from '@shared/e2ee-types'
 import { decodeBase64Url } from '@shared/base64url'
@@ -257,7 +257,8 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * Local key material is the only authority. The server's answer about whether
    * the account has E2EE is not consulted: E2EE is always on, a device that holds
    * no AK has nothing to read the stream with, and a server that says "not set
-   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it. The same rule `needsSyncSetupWizard` applies in the UI.
+   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it. The same rule (`hasAccountKey`) the connect and the sync switches use; it is
+   * deliberately weaker than `needsSyncSetupWizard`, which also wants a wrapped DEK.
    *
    * Returning null credentials is the established "not ready, keep retrying"
    * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so a
@@ -271,7 +272,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * key-request/self-heal case, not a reason to withhold the stream.
    */
   private async canDecryptAccountData(): Promise<boolean> {
-    if (await getAK()) {
+    if (await hasAccountKey()) {
       requireEncryptedSyncSupport()
       return true
     }

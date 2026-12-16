@@ -458,8 +458,6 @@ A separate suite runs against a deployed preview rather than local servers. [`pl
 
 The `smoke` job in [`.github/workflows/preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml) runs it after a successful preview deploy and reports a check on the PR. It is deliberately not a required check, so preview infrastructure trouble does not block a merge.
 
-While the shared realm awaits its settings update, the workflow sets `PREVIEW_WARN_ON_REGISTRATION=true`. An advertised registration form triggers a warning and the smoke continues to sign-in. Remove the variable after disabling registration to restore strict checks. Local runs stay strict by default.
-
 ```sh
 PREVIEW_APP_URL=https://app-pr-N.preview.thunderbolt.io \
 PREVIEW_API_URL=https://api-pr-N.preview.thunderbolt.io \

@@ -85,6 +85,7 @@ import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolv
 import { getPlatform } from '@/lib/platform'
 import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn, ToolRanker } from '@shared/agent-core'
 import { buildClientIdentityBlock } from '@shared/agent-core/client-identity'
+import { withArgumentRepair } from '@shared/agent-core/argument-repair'
 import { appHarnessEnvironmentPrompt, compactAppHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
 import { inferenceModelHeader } from '@shared/inference-usage'
 import type { AgentHarness, AgentHarnessTool, AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
@@ -547,23 +548,29 @@ const workspaceToolNames: ReadonlySet<string> = new Set(['bash', 'read', 'write'
  *
  * @param deferredBuiltInNames - built-in tools that start inactive; connection tools have their own section
  */
-export const buildToolSearchNote = (deferredBuiltInNames: readonly string[]): string => {
+export const buildToolSearchNote = (
+  deferredBuiltInNames: readonly string[],
+  loadedBuiltInNames: readonly string[] = [],
+): string => {
+  const offered = [...deferredBuiltInNames, ...loadedBuiltInNames]
   const example = deferredBuiltInNames.includes('bash')
     ? `\nExample: the user asks to list files. Call \`${toolSearchToolName}\` with {"query": "run shell command"}, then call bash with {"command": "ls"}.`
     : ''
   // Measured: without this, 4–8B models write a requested page or document into the reply.
   const deliverables = [
-    deferredBuiltInNames.includes('render_html') ? 'a web page with `render_html`' : null,
-    deferredBuiltInNames.includes('run_office_script')
-      ? 'a Word, Excel or PowerPoint file with `run_office_script`'
-      : null,
+    offered.includes('render_html') ? 'a web page with `render_html`' : null,
+    offered.includes('run_office_script') ? 'a Word, Excel or PowerPoint file with `run_office_script`' : null,
   ].filter(Boolean)
   const delivery = deliverables.length
     ? `\nWhen the user asks for ${deliverables.join(' or ')}, deliver it through that tool, never as text in your reply.`
     : ''
+  // Measured: a 3B model searched for a preloaded render_html, then wrote the page into its reply.
+  const loaded = loadedBuiltInNames.length
+    ? `\nAlready loaded, so call them directly without searching: ${loadedBuiltInNames.map((name) => `\`${name}\``).join(', ')}.`
+    : ''
   return `# Tool search
 You can ${describeToolCapabilities(deferredBuiltInNames)}. These tools are not loaded yet, to fit this model's context window. To use one, call \`${toolSearchToolName}\` with a few words describing the task; it loads the matching tools and you call them on your next step. Never say you cannot do one of these things, and never state a tool's result without calling the tool.
-If the request needs any of these, your first action must be a \`${toolSearchToolName}\` call.${delivery}${example}`
+If the request needs any of these, your first action must be a \`${toolSearchToolName}\` call. Answer questions you can answer from your own knowledge directly, without any tool.${loaded}${delivery}${example}`
 }
 
 /** The most tools loaded up front for a model that searches for tools. */
@@ -639,7 +646,8 @@ const prepareHarnessForSend = async (
   toolRanker: ToolRanker | null,
 ): Promise<{ deferred: ReadonlySet<string>; budget: ToolBudget }> => {
   record.systemPrompt.current = composeAppHarnessSystemPrompt(config, notes)
-  const appTools = [...record.baseTools, ...(await agentCore.toPiAgentTools(config.toolset))]
+  // Small models often send near-miss arguments, then repeat them after the validation error.
+  const appTools = [...record.baseTools, ...(await agentCore.toPiAgentTools(config.toolset))].map(withArgumentRepair)
   if (config.model.toolUsage === 0) {
     await record.harness.setTools(appTools, [])
     return { deferred: new Set(), budget: unlimitedToolBudget() }
@@ -689,7 +697,7 @@ const prepareHarnessForSend = async (
         names,
       ).loaded,
   )
-  const allTools = [...appTools, searchTool]
+  const allTools = [...appTools, withArgumentRepair(searchTool)]
   /** The prompt and active tools with `loaded` active, and whether they leave room for history. */
   const layout = (loaded: readonly string[], compact: boolean) => {
     // The Environment block says the workspace tools are ready, which small models
@@ -698,7 +706,15 @@ const prepareHarnessForSend = async (
     const unloaded = builtInNames.filter((name) => !loaded.includes(name))
     const prompt = composeAppHarnessSystemPrompt(
       compact ? { ...config, stableSystemPrompt: config.compactStableSystemPrompt } : config,
-      unloaded.length ? [buildToolSearchNote(unloaded), ...notes] : notes,
+      unloaded.length
+        ? [
+            buildToolSearchNote(
+              unloaded,
+              builtInNames.filter((name) => loaded.includes(name)),
+            ),
+            ...notes,
+          ]
+        : notes,
       workspaceLoaded ? (compact ? compactAppHarnessEnvironmentPrompt : appHarnessEnvironmentPrompt) : null,
     )
     const activeNames = selectActiveToolNames(

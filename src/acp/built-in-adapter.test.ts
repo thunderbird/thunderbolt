@@ -1256,6 +1256,13 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(note).toContain('Example: the user asks to list files.')
     expect(note).toContain('When the user asks for a web page with `render_html`, deliver it through that tool')
     expect(buildToolSearchNote(['bash'])).not.toContain('deliver it through that tool')
+    // A preloaded render_html is named as ready, and keeps its delivery rule.
+    const preloadedNote = buildToolSearchNote(['bash'], ['render_html', 'read'])
+    expect(preloadedNote).toContain('Already loaded, so call them directly without searching: `render_html`, `read`.')
+    expect(preloadedNote).toContain(
+      'When the user asks for a web page with `render_html`, deliver it through that tool',
+    )
+    expect(buildToolSearchNote(['bash'])).not.toContain('Already loaded')
     const config = { stableSystemPrompt: 'stable', volatileSystemPrompt: 'volatile', supportsTools: true }
     expect(composeAppHarnessSystemPrompt(config, [], null)).not.toContain('# Environment')
     expect(composeAppHarnessSystemPrompt(config)).toContain('# Environment')

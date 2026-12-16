@@ -199,6 +199,9 @@ export type { CompactionEvent }
 
 export type CompactionStatusListener = (event: CompactionEvent, trigger: CompactionTrigger) => void
 
+/** Estimated tokens in the next request and the model's context window. */
+export type ContextUsage = { readonly used: number; readonly size: number }
+
 export type HarnessRuntime = {
   readonly reasoning: {
     readonly capabilities: () => ReasoningCapabilities
@@ -213,6 +216,8 @@ export type HarnessRuntime = {
   readonly compact: (instructions?: string) => Promise<CompactionCheckpoint | null>
   /** Observe manual and automatic compaction, including the automatic runs inside a prompt. */
   readonly onCompactionStatus: (listener: CompactionStatusListener) => () => void
+  /** Estimate how full the context is now, the same figure automatic compaction checks against. */
+  readonly contextUsage: () => Promise<ContextUsage>
   readonly abort: () => Promise<void>
   readonly currentProviderId: () => string | null
   readonly switchBinding: (

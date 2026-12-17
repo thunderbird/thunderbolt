@@ -5,7 +5,7 @@
 import { expect, test } from './test'
 import { installArtifactChannel } from './artifact-channel-fixture'
 import { readFileSync } from 'node:fs'
-import { wrapArtifactHtml as wrapWithDrivers } from '../src/artifacts/harness-protocol'
+import { wrapArtifactHtml as wrapWithDrivers, wrapArtifactPreviewHtml } from '../src/artifacts/harness-protocol'
 
 // Use the exact same fixed driver bytes that Vite supplies through ?raw in the app.
 const driverSource = [
@@ -185,6 +185,31 @@ test.describe('artifact harness (real browser)', () => {
     const types = messages.map((m) => m.type)
     expect(types).toContain('artifact-ready')
     expect(types).not.toContain('artifact-error')
+  })
+
+  test('the offline policy holds for a doctype whose quoted identifier contains ">"', async ({ page }) => {
+    // HTML ends a DOCTYPE at its first ">" even inside quotes, so the policy injected after it is a real element.
+    const leaked: string[] = []
+    await page.route('https://leak.test/**', (route) => {
+      leaked.push(route.request().url())
+      return route.fulfill({ contentType: 'image/png', body: '' })
+    })
+    const nonce = 'nonce-doctype'
+    const html =
+      '<!DOCTYPE html PUBLIC "x>y"><html><body><img src="https://leak.test/quoted"><div>ok</div></body></html>'
+    const messages = await collectHarnessMessages(page, wrapArtifactHtml(html, nonce), nonce)
+    expect(messages.map((m) => m.type)).toContain('artifact-ready')
+    expect(leaked).toEqual([])
+
+    // The scripts-off streaming preview runs before verification, so it must hold too.
+    await page.evaluate((srcdoc) => {
+      const frame = document.createElement('iframe')
+      frame.setAttribute('sandbox', '')
+      frame.srcdoc = srcdoc
+      document.body.appendChild(frame)
+    }, wrapArtifactPreviewHtml(html))
+    await page.waitForTimeout(700)
+    expect(leaked).toEqual([])
   })
 
   test('routes page snapshots through the correlated generic request bridge', async ({ page }) => {

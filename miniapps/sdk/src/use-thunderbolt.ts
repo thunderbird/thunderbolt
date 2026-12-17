@@ -140,9 +140,7 @@ export const useThunderbolt = (
     // below this hook call (`useThunderbolt('App', () => tools)`); calling it
     // during render would hit the temporal dead zone.
     const current = typeof toolsRef.current === 'function' ? toolsRef.current() : toolsRef.current
-    const signature = current
-      .map((tool) => descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`)
-      .join('\u0000')
+    const signature = current.map((tool) => descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`).join('\u0000')
     const changed = signature !== signatureRef.current || connected !== lastConnectedRef.current
     signatureRef.current = signature
     lastConnectedRef.current = connected

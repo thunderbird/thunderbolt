@@ -222,6 +222,8 @@ export type SurfaceConnection = {
   notify: (method: string, params?: unknown) => void
   /** Tears down: settles everything outstanding as `closed` and stops listening. Idempotent. */
   close: () => void
+  /** Aborts when the connection closes, from either side or by a missed handshake deadline. */
+  readonly closed: AbortSignal
 }
 
 /** Protocol violations are logged by reason only — never the payload, which may carry secrets. */
@@ -580,5 +582,5 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     unsubscribe()
   }
 
-  return { sessionId, ready, guest: () => guest, request, notify, close }
+  return { sessionId, ready, guest: () => guest, request, notify, close, closed: lifetime.signal }
 }

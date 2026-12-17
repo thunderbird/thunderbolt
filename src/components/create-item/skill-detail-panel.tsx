@@ -175,7 +175,7 @@ export const SkillDetailPanel = ({
           description={skill.description}
           instruction={skill.instruction}
           manual={skillManual(skill.id)}
-          readOnly={isContractSkillId(skill.id)}
+          readOnly={isContractSkillId(skill.id) ? 'built-in' : false}
           onEdit={() => dispatch({ type: 'EDIT' })}
           onDelete={() => dispatch({ type: 'DELETE_OPENED' })}
           onClose={close}

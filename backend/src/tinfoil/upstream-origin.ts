@@ -3,18 +3,23 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export type TinfoilUpstreamOriginStore = {
-  get: () => string | null
-  record: (upstreamUrl: string) => void
+  /** The latest origin, only if it was recorded for this connection URL. */
+  get: (connectionUrl: string) => string | null
+  record: (upstreamUrl: string, connectionUrl: string) => void
 }
 
-/** Create a store that retains only the latest Tinfoil upstream origin. */
+/** Create a store that retains only the latest Tinfoil upstream origin, with the connection URL it served. */
 export const createTinfoilUpstreamOriginStore = (): TinfoilUpstreamOriginStore => {
-  const state: { latestOrigin: string | null } = { latestOrigin: null }
+  const state: { latestOrigin: string | null; connectionUrl: string | null } = {
+    latestOrigin: null,
+    connectionUrl: null,
+  }
 
   return {
-    get: () => state.latestOrigin,
-    record: (upstreamUrl) => {
+    get: (connectionUrl) => (state.connectionUrl === connectionUrl ? state.latestOrigin : null),
+    record: (upstreamUrl, connectionUrl) => {
       state.latestOrigin = new URL(upstreamUrl).origin
+      state.connectionUrl = connectionUrl
     },
   }
 }

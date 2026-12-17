@@ -19,7 +19,7 @@ import { AEAD_AES_256_GCM, CipherSuite, KDF_HKDF_SHA256, KEM_DHKEM_X25519_HKDF_S
 import { EnclaveHTTPClient, RouterHTTPClient, AttestationError, ConfigurationError, NetworkError } from 'tinfoil'
 import { testTinfoilVerification, testTinfoilVerifier } from '@/test-utils/tinfoil'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
-import { classifyErrorKind } from '@/lib/error-utils'
+import { classifyErrorKind, getChatErrorKind } from '@/lib/error-utils'
 import { createTinfoilClientLifecycle as createLifecycle, isTinfoilAttestationFailure } from './tinfoil-client'
 import { AttestedTinfoilClient } from '@/attestation/tinfoil'
 import { createAttestationStore } from '@/attestation/store'
@@ -146,6 +146,34 @@ describe('AttestedTinfoilClient proxy response contract', () => {
 
       expect(response.status).toBe(429)
       expect(await response.json()).toEqual({ error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '5h' } })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('passes a switched-off model refusal through, which the chat reads as an unavailable model', async () => {
+    const { client } = await createReadyAttestedTinfoilClient()
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(input)
+        expect(request.headers.get('Ehbp-Encapsulated-Key')).not.toBeNull()
+        return Response.json({ error: { code: 'ORG_MODEL_UNAVAILABLE' } }, { status: 404 })
+      },
+      { preconnect: originalFetch.preconnect },
+    )
+
+    try {
+      const response = await client.fetch('https://proxy.example.com/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'glm-5-3' }),
+      })
+
+      expect(response.status).toBe(404)
+      const body = (await response.json()) as { error: unknown }
+      expect(body).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+      // pi-ai flattens the body to its inner error, after the status.
+      expect(getChatErrorKind(new Error(`${response.status} ${JSON.stringify(body.error)}`))).toBe('model-unavailable')
     } finally {
       globalThis.fetch = originalFetch
     }

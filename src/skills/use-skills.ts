@@ -18,11 +18,13 @@ import {
   type CreateSkillInput,
   type UpdateSkillInput,
 } from '@/dal'
+import { getOrgSkills } from '@/dal/org-skills'
 import type { Skill } from '@/types'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { toLibrarySkill } from './org-skills'
 
 // `@powersync/tanstack-react-query` auto-invalidates this query whenever the
 // `skills` table fires a `tablesUpdated` event (Drizzle writes through
@@ -34,12 +36,14 @@ import { useMemo } from 'react'
 export const skillsQueryKey = ['skills']
 
 /**
- * Read-only subscription to all non-deleted skills a deployment lists (see `selectListedSkillRows`). Shared by
- * {@link useLibrarySkills} and {@link useEnabledSkills} so co-located callers
- * don't register duplicate `useMutation`s for create/update/remove they won't
- * use — React Query already deduplicates the underlying query by key.
+ * Read-only subscription to all non-deleted skills a deployment lists (see
+ * `selectListedSkillRows`), for callers that only read them:
+ * {@link useLibrarySkills}, {@link useEnabledSkills}, and the sent-message
+ * skill badges. Reading through this hook avoids registering `useMutation`s for
+ * create/update/remove a caller won't use — React Query already deduplicates the
+ * underlying query by key.
  */
-const useSkillsQuery = () => {
+export const useSkillsQuery = () => {
   const db = useDatabase()
   const {
     data = [],
@@ -166,4 +170,23 @@ export const useEnabledSkills = () => {
   const setEnabled = (id: string, next: boolean) => set.mutateAsync({ id, next })
 
   return { isEnabled, setEnabled }
+}
+
+const noOrgRows: Awaited<ReturnType<typeof getOrgSkills>> = []
+
+/**
+ * The org's skills, as read-only skill rows, and their ids. The org resources sync rewrites the
+ * local-only `org_skills` table through the same database, so the watch picks its changes up.
+ */
+export const useOrgSkills = () => {
+  const db = useDatabase()
+  const { data = noOrgRows, isLoading } = useQuery({
+    queryKey: ['org-skills'],
+    query: toCompilableQuery(getOrgSkills(db)),
+  })
+  return useMemo(() => {
+    const orgSkills = data.map(toLibrarySkill)
+    const orgSkillIds: ReadonlySet<string> = new Set(orgSkills.map(({ id }) => id))
+    return { orgSkills, orgSkillIds, isLoading }
+  }, [data, isLoading])
 }

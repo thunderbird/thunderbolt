@@ -9,7 +9,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { z } from 'zod'
+import type { z } from 'zod'
 import { useDatabase } from '@/contexts'
 import { useModelConnectionTest } from '@/hooks/use-model-connection-test'
 import { isSameModelKeyDestination } from '@/lib/credential-destination'
@@ -25,34 +25,19 @@ import {
   providerRequiresUrl,
   type ApiKeyEdit,
 } from './model-policy'
-import { catalogToComboboxItems, customModelItem, useModelCatalog } from './use-model-catalog'
+import { isCustomModelChoice, modelComboboxItems, modelFormFieldsSchema } from './model-form-rules'
+import { useModelCatalog } from './use-model-catalog'
 
-const nameRequired = msg`Name is required.`
-const modelNameRequired = msg`Model name is required.`
 const urlRequired = msg`URL is required for Custom providers`
 
 const editModelFormSchema = (i18n: I18n, model: Model) =>
-  z
-    .object({
-      name: z
-        .string()
-        .trim()
-        .min(1, { message: i18n._(nameRequired) }),
-      model: z
-        .string()
-        .trim()
-        .min(1, { message: i18n._(modelNameRequired) }),
-      url: z.string().trim(),
-      apiKey: z.string(),
-      supportsTools: z.boolean(),
-    })
-    .refine(
-      (values) => Boolean(model.providerConnectionId) || !providerRequiresUrl(model.provider) || Boolean(values.url),
-      {
-        message: i18n._(urlRequired),
-        path: ['url'],
-      },
-    )
+  modelFormFieldsSchema(i18n).refine(
+    (values) => Boolean(model.providerConnectionId) || !providerRequiresUrl(model.provider) || Boolean(values.url),
+    {
+      message: i18n._(urlRequired),
+      path: ['url'],
+    },
+  )
 type EditModelFormValues = z.infer<ReturnType<typeof editModelFormSchema>>
 export type EditModelSubmission = {
   id: string
@@ -99,11 +84,11 @@ export const useEditModelFormState = (model: Model) => {
     enabled: false,
     retry: false,
   })
-  const modelItems = catalogToComboboxItems(model.providerConnectionId ? (catalog.data ?? []) : legacyCatalog.models)
-  if (!modelItems.some((item) => item.id === model.model)) {
-    modelItems.unshift({ id: model.model, label: model.model })
-  }
-  modelItems.push(customModelItem(i18n))
+  const modelItems = modelComboboxItems(
+    i18n,
+    model.providerConnectionId ? (catalog.data ?? []) : legacyCatalog.models,
+    model.model,
+  )
   const config = {
     provider: model.provider,
     model: watchedModel,
@@ -121,8 +106,8 @@ export const useEditModelFormState = (model: Model) => {
   const needsSuccessfulTest =
     hasConnectionEdits && apiKeyEdit.kind !== 'clear' && providerRequiresConnectionTest(model.provider)
   const selectModel = (id: string) => {
-    setIsCustomModel(id === 'custom')
-    if (id !== 'custom') {
+    setIsCustomModel(isCustomModelChoice(id))
+    if (!isCustomModelChoice(id)) {
       form.setValue('model', id, { shouldValidate: true, shouldDirty: true })
     }
   }

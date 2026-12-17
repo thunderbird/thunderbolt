@@ -12,7 +12,7 @@
  * mapped `models` column: with `provider: 'custom'` + a plaintext `url`,
  * inference shipped the full decrypted prompt — and, via the `models_secrets`
  * LEFT JOIN, the user's real upstream API key — to the attacker's endpoint
- * (src/ai/fetch.ts, src/dal/models.ts). The OTA defaults path guards this exact
+ * (src/ai/fetch.ts, src/dal/models.ts). The `/config` defaults path guards this exact
  * provider flip (`frozenFields`); the sync-download path did not.
  *
  * The fix is the download-side quarantine in `EncryptionMiddleware`

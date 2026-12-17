@@ -8,7 +8,9 @@
  * - **Naming:** an admin spec is `e2e/admin-<area>.spec.ts`, at the top of `e2e/`. Only the `admin`
  *   (desktop) and `admin-narrow` (400 px) projects run it, against the admin stack in
  *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008 with the admin server on 8009
- *   in the same process, and two login-hint IdPs (`adminIdpUrls`).
+ *   in the same process, and two login-hint IdPs (`adminIdpUrls`). A spec that changes an org-wide
+ *   policy is `admin-<area>.policies.spec.ts` instead, which only `admin-policies` runs, after the
+ *   other two.
  * - **Shared org:** every admin spec, in every worker, runs against the same organization. Use unique
  *   names and emails (`uniqueEmail`, `uniqueName`), never assert global counts or list positions,
  *   and never remove a bootstrap admin, so break-glass never fires by accident.
@@ -23,6 +25,8 @@ import {
   type APIRequestContext,
   type Browser,
   type Page,
+  type Request,
+  type Response,
   type ViewportSize,
 } from '@playwright/test'
 import {
@@ -232,6 +236,8 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
       const groups = await call<ApiPage<AdminGroup>>('GET', 'admin/groups?limit=100&source=local')
       return groups.items.find((group) => group.name === name)!.id
     },
+    /** Change an organization policy, which records one `org_policy.updated` event when the value differs. */
+    setPolicy: (key: string, value: boolean) => call('PATCH', 'admin/policies', { [key]: value }),
     grantAdmin: (userId: string) => call<AdminMember>('POST', `admin/members/${userId}/roles`, { role: 'admin' }),
     revokeAdmin: (userId: string) => call<AdminMember>('DELETE', `admin/members/${userId}/roles/admin`),
     seedGroup: async ({ name = uniqueName('Group'), memberIds = [] }: { name?: string; memberIds?: string[] } = {}) => {
@@ -531,3 +537,142 @@ export const adminTest = base.extend<
     await Promise.all(contexts.map((context) => context.close()))
   },
 })
+
+type Unread = 'timed out' | 'failed'
+
+/** Why a body or header read came back empty, so a red run names its cause. */
+type UnreadCause = { unread: Unread; method: string; status?: number; error?: string; failure?: string }
+
+type RecordedResponse = { url: string; headers: Record<string, string>; body: string } & Partial<UnreadCause>
+
+type RecordedRequest = { url: string; headers: Record<string, string>; body: string } & Partial<UnreadCause>
+
+type Outcome<T> = { value: T } | { unread: Unread; error?: string }
+
+/** `work`'s result, or why there is none: it ran past `ms`, or threw (with the error's text). */
+const within = async <T>(ms: number, work: () => Promise<T>): Promise<Outcome<T>> => {
+  const timer: { id?: ReturnType<typeof setTimeout> } = {}
+  const timeout = new Promise<Outcome<T>>((resolve) => {
+    timer.id = setTimeout(() => resolve({ unread: 'timed out' }), ms)
+  })
+  const attempt = async (): Promise<Outcome<T>> => {
+    try {
+      return { value: await work() }
+    } catch (error) {
+      return { unread: 'failed', error: String(error) }
+    }
+  }
+  try {
+    return await Promise.race([attempt(), timeout])
+  } finally {
+    clearTimeout(timer.id)
+  }
+}
+
+/**
+ * A response with every header and its body, or why the body went unread: it never ended within
+ * `ms`, or failed, with the error, status, method and the request's own failure. A CORS preflight
+ * has no body to read.
+ */
+const readResponse = async (response: Response, ms: number): Promise<RecordedResponse> => {
+  const base = { url: response.url(), headers: await response.allHeaders() }
+  const request = response.request()
+  if (request.method() === 'OPTIONS') {
+    return { ...base, body: '' }
+  }
+  const body = await within(ms, () => response.text())
+  if (!('unread' in body)) {
+    return { ...base, body: body.value }
+  }
+  // Playwright can't hand over a body a response declared empty (a 202 or a session close); there is nothing in it.
+  if (base.headers['content-length'] === '0') {
+    return { ...base, body: '' }
+  }
+  return {
+    ...base,
+    body: '',
+    unread: body.unread,
+    method: request.method(),
+    status: response.status(),
+    error: body.error,
+    failure: request.failure()?.errorText,
+  }
+}
+
+/** A finished or failed request with every header it went out with, raw ones included. */
+const readRequest = async (request: Request, ms: number): Promise<RecordedRequest> => {
+  const base = { url: request.url(), body: request.postData() ?? '' }
+  const headers = await within(ms, () => request.allHeaders())
+  return 'unread' in headers
+    ? {
+        ...base,
+        headers: request.headers(),
+        unread: headers.unread,
+        method: request.method(),
+        error: headers.error,
+        failure: request.failure()?.errorText,
+      }
+    : { ...base, headers: headers.value }
+}
+
+/** How long `settled` waits for the backend requests in flight to end. */
+const settleTimeoutMs = 15_000
+
+/**
+ * Every request a page makes from now on, and every response from the backend or the admin server, with all headers and bodies.
+ * `settled` waits until no backend request (but the sign-in reads) is in flight and every body is read: call it before a
+ * full navigation, which would abandon a body still being read, and before reading the record.
+ */
+export const recordTraffic = (page: Page) => {
+  const requests: Promise<RecordedRequest>[] = []
+  const responses: Promise<RecordedResponse>[] = []
+  const inFlight = new Set<Request>()
+  const isBackend = (url: string) => url.startsWith(adminBackendUrl) || url.startsWith(adminServerApiUrl)
+  // The sign-in page's session reads are left out: a navigation abandons them with no finish or
+  // failure event, and their bodies are already allowed to go unread (`mayGoUnread`).
+  page.on('request', (request: Request) => {
+    if (isBackend(request.url()) && !mayGoUnread(request.url())) {
+      inFlight.add(request)
+    }
+  })
+  // Read once a request ends: before that, its raw headers can wait on a response that never comes.
+  const recordRequest = (request: Request) => {
+    inFlight.delete(request)
+    requests.push(readRequest(request, 5_000))
+  }
+  page.on('requestfinished', recordRequest)
+  page.on('requestfailed', recordRequest)
+  page.on('response', (response: Response) => {
+    if (isBackend(response.url())) {
+      responses.push(readResponse(response, 5_000))
+    }
+  })
+  const settled = async () => {
+    // A red run lists what was still in flight.
+    await expect
+      .poll(() => [...inFlight].map((request) => `${request.method()} ${request.url()}`), { timeout: settleTimeoutMs })
+      .toEqual([])
+    await Promise.all([...requests, ...responses])
+  }
+  return { requests: () => Promise.all(requests), responses: () => Promise.all(responses), settled }
+}
+
+/**
+ * Responses whose body may go unread: the sign-in page's session reads and sign-in, whose bodies its
+ * navigation abandons. Better Auth answers them from the session alone, never from org data.
+ */
+export const mayGoUnread = (url: string) => new URL(url).pathname.startsWith('/v1/api/auth/')
+
+/**
+ * Whether an unread response body can't hold any of `secrets`: its uncompressed length, as declared,
+ * is shorter than the shortest of them. The page itself can drop a body it doesn't want (the MCP
+ * client aborts a refused GET), and such a body is still proven clean, so the scans stay strict.
+ */
+export const isTooShortToHold = (
+  response: { headers: Record<string, string>; unread?: Unread },
+  secrets: string[],
+): boolean =>
+  response.unread !== undefined &&
+  response.headers['content-encoding'] === undefined &&
+  Number(response.headers['content-length']) <
+    Math.min(...secrets.map((secret) => new TextEncoder().encode(secret).length))

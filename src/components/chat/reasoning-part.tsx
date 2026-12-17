@@ -31,7 +31,7 @@ export const ReasoningPart = ({ part }: ReasoningPartProps) => {
       }
       defaultOpen={false}
     >
-      <div className="text-muted-foreground leading-relaxed text-sm">{part.text}</div>
+      <div className="text-muted-foreground leading-relaxed text-[length:var(--font-size-chat)]">{part.text}</div>
     </Expandable>
   )
 }

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { AdminErrorCode } from '@shared/admin-api'
 import { APIError } from 'better-auth'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { type AdmissionErrorCode, AdmissionError } from '../admission-error'
@@ -12,6 +13,7 @@ const admissionErrorStatus: Record<AdmissionErrorCode, number> = {
   INVALID_DOMAIN: 400,
   DOMAIN_NOT_FOUND: 404,
   INVITATION_NOT_FOUND: 404,
+  INVITATION_MEMBER_UNAVAILABLE: 409,
   CONNECTION_NOT_FOUND: 404,
   DOMAIN_NOT_VERIFIED: 409,
   DOMAIN_CLAIMED_BY_IDP: 409,
@@ -24,21 +26,33 @@ const admissionErrorStatus: Record<AdmissionErrorCode, number> = {
 }
 
 /** Unique constraints an admin can hit with ordinary input, and the code each answers with. */
-const uniqueViolationCodes: Record<string, string> = {
+const uniqueViolationCodes: Record<string, AdminErrorCode> = {
+  user_email_unique: 'MEMBER_EMAIL_TAKEN',
   identity_connection_org_id_name_uidx: 'CONNECTION_NAME_TAKEN',
   org_domain_org_id_domain_unique: 'DOMAIN_EXISTS',
   local_group_org_id_name_uidx: 'GROUP_NAME_TAKEN',
+  org_skill_org_id_name_uidx: 'ORG_SKILL_NAME_TAKEN',
+  org_resource_grant_local_unique: 'ORG_GRANT_EXISTS',
+  org_resource_grant_scim_unique: 'ORG_GRANT_EXISTS',
 }
 
 /**
  * Conflicts that come from the admin's input, not from a policy: they change nothing and refuse
  * nothing, so they are not audited as denied attempts.
  */
-export const inputConflictCodes = new Set([
+export const inputConflictCodes: ReadonlySet<string> = new Set<AdminErrorCode>([
   'GROUP_NAME_TAKEN',
+  'MEMBER_EMAIL_TAKEN',
   'DOMAIN_EXISTS',
   'CONNECTION_NAME_TAKEN',
   'SSO_PROVIDER_ID_TAKEN',
+  'ORG_SKILL_NAME_TAKEN',
+  'ORG_SKILL_NAME_RESERVED',
+  'ORG_GRANT_EXISTS',
+  // Inert while model create isn't wrapped in `auditRefusals`; kept so a wrapper added later records neither.
+  'ORG_CONNECTION_DISABLED',
+  'ORG_MODEL_TAKEN',
+  'ORG_MODEL_CONNECTION_DISABLED',
 ])
 
 /** The violated unique constraint's name: PGlite reports `constraint`, postgres.js `constraint_name`. */

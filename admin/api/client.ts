@@ -11,6 +11,7 @@ import type {
   AdminErrorCode,
   AdminMember,
   AdminMemberWithWarning,
+  BreakGlassWarning,
   AssignableRole,
   AuditEvent,
   AuditEventPage,
@@ -44,6 +45,13 @@ import type {
   UpdateMemberBody,
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
+import { createOrgAgentsApi } from './org-agents'
+import { createOrgConnectionsApi } from './org-connections'
+import { createOrgDeploymentAgentsApi } from './org-deployment-agents'
+import { createOrgMcpServersApi } from './org-mcp-servers'
+import { createOrgModelsApi } from './org-models'
+import { createOrgPoliciesApi } from './org-policies'
+import { createOrgSkillsApi } from './org-skills'
 
 /** A refused admin request, with the API's error code and, on the SSO field errors, the field. */
 export class AdminApiError extends Error {
@@ -70,7 +78,17 @@ export const toAdminApiError = async (error: unknown): Promise<unknown> => {
   return new AdminApiError(error.response.status, code, body)
 }
 
-const segment = encodeURIComponent
+/** A path segment, encoded. */
+export const segment = encodeURIComponent
+
+/**
+ * The request helpers `createAdminApi` hands to each resource's client file, so a failed request
+ * reports a lost admin role (`onAdminRequired`) the same way everywhere.
+ */
+export type AdminApiHelpers = {
+  read: <T>(request: ResponsePromise) => Promise<T>
+  send: (request: ResponsePromise) => Promise<void>
+}
 
 type AdminApiOptions = {
   /** Called when the server says the caller is no longer an admin, so the session can be read again. */
@@ -113,12 +131,14 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
   /** Only the paging fields of `query`, as search params for a list route. */
   const page = (query: PageQuery = {}) => ({ cursor: query.cursor, limit: query.limit })
 
+  const helpers: AdminApiHelpers = { read, send }
+
   return {
     members: {
       list: (query: ListMembersQuery = {}) =>
         // The API refuses an empty `q`: a cleared search lists everyone.
         read<Page<AdminMember>>(
-          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined } }),
+          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined, role: query.role } }),
         ),
       get: (userId: string) => read<AdminMember>(http.get(`admin/members/${segment(userId)}`)),
       update: (userId: string, body: UpdateMemberBody) =>
@@ -132,7 +152,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
         read<AdminMemberWithWarning>(http.delete(`admin/members/${segment(userId)}/roles/${segment(role)}`)),
       detachLink: (userId: string, connectionId: string) =>
         read<AdminMember>(http.post(`admin/members/${segment(userId)}/connections/${segment(connectionId)}/detach`)),
-      purge: (userId: string) => send(http.delete(`admin/members/${segment(userId)}`)),
+      purge: (userId: string) => read<BreakGlassWarning>(http.delete(`admin/members/${segment(userId)}`)),
     },
     breakGlass: {
       get: () => read<BreakGlassStatus>(http.get('admin/break-glass')),
@@ -193,7 +213,10 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
           }),
         ),
       create: (body: CreateInvitationBody) => read<Invitation>(http.post('admin/invitations', { json: body })),
+      /** Revoke a pending invitation, or dismiss one waiting in review. */
       revoke: (invitationId: string) => send(http.post(`admin/invitations/${segment(invitationId)}/revoke`)),
+      /** Apply an invitation waiting in review to the member who joined. */
+      apply: (invitationId: string) => send(http.post(`admin/invitations/${segment(invitationId)}/apply`)),
     },
     waitlist: {
       list: (query: ListWaitlistQuery = {}) =>
@@ -202,6 +225,8 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
           http.get('admin/waitlist', { searchParams: { ...page(query), q: query.q || undefined } }),
         ),
       approve: (requestId: string) => read<WaitlistRequest>(http.post(`admin/waitlist/${segment(requestId)}/approve`)),
+      /** Take a pending request off the list; it stays off, though an invitation still admits the person. */
+      remove: (requestId: string) => send(http.delete(`admin/waitlist/${segment(requestId)}`)),
     },
     domains: {
       list: async () => (await read<{ items: OrgDomain[] }>(http.get('admin/domains'))).items,
@@ -243,6 +268,13 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
+    orgPolicies: createOrgPoliciesApi(http, helpers),
+    orgConnections: createOrgConnectionsApi(http, helpers),
+    orgMcpServers: createOrgMcpServersApi(http, helpers),
+    orgModels: createOrgModelsApi(http, helpers),
+    orgSkills: createOrgSkillsApi(http, helpers),
+    orgAgents: createOrgAgentsApi(http, helpers),
+    orgDeploymentAgents: createOrgDeploymentAgentsApi(http, helpers),
   }
 }
 

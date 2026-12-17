@@ -107,6 +107,8 @@ export type SkillsViewAction =
   | { type: 'SUBMIT_FAILED'; message: string }
   /** Mobile back button on the detail panel / desktop close (X) on the slide-in panel. */
   | { type: 'BACK_TO_LIST' }
+  /** The skill an edit was asked for turned out read-only (an organization's): show its detail instead. */
+  | { type: 'EDIT_TARGET_READ_ONLY' }
 
 export const skillsViewReducer = (state: SkillsViewState, action: SkillsViewAction): SkillsViewState => {
   switch (action.type) {
@@ -212,5 +214,8 @@ export const skillsViewReducer = (state: SkillsViewState, action: SkillsViewActi
 
     case 'BACK_TO_LIST':
       return { ...state, panelView: 'list' }
+
+    case 'EDIT_TARGET_READ_ONLY':
+      return { ...state, mode: 'detail', isDirty: false, slugError: null, submitError: null }
   }
 }

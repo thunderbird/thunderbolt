@@ -103,6 +103,9 @@ services:
           property: connectionString
       - key: BETTER_AUTH_SECRET
         generateValue: true
+      # Base64 of 32 random bytes, the key's format. Back it up with the database.
+      - key: SECRETS_ENCRYPTION_KEY
+        generateValue: true
       - key: WEB_CONCURRENCY
         value: "1" # one worker; see numInstances
       # What makes this a public, anonymous, single-agent deployment.

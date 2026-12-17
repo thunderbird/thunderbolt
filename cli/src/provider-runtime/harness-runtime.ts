@@ -288,6 +288,11 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
       }
     })
 
+  const contextUsage: HarnessRuntime['contextUsage'] = async () => ({
+    used: await options.compaction.contextTokens(options.overheadTokens),
+    size: harness.getModel().contextWindow,
+  })
+
   const abort: HarnessRuntime['abort'] = async () => {
     if (disposed) throw new Error('Harness runtime is disposed.')
     // A manual compaction runs outside Pi's run, so harness.abort() returns
@@ -512,6 +517,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     prompt,
     compact,
     onCompactionStatus,
+    contextUsage,
     abort,
     currentProviderId,
     switchBinding,

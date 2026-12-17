@@ -2,7 +2,7 @@
 
 A provider is a service with optional capabilities. A connection is a named authorization to that service. Models and web search use connections; neither owns a copy of its credentials.
 
-`src/providers/registry.ts` declares the available provider types and their supported model/search capabilities. `fetchProviderModels` and `addProviderModels` expose the model capability; `getSearchConnectionApi` exposes search/fetch through the existing provider-specific transports. Tinfoil retains its confidential transport. Otari uses its direct tools API. Compute implementations are deliberately not part of this change.
+`src/providers/catalog.ts` declares each provider's name and model/search capabilities, and `src/providers/registry.ts` is the member view of it. `fetchProviderModels` and `addProviderModels` expose the model capability; `getSearchConnectionApi` exposes search/fetch through the existing provider-specific transports. Tinfoil retains its confidential transport. Otari uses its direct tools API. Compute implementations are deliberately not part of this change.
 
 ## Data and authentication
 

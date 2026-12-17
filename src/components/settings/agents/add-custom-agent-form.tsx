@@ -13,6 +13,8 @@ import { Label } from '@/components/ui/label'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { StatusCard } from '@/components/ui/status-card'
 import { testAcpConnection as defaultTestAcpConnection } from '@/acp'
+import type { AcpConnectionTestFailure } from '@/acp/connection-test'
+import { acpConnectionTestFailureMessages } from './acp-connection-test-copy'
 import { irohClientNodeId } from '@/acp/iroh/iroh-transport'
 import { IrohPairingPanel, useAppNodeId } from '@/components/settings/iroh-pairing-panel'
 import { validateAgentUrl } from '@/components/settings/agents/validate-agent-url'
@@ -29,7 +31,7 @@ export type AddCustomAgentPayload = {
  *  Production wires the real `testAcpConnection`; tests inject a stub. */
 export type TestAcpConnectionFn = (opts: {
   url: string
-}) => Promise<{ success: true } | { success: false; error: string }>
+}) => Promise<{ success: true } | { success: false; reason: AcpConnectionTestFailure }>
 
 type AddCustomAgentFormProps = {
   onClose: () => void
@@ -53,7 +55,7 @@ type AgentFormState = {
   submitError: string | null
   isTestingConnection: boolean
   connectionStatus: 'idle' | 'success' | 'error'
-  connectionError: string | null
+  connectionFailure: AcpConnectionTestFailure | null
 }
 
 /** User-meaningful form events; the reducer maps each to a state delta. */
@@ -65,7 +67,7 @@ type AgentFormAction =
   | { type: 'SUBMIT_FAILED'; message: string }
   | { type: 'CONNECTION_TEST_STARTED' }
   | { type: 'CONNECTION_TEST_SUCCEEDED' }
-  | { type: 'CONNECTION_TEST_FAILED'; error: string }
+  | { type: 'CONNECTION_TEST_FAILED'; reason: AcpConnectionTestFailure }
 
 const emptyState: AgentFormState = {
   name: '',
@@ -75,7 +77,7 @@ const emptyState: AgentFormState = {
   submitError: null,
   isTestingConnection: false,
   connectionStatus: 'idle',
-  connectionError: null,
+  connectionFailure: null,
 }
 
 const agentFormReducer = (state: AgentFormState, action: AgentFormAction): AgentFormState => {
@@ -85,7 +87,7 @@ const agentFormReducer = (state: AgentFormState, action: AgentFormAction): Agent
     case 'URL_CHANGED':
       // Editing the URL invalidates any prior connection result — the user is
       // targeting a (potentially) different endpoint, so submit must be re-gated.
-      return { ...state, url: action.value, connectionStatus: 'idle', connectionError: null }
+      return { ...state, url: action.value, connectionStatus: 'idle', connectionFailure: null }
     case 'DESCRIPTION_CHANGED':
       return { ...state, description: action.value }
     case 'SUBMIT_STARTED':
@@ -93,11 +95,11 @@ const agentFormReducer = (state: AgentFormState, action: AgentFormAction): Agent
     case 'SUBMIT_FAILED':
       return { ...state, submitting: false, submitError: action.message }
     case 'CONNECTION_TEST_STARTED':
-      return { ...state, isTestingConnection: true, connectionStatus: 'idle', connectionError: null }
+      return { ...state, isTestingConnection: true, connectionStatus: 'idle', connectionFailure: null }
     case 'CONNECTION_TEST_SUCCEEDED':
       return { ...state, isTestingConnection: false, connectionStatus: 'success' }
     case 'CONNECTION_TEST_FAILED':
-      return { ...state, isTestingConnection: false, connectionStatus: 'error', connectionError: action.error }
+      return { ...state, isTestingConnection: false, connectionStatus: 'error', connectionFailure: action.reason }
   }
 }
 
@@ -146,7 +148,7 @@ export const AddCustomAgentForm = ({
       dispatch({ type: 'CONNECTION_TEST_SUCCEEDED' })
       return
     }
-    dispatch({ type: 'CONNECTION_TEST_FAILED', error: result.error })
+    dispatch({ type: 'CONNECTION_TEST_FAILED', reason: result.reason })
   }
 
   const handleSubmit = async () => {
@@ -257,7 +259,7 @@ export const AddCustomAgentForm = ({
           <StatusCard
             icon={<X className="h-4 w-4 text-destructive" />}
             title={t`Connection failed`}
-            description={state.connectionError || t`Could not connect to the agent.`}
+            description={i18n._(acpConnectionTestFailureMessages[state.connectionFailure ?? 'failed'])}
           />
         )}
         {urlError && (

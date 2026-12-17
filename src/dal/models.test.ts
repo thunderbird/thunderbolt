@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useConfigStore } from '@/api/config-store'
 import { getDb } from '@/db/database'
 import {
   chatMessagesTable,
@@ -15,7 +16,8 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
-import { defaultModelDeepSeekV41Flash, defaultModelOpus55, defaultModels, hashModel } from '@shared/defaults/models'
+import { defaultModelDeepSeekV41Flash, defaultModelOpus55, defaultModels } from '@shared/defaults/models'
+import { hashModel } from '@shared/models'
 import { isModelModified } from '@/defaults/utils'
 import type { Model } from '@/types'
 import {
@@ -31,6 +33,7 @@ import {
   getSystemModel,
   resetModelToDefault,
   updateModel,
+  noModelId,
 } from './models'
 import { getAllPrompts, getPrompt } from './prompts'
 import { updateSettings } from './settings'
@@ -187,13 +190,39 @@ describe('Models DAL', () => {
     })
   })
 
+  describe('getSelectedModel with no rows', () => {
+    it('returns the stand-in, which is never ready to send', async () => {
+      const model = await getSelectedModel(getDb())
+      expect(model.id).toBe(noModelId)
+      expect(model.enabled).toBe(0)
+    })
+
+    it('orders the config payload default first when nothing is selected', async () => {
+      await getDb()
+        .insert(modelsTable)
+        .values([...defaultModels])
+      useConfigStore.setState({
+        config: {
+          defaults: { models: { version: 2, defaultModelId: defaultModelOpus55.id, data: [], imageSupport: {} } },
+        },
+      })
+      try {
+        expect((await getSelectedModel(getDb())).id).toBe(defaultModelOpus55.id)
+      } finally {
+        useConfigStore.setState({ config: {} })
+      }
+    })
+  })
+
   describe('getSelectedModelQuery', () => {
-    it('prefers Flash when all defaults exist and no model is selected', async () => {
+    it('prefers the payload default when all defaults exist and no model is selected', async () => {
       await getDb()
         .insert(modelsTable)
         .values([...defaultModels])
 
-      expect((await getSelectedModelQuery(getDb()).get())?.id).toBe(defaultModelDeepSeekV41Flash.id)
+      expect((await getSelectedModelQuery(getDb(), defaultModelDeepSeekV41Flash.id).get())?.id).toBe(
+        defaultModelDeepSeekV41Flash.id,
+      )
     })
 
     it('keeps an explicit selection ahead of the default Flash model', async () => {

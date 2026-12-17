@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { clearSettingsCache } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
@@ -126,9 +127,10 @@ const requestDirectInference = (
     }),
   )
 
+const deploymentConnections = connectionsFrom({ anthropic: { key: 'cli-device-provider-key' } })
+
 const originalEnvironment = {
   POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
-  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   CLI_DEVICE_REGISTRATION_ENABLED: process.env.CLI_DEVICE_REGISTRATION_ENABLED,
 }
 
@@ -145,13 +147,13 @@ afterEach(() => {
 
 describe('CLI device cross-stack acceptance', () => {
   it('rejects pending CLI inference regardless of an untrusted API-key header', async () => {
-    process.env.ANTHROPIC_API_KEY = 'cli-device-provider-key'
     process.env.CLI_DEVICE_REGISTRATION_ENABLED = 'true'
     delete process.env.POSTHOG_API_KEY
     clearSettingsCache()
 
     const providerRequests: Request[] = []
     const harness = await createTestApp({
+      deploymentConnections,
       fetchFn: Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
           providerRequests.push(input instanceof Request ? input.clone() : new Request(input, init))
@@ -190,7 +192,6 @@ describe('CLI device cross-stack acceptance', () => {
   })
 
   it('revokes a registered device-grant CLI before a second direct provider request', async () => {
-    process.env.ANTHROPIC_API_KEY = 'cli-device-provider-key'
     process.env.CLI_DEVICE_REGISTRATION_ENABLED = 'true'
     delete process.env.POSTHOG_API_KEY
     clearSettingsCache()
@@ -202,6 +203,7 @@ describe('CLI device cross-stack acceptance', () => {
     let acceptanceUserId: string | null = null
     const { db: isolatedDatabase } = await getSharedIsolatedTestDb()
     const harness = await createTestApp({
+      deploymentConnections,
       database: isolatedDatabase,
       fetchFn: Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -212,6 +214,7 @@ describe('CLI device cross-stack acceptance', () => {
       ),
     })
 
+    await seedManagedModels(harness.db)
     try {
       const directRequest = (bearer: string) => requestDirectInference(harness, bearer, 'acceptance request')
       const webInference = await directRequest(harness.bearerToken)
@@ -375,14 +378,15 @@ describe('CLI device cross-stack acceptance', () => {
   })
 
   it('does not require device registration when the rollout flag is off', async () => {
-    process.env.ANTHROPIC_API_KEY = 'cli-device-provider-key'
     process.env.CLI_DEVICE_REGISTRATION_ENABLED = 'false'
     delete process.env.POSTHOG_API_KEY
     clearSettingsCache()
 
     const harness = await createTestApp({
+      deploymentConnections,
       fetchFn: Object.assign(async () => successfulCompletion(), { preconnect: () => undefined }),
     })
+    await seedManagedModels(harness.db)
     try {
       const cliBearer = await issueCliBearer(harness)
       const response = await requestDirectInference(harness, cliBearer, 'flag-off request')

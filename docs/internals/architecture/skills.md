@@ -1,6 +1,8 @@
 # Skills
 
-A skill is a named, reusable block of instructions stored as a row in the synced `skills` table.
+A skill is a named, reusable block of instructions stored as a row in the synced `skills` table. An
+organization's skills arrive separately, read-only, in the local-only `org_skills` table
+([below](#organization-skills)).
 
 | Path         | Trigger                            | Reaches the model as               | Persisted                                    |
 | ------------ | ---------------------------------- | ---------------------------------- | -------------------------------------------- |
@@ -42,6 +44,10 @@ silently breaks convergence across a sync group. The snapshot test
 [AGENTS.md](../../../AGENTS.md#reconciled-defaults-and-version-bumps). The Office manuals and the
 About Thunderbolt FAQ are not row content and need no bump ([below](#the-office-format-skills),
 [About Thunderbolt](#the-about-thunderbolt-skill)).
+
+A new default also needs its slug and label in
+[`shared/defaults/skill-names.ts`](../../../shared/defaults/skill-names.ts), which the backend reads to
+keep organization skills off them; the parity test in `src/defaults/skills.test.ts` fails until it has them.
 
 Seeded `label` and `description` are **not** localized: they are reconciled by content hash, so a
 translation reads as a user edit on a device running another language.
@@ -298,11 +304,13 @@ its own memory.
 
 | Agent                                           | How skills arrive                                                           |
 | ----------------------------------------------- | --------------------------------------------------------------------------- |
-| Built-in pipeline                               | Reads the library directly                                                  |
+| Built-in pipeline                               | Reads the library directly, plus the organization's skills                  |
 | External ACP agent declaring `{ skills: true }` | Full definitions ride `session/new` and `session/resume` as `_meta`         |
 | External ACP agent without the capability       | `buildFallbackSkillDisclosure` injected into the session, every body inline |
 | CLI harness                                     | Reads the delivered definitions back off the same wire protocol             |
 | Standalone CLI                                  | No client to send any: empty list, no `## Skills` section at all            |
+| Sealed org agent                                | None: no metadata, no disclosure, no `/slug` instructions, nothing offered  |
+| Extensible org agent                            | As any external ACP agent, from the member's own `skills` table only        |
 
 Both wire paths live on [`shared/agent-core/skills.ts`](../../../shared/agent-core/skills.ts).
 
@@ -397,6 +405,24 @@ next in the same place and a double-click could otherwise confirm one the user n
   sit beside it. `selectOfferedSkillRows` drops that row, and the agent's tools resolve names through
   `selectAgentManagedSkillRows`, where every built-in owns its name. Settings still lists both.
 
+## Organization skills
+
+An admin writes them on the server (`backend/src/org/skills.ts`); the app copies the enabled ones into
+the local-only `org_skills` table on each org resources fetch and never writes them anywhere else.
+[`getOrgSkills`](../../../src/dal/org-skills.ts) reads them and
+[`toLibrarySkill`](../../../src/skills/org-skills.ts) shapes each as a read-only skill row.
+
+Each surface merges them once: `prepareAiRequestConfig` in [`src/ai/fetch.ts`](../../../src/ai/fetch.ts)
+for the built-in pipeline and the composer through
+[`composerSkillRows`](../../../src/skills/composer-skill-rows.ts), both before
+`selectOfferedSkillRows`, and Settings → Skills, which lists them in their own section. Every merge
+goes through [`unshadowedOrgSkills`](../../../src/skills/org-skills.ts), which drops an org skill whose
+slug or exact display name one of the member's own skills has, a disabled or built-in one included.
+So the merged list never holds a slug, or an exact name, of the member's own. Two org skills can
+still share a name, whose `/Name` token then resolves to neither, and a longer org name can win a
+token's longest match, as between two of the member's own skills. The server refuses the shipped
+slugs and names outright.
+
 ## Managing skills in settings
 
 Settings → Skills (`/settings/skills`, lazy at [`src/app.tsx:277`](../../../src/app.tsx#L277)) renders
@@ -439,6 +465,9 @@ IDs, skill IDs, account-derived hashes, or authored content.
   entry bundle.
 - An agent write to a skill always opens it in the skill panel (`requestSkillView`), and an agent delete never skips `requestSkillDelete`. A new write path for the agent does the same, or a model can change the user's library unseen.
 - Changing a default without bumping `defaultSkillsVersion` breaks multi-device convergence.
+- Organization skills reach the built-in agent only. The ACP and hosted paths read the member's
+  `getAllSkills`; merge org rows into a new path only through `unshadowedOrgSkills`, and never into
+  one that serves an external agent.
 
 ## Tests
 
@@ -455,6 +484,7 @@ bun test src/skills src/defaults/skills.test.ts shared/agent-core/skills.test.ts
 | `skill-management-tools.test.ts`          | The agent's tools: validation, writes, delete confirm  |
 | `request-skill-delete.test.ts`            | The delete gate: settles once, per chat, expires       |
 | `skills-view-state.test.ts`               | The settings state machine                             |
-| `src/defaults/skills.test.ts`             | Version snapshot, contract-skill carve-out             |
+| `org-skills.test.ts`                      | Org skill rows, shadowing by slug and name             |
+| `src/defaults/skills.test.ts`             | Snapshot, contract carve-out, reserved slugs, names    |
 | `src/office/office-script-skills.test.ts` | Every example in the Office skills, run in the sandbox |
 | `shared/agent-core/skills.test.ts`        | Prompt builders, ACP wire format                       |

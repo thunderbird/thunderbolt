@@ -31,6 +31,7 @@ export const useGroupsPageState = () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: adminQueryKeys.groups.lists }),
       queryClient.invalidateQueries({ queryKey: adminQueryKeys.members.all }),
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgGrants.all }),
     ])
   }
 

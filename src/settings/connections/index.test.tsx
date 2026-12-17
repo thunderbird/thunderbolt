@@ -7,6 +7,7 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
+import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
@@ -50,6 +51,7 @@ import { AuthProvider, SignInModalProvider } from '@/contexts'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
+import { orgMcpServersTable } from '@/db/tables'
 
 /** A 401 shaped like the real transport error `isUnauthorizedError` recognizes. */
 const unauthorized = () => Object.assign(new Error('Unauthorized'), { code: 401 })
@@ -251,6 +253,7 @@ describe('ConnectionsPage list', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    finishDetailPanelClose()
     expect(screen.queryByLabelText('API key')).toBeNull()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
@@ -712,7 +715,7 @@ describe('ConnectionsPage list', () => {
       useLocalSettingsStore.setState({ cloudUrl: 'https://test-api.local/v1', localMode })
       renderWithReactivity(<ConnectionsPage />, { wrapper: McpProviderWrapper })
       expect(await waitForElement(() => screen.queryByRole('heading', { name: 'No connections yet' }))).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
       expect(screen.queryByRole('button', { name: 'Thunderbolt Search' })).toBeNull()
       for (const name of ['Google Productivity', 'Microsoft Productivity']) {
         expect(screen.getByRole('button', { name })).toBeVisible()
@@ -1022,6 +1025,7 @@ describe('ConnectionsPage Add & Authorize', () => {
     })
 
     // The form is gone — no lingering needs-oauth UI to trigger a duplicate add.
+    finishDetailPanelClose()
     expect(screen.queryByPlaceholderText('http://localhost:8000/mcp/')).not.toBeInTheDocument()
   })
 })
@@ -1161,6 +1165,7 @@ describe('ConnectionsPage iroh add flow', () => {
 
     const created = await getAllMcpServers(db)
     expect(created).toHaveLength(1)
+    finishDetailPanelClose()
     expect(screen.queryByText('Add MCP Server')).not.toBeInTheDocument()
   })
 })
@@ -1601,5 +1606,99 @@ describe('ConnectionsPage add-form error labeling', () => {
     expect(screen.queryByText('Import failed')).not.toBeInTheDocument()
     expect(screen.queryByText('Authorization error')).not.toBeInTheDocument()
     expect(screen.queryByText(importMessage)).not.toBeInTheDocument()
+  })
+})
+
+describe('ConnectionsPage org MCP servers', () => {
+  beforeAll(async () => {
+    spyOn(console, 'error').mockImplementation(() => {})
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    mcpContextRef.current = null
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('shows an org server that answers 401 as a connection error with Retry, and no Authorize', async () => {
+    const url = 'https://docs.example.com/mcp'
+    await getDb().insert(orgMcpServersTable).values({ id: 'org-1', name: 'Docs', type: 'http', url, viaProxy: 0 })
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(unauthorized())),
+    })
+    await act(async () => {
+      await getMcp().addServer({
+        id: 'org-1',
+        name: 'Docs',
+        url,
+        type: 'http',
+        enabled: true,
+        org: { viaProxy: false },
+      })
+      await getClock().runAllAsync()
+    })
+    expect(await waitForElement(() => screen.queryByText('Organization'))).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Disable Docs' })).not.toBeInTheDocument()
+
+    await openServerDetail('Docs')
+    await waitForElement(() => screen.queryByText('The server rejected the credential.'))
+    expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Authorize' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Click Authorize to connect/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
+  })
+
+  it("blames the organization for a proxied org server's 403, and the server for a keyless one's", async () => {
+    const forbidden = () => Object.assign(new Error('Forbidden'), { code: 403 })
+    await getDb()
+      .insert(orgMcpServersTable)
+      .values([
+        { id: 'org-keyed', name: 'Keyed', type: 'http', url: 'https://keyed.example.com/mcp', viaProxy: 1 },
+        { id: 'org-open', name: 'Open', type: 'http', url: 'https://open.example.com/mcp', viaProxy: 0 },
+      ])
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(forbidden())),
+    })
+    await act(async () => {
+      for (const [id, name, viaProxy] of [
+        ['org-keyed', 'Keyed', true],
+        ['org-open', 'Open', false],
+      ] as const) {
+        await getMcp().addServer({
+          id,
+          name,
+          url: `https://${name.toLowerCase()}.example.com/mcp`,
+          type: 'http',
+          enabled: true,
+          org: { viaProxy },
+        })
+      }
+      await getClock().runAllAsync()
+    })
+
+    await openServerDetail('Keyed')
+    expect(
+      await waitForElement(() =>
+        screen.queryByText('Your organization turned this server off or removed your access to it.'),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('The server refused the connection.')).not.toBeInTheDocument()
+
+    await openServerDetail('Open')
+    expect(await waitForElement(() => screen.queryByText('The server refused the connection.'))).toBeInTheDocument()
+    expect(
+      screen.queryByText('Your organization turned this server off or removed your access to it.'),
+    ).not.toBeInTheDocument()
   })
 })

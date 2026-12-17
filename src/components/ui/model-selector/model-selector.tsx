@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import type { I18n } from '@lingui/core'
 import {
   SearchableMenu,
   searchableMenuRowClass,
@@ -55,15 +54,12 @@ const toMenuItem = (model: Model, isDisabled: boolean): SearchableMenuItem<Model
 
 export const categorizeModels = (
   models: Model[],
-  _chatThread: ModelSelectorProps['chatThread'],
-  _i18n: I18n,
   cloudUrl = useLocalSettingsStore.getState().cloudUrl,
 ): SearchableMenuGroup<ModelItemData>[] => {
   const items = models
     .filter((model) => isModelAvailable(model, cloudUrl))
     .map((model) => toMenuItem(model, needsApiKey(model)))
-  const groups: SearchableMenuGroup<ModelItemData>[] = items.length ? [{ id: 'available', items }] : []
-  return groups
+  return items.length > 0 ? [{ id: 'available', items }] : []
 }
 
 export const ModelSelector = ({
@@ -71,17 +67,16 @@ export const ModelSelector = ({
   onClose,
   models,
   selectedModel,
-  chatThread,
   onModelChange,
   onAddModels,
   side,
   align,
   variant = 'pill',
 }: ModelSelectorProps) => {
-  const { t, i18n } = useLingui()
+  const { t } = useLingui()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const needsOwnModel = useLocalProviders()
-  const groupedItems = categorizeModels(models, chatThread, i18n, needsOwnModel ? '' : cloudUrl)
+  const groupedItems = categorizeModels(models, needsOwnModel ? '' : cloudUrl)
 
   const renderTrigger = (selected: SearchableMenuItem<ModelItemData> | undefined, isOpen: boolean) => (
     <div

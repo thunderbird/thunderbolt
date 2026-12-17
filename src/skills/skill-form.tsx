@@ -44,6 +44,7 @@ export const SkillForm = ({
   initialValues,
   slugError,
   submitError,
+  maxLengths,
 }: {
   onCancel: () => void
   /** May be async; the parent owns failure handling (it reports errors back
@@ -64,6 +65,8 @@ export const SkillForm = ({
   slugError?: string | null
   /** Generic save-failure message shown next to the submit button. */
   submitError?: string | null
+  /** The longest value each field takes, where the store behind the form has a limit. */
+  maxLengths?: Partial<Record<keyof SkillFormValues, number>>
 }) => {
   const { t } = useLingui()
   const {
@@ -134,6 +137,7 @@ export const SkillForm = ({
             ref={nameInputRef}
             placeholder={t`Daily Brief`}
             value={label}
+            maxLength={maxLengths?.label}
             onChange={(e) => handleLabelChange(e.target.value)}
             className="md:h-9"
           />
@@ -145,6 +149,7 @@ export const SkillForm = ({
               id="skill-slug"
               placeholder={t`daily-brief`}
               value={slug}
+              maxLength={maxLengths?.name}
               onChange={(event) => handleSlugChange(event.target.value)}
               aria-invalid={localSlugError || slugError ? true : undefined}
               className="md:h-9"
@@ -176,6 +181,7 @@ export const SkillForm = ({
             rows={3}
             placeholder={t`When to use this skill…`}
             value={description}
+            maxLength={maxLengths?.description}
             onChange={(e) => handleDescriptionChange(e.target.value)}
           />
         </div>
@@ -188,6 +194,7 @@ export const SkillForm = ({
             id="skill-instruction"
             placeholder={t`What the assistant should do…`}
             value={instruction}
+            maxLength={maxLengths?.instruction}
             onChange={(e) => handleInstructionChange(e.target.value)}
             className="min-h-48 resize-y md:min-h-0 md:flex-1 md:resize-none"
           />

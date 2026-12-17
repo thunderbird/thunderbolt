@@ -5,6 +5,7 @@
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
+import { orgDeploymentUrls, orgProviderDefaultUrls } from '@shared/org-connections'
 import { z } from 'zod'
 import { httpUrlMessage, isHttpUrl, loopbackOrigin } from '@shared/url'
 import { googleMcpServiceNames, parseGoogleMcpServices } from '@shared/google-mcp-services'
@@ -126,18 +127,51 @@ const brandingField = z
   // Keeps the key optional on `Settings`, so hand-built settings objects needn't list it.
   .optional()
 
+const secretsKeyLength = 32
+
+/** Whether `value` is base64 that decodes to exactly 32 bytes. */
+const isSecretsKey = (value: string): boolean =>
+  /^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').length === secretsKeyLength
+
+const secretsKeyMessage = (name: string) =>
+  `${name} must be base64 of exactly ${secretsKeyLength} random bytes (generate one with: openssl rand -base64 32)`
+
+const secretsEncryptionKeyField = z
+  .string({ error: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') + '; it is required' })
+  .refine(isSecretsKey, { message: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') })
+
+/** Comma-separated keys in the same format; empty entries are ignored. */
+const secretsDecryptionKeysField = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .refine((keys) => keys.every(isSecretsKey), { message: secretsKeyMessage('SECRETS_DECRYPTION_KEYS') })
+
 const settingsSchema = z
   .object({
     // API Keys
+    /** Imported once at startup into the Fireworks deployment connection, managed under Admin → Connections after. */
     fireworksApiKey: z.string().default(''),
+    /** Imported once at startup into the Anthropic deployment connection, managed under Admin → Connections after. */
     anthropicApiKey: z.string().default(''),
-    anthropicBaseUrl: z.string().default('https://api.anthropic.com'),
+    /** Imported once at startup as the Anthropic deployment connection's URL, managed under Admin → Connections after. */
+    anthropicBaseUrl: z.string().default(orgProviderDefaultUrls.anthropic),
     resendMonitoringApiKey: z.string().default(''),
+    /** Imported once at startup into the Exa deployment connection, managed under Admin → Connections after. */
     exaApiKey: z.string().default(''),
+    /** Imported once at startup into the Tinfoil deployment connection, managed under Admin → Connections after. */
     tinfoilApiKey: z.string().default(''),
-    // Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live
-    // under `/v1/chat/completions`, `/v1/models`, etc.
-    tinfoilEnclaveUrl: z.string().default('https://inference.tinfoil.sh/v1'),
+    /**
+     * Imported once at startup as the Tinfoil deployment connection's URL, managed under Admin → Connections after.
+     * Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live under `/v1/chat/completions`,
+     * `/v1/models`, etc.
+     */
+    tinfoilEnclaveUrl: z.string().default(orgDeploymentUrls.tinfoil),
 
     // Health Check Configuration
     monitoringToken: z.string().default(''),
@@ -180,6 +214,10 @@ const settingsSchema = z
     samlAllowIdpInitiated: z.boolean().default(false),
     betterAuthUrl: z.string().default('http://localhost:8000'),
     betterAuthSecret: z.string().min(1),
+    /** Root of the key that seals org secrets and OIDC provider configs at rest; seals and opens. */
+    secretsEncryptionKey: secretsEncryptionKeyField,
+    /** Retired keys, kept so values sealed under them still open until the sweep re-seals them. */
+    secretsDecryptionKeys: secretsDecryptionKeysField,
 
     // Device Authorization Grant (RFC 8628) — used by the `thunderbolt` CLI to log in
     // headless. `deviceAuthExpiresIn` is how long the device/user code stays valid before
@@ -401,13 +439,19 @@ const settingsSchema = z
     // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Surfaced
     // to the UI via GET /config as `branding`; see docs/self-hosting/configuration.md#branding.
     branding: brandingField,
-    // Haystack-specific config (consumed by the Haystack provider, defined here for centralized config).
+    // Haystack: imported once at startup into the Haystack deployment connection and its pipeline agents,
+    // managed under Admin → Connections after.
+    /** Imported once at startup as the Haystack deployment connection's URL; setting it imports the connection. */
     haystackBaseUrl: z.string().default(''),
+    /** Imported once at startup as the Haystack deployment connection's optional key. */
     haystackApiKey: z.string().default(''),
-    // Deepset workspace slug. URLs are `${baseUrl}/api/v1/workspaces/${workspace}/...`.
+    /** Deepset workspace slug, imported once at startup into the connection's config. */
     haystackWorkspace: z.string().default(''),
-    // JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}].
-    // `id` is the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID.
+    /**
+     * JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}]. `id` is
+     * the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID. Each entry is
+     * imported once at startup as a deployment org agent keyed by `id`; one added later is imported on the next start.
+     */
     haystackPipelines: z.string().default(''),
 
     // Hosted agent settings (see `@/hosted-agent/routes`). Name, description, icon and anonymous discovery
@@ -626,11 +670,11 @@ const parseSettings = (): Settings => {
   const env = {
     fireworksApiKey: process.env.FIREWORKS_API_KEY || '',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
-    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || orgProviderDefaultUrls.anthropic,
     resendMonitoringApiKey: process.env.RESEND_MONITORING_API_KEY || '',
     exaApiKey: process.env.EXA_API_KEY || '',
     tinfoilApiKey: process.env.TINFOIL_API_KEY || '',
-    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || 'https://inference.tinfoil.sh/v1',
+    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || orgDeploymentUrls.tinfoil,
     monitoringToken: process.env.MONITORING_TOKEN || '',
     integrationOAuthAllowPublic: process.env.INTEGRATION_OAUTH_ALLOW_PUBLIC === 'true',
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -656,6 +700,8 @@ const parseSettings = (): Settings => {
     samlAllowIdpInitiated: process.env.SAML_ALLOW_IDP_INITIATED === 'true',
     betterAuthUrl: process.env.BETTER_AUTH_URL || 'http://localhost:8000',
     betterAuthSecret: process.env.BETTER_AUTH_SECRET,
+    secretsEncryptionKey: process.env.SECRETS_ENCRYPTION_KEY,
+    secretsDecryptionKeys: process.env.SECRETS_DECRYPTION_KEYS,
     deviceAuthExpiresIn: process.env.DEVICE_AUTH_EXPIRES_IN || '30m',
     deviceAuthInterval: process.env.DEVICE_AUTH_INTERVAL || '5s',
     apiKeyDefaultExpiresInSeconds: process.env.API_KEY_DEFAULT_EXPIRES_IN,

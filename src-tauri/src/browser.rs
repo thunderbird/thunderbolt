@@ -332,7 +332,7 @@ async fn create_tab(
     let load_metadata = metadata.clone();
     let popup_app = webview.app_handle().clone();
     let popup_label = label.clone();
-    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .disable_native_api()
         .incognito(true)
         .focused(false)

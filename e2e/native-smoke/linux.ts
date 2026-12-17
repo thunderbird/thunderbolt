@@ -434,6 +434,12 @@ const exerciseBrowser = async () => {
       timeout: 5000,
       timeoutMsg: 'Address bar did not follow the native page URL',
     })
+    // The fixture is plain HTTP, so the lock must follow the live URL and stay absent on every page.
+    assert.equal(
+      await (await control('[role="img"][aria-label="Secure connection"]')).isExisting(),
+      false,
+      `An HTTP page must not show the secure indicator: ${url}`,
+    )
     await (await tab(tabTitle)).waitForDisplayed()
     await browser.waitUntil(async () => (await (await tab(tabTitle)).getAttribute('aria-selected')) === 'true')
   }

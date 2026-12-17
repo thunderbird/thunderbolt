@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type Page } from '@playwright/test'
+import type { AdminOrgAgent, OrgAgentGrantTarget } from '../../shared/org-agents'
 import { fakeAcpAgentPort } from '../fake-acp-agent-port'
 import { uniqueName, type AdminApiRequest } from './helpers'
 
@@ -17,6 +18,24 @@ export const uniqueAgentUrl = () => {
   const title = `agent-${crypto.randomUUID().slice(0, 8)}`
   return { title, url: `ws://127.0.0.1:${fakeAcpAgentPort}/${title}` }
 }
+
+/** A sealed agent on the fake, registered through the admin API and granted to `grants`. */
+export const seedOrgAgent = (adminApi: AdminApiRequest, grants: OrgAgentGrantTarget[]) =>
+  adminApi.request<AdminOrgAgent>('POST', 'admin/org-agents', { url: uniqueAgentUrl().url, category: 'sealed', grants })
+
+/**
+ * The reply to the admin app's GET of `pathname` (under `/v1/`) with `search`, such as a panel's
+ * agents. Register it before the step that sends the read, and check `.ok()` on what it resolves to.
+ */
+export const adminReadReply = (page: Page, pathname: string, search: Record<string, string> = {}) =>
+  page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === `/v1/${pathname}` &&
+      Object.entries(search).every(([key, value]) => url.searchParams.get(key) === value)
+    )
+  })
 
 /** The member's settings list, once it has rendered. */
 export const openMemberAgents = async (page: Page) => {

@@ -5,6 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { MemberAccessSection } from './member-access-section'
 import { MemberGroupList } from './member-group-list'
@@ -13,6 +14,7 @@ import { MemberRolesSection } from './member-roles-section'
 import { getPurgeState } from './member-rules'
 import { MemberSourcesSection } from './member-sources-section'
 import type { MemberPanelState } from './use-member-panel-state'
+import { useWithBuiltInAgent } from './use-built-in-agent-access'
 
 type MemberViewPanelProps = {
   state: MemberPanelState
@@ -20,11 +22,15 @@ type MemberViewPanelProps = {
   onClose: () => void
 }
 
-/** One member, read-only: who they are, whether they can sign in, their roles, sources and groups. */
+/**
+ * One member, read-only: who they are, whether they can sign in, their roles, sources, groups and
+ * the agents they may use.
+ */
 export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProps) => {
   const { t, i18n } = useLingui()
   const member = state.member.data!
   const memberName = member.name || member.email
+  const agents = useWithBuiltInAgent(state.agents.data, member.access.allowed)
   const purgeState = getPurgeState(member, state.selfId, state.connectionStatusById)
   const managedBy = member.idpManaged?.connections.map((connection) => connection.name).join(', ')
   // What the identity provider controls says so in the subtitle, as a built-in skill says it's read-only.
@@ -67,6 +73,14 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
         ) : (
           <MemberGroupList groups={member.groups} />
         )}
+      </DetailField>
+      <DetailDivider />
+      <DetailField label={<Trans>Agents with access</Trans>}>
+        <AgentAccessSummary
+          items={agents.items}
+          error={state.agents.error ?? agents.error}
+          empty={<Trans>No agents with access.</Trans>}
+        />
       </DetailField>
     </DetailPanel>
   )

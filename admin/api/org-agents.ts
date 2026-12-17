@@ -3,7 +3,14 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { HttpClient } from '@/lib/http'
-import type { AdminOrgAgent, CreateOrgAgentBody, UpdateOrgAgentBody } from '@shared/org-agents'
+import type {
+  AdminOrgAgent,
+  ConnectionOrgAgentGrant,
+  CreateOrgAgentBody,
+  GroupOrgAgentGrant,
+  MemberOrgAgentAccess,
+  UpdateOrgAgentBody,
+} from '@shared/org-agents'
 import type { AdminApiHelpers } from './client'
 
 const segment = encodeURIComponent
@@ -20,4 +27,25 @@ export const createOrgAgentsApi = (http: HttpClient, { read, send }: AdminApiHel
   /** "Check again": probe the agent and store its new capabilities. */
   probe: (agentId: string) => read<AdminOrgAgent>(http.post(`admin/org-agents/${segment(agentId)}/probe`)),
   remove: (agentId: string) => send(http.delete(`admin/org-agents/${segment(agentId)}`)),
+  /** The agents a local group is granted. */
+  listForLocalGroup: async (localGroupId: string) =>
+    (
+      await read<{ items: GroupOrgAgentGrant[] }>(
+        http.get('admin/org-agents/grants', { searchParams: { localGroupId } }),
+      )
+    ).items,
+  /** The agents granted to any SCIM group of a connection, each with its `scimGroupId`. */
+  listForConnection: async (identityConnectionId: string) =>
+    (
+      await read<{ items: ConnectionOrgAgentGrant[] }>(
+        http.get('admin/org-agents/grants', { searchParams: { identityConnectionId } }),
+      )
+    ).items,
+  /** The agents every member with access may use before any group: the usable deployment agents. */
+  listOpenAccess: async () =>
+    (await read<{ items: MemberOrgAgentAccess[] }>(http.get('admin/org-agents/open-access'))).items,
+  /** The agents a member may use, and the grants that reach them. */
+  listForMember: async (userId: string) =>
+    (await read<{ items: MemberOrgAgentAccess[] }>(http.get(`admin/org-agents/member-access/${segment(userId)}`)))
+      .items,
 })

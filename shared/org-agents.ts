@@ -118,7 +118,7 @@ export type ConnectionOrgAgentGrantsQuery = { identityConnectionId: string }
 export type ConnectionOrgAgentGrant = GroupOrgAgentGrant & { scimGroupId: string }
 
 /** Why a member may use an agent: every member may use a deployment agent, others come from a group grant. */
-type OrgAgentAccessSource = { kind: 'everyone' } | OrgAgentGrant['target']
+export type OrgAgentAccessSource = { kind: 'everyone' } | OrgAgentGrant['target']
 
 export type MemberOrgAgentAccess = {
   agent: { id: string; name: string; origin: OrgResourceOrigin }

@@ -3,10 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
+import { getSettings, isAgentAllowed } from '@/config/settings'
 import {
   identityConnection,
   localGroupMember,
   orgAgent,
+  orgProviderConnection,
   orgResourceGrant,
   scimGroup,
   scimGroupMember,
@@ -91,6 +93,24 @@ export const memberGrantTargetsWhere = (groups: MemberGroups) => [
     ),
   ),
 ]
+
+/** Joins an agent's provider connection only while it is live and on; `connectionLive` reads the join. */
+export const liveProviderConnectionJoin = () =>
+  and(
+    eq(orgProviderConnection.id, orgAgent.providerConnectionId),
+    isNull(orgProviderConnection.deletedAt),
+    eq(orgProviderConnection.enabled, true),
+  )
+
+/**
+ * Whether members can use a live, enabled deployment agent: the provider connection it runs on, if
+ * any, is live and on (`connectionLive`, from `liveProviderConnectionJoin`), and `ENABLED_AGENTS`
+ * lets it through. The one rule for what members get and for every admin view of it.
+ */
+export const isUsableDeploymentAgent = (
+  agent: { id: string; providerConnectionId: string | null },
+  connectionLive: boolean,
+) => (agent.providerConnectionId === null || connectionLive) && isAgentAllowed(getSettings(), agent.id)
 
 /** The live (not deleted) agents of the current org that have `origin`. */
 export const liveOrgAgentsWhere = (origin: OrgResourceOrigin) =>

@@ -351,6 +351,13 @@
       "when": 1797251381514,
       "tag": "0049_org-resources",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797336510606,
+      "tag": "0050_invitation-access",
+      "breakpoints": true
     }
   ]
 }

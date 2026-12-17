@@ -5,6 +5,8 @@
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   identityConnection,
+  invitation,
+  invitationLocalGroup,
   localGroup,
   localGroupMember,
   orgMembership,
@@ -266,8 +268,9 @@ export const updateLocalGroup = async (
   })
 
 /**
- * Delete a local group; its members and org agent grants go with it, and the group's event lists
- * the agents it was granted.
+ * Delete a local group; its members, org agent grants and place in invitations go with it, and the
+ * group's event lists the agents it was granted and the invitations, pending or waiting in review,
+ * that carried it.
  */
 export const deleteLocalGroup = async (
   database: typeof DbType,
@@ -282,6 +285,11 @@ export const deleteLocalGroup = async (
       .select({ resourceId: orgResourceGrant.resourceId })
       .from(orgResourceGrant)
       .where(and(eq(orgResourceGrant.localGroupId, groupId), eq(orgResourceGrant.resourceType, 'agent')))
+    const pendingInvitations = await tx
+      .select({ id: invitation.id })
+      .from(invitationLocalGroup)
+      .innerJoin(invitation, eq(invitation.id, invitationLocalGroup.invitationId))
+      .where(and(eq(invitationLocalGroup.localGroupId, groupId), inArray(invitation.status, ['pending', 'in_review'])))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     await insertAuditEvent(tx, {
       action: 'local_group.deleted',
@@ -292,6 +300,7 @@ export const deleteLocalGroup = async (
         name: group.name,
         memberCount: group.memberCount,
         orgAgentGrants: agentGrants.map((grant) => grant.resourceId),
+        pendingInvitationIds: pendingInvitations.map((row) => row.id),
       },
     })
   })

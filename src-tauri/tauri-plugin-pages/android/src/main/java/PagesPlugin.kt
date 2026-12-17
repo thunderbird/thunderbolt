@@ -176,7 +176,8 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         parent.getLocationInWindow(parentPosition)
         val scale = hostView.scale.takeIf { it > 0 } ?: activity.resources.displayMetrics.density
         val clip = bounds.clip ?: PageInsets()
-        page.container.layoutParams = ViewGroup.LayoutParams(
+        // The main view's parent measures children with margins, so a bare ViewGroup.LayoutParams crashes it.
+        page.container.layoutParams = FrameLayout.LayoutParams(
             ((bounds.width - clip.left - clip.right) * scale).toInt().coerceAtLeast(1),
             ((bounds.height - clip.top - clip.bottom) * scale).toInt().coerceAtLeast(1),
         )

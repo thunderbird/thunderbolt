@@ -975,6 +975,10 @@ msgstr "Adicione <0>~/.local/bin</0> ao seu PATH e reinicie o shell:"
 #~ msgid "Add a domain, verify it, then let people on it join or hand it to an identity provider."
 #~ msgstr ""
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Add a light logo to use a dark one."
+msgstr ""
+
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Add a model"
 #~ msgstr ""
@@ -6945,8 +6949,8 @@ msgstr ""
 #~ msgstr "Mover para um projeto"
 
 #: admin/screens/branding/typography-section.tsx
-msgid "Mozilla Headline"
-msgstr ""
+#~ msgid "Mozilla Headline"
+#~ msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Must hold the person's SCIM externalId."
@@ -8739,6 +8743,10 @@ msgstr "Remover {filename}"
 msgid "Remove {integrationName}?"
 msgstr ""
 
+#: admin/screens/branding/logo-upload.tsx
+msgid "Remove {label}"
+msgstr ""
+
 #: admin/screens/groups/group-member-list.tsx
 #~ msgid "Remove {label} from the group"
 #~ msgstr ""
@@ -8985,6 +8993,10 @@ msgstr ""
 
 #: admin/screens/branding/color-field.tsx
 msgid "Reset {label}"
+msgstr ""
+
+#: admin/screens/branding/reset-section-button.tsx
+msgid "Reset {section}"
 msgstr ""
 
 #: admin/screens/branding/reset-all-button.tsx
@@ -10661,8 +10673,12 @@ msgid "Suspended"
 msgstr ""
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
+msgid "SVG, PNG, WebP or JPEG, up to {limit}"
 msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+#~ msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
+#~ msgstr ""
 
 #: src/components/ui/header.tsx
 #~ msgid "Switch Agent"
@@ -10868,6 +10884,10 @@ msgstr ""
 #: src/lib/device-grant.ts
 msgid "That code isn't valid or has already been used. Check your terminal and try again."
 msgstr "Esse código é inválido ou já foi usado. Confira seu terminal e tente novamente."
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "That isn't a valid domain."
@@ -12512,6 +12532,10 @@ msgstr ""
 #: src/settings/app-version-section.tsx
 msgid "Updates"
 msgstr "Atualizações"
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "Upload {label}"
+msgstr ""
 
 #: src/components/chat/chat-add-menu.tsx
 msgid "Upload file"

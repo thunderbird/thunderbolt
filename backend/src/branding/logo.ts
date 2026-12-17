@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { brandingLogoTypes, isBrandingLogoType, type BrandingLogoFile } from '@shared/branding'
+import { brandingLogoMaxBytes, brandingLogoTypes, isBrandingLogoType, type BrandingLogoFile } from '@shared/branding'
 import {
   contentName,
   fetchOk,
@@ -11,11 +11,6 @@ import {
   type BrandingFetch,
   type BrandingFile,
 } from './download'
-
-// The client inlines the logo as a base64 `data:` URL (and the favicon), so it
-// stays small; real logos are a few KB.
-/** The largest logo, in bytes. */
-export const maxLogoBytes = 512 * 1024
 
 /**
  * Download one operator logo. Only SVG, PNG, WebP and JPEG are kept, capped in
@@ -37,7 +32,7 @@ export const downloadLogo = async (
     await response.body?.cancel()
     throw new PermanentDownloadError(`Logo must be SVG, PNG, WebP or JPEG; got "${type || 'no content type'}"`)
   }
-  const bytes = await readCapped(response, maxLogoBytes)
+  const bytes = await readCapped(response, brandingLogoMaxBytes)
   if (bytes.byteLength === 0) {
     throw new PermanentDownloadError('Logo is empty')
   }

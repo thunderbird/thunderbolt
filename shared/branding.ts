@@ -85,12 +85,12 @@ type BrandingShadowToken =
   | 'shadow-offset-y'
 
 /** Font slots: shadcn's three plus our display headings. Each is the name of its CSS variable (`--font-sans`). */
-const brandingFontTokens = ['font-sans', 'font-serif', 'font-mono', 'font-heading'] as const
+export const brandingFontTokens = ['font-sans', 'font-serif', 'font-mono', 'font-heading'] as const
 export type BrandingFontToken = (typeof brandingFontTokens)[number]
 
 /** Mode-independent tokens: what `cssVars.theme` holds. Accepted in `light`/`dark` too, because tweakcn repeats them there. */
-const brandingThemeTokens = ['radius', 'letter-spacing', ...brandingFontTokens] as const
-type BrandingThemeToken = (typeof brandingThemeTokens)[number]
+export const brandingThemeTokens = ['radius', 'letter-spacing', ...brandingFontTokens] as const
+export type BrandingThemeToken = (typeof brandingThemeTokens)[number]
 
 /**
  * Keys shadcn/tweakcn exports carry that Thunderbolt does not apply, accepted
@@ -179,6 +179,9 @@ export const brandingLogoTypes = {
 } as const
 type BrandingLogoType = keyof typeof brandingLogoTypes
 
+/** The largest logo, in bytes. Real logos are a few KB; the cap keeps what every page load fetches small. */
+export const brandingLogoMaxBytes = 512 * 1024
+
 /** One downloaded logo, served at `/config/branding/<file>`. */
 export type BrandingLogoFile = { file: string; type: BrandingLogoType }
 
@@ -218,7 +221,8 @@ export const toPublicBranding = (
   return { ...fields, fonts: files.fonts, logo: files.logo }
 }
 
-const nameMaxLength = 60
+/** The longest app name. */
+export const nameMaxLength = 60
 
 /** The name the app shows when the operator sets none. */
 const defaultAppName = 'Thunderbolt'
@@ -704,6 +708,9 @@ export const parsePublicBranding = (input: unknown): { branding?: PublicBranding
   return { branding: { ...fields, ...(fonts && { fonts }), ...(logo && { logo }) }, issues }
 }
 
+/** shadcn's default corner radius in rem, which is our radius scale 1. */
+export const defaultRadiusRem = 0.625
+
 /**
  * The radius scale multiplier for a shadcn `radius` length. shadcn's default
  * is 0.625rem, which is our scale 1; px assumes the 16px root.
@@ -713,7 +720,7 @@ export const parsePublicBranding = (input: unknown): { branding?: PublicBranding
 export const radiusScaleFor = (radius: string): number => {
   const amount = parseFloat(radius)
   const rem = radius.endsWith('px') ? amount / 16 : amount
-  return Math.round((rem / 0.625) * 1000) / 1000
+  return Math.round((rem / defaultRadiusRem) * 1000) / 1000
 }
 
 type Rgb = [number, number, number]

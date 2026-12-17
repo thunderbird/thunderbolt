@@ -955,6 +955,10 @@ msgstr "Add <0>~/.local/bin</0> to your PATH, then restart your shell:"
 #~ msgid "Add a domain, verify it, then let people on it join or hand it to an identity provider."
 #~ msgstr "Add a domain, verify it, then let people on it join or hand it to an identity provider."
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Add a light logo to use a dark one."
+msgstr "Add a light logo to use a dark one."
+
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Add a model"
 #~ msgstr "Add a model"
@@ -6937,8 +6941,8 @@ msgstr "Move session?"
 #~ msgstr "Move to project"
 
 #: admin/screens/branding/typography-section.tsx
-msgid "Mozilla Headline"
-msgstr "Mozilla Headline"
+#~ msgid "Mozilla Headline"
+#~ msgstr "Mozilla Headline"
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Must hold the person's SCIM externalId."
@@ -8731,6 +8735,10 @@ msgstr "Remove {filename}"
 msgid "Remove {integrationName}?"
 msgstr "Remove {integrationName}?"
 
+#: admin/screens/branding/logo-upload.tsx
+msgid "Remove {label}"
+msgstr "Remove {label}"
+
 #: admin/screens/groups/group-member-list.tsx
 #~ msgid "Remove {label} from the group"
 #~ msgstr "Remove {label} from the group"
@@ -8978,6 +8986,10 @@ msgstr "Reset"
 #: admin/screens/branding/color-field.tsx
 msgid "Reset {label}"
 msgstr "Reset {label}"
+
+#: admin/screens/branding/reset-section-button.tsx
+msgid "Reset {section}"
+msgstr "Reset {section}"
 
 #: admin/screens/branding/reset-all-button.tsx
 msgid "Reset all"
@@ -10653,8 +10665,12 @@ msgid "Suspended"
 msgstr "Suspended"
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
-msgstr "SVG, PNG, WebP or JPEG, up to 512 KB"
+msgid "SVG, PNG, WebP or JPEG, up to {limit}"
+msgstr "SVG, PNG, WebP or JPEG, up to {limit}"
+
+#: admin/screens/branding/logo-upload.tsx
+#~ msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
+#~ msgstr "SVG, PNG, WebP or JPEG, up to 512 KB"
 
 #: src/components/ui/header.tsx
 #~ msgid "Switch Agent"
@@ -10860,6 +10876,10 @@ msgstr "That code is invalid or expired. Check your email and try again."
 #: src/lib/device-grant.ts
 msgid "That code isn't valid or has already been used. Check your terminal and try again."
 msgstr "That code isn't valid or has already been used. Check your terminal and try again."
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+msgstr "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
 
 #: admin/api/error-messages.ts
 msgid "That isn't a valid domain."
@@ -12504,6 +12524,10 @@ msgstr "Updated on another device"
 #: src/settings/app-version-section.tsx
 msgid "Updates"
 msgstr "Updates"
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "Upload {label}"
+msgstr "Upload {label}"
 
 #: src/components/chat/chat-add-menu.tsx
 msgid "Upload file"

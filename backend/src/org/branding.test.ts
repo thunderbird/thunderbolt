@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { maxLogoBytes } from '@/branding/logo'
 import { auditEvent, orgBranding } from '@/db/schema'
+import { brandingLogoMaxBytes } from '@shared/branding'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { insertTestUsers } from '@/test-utils/identity'
@@ -116,7 +116,7 @@ describe('org branding service', () => {
     expect(await issuesOf(save({}, { light: { ...png(), type: 'image/gif' } }))).toEqual([
       'logo.light: must be SVG, PNG, WebP or JPEG',
     ])
-    const big = Buffer.alloc(maxLogoBytes + 1).toString('base64')
+    const big = Buffer.alloc(brandingLogoMaxBytes + 1).toString('base64')
     expect(await issuesOf(save({}, { light: { ...png(), data: big } }))).toEqual([
       'logo.light: file must be 512 KB or smaller',
     ])
@@ -167,9 +167,9 @@ describe('org branding service', () => {
   })
 
   it('accepts a logo of exactly the size limit', async () => {
-    const data = Buffer.alloc(maxLogoBytes).toString('base64')
+    const data = Buffer.alloc(brandingLogoMaxBytes).toString('base64')
     const saved = await save({}, { light: { ...png(), data } })
-    expect(saved.branding.logo?.light.size).toBe(maxLogoBytes)
+    expect(saved.branding.logo?.light.size).toBe(brandingLogoMaxBytes)
   })
 
   it('keeps a stored file, and deletes one nothing references any more', async () => {

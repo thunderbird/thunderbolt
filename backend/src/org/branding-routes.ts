@@ -4,9 +4,9 @@
 
 import type { Auth } from '@/auth/auth'
 import { downloadPendingFonts } from '@/branding/font-downloads'
-import { maxLogoBytes } from '@/branding/logo'
 import { createQuietRefresh, type BrandingDeps } from '@/branding/start'
 import type { db as DbType } from '@/db/client'
+import { brandingLogoMaxBytes } from '@shared/branding'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import { t } from 'elysia'
 import { getOrgBranding, maxLogoNameLength, saveOrgBranding } from './branding'
@@ -20,7 +20,7 @@ const logoInput = t.Union([
       // Longer than any logo MIME type; `resolveUpload` checks the value.
       type: t.String({ maxLength: 100 }),
       // Base64 of the largest logo, with room for padding.
-      data: t.String({ maxLength: Math.ceil(maxLogoBytes / 3) * 4 + 4 }),
+      data: t.String({ maxLength: Math.ceil(brandingLogoMaxBytes / 3) * 4 + 4 }),
     },
     { additionalProperties: false },
   ),

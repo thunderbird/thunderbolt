@@ -5,7 +5,6 @@
 import { contentName } from '@/branding/download'
 import { familiesToLoad } from '@/branding/fonts'
 import { encodeFiles, pruneFiles, type StoredFiles } from '@/branding/stored-files'
-import { maxLogoBytes } from '@/branding/logo'
 import type { db as DbType } from '@/db/client'
 import { orgBranding, organization } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
@@ -18,7 +17,7 @@ import type {
   StoredBranding,
   StoredLogo,
 } from '@shared/admin-api'
-import { brandingLogoTypes, isBrandingLogoType, parseBranding } from '@shared/branding'
+import { brandingLogoMaxBytes, brandingLogoTypes, isBrandingLogoType, parseBranding } from '@shared/branding'
 import { APIError } from 'better-auth'
 import { eq } from 'drizzle-orm'
 import { isDeepStrictEqual } from 'node:util'
@@ -76,8 +75,8 @@ const resolveUpload = async (
     issues.push(`logo.${mode}: file is empty`)
     return undefined
   }
-  if (bytes.byteLength > maxLogoBytes) {
-    issues.push(`logo.${mode}: file must be ${maxLogoBytes / 1024} KB or smaller`)
+  if (bytes.byteLength > brandingLogoMaxBytes) {
+    issues.push(`logo.${mode}: file must be ${brandingLogoMaxBytes / 1024} KB or smaller`)
     return undefined
   }
   const file = await contentName(bytes, brandingLogoTypes[type])

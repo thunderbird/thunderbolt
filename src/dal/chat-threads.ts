@@ -203,6 +203,15 @@ export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Prom
   })
 }
 
+/** Ids of the live chats outside projects, read before they are deleted so callers can clear per-chat device data. */
+export const getNonProjectChatThreadIds = async (db: AnyDrizzleDatabase): Promise<string[]> => {
+  const rows = await db
+    .select({ id: chatThreadsTable.id })
+    .from(chatThreadsTable)
+    .where(and(isNull(chatThreadsTable.projectId), isNull(chatThreadsTable.deletedAt)))
+  return rows.map((row) => row.id)
+}
+
 /**
  * Soft deletes chats outside projects and their associated messages.
  * Project chats, messages, and artifacts are preserved.

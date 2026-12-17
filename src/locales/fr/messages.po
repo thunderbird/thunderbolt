@@ -1694,6 +1694,10 @@ msgstr "Navigateur"
 msgid "Browser control paused"
 msgstr ""
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Browser Data"
+msgstr ""
+
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
 msgstr ""
@@ -2181,6 +2185,14 @@ msgstr ""
 #~ msgid "Clear all chats"
 #~ msgstr "Effacer toutes les conversations"
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clear Browser Data"
+msgstr ""
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clear Browser Data?"
+msgstr ""
+
 #: src/components/app-error-screen.tsx
 msgid "Clear Database"
 msgstr "Effacer la base de données"
@@ -2220,6 +2232,10 @@ msgstr "Ciel dégagé"
 #: src/components/app-error-screen.tsx
 #~ msgid "Clearing Database…"
 #~ msgstr "Effacement de la base de données…"
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clearing…"
+msgstr ""
 
 #: src/settings/devices.tsx
 msgid "CLI"
@@ -10150,6 +10166,10 @@ msgstr ""
 msgid "The identity provider still vouches for them. Remove them there first."
 msgstr ""
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "The in-app browser keeps each chat's logins, cookies and site data on this device. Clearing closes every browser tab and signs you out of those sites."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again."
 msgstr "Les instructions de vos compétences ou de votre projet sont trop longues pour cet agent. Raccourcissez une compétence longue ou les instructions du projet, puis réessayez."
@@ -10446,6 +10466,10 @@ msgstr ""
 #: src/settings/data-transfer/import-confirm-step.tsx
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "This chat was exported without attachments."
+msgstr ""
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "This closes every browser tab and deletes the logins, cookies and site data saved for all of your chats on this device."
 msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx

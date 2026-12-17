@@ -26,6 +26,7 @@ import { ExternalLinkToggleGroup } from '@/components/external-link-toggle-group
 import { ThemeToggleGroup } from '@/components/theme-toggle-group'
 import { TelemetryRequiredModal, type TelemetryRequiredModalRef } from '@/components/telemetry-required-modal'
 import { TelemetryWarningModal, type TelemetryWarningModalRef } from '@/components/telemetry-warning-modal'
+import { ClearBrowserDataSection } from './browser-data'
 import { DataTransferSection } from './data-transfer'
 import {
   AlertDialog,
@@ -991,6 +992,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
           {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
 
           <DataTransferSection />
+
+          <ClearBrowserDataSection />
 
           {!isFullUser && (
             <>

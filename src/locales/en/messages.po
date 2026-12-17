@@ -1674,6 +1674,10 @@ msgstr "Browser"
 msgid "Browser control paused"
 msgstr "Browser control paused"
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Browser Data"
+msgstr "Browser Data"
+
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
 msgstr "Browser tabs"
@@ -2165,6 +2169,14 @@ msgstr "Claiming turns enrollment off. Releasing the claim doesn't turn it back 
 #~ msgid "Clear all chats"
 #~ msgstr "Clear all chats"
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clear Browser Data"
+msgstr "Clear Browser Data"
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clear Browser Data?"
+msgstr "Clear Browser Data?"
+
 #: src/components/app-error-screen.tsx
 msgid "Clear Database"
 msgstr "Clear Database"
@@ -2204,6 +2216,10 @@ msgstr "Clear sky"
 #: src/components/app-error-screen.tsx
 #~ msgid "Clearing Database…"
 #~ msgstr "Clearing Database…"
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "Clearing…"
+msgstr "Clearing…"
 
 #: src/settings/devices.tsx
 msgid "CLI"
@@ -10142,6 +10158,10 @@ msgstr "The identity provider still provisions this member. Remove them there fi
 msgid "The identity provider still vouches for them. Remove them there first."
 msgstr "The identity provider still vouches for them. Remove them there first."
 
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "The in-app browser keeps each chat's logins, cookies and site data on this device. Clearing closes every browser tab and signs you out of those sites."
+msgstr "The in-app browser keeps each chat's logins, cookies and site data on this device. Clearing closes every browser tab and signs you out of those sites."
+
 #: src/components/chat/error-message.tsx
 msgid "The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again."
 msgstr "The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again."
@@ -10439,6 +10459,10 @@ msgstr "This chat was exported by a different account ({importSourceEmail})."
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "This chat was exported without attachments."
 msgstr "This chat was exported without attachments."
+
+#: src/settings/browser-data/clear-browser-data-section.tsx
+msgid "This closes every browser tab and deletes the logins, cookies and site data saved for all of your chats on this device."
+msgstr "This closes every browser tab and deletes the logins, cookies and site data saved for all of your chats on this device."
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "This code expired."

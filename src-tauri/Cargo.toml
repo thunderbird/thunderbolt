@@ -42,7 +42,7 @@ tauri-plugin-os = "2.3.2"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.150"
 anyhow = "1.0.99"
-tokio = { version = "1.52.3", features = ["process", "io-util", "sync", "time", "macros"] }
+tokio = { version = "1.52.3", features = ["process", "io-util", "sync", "time", "macros", "fs"] }
 tempfile = "3"
 libc = "0.2"
 base64 = "0.22"

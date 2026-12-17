@@ -8,6 +8,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import type { PageChrome, PageNavigation } from '@shared/page-protocol'
 import { pageController } from './page-controller'
+import { useChatStore } from '@/chats/chat-store'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
 import { useSavePage, useSavedPages } from './use-saved-pages'
 import { pageDefinitionForPin } from './page-display'
@@ -51,7 +52,7 @@ export const usePagePanelState = ({
     }
   }
   const newTab = () => {
-    const id = openUrlPage()
+    const id = openUrlPage('about:blank', false, useChatStore.getState().currentSessionId)
     if (mode === 'expanded') {
       const next = usePageStore.getState().sessions.find((item) => item.id === id)!
       usePageStore.getState().present(id, 'expanded')

@@ -9,7 +9,9 @@ import { chatMessagesTable, chatThreadsTable, projectsTable } from '@/db/tables'
 import { linkPreviewDatabaseName } from '@/lib/local-data-owner'
 import { deleteIndexedDbDatabase } from '@/lib/platform'
 import { writePreviewValue } from '@/widgets/link-preview/preview-cache'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
+import * as platform from '@/lib/platform'
 import { eq } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import { deleteChat, deleteNonProjectChats } from './delete-chats'
@@ -51,9 +53,25 @@ afterAll(async () => {
   await teardownTestDatabase()
 })
 
+let profileClears: unknown[] = []
+const desktopSpy = () => spyOn(platform, 'isTauriDesktop').mockReturnValue(true)
+let desktop: ReturnType<typeof desktopSpy>
+
 beforeEach(async () => {
   await resetTestDatabase()
   await deleteIndexedDbDatabase(linkPreviewDatabaseName())
+  profileClears = []
+  desktop = desktopSpy()
+  mockIPC((command, args) => {
+    if (command === 'browser_clear_profile') {
+      profileClears.push((args as { profile: string }).profile)
+    }
+  })
+})
+
+afterEach(() => {
+  desktop.mockRestore()
+  clearMocks()
 })
 
 describe('deleteChat', () => {
@@ -68,6 +86,14 @@ describe('deleteChat', () => {
     expect(await cachedFor('https://example.com/a')).toBeUndefined()
     expect(await cachedFor('https://example.com/b')).toEqual([kept.messageId])
   })
+
+  it("clears the chat's browser profile", async () => {
+    const { threadId } = await chatWithCachedPreview('https://example.com/a')
+
+    await deleteChat(getDb(), threadId)
+
+    expect(profileClears).toEqual([threadId])
+  })
 })
 
 describe('deleteNonProjectChats', () => {
@@ -81,5 +107,16 @@ describe('deleteNonProjectChats', () => {
 
     expect(await cachedFor('https://example.com/loose')).toBeUndefined()
     expect(await cachedFor('https://example.com/project')).toEqual([inProject.messageId])
+  })
+
+  it('clears the browser profile of each deleted chat, not of project chats', async () => {
+    const projectId = uuidv7()
+    await getDb().insert(projectsTable).values({ id: projectId, name: 'Project' })
+    const loose = await chatWithCachedPreview('https://example.com/loose')
+    await chatWithCachedPreview('https://example.com/project', projectId)
+
+    await deleteNonProjectChats(getDb())
+
+    expect(profileClears).toEqual([loose.threadId])
   })
 })

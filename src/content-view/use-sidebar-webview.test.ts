@@ -177,6 +177,13 @@ describe('useSidebarWebview', () => {
     expect(result.current.webview?.label).toBe(matchingCalls('browser_create')[0]?.args.label as string)
   })
 
+  it('creates the tab in its chat profile', async () => {
+    const viewport = createViewport()
+    renderHook(() => useSidebarWebview(defaultConfig, viewport, false, { profile: 'chat-a' }))
+    await initialize()
+    expect(matchingCalls('browser_create')[0]?.args).toMatchObject({ profile: 'chat-a' })
+  })
+
   it('clamps collapsed viewport sizes and resizes below dynamically sized browser chrome', async () => {
     const viewport = createViewport(0, 0)
     renderHook(() => useSidebarWebview(defaultConfig, viewport))

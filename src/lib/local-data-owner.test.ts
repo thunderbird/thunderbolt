@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as adapterCache from '@/acp/adapter-cache'
+import * as browserProfile from '@/browser/browser-profile'
 import { getCachedImageSupport, setCachedImageSupport } from '@/ai/image-support'
 import { setActiveLocale } from '@/i18n/active-locale'
 import { exportUserData } from '@/dal/export'
@@ -115,6 +116,7 @@ beforeEach(() => {
   spyOn(platform, 'hasIndexedDbDatabase').mockResolvedValue(false)
   spyOn(adapterCache, 'disposeAllAdapters').mockResolvedValue()
   spyOn(encryption, 'handleFullWipe').mockResolvedValue()
+  spyOn(browserProfile, 'clearAllBrowserProfiles').mockResolvedValue()
   reload = spyOn(window.location, 'reload').mockImplementation(() => undefined)
 })
 
@@ -180,6 +182,8 @@ describe('local data owner', () => {
     await switched
     expect(reload).toHaveBeenCalledTimes(1)
     expect(encryption.handleFullWipe).toHaveBeenCalledTimes(1)
+    // The previous account's browser logins must not reach the new one; the new session itself survives.
+    expect(browserProfile.clearAllBrowserProfiles).toHaveBeenCalledTimes(1)
     expect(getAuthToken()).toBe('token-of-b')
     expect(getDeviceId()).not.toBe(deviceIdOfA)
     expect(useLocalSettingsStore.getState().voiceProvider).toEqual(defaultVoiceProvider)

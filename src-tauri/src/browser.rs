@@ -2,6 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#[cfg(target_os = "macos")]
+use crate::browser_profile::persistent_profiles_supported;
+use crate::browser_profile::{apply_profile, valid_profile, DEFAULT_PROFILE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,6 +26,7 @@ pub struct BrowserRegistry {
 #[derive(Default)]
 struct BrowserMetadata {
     document_generation: u64,
+    profile: String,
     url: String,
     title: String,
     is_loading: bool,
@@ -230,13 +234,18 @@ pub async fn browser_create(
     url: String,
     bounds: BrowserBounds,
     hidden: bool,
+    profile: Option<String>,
 ) -> Result<(), String> {
     authorize(&webview, &label)?;
     let url = parse_initial_url(&url)?;
+    let profile = profile.unwrap_or_else(|| DEFAULT_PROFILE.into());
+    if !valid_profile(&profile) {
+        return Err("Invalid browser profile".into());
+    }
     if !bounds.is_valid() {
         return Err("Browser bounds must be finite with a positive size".into());
     }
-    // Concurrent first tabs must share the first completed tab's private session.
+    // Concurrent first tabs of a profile must share the first completed tab's session.
     let generation = registry.document_generation.load(Ordering::SeqCst);
     let _creation = registry.creation.lock().await;
     if registry.document_generation.load(Ordering::SeqCst) != generation {
@@ -244,6 +253,7 @@ pub async fn browser_create(
     }
     let metadata = Arc::new(Mutex::new(BrowserMetadata {
         document_generation: generation,
+        profile: profile.clone(),
         url: url.to_string(),
         title: String::new(),
         is_loading: true,
@@ -261,7 +271,6 @@ pub async fn browser_create(
     let popup_label = label.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .disable_native_api()
-        .incognito(true)
         .focused(false)
         .on_navigation(allowed_navigation)
         .on_permission_request(|_, _| PermissionResponse::Default)
@@ -303,10 +312,11 @@ pub async fn browser_create(
         .entries
         .lock()
         .map_err(|error| error.to_string())?
-        .keys()
-        .filter(|candidate| *candidate != &label)
-        .find_map(|label| webview.get_webview(label));
-    let result = create_browser(&webview, builder, existing, bounds).await;
+        .iter()
+        .filter(|(candidate, _)| *candidate != &label)
+        .filter(|(_, entry)| entry.lock().is_ok_and(|entry| entry.profile == profile))
+        .find_map(|(label, _)| webview.get_webview(label));
+    let result = create_browser(&webview, builder, &profile, existing, bounds).await;
     match result {
         Ok(browser) => {
             let initialized: Result<(), String> = async {
@@ -343,22 +353,18 @@ pub async fn browser_create(
     }
 }
 
-/// Shares one browser-only private session while keeping every tab's page and history independent.
+/// Opens a tab in its chat's profile; tabs of one profile share a session while pages and history stay independent.
 async fn create_browser(
     caller: &Webview,
     builder: WebviewBuilder<tauri::Wry>,
+    profile: &str,
     existing: Option<Webview>,
     bounds: BrowserBounds,
 ) -> Result<Webview, String> {
-    #[cfg(target_os = "windows")]
-    let builder = builder.data_directory(
-        caller
-            .app_handle()
-            .path()
-            .app_local_data_dir()
-            .map_err(|error| error.to_string())?
-            .join("browser"),
-    );
+    let builder = apply_profile(caller.app_handle(), builder, profile)?;
+    // A persistent macOS data store is shared by identifier; only the in-memory fallback needs adopting.
+    #[cfg(target_os = "macos")]
+    let existing = existing.filter(|_| !persistent_profiles_supported());
     let builder = match existing {
         Some(existing) => {
             with_native(&existing, move |native| shared_session(builder, native)).await?
@@ -373,6 +379,43 @@ async fn create_browser(
             LogicalSize::new(bounds.width, bounds.height),
         )
         .map_err(|error| error.to_string())
+}
+
+/// Closes the tabs of one profile (or every profile) so its data store is no longer in use.
+pub(crate) async fn close_profile_tabs(
+    caller: &Webview,
+    registry: &BrowserRegistry,
+    profile: Option<&str>,
+) -> Result<(), String> {
+    let _creation = registry.creation.lock().await;
+    let labels: Vec<String> = registry
+        .entries
+        .lock()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .filter(|(_, entry)| {
+            entry
+                .lock()
+                .is_ok_and(|entry| profile.is_none_or(|profile| entry.profile == profile))
+        })
+        .map(|(label, _)| label.clone())
+        .collect();
+    for label in labels {
+        if let Ok(operations) = operations(registry, &label) {
+            operations.cancel_all();
+        }
+        if let Some(tab) = caller.get_webview(&label) {
+            #[cfg(target_os = "macos")]
+            crate::browser_presentation::before_close(&tab).await?;
+            tab.close().map_err(|error| error.to_string())?;
+        }
+        registry
+            .entries
+            .lock()
+            .map_err(|error| error.to_string())?
+            .remove(&label);
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]

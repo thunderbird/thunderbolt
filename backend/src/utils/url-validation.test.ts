@@ -409,6 +409,24 @@ describe('validateAndPin with allowPrivateNetwork', () => {
     expect(pinned).toBe('https://1.2.3.4/v1')
   })
 
+  it('refuses plain http to a public address under requirePublicHttps, without allowing a private network', async () => {
+    const strictHttps = { requirePublicHttps: true }
+    await expect(validateAndPin('http://1.2.3.4/v1', undefined, undefined, strictHttps)).rejects.toThrow(/plain http/)
+    await expect(
+      validateAndPin('http://models.example.com/v1', undefined, resolvesTo('1.2.3.4'), strictHttps),
+    ).rejects.toBeInstanceOf(BlockedUrlError)
+    await expect(
+      validateAndPin('http://nas/v1', undefined, resolvesTo('192.168.1.10'), strictHttps),
+    ).rejects.toBeInstanceOf(BlockedUrlError)
+    const [pinned] = await validateAndPin(
+      'https://models.example.com/v1',
+      undefined,
+      resolvesTo('1.2.3.4'),
+      strictHttps,
+    )
+    expect(pinned).toBe('https://1.2.3.4/v1')
+  })
+
   it('leaves the default policy alone: a private address is refused without the option', async () => {
     await expect(validateAndPin('http://192.168.1.10/', undefined, undefined)).rejects.toBeInstanceOf(BlockedUrlError)
     await expect(validateAndPin('http://nas/', undefined, resolvesTo('10.0.0.7'))).rejects.toBeInstanceOf(

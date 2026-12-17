@@ -111,17 +111,25 @@ export type PinOptions = {
    * URL an admin entered on purpose, never one a user or a page supplied.
    */
   allowPrivateNetwork?: boolean
+  /**
+   * Refuse plain http to a public address, so a key never crosses the internet unencrypted, without allowing a
+   * private network. `allowPrivateNetwork` implies it. For a saved model URL while private networks are off: an
+   * http URL saved earlier must not start sending its key in the clear once its name resolves publicly.
+   */
+  requirePublicHttps?: boolean
 }
 
 /** The kind of address that bars dialling `address` over `protocol` under `options`, or null when it may be dialled. */
-const blockReason = (address: ParsedIpAddress, protocol: string, { allowPrivateNetwork }: PinOptions) => {
-  if (allowPrivateNetwork) {
-    if (isPrivateNetworkAddress(address)) {
-      return null
-    }
-    if (protocol === 'http:' && !isPrivateOrInternalAddress(address)) {
-      return 'public'
-    }
+const blockReason = (
+  address: ParsedIpAddress,
+  protocol: string,
+  { allowPrivateNetwork, requirePublicHttps }: PinOptions,
+) => {
+  if (allowPrivateNetwork && isPrivateNetworkAddress(address)) {
+    return null
+  }
+  if ((allowPrivateNetwork || requirePublicHttps) && protocol === 'http:' && !isPrivateOrInternalAddress(address)) {
+    return 'public'
   }
   return isPrivateOrInternalAddress(address) ? 'private/internal' : null
 }

@@ -446,6 +446,19 @@ describe('org provider connections', () => {
       expect(seen).toEqual(['http://192.168.1.10:11434/v1/models', 'http://192.168.1.10:11434/v1/models'])
     })
 
+    it('tests a replacement key against the unchanged saved URL', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'custom', connectionId: id, url: ollamaUrl, apiKey: otherKey },
+          upstream,
+        ),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
+    })
+
     it('is not reachable by testing a typed URL: plain http fails the form check, https the address check', async () => {
       const { seen, upstream } = dialled()
       expect(

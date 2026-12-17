@@ -4,6 +4,7 @@
 
 import { type FakeMcpServer, startFakeMcpServer } from '@/test-utils/fake-mcp-server'
 import { realFetch } from '@/test-utils/real-fetch'
+import { clearSettingsCache } from '@/config/settings'
 import type { DnsLookup } from '@/utils/url-validation'
 import { orgProviderDefaultUrls, type OrgCreatableProviderType } from '@shared/org-connections'
 import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
@@ -190,6 +191,25 @@ describe('testOrgProviderUpstream', () => {
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toEqual([])
+  })
+
+  it('keeps plain http to a public host out even when private networks are turned off', async () => {
+    process.env.ORG_PRIVATE_MODEL_URLS_ENABLED = 'false'
+    clearSettingsCache()
+    try {
+      const { seen, fetchFn } = fakeFetch(200)
+      expect(
+        await testOrgProviderUpstream(
+          { provider: 'custom', url: 'http://models.example.com/v1', key },
+          { fetchFn, dnsLookup: publicDns },
+          orgProviderUrlRules().pin,
+        ),
+      ).toEqual({ ok: false, reason: 'blocked' })
+      expect(seen).toEqual([])
+    } finally {
+      delete process.env.ORG_PRIVATE_MODEL_URLS_ENABLED
+      clearSettingsCache()
+    }
   })
 
   it('never follows a redirect, so the key never reaches the second origin', async () => {

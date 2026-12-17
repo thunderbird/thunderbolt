@@ -79,7 +79,7 @@ export const createOrgUpstreamFetch = (
 export const orgProviderUrlRules = (): { format: OrgUrlOptions; pin: PinOptions } =>
   getSettings().orgPrivateModelUrlsEnabled
     ? { format: { allowPlainHttp: true }, pin: { allowPrivateNetwork: true } }
-    : { format: {}, pin: {} }
+    : { format: {}, pin: { requirePublicHttps: true } }
 
 /** Whether an upstream call failed on the SSRF guard or a redirect: the server is not one a key may go to. */
 export const isOrgUpstreamBlocked = (error: unknown) =>

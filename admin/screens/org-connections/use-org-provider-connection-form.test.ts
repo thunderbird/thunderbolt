@@ -112,7 +112,7 @@ describe('useOrgProviderConnectionForm', () => {
     await flush()
     expect(adminRequests(harness.requests).map((request) => request.body)).toEqual([
       { provider: 'custom', url: custom.url, connectionId: 'conn-1' },
-      { provider: 'custom', url: custom.url, apiKey: 'sk-test-new-key-0000' },
+      { provider: 'custom', url: custom.url, apiKey: 'sk-test-new-key-0000', connectionId: 'conn-1' },
     ])
   })
 

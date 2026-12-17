@@ -77,7 +77,7 @@ export const SandboxedHtmlFrame = ({
   const [contentHeight, setContentHeight] = useState<number | null>(null)
   // Reset the measured height at each reload boundary (new document): without this a
   // streaming→active swap or a document change keeps the previous artifact's height until a fresh
-  // `artifact-height` arrives, leaving dead space or clipping. Adjusting state during render (per
+  // `esp/height` arrives, leaving dead space or clipping. Adjusting state during render (per
   // the React docs' "storing information from previous renders") beats an effect for a pure reset.
   const lastSrcDocRef = useRef(srcDoc)
   if (lastSrcDocRef.current !== srcDoc) {
@@ -108,23 +108,27 @@ export const SandboxedHtmlFrame = ({
       getFrameWindow: () => iframeRef.current?.contentWindow ?? null,
       nonce,
       onMessage: (data) => {
-        if (data.type === 'artifact-ready' && !ready) {
+        if (data.type === 'ready' && !ready) {
           ready = true
           requestCallback.current?.(async (method, params) => {
             if (!current) {
               throw new Error('The page document changed. Observe it again.')
             }
-            return pending.issue((id) => channel.send(artifactRequest(nonce, id, method, params)), 5000)
+            return pending.issue((id) => channel.send(artifactRequest(id, method, params)), 5000)
           })
           onReadyRef.current?.()
         }
-        if (data.type === 'artifact-error') {
+        if (data.type === 'error') {
           onErrorRef.current?.(formatHarnessError(data))
         }
-        if (data.type === 'artifact-reply') {
+        if (data.type === 'reply') {
           pending.settle(data.id, data.result)
         }
-        if (data.type === 'artifact-height' && Number.isFinite(data.height)) {
+        // A JSON-RPC error (unknown method, handler threw) reads as "no answer" to callers.
+        if (data.type === 'reply-error') {
+          pending.settle(data.id, null)
+        }
+        if (data.type === 'height' && Number.isFinite(data.height)) {
           const next = Math.min(maxAutoHeightPx, Math.max(minAutoHeightPx, Math.round(data.height)))
           heightCallback.current?.(next)
           // Ignore sub-pixel jitter so a self-measuring page can't oscillate.

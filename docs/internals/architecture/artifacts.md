@@ -83,7 +83,7 @@ Syntax errors carry line and column.
 `postMessage`:
 
 - An error message resolves `{ ok: false }` immediately.
-- The first `artifact-ready` cancels the 4 s hard timeout and opens a 250 ms
+- The first `esp/ready` notification cancels the 4 s hard timeout and opens a 250 ms
   grace window for a late async failure.
 - Repeat `ready` messages are ignored, so a page cannot defer completion forever
   by re-sending one.
@@ -143,7 +143,7 @@ The verdict is persisted and trusted on reload, and a remote producer verifies
 wherever it runs ([Who can produce one](#who-can-produce-one)), so the sandbox
 and the CSP are what actually hold. A visible render only ever happens after
 verification and both use the same `wrapArtifactHtml`, so a page that dodges the
-injection never sends `artifact-ready` and is rejected rather than shown without
+injection never sends `esp/ready` and is rejected rather than shown without
 its CSP. **Do not add a render path that skips verification.**
 
 ## The harness protocol
@@ -153,10 +153,23 @@ error-reporting script into `<head>`, creating one if the document has none. It
 is the first script in the document, so its listeners install before any
 model-authored code can throw or overwrite `window.onerror`.
 
-It posts `artifact-ready`, `artifact-height` and `artifact-error` (exception or
-unhandled rejection), each carrying a per-render `artifactNonce` so one page
-cannot spoof another's result. `parseHarnessMessage` is the single validator of
-`event.source` and the nonce, so verifier and renderer cannot drift apart.
+The harness speaks [JSON-RPC 2.0](https://www.jsonrpc.org/specification) over a
+document-owned `MessageChannel` port. The guest sends id-less notifications,
+`esp/ready`, `esp/height`, `esp/error` (exception, unhandled
+rejection or a throwing host-request handler) and `esp/disconnect`. The host
+sends requests `{ jsonrpc, id, method, params }` and the guest answers with
+`{ jsonrpc, id, result }` or `{ jsonrpc, id, error: { code, message } }`. An
+unknown method answers `-32601`, a malformed request `-32600` (`-32700` is
+reserved: structured clone cannot deliver invalid JSON), and a handler that
+throws `-32603`; callers see any error reply as a `null` result.
+
+The per-render nonce is checked once, on the `artifact-connect` handshake that
+transfers the port (`bindArtifactChannel`, which also verifies `event.source` and
+that exactly one port arrived). After that the port is the credential: it belongs
+to the document that created it, so messages on it carry no nonce, and a
+replacement document can neither receive requests nor forge replies.
+`parseHarnessMessage` is the single validator of guest messages, so verifier and
+renderer cannot drift apart.
 
 Details that look arbitrary but are not:
 

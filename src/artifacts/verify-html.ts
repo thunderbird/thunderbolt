@@ -38,7 +38,7 @@ const formatStaticIssue = (issue: StaticIssue): string => {
 
 /**
  * Runtime-verify by mounting the wrapped HTML in a hidden, sandboxed iframe and
- * listening for the harness's `ready`/`error` channel messages. Resolves `ok: false`
+ * listening for the harness's `ready`/`error` channel notifications. Resolves `ok: false`
  * on the first reported error, on a failed load, or on a hard timeout (a hang or
  * a page that never finishes loading). Browser-only — requires a real `document`.
  */
@@ -75,11 +75,11 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
       nonce,
       onClose: () => finish({ ok: false, errors: [i18n._(msg`The page navigated away during verification.`)] }),
       onMessage: (data) => {
-        if (data.type === 'artifact-error') {
+        if (data.type === 'error') {
           finish({ ok: false, errors: [formatHarnessError(data)] })
           return
         }
-        if (data.type === 'artifact-ready') {
+        if (data.type === 'ready') {
           // Handle only the FIRST ready: cancel the hard timeout and open a short grace window
           // for a late async error. Ignoring repeat 'ready' messages avoids stacking grace timers
           // and — since the hard timer is now gone — stops a page deferring completion forever by
@@ -89,7 +89,7 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
             graceTimer = setTimeout(() => finish({ ok: true, errors: [] }), readyGraceMs)
           }
         }
-        // artifact-height messages are ignored — verification only cares about ready/error.
+        // height notifications are ignored — verification only cares about ready/error.
       },
     })
 

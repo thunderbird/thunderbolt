@@ -70,11 +70,9 @@ describe('runIframeVerification', () => {
         }),
       )
       if (timing === 'during ready grace') {
-        ports.port1.onmessage?.(new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-ready' } }))
+        ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
       }
-      ports.port1.onmessage?.(
-        new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-disconnect' } }),
-      )
+      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/disconnect' } }))
       expect(await promise).toEqual({ ok: false, errors: ['The page navigated away during verification.'] })
       expect(iframe.isConnected).toBe(false)
       expect(ports.port1.onmessage).toBeNull()

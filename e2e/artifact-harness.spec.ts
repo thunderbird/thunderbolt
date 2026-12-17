@@ -19,19 +19,19 @@ const wrapArtifactHtml = (html: string, nonce: string) => wrapWithDrivers(html, 
 /**
  * Real-browser coverage for the artifact harness — the runtime path happy-dom
  * cannot exercise: actual script execution inside a sandboxed iframe, the
- * ready/error/height postMessage protocol, and the offline CSP truly enforcing
+ * JSON-RPC ready/error/height notifications, and the offline CSP truly enforcing
  * in-engine. We drive exactly what the app renders (`wrapArtifactHtml` output in
  * a `sandbox="allow-scripts"` iframe, never `allow-same-origin`) and collect the
  * harness messages the parent would receive.
  */
 type HarnessMessage = {
-  artifactNonce: string
   type: string
   height?: number
   reason?: string
   detail?: string
   id?: number
   result?: unknown
+  error?: { code: number; message: string }
 }
 
 const collectHarnessMessages = (
@@ -91,11 +91,11 @@ const requestHarness = (
           nonce,
           onMessage: (data) => {
             messages.push(data)
-            if (data.type === 'artifact-ready') {
+            if (data.type === 'ready') {
               iframe.getBoundingClientRect()
-              channel.send({ artifactNonce: nonce, type: 'artifact-request', id: 1, method, params })
+              channel.send({ jsonrpc: '2.0', id: 1, method, params })
             }
-            if (data.type === 'artifact-reply' && data.id === 1) {
+            if ((data.type === 'reply' || data.type === 'reply-error') && data.id === 1) {
               clearTimeout(timer)
               channel.close()
               resolve(messages)
@@ -125,10 +125,10 @@ test.describe('artifact harness (real browser)', () => {
       nonce,
     )
     const types = messages.map((m) => m.type)
-    expect(types).toContain('artifact-ready')
-    expect(types).not.toContain('artifact-error')
+    expect(types).toContain('ready')
+    expect(types).not.toContain('error')
     // Chrome can report zero before the first layout; the host consumes the latest height.
-    const height = messages.findLast((m) => m.type === 'artifact-height')
+    const height = messages.findLast((m) => m.type === 'height')
     expect(height?.height ?? 0).toBeGreaterThan(0)
   })
 
@@ -139,7 +139,7 @@ test.describe('artifact harness (real browser)', () => {
       wrapArtifactHtml('<script>throw new Error("boom-xyz")</script>', nonce),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
+    const error = messages.find((m) => m.type === 'error')
     expect(error?.reason).toBe('exception')
     expect(error?.detail?.trim()).toBeTruthy()
   })
@@ -151,7 +151,7 @@ test.describe('artifact harness (real browser)', () => {
       wrapArtifactHtml('<script>Promise.reject(new Error("nope-abc"))</script>', nonce),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
+    const error = messages.find((m) => m.type === 'error')
     expect(error?.reason).toBe('unhandled-rejection')
     expect(error?.detail ?? '').toContain('nope-abc')
     expect(error?.detail ?? '').toMatch(/:\d+:\d+/)
@@ -168,7 +168,7 @@ test.describe('artifact harness (real browser)', () => {
       ),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
+    const error = messages.find((m) => m.type === 'error')
     expect(error?.reason).toBe('unhandled-rejection')
     expect(error?.detail).toContain('nope-webkit')
     expect(error?.detail).toContain('artifact.js:12:34')
@@ -183,8 +183,8 @@ test.describe('artifact harness (real browser)', () => {
       nonce,
     )
     const types = messages.map((m) => m.type)
-    expect(types).toContain('artifact-ready')
-    expect(types).not.toContain('artifact-error')
+    expect(types).toContain('ready')
+    expect(types).not.toContain('error')
   })
 
   test('routes page snapshots through the correlated generic request bridge', async ({ page }) => {
@@ -195,18 +195,62 @@ test.describe('artifact harness (real browser)', () => {
       nonce,
       'page/snapshot',
     )
-    expect(messages.find((message) => message.type === 'artifact-reply')?.result).toMatchObject({
+    expect(messages.find((message) => message.type === 'reply')?.result).toMatchObject({
       text: expect.stringContaining('Shopping list'),
       elements: expect.arrayContaining([expect.objectContaining({ role: 'button', name: 'Add milk' })]),
     })
-    expect(messages.some((message) => message.type === 'artifact-error')).toBe(false)
+    expect(messages.some((message) => message.type === 'error')).toBe(false)
   })
 
   test('answers unknown methods instead of leaving the host request pending', async ({ page }) => {
     const nonce = 'nonce-unknown'
     const messages = await requestHarness(page, wrapArtifactHtml('<p>Page</p>', nonce), nonce, 'page/unknown')
-    expect(messages.find((message) => message.type === 'artifact-reply')).toMatchObject({ id: 1, result: null })
-    expect(messages.some((message) => message.type === 'artifact-error')).toBe(false)
+    expect(messages.find((message) => message.type === 'reply-error')).toMatchObject({
+      id: 1,
+      error: { code: -32601 },
+    })
+    expect(messages.some((message) => message.type === 'error')).toBe(false)
+  })
+
+  test('answers a malformed request with -32600 and keeps serving valid ones', async ({ page }) => {
+    const nonce = 'nonce-malformed'
+    const messages = await page.evaluate(
+      ({ srcdoc, nonce }) =>
+        new Promise<HarnessMessage[]>((resolve, reject) => {
+          const messages: HarnessMessage[] = []
+          const iframe = document.createElement('iframe')
+          iframe.setAttribute('sandbox', 'allow-scripts')
+          const timer = setTimeout(() => reject(new Error('The page did not answer')), 2000)
+          const { bindArtifactChannel } = Reflect.get(
+            window,
+            'artifactChannel',
+          ) as typeof import('../src/artifacts/channel')
+          const channel = bindArtifactChannel({
+            getFrameWindow: () => iframe.contentWindow,
+            nonce,
+            onMessage: (data) => {
+              messages.push(data)
+              if (data.type === 'ready') {
+                // Not a valid request: no method. The guest must still answer with the id it can read.
+                channel.send({ jsonrpc: '2.0', id: 1 } as never)
+                channel.send({ jsonrpc: '2.0', id: 2, method: 'page/snapshot', params: {} })
+              }
+              if (data.type === 'reply' && data.id === 2) {
+                clearTimeout(timer)
+                channel.close()
+                resolve(messages)
+              }
+            },
+          })
+          iframe.srcdoc = srcdoc
+          document.body.appendChild(iframe)
+        }),
+      { srcdoc: wrapArtifactHtml('<p>Page</p>', nonce), nonce },
+    )
+    expect(messages.find((message) => message.type === 'reply-error')).toMatchObject({
+      id: 1,
+      error: { code: -32600 },
+    })
   })
 
   test('self-navigation revokes the channel before a replacement document can receive agent input or forge replies', async ({
@@ -229,7 +273,7 @@ test.describe('artifact harness (real browser)', () => {
         // Even knowing the old nonce cannot replace its document-bound port.
         const duplicate = new MessageChannel();
         parent.postMessage({ type: 'artifact-connect', artifactNonce: '${nonce}' }, '*', [duplicate.port2]);
-        parent.postMessage({ type: 'artifact-reply', artifactNonce: '${nonce}', id: 2, result: 'forged' }, '*');
+        parent.postMessage({ jsonrpc: '2.0', id: 2, result: 'forged' }, '*');
         setTimeout(() => parent.postMessage({ type: 'replacement-result', received, loaded: document.readyState === 'complete' }, '*'), 100);
       </script><img src="https://artifact-replacement.test/slow.png">`,
       }),
@@ -270,16 +314,10 @@ test.describe('artifact harness (real browser)', () => {
                 closed++
               },
               onMessage: (data) => {
-                if (data.type === 'artifact-ready') {
-                  channel.send({
-                    artifactNonce: nonce,
-                    type: 'artifact-request',
-                    id: 1,
-                    method: 'test/navigate',
-                    params: {},
-                  })
+                if (data.type === 'ready') {
+                  channel.send({ jsonrpc: '2.0', id: 1, method: 'test/navigate', params: {} })
                 }
-                if (data.type === 'artifact-reply' && data.id === 2) {
+                if (data.type === 'reply' && data.id === 2) {
                   forged = true
                 }
               },
@@ -291,8 +329,7 @@ test.describe('artifact harness (real browser)', () => {
               if (event.data?.type === 'replacement-ready') {
                 try {
                   channel.send({
-                    artifactNonce: nonce,
-                    type: 'artifact-request',
+                    jsonrpc: '2.0',
                     id: 2,
                     method: 'page/action',
                     params: { type: 'type', text: 'private-input' },
@@ -306,13 +343,7 @@ test.describe('artifact harness (real browser)', () => {
                 clearTimeout(timer)
                 window.removeEventListener('message', receive)
                 try {
-                  channel.send({
-                    artifactNonce: nonce,
-                    type: 'artifact-request',
-                    id: 3,
-                    method: 'page/snapshot',
-                    params: {},
-                  })
+                  channel.send({ jsonrpc: '2.0', id: 3, method: 'page/snapshot', params: {} })
                 } catch {
                   refused = true
                 }
@@ -359,8 +390,8 @@ test.describe('artifact harness (real browser)', () => {
             const types: string[] = []
             setTimeout(() => {
               port.onmessage = ({ data }: MessageEvent) => {
-                types.push(data.type)
-                if (types.includes('artifact-ready') && types.includes('artifact-error')) {
+                types.push(data.method)
+                if (types.includes('esp/ready') && types.includes('esp/error')) {
                   clearTimeout(timer)
                   port.close()
                   resolve(types)
@@ -374,8 +405,8 @@ test.describe('artifact harness (real browser)', () => {
         }),
       { srcdoc, nonce },
     )
-    expect(types).toContain('artifact-ready')
-    expect(types).toContain('artifact-error')
+    expect(types).toContain('esp/ready')
+    expect(types).toContain('esp/error')
   })
 
   for (const failure of ['throw new Error("handler failed")', 'return Promise.reject(new Error("handler failed"))']) {
@@ -387,11 +418,14 @@ test.describe('artifact harness (real browser)', () => {
         nonce,
         'test/fail',
       )
-      expect(messages.find((message) => message.type === 'artifact-error')).toMatchObject({
+      expect(messages.find((message) => message.type === 'error')).toMatchObject({
         reason: 'handler',
         detail: 'handler failed',
       })
-      expect(messages.find((message) => message.type === 'artifact-reply')).toMatchObject({ id: 1, result: null })
+      expect(messages.find((message) => message.type === 'reply-error')).toMatchObject({
+        id: 1,
+        error: { code: -32603, message: 'handler failed' },
+      })
     })
   }
 
@@ -407,9 +441,9 @@ test.describe('artifact harness (real browser)', () => {
       </script>
     </body></html>`
     const messages = await collectHarnessMessages(page, wrapArtifactHtml(html, nonce), nonce)
-    const heights = messages.filter((message) => message.type === 'artifact-height').map((message) => message.height!)
+    const heights = messages.filter((message) => message.type === 'height').map((message) => message.height!)
     expect(Math.max(...heights)).toBeGreaterThanOrEqual(400)
     expect(heights.at(-1)).toBe(70)
-    expect([...new Set(messages.map((message) => message.type))].sort()).toEqual(['artifact-height', 'artifact-ready'])
+    expect([...new Set(messages.map((message) => message.type))].sort()).toEqual(['height', 'ready'])
   })
 })

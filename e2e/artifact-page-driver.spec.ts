@@ -66,7 +66,10 @@ document.getElementById('save').onclick = () => document.getElementById('saved')
     nonce,
     driverSource,
   )
-  await page.setContent('<!doctype html><html><body></body></html>')
+  // Give the host a site, as in the app, before it creates the opaque sandboxed iframe.
+  const hostUrl = 'https://artifact-host.test/'
+  await page.route(hostUrl, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.goto(hostUrl)
   await installArtifactChannel(page)
   const result = await page.evaluate(
     async ({ nonce, srcdoc }) => {
@@ -93,22 +96,26 @@ document.getElementById('save').onclick = () => document.getElementById('saved')
         getFrameWindow: () => frame.contentWindow,
         nonce,
         onMessage: (data) => {
-          if (data.type === 'artifact-ready') {
+          if (data.type === 'ready') {
             onReady()
           }
-          if (data.type === 'artifact-error') {
+          if (data.type === 'error') {
             for (const handler of handlers.values()) {
               clearTimeout(handler.timer)
               handler.reject(new Error(data.detail))
             }
             handlers.clear()
           }
-          if (data.type === 'artifact-reply') {
+          if (data.type === 'reply' || data.type === 'reply-error') {
             const handler = handlers.get(data.id)
             if (handler) {
               clearTimeout(handler.timer)
               handlers.delete(data.id)
-              handler.resolve(data.result)
+              if (data.type === 'reply-error') {
+                handler.reject(new Error(data.error.message))
+              } else {
+                handler.resolve(data.result)
+              }
             }
           }
         },
@@ -126,7 +133,7 @@ document.getElementById('save').onclick = () => document.getElementById('saved')
             reject(new Error('Driver request timed out'))
           }, 3000)
           handlers.set(id, { resolve, reject, timer })
-          channel.send({ artifactNonce: nonce, type: 'artifact-request', id, method, params })
+          channel.send({ jsonrpc: '2.0', id, method, params })
         })
       const before = (await request('page/snapshot', {})) as PageSnapshot
       const input = before.elements.find((element) => element.name === 'Draft')

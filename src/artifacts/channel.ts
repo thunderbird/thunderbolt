@@ -49,8 +49,8 @@ export const bindArtifactChannel = ({
       if (closed) {
         return
       }
-      const message = parseHarnessMessage(reply.data, nonce)
-      if (message?.type === 'artifact-disconnect') {
+      const message = parseHarnessMessage(reply.data)
+      if (message?.type === 'disconnect') {
         close()
       } else if (message) {
         onMessage(message)

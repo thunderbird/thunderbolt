@@ -57,7 +57,7 @@ describe('SandboxedHtmlFrame', () => {
     const ports = new MessageChannel()
     const closed = spyOn(ports.port1, 'close')
     const ready = () =>
-      ports.port1.onmessage?.(new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-ready' } }))
+      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
     act(() => {
       connect(ports.port1)
       ready()
@@ -78,9 +78,7 @@ describe('SandboxedHtmlFrame', () => {
     const nextPorts = new MessageChannel()
     act(() => {
       connect(nextPorts.port1, nextNonce)
-      nextPorts.port1.onmessage?.(
-        new MessageEvent('message', { data: { artifactNonce: nextNonce, type: 'artifact-ready' } }),
-      )
+      nextPorts.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
     })
     expect(requests.at(-1)).toBeFunction()
     expect(requests.at(-1)).not.toBe(request)
@@ -106,17 +104,13 @@ describe('SandboxedHtmlFrame', () => {
           ports: [ports.port1],
         }),
       )
-      ports.port1.onmessage?.(new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-ready' } }))
+      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
     })
     const request = requests[0]!
     const pending = request('page/action', { type: 'type', text: 'value' })
     act(() => {
-      ports.port1.onmessage?.(
-        new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-disconnect' } }),
-      )
-      ports.port1.onmessage?.(
-        new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-reply', id: 1, result: true } }),
-      )
+      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/disconnect' } }))
+      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', id: 1, result: true } }))
     })
     expect(requests.at(-1)).toBeNull()
     expect(await pending).toBeNull()
@@ -130,17 +124,23 @@ describe('SandboxedHtmlFrame', () => {
     const iframe = container.querySelector('iframe')!
     Object.defineProperty(iframe, 'contentWindow', { value: {} as Window })
     const nonce = /var NONCE = "([^"]+)"/.exec(iframe.getAttribute('srcdoc') ?? '')?.[1]
+    const stale = new MessageChannel()
     act(() => {
       window.dispatchEvent(
-        new MessageEvent('message', { source: window, data: { artifactNonce: nonce, type: 'artifact-ready' } }),
+        new MessageEvent('message', { source: window, data: { jsonrpc: '2.0', method: 'esp/ready' } }),
       )
+      // A handshake from a stale document (wrong nonce) never binds its port.
       window.dispatchEvent(
         new MessageEvent('message', {
           source: iframe.contentWindow,
-          data: { artifactNonce: 'wrong-document', type: 'artifact-ready' },
+          data: { artifactNonce: 'wrong-document', type: 'artifact-connect' },
+          ports: [stale.port1],
         }),
       )
+      stale.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
     })
+    expect(nonce).toBeTruthy()
     expect(onReady).not.toHaveBeenCalled()
+    stale.port2.close()
   })
 })

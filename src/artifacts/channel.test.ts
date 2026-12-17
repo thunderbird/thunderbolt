@@ -8,7 +8,7 @@ import { bindArtifactChannel } from './channel'
 import { artifactRequest } from './harness-protocol'
 
 const nonce = 'original-document'
-const ready = { artifactNonce: nonce, type: 'artifact-ready' }
+const ready = { jsonrpc: '2.0', method: 'esp/ready' }
 
 describe('document-bound artifact channel', () => {
   it('binds only the matching non-null frame, nonce and exactly one transferred port', () => {
@@ -30,7 +30,7 @@ describe('document-bound artifact channel', () => {
           ports: [...transferred],
         }),
       )
-      expect(() => channel.send(artifactRequest(nonce, 1, 'page/snapshot', {}))).toThrow('document changed')
+      expect(() => channel.send(artifactRequest(1, 'page/snapshot', {}))).toThrow('document changed')
     }
     window.dispatchEvent(
       new MessageEvent('message', {
@@ -40,8 +40,8 @@ describe('document-bound artifact channel', () => {
       }),
     )
     ports.port1.onmessage?.(new MessageEvent('message', { data: ready }))
-    expect(onMessage).toHaveBeenCalledWith(ready)
-    const request = artifactRequest(nonce, 2, 'page/action', { type: 'type', text: 'value' })
+    expect(onMessage).toHaveBeenCalledWith({ type: 'ready' })
+    const request = artifactRequest(2, 'page/action', { type: 'type', text: 'value' })
     channel.send(request)
     expect(send).toHaveBeenCalledWith(request)
     channel.close()
@@ -66,20 +66,18 @@ describe('document-bound artifact channel', () => {
     }
     expect(closeDuplicate).toHaveBeenCalledTimes(1)
     window.dispatchEvent(new MessageEvent('message', { source: window, data: ready }))
-    original.port1.onmessage?.(new MessageEvent('message', { data: { ...ready, artifactNonce: 'wrong' } }))
+    original.port1.onmessage?.(new MessageEvent('message', { data: { ...ready, jsonrpc: '1.0' } }))
     duplicate.port1.onmessage?.(new MessageEvent('message', { data: ready }))
     expect(onMessage).not.toHaveBeenCalled()
     original.port1.onmessage?.(new MessageEvent('message', { data: ready }))
     expect(onMessage).toHaveBeenCalledTimes(1)
     const closeOriginal = spyOn(original.port1, 'close')
-    original.port1.onmessage?.(
-      new MessageEvent('message', { data: { artifactNonce: nonce, type: 'artifact-disconnect' } }),
-    )
+    original.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/disconnect' } }))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(closeOriginal).toHaveBeenCalledTimes(1)
     original.port1.onmessage?.(new MessageEvent('message', { data: ready }))
     expect(onMessage).toHaveBeenCalledTimes(1)
-    expect(() => channel.send(artifactRequest(nonce, 3, 'page/snapshot', {}))).toThrow('document changed')
+    expect(() => channel.send(artifactRequest(3, 'page/snapshot', {}))).toThrow('document changed')
     channel.close()
     expect(onClose).toHaveBeenCalledTimes(1)
     original.port2.close()
@@ -96,7 +94,7 @@ describe('document-bound artifact channel', () => {
         ports: [ports.port1],
       }),
     )
-    expect(() => channel.send(artifactRequest(nonce, 1, 'page/snapshot', {}))).toThrow('document changed')
+    expect(() => channel.send(artifactRequest(1, 'page/snapshot', {}))).toThrow('document changed')
     channel.close()
     ports.port1.close()
     ports.port2.close()

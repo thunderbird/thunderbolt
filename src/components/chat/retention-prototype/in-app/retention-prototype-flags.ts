@@ -37,13 +37,25 @@ export type IncognitoSidebar = 'hidden' | 'visible'
 
 export const incognitoSidebars: readonly IncognitoSidebar[] = ['hidden', 'visible']
 
+/**
+ * How an incognito session marks itself: Claude's dark strip above the chat,
+ * carrying its own Save and close actions, or an even frame with an
+ * "Incognito" badge in the header, where the retention bubble stays the only
+ * way in and out.
+ */
+export type IncognitoLook = 'strip' | 'badge'
+
+export const incognitoLooks: readonly IncognitoLook[] = ['strip', 'badge']
+
 type RetentionPrototypeFlags = {
   enabled: boolean
   entry: IncognitoEntry
   sidebar: IncognitoSidebar
+  look: IncognitoLook
   setEnabled: (enabled: boolean) => void
   setEntry: (entry: IncognitoEntry) => void
   setSidebar: (sidebar: IncognitoSidebar) => void
+  setLook: (look: IncognitoLook) => void
 }
 
 export const useRetentionPrototypeFlags = create<RetentionPrototypeFlags>()(
@@ -53,27 +65,38 @@ export const useRetentionPrototypeFlags = create<RetentionPrototypeFlags>()(
       enabled: isAnyPrPreview(),
       entry: 'switch',
       sidebar: 'hidden',
+      look: 'strip',
       setEnabled: (enabled) => set({ enabled }),
       setEntry: (entry) => set({ entry }),
       setSidebar: (sidebar) => set({ sidebar }),
+      setLook: (look) => set({ look }),
     }),
     {
       name: 'thunderbolt-retention-prototype',
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ enabled, entry, sidebar }) => ({ enabled, entry, sidebar }),
-      // Version 2 dropped the incognito look choice; 3 added the entry choice; 4 the sidebar choice.
-      version: 4,
+      partialize: ({ enabled, entry, sidebar, look }) => ({ enabled, entry, sidebar, look }),
+      // Version 2 dropped the old incognito look choice; 3 added the entry choice; 4 the sidebar
+      // choice; 5 the strip-or-badge look.
+      version: 5,
       migrate: (persisted) => {
-        const state = persisted as Partial<Pick<RetentionPrototypeFlags, 'enabled' | 'entry' | 'sidebar'>>
+        const state = persisted as Partial<Pick<RetentionPrototypeFlags, 'enabled' | 'entry' | 'sidebar' | 'look'>>
         return {
           enabled: state.enabled ?? isAnyPrPreview(),
           entry: incognitoEntries.find((entry) => entry === state.entry) ?? 'switch',
           sidebar: incognitoSidebars.find((sidebar) => sidebar === state.sidebar) ?? 'hidden',
+          look: incognitoLooks.find((look) => look === state.look) ?? 'strip',
         }
       },
     },
   ),
 )
+
+/**
+ * The entry that applies: the badge look keeps the retention bubble as the one
+ * place incognito turns on and off, so it overrides the switch and button.
+ */
+export const useIncognitoEntry = (): IncognitoEntry =>
+  useRetentionPrototypeFlags((state) => (state.look === 'badge' ? 'menu' : state.entry))
 
 /** Whether this build may show design prototypes: dev builds and PR preview deploys, never production. */
 export const prototypesAvailable = (): boolean => import.meta.env.DEV || isAnyPrPreview()

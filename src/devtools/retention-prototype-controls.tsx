@@ -6,9 +6,11 @@ import type { ReactNode } from 'react'
 
 import {
   incognitoEntries,
+  incognitoLooks,
   incognitoSidebars,
   useRetentionPrototypeFlags,
   type IncognitoEntry,
+  type IncognitoLook,
   type IncognitoSidebar,
 } from '@/components/chat/retention-prototype/in-app/retention-prototype-flags'
 import { Switch } from '@/components/ui/switch'
@@ -20,6 +22,11 @@ const entryNames: Record<IncognitoEntry, string> = {
   switch: 'Switch',
   menu: 'Bubble only',
   button: 'Go incognito',
+}
+
+const lookNames: Record<IncognitoLook, string> = {
+  strip: 'Strip',
+  badge: 'Badge',
 }
 
 const sidebarNames: Record<IncognitoSidebar, string> = {
@@ -105,12 +112,25 @@ export const RetentionPrototypeControls = () => {
         <Switch id="retention-prototype" checked={flags.enabled} onCheckedChange={flags.setEnabled} />
       </div>
       <Choice
+        label="Incognito look"
+        description="A dark strip with its own Save and close, or an even frame with a header badge where the bubble is the only way in and out."
+        options={incognitoLooks}
+        names={lookNames}
+        value={flags.look}
+        disabled={!flags.enabled}
+        onChange={flags.setLook}
+      />
+      <Choice
         label="Incognito entry"
-        description="Switch above the composer, the header bubble alone, or a Go incognito button beside it."
+        description={
+          flags.look === 'badge'
+            ? 'The badge look keeps incognito in the header bubble.'
+            : 'Switch above the composer, the header bubble alone, or a Go incognito button beside it.'
+        }
         options={incognitoEntries}
         names={entryNames}
-        value={flags.entry}
-        disabled={!flags.enabled}
+        value={flags.look === 'badge' ? 'menu' : flags.entry}
+        disabled={!flags.enabled || flags.look === 'badge'}
         onChange={flags.setEntry}
       />
       <Choice

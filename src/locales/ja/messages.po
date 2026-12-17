@@ -5557,6 +5557,10 @@ msgid "It was created before a security update. A new phrase lets recovery confi
 msgstr ""
 
 #: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "It will appear in your history and sync to your devices until it's deleted everywhere on {date}."
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 msgid "It will appear in your history and sync to your devices, like any other session."
 msgstr ""
 
@@ -8497,6 +8501,10 @@ msgstr ""
 
 #: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 msgid "Save session?"
+msgstr ""
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Save with auto-delete?"
 msgstr ""
 
 #: src/app.tsx

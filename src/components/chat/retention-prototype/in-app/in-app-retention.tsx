@@ -22,7 +22,11 @@ import { isDuration, type Retention } from '../retention-model'
 import { RetentionNotice } from '../retention-notice'
 import { RetentionPopover } from '../retention-popover'
 import { useRetentionLabels } from '../use-retention-labels'
-import { useRetentionPrototypeEnabled, useRetentionPrototypeFlags } from './retention-prototype-flags'
+import {
+  useIncognitoEntry,
+  useRetentionPrototypeEnabled,
+  useRetentionPrototypeFlags,
+} from './retention-prototype-flags'
 import {
   useIncognitoSessionIds,
   useSessionNotices,
@@ -48,7 +52,8 @@ const useIsEmptySession = () => useLocation().pathname === '/chats/new'
  * Header slot: the icon-only retention control, plus a "Go incognito" button on
  * a new session when that entry is chosen in Dev Settings. Once a session has
  * messages, Incognito is unavailable (Auto-delete covers removing it). While incognito,
- * choosing Keep or Auto-delete saves the session and brings the app back;
+ * choosing Keep or Auto-delete saves the session and brings the app back, after
+ * a confirmation once it has messages (saving can't be taken back);
  * "Leave and discard" ends it (after the guard confirms).
  */
 export const InAppRetentionHeader = ({ sessionId }: { sessionId: string | null | undefined }) => {
@@ -58,10 +63,12 @@ export const InAppRetentionHeader = ({ sessionId }: { sessionId: string | null |
   const choose = useSessionRetentionStore((state) => state.choose)
   const addNotice = useSessionRetentionStore((state) => state.addNotice)
   const [open, setOpen] = useState(false)
+  // A save out of an incognito session with messages, waiting on the confirmation.
+  const [pendingSave, setPendingSave] = useState<Retention | null>(null)
   const openedWith = useRef<Retention | null>(null)
   const isEmpty = useIsEmptySession()
   const incognito = retention === 'incognito'
-  const entry = useRetentionPrototypeFlags((state) => state.entry)
+  const entry = useIncognitoEntry()
 
   if (!enabled || !sessionId) {
     return null
@@ -96,7 +103,15 @@ export const InAppRetentionHeader = ({ sessionId }: { sessionId: string | null |
           policy: 'none',
           defaultSource: 'account',
           defaultRetention: 'keep',
-          onChoose: (value) => choose(sessionId, value),
+          onChoose: (value) => {
+            // Once there are messages, leaving incognito puts them in history and on every device: ask first.
+            if (incognito && !isEmpty && value !== 'incognito') {
+              onOpenChange(false)
+              setPendingSave(value)
+              return
+            }
+            choose(sessionId, value)
+          },
           unavailable: !isEmpty && !incognito ? { incognito: incognitoNewOnlyHint } : undefined,
         }}
         footer={
@@ -111,7 +126,51 @@ export const InAppRetentionHeader = ({ sessionId }: { sessionId: string | null |
           )
         }
       />
+      <SaveIncognitoDialog
+        retention={pendingSave}
+        onConfirm={(value) => {
+          setPendingSave(null)
+          choose(sessionId, value)
+          addNotice(sessionId, value)
+        }}
+        onCancel={() => setPendingSave(null)}
+      />
     </div>
+  )
+}
+
+/**
+ * Confirms saving an incognito session that already has messages, as Keep or
+ * Auto-delete, spelling out what changes: it joins history and syncs, and for
+ * Auto-delete, when it goes.
+ */
+const SaveIncognitoDialog = ({
+  retention,
+  onConfirm,
+  onCancel,
+}: {
+  retention: Retention | null
+  onConfirm: (retention: Retention) => void
+  onCancel: () => void
+}) => {
+  const { t } = useLingui()
+  const labels = useRetentionLabels()
+  const autoDelete = retention !== null && isDuration(retention)
+  const date = autoDelete ? labels.deletesOn(retention) : ''
+  return (
+    <ConfirmActionDialog
+      open={retention !== null}
+      title={autoDelete ? t`Save with auto-delete?` : t`Save session?`}
+      description={
+        autoDelete
+          ? t`It will appear in your history and sync to your devices until it's deleted everywhere on ${date}.`
+          : t`It will appear in your history and sync to your devices, like any other session.`
+      }
+      confirmLabel={t`Save`}
+      confirmVariant="default"
+      onConfirm={() => retention && onConfirm(retention)}
+      onCancel={onCancel}
+    />
   )
 }
 
@@ -176,19 +235,41 @@ export const useWithoutIncognito = <T extends { id: string }>(threads: T[]): T[]
 
 /**
  * Frames the whole content pane (header included) while the current session is
- * incognito: Claude's inset card under an "Incognito session" strip.
+ * incognito: Claude's inset card under an "Incognito session" strip, or, in the
+ * badge look, an even border with {@link InAppIncognitoBadge} in the header.
  */
 export const InAppIncognitoFrame = ({ className, children }: { className?: string; children: ReactNode }) => {
   const sessionId = useIncognitoSession()
+  const strip = useRetentionPrototypeFlags((state) => state.look) === 'strip'
   return (
     <IncognitoFrame
       active={sessionId !== null}
-      action={sessionId && <IncognitoStripAction sessionId={sessionId} />}
+      strip={strip}
+      action={sessionId && strip && <IncognitoStripAction sessionId={sessionId} />}
       className={className}
     >
       {children}
       {sessionId && <IncognitoLeaveGuard sessionId={sessionId} />}
     </IncognitoFrame>
+  )
+}
+
+/**
+ * The badge look's marker: an "Incognito" pill at the start of the chat header,
+ * in the frame's colour so the two read as one treatment. Display only; the
+ * retention bubble is where incognito turns on and off.
+ */
+export const InAppIncognitoBadge = () => {
+  const sessionId = useIncognitoSession()
+  const look = useRetentionPrototypeFlags((state) => state.look)
+  if (!sessionId || look !== 'badge') {
+    return null
+  }
+  return (
+    <span className="flex h-7 shrink-0 animate-in items-center gap-1.5 rounded-full bg-foreground px-2.5 text-[length:var(--font-size-sm)] font-medium text-background fade-in-0 zoom-in-95">
+      <MessageCircleDashed aria-hidden="true" className="size-3.5" />
+      <Trans>Incognito</Trans>
+    </span>
   )
 }
 
@@ -362,7 +443,7 @@ const modeItem =
 export const InAppSessionModeSwitch = ({ sessionId }: { sessionId: string | null | undefined }) => {
   const { t } = useLingui()
   const enabled = useRetentionPrototypeEnabled()
-  const entry = useRetentionPrototypeFlags((state) => state.entry)
+  const entry = useIncognitoEntry()
   const { retention } = useSessionRetention(sessionId)
   const choose = useSessionRetentionStore((state) => state.choose)
   if (!enabled || entry !== 'switch' || !sessionId) {

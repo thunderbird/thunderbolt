@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { PanelLeftRounded } from '@/components/icons/panel-left-rounded'
 import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
 import {
+  InAppIncognitoBadge,
   InAppRetentionHeader,
   useIncognitoFocusSession,
 } from '@/components/chat/retention-prototype/in-app/in-app-retention'
@@ -345,6 +346,7 @@ export const Header = () => {
               <RecoveryContinuityNavDot placement="corner" />
             </Button>
           )}
+          {isChatRoute && <InAppIncognitoBadge />}
         </div>
 
         {agentSelector}
@@ -384,6 +386,8 @@ export const Header = () => {
           </Button>
         )}
         {isTauriDesktop() && <HistoryNavButtons />}
+        {/* Dev-only retention prototype: the badge look names an incognito session here. */}
+        {isChatRoute && <InAppIncognitoBadge />}
         {agentSelector}
         {/* Desktop keeps the project name beside the selector; mobile has an
             independently positioned icon-only control. */}

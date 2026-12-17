@@ -5581,6 +5581,10 @@ msgid "It was created before a security update. A new phrase lets recovery confi
 msgstr "It was created before a security update. A new phrase lets recovery confirm your keys are yours."
 
 #: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "It will appear in your history and sync to your devices until it's deleted everywhere on {date}."
+msgstr "It will appear in your history and sync to your devices until it's deleted everywhere on {date}."
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 msgid "It will appear in your history and sync to your devices, like any other session."
 msgstr "It will appear in your history and sync to your devices, like any other session."
 
@@ -8530,6 +8534,10 @@ msgstr "Save session"
 #: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
 msgid "Save session?"
 msgstr "Save session?"
+
+#: src/components/chat/retention-prototype/in-app/in-app-retention.tsx
+msgid "Save with auto-delete?"
+msgstr "Save with auto-delete?"
 
 #: src/app.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx

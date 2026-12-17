@@ -121,7 +121,9 @@ backend:
     cliDeviceRegistrationEnabled: "false"
     # -- Thunderbolt inference gateway URL (plaintext; empty disables the provider)
     thunderboltInferenceUrl: ""
-    # -- Operator branding as a JSON string; empty ships the default look.
+    # -- One-time seed for Admin → Branding as a JSON string; empty ships the default look.
+    # Ignored once branding is stored; edit it in the dashboard after that.
+    # (debugTranscriptRecipient stays here.)
     # Shape: docs/self-hosting/configuration.md#branding. Pass it with
     # `--set-file backend.env.branding=branding.json`; `--set` splits on
     # commas and mangles braces.

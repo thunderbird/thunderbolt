@@ -4,6 +4,7 @@
 
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
+import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { createProToolsRoutes } from './routes'
@@ -14,7 +15,7 @@ describe('Pro Tools Routes', () => {
 
   beforeAll(async () => {
     consoleSpies = setupConsoleSpy()
-    app = createProToolsRoutes(mockAuth)
+    app = createProToolsRoutes(mockAuth, undefined, connectionsFrom({}))
   })
 
   afterAll(async () => {
@@ -30,19 +31,17 @@ describe('Pro Tools Routes', () => {
       }),
     )
 
-    expect(response.status).toBe(500)
-    const data = await response.json()
-    // Error handler sanitizes internal error messages for security
-    expect(data).toEqual({
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({
       success: false,
       data: null,
-      error: 'Internal Server Error',
+      error: 'Fetch content service is not configured.',
     })
   })
 
   describe('authentication', () => {
     it('should return 401 when session is null', async () => {
-      const unauthenticatedApp = createProToolsRoutes(mockAuthUnauthenticated)
+      const unauthenticatedApp = createProToolsRoutes(mockAuthUnauthenticated, undefined, connectionsFrom({}))
 
       const response = await unauthenticatedApp.handle(
         new Request('http://localhost/pro/fetch-content', {

@@ -72,6 +72,7 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'org_connection.created': msg`Organization provider connection added`,
   'org_connection.updated': msg`Organization provider connection updated`,
   'org_connection.deleted': msg`Organization provider connection deleted`,
+  'org_connection.restored': msg`Organization provider connection added back`,
   'org_connection.imported': msg`Organization provider connection imported`,
   'org_mcp_server.created': msg`Organization MCP server added`,
   'org_mcp_server.updated': msg`Organization MCP server updated`,

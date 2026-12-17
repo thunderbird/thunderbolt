@@ -5,7 +5,13 @@
 import { useQueries } from '@tanstack/react-query'
 import type { StatusState } from '@/components/status-indicator'
 import type { ProviderDefinition } from '@/providers/registry'
-import type { OrgCreatableProviderType, OrgMcpServer, OrgProviderConnection } from '@shared/org-connections'
+import type {
+  OrgConnectionStops,
+  OrgCreatableProviderType,
+  OrgMcpServer,
+  OrgProviderConnection,
+  RemovedOrgConnection,
+} from '@shared/org-connections'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useResourcePageState } from '../../components/use-resource-page-state'
 import { type ConnectionItem, parseConnectionItemId } from './org-connection-ids'
@@ -24,12 +30,14 @@ export type OrgConnectionsPanel =
       connection?: OrgProviderConnection
     }
   | { kind: 'mcp'; server: OrgMcpServer }
+  | { kind: 'add-back'; removed: RemovedOrgConnection }
 
 /** The panel `item` opens, once its row is listed. */
 const toPanel = (
   item: ConnectionItem | null,
   connections: OrgProviderConnection[],
   servers: OrgMcpServer[],
+  removedConnections: RemovedOrgConnection[],
 ): OrgConnectionsPanel | null => {
   if (item?.kind === 'picker' || item?.kind === 'new-mcp') {
     return { kind: item.kind }
@@ -44,12 +52,16 @@ const toPanel = (
       ? { kind: 'provider', definition: findCreatableDefinition(connection.provider), connection }
       : null
   }
+  if (item?.kind === 'add-back') {
+    const removed = removedConnections.find(({ id }) => id === item.id)
+    return removed ? { kind: 'add-back', removed } : null
+  }
   const server = item?.kind === 'mcp' ? servers.find(({ id }) => id === item.id) : undefined
   return server ? { kind: 'mcp', server } : null
 }
 
-/** What the remove confirm says of the row `item` names: its name, kind and whether it has a key. */
-export type RemovingRow = { name: string; kind: 'provider' | 'mcp'; hasKey: boolean }
+/** What the remove confirm says of the row `item` names: its name, kind, whether it has a key and what stops. */
+export type RemovingRow = { name: string; kind: 'provider' | 'mcp'; hasKey: boolean; stops?: OrgConnectionStops }
 
 const removingRow = (
   item: ConnectionItem | null,
@@ -58,7 +70,9 @@ const removingRow = (
 ): RemovingRow | null => {
   if (item?.kind === 'provider') {
     const connection = connections.find(({ id }) => id === item.id)
-    return connection ? { name: connection.name, kind: 'provider', hasKey: connection.credential.set } : null
+    return connection
+      ? { name: connection.name, kind: 'provider', hasKey: connection.credential.set, stops: connection.stops }
+      : null
   }
   const server = item?.kind === 'mcp' ? servers.find(({ id }) => id === item.id) : undefined
   return server ? { name: server.name, kind: 'mcp', hasKey: server.credential.set } : null
@@ -83,7 +97,12 @@ export const useOrgConnectionsPageState = () => {
     return index === -1 ? 'neutral' : orgMcpServerTestStatus(serverTests[index])
   }
 
-  const panel = toPanel(page.selectedId ? parseConnectionItemId(page.selectedId) : null, providers.items, servers.items)
+  const panel = toPanel(
+    page.selectedId ? parseConnectionItemId(page.selectedId) : null,
+    providers.items,
+    servers.items,
+    providers.removedItems,
+  )
 
   const removing = removingRow(
     page.removeId ? parseConnectionItemId(page.removeId) : null,

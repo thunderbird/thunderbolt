@@ -222,7 +222,7 @@ export const ProviderConnectionFormView = ({
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <Label htmlFor="connection-api-key">
-              {provider === 'custom' ? <Trans>API key (optional)</Trans> : <Trans>API key</Trans>}
+              {state.keyOptional ? <Trans>API key (optional)</Trans> : <Trans>API key</Trans>}
             </Label>
             {credentialTooltip && <LabelTooltip>{credentialTooltip}</LabelTooltip>}
           </div>
@@ -231,7 +231,7 @@ export const ProviderConnectionFormView = ({
             type="password"
             value={state.apiKey}
             onChange={(event) => state.dispatch({ field: 'apiKey', value: event.target.value })}
-            required={provider !== 'custom' && (!state.editing || state.urlChanged)}
+            required={!state.keyOptional && (!state.editing || state.urlChanged)}
             disabled={state.busy || state.oauthLocked}
             autoComplete="off"
             aria-describedby={credentialTooltip ? undefined : 'connection-api-key-help'}

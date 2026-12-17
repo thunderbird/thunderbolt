@@ -16,6 +16,8 @@ import {
 } from '@/inference/managed-request'
 import { createMeteredRouteGuard } from '@/inference/metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceLedgerDatabase } from '@/inference/usage-ledger'
+import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
+import { deploymentProviders } from '@/org/deployment-providers'
 import { confidentialContextWindow, resolveConfidentialManagedModel } from '@/inference/managed-models'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { captureInferenceError } from '@/posthog/client'
@@ -26,7 +28,7 @@ import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from
 import { defaultModelGlm53 } from '@shared/defaults/models'
 import { inferenceModelHeader } from '@shared/inference-usage'
 import { Elysia, type AnyElysia, type Context } from 'elysia'
-import { fetchWithTrailers, type TinfoilFetch, type TinfoilResponse } from './trailer-fetch'
+import { fetchPublicWithTrailers, type TinfoilFetch, type TinfoilResponse } from './trailer-fetch'
 import { tinfoilUpstreamOriginStore, type TinfoilUpstreamOriginStore } from './upstream-origin'
 import {
   parseTinfoilUsageMetrics,
@@ -206,21 +208,25 @@ const relayToEnd = (
   )
 }
 
-/** Resolve an optional ATC-assigned enclave origin, applying the configured API path prefix. */
+const isTinfoilHost = (hostname: string) => hostname === 'tinfoil.sh' || hostname.endsWith('.tinfoil.sh')
+
+/**
+ * Resolve an optional ATC-assigned enclave origin, applying the configured API path prefix. The header applies only
+ * while the stored URL is itself a tinfoil.sh host: a key bound elsewhere goes only there.
+ */
 const resolveEnclaveUrl = (
   assignedEnclaveUrl: string | null,
   fallbackEnclaveUrl: string,
   apiPathPrefix: string,
 ): string | null => {
-  if (assignedEnclaveUrl === null) {
+  if (assignedEnclaveUrl === null || !isTinfoilHost(new URL(fallbackEnclaveUrl).hostname)) {
     return fallbackEnclaveUrl
   }
 
   try {
     const parsedUrl = new URL(assignedEnclaveUrl)
-    const isAllowedHostname = parsedUrl.hostname === 'tinfoil.sh' || parsedUrl.hostname.endsWith('.tinfoil.sh')
 
-    if (parsedUrl.protocol !== 'https:' || !isAllowedHostname) {
+    if (parsedUrl.protocol !== 'https:' || !isTinfoilHost(parsedUrl.hostname)) {
       return null
     }
 
@@ -240,20 +246,25 @@ type ProxyToEnclaveOptions = {
   user: ManagedRequestUser
 }
 
-/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the bearer key from env. */
+/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the stored Tinfoil connection's key. */
 export type CreateTinfoilRoutesOptions = {
   auth: Auth
   database: InferenceLedgerDatabase
-  /** The upstream transport. Defaults to {@link fetchWithTrailers}, which can read a stream's usage trailer. */
+  /** The upstream transport. Defaults to {@link fetchPublicWithTrailers}, which can read a stream's usage trailer. */
   fetchFn?: TinfoilFetch
   logger?: TinfoilProxyLogger
   usageLogger?: InferenceLogger
   /** Monotonic clock used for latency instrumentation. */
   nowFn?: () => number
   rateLimit?: AnyElysia
-  /** Override the enclave bearer key. Defaults to `TINFOIL_API_KEY`. */
+  /** The deployment's provider connections; defaults to reading them from `database` per request. */
+  deploymentConnections?: DeploymentConnectionReader
+  /** Override the enclave bearer key (a test seam). Defaults to the Tinfoil connection's, read per request. */
   apiKey?: string
-  /** Override the upstream enclave URL. Defaults to `TINFOIL_ENCLAVE_URL`. */
+  /**
+   * The enclave URL for the `apiKey` override, and ignored without it: a stored key goes only to its stored URL,
+   * and `X-Tinfoil-Enclave-Url` steers it only while that URL is a tinfoil.sh host. Defaults to Tinfoil's own.
+   */
   enclaveUrl?: string
   /** Time allowed for upstream response headers. Defaults to 30 seconds. */
   upstreamHeadersTimeoutMs?: number
@@ -265,14 +276,25 @@ export type CreateTinfoilRoutesOptions = {
 
 export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
   const { auth, database, rateLimit } = options
-  const fetchFn = options.fetchFn ?? fetchWithTrailers
+  const fetchFn = options.fetchFn ?? fetchPublicWithTrailers
   const logger = options.logger
   const usageLogger = options.usageLogger
   const nowFn = options.nowFn ?? (() => performance.now())
   const settings = getSettings()
-  const apiKey = options.apiKey ?? settings.tinfoilApiKey
-  const enclaveUrl = (options.enclaveUrl ?? settings.tinfoilEnclaveUrl).replace(/\/$/, '')
-  const enclaveApiPathPrefix = new URL(enclaveUrl).pathname.replace(/\/$/, '')
+  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
+  /** The enclave's key and URL for this request, or null when the Tinfoil connection is off or has no key. */
+  const readEnclave = async () => {
+    const connection =
+      options.apiKey === undefined
+        ? await deploymentConnections('tinfoil')
+        : { key: options.apiKey, url: options.enclaveUrl ?? deploymentProviders.tinfoil.defaultUrl }
+    if (!connection?.key) {
+      return null
+    }
+    // A stored key goes only to its stored URL (see `resolveEnclaveUrl`); `enclaveUrl` applies only beside `apiKey`.
+    const url = connection.url.replace(/\/+$/, '')
+    return { apiKey: connection.key, enclaveUrl: url, apiPathPrefix: new URL(url).pathname.replace(/\/$/, '') }
+  }
   const upstreamHeadersTimeoutMs = options.upstreamHeadersTimeoutMs ?? defaultUpstreamHeadersTimeoutMs
   const upstreamIdleTimeoutMs = options.upstreamIdleTimeoutMs ?? defaultUpstreamIdleTimeoutMs
   const upstreamOriginStore = options.upstreamOriginStore ?? tinfoilUpstreamOriginStore
@@ -333,10 +355,16 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       return textResponse(405, 'Method not allowed')
     }
 
-    if (!apiKey) {
+    const enclave = await readEnclave()
+    if (!enclave) {
+      usageLogger?.error?.(
+        { event: 'deployment_connection_unavailable', provider: 'tinfoil' },
+        'The Tinfoil connection is off or has no key',
+      )
       recordLatency({ status: 503, completedAt: nowFn() })
       return textResponse(503, 'Tinfoil provider not configured')
     }
+    const { apiKey, enclaveUrl, apiPathPrefix: enclaveApiPathPrefix } = enclave
 
     // ATC dynamically assigns the enclave whose HPKE key sealed this body, so forwarding elsewhere guarantees a
     // key-config 422; only HTTPS tinfoil.sh hosts are accepted here as the SSRF guard.
@@ -358,7 +386,7 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       recordLatency({ status: 404, completedAt: nowFn() })
       return textResponse(404, 'Not found')
     }
-    upstreamOriginStore.record(upstreamUrl)
+    upstreamOriginStore.record(upstreamUrl, enclaveUrl)
 
     let metered: { model: string; usage: UsageCallbacks } | null = null
     const isManagedChat = method === 'POST' && upstreamPath === '/v1/chat/completions'

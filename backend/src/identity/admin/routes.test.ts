@@ -127,6 +127,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
   { method: 'DELETE', path: '/v1/admin/org-agents/:agentId' },
   { method: 'GET', path: '/v1/admin/org-connections' },
+  { method: 'GET', path: '/v1/admin/org-connections/removed' },
   {
     method: 'POST',
     path: '/v1/admin/org-connections',
@@ -152,6 +153,8 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   },
   { method: 'PATCH', path: '/v1/admin/org-mcp-servers/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-mcp-servers/:id' },
+  { method: 'GET', path: '/v1/admin/deployment-agents' },
+  { method: 'PATCH', path: '/v1/admin/deployment-agents/:id', body: { enabled: false } },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

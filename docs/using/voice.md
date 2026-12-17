@@ -30,7 +30,7 @@ By default, speech goes to **Thunderbolt (hosted, private)**, which needs no set
 
 The alternative, **Custom OpenAI-compatible**, is a preview option you configure under **Settings → Voice**. It sends speech to whatever server you point it at, including one on your own machine.
 
-The hosted engine needs the backend configured with a confidential-inference key, set as the `TINFOIL_API_KEY` environment variable. A self-hosted deployment without that key cannot use it: speech requests fail with `503 Tinfoil provider not configured`. Point voice at a speech server of your own instead.
+The hosted engine needs the deployment's Tinfoil connection: a confidential-inference key, set as the `TINFOIL_API_KEY` environment variable and imported at the first server start that sees it, with the connection turned on under **Admin → Connections**. A self-hosted deployment without it cannot use the hosted engine: speech requests fail with `503 Tinfoil provider not configured`. Point voice at a speech server of your own instead.
 
 ## Use your own speech server
 

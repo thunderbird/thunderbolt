@@ -11,8 +11,20 @@ import { exaRelayEndpoints } from '../../shared/exa-relay'
 import { docker, startNginx } from './nginx-container'
 
 const fixtureDir = mkdtempSync(join(tmpdir(), 'thunderbolt-nginx-'))
+const backendDir = mkdtempSync(join(tmpdir(), 'thunderbolt-nginx-backend-'))
 const containerName = `thunderbolt-nginx-test-${process.pid}`
+const backendName = `${containerName}-backend`
 let origin: string
+
+/** A stand-in backend that answers every request with the headers the frontend's nginx sent it. */
+const echoBackendConfig = `server {
+    listen 8080;
+    location / {
+        default_type text/plain;
+        return 200 "upgrade=$http_upgrade connection=$http_connection host=$http_x_forwarded_host proto=$http_x_forwarded_proto";
+    }
+}
+`
 
 beforeAll(async () => {
   // nginx runs as a different UID on Linux; mkdtemp defaults to owner-only access.
@@ -24,11 +36,22 @@ beforeAll(async () => {
   writeFileSync(join(fixtureDir, 'assets', 'pdf.worker-current.mjs'), 'self.onmessage = () => {}')
   mkdirSync(join(fixtureDir, 'pdfjs', 'cmaps'), { recursive: true })
   writeFileSync(join(fixtureDir, 'pdfjs', 'cmaps', 'Current.bcmap'), 'cmap')
+  chmodSync(backendDir, 0o755)
+  writeFileSync(join(backendDir, 'default.conf'), echoBackendConfig)
+  await startNginx(backendName, ['--volume', `${join(backendDir, 'default.conf')}:/etc/nginx/conf.d/default.conf:ro`])
+  // An address on Docker's default network, not a name: the frontend's resolver is unreachable on purpose,
+  // and a network of our own would swap it for Docker's embedded DNS.
+  const backendIp = docker(
+    'inspect',
+    '--format',
+    '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+    backendName,
+  )
   origin = await startNginx(containerName, [
     '--env',
-    'THUNDERBOLT_BACKEND_HOST=127.0.0.1',
+    `THUNDERBOLT_BACKEND_HOST=${backendIp}`,
     '--env',
-    'THUNDERBOLT_BACKEND_PORT=9',
+    'THUNDERBOLT_BACKEND_PORT=8080',
     '--volume',
     `${fixtureDir}:/usr/share/nginx/html:ro`,
     '--volume',
@@ -40,9 +63,10 @@ beforeAll(async () => {
 
 afterAll(() => {
   try {
-    docker('rm', '--force', containerName)
+    docker('rm', '--force', containerName, backendName)
   } finally {
     rmSync(fixtureDir, { recursive: true, force: true })
+    rmSync(backendDir, { recursive: true, force: true })
   }
 })
 
@@ -150,5 +174,28 @@ describe('Exa browser relay', () => {
     expect(
       (await fetch(`${origin}/_exa/token`, { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } })).status,
     ).toBe(403)
+  })
+})
+
+describe('backend API', () => {
+  const backendSaw = async (path: string, headers: Record<string, string> = {}) =>
+    (await fetch(`${origin}${path}`, { headers })).text()
+  const upgrade = { upgrade: 'websocket', connection: 'Upgrade' }
+
+  test("forwards a WebSocket upgrade only on the backend's WebSocket endpoints", async () => {
+    for (const path of ['/v1/proxy/ws', '/v1/haystack/ws', '/v1/org/agents/ws']) {
+      expect(await backendSaw(path, upgrade)).toContain('upgrade=websocket connection=upgrade ')
+    }
+    expect(await backendSaw('/v1/config', upgrade)).toContain('upgrade= connection= ')
+  })
+
+  test('passes on the public host, and the scheme a TLS proxy in front reports', async () => {
+    expect(await backendSaw('/v1/config')).toContain(`host=${new URL(origin).host} proto=http`)
+    expect(await backendSaw('/v1/config', { 'x-forwarded-proto': 'https' })).toContain('proto=https')
+  })
+
+  test("keeps an idle WebSocket open past the backend's first ping", () => {
+    const config = docker('exec', containerName, 'cat', '/etc/nginx/conf.d/default.conf')
+    expect(config).toContain('proxy_read_timeout 150s;')
   })
 })

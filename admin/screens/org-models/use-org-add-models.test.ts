@@ -141,8 +141,8 @@ describe('useOrgAddModels', () => {
     act(() => result.current.toggleModel('kimi'))
     // A stored price row wins over the catalog's list price.
     expect(result.current.priceFields).toEqual([
-      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '1.5', output: '4', cacheRead: '0.2' } },
-      { id: 'kimi', name: 'Kimi', fields: { input: '2', output: '8', cacheRead: '' } },
+      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '1.5', output: '4', cacheRead: '0.2' }, isInvalid: false },
+      { id: 'kimi', name: 'Kimi', fields: { input: '2', output: '8', cacheRead: '' }, isInvalid: false },
     ])
     act(() => result.current.submit())
     await flush()

@@ -11454,7 +11454,7 @@ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This URL points at an address this server isn't allowed to reach."
-msgstr ""
+msgstr "このURLは、このサーバーが接続を許可されていないアドレスを指しています。"
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."

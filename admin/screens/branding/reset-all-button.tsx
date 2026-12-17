@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 
 /** Returns every branding value to its default, behind a confirmation. */
-export const ResetAllButton = ({ onReset }: { onReset?: () => void }) => {
+export const ResetAllButton = ({ onReset, disabled }: { onReset?: () => void; disabled?: boolean }) => {
   const { t } = useLingui()
   const [isConfirming, setIsConfirming] = useState(false)
 
@@ -17,6 +17,7 @@ export const ResetAllButton = ({ onReset }: { onReset?: () => void }) => {
       <Button
         variant="ghost"
         className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+        disabled={disabled}
         onClick={() => setIsConfirming(true)}
       >
         <Trans>Reset all</Trans>

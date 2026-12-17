@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { HslaColor, RgbaColor } from 'react-colorful'
-import { toRgba } from '@shared/branding'
+import { isCssColor, toRgba } from '@shared/branding'
 
 export const colorFormats = ['hex', 'rgb', 'hsl'] as const
 
@@ -60,7 +60,7 @@ export const hslaToRgba = ({ h, s, l, a }: HslaColor): RgbaColor => {
 
 /** A validated branding color as HSLA, or undefined when unset or unevaluable. */
 export const parseColor = (value?: string): HslaColor | undefined => {
-  const rgba = value ? toRgba(value) : undefined
+  const rgba = value && isCssColor(value) ? toRgba(value) : undefined
   if (!rgba) {
     return undefined
   }
@@ -72,7 +72,10 @@ export const parseColor = (value?: string): HslaColor | undefined => {
 const round = (n: number, places = 0) => Number(n.toFixed(places))
 
 /** A channel value as a two-digit hex byte. */
-const toHexByte = (n: number) => Math.round(n).toString(16).padStart(2, '0')
+const toHexByte = (n: number) =>
+  Math.round(Math.min(255, Math.max(0, n)))
+    .toString(16)
+    .padStart(2, '0')
 
 /**
  * A color as CSS text in the given format, adding alpha only when it isn't opaque:

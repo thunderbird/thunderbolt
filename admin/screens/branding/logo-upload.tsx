@@ -3,11 +3,12 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import type { DragEvent } from 'react'
 import { ImageUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFormatters } from '@/i18n/use-formatters'
 import { cn } from '@/lib/utils'
-import { brandingLogoTypes } from '@shared/branding'
+import { brandingLogoMaxBytes, brandingLogoTypes } from '@shared/branding'
 
 export type LogoFile = { src: string; name: string; size: number }
 
@@ -21,6 +22,18 @@ type LogoUploadProps = {
   onRemove?: () => void
 }
 
+/** Dropping a file on a tile chooses it, as the file input does. */
+const dropHandlers = (onSelect?: (file: File) => void) => ({
+  onDragOver: (event: DragEvent) => event.preventDefault(),
+  onDrop: (event: DragEvent) => {
+    event.preventDefault()
+    const dropped = event.dataTransfer.files[0]
+    if (dropped) {
+      onSelect?.(dropped)
+    }
+  },
+})
+
 export const logoAccept = Object.keys(brandingLogoTypes).join(',')
 
 const backdropClass = { light: 'bg-white', dark: 'bg-neutral-900' } as const
@@ -29,10 +42,12 @@ const backdropClass = { light: 'bg-white', dark: 'bg-neutral-900' } as const
 export const LogoUpload = ({ id, label, mode, file, onSelect, onRemove }: LogoUploadProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
+  const maxSize = formatters.fileSize(brandingLogoMaxBytes)
 
   const input = (
     <input
       id={id}
+      aria-label={t`Upload ${label}`}
       type="file"
       accept={logoAccept}
       onChange={(event) => {
@@ -49,9 +64,9 @@ export const LogoUpload = ({ id, label, mode, file, onSelect, onRemove }: LogoUp
     <div className="flex flex-col gap-2">
       <span className="text-base text-foreground">{label}</span>
       {file ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-border p-3">
+        <div className="flex flex-col gap-3 rounded-xl border border-border p-3" {...dropHandlers(onSelect)}>
           <div className={cn('flex h-20 items-center justify-center rounded-lg px-4', backdropClass[mode])}>
-            <img src={file.src} alt={t`${label} logo`} className="max-h-12 max-w-full object-contain" />
+            <img src={file.src} alt={label} className="max-h-12 max-w-full object-contain" />
           </div>
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
@@ -66,7 +81,7 @@ export const LogoUpload = ({ id, label, mode, file, onSelect, onRemove }: LogoUp
                 {input}
               </label>
             </Button>
-            <Button variant="ghost" size="sm" onClick={onRemove}>
+            <Button variant="ghost" size="sm" aria-label={t`Remove ${label}`} onClick={onRemove}>
               <Trans>Remove</Trans>
             </Button>
           </div>
@@ -74,6 +89,7 @@ export const LogoUpload = ({ id, label, mode, file, onSelect, onRemove }: LogoUp
       ) : (
         <label
           htmlFor={id}
+          {...dropHandlers(onSelect)}
           className="flex h-[8.5rem] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border px-4 text-center transition-colors hover:border-border-strong hover:bg-accent/40 has-[:focus-visible]:border-ring"
         >
           <ImageUp className="size-[var(--icon-size-default)] text-muted-foreground" aria-hidden />
@@ -83,7 +99,7 @@ export const LogoUpload = ({ id, label, mode, file, onSelect, onRemove }: LogoUp
             </Trans>
           </span>
           <span className="text-[length:var(--font-size-xs)] text-muted-foreground">
-            <Trans>SVG, PNG, WebP or JPEG, up to 512 KB</Trans>
+            <Trans>SVG, PNG, WebP or JPEG, up to {maxSize}</Trans>
           </span>
           {input}
         </label>

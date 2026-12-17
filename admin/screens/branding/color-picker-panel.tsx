@@ -175,7 +175,7 @@ export const ColorPickerPanel = ({ value, onChange }: ColorPickerPanelProps) => 
             return
           }
           setFormat(next)
-          if (value) {
+          if (parseColor(value)) {
             onChange?.(formatColor(color, next))
           }
         }}

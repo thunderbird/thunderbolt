@@ -502,8 +502,8 @@ msgstr "{kindLabel}: {title}"
 #~ msgstr "{label} — すでにこのプロジェクトにあります"
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "{label} logo"
-msgstr ""
+#~ msgid "{label} logo"
+#~ msgstr ""
 
 #: src/layout/sidebar/sidebar-section-toggle.tsx
 #~ msgid "{label} options"
@@ -1285,8 +1285,12 @@ msgid "All agents"
 msgstr "すべてのエージェント"
 
 #: admin/screens/branding/colors-section.tsx
-msgid "All colors · {otherColorCount}"
+msgid "All colors · {formattedColorCount}"
 msgstr ""
+
+#: admin/screens/branding/colors-section.tsx
+#~ msgid "All colors · {otherColorCount}"
+#~ msgstr ""
 
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "All identity providers"
@@ -1524,6 +1528,7 @@ msgid "App Version"
 msgstr "アプリのバージョン"
 
 #: admin/screens/branding/appearance-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Appearance"
 msgstr ""
 
@@ -2555,6 +2560,7 @@ msgid "Color format"
 msgstr ""
 
 #: admin/screens/branding/colors-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Colors"
 msgstr ""
 
@@ -3861,6 +3867,10 @@ msgstr "ダーク"
 msgid "Dark logo (optional)"
 msgstr ""
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "dark mode"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "Dark mode"
 msgstr "ダークモード"
@@ -4752,12 +4762,36 @@ msgstr ""
 msgid "Enter a different code"
 msgstr "別のコードを入力"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a hex, rgb(), hsl(), oklch() or oklab() color."
+msgstr ""
+
 #: src/settings/models/add-provider-models.tsx
 msgid "Enter a model ID"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a name of 1 to {nameMaxLength} characters."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+#~ msgid "Enter a name of 1 to 60 characters."
+#~ msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Enter a name. The agent didn't report one."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number of 0 or more."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a percentage from 0 to 100."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -4776,6 +4810,14 @@ msgstr ""
 msgid "Enter a valid URL"
 msgstr "有効な URL を入力してください"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://, or a mailto: address."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://."
+msgstr ""
+
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "wss:// または ws:// の URL、あるいは iroh チケットを入力してください"
@@ -4791,6 +4833,10 @@ msgstr ""
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "保存する前に接続をテストするには、API キーを入力してください。"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter font names separated by commas, using letters, digits, spaces and hyphens."
+msgstr ""
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
@@ -5183,6 +5229,14 @@ msgstr ""
 msgid "First seen"
 msgstr ""
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} ({modeName}) before saving."
+msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} before saving."
+msgstr ""
+
 #: src/projects/emoji-catalog.ts
 msgid "Flags"
 msgstr "旗"
@@ -5565,6 +5619,7 @@ msgstr "リカバリーフレーズを保存しました"
 #~ msgstr ""
 
 #: admin/screens/branding/identity-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Identity"
 msgstr ""
 
@@ -6200,6 +6255,7 @@ msgid "Leave without creating?"
 msgstr "作成せずに移動しますか？"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx
@@ -6247,6 +6303,10 @@ msgstr "弱い着氷性の雨"
 msgid "Light logo"
 msgstr ""
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "light mode"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "ライトモード"
@@ -6292,6 +6352,7 @@ msgid "Linking"
 msgstr ""
 
 #: admin/screens/branding/links-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Links"
 msgstr ""
 
@@ -6564,6 +6625,10 @@ msgstr ""
 
 #: admin/screens/branding/branding-fields.ts
 msgid "Matches brand"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Matches primary text"
 msgstr ""
 
 #: src/widgets/ask/display.tsx
@@ -7895,7 +7960,6 @@ msgstr "またはメールのマジックリンクをクリックしてくださ
 msgid "Or enter the 8-digit code"
 msgstr "または 8 桁のコードを入力してください"
 
-#: admin/admin-sidebar.tsx
 #: admin/api/audit-action-labels.ts
 #: src/skills/organization-badge.tsx
 #: src/skills/skills-list.tsx
@@ -8112,8 +8176,8 @@ msgid "Pending approvals"
 msgstr "保留中の承認"
 
 #: admin/admin-sidebar.tsx
-#~ msgid "People"
-#~ msgstr ""
+msgid "People"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "People already sign in through this connection, so the match claim can't change."
@@ -9936,6 +10000,7 @@ msgid "Setup instructions"
 msgstr "設定手順"
 
 #: admin/screens/branding/shadows-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Shadows"
 msgstr ""
 
@@ -10633,7 +10698,11 @@ msgid "Suspended"
 msgstr ""
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "SVG, PNG, WebP or JPEG, up to {limit}"
+#~ msgid "SVG, PNG, WebP or JPEG, up to {limit}"
+#~ msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "SVG, PNG, WebP or JPEG, up to {maxSize}"
 msgstr ""
 
 #: admin/screens/branding/logo-upload.tsx
@@ -10845,9 +10914,18 @@ msgstr ""
 msgid "That code isn't valid or has already been used. Check your terminal and try again."
 msgstr "そのコードは無効か、すでに使用されています。ターミナルを確認して、もう一度お試しください。"
 
+#. placeholder {0}: formatters.fileSize(brandingLogoMaxBytes)
 #: admin/screens/branding/use-branding-page-state.ts
-msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {0}."
 msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+#~ msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to 512 KB."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "That isn't a valid domain."
@@ -11916,6 +11994,10 @@ msgstr ""
 msgid "This URL points at an address this server isn't allowed to reach."
 msgstr "このURLは、このサーバーが接続を許可されていないアドレスを指しています。"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "This value isn't valid."
+msgstr ""
+
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
 msgstr "このバージョンの {appName} はサポートされていません。チャットと同期を続けるにはアプリを更新してください。"
@@ -12306,6 +12388,7 @@ msgid "Type"
 msgstr ""
 
 #: admin/screens/branding/typography-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Typography"
 msgstr ""
 
@@ -13337,6 +13420,7 @@ msgid "Your call"
 msgstr "お好みで"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx

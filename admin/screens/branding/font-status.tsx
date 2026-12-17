@@ -8,8 +8,6 @@ import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { FontDownloadStatus } from '@shared/admin-api'
 
-export type { FontDownloadStatus }
-
 const statuses = {
   pending: {
     label: msg`Downloading`,

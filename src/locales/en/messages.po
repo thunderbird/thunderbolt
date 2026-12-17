@@ -514,8 +514,8 @@ msgstr "{kindLabel}: {title}"
 #~ msgstr "{label} — already in this project"
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "{label} logo"
-msgstr "{label} logo"
+#~ msgid "{label} logo"
+#~ msgstr "{label} logo"
 
 #: src/layout/sidebar/sidebar-section-toggle.tsx
 #~ msgid "{label} options"
@@ -1305,8 +1305,12 @@ msgid "All agents"
 msgstr "All agents"
 
 #: admin/screens/branding/colors-section.tsx
-msgid "All colors · {otherColorCount}"
-msgstr "All colors · {otherColorCount}"
+msgid "All colors · {formattedColorCount}"
+msgstr "All colors · {formattedColorCount}"
+
+#: admin/screens/branding/colors-section.tsx
+#~ msgid "All colors · {otherColorCount}"
+#~ msgstr "All colors · {otherColorCount}"
 
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "All identity providers"
@@ -1544,6 +1548,7 @@ msgid "App Version"
 msgstr "App Version"
 
 #: admin/screens/branding/appearance-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Appearance"
 msgstr "Appearance"
 
@@ -2579,6 +2584,7 @@ msgid "Color format"
 msgstr "Color format"
 
 #: admin/screens/branding/colors-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Colors"
 msgstr "Colors"
 
@@ -3885,6 +3891,10 @@ msgstr "Dark"
 msgid "Dark logo (optional)"
 msgstr "Dark logo (optional)"
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "dark mode"
+msgstr "dark mode"
+
 #: src/components/theme-toggle-group.tsx
 msgid "Dark mode"
 msgstr "Dark mode"
@@ -4776,13 +4786,37 @@ msgstr "Enrollment"
 msgid "Enter a different code"
 msgstr "Enter a different code"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a hex, rgb(), hsl(), oklch() or oklab() color."
+msgstr "Enter a hex, rgb(), hsl(), oklch() or oklab() color."
+
 #: src/settings/models/add-provider-models.tsx
 msgid "Enter a model ID"
 msgstr "Enter a model ID"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a name of 1 to {nameMaxLength} characters."
+msgstr "Enter a name of 1 to {nameMaxLength} characters."
+
+#: admin/screens/branding/branding-fields.ts
+#~ msgid "Enter a name of 1 to 60 characters."
+#~ msgstr "Enter a name of 1 to 60 characters."
+
 #: admin/api/error-messages.ts
 msgid "Enter a name. The agent didn't report one."
 msgstr "Enter a name. The agent didn't report one."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number of 0 or more."
+msgstr "Enter a number of 0 or more."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number."
+msgstr "Enter a number."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a percentage from 0 to 100."
+msgstr "Enter a percentage from 0 to 100."
 
 #: admin/api/error-messages.ts
 msgid "Enter a secure URL with no username, password, query or fragment."
@@ -4800,6 +4834,14 @@ msgstr "Enter a valid key, with no spaces."
 msgid "Enter a valid URL"
 msgstr "Enter a valid URL"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://, or a mailto: address."
+msgstr "Enter a web link starting with http:// or https://, or a mailto: address."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://."
+msgstr "Enter a web link starting with http:// or https://."
+
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Enter a wss:// or ws:// URL, or an iroh ticket"
@@ -4815,6 +4857,10 @@ msgstr "Enter an API key for this provider."
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "Enter an API key to test the connection before saving."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter font names separated by commas, using letters, digits, spaces and hyphens."
+msgstr "Enter font names separated by commas, using letters, digits, spaces and hyphens."
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
@@ -5207,6 +5253,14 @@ msgstr "Firefox"
 msgid "First seen"
 msgstr "First seen"
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} ({modeName}) before saving."
+msgstr "Fix the invalid value in {sectionName} ({modeName}) before saving."
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} before saving."
+msgstr "Fix the invalid value in {sectionName} before saving."
+
 #: src/projects/emoji-catalog.ts
 msgid "Flags"
 msgstr "Flags"
@@ -5589,6 +5643,7 @@ msgstr "I have saved my recovery phrase"
 #~ msgstr "Identifies the provider and can't change later."
 
 #: admin/screens/branding/identity-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Identity"
 msgstr "Identity"
 
@@ -6224,6 +6279,7 @@ msgid "Leave without creating?"
 msgstr "Leave without creating?"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx
@@ -6271,6 +6327,10 @@ msgstr "Light freezing rain"
 msgid "Light logo"
 msgstr "Light logo"
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "light mode"
+msgstr "light mode"
+
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "Light mode"
@@ -6316,6 +6376,7 @@ msgid "Linking"
 msgstr "Linking"
 
 #: admin/screens/branding/links-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Links"
 msgstr "Links"
 
@@ -6589,6 +6650,10 @@ msgstr "Match claim"
 #: admin/screens/branding/branding-fields.ts
 msgid "Matches brand"
 msgstr "Matches brand"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Matches primary text"
+msgstr "Matches primary text"
 
 #: src/widgets/ask/display.tsx
 #: src/widgets/ask/review.tsx
@@ -7927,7 +7992,6 @@ msgstr "Or click the magic link in your email"
 msgid "Or enter the 8-digit code"
 msgstr "Or enter the 8-digit code"
 
-#: admin/admin-sidebar.tsx
 #: admin/api/audit-action-labels.ts
 #: src/skills/organization-badge.tsx
 #: src/skills/skills-list.tsx
@@ -8144,8 +8208,8 @@ msgid "Pending approvals"
 msgstr "Pending approvals"
 
 #: admin/admin-sidebar.tsx
-#~ msgid "People"
-#~ msgstr "People"
+msgid "People"
+msgstr "People"
 
 #: admin/api/error-messages.ts
 msgid "People already sign in through this connection, so the match claim can't change."
@@ -9968,6 +10032,7 @@ msgid "Setup instructions"
 msgstr "Setup instructions"
 
 #: admin/screens/branding/shadows-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Shadows"
 msgstr "Shadows"
 
@@ -10665,8 +10730,12 @@ msgid "Suspended"
 msgstr "Suspended"
 
 #: admin/screens/branding/logo-upload.tsx
-msgid "SVG, PNG, WebP or JPEG, up to {limit}"
-msgstr "SVG, PNG, WebP or JPEG, up to {limit}"
+#~ msgid "SVG, PNG, WebP or JPEG, up to {limit}"
+#~ msgstr "SVG, PNG, WebP or JPEG, up to {limit}"
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "SVG, PNG, WebP or JPEG, up to {maxSize}"
+msgstr "SVG, PNG, WebP or JPEG, up to {maxSize}"
 
 #: admin/screens/branding/logo-upload.tsx
 #~ msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
@@ -10877,9 +10946,18 @@ msgstr "That code is invalid or expired. Check your email and try again."
 msgid "That code isn't valid or has already been used. Check your terminal and try again."
 msgstr "That code isn't valid or has already been used. Check your terminal and try again."
 
+#. placeholder {0}: formatters.fileSize(brandingLogoMaxBytes)
 #: admin/screens/branding/use-branding-page-state.ts
-msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
-msgstr "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {0}."
+msgstr "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {0}."
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+#~ msgstr "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to 512 KB."
+#~ msgstr "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to 512 KB."
 
 #: admin/api/error-messages.ts
 msgid "That isn't a valid domain."
@@ -11948,6 +12026,10 @@ msgstr "This transcript is too large to upload."
 msgid "This URL points at an address this server isn't allowed to reach."
 msgstr "This URL points at an address this server isn't allowed to reach."
 
+#: admin/screens/branding/branding-fields.ts
+msgid "This value isn't valid."
+msgstr "This value isn't valid."
+
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
 msgstr "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
@@ -12338,6 +12420,7 @@ msgid "Type"
 msgstr "Type"
 
 #: admin/screens/branding/typography-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
 msgid "Typography"
 msgstr "Typography"
 
@@ -13369,6 +13452,7 @@ msgid "Your call"
 msgstr "Your call"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx

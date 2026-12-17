@@ -4,8 +4,14 @@
 
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
-import { brandTokens, derivedSurfaces, primaryTokens } from '@/lib/branding'
-import type { BrandingColorToken, BrandingModeTokens } from '@shared/branding'
+import { brandTokens, derivedSurfaces, primaryTokens, shadowDefaults } from '@/lib/branding'
+import {
+  brandingColorTokens,
+  defaultRadiusRem,
+  nameMaxLength,
+  type BrandingColorToken,
+  type BrandingModeTokens,
+} from '@shared/branding'
 
 /** The colors most themes change, shown above the fold. */
 export const mainColorTokens = [
@@ -157,4 +163,61 @@ export const unsetTokenHint = (token: BrandingColorToken, modeTokens: BrandingMo
     return token.endsWith('-foreground') ? msg`From text` : msg`From background`
   }
   return msg`Default`
+}
+
+/** What each length control shows while unset, in its first unit; the stepper starts from it. */
+export const lengthDefaults: Record<keyof typeof lengthSpecs, number> = {
+  radius: defaultRadiusRem,
+  'letter-spacing': 0,
+  'shadow-opacity': Number(shadowDefaults['shadow-opacity']) * 100,
+  'shadow-blur': parseFloat(shadowDefaults['shadow-blur']),
+  'shadow-spread': parseFloat(shadowDefaults['shadow-spread']),
+  'shadow-offset-x': parseFloat(shadowDefaults['shadow-offset-x']),
+  'shadow-offset-y': parseFloat(shadowDefaults['shadow-offset-y']),
+}
+
+const colorTokenSet = new Set<string>([...brandingColorTokens, 'shadow-color'])
+
+const fieldErrors = {
+  appName: msg`Enter a name of 1 to ${nameMaxLength} characters.`,
+  color: msg`Enter a hex, rgb(), hsl(), oklch() or oklab() color.`,
+  link: msg`Enter a web link starting with http:// or https://.`,
+  support: msg`Enter a web link starting with http:// or https://, or a mailto: address.`,
+  font: msg`Enter font names separated by commas, using letters, digits, spaces and hyphens.`,
+  opacity: msg`Enter a percentage from 0 to 100.`,
+  radius: msg`Enter a number of 0 or more.`,
+  length: msg`Enter a number.`,
+  other: msg`This value isn't valid.`,
+} as const satisfies Record<string, MessageDescriptor>
+
+/**
+ * The message for a field the validator refused, chosen by the field's kind. The validator's own wording
+ * is English and names the token, so the page shows this instead.
+ *
+ * @param path - The field's dotted path, such as `cssVars.light.primary`.
+ */
+export const fieldErrorMessage = (path: string): MessageDescriptor => {
+  const token = path.slice(path.lastIndexOf('.') + 1)
+  if (path === 'appName') {
+    return fieldErrors.appName
+  }
+  if (path === 'links.support') {
+    return fieldErrors.support
+  }
+  if (path.startsWith('links.')) {
+    return fieldErrors.link
+  }
+  if (colorTokenSet.has(token)) {
+    return fieldErrors.color
+  }
+  if (token.startsWith('font-')) {
+    return fieldErrors.font
+  }
+  if (token === 'shadow-opacity') {
+    return fieldErrors.opacity
+  }
+  if (token === 'radius') {
+    return fieldErrors.radius
+  }
+  return Object.hasOwn(lengthSpecs, token) ? fieldErrors.length : fieldErrors.other
 }

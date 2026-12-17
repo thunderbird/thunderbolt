@@ -14,6 +14,7 @@ Manage isolated mobile page surfaces from the trusted main webview.
 - `allow-snapshot`
 - `allow-set-picker`
 - `allow-poll-picker`
+- `allow-clear-data`
 
 ## Permission Table
 
@@ -72,6 +73,32 @@ Enables the capabilities command without any pre-configured scope.
 <td>
 
 Denies the capabilities command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:allow-clear-data`
+
+</td>
+<td>
+
+Enables the clear_data command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-clear-data`
+
+</td>
+<td>
+
+Denies the clear_data command without any pre-configured scope.
 
 </td>
 </tr>

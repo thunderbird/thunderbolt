@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "snapshot",
     "set_picker",
     "poll_picker",
+    "clear_data",
 ];
 
 fn main() {

@@ -6,6 +6,8 @@ import { browserController } from '@/browser/browser-controller'
 import { useAgentExecutionStore } from '@/agent-execution/store'
 import { localAppController } from '@/local-apps/local-app-controller'
 import { useLocalAppStore } from '@/local-apps/local-app-store'
+import { isMobile } from '@/lib/platform'
+import { mobilePage } from './adapters/mobile-page'
 import { usePageStore } from './page-store'
 import { localSavedPagesStore } from './local-saved-pages'
 import { localSavedPageKeyPrefix } from './saved-page'
@@ -30,6 +32,10 @@ export const clearPageIdentity = async (clearDeviceBindings: boolean) => {
       }
     }
     localSavedPagesStore.refresh()
+    if (isMobile()) {
+      // Mobile page views share one native cookie/storage store that outlives the account.
+      await mobilePage.clearData()
+    }
   }
   browserController.resume()
 }

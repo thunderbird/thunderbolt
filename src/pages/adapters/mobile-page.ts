@@ -36,6 +36,7 @@ export const mobilePage = {
   snapshot: async (label: string) => pageObservationSchema.parse(await invoke('plugin:pages|snapshot', { label })),
   setPicker: (label: string, enabled: boolean, requestId: string) =>
     invoke<void>('plugin:pages|set_picker', { label, enabled, requestId }),
+  clearData: () => invoke<void>('plugin:pages|clear_data'),
   pollPicker: (label: string, requestId: string) => invoke<unknown>('plugin:pages|poll_picker', { label, requestId }),
 }
 

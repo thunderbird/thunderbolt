@@ -8,6 +8,7 @@ import { z } from 'zod'
 import type { WebToolApi } from '@/integrations/thunderbolt-pro/tools'
 import { searchMcpUrls, searchOAuthFetch, type McpSearchProvider } from '@/providers/mcp-search-auth'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
+import { clampContentLength, clampResultCount } from './limits'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 
 const toolResultSchema = z.object({
@@ -30,36 +31,59 @@ const resultSchema = z.object({
     }),
   ),
 })
-type CallTool = (name: string, args: Record<string, unknown>) => Promise<unknown>
+export type CallTool = (name: string, args: Record<string, unknown>) => Promise<unknown>
+
+const joinText = (content: z.infer<typeof toolResultSchema>['content']): string =>
+  content
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text ?? '')
+    .join('\n')
+
+/** Parses a tool result, failing a tool-level error with `errorMessage`: the provider's own detail goes to the
+ *  console for diagnosis and stays out of model context. */
+const parseToolResult = (result: unknown, errorMessage: string) => {
+  const parsed = toolResultSchema.parse(result)
+  if (parsed.isError) {
+    console.error('MCP search tool failed:', joinText(parsed.content))
+    throw new Error(errorMessage)
+  }
+  return parsed
+}
+
+/** Joins a tool's text output, failing a tool-level error with `errorMessage`. */
+export const readMcpToolText = (result: unknown, errorMessage: string): string =>
+  joinText(parseToolResult(result, errorMessage).content)
 
 /** Reads machine-readable tool output, never trying to infer search results from prose. */
 export const readMcpSearchResults = (result: unknown) => {
-  const parsed = toolResultSchema.parse(result)
-  if (parsed.isError) {
-    throw new Error('Search provider could not complete the request')
+  const parsed = parseToolResult(result, 'Search provider could not complete the request')
+  return resultSchema.parse(parsed.structuredContent ?? JSON.parse(joinText(parsed.content))).results
+}
+
+/** Exa serves every tool by default, so its URL names the two this adapter calls. */
+const searchMcpServerUrl = (provider: McpSearchProvider): URL => {
+  const url = new URL(searchMcpUrls[provider])
+  if (provider === 'exa') {
+    url.searchParams.set('tools', 'web_search_advanced_exa,web_fetch_exa')
   }
-  const json =
-    parsed.structuredContent ??
-    JSON.parse(
-      parsed.content
-        .filter((part) => part.type === 'text')
-        .map((part) => part.text ?? '')
-        .join('\n'),
-    )
-  return resultSchema.parse(json).results
+  return url
 }
 
 /** Opens a bounded MCP session per operation and closes it on success or failure. */
-const createToolCaller = (provider: McpSearchProvider, getAccessToken: () => Promise<string>): CallTool => {
+export const createToolCaller = (
+  url: URL,
+  getAccessToken: () => Promise<string>,
+  operationSignal?: AbortSignal,
+): CallTool => {
   const identity = getIdentitySignal()
   return async (name, args) => {
     identity.throwIfAborted()
-    const url = new URL(searchMcpUrls[provider])
-    if (provider === 'exa') {
-      url.searchParams.set('tools', 'web_search_advanced_exa,web_fetch_exa')
-    }
     const client = new Client({ name: 'Thunderbolt', version: '1.0.0' })
-    const signal = AbortSignal.any([identity, AbortSignal.timeout(60_000)])
+    const signal = AbortSignal.any([
+      identity,
+      AbortSignal.timeout(60_000),
+      ...(operationSignal ? [operationSignal] : []),
+    ])
     const send = searchOAuthFetch(signal)
     const transport = new StreamableHTTPClientTransport(url, {
       fetch: async (input, init) => {
@@ -85,11 +109,11 @@ const createToolCaller = (provider: McpSearchProvider, getAccessToken: () => Pro
 export const createMcpSearchApi = (
   provider: McpSearchProvider,
   getAccessToken: () => Promise<string>,
-  callTool: CallTool = createToolCaller(provider, getAccessToken),
+  callTool: CallTool = createToolCaller(searchMcpServerUrl(provider), getAccessToken),
 ) =>
   ({
     search: async ({ query, max_results }) => {
-      const count = Math.min(20, Math.max(1, Math.floor(max_results || 10)))
+      const count = clampResultCount(max_results)
       const result = await callTool(
         provider === 'exa' ? 'web_search_advanced_exa' : 'tavily_search',
         provider === 'exa' ? { query, numResults: count, enableHighlights: true } : { query, max_results: count },
@@ -109,20 +133,14 @@ export const createMcpSearchApi = (
       if (!isPublicWebUrl(url)) {
         throw new Error('Only public web pages can be fetched')
       }
-      const limit = Math.min(64_000, Math.max(1, max_length ?? 16_000))
+      const limit = clampContentLength(max_length)
       const result = await callTool(
         provider === 'exa' ? 'web_fetch_exa' : 'tavily_extract',
         provider === 'exa' ? { urls: [url], maxCharacters: limit } : { urls: [url] },
       )
-      const parsed = toolResultSchema.parse(result)
-      if (parsed.isError) {
-        throw new Error('Search provider could not fetch this page')
-      }
+      const parsed = parseToolResult(result, 'Search provider could not fetch this page')
       if (provider === 'exa') {
-        const text = parsed.content
-          .filter((part) => part.type === 'text')
-          .map((part) => part.text ?? '')
-          .join('\n')
+        const text = joinText(parsed.content)
         return {
           url,
           title: null,

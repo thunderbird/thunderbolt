@@ -11,6 +11,7 @@ import { createTinfoilWebApi } from '@/integrations/tinfoil-search/api'
 import type { WebToolApi } from '@/integrations/thunderbolt-pro/tools'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { createMcpSearchApi } from './mcp-api'
+import { createKagiMcpApi, kagiToolCaller, reachesKagiThroughMcp } from './kagi-mcp-api'
 import { createStandaloneWebApi } from './api'
 import { isSearchProvider } from './providers'
 import { canSupplySearch } from './eligibility'
@@ -80,6 +81,9 @@ export const getSearchConnectionApi = async (
   }
   if (connection.authMethod === 'oauth' && (connection.provider === 'exa' || connection.provider === 'tavily')) {
     return createMcpSearchApi(connection.provider, getApiKey)
+  }
+  if (reachesKagiThroughMcp(connection.provider)) {
+    return createKagiMcpApi(kagiToolCaller(getApiKey))
   }
   if (connection.provider === 'tinfoil') {
     return createTinfoilWebApi(getApiKey)

@@ -11,7 +11,9 @@ import type { SearchParams, SearchResultData } from '@/integrations/thunderbolt-
 import type { WebToolApi } from '@/integrations/thunderbolt-pro/tools'
 import type { SearchProvider } from './providers'
 import { fetchProviderContent, supportsContent } from './content'
+import { createKagiMcpApi, kagiToolCaller, reachesKagiThroughMcp } from './kagi-mcp-api'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
+import { clampResultCount } from './limits'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 
 const searchResult = z.object({ title: z.string().nullish(), url: z.string() })
@@ -65,9 +67,6 @@ const createSearchHttpClient = () => {
   return createClient({ fetch: (input, init) => send(input, { ...init, redirect: 'error' }) })
 }
 
-/** Clamps the model's requested result count to 1–20; 20 is Brave's maximum, applied to every provider alike. */
-const clampResultCount = (params: SearchParams) => Math.min(20, Math.max(1, Math.floor(params.max_results || 10)))
-
 const searchTimeoutMs = 10_000
 
 /** Template contents stay inert; unlike DOMParser documents they cannot load snippet images or frames. */
@@ -95,7 +94,7 @@ export const searchBrave = async (
     await client
       .get('https://api.search.brave.com/res/v1/web/search', {
         headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey },
-        searchParams: { q: params.query, count: clampResultCount(params) },
+        searchParams: { q: params.query, count: clampResultCount(params.max_results) },
         timeout: searchTimeoutMs,
         signal,
       })
@@ -120,7 +119,7 @@ const searchExa: Searcher = async (params, apiKey, client, signal) => {
         json: {
           query: params.query,
           type: 'auto',
-          numResults: clampResultCount(params),
+          numResults: clampResultCount(params.max_results),
           contents: { highlights: true },
         },
         timeout: searchTimeoutMs,
@@ -147,7 +146,7 @@ const searchTavily: Searcher = async (params, apiKey, client, signal) => {
         headers: { Authorization: `Bearer ${apiKey}` },
         json: {
           query: params.query,
-          max_results: clampResultCount(params),
+          max_results: clampResultCount(params.max_results),
           search_depth: 'basic',
           include_favicon: true,
         },
@@ -173,7 +172,7 @@ const searchKagi: Searcher = async (params, apiKey, client, signal) => {
     await client
       .post('https://kagi.com/api/v1/search', {
         headers: { Authorization: `Bearer ${apiKey}` },
-        json: { query: params.query, limit: clampResultCount(params) },
+        json: { query: params.query, limit: clampResultCount(params.max_results) },
         timeout: searchTimeoutMs,
         signal,
       })
@@ -213,7 +212,12 @@ export const testSearchProvider = async (
   apiKey: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  await searchWeb(provider, apiKey, { query: 'Thunderbird', max_results: 1 }, undefined, signal)
+  const params = { query: 'Thunderbird', max_results: 1 }
+  if (reachesKagiThroughMcp(provider)) {
+    await createKagiMcpApi(kagiToolCaller(async () => apiKey, signal)).search(params)
+    return
+  }
+  await searchWeb(provider, apiKey, params, undefined, signal)
 }
 
 /** Exposes only capabilities supported by the selected provider; no arbitrary page downloads run on the device. */

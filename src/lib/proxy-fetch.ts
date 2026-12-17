@@ -53,6 +53,14 @@ export const computeEffectiveProxyEnabled = (
   read: () => string | null = defaultReadProxyEnabled,
 ): boolean => (isStandalone() ? read() === 'true' : true)
 
+/** Whether `createProxyFetch` sends requests straight from this browser tab, where each provider's own CORS
+ *  policy decides whether they succeed. Native apps use native HTTP and connected web sessions use the proxy.
+ *  `createProxyFetch` branches on this same predicate, so callers that adapt to the transport stay in step. */
+export const sendsFromBrowser = (
+  isStandalone: () => boolean = defaultIsStandalone,
+  localProviders: () => boolean = usesLocalProviders,
+): boolean => !isStandalone() && localProviders()
+
 /**
  * Canonical fetch-function shape used across the proxy / AI plumbing.
  *
@@ -100,7 +108,17 @@ const skipHeaders = new Set([
   'x-app-language',
 ])
 
-const buildHostedRequest = (proxyUrl: string, input: RequestInfo | URL, init?: RequestInit): Request => {
+/** The body to forward to the proxy. A `Request` exposes its body only as a stream, and browsers refuse streamed
+ *  uploads (Firefox always, Chrome outside HTTP/2), failing the fetch before it is sent; a `Request` input's body is
+ *  therefore buffered. A stream passed explicitly as `init.body` is forwarded as given. */
+export const hostedRequestBody = async (input: RequestInfo | URL, init?: RequestInit): Promise<BodyInit | null> => {
+  if (init?.body != null) {
+    return init.body
+  }
+  return input instanceof Request && input.body ? input.arrayBuffer() : null
+}
+
+const buildHostedRequest = async (proxyUrl: string, input: RequestInfo | URL, init?: RequestInit): Promise<Request> => {
   const sourceUrl = input instanceof Request ? input.url : input.toString()
   const sourceHeaders = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
 
@@ -116,12 +134,12 @@ const buildHostedRequest = (proxyUrl: string, input: RequestInfo | URL, init?: R
   })
 
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
-  const body = init?.body ?? (input instanceof Request ? (input as Request).body : null)
+  const body = await hostedRequestBody(input, init)
 
   return new Request(proxyUrl, {
     method,
     headers: proxyHeaders,
-    body: body as BodyInit | null,
+    body,
     // Not inherited from a `Request` input: its browser default ('same-origin') was
     // chosen for the upstream, and this hop goes to our backend, where cookie-only
     // SSO needs the session cookie even when the backend is cross-origin.
@@ -227,14 +245,21 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
       return nativeFetch(input, init, options.tauriFetch)
     }
 
-    if (localProviders) {
+    if (
+      sendsFromBrowser(
+        () => standalone,
+        () => localProviders,
+      )
+    ) {
       return (options.fetchImpl ?? globalThis.fetch)(input, init)
     }
 
+    const proxyRequest = await buildHostedRequest(proxyUrl, input as RequestInfo | URL, init)
+    // Checked after the body is buffered, so a server switch during that await cannot pair this proxy destination
+    // with the newly selected server's token.
     if (!isCurrent()) {
       throw new DOMException('The selected server changed', 'AbortError')
     }
-    const proxyRequest = buildHostedRequest(proxyUrl, input as RequestInfo | URL, init)
     if (options.getProxyAuthToken && !proxyRequest.headers.has('Authorization')) {
       const token = options.getProxyAuthToken()
       if (token) {

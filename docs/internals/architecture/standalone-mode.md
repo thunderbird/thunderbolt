@@ -134,9 +134,16 @@ Search selects a reusable provider connection by ID. Connection metadata syncs; 
 credentials live only in the device-local `provider_connection_secrets` table. Search
 selection contains no keys. Existing Brave configurations remain compatible. Exa, Tavily, and Kagi retrieve page text through
 `/contents`, `/extract`, and `/api/v1/extract` respectively; Brave exposes search only. Kagi searches through
-its v1 Search API (`POST /api/v1/search`) with a bearer API key. Search extraction has no
-arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
-before JSON parsing, with a 30-second deadline covering headers and body reads.
+its v1 Search API (`POST /api/v1/search`) with a bearer API key. That REST API rejects browser origins (CORS), so
+when the web build would call providers straight from the tab (`sendsFromBrowser` in `src/lib/proxy-fetch.ts`: local
+providers, not the native app), Kagi search and extraction go through Kagi's hosted MCP server
+(`https://mcp.kagi.com/mcp`, tools `kagi_search_fetch` and `kagi_extract`) instead. It allows any origin and
+accepts the same API key as a bearer token. The native app and proxied web sessions stay on REST. Brave's API also
+rejects browser origins and has no such alternative. Search extraction has no
+arbitrary device-side page downloader. REST extraction responses are capped at 1 MiB
+before JSON parsing, with a 30-second deadline covering headers and body reads. MCP calls (Kagi on the web, and
+OAuth Exa and Tavily) have no byte cap; each session is bounded by a 60-second deadline and each HTTP request
+by 30 seconds, and extracted text is still cut to the requested length before it reaches the model.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
 use collected source metadata or a hostname fallback without an unsolicited page

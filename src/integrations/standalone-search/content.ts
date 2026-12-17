@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { HttpClient } from '@/lib/http'
 import type { FetchContentData, FetchContentParams } from '@/integrations/thunderbolt-pro/schemas'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
+import { clampContentLength } from './limits'
 
 const pageUrl = z.string().refine(isPublicWebUrl)
 const exaContents = z.object({
@@ -162,7 +163,7 @@ export const fetchProviderContent = async (
 ): Promise<FetchContentData> => {
   pageUrl.parse(url)
   const adapter: ContentAdapter = contentAdapters[provider]
-  const limit = Math.min(64000, Math.max(1, Math.floor(max_length ?? 16000)))
+  const limit = clampContentLength(max_length)
   const deadline = new AbortController()
   const timeout = setTimeout(() => deadline.abort(new DOMException('Request timed out', 'TimeoutError')), 30_000)
   const requestSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal

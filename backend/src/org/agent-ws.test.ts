@@ -1093,7 +1093,8 @@ describe('WS /v1/org/agents/ws', () => {
       const frames = agent.frames.length
       const ended = termination(client)
       client.send(promptFrame(2))
-      for (const id of [3, 4, 5]) {
+      // Frame 5 takes the one uncharged slot, so frame 6 is the one that pushes the charged bytes past 256 KiB.
+      for (const id of [3, 4, 5, 6]) {
         client.send(paddedFrame(id, 100 * 1024))
       }
 
@@ -1101,6 +1102,71 @@ describe('WS /v1/org/agents/ws', () => {
       lookup.resolve(false)
       await Bun.sleep(100)
       expect(agent.frames.length).toBe(frames)
+    })
+
+    it('forwards a large frame and the cancel after it, in order, while a prompt lookup is pending', async () => {
+      const lookup = Promise.withResolvers<boolean>()
+      const { client } = await openGranted({ usageLimitReached: () => lookup.promise })
+      await request(client, 1, initializeFrame(1))
+      const frames = agent.frames.length
+      const cancelFrame = '{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fake-session"}}'
+      client.send(promptFrame(2))
+      client.send(paddedFrame(3, 300 * 1024))
+      client.send(cancelFrame)
+      await pingRoundTrip(client)
+      lookup.resolve(false)
+
+      const received = await waitFor(
+        async () => agent.frames.slice(frames).map((frame) => frame.text),
+        (texts) => texts.length >= 3,
+      )
+      expect(received).toEqual([promptFrame(2), paddedFrame(3, 300 * 1024), cancelFrame])
+    })
+
+    it('forwards a cancel and the large frame after it, in order, while a prompt lookup is pending', async () => {
+      const lookup = Promise.withResolvers<boolean>()
+      const { client } = await openGranted({ usageLimitReached: () => lookup.promise })
+      await request(client, 1, initializeFrame(1))
+      const frames = agent.frames.length
+      const cancelFrame = '{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fake-session"}}'
+      client.send(promptFrame(2))
+      client.send(cancelFrame)
+      client.send(paddedFrame(3, 300 * 1024))
+      await pingRoundTrip(client)
+      lookup.resolve(false)
+
+      const received = await waitFor(
+        async () => agent.frames.slice(frames).map((frame) => frame.text),
+        (texts) => texts.length >= 3,
+      )
+      expect(received).toEqual([promptFrame(2), cancelFrame, paddedFrame(3, 300 * 1024)])
+    })
+
+    it('lets a later large frame wait over the byte budget once the earlier one has had its turn', async () => {
+      const lookups = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()]
+      const pendingLookups = [...lookups]
+      const { client } = await openGranted({ usageLimitReached: () => pendingLookups.shift()!.promise })
+      await request(client, 1, initializeFrame(1))
+      const frames = agent.frames.length
+      const delivered = (count: number) =>
+        waitFor(
+          async () => agent.frames.slice(frames).map((frame) => frame.text),
+          (texts) => texts.length >= count,
+        )
+      for (const [round, lookup] of lookups.entries()) {
+        client.send(promptFrame(10 + round))
+        client.send(paddedFrame(20 + round, 300 * 1024))
+        await pingRoundTrip(client)
+        lookup.resolve(false)
+        await delivered(2 * (round + 1))
+      }
+
+      expect(await delivered(4)).toEqual([
+        promptFrame(10),
+        paddedFrame(20, 300 * 1024),
+        promptFrame(11),
+        paddedFrame(21, 300 * 1024),
+      ])
     })
 
     it('answers the prompt with an internal error when the lookup throws, logging only the error name', async () => {

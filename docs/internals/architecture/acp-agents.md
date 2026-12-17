@@ -545,7 +545,10 @@ the app drop that agent's sessions. The route ignores it.
   reply Bun drops on an open connection closes both sockets with 1013, so the app's pending request
   ends through its disconnect path; one Bun only queues is delivered. A binary frame from the agent
   closes 1011; one from the app closes 1009, or 4008 before the agent is open. Frames the app sends
-  early wait in a queue with the universal proxy's pre-connect budget. The agent's close code is mapped as the proxy maps it,
+  early wait in a queue with the universal proxy's pre-connect budget. Once the agent is open, frames
+  waiting behind a prompt's usage-limit check are held to the same budget, and the socket closes 4008
+  past it. One waiting frame at a time is not counted against the byte budget, so a large prompt next
+  to a cancel does not close the socket. The agent's close code is mapped as the proxy maps it,
   and its close reason is neither passed on nor logged.
 - **Metering:** each frame sent to the app goes through the usage observer
   ([backend/src/inference/acp-usage.ts](../../../backend/src/inference/acp-usage.ts)). A turn result

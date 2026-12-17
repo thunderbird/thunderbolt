@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { clearAllBrowserProfiles } from '@/browser/browser-profile'
 import { browserController } from '@/browser/browser-controller'
 import { useAgentExecutionStore } from '@/agent-execution/store'
 import { localAppController } from '@/local-apps/local-app-controller'
@@ -22,6 +23,10 @@ export const clearPageIdentity = async (clearDeviceBindings: boolean) => {
     }
   }
   if (clearDeviceBindings) {
+    // Browser logins belong to the signed-in identity; a failure must not block the rest of sign-out.
+    await clearAllBrowserProfiles().catch((error: unknown) =>
+      console.error('Could not clear browser profiles during sign-out', error),
+    )
     useLocalAppStore.setState({ apps: {} })
     useAgentExecutionStore.setState({ byThread: {}, byProject: {} })
     for (const key of Object.keys(localStorage)) {

@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
+import { browserProfileFor } from '@/browser/browser-profile'
 import { invokeBrowserAction } from '@/browser/native-action'
 import { isMobile, isTauri, isTauriDesktop } from '@/lib/platform'
 import { pageController } from './page-controller'
@@ -96,8 +97,9 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
   const config = useMemo(() => (url ? { url } : null), [url, localPreview.generation])
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
+    profile: browserProfileFor(session.chatThreadId),
     onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
-    onNewTab: (url) => openUrlPage(url),
+    onNewTab: (url) => openUrlPage(url, false, session.chatThreadId),
   })
   const label = browser.webview?.label
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser

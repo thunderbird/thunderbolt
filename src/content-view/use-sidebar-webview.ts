@@ -26,6 +26,8 @@ export type SidebarBrowserState = {
 
 type SidebarWebviewOptions = {
   tabId?: string
+  /** Persistent browser profile (cookies, storage, cache) the tab belongs to; one per chat. */
+  profile?: string
   onStateChange?: (state: SidebarBrowserState) => void
   onNewTab?: (url: string) => void
 }
@@ -298,6 +300,7 @@ export const useSidebarWebview = (
           // Creation can finish after another tab is selected. Reveal only once
           // the latest visibility and viewport have been applied below.
           hidden: true,
+          profile: optionsRef.current.profile,
         })
         created = true
         if (!active) {

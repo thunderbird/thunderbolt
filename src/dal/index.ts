@@ -36,6 +36,7 @@ export {
 export {
   createChatThread,
   deleteNonProjectChatThreads,
+  getNonProjectChatThreadIds,
   deleteChatThread,
   getAllChatThreads,
   getChatThread,

@@ -88,14 +88,24 @@ export const usePageStore = create<PageStore>((set, get) => ({
     })),
 }))
 
-/** New user-created tabs are independent; the panel toggle may reuse an existing blank page. */
-export const openUrlPage = (url = 'about:blank', reuseBlank = false) => {
+/**
+ * New user-created tabs are independent; the panel toggle may reuse an existing blank page. `chatThreadId` is the
+ * chat the tab belongs to: its browser profile (logins, cookies) is that chat's.
+ */
+export const openUrlPage = (url = 'about:blank', reuseBlank = false, chatThreadId: string | null = null) => {
   const state = usePageStore.getState()
   const existing =
     reuseBlank && url === 'about:blank'
-      ? state.sessions.find((session) => session.page.source.kind === 'url' && session.browser.url === 'about:blank')
+      ? state.sessions.find(
+          (session) =>
+            session.page.source.kind === 'url' &&
+            session.browser.url === 'about:blank' &&
+            // A blank tab already holds its chat's profile, so another chat cannot adopt it.
+            session.chatThreadId === chatThreadId,
+        )
       : undefined
-  const id = existing?.id ?? state.ensure({ id: crypto.randomUUID(), title: '', source: { kind: 'url', url } })
+  const id =
+    existing?.id ?? state.ensure({ id: crypto.randomUUID(), title: '', source: { kind: 'url', url } }, { chatThreadId })
   state.present(id, 'sidebar')
   return id
 }

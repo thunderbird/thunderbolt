@@ -175,7 +175,7 @@ export const ContentViewProvider = ({
     (url: string) => {
       trackEvent('content_view_open', { view_type: 'preview' })
       trackEvent('preview_open')
-      openUrlPage(url, url === 'about:blank')
+      openUrlPage(url, url === 'about:blank', useChatStore.getState().currentSessionId)
       dispatch({
         type: 'show',
         view: { type: 'preview', data: { url, onClose: () => dispatch({ type: 'show', view: closedView }) } },

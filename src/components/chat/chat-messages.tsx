@@ -107,7 +107,7 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
   // `showSubmittedLoading`: `submitted` with no assistant message yet to host the
   // loading indicator, so render it inline here. Shared with the composer's Stop
   // button via getTurnActivity so the two never disagree (THU-791).
-  const { isStreaming, showSubmittedLoading, pendingEmptyTurnRecovery, hasError } = getTurnActivity({
+  const { isStreaming, isGenerating, showSubmittedLoading, pendingEmptyTurnRecovery, hasError } = getTurnActivity({
     status,
     lastMessage,
     hasChatError: chatError != null,
@@ -188,6 +188,7 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
                 <AssistantMessage
                   message={message}
                   isStreaming={isStreaming && isLast}
+                  isGenerating={isGenerating && isLast}
                   isLastMessage={isLast && shouldUseViewportPositioning(visibleMessages.length)}
                   isLastAssistantMessage={message.id === lastAssistantMessage?.id}
                   lastAssistantAction={message.id === shareActionHostId ? shareDebugTranscriptAction : undefined}

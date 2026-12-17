@@ -73,7 +73,7 @@ private fun allowedUrl(value: String): Boolean {
 }
 
 /** What an artifact's address reads as: it is a document, not a site, and `about:blank` would read as an empty tab. */
-private const val ARTIFACT_ADDRESS = "artifact:document"
+private const val ARTIFACT_ADDRESS = "about:srcdoc"
 
 private class Page(
     val epoch: Long,
@@ -328,8 +328,10 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
             // The initial document is not a navigation callback; links, redirects and `location =` all are.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            // Inline `data:` and `blob:` resources are the document's own; anything else is refused.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (request.url.scheme in setOf("data", "blob")) null
+                else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 page.loading = true

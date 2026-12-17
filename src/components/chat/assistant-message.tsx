@@ -29,6 +29,8 @@ import { TextPart } from './text-part'
 type AssistantMessageProps = {
   message: ThunderboltUIMessage
   isStreaming: boolean
+  /** The turn is live, including the gap between a tool result and the next tokens, when `isStreaming` is false. */
+  isGenerating?: boolean
   isLastMessage?: boolean
   isLastAssistantMessage?: boolean
   lastAssistantAction?: ReactNode
@@ -61,6 +63,7 @@ export const mountMessageParts = (
   sources?: SourceMetadata[],
   haystackReferences?: HaystackReferenceMeta[],
   mcpTools?: UIMessageMetadata['mcpTools'],
+  isGenerating = false,
 ) => {
   const partElements: ReactNode[] = []
 
@@ -118,7 +121,7 @@ export const mountMessageParts = (
         // Only verified artifact and published-page results are lifted out of tool groups.
         partElements.push(
           isRenderHtmlPart(part as ToolOrDynamicToolUIPart) ? (
-            <ArtifactMessagePart part={part as ToolOrDynamicToolUIPart} />
+            <ArtifactMessagePart part={part as ToolOrDynamicToolUIPart} replyStreaming={isStreaming || isGenerating} />
           ) : (
             <PageMessagePart part={part as ToolOrDynamicToolUIPart} messageId={messageId} />
           ),
@@ -134,6 +137,7 @@ export const AssistantMessage = memo(
   ({
     message,
     isStreaming,
+    isGenerating = false,
     isLastMessage = false,
     isLastAssistantMessage = false,
     lastAssistantAction,
@@ -167,10 +171,12 @@ export const AssistantMessage = memo(
           sources,
           haystackReferences,
           mcpTools,
+          isGenerating,
         ),
       [
         groupedParts,
         isStreaming,
+        isGenerating,
         message.id,
         reasoningTime,
         reasoningStartTimes,
@@ -248,6 +254,7 @@ export const AssistantMessage = memo(
       prevProps.message.parts === nextProps.message.parts &&
       prevProps.message.metadata === nextProps.message.metadata &&
       prevProps.isStreaming === nextProps.isStreaming &&
+      prevProps.isGenerating === nextProps.isGenerating &&
       prevProps.isLastMessage === nextProps.isLastMessage &&
       prevProps.isLastAssistantMessage === nextProps.isLastAssistantMessage &&
       prevProps.lastAssistantAction === nextProps.lastAssistantAction &&

@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { z } from 'zod'
 import type { PageRect } from '@shared/page-protocol'
+import { parseNativeMetrics } from '@/artifacts/harness-protocol'
 import { pageObservationSchema } from '../page-observation'
 
 export type MobilePageBounds = PageRect & { clip?: { top: number; right: number; bottom: number; left: number } }
@@ -28,11 +29,7 @@ export const mobilePage = {
     invoke<void>('plugin:pages|create', { label, url, bounds, hidden }),
   createArtifact: (label: string, html: string, bounds: MobilePageBounds, hidden: boolean) =>
     invoke<void>('plugin:pages|create_artifact', { label, html, bounds, hidden }),
-  measure: async (label: string) =>
-    z
-      .number()
-      .finite()
-      .parse(await invoke('plugin:pages|measure', { label })),
+  measure: async (label: string) => parseNativeMetrics(await invoke('plugin:pages|measure', { label })),
   present: (label: string, bounds: MobilePageBounds, visible: boolean) =>
     invoke<void>('plugin:pages|present', { label, bounds, visible }),
   navigate: (label: string, url: string) => invoke<void>('plugin:pages|navigate', { label, url }),

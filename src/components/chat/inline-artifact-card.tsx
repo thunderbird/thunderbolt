@@ -14,6 +14,7 @@ import { AppWindow, PanelRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { PageDefinition } from '@shared/page-protocol'
 import { InlinePage } from '@/pages/inline-page'
+import { usePageStore } from '@/pages/page-store'
 
 /**
  * Whether the (possibly partial) HTML has anything renderable in `<body>` yet.
@@ -33,6 +34,8 @@ type InlineArtifactCardProps = {
   title: string
   /** While true, render a live scripts-off preview of the (partial) HTML as it streams in. */
   streaming?: boolean
+  /** Keep showing the static preview instead of starting the live renderer, for now. */
+  holdLive?: boolean
   /** Opens the artifact in the side panel; omitted while streaming or when no panel is available. */
   onOpenInPanel?: () => void
 }
@@ -53,6 +56,7 @@ export const InlineArtifactCard = ({
   title,
   page,
   streaming = false,
+  holdLive = false,
   onOpenInPanel,
 }: InlineArtifactCardProps) => {
   const { t } = useLingui()
@@ -62,7 +66,7 @@ export const InlineArtifactCard = ({
   const settled = useAppSettled()
   const onScreen = useOnScreen(containerRef)
   // Run the artifact's scripts only once the app has settled after its initial load AND it's on screen.
-  const active = settled && onScreen
+  const active = settled && onScreen && !holdLive
   // Latch once the body has content (or streaming ends) so we don't re-parse the growing
   // HTML with DOMParser on every streamed token — once shown, it stays shown.
   const shownRef = useRef(false)
@@ -70,6 +74,10 @@ export const InlineArtifactCard = ({
     shownRef.current = true
   }
   const showContent = shownRef.current
+  // Whether the live renderer has loaded its document, so the preview of the same page can step aside.
+  const painted = usePageStore((state) =>
+    page ? state.sessions.find((session) => session.page.id === page.id)?.painted : undefined,
+  )
   // Clear a stale error only at a reload boundary (the document changed). The harness reports a
   // load-time error *before* `ready`, so clearing on `ready` would wipe an error the user never
   // saw. Adjusting state during render is the React-blessed reset-on-prop-change.
@@ -154,18 +162,26 @@ export const InlineArtifactCard = ({
             sliver of the frame above the card's bottom border when closed. */}
         <div className="min-h-0 overflow-hidden">
           {!streaming && runtimeError && <EmbeddedErrorStrip message={runtimeError} />}
-          {showContent &&
-            (page && !streaming ? (
-              <InlinePage page={page} enabled={active} />
-            ) : (
-              <SandboxedHtmlFrame
-                html={html}
-                title={title}
-                autoHeight
-                allowScripts={!streaming && active}
-                onError={streaming ? undefined : setRuntimeError}
-              />
-            ))}
+          {showContent && (
+            <div className="relative">
+              {/* One preview element for the whole life of the card, so finishing the call never reloads the page.
+                  A card with a live renderer keeps it until that renderer has loaded its document. */}
+              {(!page || streaming || !painted) && (
+                <SandboxedHtmlFrame
+                  html={html}
+                  title={title}
+                  autoHeight
+                  allowScripts={!page && !streaming && active}
+                  onError={streaming ? undefined : setRuntimeError}
+                />
+              )}
+              {page && !streaming && (
+                <div className={painted ? undefined : 'absolute inset-x-0 top-0'}>
+                  <InlinePage page={page} enabled={active} />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

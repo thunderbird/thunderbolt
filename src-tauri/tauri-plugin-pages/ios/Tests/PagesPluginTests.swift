@@ -137,7 +137,7 @@ final class PagesPluginTests: XCTestCase {
         _ = try? await guestViews[0].evaluateJavaScript("location.href = 'https://example.com/'")
         try await Task.sleep(nanoseconds: 300_000_000)
         let state = try await call("state", ["label": "page-art-one", "epoch": 1]) as? [String: Any]
-        XCTAssertEqual(state?["url"] as? String, "artifact:document")
+        XCTAssertEqual(state?["url"] as? String, "about:srcdoc")
         let stillThere = try await guestViews[0].evaluateJavaScript("Boolean(document.getElementById('x'))") as? Bool
         XCTAssertEqual(stillThere, true)
 

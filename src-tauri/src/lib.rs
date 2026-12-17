@@ -92,10 +92,9 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
                 #[cfg(desktop)]
                 browser_presentation::browser_set_visibility,
                 #[cfg(desktop)]
-                #[cfg(desktop)]
                 browser::browser_create_artifact,
                 #[cfg(desktop)]
-                browser::browser_artifact_height,
+                browser::browser_artifact_metrics,
                 #[cfg(desktop)]
                 browser::browser_navigate,
                 #[cfg(desktop)]

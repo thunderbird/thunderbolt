@@ -7,6 +7,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { Key, remote } from 'webdriverio'
 import { browserBannerPrompt, browserBannerReply, browserBannerThinking, fakeProviderReply } from '../fake-provider'
+import { wrapArtifactHtml } from '../../src/artifacts/harness-protocol'
 import type { PageAction, PageSnapshot } from '../../shared/page-protocol'
 
 const capabilities = {
@@ -51,15 +52,26 @@ type NativeBrowserSnapshot = Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabi
 const exerciseArtifact = async () => {
   const label = `sidebar-webview-artifact-${crypto.randomUUID()}`
   const bounds = { x: 320, y: 120, width: 480, height: 360 }
-  const html = `<!doctype html><title>Artifact smoke</title><p id="report"></p><p id="document"></p>
+  // A real listener makes "offline" falsifiable: the artifact is told to fetch it, and it must never be reached.
+  let reached = 0
+  const listener = createServer((_request, response) => {
+    reached += 1
+    response.writeHead(200, { 'Access-Control-Allow-Origin': '*' }).end('reached')
+  })
+  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done))
+  const address = listener.address()
+  assert(address && typeof address === 'object', 'The control listener should have a port')
+  const source = `<!doctype html><title>Artifact smoke</title><p id="report"></p><p id="document"></p>
     <script>
       const leaked = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'].filter(name => name in window)
       const report = document.getElementById('report')
       report.textContent = leaked.length ? 'Native runtime leaked' : 'Artifact runtime isolated'
-      fetch('http://127.0.0.1:9/').then(() => report.textContent += ' network reached', () => report.textContent += ' offline')
+      fetch('http://127.0.0.1:${address.port}/').then(() => report.textContent += ' network reached', () => report.textContent += ' offline')
       // A reload would draw a new token, so an unchanged one proves the same live document.
       document.getElementById('document').textContent = 'Document ' + crypto.randomUUID()
     </script>`
+  // The same wrapper the app applies, so the offline policy under test is the shipped one.
+  const html = wrapArtifactHtml(source, crypto.randomUUID())
   await invokeNative('browser_create_artifact', { label, html, bounds, hidden: false })
   try {
     const observe = async () =>
@@ -71,7 +83,7 @@ const exerciseArtifact = async () => {
     const rendered = await observe()
     assert(rendered.text.includes('Artifact runtime isolated'), 'An artifact must not detect or receive Tauri APIs')
     assert(!rendered.text.includes('network reached'), 'An artifact must not reach the network')
-    assert.equal(((await invokeNative('browser_get_state', { label })) as NativeBrowserState).url, 'artifact:document')
+    assert.equal(((await invokeNative('browser_get_state', { label })) as NativeBrowserState).url, 'about:srcdoc')
     await assert.rejects(
       invokeNative('browser_navigate', { label, url: 'https://example.com/' }),
       /cannot be navigated/,
@@ -88,8 +100,10 @@ const exerciseArtifact = async () => {
     })
     const moved = await observe()
     assert(moved.text.includes(token), 'Moving an artifact must not reload its document')
+    assert.equal(reached, 0, 'The artifact reached a local listener')
   } finally {
     await invokeNative('browser_close', { label })
+    listener.close()
   }
 }
 

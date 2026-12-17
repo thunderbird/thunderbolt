@@ -71,7 +71,7 @@ private func allowedUrl(_ value: String) -> URL? {
 private let artifactRules = #"[{"trigger":{"url-filter":"^[a-z][a-z0-9+.-]*://"},"action":{"type":"block"}}]"#
 
 /// What an artifact's address reads as: it is a document, not a site, and `about:blank` would read as an empty tab.
-private let artifactAddress = "artifact:document"
+private let artifactAddress = "about:srcdoc"
 
 /// Each page is an ordinary WKWebView. It never receives the host's Tauri scripts,
 /// message handlers, data store, custom schemes, or filesystem permissions.

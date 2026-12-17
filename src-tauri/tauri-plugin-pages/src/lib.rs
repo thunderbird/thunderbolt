@@ -20,9 +20,10 @@ use tauri::plugin::PluginHandle;
 tauri::ios_plugin_binding!(init_plugin_pages);
 
 const PAGE_DRIVER: &str = include_str!("../../../src/browser/page-driver.js");
+const ARTIFACT_METRICS: &str = include_str!("../../../src/artifacts/native-metrics.js");
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-/// Matches the page schema's HTML limit; artifacts arrive as a string, not a URL.
-const MAX_ARTIFACT_HTML_BYTES: usize = 2 * 1024 * 1024;
+/// The page schema's 2 MiB plus the harness and drivers the wrapper adds; artifacts arrive as a string, not a URL.
+const MAX_ARTIFACT_HTML_BYTES: usize = 3_145_728;
 
 struct Pages<R: Runtime> {
     #[cfg(mobile)]
@@ -65,6 +66,21 @@ impl<R: Runtime> Pages<R> {
         }
         args["epoch"] = json!(epoch);
         self.native(method, args).await
+    }
+
+    /// A fixed read-only expression, evaluated without the driver and outside the operation queue.
+    async fn probe(&self, label: String, expression: &str) -> Result<Value, String> {
+        let script = format!(
+            "(()=>{{try{{return JSON.stringify({{ok:true,value:({expression})}});}}catch(error){{return JSON.stringify({{ok:false,error:String(error?.message ?? error)}});}}}})()"
+        );
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let raw = self
+            .native(
+                "evaluate",
+                json!({"label":label,"script":script,"epoch":epoch}),
+            )
+            .await?;
+        decode_observation(raw)
     }
 
     async fn evaluate(&self, label: String, expression: String) -> Result<Value, String> {
@@ -236,7 +252,8 @@ async fn create_artifact<R: Runtime>(
         .await
 }
 
-/// Reports the document's laid-out height so an inline card can fit it, as the iframe harness does.
+/// Reads what the iframe harness would have reported (laid-out height, first runtime error) from the document itself.
+/// It skips the plugin-wide operation lock and the page driver: a document that hangs delays only its own probe.
 #[tauri::command]
 async fn measure<R: Runtime>(
     webview: Webview<R>,
@@ -244,12 +261,7 @@ async fn measure<R: Runtime>(
     label: String,
 ) -> Result<Value, String> {
     target(&webview, &label)?;
-    pages
-        .evaluate(
-            label,
-            "document.body ? document.body.scrollHeight : 0".into(),
-        )
-        .await
+    pages.probe(label, ARTIFACT_METRICS).await
 }
 
 #[tauri::command]

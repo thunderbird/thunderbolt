@@ -95,7 +95,10 @@ pub enum BrowserAction {
 }
 
 /// What a page's address reads as while it is a fixed document rather than a site.
-const ARTIFACT_URL: &str = "artifact:document";
+const ARTIFACT_URL: &str = "about:srcdoc";
+/// Not exactly `about:blank`: WebKit sends no navigation callbacks for the initial empty document, and wry holds every
+/// `eval` until the first one, so the host could never read an artifact.
+const ARTIFACT_DOCUMENT_URL: &str = "about:blank?artifact";
 
 fn allowed_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
@@ -245,24 +248,23 @@ pub async fn browser_create(
 ) -> Result<(), String> {
     authorize(&webview, &label)?;
     let url = parse_initial_url(&url)?;
-    create_tab(webview, registry, label, url, bounds, hidden, false).await
+    create_tab(webview, registry, label, url, bounds, hidden, None).await
 }
 
-/// Largest document a `data:` URL can carry on every engine (WebView2 rejects URLs near 2 MiB).
-pub const MAX_ARTIFACT_HTML_BYTES: usize = 1_500_000;
+/// Largest wrapped document the command accepts: the page schema's 2 MiB plus the harness and drivers.
+pub const MAX_ARTIFACT_HTML_BYTES: usize = 3_145_728;
 
-/// The document travels in the URL itself: app URI protocols are omitted from webviews without the native API,
-/// and a `data:` document has an opaque origin, so it can reach no app, browser or sibling storage.
-fn artifact_url(html: &str) -> Result<Url, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
+/// A `data:` URL needs Tauri's `webview-data-url` feature, which also rewrites the document under the app's CSP. App
+/// URI protocols are omitted from webviews without the native API. So the webview opens a blank page and this script
+/// writes the document into it once it commits, before any of the document's own scripts can run.
+fn artifact_script(html: &str) -> Result<String, String> {
     if html.len() > MAX_ARTIFACT_HTML_BYTES {
         return Err("This artifact is too large for a native page".into());
     }
-    Url::parse(&format!(
-        "data:text/html;charset=utf-8;base64,{}",
-        STANDARD.encode(html)
+    let document = serde_json::to_string(html).map_err(|error| error.to_string())?;
+    Ok(format!(
+        "document.open();document.write({document});document.close();"
     ))
-    .map_err(|error| error.to_string())
 }
 
 /// Opens model-authored HTML offline: no IPC, no navigation, no popups, no permissions, and its own private session.
@@ -276,8 +278,17 @@ pub async fn browser_create_artifact(
     hidden: bool,
 ) -> Result<(), String> {
     authorize(&webview, &label)?;
-    let url = artifact_url(&html)?;
-    create_tab(webview, registry, label, url, bounds, hidden, true).await
+    let script = artifact_script(&html)?;
+    create_tab(
+        webview,
+        registry,
+        label,
+        Url::parse(ARTIFACT_DOCUMENT_URL).map_err(|error| error.to_string())?,
+        bounds,
+        hidden,
+        Some(script),
+    )
+    .await
 }
 
 async fn create_tab(
@@ -287,8 +298,9 @@ async fn create_tab(
     url: Url,
     bounds: BrowserBounds,
     hidden: bool,
-    artifact: bool,
+    artifact_script: Option<String>,
 ) -> Result<(), String> {
+    let artifact = artifact_script.is_some();
     if !bounds.is_valid() {
         return Err("Browser bounds must be finite with a positive size".into());
     }
@@ -320,15 +332,17 @@ async fn create_tab(
     let load_metadata = metadata.clone();
     let popup_app = webview.app_handle().clone();
     let popup_label = label.clone();
-    let document = url.clone();
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .disable_native_api()
         .incognito(true)
         .focused(false)
+        // An artifact sits over the app's own surface like its iframe did, so a page with no background shows that
+        // surface instead of the engine's opaque white.
+        .transparent(artifact)
         .on_navigation(move |target| {
             if artifact {
-                // Links, redirects and `location =` all stay inside the one document it was given.
-                target == &document
+                // Links, redirects and `location =` can only leave the document for an empty page.
+                target.as_str() == ARTIFACT_DOCUMENT_URL
             } else {
                 allowed_navigation(target)
             }
@@ -396,6 +410,12 @@ async fn create_tab(
     match result {
         Ok(browser) => {
             let initialized: Result<(), String> = async {
+                if let Some(script) = &artifact_script {
+                    // Queued until the page commits: a document written any earlier is cleared when the load finishes.
+                    browser
+                        .eval(script.as_str())
+                        .map_err(|error| error.to_string())?;
+                }
                 #[cfg(target_os = "macos")]
                 crate::browser_focus_macos::protect_tab(&browser).await?;
                 if hidden {
@@ -438,19 +458,22 @@ async fn create_browser(
     bounds: BrowserBounds,
     artifact: bool,
 ) -> Result<Webview, String> {
-    #[cfg(target_os = "windows")]
+    // `transparent` alone leaves the engine's own opaque canvas under the page, which flashes before first paint.
     let builder = if artifact {
-        builder
+        builder.background_color(tauri::window::Color(0, 0, 0, 0))
     } else {
-        builder.data_directory(
-            caller
-                .app_handle()
-                .path()
-                .app_local_data_dir()
-                .map_err(|error| error.to_string())?
-                .join("browser"),
-        )
+        builder
     };
+    #[cfg(target_os = "windows")]
+    // Without its own directory an artifact would fall back to the main app's WebView2 profile.
+    let builder = builder.data_directory(
+        caller
+            .app_handle()
+            .path()
+            .app_local_data_dir()
+            .map_err(|error| error.to_string())?
+            .join(if artifact { "artifacts" } else { "browser" }),
+    );
     let builder = match existing {
         Some(existing) => {
             with_native(&existing, move |native| shared_session(builder, native)).await?
@@ -514,14 +537,24 @@ pub async fn browser_navigate(
     with_native(&browser, move |native| native_navigate(native, url)).await
 }
 
-/// An artifact is one fixed document: there is nothing to navigate, reload or step back through.
-fn reject_artifact(registry: &BrowserRegistry, label: &str) -> Result<(), String> {
-    if metadata(registry, label)?
+fn is_artifact(registry: &BrowserRegistry, label: &str) -> Result<bool, String> {
+    Ok(metadata(registry, label)?
         .lock()
         .map_err(|error| error.to_string())?
-        .artifact
-    {
+        .artifact)
+}
+
+/// An artifact is one fixed document: there is nothing to navigate, reload or step back through.
+fn reject_artifact(registry: &BrowserRegistry, label: &str) -> Result<(), String> {
+    if is_artifact(registry, label)? {
         return Err("An artifact cannot be navigated".into());
+    }
+    Ok(())
+}
+
+fn reject_unless_artifact(registry: &BrowserRegistry, label: &str) -> Result<(), String> {
+    if !is_artifact(registry, label)? {
+        return Err("Only artifacts report document metrics".into());
     }
     Ok(())
 }
@@ -593,26 +626,21 @@ pub async fn browser_get_state(
     })
 }
 
-/// Reports the document's laid-out height so an inline card can fit it, as the iframe harness does.
+/// Reads what the iframe harness would have reported (laid-out height, first runtime error) from the document itself.
+/// The probe answers with a string, so nothing the page defines reaches the engine's result serializer.
 #[tauri::command]
-pub async fn browser_artifact_height(
+pub async fn browser_artifact_metrics(
     webview: Webview,
     registry: State<'_, BrowserRegistry>,
     label: String,
-) -> Result<f64, String> {
+) -> Result<String, String> {
     let browser = browser(&webview, &label)?;
-    if !metadata(&registry, &label)?
-        .lock()
-        .map_err(|error| error.to_string())?
-        .artifact
-    {
-        return Err("Only artifacts report a document height".into());
-    }
+    reject_unless_artifact(&registry, &label)?;
     let (send, receive) = tokio::sync::oneshot::channel();
     let send = Mutex::new(Some(send));
     browser
         .eval_with_callback(
-            "document.body ? document.body.scrollHeight : 0",
+            include_str!("../../src/artifacts/native-metrics.js"),
             move |result| {
                 if let Some(send) = send.lock().ok().and_then(|mut send| send.take()) {
                     let _ = send.send(result);
@@ -622,13 +650,10 @@ pub async fn browser_artifact_height(
         .map_err(|error| error.to_string())?;
     let raw = tokio::time::timeout(std::time::Duration::from_millis(500), receive)
         .await
-        .map_err(|_| "The artifact did not report its height".to_string())?
+        .map_err(|_| "The artifact did not answer".to_string())?
         .map_err(|error| error.to_string())?;
-    raw.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|height| height.is_finite())
-        .ok_or_else(|| "The artifact reported an invalid height".into())
+    // The engine hands back the probe's string JSON-encoded.
+    serde_json::from_str::<String>(&raw).map_err(|error| error.to_string())
 }
 
 /// Read declared icons across all three engines without installing remote IPC or fetching page HTML again.
@@ -862,11 +887,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn artifacts_travel_as_an_opaque_origin_data_url_within_the_size_cap() {
-        let url = artifact_url("<p>hi</p>").unwrap();
-        assert_eq!(url.scheme(), "data");
-        assert!(url.host_str().is_none());
-        assert!(artifact_url(&"x".repeat(MAX_ARTIFACT_HTML_BYTES + 1)).is_err());
+    fn artifacts_are_written_as_one_escaped_document_within_the_size_cap() {
+        let script = artifact_script("<p>\"</script></p>").unwrap();
+        assert!(script.starts_with("document.open();document.write(\"<p>"));
+        assert!(script.ends_with("document.close();"));
+        assert!(artifact_script(&"x".repeat(MAX_ARTIFACT_HTML_BYTES + 1)).is_err());
     }
 
     #[test]

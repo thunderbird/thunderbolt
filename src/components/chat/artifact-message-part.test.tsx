@@ -4,6 +4,7 @@
 
 import '@/testing-library'
 import { getClock } from '@/testing-library'
+import { useChatStore } from '@/chats/chat-store'
 import { usePageStore } from '@/pages/page-store'
 import { ContentViewProvider } from '@/content-view/context'
 import { resetAppSettledForTests } from '@/hooks/use-app-settled'
@@ -12,6 +13,7 @@ import { mockIntersectionObserver } from '@/test-utils/mock-intersection-observe
 import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { ArtifactMessagePart } from './artifact-message-part'
+import { InlineArtifactCard } from './inline-artifact-card'
 
 type PartOverrides = {
   toolCallId: string
@@ -64,14 +66,75 @@ describe('ArtifactMessagePart', () => {
     expect(iframe?.getAttribute('sandbox')).toBe('') // scripts off during the preview
   })
 
+  it('shows no preview while the user is still being asked to allow rendering it', () => {
+    useChatStore.setState({
+      currentSessionId: 's1',
+      sessions: new Map([['s1', { pendingPermission: { request: { toolCall: { toolCallId: 'a1c' } } } }]]) as never,
+    })
+    const { container } = renderPart(
+      toolPart({ toolCallId: 'a1c', state: 'input-available', html: '<body><h1>Hi</h1></body>' }),
+    )
+    expect(container.textContent).toContain('Generating')
+    expect(container.querySelector('iframe')).toBeNull()
+    useChatStore.setState({ currentSessionId: null, sessions: new Map() })
+  })
+
   it('renders a verified inline artifact, running scripts once visible + settled', async () => {
     const { container } = renderPart(toolPart({ toolCallId: 'a2', state: 'output-available', output: { ok: true } }))
     expect(container.querySelector('[data-page-host] iframe')).toBeNull()
     await act(async () => {
       await getClock().tickAsync(1000)
     })
-    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(container.querySelector('[data-page-host] iframe')?.getAttribute('sandbox')).toBe('allow-scripts')
     expect(container.textContent).toContain('My Artifact')
+  })
+
+  it('keeps the very same preview element when the call finishes, so the page is not reloaded', async () => {
+    const html = '<body><h1>Hi</h1></body>'
+    const view = renderPart(toolPart({ toolCallId: 'a2c', state: 'input-available', html }))
+    const before = view.container.querySelector('iframe')
+    expect(before).not.toBeNull()
+    view.rerender(
+      <ContentViewProvider>
+        <ArtifactMessagePart
+          part={toolPart({ toolCallId: 'a2c', state: 'output-available', output: { ok: true }, html })}
+        />
+      </ContentViewProvider>,
+    )
+    await act(async () => {
+      await getClock().tickAsync(1000)
+    })
+    const previews = [...view.container.querySelectorAll('iframe')].filter(
+      (frame) => !frame.closest('[data-page-host]'),
+    )
+    expect(previews).toEqual([before as HTMLIFrameElement])
+  })
+
+  it('keeps a static preview of the page until the live renderer has loaded its document', async () => {
+    const { container } = renderPart(toolPart({ toolCallId: 'a2b', state: 'output-available', output: { ok: true } }))
+    await act(async () => {
+      await getClock().tickAsync(1000)
+    })
+    const preview = () =>
+      [...container.querySelectorAll('iframe')].filter((frame) => !frame.closest('[data-page-host]'))
+    expect(preview()).toHaveLength(1)
+    expect(preview()[0].getAttribute('sandbox')).toBe('')
+    act(() => usePageStore.getState().update(usePageStore.getState().sessions[0].id, { painted: true }))
+    expect(preview()).toHaveLength(0)
+  })
+
+  it('keeps the static preview and starts no live renderer while the card is held back', async () => {
+    const page = { id: 'held', title: 'Held', source: { kind: 'html' as const, html: '<body><h1>Hi</h1></body>' } }
+    const { container } = render(
+      <ContentViewProvider>
+        <InlineArtifactCard html="<body><h1>Hi</h1></body>" title="Held" page={page} holdLive />
+      </ContentViewProvider>,
+    )
+    await act(async () => {
+      await getClock().tickAsync(1000)
+    })
+    expect(usePageStore.getState().sessions).toHaveLength(0)
+    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('')
   })
 
   it('moves the display slot without replacing the running iframe between inline and sidebar', async () => {

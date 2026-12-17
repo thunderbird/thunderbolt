@@ -13,7 +13,7 @@ Page dimensions describe the full CSS viewport, with a separate clipping inset. 
 An HTML artifact is a fixed document, not a site. `create_artifact` opens it in the same kind of bridge-free native view, with these differences from a browser page:
 
 - **Offline.** The document carries the offline CSP, and the engine refuses the network beneath it: a `WKContentRuleList` blocking `http(s)`, `ws(s)` and `ftp` on iOS, `blockNetworkLoads` plus a `shouldInterceptRequest` that denies everything on Android.
-- **No navigation.** Only the initial load is allowed. Links, redirects and `location =` are cancelled, popups are refused, and `navigate`/`action` reject an artifact. Its address reads `artifact:document`.
+- **No navigation.** Only the initial load is allowed. Links, redirects and `location =` are cancelled, popups are refused, and `navigate`/`action` reject an artifact. Its address reads `about:srcdoc`.
 - **Its own storage.** iOS gives each artifact a private `WKWebsiteDataStore`. Android uses the dedicated `thunderbolt-artifacts` profile with DOM storage off. Neither shares anything with browser tabs or the app.
 - **Same placement model.** `present` moves and clips the existing view, so an artifact moved between the chat thread, the browser panel and the expanded view keeps its DOM state. The page cannot report its height, so the host asks `measure` while an inline card needs one.
 

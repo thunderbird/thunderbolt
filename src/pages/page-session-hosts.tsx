@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
@@ -18,8 +18,8 @@ import { useLocalAppUrl } from '@/local-apps/use-local-app-url'
 import { MobilePageHost } from './mobile-page-host'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
-import { artifactAddress, nativeArtifactDocument } from './native-artifact'
-import { clampArtifactHeight } from '@/artifacts/constants'
+import { applyArtifactMetrics, artifactAddress, nativeArtifactDocument, watchArtifactMetrics } from './native-artifact'
+import { parseNativeMetrics } from '@/artifacts/harness-protocol'
 import { preservePageFocus } from './preserve-page-focus'
 
 const htmlCapabilities = {
@@ -62,6 +62,7 @@ const HtmlPageHost = ({ session }: { session: PageSession }) => {
           unregister.current = undefined
           return
         }
+        usePageStore.getState().update(session.id, { painted: true })
         unregister.current = pageController.register(session.id, {
           capabilities: isMobile()
             ? { ...htmlCapabilities, pointerInput: 'none', keyboardInput: 'none' }
@@ -84,7 +85,16 @@ const HtmlPageHost = ({ session }: { session: PageSession }) => {
   )
 }
 
-const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: boolean }) => {
+type NativeHostProps = {
+  session: PageSession
+  visible: boolean
+  /** The wrapped document when this session is an artifact, else null. */
+  artifact: string | null
+  /** The native view could not be created, so the sandboxed iframe should render the page instead. */
+  onUnavailable: () => void
+}
+
+const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHostProps) => {
   const ref = useRef<HTMLDivElement>(null)
   const source = session.page.source
   const onLocalError = useCallback(
@@ -92,11 +102,6 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
     [session.id],
   )
   const localPreview = useLocalAppUrl(source.kind === 'local-app' ? source.appId : undefined, onLocalError)
-  // An artifact reaches here only when the document fits a native webview; it is the same wrapper verification ran.
-  const artifact = useMemo(
-    () => (source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
-    [source, session.id],
-  )
   const url = source.kind === 'url' ? source.url : artifact === null ? localPreview.url : artifactAddress
   // A restarted local server may reuse its port; recreate config to navigate to the new process.
   const config = useMemo(
@@ -112,7 +117,10 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
   const label = browser.webview?.label
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
   const isArtifact = artifact !== null
-  const inline = session.presentation === 'inline'
+  const inlineRef = useRef(session.presentation === 'inline')
+  inlineRef.current = session.presentation === 'inline'
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
@@ -160,36 +168,32 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
       picker: async (enabled, requestId) => {
         await invoke('browser_set_picker', { label, enabled, requestId })
       },
-      pollPicker: (requestId) => invoke('browser_poll_picker', { label, requestId }),
+      pollPicker: async (requestId) => {
+        const pick = await invoke<unknown>('browser_poll_picker', { label, requestId })
+        // The document's own address would be kilobytes of markup in the composer.
+        return isArtifact && pick && typeof pick === 'object' && 'url' in pick
+          ? { ...pick, url: artifactAddress }
+          : pick
+      },
     })
   }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
-  // The iframe harness reports its own height; a native document is measured while its card needs one.
+  // The iframe harness reports its own height and errors; a native document is read while it is on screen.
   useEffect(() => {
-    if (!isArtifact || !isInitialized || !label || !inline) {
+    if (!isArtifact || !isInitialized || !label) {
       return
     }
-    let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const measure = async () => {
-      try {
-        const height = clampArtifactHeight(await invoke<number>('browser_artifact_height', { label }))
-        const current = usePageStore.getState().sessions.find((item) => item.id === session.id)
-        if (active && current && Math.abs(height - current.height) > 1) {
-          usePageStore.getState().update(session.id, { height })
-        }
-      } catch (error) {
-        console.error(error)
-      }
-      if (active) {
-        timer = setTimeout(measure, 500)
-      }
+    return watchArtifactMetrics(
+      async () => parseNativeMetrics(await invoke<string>('browser_artifact_metrics', { label })),
+      (metrics) => applyArtifactMetrics(session.id, metrics, inlineRef.current),
+      () => visibleRef.current,
+    )
+  }, [isArtifact, isInitialized, label, session.id])
+  // Creation failed before the document ever showed: let the sandboxed iframe render it as it did before.
+  useEffect(() => {
+    if (isArtifact && browser.error && !isInitialized) {
+      onUnavailable()
     }
-    void measure()
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [isArtifact, isInitialized, label, inline, session.id])
+  }, [isArtifact, browser.error, isInitialized, onUnavailable])
   useEffect(() => {
     usePageStore.getState().update(session.id, { error: browser.error })
   }, [session.id, browser.error])
@@ -200,10 +204,13 @@ const PageSessionHost = ({ session, active }: { session: PageSession; active: bo
   const placement = usePagePlacement(session, active)
   const source = session.page.source
   // Web renders an artifact in a sandboxed iframe; Tauri renders it in a native webview when it fits one.
-  const nativeArtifact = useMemo(
-    () => isTauri() && source.kind === 'html' && nativeArtifactDocument(source.html, session.id) !== null,
+  const wrapped = useMemo(
+    () => (isTauri() && source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
     [source, session.id],
   )
+  const [nativeFailed, setNativeFailed] = useState(false)
+  const onUnavailable = useCallback(() => setNativeFailed(true), [])
+  const artifact = nativeFailed ? null : wrapped
   const style: CSSProperties = {
     position: 'fixed',
     left: placement.x,
@@ -215,7 +222,7 @@ const PageSessionHost = ({ session, active }: { session: PageSession; active: bo
     pointerEvents: placement.visible ? 'auto' : 'none',
     zIndex: session.presentation === 'inline' ? 10 : 30,
   }
-  const nativePage = source.kind !== 'html' || nativeArtifact
+  const nativePage = source.kind !== 'html' || artifact !== null
   if (nativePage && !isTauri()) {
     return null
   }
@@ -224,9 +231,19 @@ const PageSessionHost = ({ session, active }: { session: PageSession; active: bo
       {!nativePage ? (
         <HtmlPageHost session={session} />
       ) : isTauriDesktop() ? (
-        <DesktopPageHost session={session} visible={placement.visible} />
+        <DesktopPageHost
+          session={session}
+          visible={placement.visible}
+          artifact={artifact}
+          onUnavailable={onUnavailable}
+        />
       ) : (
-        <MobilePageHost session={session} visible={placement.visible} />
+        <MobilePageHost
+          session={session}
+          visible={placement.visible}
+          artifact={artifact}
+          onUnavailable={onUnavailable}
+        />
       )}
     </div>
   )

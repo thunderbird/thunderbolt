@@ -15,6 +15,8 @@ export type PageSession = {
   height: number
   error: string | null
   nativeLabel?: string
+  /** Whether the live renderer has loaded its document, so a placeholder showing the same page can step aside. */
+  painted: boolean
   chatThreadId: string | null
 }
 type PageStore = {
@@ -28,7 +30,7 @@ type PageStore = {
   close: (id: string) => void
   update: (
     id: string,
-    patch: Partial<Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel'>>,
+    patch: Partial<Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted'>>,
   ) => void
 }
 
@@ -56,6 +58,7 @@ export const usePageStore = create<PageStore>((set, get) => ({
       },
       height: 400,
       error: null,
+      painted: false,
       chatThreadId: options.chatThreadId ?? null,
     }
     set((state) => ({

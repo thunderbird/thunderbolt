@@ -13,6 +13,7 @@ import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { UsageLimitControl, useUsageLimits } from '../usage-limits'
+import { UsageQueryError } from '../usage/usage-query-error'
 import { GroupSourceBadge } from './group-source-badge'
 import type { GroupPanelState } from './use-group-panel-state'
 
@@ -28,7 +29,7 @@ type GroupViewPanelProps = {
  */
 export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps) => {
   const { t } = useLingui()
-  const limits = useUsageLimits()
+  const { limits, error: limitsError, retry: retryLimits } = useUsageLimits()
   const group = panel.group.data
 
   if (!group) {
@@ -97,6 +98,7 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
             Applies to each member without a limit of their own. A member in several groups gets the highest.
           </Trans>
         </p>
+        {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {limits && (
           <div>
             <UsageLimitControl

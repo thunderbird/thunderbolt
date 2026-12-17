@@ -34,6 +34,7 @@ import { InvitationBadge, LinkReviewBadge, MemberBadges, WaitlistBadge } from '.
 import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { MembersFiltersButton } from './members-filters'
+import { UsageQueryError } from '../usage/usage-query-error'
 import { highestGroupLimit, UsageLimitControl, useUsageLimits } from '../usage-limits'
 import { useMembersPageState } from './use-members-page-state'
 import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
@@ -78,7 +79,7 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
-  const limits = useUsageLimits()
+  const { limits, error: limitsError, retry: retryLimits } = useUsageLimits()
   const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
@@ -365,6 +366,7 @@ export const MembersPage = () => {
       >
         {state.noLocalAdmin && <BreakGlassBanner />}
         <InlineError error={inlineError} />
+        {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}

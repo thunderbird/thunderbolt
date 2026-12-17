@@ -8,13 +8,17 @@ import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 
 /**
- * Every limit an admin set, read once for a list and looked up by member or group id. Undefined until the
- * first read lands, so a row shows no control rather than a wrong "No limit".
+ * Every limit an admin set, read once for a list and looked up by member or group id. `limits` is undefined
+ * until the first read lands, so a row shows no control rather than a wrong "No limit". `error` is set only
+ * when that first read failed; a failed refetch keeps the controls it has.
  */
 export const useUsageLimits = () => {
   const api = useAdminApi()
-  const { data } = useQuery({ queryKey: adminQueryKeys.usage.limits, queryFn: () => api.usageLimits.list() })
-  return useMemo(() => {
+  const { data, error, refetch } = useQuery({
+    queryKey: adminQueryKeys.usage.limits,
+    queryFn: () => api.usageLimits.list(),
+  })
+  const limits = useMemo(() => {
     if (!data) {
       return undefined
     }
@@ -32,4 +36,5 @@ export const useUsageLimits = () => {
       groupCents: (groupId: string) => groups.get(groupId) ?? null,
     }
   }, [data])
+  return { limits, error: data ? null : error, retry: refetch }
 }

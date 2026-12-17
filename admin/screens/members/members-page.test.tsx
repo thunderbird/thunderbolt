@@ -281,9 +281,41 @@ describe('MembersPage', () => {
     expect(screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: No limit' })).toBeInTheDocument()
   })
 
+  it('shows one error above the list when the limits cannot load, keeps the rows, and Try again restores the controls', async () => {
+    let reachable = false
+    const harness = createAdminTestHarness(
+      (request) => {
+        if (!reachable && request.path === 'admin/usage-limits') {
+          throw new TypeError('Failed to fetch')
+        }
+        return backend(request)
+      },
+      { initialEntries: ['/admin/members'] },
+    )
+    render(<MembersPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('button', { name: 'Open Ada Lovelace' })).toBeInTheDocument()
+    expect(screen.getByText(/Can't reach the admin server/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Usage limit for/ })).toBeNull()
+    expect(screen.queryByText(/No limit/)).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+
+    expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }),
+    ).toBeInTheDocument()
+  })
+
   it('shows an error state with Try again when the members cannot load', async () => {
     const harness = createAdminTestHarness(
-      () => {
+      ({ path }) => {
+        if (path === 'admin/usage-limits') {
+          return { body: { limits: [] } }
+        }
         throw new TypeError('Failed to fetch')
       },
       { initialEntries: ['/admin/members'] },

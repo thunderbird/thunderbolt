@@ -20,13 +20,14 @@ import { groupActions } from './group-actions'
 import { GroupSourceBadge } from './group-source-badge'
 import { GroupPanel } from './group-panel'
 import { UsageLimitControl, useUsageLimits } from '../usage-limits'
+import { UsageQueryError } from '../usage/usage-query-error'
 import { useGroupsPageState } from './use-groups-page-state'
 
 export const GroupsPage = () => {
   const { t } = useLingui()
   const { page, list, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
-  const limits = useUsageLimits()
+  const { limits, error: limitsError, retry: retryLimits } = useUsageLimits()
 
   return (
     <>
@@ -49,6 +50,7 @@ export const GroupsPage = () => {
         ) : (
           <InlineError error={list.error} />
         )}
+        {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {list.items.length > 0 && (
           <ul className="flex flex-col gap-4">
             {list.items.map((group) => (

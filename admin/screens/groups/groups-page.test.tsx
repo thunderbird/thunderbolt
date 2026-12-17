@@ -186,6 +186,36 @@ describe('GroupsPage', () => {
     })
   })
 
+  it('shows the limits error above the list and in the open group, then Try again restores the controls', async () => {
+    const respond = groupBackend()
+    let reachable = false
+    const harness = createAdminTestHarness((request) => {
+      if (!reachable && request.path === 'admin/usage-limits') {
+        throw new TypeError('Failed to fetch')
+      }
+      return respond(request)
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach the admin server")
+    expect(screen.queryByRole('button', { name: /^Usage limit for/ })).toBeNull()
+
+    await openOps()
+    // The page's error and the panel's, from the one failed read.
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(screen.getByText('Usage limit')).toBeInTheDocument()
+    expect(screen.queryByText(/No limit/)).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!)
+    await flush()
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Usage limit for Ops: $200.00 / month' })).toHaveLength(2)
+  })
+
   it('opens a group read-only, with its members linked to their panels', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })

@@ -17,7 +17,6 @@ import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
 import { useSidebar } from '@/components/ui/sidebar'
 import { useAllAgents } from '@/dal'
-import { canUseProjectAgent } from '@/agent-execution/project-agent'
 import { builtInAgent } from '@/defaults/agents'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isEmbedded } from '@/lib/embed'
@@ -192,7 +191,7 @@ export const Header = () => {
   const brandLogo = selectBrandLogo(useConfigStore((state) => state.config))
   const resolvedTheme = useResolvedTheme()
 
-  const { chatInstance, selectedAgent, setSelectedAgent, chatThreadId, chatThread, projectId } = useChatStore(
+  const { chatInstance, selectedAgent, setSelectedAgent, chatThreadId, chatThread } = useChatStore(
     useShallow((state) => {
       const session = state.sessions.get(state.currentSessionId ?? '')
 
@@ -202,7 +201,6 @@ export const Header = () => {
         setSelectedAgent: state.setSelectedAgent,
         chatThreadId: session?.id,
         chatThread: session?.chatThread,
-        projectId: session?.projectId,
       }
     }),
   )
@@ -213,7 +211,6 @@ export const Header = () => {
   // loading and the list is empty. Fall back to built-in only when the thread
   // has no agent.
   const effectiveAgent = selectedAgent ?? builtInAgent
-  const availableAgents = projectId ? allAgents.filter(canUseProjectAgent) : allAgents
   const hasThread = chatThread != null
   const isChatRoute = location.pathname.startsWith('/chats')
   // Wait for `/config` so a first visit never flashes the pill before minimal mode is known.
@@ -251,9 +248,6 @@ export const Header = () => {
   }
 
   const handleAgentSelect = (agent: Agent) => {
-    if (projectId && !canUseProjectAgent(agent)) {
-      return
-    }
     switchAgent(chatThreadId, agent)
   }
 
@@ -261,9 +255,9 @@ export const Header = () => {
     <HeaderAgentSelector
       chatInstance={chatInstance}
       selectedAgent={effectiveAgent}
-      agents={availableAgents}
+      agents={allAgents}
       onSelect={handleAgentSelect}
-      onAddAgent={allowCustomAgents && !projectId ? handleAddAgent : undefined}
+      onAddAgent={allowCustomAgents ? handleAddAgent : undefined}
       projectControl={
         isChatRoute
           ? (joined) => (

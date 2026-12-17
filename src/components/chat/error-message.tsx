@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { maxRetries } from '@/chats/chat-instance'
-import { projectAgentUnavailableMessage } from '@/agent-execution/project-agent'
 import {
   type ChatErrorKind,
   getChatErrorKind,
@@ -43,10 +42,6 @@ const inferenceQuotaMessages = {
 } satisfies Record<InferenceQuotaWindow, MessageDescriptor>
 
 const agentExecutionErrorMessages = new Map<string, MessageDescriptor>([
-  [
-    projectAgentUnavailableMessage,
-    msg`This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project.`,
-  ],
   [
     'This model cannot run on this computer. Choose a tool-capable supported model.',
     msg`This model cannot run on this computer. Choose a tool-capable supported model.`,

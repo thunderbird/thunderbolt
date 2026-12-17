@@ -11246,8 +11246,8 @@ msgid "This agent asks for a sign-in. Agents that need one aren't supported."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
-msgid "This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project."
-msgstr ""
+#~ msgid "This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This agent no longer exists."

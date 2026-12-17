@@ -73,7 +73,6 @@ import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { Chat } from '@ai-sdk/react'
 import { getAgentExecution } from '@/agent-execution/store'
 import { getProjectExecution } from '@/agent-execution/project-execution'
-import { assertProjectAgent, isProjectAgentUnavailableError } from '@/agent-execution/project-agent'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
 import { v7 as uuidv7 } from 'uuid'
@@ -431,7 +430,6 @@ export const createAgentRoutingFetch = (
     }
 
     const { chatThread, selectedAgent } = session
-    assertProjectAgent(selectedAgent, session.projectId)
     const selectedModel =
       operation === 'prompt' && isBuiltInAgent(selectedAgent)
         ? (routingState.getTurnModel?.() ?? session.selectedModel)
@@ -1304,7 +1302,6 @@ export const createChatInstance = (
       // succeed anyway. Remediation surfaces the error itself once the ladder is
       // exhausted, so bailing here doesn't swallow it.
       if (
-        isProjectAgentUnavailableError(lastError) ||
         isContextOverflowError(lastError) ||
         isContentRejectionError(lastError) ||
         getErrorRetryable(lastError) === false

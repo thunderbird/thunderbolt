@@ -8,15 +8,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { i18n } from '@lingui/core'
 import { ErrorMessage } from './error-message'
-import { ProjectAgentUnavailableError, projectAgentUnavailableMessage } from '@/agent-execution/project-agent'
 
 afterEach(cleanup)
-
-it('explains an incompatible project agent without a generic retry message', () => {
-  render(<ErrorMessage retryCount={0} retriesExhausted error={new ProjectAgentUnavailableError()} />)
-  expect(screen.getByText(projectAgentUnavailableMessage)).toBeTruthy()
-  expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull()
-})
 
 describe('ErrorMessage', () => {
   describe('execution configuration errors', () => {

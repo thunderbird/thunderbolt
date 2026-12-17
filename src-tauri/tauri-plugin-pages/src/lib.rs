@@ -21,6 +21,8 @@ tauri::ios_plugin_binding!(init_plugin_pages);
 
 const PAGE_DRIVER: &str = include_str!("../../../src/browser/page-driver.js");
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+/// Matches the page schema's HTML limit; artifacts arrive as a string, not a URL.
+const MAX_ARTIFACT_HTML_BYTES: usize = 2 * 1024 * 1024;
 
 struct Pages<R: Runtime> {
     #[cfg(mobile)]
@@ -211,6 +213,45 @@ async fn create<R: Runtime>(
         .await
 }
 
+/// Opens model-authored HTML offline in its own private store, with no navigation, popups or bridge.
+#[tauri::command]
+async fn create_artifact<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+    html: String,
+    bounds: Bounds,
+    hidden: bool,
+) -> Result<Value, String> {
+    target(&webview, &label)?;
+    if html.len() > MAX_ARTIFACT_HTML_BYTES {
+        return Err("This artifact is too large for a native page".into());
+    }
+    bounds.validate()?;
+    pages
+        .call(
+            "createArtifact",
+            json!({"label":label,"html":html,"bounds":bounds,"hidden":hidden}),
+        )
+        .await
+}
+
+/// Reports the document's laid-out height so an inline card can fit it, as the iframe harness does.
+#[tauri::command]
+async fn measure<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+) -> Result<Value, String> {
+    target(&webview, &label)?;
+    pages
+        .evaluate(
+            label,
+            "document.body ? document.body.scrollHeight : 0".into(),
+        )
+        .await
+}
+
 #[tauri::command]
 async fn present<R: Runtime>(
     webview: Webview<R>,
@@ -377,6 +418,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             capabilities,
             create,
+            create_artifact,
+            measure,
             present,
             navigate,
             action,

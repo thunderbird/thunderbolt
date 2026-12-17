@@ -2,12 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { mobilePage, measureMobilePage } from './adapters/mobile-page'
 import { pageController } from './page-controller'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
+import { artifactAddress, nativeArtifactDocument } from './native-artifact'
+import { clampArtifactHeight } from '@/artifacts/constants'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
 
 const capabilities = {
@@ -26,11 +28,19 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const updatePresentation = useRef<(() => void) | null>(null)
+  // Moving between placements must never recreate the native view, so the effect reads this rather than depending on it.
+  const presentationRef = useRef(session.presentation)
+  presentationRef.current = session.presentation
   const source = session.page.source
   const initialUrl = source.kind === 'url' ? source.url : null
+  // The same wrapper verification ran; null for local apps, which only run on their owning desktop.
+  const artifact = useMemo(
+    () => (source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
+    [source, session.id],
+  )
 
   useEffect(() => {
-    if (!initialUrl || !viewport.current) {
+    if ((!initialUrl && artifact === null) || !viewport.current) {
       usePageStore.getState().update(session.id, { error: 'Local apps are available on their owning desktop device.' })
       return
     }
@@ -93,6 +103,14 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
     const poll = async () => {
       try {
         await refresh()
+        // A native document has no harness to report its height, so measure it while its card needs one.
+        if (artifact !== null && presentationRef.current === 'inline') {
+          const height = clampArtifactHeight(await mobilePage.measure(label))
+          const current = usePageStore.getState().sessions.find((item) => item.id === session.id)
+          if (active && current && Math.abs(height - current.height) > 1) {
+            usePageStore.getState().update(session.id, { height })
+          }
+        }
       } catch (error) {
         report(error)
       }
@@ -131,14 +149,16 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
           return
         }
         unlisten = off
-        await mobilePage.create(label, initialUrl, measureMobilePage(element), true)
+        await (artifact === null
+          ? mobilePage.create(label, initialUrl!, measureMobilePage(element), true)
+          : mobilePage.createArtifact(label, artifact, measureMobilePage(element), true))
         created = true
         if (!active) {
           await mobilePage.close(label)
           return
         }
         unregister = pageController.register(session.id, {
-          capabilities,
+          capabilities: artifact === null ? capabilities : { ...capabilities, navigate: false },
           present: async (signal) => {
             await waitForPagePresentation(session.id, signal)
             signal?.throwIfAborted()
@@ -155,7 +175,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
             signal?.throwIfAborted()
             const result = await mobilePage.snapshot(label)
             signal?.throwIfAborted()
-            return result
+            return artifact === null ? result : { ...result, url: artifactAddress }
           },
           navigate: async (navigation, signal) => {
             signal?.throwIfAborted()
@@ -196,7 +216,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
         void mobilePage.close(label).catch(console.error)
       }
     }
-  }, [session.id, initialUrl])
+  }, [session.id, initialUrl, artifact])
 
   useEffect(() => {
     updatePresentation.current?.()

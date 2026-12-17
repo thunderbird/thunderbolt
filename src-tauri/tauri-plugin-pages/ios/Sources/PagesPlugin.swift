@@ -35,6 +35,7 @@ private struct PageArgs: Decodable {
     let epoch: UInt64
     let label: String?
     let url: String?
+    let html: String?
     let bounds: PageBounds?
     let hidden: Bool?
     let visible: Bool?
@@ -65,6 +66,13 @@ private func allowedUrl(_ value: String) -> URL? {
     return url
 }
 
+/// Artifacts are fixed offline documents; every request with an authority is refused by WebKit itself, beneath the
+/// page's CSP. (Rule lists have no alternation, so this matches any `scheme://` rather than naming network schemes.)
+private let artifactRules = #"[{"trigger":{"url-filter":"^[a-z][a-z0-9+.-]*://"},"action":{"type":"block"}}]"#
+
+/// What an artifact's address reads as: it is a document, not a site, and `about:blank` would read as an empty tab.
+private let artifactAddress = "artifact:document"
+
 /// Each page is an ordinary WKWebView. It never receives the host's Tauri scripts,
 /// message handlers, data store, custom schemes, or filesystem permissions.
 private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -73,15 +81,19 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     let view: WKWebView
     var currentUrl: String
     var error: String?
+    let isArtifact: Bool
+    private var documentLoaded = false
     private var newTabUrls: [String] = []
 
-    init(epoch: UInt64, url: URL, dataStore: WKWebsiteDataStore) {
+    init(epoch: UInt64, url: URL, dataStore: WKWebsiteDataStore, rules: WKContentRuleList? = nil) {
         self.epoch = epoch
-        currentUrl = url.absoluteString
+        isArtifact = rules != nil
+        currentUrl = isArtifact ? artifactAddress : url.absoluteString
         container = UIView(frame: .zero)
         container.clipsToBounds = true
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
+        if let rules { configuration.userContentController.add(rules) }
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
@@ -89,8 +101,15 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         view.uiDelegate = self
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.scrollView.contentInsetAdjustmentBehavior = .never
-        view.allowsBackForwardNavigationGestures = true
+        view.allowsBackForwardNavigationGestures = !isArtifact
+        view.allowsLinkPreview = !isArtifact
         container.addSubview(view)
+    }
+
+    /// The document is loaded once; with no base URL it has an opaque origin and no storage.
+    func load(html: String) {
+        documentLoaded = false
+        view.loadHTMLString(html, baseURL: nil)
     }
 
     func load(_ url: URL) {
@@ -103,7 +122,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let popups = newTabUrls
         newTabUrls.removeAll()
         return PageState(
-            url: view.url?.absoluteString ?? currentUrl,
+            url: isArtifact ? artifactAddress : (view.url?.absoluteString ?? currentUrl),
             title: view.title ?? "", isLoading: view.isLoading,
             canGoBack: view.canGoBack, canGoForward: view.canGoForward,
             faviconUrls: [], newTabUrls: popups, error: error
@@ -119,6 +138,13 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if isArtifact {
+            // The initial document is the only navigation an artifact gets: no links, redirects or `location =`.
+            let initial = navigationAction.targetFrame?.isMainFrame == true && !documentLoaded
+            documentLoaded = documentLoaded || initial
+            decisionHandler(initial ? .allow : .cancel)
+            return
+        }
         // Nested frames remain normal website content; only top-level destinations
         // determine the page's browser origin and may reach the navigation bar.
         if navigationAction.targetFrame?.isMainFrame == false {
@@ -131,7 +157,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil,
+        if !isArtifact, navigationAction.targetFrame == nil,
            let value = navigationAction.request.url?.absoluteString,
            allowedUrl(value) != nil, value != "about:blank", newTabUrls.count < 8 {
             newTabUrls.append(value)
@@ -167,6 +193,7 @@ class PagesPlugin: Plugin {
     private var pages: [String: Page] = [:]
     private var minimumEpoch: UInt64 = 0
     private let dataStore = WKWebsiteDataStore.nonPersistent()
+    private var artifactRuleList: WKContentRuleList?
 
     @objc public override func load(webview: WKWebView) {
         DispatchQueue.main.async {
@@ -221,6 +248,43 @@ class PagesPlugin: Plugin {
         }
     }
 
+    /// Compiled once. An artifact must never load before the rules are installed, so creation waits for them.
+    private func rules(_ done: @escaping (WKContentRuleList?) -> Void) {
+        if let artifactRuleList { done(artifactRuleList); return }
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "thunderbolt-artifact-offline",
+                                                                encodedContentRuleList: artifactRules) { list, error in
+            DispatchQueue.main.async {
+                if let error { NSLog("Could not compile the artifact offline policy: \(error)") }
+                self.artifactRuleList = list
+                done(list)
+            }
+        }
+    }
+
+    @objc public func createArtifact(_ invoke: Invoke) {
+        run(invoke) { args in
+            guard args.epoch >= self.minimumEpoch else { throw failure("The main page navigated") }
+            guard let label = args.label, self.pages[label] == nil,
+                  let html = args.html, let bounds = args.bounds else {
+                throw failure("A new page label, HTML document, and bounds are required")
+            }
+            self.rules { list in
+                guard let list else { invoke.reject("The offline policy for artifacts could not be installed"); return }
+                guard args.epoch >= self.minimumEpoch, self.pages[label] == nil else {
+                    invoke.reject("The main page navigated"); return
+                }
+                // Each artifact gets its own store, so no document sees another's cookies or storage.
+                let page = Page(epoch: args.epoch, url: URL(string: "about:blank")!,
+                                dataStore: WKWebsiteDataStore.nonPersistent(), rules: list)
+                do { try self.present(page, bounds: bounds, visible: !(args.hidden ?? false)) }
+                catch { invoke.reject(error.localizedDescription); return }
+                self.pages[label] = page
+                page.load(html: html)
+                invoke.resolve()
+            }
+        }
+    }
+
     @objc public func present(_ invoke: Invoke) {
         run(invoke) { args in
             guard let bounds = args.bounds, let visible = args.visible else { throw failure("Page bounds and visibility are required") }
@@ -232,7 +296,9 @@ class PagesPlugin: Plugin {
     @objc public func navigate(_ invoke: Invoke) {
         run(invoke) { args in
             guard let value = args.url, let url = allowedUrl(value) else { throw failure("An HTTP(S) page address is required") }
-            try self.page(args).load(url)
+            let page = try self.page(args)
+            guard !page.isArtifact else { throw failure("An artifact cannot be navigated") }
+            page.load(url)
             invoke.resolve()
         }
     }
@@ -240,6 +306,7 @@ class PagesPlugin: Plugin {
     @objc public func action(_ invoke: Invoke) {
         run(invoke) { args in
             let page = try self.page(args)
+            guard !page.isArtifact else { throw failure("An artifact cannot be navigated") }
             page.error = nil
             switch args.action {
             case "back": if page.view.canGoBack { page.view.goBack() }

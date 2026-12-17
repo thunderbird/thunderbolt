@@ -26,6 +26,13 @@ export const mobilePage = {
     ),
   create: (label: string, url: string, bounds: MobilePageBounds, hidden: boolean) =>
     invoke<void>('plugin:pages|create', { label, url, bounds, hidden }),
+  createArtifact: (label: string, html: string, bounds: MobilePageBounds, hidden: boolean) =>
+    invoke<void>('plugin:pages|create_artifact', { label, html, bounds, hidden }),
+  measure: async (label: string) =>
+    z
+      .number()
+      .finite()
+      .parse(await invoke('plugin:pages|measure', { label })),
   present: (label: string, bounds: MobilePageBounds, visible: boolean) =>
     invoke<void>('plugin:pages|present', { label, bounds, visible }),
   navigate: (label: string, url: string) => invoke<void>('plugin:pages|navigate', { label, url }),

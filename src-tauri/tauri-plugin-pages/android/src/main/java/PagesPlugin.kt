@@ -16,6 +16,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -31,6 +32,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.lang.ref.WeakReference
 
 @InvokeArg
@@ -55,6 +57,7 @@ class PageArgs {
     var epoch: Long = 0
     var label: String? = null
     var url: String? = null
+    var html: String? = null
     var bounds: PageBounds? = null
     var hidden: Boolean = false
     var visible: Boolean = false
@@ -69,11 +72,15 @@ private fun allowedUrl(value: String): Boolean {
     return uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrEmpty()
 }
 
+/** What an artifact's address reads as: it is a document, not a site, and `about:blank` would read as an empty tab. */
+private const val ARTIFACT_ADDRESS = "artifact:document"
+
 private class Page(
     val epoch: Long,
     val view: WebView,
     val container: FrameLayout,
     var currentUrl: String,
+    val artifact: Boolean = false,
 ) {
     var alive = true
     var loading = false
@@ -85,7 +92,7 @@ private class Page(
         val urls = JSONArray(newTabUrls)
         newTabUrls.clear()
         return JSObject()
-            .put("url", if (alive) view.url ?: currentUrl else currentUrl)
+            .put("url", if (artifact) ARTIFACT_ADDRESS else if (alive) view.url ?: currentUrl else currentUrl)
             .put("title", title)
             .put("isLoading", loading)
             .put("canGoBack", alive && view.canGoBack())
@@ -117,6 +124,8 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
     // A dedicated profile keeps app.thunderbolt.io in a page from sharing host
     // authentication/storage. All browser tabs intentionally share this profile.
     private val profileName = "thunderbolt-browser-pages"
+    // Artifacts get a profile of their own: they never share cookies or storage with browser tabs or the host.
+    private val artifactProfileName = "thunderbolt-artifacts"
 
     override fun load(webView: WebView) {
         activity.runOnUiThread {
@@ -183,11 +192,11 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         page.container.visibility = if (visible && page.alive) View.VISIBLE else View.GONE
     }
 
-    private fun isolatedWebView(): WebView {
+    private fun isolatedWebView(profile: String = profileName): WebView {
         check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             "Update Android System WebView to use the in-app browser with isolated storage."
         }
-        return WebView(activity).also { WebViewCompat.setProfile(it, profileName) }
+        return WebView(activity).also { WebViewCompat.setProfile(it, profile) }
     }
 
     @Command
@@ -289,6 +298,65 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Opens model-authored HTML offline: no network, navigation, popups, storage or bridge. */
+    @Command
+    fun createArtifact(invoke: Invoke) = run(invoke) { args ->
+        check(args.epoch >= minimumEpoch) { "The main page navigated" }
+        val label = args.label ?: error("A page label is required")
+        check(!pages.containsKey(label)) { "The page already exists" }
+        val html = args.html ?: error("An HTML document is required")
+        val bounds = args.bounds ?: error("Page bounds are required")
+        val view = isolatedWebView(artifactProfileName)
+        val container = FrameLayout(activity).apply { clipChildren = true; clipToPadding = true }
+        container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val page = Page(args.epoch, view, container, ARTIFACT_ADDRESS, artifact = true)
+        view.settings.apply {
+            javaScriptEnabled = true
+            // The offline policy: the engine refuses the network itself, beneath the document's CSP.
+            blockNetworkLoads = true
+            domStorageEnabled = false
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+        view.webViewClient = object : WebViewClient() {
+            // The initial document is not a navigation callback; links, redirects and `location =` all are.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                page.loading = true
+                page.error = null
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) { page.loading = false }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                page.error = "The page process stopped. Close and reopen this tab."
+                page.loading = false
+                page.close()
+                return true
+            }
+        }
+        try {
+            present(page, bounds, !args.hidden)
+            pages[label] = page
+            page.loading = true
+            view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            invoke.resolve()
+        } catch (error: Exception) {
+            page.close()
+            throw error
+        }
+    }
+
     @Command
     fun present(invoke: Invoke) = run(invoke) { args ->
         present(page(args), args.bounds ?: error("Page bounds are required"), args.visible)
@@ -298,6 +366,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun navigate(invoke: Invoke) = run(invoke) { args ->
         val page = livePage(args)
+        check(!page.artifact) { "An artifact cannot be navigated" }
         val url = args.url ?: error("A page URL is required")
         check(allowedUrl(url)) { "An HTTP(S) page address is required" }
         page.error = null
@@ -310,6 +379,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun action(invoke: Invoke) = run(invoke) { args ->
         val page = livePage(args)
+        check(!page.artifact) { "An artifact cannot be navigated" }
         page.error = null
         when (args.action) {
             "back" -> if (page.view.canGoBack()) page.view.goBack()

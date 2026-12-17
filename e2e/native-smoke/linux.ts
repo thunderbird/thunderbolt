@@ -47,6 +47,52 @@ type NativeBrowserSnapshot = Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabi
   capabilities: { nativeInput: boolean; screenshot: boolean }
 }
 
+/** An artifact is a fixed offline document: no Tauri runtime, no network, no navigation, and it keeps its DOM state. */
+const exerciseArtifact = async () => {
+  const label = `sidebar-webview-artifact-${crypto.randomUUID()}`
+  const bounds = { x: 320, y: 120, width: 480, height: 360 }
+  const html = `<!doctype html><title>Artifact smoke</title><p id="report"></p><p id="document"></p>
+    <script>
+      const leaked = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'].filter(name => name in window)
+      const report = document.getElementById('report')
+      report.textContent = leaked.length ? 'Native runtime leaked' : 'Artifact runtime isolated'
+      fetch('http://127.0.0.1:9/').then(() => report.textContent += ' network reached', () => report.textContent += ' offline')
+      // A reload would draw a new token, so an unchanged one proves the same live document.
+      document.getElementById('document').textContent = 'Document ' + crypto.randomUUID()
+    </script>`
+  await invokeNative('browser_create_artifact', { label, html, bounds, hidden: false })
+  try {
+    const observe = async () =>
+      (await invokeNative('browser_agent_snapshot', { label, screenshot: false })) as NativeBrowserSnapshot
+    await browser.waitUntil(async () => (await observe()).text.includes('offline'), {
+      timeout: 10_000,
+      timeoutMsg: 'The artifact did not render offline',
+    })
+    const rendered = await observe()
+    assert(rendered.text.includes('Artifact runtime isolated'), 'An artifact must not detect or receive Tauri APIs')
+    assert(!rendered.text.includes('network reached'), 'An artifact must not reach the network')
+    assert.equal(((await invokeNative('browser_get_state', { label })) as NativeBrowserState).url, 'artifact:document')
+    await assert.rejects(
+      invokeNative('browser_navigate', { label, url: 'https://example.com/' }),
+      /cannot be navigated/,
+      'An artifact is one fixed document',
+    )
+
+    // Moving the native view keeps the live document across a presentation change.
+    const token = /Document [0-9a-f-]{36}/.exec(rendered.text)?.[0]
+    assert(token, 'The artifact should report which document it is')
+    await invokeNative('browser_present', {
+      label,
+      bounds: { ...bounds, y: bounds.y + 40 },
+      clip: { top: 0, right: 0, bottom: 0, left: 0 },
+    })
+    const moved = await observe()
+    assert(moved.text.includes(token), 'Moving an artifact must not reload its document')
+  } finally {
+    await invokeNative('browser_close', { label })
+  }
+}
+
 /** Menus in the composer must hand off to their siblings without stacking. */
 const exerciseComposerMenus = async () => {
   const location = await browser.$('button[aria-label="Agent location"]')
@@ -965,6 +1011,7 @@ try {
   })
   await browser.pause(1000) // Keep the complete reply visible in the recording.
   await exerciseBrowser()
+  await exerciseArtifact()
   await browser.waitUntil(() => Date.now() - appReadyAt >= 6000, { timeout: 10_000 })
   assert.equal((await (await browser.$('body')).getText()).includes('Update failed'), false)
   // eslint-disable-next-line no-console -- Report successful completion in the smoke-test runner output.

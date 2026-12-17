@@ -18,6 +18,8 @@ import { useLocalAppUrl } from '@/local-apps/use-local-app-url'
 import { MobilePageHost } from './mobile-page-host'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
+import { artifactAddress, nativeArtifactDocument } from './native-artifact'
+import { clampArtifactHeight } from '@/artifacts/constants'
 import { preservePageFocus } from './preserve-page-focus'
 
 const htmlCapabilities = {
@@ -90,10 +92,18 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
     [session.id],
   )
   const localPreview = useLocalAppUrl(source.kind === 'local-app' ? source.appId : undefined, onLocalError)
-  const url = source.kind === 'url' ? source.url : localPreview.url
+  // An artifact reaches here only when the document fits a native webview; it is the same wrapper verification ran.
+  const artifact = useMemo(
+    () => (source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
+    [source, session.id],
+  )
+  const url = source.kind === 'url' ? source.url : artifact === null ? localPreview.url : artifactAddress
   // A restarted local server may reuse its port; recreate config to navigate to the new process.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const config = useMemo(() => (url ? { url } : null), [url, localPreview.generation])
+  const config = useMemo(
+    () => (url ? (artifact === null ? { url } : { url, html: artifact }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [url, artifact, localPreview.generation],
+  )
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
     onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
@@ -101,6 +111,8 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
   })
   const label = browser.webview?.label
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
+  const isArtifact = artifact !== null
+  const inline = session.presentation === 'inline'
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
@@ -109,7 +121,7 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
       return
     }
     return pageController.register(session.id, {
-      capabilities: desktopCapabilities,
+      capabilities: isArtifact ? { ...desktopCapabilities, navigate: false } : desktopCapabilities,
       present: async (signal) => {
         await waitForPagePresentation(session.id, signal)
         signal?.throwIfAborted()
@@ -122,7 +134,8 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
         signal?.throwIfAborted()
         const result = await invoke('browser_agent_snapshot', { label, screenshot })
         signal?.throwIfAborted()
-        return pageObservationSchema.parse(result)
+        const observation = pageObservationSchema.parse(result)
+        return isArtifact ? { ...observation, url: artifactAddress } : observation
       },
       navigate: async (navigation, signal) => {
         signal?.throwIfAborted()
@@ -149,7 +162,34 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
       },
       pollPicker: (requestId) => invoke('browser_poll_picker', { label, requestId }),
     })
-  }, [label, isInitialized, navigate, goBack, goForward, reload, stop, present, readState, session.id])
+  }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
+  // The iframe harness reports its own height; a native document is measured while its card needs one.
+  useEffect(() => {
+    if (!isArtifact || !isInitialized || !label || !inline) {
+      return
+    }
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const measure = async () => {
+      try {
+        const height = clampArtifactHeight(await invoke<number>('browser_artifact_height', { label }))
+        const current = usePageStore.getState().sessions.find((item) => item.id === session.id)
+        if (active && current && Math.abs(height - current.height) > 1) {
+          usePageStore.getState().update(session.id, { height })
+        }
+      } catch (error) {
+        console.error(error)
+      }
+      if (active) {
+        timer = setTimeout(measure, 500)
+      }
+    }
+    void measure()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [isArtifact, isInitialized, label, inline, session.id])
   useEffect(() => {
     usePageStore.getState().update(session.id, { error: browser.error })
   }, [session.id, browser.error])
@@ -158,6 +198,12 @@ const DesktopPageHost = ({ session, visible }: { session: PageSession; visible: 
 
 const PageSessionHost = ({ session, active }: { session: PageSession; active: boolean }) => {
   const placement = usePagePlacement(session, active)
+  const source = session.page.source
+  // Web renders an artifact in a sandboxed iframe; Tauri renders it in a native webview when it fits one.
+  const nativeArtifact = useMemo(
+    () => isTauri() && source.kind === 'html' && nativeArtifactDocument(source.html, session.id) !== null,
+    [source, session.id],
+  )
   const style: CSSProperties = {
     position: 'fixed',
     left: placement.x,
@@ -169,13 +215,13 @@ const PageSessionHost = ({ session, active }: { session: PageSession; active: bo
     pointerEvents: placement.visible ? 'auto' : 'none',
     zIndex: session.presentation === 'inline' ? 10 : 30,
   }
-  const nativePage = session.page.source.kind !== 'html'
+  const nativePage = source.kind !== 'html' || nativeArtifact
   if (nativePage && !isTauri()) {
     return null
   }
   return (
     <div data-page-host={session.id} aria-hidden={!placement.visible} inert={!placement.visible} style={style}>
-      {session.page.source.kind === 'html' ? (
+      {!nativePage ? (
         <HtmlPageHost session={session} />
       ) : isTauriDesktop() ? (
         <DesktopPageHost session={session} visible={placement.visible} />

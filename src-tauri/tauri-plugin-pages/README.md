@@ -8,6 +8,15 @@ The TypeScript adapter exposes the same page controller contract as the desktop 
 
 Page dimensions describe the full CSS viewport, with a separate clipping inset. Changing presentation moves and clips the existing native view without navigating it. Host-page navigation advances a generation and destroys old views; delayed creation from an old document is rejected. Hide/close operations bypass observation serialization so an unresponsive guest script cannot keep a surface in front of the app.
 
+## Artifacts
+
+An HTML artifact is a fixed document, not a site. `create_artifact` opens it in the same kind of bridge-free native view, with these differences from a browser page:
+
+- **Offline.** The document carries the offline CSP, and the engine refuses the network beneath it: a `WKContentRuleList` blocking `http(s)`, `ws(s)` and `ftp` on iOS, `blockNetworkLoads` plus a `shouldInterceptRequest` that denies everything on Android.
+- **No navigation.** Only the initial load is allowed. Links, redirects and `location =` are cancelled, popups are refused, and `navigate`/`action` reject an artifact. Its address reads `artifact:document`.
+- **Its own storage.** iOS gives each artifact a private `WKWebsiteDataStore`. Android uses the dedicated `thunderbolt-artifacts` profile with DOM storage off. Neither shares anything with browser tabs or the app.
+- **Same placement model.** `present` moves and clips the existing view, so an artifact moved between the chat thread, the browser panel and the expanded view keeps its DOM state. The page cannot report its height, so the host asks `measure` while an inline card needs one.
+
 ## Storage and transport
 
 - iOS tabs share one private, nonpersistent `WKWebsiteDataStore`; it is separate from the app's store. Cookies survive tab changes but not app termination.
@@ -28,5 +37,5 @@ Primary API references:
 
 - [Tauri desktop-only child webviews](https://docs.rs/tauri/2.12.5/tauri/window/struct.Window.html#method.add_child)
 - [Tauri mobile plugin development](https://v2.tauri.app/develop/plugins/develop-mobile/)
-- [Android WebView profiles](https://developer.android.com/reference/androidx/webkit/WebViewCompat#setProfile(android.webkit.WebView,java.lang.String))
+- [Android WebView profiles](<https://developer.android.com/reference/androidx/webkit/WebViewCompat#setProfile(android.webkit.WebView,java.lang.String)>)
 - [Apple WebKit-only ATS exception](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowsarbitraryloadsinwebcontent)

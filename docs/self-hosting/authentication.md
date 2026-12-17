@@ -14,6 +14,20 @@ We recommend OIDC wherever you have the choice. Both SSO modes put sign-in and a
 
 Every deployment path (Docker Compose, Kubernetes, AWS) ships with `oidc` set and a Keycloak container preloaded with a realm and a `demo@thunderbolt.io` / `demo` user, so sign-in works on first boot. Replace that with your own provider before real users arrive.
 
+The bundled realm has self-registration turned off, so only users an operator creates in Keycloak can sign in. This matters because SSO does not use the waitlist: Thunderbolt creates an account the first time anyone the identity provider vouches for signs in.
+
+## Existing bundled realms
+
+Earlier releases shipped the bundled realm with self-registration turned on, which let anyone who could reach the Keycloak sign-in page create an account and sign in to Thunderbolt.
+
+[Keycloak skips its startup import for a realm that already exists](https://www.keycloak.org/server/importExport), so upgrading does not change a running realm, whether you update the image, the realm file or the Helm values. Close it by hand:
+
+1. In the Keycloak admin console, select the **thunderbolt** realm, open **Realm settings → Login**, and turn off **User registration**.
+2. Under **Users**, look for accounts you did not create. Disable or delete them in Keycloak.
+3. Disabling a Keycloak user stops new SSO sign-ins, but not access Thunderbolt has already issued: sessions, personal access tokens, and passkeys, which sign in without Keycloak. As an organization admin, open **Members** in the admin screens and choose **Block** for each of those accounts. Blocking deletes their sessions and refuses every way back in until an admin unblocks them.
+
+If your Keycloak keeps its database inside the container (the Docker Compose and Helm defaults), recreating the container after upgrading imports the new realm instead: `docker compose up -d --force-recreate keycloak` on Docker Compose, or `kubectl rollout restart deployment/keycloak -n thunderbolt` on Kubernetes. That discards every user and setting in that Keycloak, so recreate your users afterward. Step 3 still applies.
+
 ## The mode is set in two places
 
 | Where     | Setting                             | Values                                        |
@@ -122,7 +136,7 @@ If your provider cannot do that, set `SAML_ALLOW_IDP_INITIATED=true` and restart
 
 With one identity provider there is no Thunderbolt login form: opening the app with no session sends the browser straight to it. With several, the app asks for a work email. An email whose domain an administrator assigned to one provider goes straight there; any other gets one button per provider. The email step, the provider buttons and the sign-in error page also offer an email code for people no provider manages, such as an invited contractor or a break-glass admin listed in `BOOTSTRAP_ADMIN_EMAILS`; the server refuses it to everyone else. With one provider nothing links to it before the redirect, so give break-glass admins its address in advance: `<APP_URL>/sign-in/email-code`. When the provider is down, the browser never comes back to the error page that links to it.
 
-The provider you configure here is the deployment's first SSO connection. It is saved to the database at startup, and the environment stays its source: change a value and restart to apply it. Further providers are added by an administrator, never by users. Each provider's callback URL names it (`/v1/api/auth/sso/callback/<id>`; this one keeps `sso`), and each provider's origin must be in `TRUSTED_ORIGINS`. Client secrets are stored in plain text in the `sso_provider` table, so protect database backups like the environment file.
+The provider you configure here is the deployment's first SSO connection. It is saved to the database at startup, and the environment stays its source: change a value and restart to apply it. Further providers are added by an administrator, never by users. Each provider's callback URL names it (`/v1/api/auth/sso/callback/<id>`; this one keeps `sso`), and each provider's origin must be in `TRUSTED_ORIGINS`. Each provider's configuration, client secret included, is encrypted in the `sso_provider` table with `SECRETS_ENCRYPTION_KEY`; see [Secrets at rest](./configuration.md#secrets-at-rest).
 
 When a provider is paired with active SCIM provisioning, only the people it provisioned can sign in through it: a first sign-in from anyone else creates no account. Once that SCIM provisioning starts retiring, the provider behaves like one without SCIM. A provider without SCIM creates the account at first sign-in, and can't offboard anyone automatically: see [Provisioning](./provisioning.md).
 
@@ -153,7 +167,7 @@ On Docker Compose, delete the `keycloak` service from the Compose file and set y
 
 The AWS stack installs that same chart only when you set `platform` to `k8s`. On the default Fargate platform Keycloak runs as an ECS task from a prebuilt image whose realm, demo user included, is baked in at build time, so there is no `demoUserEnabled` to set: point `OIDC_*` at your own provider and remove the Keycloak service instead.
 
-> Whichever path you are on, the bundled Keycloak stores nothing outside its own container and re-imports its realm from a file on startup. Anything you configure in its admin console is lost when the container is replaced.
+> On the Docker Compose, Helm and standalone Fargate defaults, the bundled Keycloak stores nothing outside its own container and re-imports its realm from a file on startup. Anything you configure in its admin console is lost when the container is replaced. The shared Pulumi preview stack is the exception: it keeps Keycloak in PostgreSQL, so a restart does not re-import the realm. Change that realm in the admin console, as in [Existing bundled realms](#existing-bundled-realms).
 
 ## Email sign-in codes
 
@@ -219,7 +233,7 @@ A session belongs to the device that created it. With sync on, users see every s
 | Clicking the icon in the provider's dashboard does not sign in | Thunderbolt refuses SAML responses it did not ask for                        | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` (read the risk)                                             |
 | Many users get `429` at the same time                          | `TRUSTED_PROXY` is empty behind a CDN or proxy, so everyone shares one limit | Set `TRUSTED_PROXY` to `cloudflare`, `akamai`, or a fixed proxy chain's hop count. See [Configuration](./configuration.md#rate-limiting) |
 | Nobody receives a sign-in code                                 | No email service is configured                                               | Check the server logs                                                                                                                    |
-| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                            |
+| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                           |
 
 ## Next
 

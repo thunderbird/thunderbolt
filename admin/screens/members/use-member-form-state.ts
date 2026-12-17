@@ -4,16 +4,17 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
-import { adminPageMaxSize, adminRole, type AdminMember, type AdminGroup } from '@shared/admin-api'
+import { adminRole, type AdminMember } from '@shared/admin-api'
+import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useIsMounted } from '../../api/use-is-mounted'
-import { isAdmin, isNameIdpManaged } from './member-rules'
+import { isAdmin, isEmailIdpManaged, isNameIdpManaged } from './member-rules'
 
-type MemberDraft = { name: string; isAdmin: boolean; groupIds: string[] }
+type MemberDraft = { name: string; email: string; isAdmin: boolean; groupIds: string[] }
 
 /** Which fields the admin has edited. For the groups, the ids they started editing from. */
-type Touched = { name: boolean; isAdmin: boolean; groupIds: string[] | null }
+type Touched = { name: boolean; email: boolean; isAdmin: boolean; groupIds: string[] | null }
 
 type MemberFormFields = {
   draft: MemberDraft
@@ -54,7 +55,7 @@ const memberFormReducer = (state: MemberFormFields, action: MemberFormAction): M
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id))
 
 /**
- * The edit form of a member: their name, their own admin grant and their local groups, held as a
+ * The edit form of a member: their name and email, their own admin grant and their local groups, held as a
  * draft and applied together on Save. Until the admin edits a field it follows the saved value,
  * so a refresh that brings in another admin's change shows it; Save sends only what was changed.
  * Group changes are diffed against the groups the edit started from, so another admin's concurrent
@@ -73,17 +74,19 @@ export const useMemberFormState = (
   const syncedGroups = member.groups.filter((group) => group.source.kind === 'scim')
   const saved: MemberDraft = {
     name: member.name,
+    email: member.email,
     isAdmin: isAdmin(member),
     groupIds: localGroups.map((group) => group.id),
   }
   const [state, dispatch] = useReducer(memberFormReducer, undefined, () => ({
     draft: saved,
-    touched: { name: false, isAdmin: false, groupIds: null },
+    touched: { name: false, email: false, isAdmin: false, groupIds: null },
     pendingRemoval: null,
   }))
   const { draft, touched } = state
   const followed = {
     ...(!touched.name && draft.name !== saved.name && { name: saved.name }),
+    ...(!touched.email && draft.email !== saved.email && { email: saved.email }),
     ...(!touched.isAdmin && draft.isAdmin !== saved.isAdmin && { isAdmin: saved.isAdmin }),
     ...(!touched.groupIds && !sameIds(draft.groupIds, saved.groupIds) && { groupIds: saved.groupIds }),
   }
@@ -91,19 +94,12 @@ export const useMemberFormState = (
     dispatch({ type: 'follow', saved: followed })
   }
 
-  /** Every local group, following the cursor to the last page. */
-  const fetchAllGroups = async (cursor?: string): Promise<AdminGroup[]> => {
-    const page = await api.groups.list({ source: 'local', cursor, limit: adminPageMaxSize })
-    return page.nextCursor ? [...page.items, ...(await fetchAllGroups(page.nextCursor))] : page.items
-  }
-  const groups = useQuery({
-    queryKey: adminQueryKeys.groups.listAll(),
-    // The picker filters every group locally, so it loads every page.
-    queryFn: () => fetchAllGroups(),
-  })
+  const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
 
   const name = draft.name.trim()
   const nameChanged = name !== saved.name
+  const email = draft.email.trim()
+  const emailChanged = email.toLowerCase() !== saved.email.toLowerCase()
   const grantsAdmin = draft.isAdmin && !saved.isAdmin
   const revokesAdmin = saved.isAdmin && !draft.isAdmin
   /** The groups the edit started from: a removal from one of these asks first. */
@@ -113,7 +109,8 @@ export const useMemberFormState = (
     left: base.filter((id) => !groupIds.includes(id) && saved.groupIds.includes(id)),
   })
   const { joined: joinedGroupIds, left: leftGroupIds } = groupChanges(draft.groupIds, baseline)
-  const isDirty = nameChanged || grantsAdmin || revokesAdmin || joinedGroupIds.length > 0 || leftGroupIds.length > 0
+  const isDirty =
+    nameChanged || emailChanged || grantsAdmin || revokesAdmin || joinedGroupIds.length > 0 || leftGroupIds.length > 0
 
   // A refetch that took the member out of the group leaves nothing to confirm.
   if (state.pendingRemoval && !draft.groupIds.includes(state.pendingRemoval)) {
@@ -126,6 +123,7 @@ export const useMemberFormState = (
     dispatch(action)
     onDirtyChange(
       merged.name.trim() !== saved.name ||
+        merged.email.trim().toLowerCase() !== saved.email.toLowerCase() ||
         merged.isAdmin !== saved.isAdmin ||
         changes.joined.length > 0 ||
         changes.left.length > 0,
@@ -139,8 +137,11 @@ export const useMemberFormState = (
     mutationFn: async () => {
       // The revoke runs last: it can take admin from an admin editing themselves, so no step runs
       // after it.
-      if (nameChanged) {
-        await api.members.update(member.userId, { name })
+      if (nameChanged || emailChanged) {
+        await api.members.update(member.userId, {
+          ...(nameChanged && { name }),
+          ...(emailChanged && { email }),
+        })
       }
       if (grantsAdmin) {
         await api.members.grantRole(member.userId, adminRole)
@@ -155,12 +156,16 @@ export const useMemberFormState = (
         await api.members.revokeRole(member.userId, adminRole)
       }
     },
-    // A save that fails halfway has still applied its first steps, so refresh either way.
+    // A save that fails halfway has still applied its first steps, so refresh either way. The
+    // panel's agents read stays mounted under the form, and a group change can change it.
     onSettled: () =>
       Promise.all(
-        [adminQueryKeys.members.all, adminQueryKeys.groups.all, adminQueryKeys.breakGlass].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
+        [
+          adminQueryKeys.members.all,
+          adminQueryKeys.groups.all,
+          adminQueryKeys.breakGlass,
+          adminQueryKeys.orgGrants.all,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
     // Only the form that started the save may reselect the member or clear the page's dirty flag:
     // once the admin moved to another form, that would drop its unsaved edits.
@@ -181,18 +186,22 @@ export const useMemberFormState = (
   return {
     draft,
     isNameIdpManaged: isNameIdpManaged(member),
+    isEmailIdpManaged: isEmailIdpManaged(member),
     /** The local groups the member isn't in, for the picker. */
     groupCandidates: groupOptions.filter((group) => !draft.groupIds.includes(group.id)),
     /** The member's groups as they will be once saved: the local ones in the draft, then the synced ones. */
     listedGroups: [...draft.groupIds.flatMap((id) => groupOptions.filter((group) => group.id === id)), ...syncedGroups],
+    /** The draft's local groups, for the agents they'd reach. */
+    selectedGroups: groupOptions.filter((group) => draft.groupIds.includes(group.id)),
     groupsError: groups.error,
     isLoadingGroups: groups.isLoading,
     // A member can have no name; only a rename has to give one.
-    canSave: isDirty && (!nameChanged || name !== '') && !save.isPending,
+    canSave: isDirty && (!nameChanged || name !== '') && (!emailChanged || email !== '') && !save.isPending,
     /** Whether saving revokes the signed-in admin's own grant, so the form confirms first. */
     isSelfDemoting: member.userId === selfId && revokesAdmin,
     save,
     setName: (value: string) => update({ name: value }, { name: true }),
+    setEmail: (value: string) => update({ email: value }, { email: true }),
     setIsAdmin: (value: boolean) => update({ isAdmin: value }, { isAdmin: true }),
     addGroup: (groupId: string) => setGroupIds([...draft.groupIds, groupId]),
     /**

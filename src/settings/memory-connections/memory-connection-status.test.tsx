@@ -70,12 +70,23 @@ test('an OAuth attempt offers cancellation instead of another connect action', (
 })
 
 test('a network failure offers transport retry and does not claim connected', () => {
-  const props = renderStatus({ status: 'connected', connectionError: new Error('Provider is temporarily unavailable') })
+  const props = renderStatus({
+    status: 'connected',
+    connectionError: { reason: 'Provider is temporarily unavailable' },
+  })
   expect(screen.queryByRole('heading', { name: 'Connected to Supermemory' })).toBeNull()
   expect(screen.getByRole('alert')).toHaveTextContent('Provider is temporarily unavailable')
   fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
   expect(props.onRetry).toHaveBeenCalledTimes(1)
   expect(props.onAuthorize).not.toHaveBeenCalled()
+})
+
+test('a failure without a reason shows a localized fallback', () => {
+  renderStatus({ status: 'connected', connectionError: { reason: null } })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Could not connect to this server. Check the URL and that the server is reachable.',
+  )
+  expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
 })
 
 test.each([{ status: 'connecting' as const }, { isRetrying: true }])(

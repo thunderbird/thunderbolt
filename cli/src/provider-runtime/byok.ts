@@ -130,6 +130,8 @@ export const createByokBinding = async (
       fetch,
       reasoning: false,
       supportsImages: false,
+      // The saved window describes the profile's model; a --model override may be another size.
+      contextWindow: selection.contextWindow ?? (modelId === profile.defaultModel ? profile.contextWindow : undefined),
     })
     const provider = built.models.getProvider(profile.id)
     if (!provider) {
@@ -138,6 +140,10 @@ export const createByokBinding = async (
     return createPreparedBinding(profile, built.model, provider, credential.persistsCredentialStatus)
   }
 
+  if (selection.contextWindow !== undefined) {
+    // Built-in providers take the window from Pi's model catalog.
+    throw createByokBindingError('config-invalid', '--context-window applies only to OpenAI-compatible providers.')
+  }
   const credential = resolveCredential(profile, selection, environment)
   const sourceModels = builtinModels()
   if (

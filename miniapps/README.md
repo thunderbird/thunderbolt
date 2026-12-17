@@ -61,43 +61,57 @@ both, with the reasoning inline:
 
 ## Declaring tools
 
-Tools go into `document.modelContext`, which the SDK guarantees exists — native WebMCP
-where the browser has one, a shim over the bridge everywhere else
-(`sdk/src/model-context.ts`). Native is used unmodified and never reassigned.
+Tools are WebMCP tools. Register them with `window.toolManager.registerTool()`, which the
+SDK guarantees exists: native WebMCP where the browser has it, a shim everywhere else.
+Native is used unmodified and never reassigned. The SDK implements one pinned WebMCP
+draft; [`sdk/README.md`](sdk/README.md) names the revision and what the shim does and
+doesn't do.
 
 ```ts
 const controller = new AbortController()
 
-document.modelContext.registerTool(
+window.toolManager.registerTool(
   {
     name: 'set_assumption',
-    description: 'Change one input of the model and recompute.',
-    inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] },
-    // Thunderbolt asks before every call, whatever readOnlyHint says, unless the user picked "Always approve this action".
-    annotations: { readOnlyHint: false, title: 'Change an assumption' },
-    execute: ({ key }) => ({ content: [{ type: 'text', text: `Set ${key}.` }] }),
+    naturalLanguageProperties: {
+      title: 'Change an assumption',
+      description: 'Change one input of the model and recompute.',
+      inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] },
+      outputSchema: { type: 'string' },
+      // Thunderbolt asks before every call, whatever readOnlyHint says, unless the user picked "Always approve this action".
+      annotations: { readOnlyHint: false },
+    },
+    execute: ({ key }) => `Set ${key}.`,
   },
-  { signal: controller.signal }, // abort to unregister; there is no `unregisterTool`
+  // Abort to unregister. Name the Thunderbolt origin so native WebMCP exposes the tool to it.
+  { signal: controller.signal, exposedTo: ['https://thunderbolt.example'] },
 )
 ```
 
-**In React, pass the array instead.** `execute` closes over current state, so the array
-is rebuilt every render and the bridge re-resolves it per call:
+**In React, use `useRegisterTool`.** It takes the same object, registers it for the
+component's lifetime, and always runs the latest render's `execute`, so closures over
+state stay current without re-registering on every keystroke:
 
 ```tsx
-const { connected } = useThunderbolt('Finance Model', tools, { getContext })
+useRegisterTool(setAssumptionTool, { exposedTo: exposedToHost(hostOrigin ?? defaultHostOrigin) })
+const { connected } = useThunderbolt('Finance Model', { getContext })
 ```
 
-The equivalent `registerTool` is an effect that re-registers on every keystroke. Both
-spellings land in the same registry and the host reads one list, so this is a choice
-about your framework, not about what the model sees. The only difference in the
-descriptor is that the option's `execute` returns a plain string — a tool meant to work
-outside Thunderbolt too should be written the canonical way above.
+Build `exposedTo` with `exposedToHost` rather than `[hostOrigin]`. WebMCP rejects the
+whole registration with `SecurityError` when an `exposedTo` origin is plain http and not
+loopback, so a self-hosted `http://thunderbolt.lan` would lose every tool. `exposedToHost`
+returns an empty list for such a host; the bridge still offers the tools to Thunderbolt,
+because it reads them from your own document.
 
-Names are `[a-zA-Z0-9_-]`, 1-60 characters. Tighter than WebMCP's own rule because the
-host prefixes them with `app_` for the model provider, which allows no dots and caps the
-result at 64 — so a bad name does not cost you the tool, it gets the whole request
-rejected. `registerTool` throws on one rather than letting the host drop it silently.
+Return a string or a JSON-serializable value. Describe problems in the result rather than
+throwing: WebMCP tells the caller only that a throwing tool failed, so the model never
+sees your message.
+
+Names may be anything WebMCP accepts, but Thunderbolt only offers names of
+`[a-zA-Z0-9_-]`, 1-60 characters, because it prefixes them with `app_` for the model
+provider, which allows no dots and caps the result at 64. The bridge leaves other names
+out and reports each one once through Thunderbolt's error strip, instead of letting the
+model request fail.
 
 Registering after connect is normal and needs nothing extra: the SDK forwards WebMCP's
 `toolchange` event to the host, which re-runs `tools/list`.

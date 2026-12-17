@@ -5163,7 +5163,7 @@ dependencies = [
 
 [[package]]
 name = "thunderbolt"
-version = "0.1.179"
+version = "0.1.180"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

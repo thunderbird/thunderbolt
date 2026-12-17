@@ -5,12 +5,14 @@
 import { clearSettingsCache } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
+import { orgModel, orgProviderConnection, orgSecret } from '@/db/schema'
 import type { InferenceLogger } from '@/inference/client'
-import { confidentialContextWindow } from '@/inference/managed-models'
 import type { InferenceDatabase, InferenceLedgerDatabase } from '@/inference/usage-ledger'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
+import type { QueryableDatabase } from '@/db/client'
 import { createTestDb } from '@/test-utils/db'
+import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, createThrowingAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { inferenceModelHeader } from '@shared/inference-usage'
@@ -24,6 +26,9 @@ import { z } from 'zod'
 import { fetchWithTrailers, type TinfoilFetch } from './trailer-fetch'
 import { createTinfoilUpstreamOriginStore, type TinfoilUpstreamOriginStore } from './upstream-origin'
 import { tinfoilModelHeader, tinfoilRequestUsageMetricsHeader, tinfoilUsageMetricsHeader } from './usage-metrics'
+
+// The bundled window of glm-5-3.
+const glm53ContextWindow = 131072
 
 type TestDatabase = Awaited<ReturnType<typeof createTestDb>>['db']
 
@@ -140,6 +145,7 @@ describe('createTinfoilRoutes', () => {
     cleanup = testDb.cleanup
     // Admission writes a hold for the session user, whose row it references.
     await insertUser(database, 'test-user', false)
+    await seedManagedModels(database)
     mockFetch.mockReset()
     mockFetch.mockImplementation(() => Promise.resolve(makeOkResponse()))
     consoleSpies.error.mockClear()
@@ -149,6 +155,24 @@ describe('createTinfoilRoutes', () => {
     await cleanup()
   })
 
+  /** Change the seeded Tinfoil connection and its key, as an admin would. */
+  const configureTinfoil = async ({ url, key, enabled }: { url?: string; key?: string; enabled?: boolean }) => {
+    const [connection] = await database
+      .select()
+      .from(orgProviderConnection)
+      .where(eq(orgProviderConnection.provider, 'tinfoil'))
+    await database
+      .update(orgProviderConnection)
+      .set({ ...(url && { url }), ...(enabled !== undefined && { enabled }) })
+      .where(eq(orgProviderConnection.id, connection.id))
+    if (connection.secretId && (key || url)) {
+      await database
+        .update(orgSecret)
+        .set({ ...(key && { value: key }), ...(url && { boundUrl: url }) })
+        .where(eq(orgSecret.id, connection.secretId))
+    }
+  }
+
   const buildApp = (
     overrides: {
       apiKey?: string
@@ -157,7 +181,7 @@ describe('createTinfoilRoutes', () => {
       fetchFn?: TinfoilFetch
       logger?: TinfoilProxyLogger
       usageLogger?: InferenceLogger
-      database?: InferenceLedgerDatabase
+      database?: InferenceLedgerDatabase & QueryableDatabase
       nowFn?: () => number
       upstreamHeadersTimeoutMs?: number
       upstreamIdleTimeoutMs?: number
@@ -187,7 +211,8 @@ describe('createTinfoilRoutes', () => {
   /** The test database, counting reads so a test can pin that admission never ran. */
   const createCountingDatabase = () => {
     const policySelects = { count: 0 }
-    const countingDatabase: InferenceLedgerDatabase = {
+    const countingDatabase: InferenceLedgerDatabase & QueryableDatabase = {
+      execute: database.execute,
       delete: database.delete,
       transaction: database.transaction,
       insert: database.insert,
@@ -213,6 +238,85 @@ describe('createTinfoilRoutes', () => {
       expect(res.status).toBe(503)
       expect(await res.text()).toBe('Tinfoil provider not configured')
       expect(mockFetch).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the stored Tinfoil connection', () => {
+    const buildDefaultApp = () =>
+      new Elysia().use(
+        createTinfoilRoutes({
+          auth: mockAuth,
+          database,
+          fetchFn: mockFetch as unknown as typeof fetch,
+          captureInferenceErrorFn: () => {},
+        }),
+      )
+    const getModels = (app: { handle: (request: Request) => Promise<Response> }) =>
+      app.handle(new Request('http://localhost/tinfoil/models', { method: 'GET' }))
+
+    it('sends the stored key to the stored enclave URL, read per request', async () => {
+      await configureTinfoil({ url: 'https://inference.tinfoil.sh/v1', key: 'stored-tinfoil-key' })
+      const app = buildDefaultApp()
+      await drain(await getModels(app))
+      const [calledUrl, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(calledUrl).toBe('https://inference.tinfoil.sh/v1/models')
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer stored-tinfoil-key')
+
+      await database.update(orgSecret).set({ value: 'rotated-tinfoil-key' })
+      await drain(await getModels(app))
+      const [, rotated] = mockFetch.mock.calls[1] as [string, RequestInit]
+      expect(new Headers(rotated.headers).get('authorization')).toBe('Bearer rotated-tinfoil-key')
+    })
+
+    it('sends a stored key only to its stored URL, whatever enclaveUrl says without apiKey', async () => {
+      await configureTinfoil({ url: 'https://inference.tinfoil.sh/v1', key: 'stored-tinfoil-key' })
+      const app = new Elysia().use(
+        createTinfoilRoutes({
+          auth: mockAuth,
+          database,
+          fetchFn: mockFetch as unknown as typeof fetch,
+          enclaveUrl: 'https://elsewhere.tinfoil.sh/v1',
+          captureInferenceErrorFn: () => {},
+        }),
+      )
+      await drain(await getModels(app))
+      const [calledUrl] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(calledUrl).toBe('https://inference.tinfoil.sh/v1/models')
+    })
+
+    it('answers 503 and never falls back to TINFOIL_API_KEY when the connection is off', async () => {
+      const savedKey = process.env.TINFOIL_API_KEY
+      process.env.TINFOIL_API_KEY = 'env-key-must-not-be-sent'
+      clearSettingsCache()
+      try {
+        await configureTinfoil({ enabled: false })
+        const usageLogger = { info: mock(), error: mock() }
+        const res = await getModels(
+          new Elysia().use(
+            createTinfoilRoutes({
+              auth: mockAuth,
+              database,
+              fetchFn: mockFetch as unknown as typeof fetch,
+              usageLogger,
+              captureInferenceErrorFn: () => {},
+            }),
+          ),
+        )
+        expect(res.status).toBe(503)
+        expect(usageLogger.error).toHaveBeenCalledWith(
+          { event: 'deployment_connection_unavailable', provider: 'tinfoil' },
+          'The Tinfoil connection is off or has no key',
+        )
+        expect(await res.text()).toBe('Tinfoil provider not configured')
+        expect(mockFetch).not.toHaveBeenCalled()
+      } finally {
+        if (savedKey === undefined) {
+          delete process.env.TINFOIL_API_KEY
+        } else {
+          process.env.TINFOIL_API_KEY = savedKey
+        }
+        clearSettingsCache()
+      }
     })
   })
 
@@ -525,6 +629,55 @@ describe('createTinfoilRoutes', () => {
       },
     )
 
+    it('answers 404 ORG_MODEL_UNAVAILABLE before forwarding when the admin turned the model off', async () => {
+      await database.update(orgModel).set({ enabled: false }).where(eq(orgModel.catalogModel, 'glm-5-3'))
+      const response = await buildApp().handle(
+        new Request('http://localhost/tinfoil/v1/chat/completions', {
+          method: 'POST',
+          headers: { [inferenceModelHeader]: 'glm-5-3' },
+          body: 'opaque-bytes',
+        }),
+      )
+      expect(response.status).toBe(404)
+      expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('answers chat 404 and the proxy 503, with no upstream call, once the Tinfoil connection is removed', async () => {
+      await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+      const chat = await buildApp().handle(
+        new Request('http://localhost/tinfoil/v1/chat/completions', {
+          method: 'POST',
+          headers: { [inferenceModelHeader]: 'glm-5-3' },
+          body: 'opaque-bytes',
+        }),
+      )
+      expect(chat.status).toBe(404)
+      expect(await chat.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+      const voice = await new Elysia()
+        .use(
+          createTinfoilRoutes({
+            auth: mockAuth,
+            database,
+            fetchFn: mockFetch as unknown as typeof fetch,
+            captureInferenceErrorFn: () => {},
+          }),
+        )
+        .handle(new Request('http://localhost/tinfoil/models', { method: 'GET' }))
+      expect(voice.status).toBe(503)
+      expect(await voice.text()).toBe('Tinfoil provider not configured')
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('does not refuse voice because the default chat model is off', async () => {
+      await database.update(orgModel).set({ enabled: false }).where(eq(orgModel.catalogModel, 'glm-5-3'))
+      const response = await buildApp().handle(
+        new Request('http://localhost/tinfoil/v1/audio/speech', { method: 'POST', body: 'opaque-bytes' }),
+      )
+      expect(response.status).toBe(200)
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
     it.each([
       ['glm-5-3', '1800', '5750'],
       ['deepseek-v4-1-flash', '600', '1450'],
@@ -702,7 +855,7 @@ describe('createTinfoilRoutes', () => {
       expect(await readLedger(database, userId, 0)).toEqual([
         expect.objectContaining({
           settled: true,
-          costNanoUsd: BigInt(confidentialContextWindow('glm-5-3')) * 5_750n,
+          costNanoUsd: BigInt(glm53ContextWindow) * 5_750n,
         }),
       ])
     })
@@ -1730,19 +1883,20 @@ describe('createTinfoilRoutes', () => {
 
       const [calledUrl] = mockFetch.mock.calls[0] as [string, RequestInit]
       expect(calledUrl).toBe(`${assignedEnclaveUrl}/v1/chat/completions?stream=true`)
-      expect(upstreamOriginStore.get()).toBe(assignedEnclaveUrl)
+      expect(upstreamOriginStore.get('https://inference.tinfoil.sh/v1')).toBe(assignedEnclaveUrl)
 
       const keepWarmFetch = mock(() => Promise.resolve(makeOkResponse()))
-      const keepWarm = createTinfoilKeepWarm(
-        { tinfoilApiKey: testApiKey, tinfoilEnclaveUrl: 'https://inference.tinfoil.sh/v1' },
-        {
-          fetchFn: keepWarmFetch as unknown as typeof fetch,
-          intervalMs: 100,
-          logger: { debug: () => undefined },
-          upstreamOriginStore,
-        },
-      )
-      keepWarm.start()
+      await configureTinfoil({ url: 'https://inference.tinfoil.sh/v1', key: testApiKey })
+      const keepWarm = createTinfoilKeepWarm(database, {
+        fetchFn: keepWarmFetch as unknown as typeof fetch,
+        intervalMs: 100,
+        logger: { debug: () => undefined, warn: () => undefined },
+        upstreamOriginStore,
+      })
+      await keepWarm.start()
+      for (let attempt = 0; attempt < 200 && keepWarmFetch.mock.calls.length === 0; attempt++) {
+        await Bun.sleep(1)
+      }
       keepWarm.stop()
 
       expect(keepWarmFetch).toHaveBeenCalledWith(

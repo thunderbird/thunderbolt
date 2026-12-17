@@ -23,7 +23,7 @@ The admin server for the org admin screens is a separate Render service.
 - Build: `bun install; bun run build`, which compiles `./server`. Start: `bun run start`. There is no pre-deploy command.
 - **Migrations run when the server starts.** `runMigrations` (`backend/src/index.ts`) applies pending Drizzle migrations to Postgres before the server takes traffic, unless `SKIP_MIGRATIONS=true`, which production doesn't set. A new release with a migration changes the schema the moment it starts.
 - Logs stream to Better Stack.
-- Environment, from the linked environment group `Production`: `ANTHROPIC_API_KEY`, `APP_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGINS`, `DATABASE_DRIVER`, `DATABASE_URL`, `E2EE_ENABLED`, `EXA_API_KEY`, `FIREWORKS_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MISTRAL_API_KEY`, `MONITORING_TOKEN`, `NODE_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TOKEN`, `PASSKEY_ANDROID_ORIGINS`, `PASSKEY_ENABLED`, `POSTHOG_API_KEY`, `POSTHOG_HOST`, `POWERSYNC_JWT_KID`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_TOKEN_EXPIRY_SECONDS`, `POWERSYNC_URL`, `RESEND_API_KEY`, `THUNDERBOLT_INFERENCE_API_KEY`, `THUNDERBOLT_INFERENCE_URL`, `TRUSTED_ORIGINS`, `TRUSTED_PROXY`, `WAITLIST_AUTO_APPROVE_DOMAINS`, `WEB_CONCURRENCY`.
+- Environment, from the linked environment group `Production`: `ANTHROPIC_API_KEY`, `APP_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGINS`, `DATABASE_DRIVER`, `DATABASE_URL`, `E2EE_ENABLED`, `EXA_API_KEY`, `FIREWORKS_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MISTRAL_API_KEY`, `MONITORING_TOKEN`, `NODE_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TOKEN`, `PASSKEY_ANDROID_ORIGINS`, `PASSKEY_ENABLED`, `POSTHOG_API_KEY`, `POSTHOG_HOST`, `POWERSYNC_JWT_KID`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_TOKEN_EXPIRY_SECONDS`, `POWERSYNC_URL`, `RESEND_API_KEY`, `SECRETS_ENCRYPTION_KEY`, `THUNDERBOLT_INFERENCE_API_KEY`, `THUNDERBOLT_INFERENCE_URL`, `TRUSTED_ORIGINS`, `TRUSTED_PROXY`, `WAITLIST_AUTO_APPROVE_DOMAINS`, `WEB_CONCURRENCY`.
 - Environment, set on the service itself: `ADMIN_API_URL`, `BOOTSTRAP_ADMIN_EMAILS`, `BUN_VERSION`, `CLI_DEVICE_REGISTRATION_ENABLED`, `CONFIDENTIAL_API_KEYS_ENABLED`, `DEBUG_TRANSCRIPT_INTAKE_ENABLED`, `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, `DEBUG_TRANSCRIPT_UPSTREAM_URL`, the four `INFERENCE_QUOTA_*` limits, `MIN_APP_VERSION`, `RESEND_MONITORING_API_KEY`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`.
 
 What each setting does is in [Configuration](../../self-hosting/configuration.md); `backend/src/config/settings.ts` is the source of truth.
@@ -32,13 +32,13 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 
 - Build: `bun install; NODE_OPTIONS="--max-old-space-size=4096" bun run build`.
 - Environment: `BUN_VERSION`, and `VITE_THUNDERBOLT_CLOUD_SERVICE_URL`, the API the app talks to (`src/lib/constants.ts`).
-- Rewrite `/*` to `/index.html`, so a reload on any route serves the app.
+- Rewrites, in this order: `/_tinfoil/search` and the eight `/_exa/*` paths to Tinfoil's web search and Exa's MCP and OAuth endpoints (the same-origin relays in [standalone mode](../architecture/standalone-mode.md), mirroring `deploy/config/nginx.conf.template`), then `/*` to `/index.html` last, so a reload on any route serves the app.
 - Headers: `Cross-Origin-Embedder-Policy: require-corp` and `Cross-Origin-Opener-Policy: same-origin` on `/*`; `Cache-Control: max-age=0, must-revalidate, public` on `/index.html`; `Content-Type: application/json` on `/.well-known/apple-app-site-association`.
 
 ### `thunderbolt-marketing` (website)
 
 - Build: `bun install && bun run build`.
-- Environment: `PUBLIC_CONTACT_ENDPOINT`, the contact form's Cloudflare Worker ([contact worker](../../../web/contact-worker/README.md)).
+- Environment: `PUBLIC_CONTACT_ENDPOINT`, the contact form's Cloudflare Worker ([contact worker](../../../web/contact-worker/README.md)); `GITHUB_TOKEN`, a read-only token for the build's release lookup (without it the lookup is anonymous and can be rate limited).
 - **The download button follows a release only after the site rebuilds.** The site reads the latest GitHub release while it builds (see "Desktop download metadata" in `web/README.md`), and Render only rebuilds it for changes under `web/`. `release.yml` calls the site's Render deploy hook after every full release (the `RENDER_MARKETING_DEPLOY_HOOK` secret). If that job fails, run **Manual Deploy → Deploy latest commit** on the site.
 
 ### `powersync`

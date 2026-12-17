@@ -15,6 +15,8 @@ import {
   mcpServersTable,
   modelsSecretsTable,
   modelsTable,
+  orgPoliciesTable,
+  orgSkillsTable,
   settingsTable,
   tasksTable,
 } from '@/db/tables'
@@ -156,6 +158,18 @@ describe('Export DAL', () => {
 
     expect(exported.tables.mcp_servers.map((row) => (row as { id: string }).id)).toEqual(['mcp-mine'])
     expect(exported.tables.mcp_secrets.map((row) => (row as { id: string }).id)).toEqual(['mcp-mine'])
+  })
+
+  it('omits every org resource table, which the backend fills', async () => {
+    const db = getDb()
+    await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
+
+    const exported = await exportUserData(db, { id: 'user-1', email: null })
+    expect(Object.keys(exported.tables).filter((name) => name.startsWith('org_'))).toEqual([])
+    for (const name of ['org_policies', 'org_mcp_servers', 'org_skills', 'org_agents']) {
+      expect(exportedTableNames as readonly string[]).not.toContain(name)
+    }
   })
 
   it('preserves chat message JSON columns (parts / metadata / cache) as parsed objects', async () => {

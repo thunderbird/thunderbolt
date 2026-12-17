@@ -17,19 +17,29 @@ const piProviders = new Set<Model['provider']>([
   'tinfoil',
 ])
 
+/** Whether a managed Anthropic-wire model has no catalog entry, so Pi builds it without its catalog. */
+export const isOrgAnthropicModel = (model: Pick<Model, 'provider' | 'vendor' | 'model'>): boolean =>
+  model.provider === 'thunderbolt' &&
+  model.vendor === 'anthropic' &&
+  !Object.hasOwn(anthropicModels, managedAnthropicCatalog(model.model).catalogModelId)
+
 /** Whether a model is eligible for Pi resolution. Tinfoil has no legacy fallback. */
 export const isPiModelCandidate = (model: Pick<Model, 'provider' | 'toolUsage'>): boolean =>
   piProviders.has(model.provider) && (model.provider === 'tinfoil' || model.toolUsage !== 0)
 
 /** Match Pi's resolvable models without loading its engine or opening a transport. */
 export const supportsPiCompaction = (
-  model: Pick<Model, 'provider' | 'toolUsage' | 'model' | 'vendor' | 'apiKey' | 'url'>,
+  model: Pick<Model, 'id' | 'provider' | 'toolUsage' | 'model' | 'vendor' | 'apiKey' | 'url'>,
 ): boolean => {
   if (!isPiModelCandidate(model)) {
     return false
   }
   if (model.provider === 'anthropic') {
     return Object.hasOwn(anthropicModels, model.model)
+  }
+  // No catalog entry needs none: Pi builds the model from its own facts.
+  if (isOrgAnthropicModel(model)) {
+    return true
   }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
     return Object.hasOwn(anthropicModels, managedAnthropicCatalog(model.model).catalogModelId)

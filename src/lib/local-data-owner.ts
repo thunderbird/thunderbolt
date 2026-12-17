@@ -477,12 +477,15 @@ export const bindLocalData = (userId: string, options: BindOptions = {}): boolea
 export const bindSignedInAccount = (
   user: { id: string; isAnonymous?: boolean | null } | undefined,
   previousUser: { id: string; isAnonymous?: boolean | null } | undefined,
-): boolean =>
-  user !== undefined &&
-  bindLocalData(user.id, {
+): boolean => {
+  if (!user) {
+    return false
+  }
+  return bindLocalData(user.id, {
     isAnonymous: user.isAnonymous,
     promotedFrom: previousUser?.isAnonymous ? previousUser.id : undefined,
   })
+}
 
 /** Bind `openSlot` to `userId` when it is theirs or theirs to claim. False when only a switch can bind them. */
 const claimOpenSlot = (openSlot: string, userId: string, { isAnonymous, promotedFrom }: BindOptions): boolean => {

@@ -35,10 +35,12 @@ const respond = ({ path, search }: FakeRequest) => {
 const renderFilters = async (filters: AuditEventQuery = {}) => {
   const harness = createAdminTestHarness(respond)
   const onChange = mock((_: AuditEventQuery) => {})
+  const resolve = (next: AuditEventQuery | ((latest: AuditEventQuery) => AuditEventQuery)) =>
+    onChange(typeof next === 'function' ? next(filters) : next)
   render(
     <>
-      <AuditLogFiltersButton filters={filters} onChange={onChange} />
-      <AuditLogFilterChips filters={filters} onChange={onChange} />
+      <AuditLogFiltersButton filters={filters} onChange={resolve} />
+      <AuditLogFilterChips filters={filters} onChange={resolve} />
     </>,
     { wrapper: harness.wrapper },
   )
@@ -100,6 +102,25 @@ describe('AuditLogFiltersButton and AuditLogFilterChips', () => {
     expect(onChange).toHaveBeenLastCalledWith({ from: toRangeStart('2026-11-01') })
     pickDate('To', '2026-11-17')
     expect(onChange).toHaveBeenLastCalledWith({ to: toRangeEnd('2026-11-17') })
+  })
+
+  it('composes onto the latest filters, so a second pick made before a render keeps the first', async () => {
+    const harness = createAdminTestHarness(respond)
+    const updates: Array<(latest: AuditEventQuery) => AuditEventQuery> = []
+    render(
+      <AuditLogFiltersButton filters={{}} onChange={(next) => typeof next === 'function' && updates.push(next)} />,
+      { wrapper: harness.wrapper },
+    )
+    await flush()
+    openFilters()
+
+    pick('Action', 'Group created')
+    pick('Outcome', 'Failure')
+
+    expect(updates.reduce<AuditEventQuery>((latest, update) => update(latest), {})).toEqual({
+      action: 'local_group.created',
+      outcome: 'failure',
+    })
   })
 
   it('shows the dates a link carries', async () => {

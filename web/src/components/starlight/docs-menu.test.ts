@@ -19,7 +19,8 @@ beforeEach(() => {
     <a class="sl-skip-link" href="#content">Skip to content</a>
     <nav><starlight-menu-button><button aria-expanded="false">Menu</button></starlight-menu-button>
     <div id="starlight__sidebar"><a href="/docs/using/">Using Thunderbolt</a></div></nav>
-    <main class="main-frame" id="content">Content</main>`
+    <main class="main-frame" id="content">Content</main>
+    <footer class="spark-footer">Footer</footer>`
   host = document.querySelector('starlight-menu-button')!
   button = host.querySelector('button')!
   link = document.querySelector('#starlight__sidebar a')!
@@ -40,6 +41,7 @@ test('open and close keep the actual button, sidebar host, body, and focus bound
     expect(document.body.hasAttribute('data-mobile-menu-expanded')).toBe(expanded)
     expect(document.querySelector('.main-frame')!.hasAttribute('inert')).toBe(expanded)
     expect(document.querySelector('.sl-skip-link')!.hasAttribute('inert')).toBe(expanded)
+    expect(document.querySelector('.spark-footer')!.hasAttribute('inert')).toBe(expanded)
   }
 })
 

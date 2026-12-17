@@ -1084,6 +1084,43 @@ describe('MCPProvider reconnect', () => {
     expect(after?.client).toBe(refreshed as unknown as ProviderMCPClient)
   })
 
+  it('redials after a running reconnect settles when updateServer is called with forceRedial', async () => {
+    const initial = fakeClient()
+    const stale = fakeClient()
+    const refreshed = fakeClient()
+    let calls = 0
+    const gate = deferred<void>()
+    const createClient = async (): Promise<MCPClient> => {
+      calls++
+      if (calls === 1) {
+        return initial
+      }
+      if (calls === 2) {
+        await gate.promise
+        return stale
+      }
+      return refreshed
+    }
+
+    const { result } = renderProvider(createClient)
+
+    await act(async () => {
+      await result.current.addServer(server)
+    })
+
+    await act(async () => {
+      const running = result.current.reconnectServer(server.id)
+      const reconciled = result.current.updateServer({ ...server }, { forceRedial: true })
+      gate.resolve()
+      await running
+      await reconciled
+    })
+
+    expect(calls).toBe(3)
+    const after = result.current.servers.find((s) => s.id === server.id)
+    expect(after?.client).toBe(refreshed as unknown as ProviderMCPClient)
+  })
+
   // Without `forceRedial`, the in-flight guard keeps its original contract:
   // a redundant updateServer during the connect window collapses to one
   // createClient call (useMcpSync's row-diff path relies on this).

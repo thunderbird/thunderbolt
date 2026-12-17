@@ -3,17 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { invoke } from '@tauri-apps/api/core'
+import { baseName, binaryMimeType } from './file-types'
 import { getPlatform } from './platform'
-
-/** Types for binary files, which arrive untyped when read by path. Text and Office types come from the name later. */
-const binaryTypes = new Map([
-  ['pdf', 'application/pdf'],
-  ['png', 'image/png'],
-  ['jpg', 'image/jpeg'],
-  ['jpeg', 'image/jpeg'],
-  ['webp', 'image/webp'],
-  ['gif', 'image/gif'],
-])
 
 /**
  * A file the OS handed over by path. Its name, type and size are known before
@@ -54,19 +45,21 @@ export const filesAtPaths = async (paths: string[], fs: FileSystem = tauriFs): P
     if (info.status === 'rejected' || !info.value.isFile) {
       return []
     }
-    return [pathFile(path, path.slice(path.lastIndexOf('/') + 1), info.value.size, fs.readFile)]
+    return [pathFile(path, baseName(path), info.value.size, fs.readFile)]
   })
 }
 
-/** A file at `path`, typed from its name, whose bytes come from `readBytes` only when the caller reads it. */
+/**
+ * A file at `path`, whose bytes come from `readBytes` only when the caller reads it. Binary files arrive untyped when
+ * read by path, so they're typed from the name here; text and Office types come from the name later.
+ */
 const pathFile = (
   path: string,
   name: string,
   size: number,
   readBytes: (path: string) => Promise<Uint8Array<ArrayBuffer> | ArrayBuffer>,
 ): PathFile => {
-  const extension = /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? ''
-  const type = binaryTypes.get(extension) ?? ''
+  const type = binaryMimeType(name) ?? ''
   const read = async () => {
     try {
       return new File([await readBytes(path)], name, { type })

@@ -158,13 +158,31 @@ describe('buildConfidentialModel compatibility', () => {
     expect(() => build({ modelId: model.model, vendor: model.vendor })).not.toThrow()
   })
 
-  it.each([
-    ['unknown vendor', 'unknown'],
-    ['missing vendor', null],
-  ] as const)('fails at build time for %s', (_name, vendor) => {
-    expect(() => build({ modelId: 'secret-model', vendor })).toThrow(
+  it('fails at build time for a vendor Pi does not know', () => {
+    expect(() => build({ modelId: 'secret-model', vendor: 'unknown' })).toThrow(
       'Managed model "secret-model" has no Pi compatibility metadata.',
     )
+  })
+
+  it('runs a model with no vendor as a generic chat model through the sealed fetch', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    const built = build({
+      modelId: 'admin-added-model',
+      vendor: null,
+      fetch: async (_input, init) => {
+        payloads.push(await new Response(init?.body).json())
+        return sseResponse('admin-added-model')
+      },
+    })
+
+    await providerFor(built).streamSimple(built.model, context, { reasoning: 'high' }).result()
+
+    expect(built.model).toMatchObject({ id: 'admin-added-model', compat: undefined, thinkingLevelMap: undefined })
+    expect(payloads).toHaveLength(1)
+    expect(payloads[0]).toMatchObject({ model: 'admin-added-model' })
+    expect(payloads[0]).not.toHaveProperty('thinking')
+    expect(payloads[0]).not.toHaveProperty('chat_template_kwargs')
+    expect(payloads[0]).toMatchObject({ reasoning_effort: 'high' })
   })
 })
 

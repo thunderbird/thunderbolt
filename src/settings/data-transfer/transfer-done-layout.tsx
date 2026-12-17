@@ -6,10 +6,8 @@ import { Button } from '@/components/ui/button'
 import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { GradientTriangleAlert } from '@/components/ui/gradient-triangle-alert'
 import { Trans } from '@lingui/react/macro'
+import { TransferCountList, type TransferCount } from './transfer-count-list'
 import { initialFocusProps, TransferStepLayout } from './transfer-surface'
-
-/** One row of a result's compact list: a label and its value, already formatted. */
-export type TransferCount = { label: string; value: string }
 
 type TransferDoneLayoutProps = {
   /** Shows the warning icon instead of the check: the transfer stopped, failed, or left something out. */
@@ -54,16 +52,6 @@ export const TransferDoneLayout = ({
       </Button>
     }
   >
-    {counts.length > 0 && (
-      <dl className="flex flex-col gap-1 rounded-xl border border-border px-4 py-3 text-left text-sm">
-        {counts.map(({ label, value }, index) => (
-          // Two translated labels can read the same, so the position keys the row.
-          <div key={index} className="flex items-baseline justify-between gap-4">
-            <dt className="shrink-0 text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 truncate font-medium tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    )}
+    {counts.length > 0 && <TransferCountList counts={counts} />}
   </TransferStepLayout>
 )

@@ -12,7 +12,7 @@ import { useLocationNameDisplay } from '@/hooks/use-location-name-display'
 import { fetchEnglishLocationName, type LocationData } from '@/lib/locations'
 import { updateSettings } from '@/dal'
 import { useSettings } from '@/hooks/use-settings'
-import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
+import { getLocalSetting, initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { clearLocalData } from '@/lib/cleanup'
 import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
@@ -235,6 +235,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const { language, setLanguage, resetLanguage } = useLanguageSetting()
 
   const hapticsEnabled = useLocalSettingsStore((s) => s.hapticsEnabled)
+  const thinkingTextEnabled = useLocalSettingsStore((s) => s.thinkingTextEnabled)
   const externalLinkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
@@ -390,9 +391,13 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const handleResetDatabase = async () => {
     dispatch({ type: 'SET_IS_RESETTING', payload: true })
     try {
+      const wasStandalone = getLocalSetting('localMode') || !getLocalSetting('cloudUrl')
       await clearLocalData()
+      if (wasStandalone) {
+        useLocalSettingsStore.setState({ cloudUrl: '', localMode: true, serverHasAuthenticated: false })
+      }
       trackEvent('settings_database_reset')
-      window.location.reload()
+      window.location.replace('/')
     } catch (error) {
       console.error('Failed to reset database:', error)
       dispatch({ type: 'SET_IS_RESETTING', payload: false })
@@ -481,6 +486,29 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             <p className="text-sm text-muted-foreground">
               <Trans>Where links in chats open</Trans>
             </p>
+          </div>
+
+          <div className="h-px bg-border -mx-6" />
+
+          <div className="flex-row flex items-center gap-4">
+            <div className="flex-1">
+              <ModificationIndicator
+                as="label"
+                className="text-sm font-medium"
+                hasModifications={thinkingTextEnabled !== initialLocalSettings.thinkingTextEnabled}
+                onReset={() => setLocalSetting('thinkingTextEnabled', initialLocalSettings.thinkingTextEnabled)}
+              >
+                <Trans>Show Thinking</Trans>
+              </ModificationIndicator>
+              <p className="text-sm text-muted-foreground">
+                <Trans>Stream the model's reasoning text while it works</Trans>
+              </p>
+            </div>
+            <Switch
+              checked={thinkingTextEnabled}
+              onCheckedChange={(value) => setLocalSetting('thinkingTextEnabled', value)}
+              aria-label={t`Show Thinking`}
+            />
           </div>
 
           <div className="h-px bg-border -mx-6" />

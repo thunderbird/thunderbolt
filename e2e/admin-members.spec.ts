@@ -4,6 +4,7 @@
 
 import { expect } from '@playwright/test'
 import { scimBasePath, type BreakGlassStatus, type LinkReviewPage } from '../shared/admin-api'
+import { adminReadReply, seedOrgAgent } from './admin/agents'
 import {
   adminApiBaseUrl,
   adminAppUrl,
@@ -15,14 +16,20 @@ import {
   openMember,
   panelMenu,
   retireConnection,
+  searchMembers,
+  uniqueEmail,
   uniqueName,
 } from './admin/helpers'
 
 const seededConnections: string[] = []
+const seededAgents: string[] = []
 
 test.afterEach(async ({ adminApi }) => {
   for (const connectionId of seededConnections.splice(0)) {
     await retireConnection(adminApi, connectionId)
+  }
+  for (const agentId of seededAgents.splice(0)) {
+    await adminApi.request('DELETE', `admin/org-agents/${agentId}`)
   }
 })
 
@@ -37,6 +44,25 @@ test('an admin finds a member by search and renames them', async ({ page, adminA
   await page.getByLabel('Name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+})
+
+test("an admin changes a local member's email and they sign in with the new one", async ({
+  page,
+  adminApi,
+  request,
+}) => {
+  test.slow()
+  const member = await adminApi.seedMember()
+  const email = uniqueEmail('changed')
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Edit')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(email, { exact: true }).first()).toBeVisible()
+
+  expect(await signInStatus(request, email)).toBe(200)
+  expect((await adminApi.findMember(email)).userId).toBe(member.userId)
 })
 
 test('leaving Members from the sidebar asks first while a name edit is unsaved', async ({ page, adminApi }) => {
@@ -179,6 +205,24 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   expect(await signInStatus(request, member.email)).toBe(200)
 })
 
+test('an active member can be deleted', async ({ page, adminApi }) => {
+  const member = await adminApi.seedMember()
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Delete')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete member' }).click()
+
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect
+    .poll(() =>
+      adminApi.request('GET', `admin/members/${member.userId}`).then(
+        () => 'found',
+        (error: Error) => error.message,
+      ),
+    )
+    .toMatch(/answered 404/)
+})
+
 test('a member who lost access can be deleted permanently', async ({ page, adminApi }) => {
   const member = await adminApi.seedMember()
   await adminApi.request('POST', `admin/members/${member.userId}/block`, {})
@@ -196,4 +240,69 @@ test('a member who lost access can be deleted permanently', async ({ page, admin
       ),
     )
     .toMatch(/answered 404/)
+})
+
+test('a member in a granted group lists the agent, and a removed grant drops it', async ({ page, adminApi }) => {
+  const member = await adminApi.seedMember()
+  const group = await adminApi.seedGroup({ memberIds: [member.userId] })
+  const agent = await seedOrgAgent(adminApi, [{ localGroupId: group.id }])
+  seededAgents.push(agent.id)
+  const agentLink = page.getByRole('link', { name: agent.name, exact: true })
+  const memberAccess = () => adminReadReply(page, `admin/org-agents/member-access/${member.userId}`)
+
+  const granted = memberAccess()
+  await openMember(page, member.email)
+  expect((await granted).ok()).toBe(true)
+  await expect(agentLink).toBeVisible()
+  await expect(page.getByText(`From ${group.name}`, { exact: true })).toBeVisible()
+
+  // The edit form previews the agents as its groups change, before anything is saved.
+  await choosePanelAction(page, 'Edit')
+  await expect(agentLink).toBeVisible()
+  await page.getByRole('button', { name: `Remove from ${group.name}`, exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: `from ${group.name}?` })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(agentLink).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(agentLink).toBeVisible()
+
+  // The agent's name opens its panel on Agents.
+  await agentLink.click()
+  await expect(page).toHaveURL(/\/admin\/agents$/)
+  await expect(page.getByRole('heading', { name: agent.name, exact: true })).toBeVisible()
+
+  await adminApi.request('PATCH', `admin/org-agents/${agent.id}`, { removedGroups: [{ localGroupId: group.id }] })
+  const revoked = memberAccess()
+  await openMember(page, member.email)
+  expect((await revoked).ok()).toBe(true)
+  // The built-in agent stays, open to everyone while its policy is on (the default).
+  const builtInLink = page
+    .getByRole('complementary')
+    .or(page.getByRole('dialog'))
+    .getByRole('link', { name: 'Thunderbolt', exact: true })
+  await expect(builtInLink).toBeVisible()
+  await expect(page.getByText('Everyone', { exact: true })).toBeVisible()
+  await expect(agentLink).toHaveCount(0)
+})
+
+test('Admins only shows only admins', async ({ page, adminApi }) => {
+  const admin = await adminApi.seedMember()
+  const member = await adminApi.seedMember()
+  await adminApi.grantAdmin(admin.userId)
+
+  await searchMembers(page, member.email)
+  await expect(page.getByText(member.email, { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await page.getByRole('switch', { name: 'Admins only' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('No matching members.')).toBeVisible()
+  await expect(page.getByText(member.email, { exact: true })).toHaveCount(0)
+
+  await page.getByPlaceholder('Search members').fill(admin.email)
+  await expect(page.getByText(admin.email, { exact: true })).toBeVisible()
 })

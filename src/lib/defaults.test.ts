@@ -2,10 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { SharedModel } from '@shared/defaults/models'
+import type { SharedModel } from '@shared/models'
 import { describe, expect, test } from 'bun:test'
 import { defaultAutomations, hashPrompt } from '../defaults/automations'
-import { defaultModels, hashModel } from '@shared/defaults/models'
+import { defaultModels } from '@shared/defaults/models'
+import { hashModel } from '@shared/models'
 import { defaultSettings, hashSetting } from '../defaults/settings'
 
 describe('defaults', () => {

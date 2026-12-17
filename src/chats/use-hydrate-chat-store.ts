@@ -21,9 +21,13 @@ import {
   saveMessagesWithContextUpdate,
   saveStreamingAssistantMessage,
 } from '@/dal'
+import { builtInAgent } from '@/defaults/agents'
 import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
+import { getAllOrgAgents, orgRowToAgent } from '@/dal/org-agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
-import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
+import { useConfigStore } from '@/api/config-store'
+import { getOrgPolicies } from '@/dal/org-policies'
+import { isBuiltInAgentIncluded } from '@/org/agent-policies'
 import { markChatReady } from '@/lib/init-timing'
 import { useMCP } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
@@ -251,27 +255,40 @@ export const useHydrateChatStore = ({
 
     // New IDs are minted locally and have no history. Read the selected model
     // directly, and start independent reads together instead of gating on settings.
-    const [settings, defaultModel, chatThread, initialMessages, models, triggerData, customAgentRows, systemAgentRows] =
-      await Promise.all([
-        getSettings(db, { selected_model: String, selected_agent: String }),
-        isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
-        isNew ? null : getChatThread(db, id),
-        isNew ? [] : getChatMessages(db, id),
-        getAvailableModels(db),
-        isNew ? null : getTriggerPromptForThread(db, id),
-        getAllAgents(db),
-        getAllSystemAgents(db),
-      ])
+    const [
+      settings,
+      defaultModel,
+      chatThread,
+      initialMessages,
+      models,
+      triggerData,
+      customAgentRows,
+      systemAgentRows,
+      orgAgentRows,
+      orgPolicies,
+    ] = await Promise.all([
+      getSettings(db, { selected_model: String, selected_agent: String }),
+      isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
+      isNew ? null : getChatThread(db, id),
+      isNew ? [] : getChatMessages(db, id),
+      getAvailableModels(db),
+      isNew ? null : getTriggerPromptForThread(db, id),
+      getAllAgents(db),
+      getAllSystemAgents(db),
+      getAllOrgAgents(db),
+      getOrgPolicies(db),
+    ])
     if (signal?.aborted) {
       return
     }
 
-    // Built-in is implicit (lives in code); the DB rows are only customs + system.
-    // Respect the deployment's `disableBuiltInAgent` flag so the resolved agent
+    // Built-in is implicit (lives in code); the DB rows are customs, system and org agents.
+    // Respect the deployment's `disableBuiltInAgent` flag and the org's policy so the resolved agent
     // and the dropdown agree on whether the built-in exists.
-    const includeBuiltIn = selectBuiltInAgentEnabled(useConfigStore.getState().config)
+    const includeBuiltIn = isBuiltInAgentIncluded(useConfigStore.getState().config, orgPolicies)
     const allAgents = composeAllAgents(systemAgentRows.map(systemRowToAgent), customAgentRows.map(customRowToAgent), {
       includeBuiltIn,
+      orgAgents: orgAgentRows.map(orgRowToAgent),
     })
     // Only a brand-new chat takes the discovered default; a persisted thread with
     // no agent of its own stays on the fallback chain. Read after the last await
@@ -280,15 +297,22 @@ export const useHydrateChatStore = ({
     // cleared them; until then the cached `is_default` row stands in.
     const { agentDiscovery } = useChatStore.getState()
     const discoveredDefaultRowId = systemAgentRows.find((row) => row.isDefault === 1)?.id
-    const discoveredDefaultAgent = chatThread
+    const isAllowed = (agent: Agent) => includeBuiltIn || agent.id !== builtInAgent.id
+    const discoveredDefault = chatThread
       ? undefined
       : agentDiscovery.status === 'done'
         ? (agentDiscovery.defaultAgent ?? undefined)
         : allAgents.find((agent) => agent.id === discoveredDefaultRowId)
+    const discoveredDefaultAgent = discoveredDefault && isAllowed(discoveredDefault) ? discoveredDefault : undefined
     // A finished discovery's own list covers agents its write added after the read above.
     const knownAgents =
       agentDiscovery.status === 'done'
-        ? [...allAgents, ...agentDiscovery.agents.filter((agent) => !allAgents.some(({ id }) => id === agent.id))]
+        ? [
+            ...allAgents,
+            ...agentDiscovery.agents.filter(
+              (agent) => isAllowed(agent) && !allAgents.some(({ id }) => id === agent.id),
+            ),
+          ]
         : allAgents
     const selectedAgent = resolveSessionAgent(knownAgents, {
       threadAgentId: chatThread?.agentId,
@@ -323,6 +347,7 @@ export const useHydrateChatStore = ({
       id,
       pendingPermission: null,
       miniAppApprovalQueue: [],
+      skillDeleteQueue: [],
       retryCount: 0,
       retriesExhausted: hydratedTrailingEmptyTurn,
       openingPromptId: getOpeningPromptId(initialUiMessages),

@@ -15,7 +15,7 @@ import {
   providerConnectionSecretsTable as secrets,
 } from '../db/tables'
 import { providerCredentialConnected } from '@/providers/credentials'
-import { defaultModelId, hashModel, type SharedModel } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { isSameModelKeyDestination } from '../lib/credential-destination'
 import { clearNullableColumns, nowIso } from '../lib/utils'
 import type { DrizzleQueryWithPromise, Model } from '@/types'
@@ -23,6 +23,7 @@ import { getLastMessage } from './chat-messages'
 import { createDefaultModelProfile, deleteModelProfileForModel } from './model-profiles'
 import { usesLocalProviders } from '@/lib/provider-mode'
 import { isModelReady } from '@/settings/models/model-policy'
+import { useConfigStore } from '@/api/config-store'
 
 /** Models whose requests and credentials do not require a Thunderbolt server. */
 const standaloneModelCondition = sql`${modelsTable.provider} != 'thunderbolt' AND (${modelsTable.provider} != 'tinfoil' OR COALESCE(${modelsTable.isSystem}, 0) != 1)`
@@ -139,9 +140,10 @@ export const getModelReasoningEffortQuery = (db: AnyDrizzleDatabase, id: string)
 /**
  * Returns a Drizzle query for the currently selected model, falling back to system model.
  * Use with PowerSync's toCompilableQuery, or await the result to execute.
- * Returns the selected model if it exists and is enabled; otherwise the system model.
+ * Returns the selected model if it exists and is enabled; otherwise the system model, preferring
+ * `defaultModelId` (the one the `/config` payload names) and then by name.
  */
-export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
+export const getSelectedModelQuery = (db: AnyDrizzleDatabase, defaultModelId?: string) => {
   const standalone = usesLocalProviders()
   const query = selectModelsWithSecrets(db)
     .leftJoin(
@@ -165,7 +167,7 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
         ? [sql`CASE WHEN ${standaloneModelCondition} AND ${modelsTable.enabled} = 1 THEN 0 ELSE 1 END`]
         : []),
       sql`CASE WHEN ${settingsTable.value} IS NOT NULL THEN 0 ELSE 1 END`,
-      desc(eq(modelsTable.id, defaultModelId)),
+      ...(defaultModelId ? [desc(eq(modelsTable.id, defaultModelId))] : []),
       modelsTable.name,
     )
     .limit(1)
@@ -189,18 +191,48 @@ export const getSystemModel = async (db: AnyDrizzleDatabase): Promise<Model | nu
   return systemModel ? (systemModel as Model) : null
 }
 
+/** Id of the stand-in `getSelectedModel` returns when the device has no model rows. */
+export const noModelId = 'no-model'
+
+/**
+ * A disabled stand-in for a device with no model rows (Local mode, an offline first launch, every
+ * model turned off). It is never in a list, so the prompt input shows its setup state.
+ */
+export const noModelPlaceholder: Model = {
+  id: noModelId,
+  provider: 'thunderbolt',
+  vendor: null,
+  name: '',
+  model: '',
+  url: null,
+  apiKey: null,
+  isSystem: 0,
+  enabled: 0,
+  toolUsage: 1,
+  isConfidential: 0,
+  startWithReasoning: 0,
+  reasoningEffort: null,
+  supportsParallelToolCalls: 1,
+  contextWindow: null,
+  deletedAt: null,
+  defaultHash: null,
+  description: null,
+  userId: null,
+}
+
 /**
  * Gets the currently selected model or falls back to the system default model
- * If the selected model is disabled, automatically falls back to system model
+ * If the selected model is disabled, automatically falls back to system model.
+ * With no model row at all it returns {@link noModelPlaceholder}.
  */
 export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> => {
-  const result = await getSelectedModelQuery(db).all()
-  const row = result[0]
-  if (!row) {
-    throw new Error('No system model found')
-  }
-  return row as Model
+  const result = await getSelectedModelQuery(db, getConfigDefaultModelId()).all()
+  return (result[0] as Model | undefined) ?? noModelPlaceholder
 }
+
+/** The default model id the cached `/config` payload names, if any. */
+export const getConfigDefaultModelId = (): string | undefined =>
+  useConfigStore.getState().config.defaults?.models?.defaultModelId
 
 /**
  * Uses the last message's enabled model, falling back to the selected or system default model.

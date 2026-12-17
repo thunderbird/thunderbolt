@@ -34,6 +34,7 @@ describe('confirmIdentityReducer', () => {
   it('keeps the code screen when a resend fails', () => {
     const state = run([
       { type: 'CODE_SENT', payload: 'challenge' },
+      { type: 'RESEND_REQUESTED' },
       { type: 'CODE_FAILED', payload: 'offline' },
     ])
     expect(state.status).toBe('sent')
@@ -102,6 +103,22 @@ describe('confirmation attempt ownership', () => {
     expect(result.current.state.status).toBe('sent')
     expect(result.current.state.errorMessage).not.toBe('')
     expect(onConfirmed).not.toHaveBeenCalled()
+  })
+
+  it('holds the code screen busy until a resend settles', async () => {
+    const response = Promise.withResolvers<Response>()
+    const { httpClient } = createSpyHttpClient(async () => response.promise)
+    const { result } = renderHook(() => useConfirmIdentityState({ onConfirmed: mock() }), {
+      wrapper: createTestProvider({ httpClient }),
+    })
+    act(() => {
+      void result.current.actions.resend()
+    })
+    expect(result.current.state.status).toBe('resending')
+    await act(async () => {
+      response.resolve(Response.json({ challengeToken: 'resent' }))
+    })
+    expect(result.current.state).toMatchObject({ status: 'sent', challengeToken: 'resent' })
   })
 
   it('does not reopen code entry after cancellation', async () => {

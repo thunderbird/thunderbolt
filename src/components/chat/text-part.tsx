@@ -282,6 +282,7 @@ export const TextPart = memo(
                     <MemoizedMarkdown
                       key={`${messageId}-text-${index}`}
                       id={`${messageId}-${index}`}
+                      chatSize
                       content={part.content}
                       components={privateSources ? privateSourceCitationMarkdownComponents : citationMarkdownComponents}
                     />
@@ -346,6 +347,7 @@ export const TextPart = memo(
                 <MemoizedMarkdown
                   key={`${messageId}-text`}
                   id={messageId}
+                  chatSize
                   content={contentPart.content}
                   components={privateSources ? privateSourceMarkdownComponents : undefined}
                 />

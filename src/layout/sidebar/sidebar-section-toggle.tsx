@@ -49,7 +49,8 @@ export const SidebarSectionToggle = ({
   const trigger = (
     <SidebarGroupLabel
       asChild
-      className="h-[var(--touch-height-default)] min-w-0 flex-1 cursor-pointer gap-1.5 text-left md:h-8"
+      // 32px like desktop so the headings sit close to their lists; the pseudo-element keeps the 44px tap target on touch.
+      className="relative h-8 min-w-0 flex-1 cursor-pointer gap-1.5 text-left text-[length:var(--font-size-sm)] max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-1.5"
     >
       <button
         type="button"

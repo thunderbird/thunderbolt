@@ -21,6 +21,7 @@ ANTHROPIC_BASE_URL=http://localhost:9878 \
 WAITLIST_AUTO_APPROVE_DOMAINS=thunderbolt.test \
 BETTER_AUTH_URL=http://localhost:8000 \
 BETTER_AUTH_SECRET=e2e-test-secret-at-least-32-characters-long \
+SECRETS_ENCRYPTION_KEY=ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY= \
 APP_URL=http://localhost:1420 \
 CORS_ORIGINS=http://localhost:1420,http://10.0.2.2:1420,tauri://localhost,http://tauri.localhost \
 TRUSTED_ORIGINS=http://localhost:1420,http://10.0.2.2:1420,tauri://localhost,http://tauri.localhost \

@@ -6,7 +6,7 @@ This module implements a waitlist system that gates access to Thunderbolt. Users
 
 ### POST `/v1/waitlist/join`
 
-The app's email sign-in entry point, not just a signup form. Both the sign-in form (`src/components/sign-in/use-sign-in-form-state.ts`, on first send and on resend) and the waitlist page (`src/waitlist/use-waitlist-state.ts`) post the same body here; the endpoint decides whether the address gets a verification code or a waitlist email.
+The app's email sign-in entry point, not just a signup form. Both the sign-in form (`src/components/sign-in/use-sign-in-form-state.ts`, on first send and on resend) and the shared onboarding and account form (`src/account-entry/use-account-entry-state.ts`) post the same body here; the endpoint decides whether the address gets a verification code or a waitlist email.
 
 **Request:**
 
@@ -16,14 +16,15 @@ The app's email sign-in entry point, not just a signup form. Both the sign-in fo
 
 **Responses:**
 
-| Status | Body                                                 | When                                                                                                                                        |
-| ------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200    | `{ "success": true }`                                | The address is on the waitlist but not approved. No verification code is sent.                                                              |
-| 200    | `{ "success": true, "challengeToken": "..." }`       | The address is approved — an existing user, an `approved` waitlist row, or an auto-approved domain. Better Auth has sent the sign-in email. |
-| 429    | `{ "error": "code_already_sent", "message": "..." }` | A code was requested for the same address inside the cooldown window.                                                                       |
-| 422    | Elysia validation error                              | `email` is missing or not a valid address.                                                                                                  |
+| Status | Body                                                 | When                                                                |
+| ------ | ---------------------------------------------------- | ------------------------------------------------------------------- |
+| 200    | `{ "success": true, "challengeToken": "..." }`       | Every successful join, regardless of waitlist membership or access. |
+| 429    | `{ "error": "code_already_sent", "message": "..." }` | A request was made for the same address inside the cooldown window. |
+| 422    | Elysia validation error                              | `email` is missing or not a valid address.                          |
 
-`challengeToken` binds verification to the request that asked for the code: the client replays it as the `x-challenge-token` header (`challengeTokenHeader` in `backend/src/auth/otp-constants.ts`) on `/sign-in/email-otp`, and the before-hook in `backend/src/auth/auth.ts` rejects the sign-in without a valid one. Non-approved callers never receive a token, so the waitlist gate cannot be walked around with a guessed code alone.
+`challengeToken` binds verification to an email request: the client replays it as the `x-challenge-token` header (`challengeTokenHeader` in `backend/src/auth/otp-constants.ts`) on `/sign-in/email-otp`. Every successful join returns a token with the same generation, reuse, and expiry behavior. Token presence must not disclose access. A challenge alone grants no access: sign-in still requires approval and a valid emailed OTP. A pending waitlist entry alone does not authorize an OTP. An invitation or other admission rule can grant access independently.
+
+The shared consumer form shows “Check your email” with optional code entry. It does not render the address or distinguish new, pending, and approved callers. Waitlist details are delivered only in email.
 
 **Behavior:**
 
@@ -47,7 +48,7 @@ The 429 `message` is English prose that the sign-in form renders verbatim (`getS
 | ----------- | --------- | -------------------------------------- |
 | `id`        | text      | UUID primary key                       |
 | `email`     | text      | Unique, lowercase email                |
-| `status`    | enum      | `pending` or `approved`                |
+| `status`    | enum      | `pending`, `approved` or `removed`     |
 | `batchId`   | text      | Optional, for bulk approval operations |
 | `createdAt` | timestamp | Auto-generated                         |
 | `updatedAt` | timestamp | Auto-updated                           |
@@ -91,9 +92,9 @@ All four are React components in `backend/src/emails/` passed to Resend's `react
 
 ## Security Considerations
 
-- **Uniform status on join**: every well-formed join returns `200`, whether the address is new, pending, approved, or an existing account. The failure modes an enumerator probes for — a 404, an "already registered" error — do not exist here.
-- **Approval status is still observable**: `challengeToken` is present only for approved callers, so the response does distinguish an approved address from a queued one. The token is what the verification step consumes, so it cannot be withheld from the callers who need it.
-- **Pending users cannot bypass the gate**: the OTP send path and the `/sign-in/email-otp` before-hook both re-check waitlist status, so a challenge token acquired by other means is not on its own enough to sign in.
+- **Uniform join response**: every successful join returns `200` with exactly `success` and `challengeToken`. New, pending, approved, and existing accounts receive the same response shape, including on repeated submissions. No membership or approval status is returned.
+- **Pending users cannot bypass the gate**: the OTP send path and the `/sign-in/email-otp` before-hook both check waitlist status. A challenge token is request binding, not proof of approval or email ownership.
+- **Scope**: this response contract prevents direct membership disclosure by the join endpoint; it is not a timing-side-channel audit of the authentication system. Rate limits and the per-email cooldown still apply.
 
 ## Testing
 
@@ -109,7 +110,7 @@ Tests cover:
 - Email normalization
 - Duplicate handling
 - Input validation (422 for invalid emails)
-- Challenge token presence for approved callers and absence for pending ones
+- Uniform join responses and token reuse across membership states; pending users still cannot sign in
 - Auto-approved domains, including case-insensitive matching and upgrading an existing pending row
 - Email send failures surfacing as 500
 - Per-locale email rendering from `X-App-Language`

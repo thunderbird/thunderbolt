@@ -18,12 +18,14 @@ import {
   droppedResponseHeaders,
   finalUrlHeader,
   followRedirectsHeader,
+  orgMcpServerHeader,
   passthroughPrefix,
   passthroughPrefixCased,
   redirectStatuses,
   targetErrorHeader,
   targetUrlHeader,
 } from '@shared/proxy-protocol'
+import type { ResolveOrgMcp } from '@/org/mcp-proxy'
 import { Elysia, type AnyElysia } from 'elysia'
 import { capStream } from './streaming'
 import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } from './observability'
@@ -35,7 +37,7 @@ import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } fr
  *  performs decompression and bears that risk for its own traffic. */
 const maxBodyBytes = 10 * 1024 * 1024
 const maxHops = 5
-const dnsTimeoutMs = 5_000
+const defaultDnsTimeoutMs = 5_000
 const streamCapBytes = 10 * 1024 * 1024
 const streamIdleMs = 30_000
 
@@ -44,11 +46,12 @@ const bodylessMethods = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 const targetUrlHeaderLower = targetUrlHeader.toLowerCase()
 const followRedirectsHeaderLower = followRedirectsHeader.toLowerCase()
+const orgMcpServerHeaderLower = orgMcpServerHeader.toLowerCase()
 
 /** Race a promise against a DNS timeout. Throws `Error('DNS_TIMEOUT')` on expiry.
  *  Note: dns.promises.lookup does not honor an AbortSignal in Node 22, so this only
  *  unblocks the handler — the underlying lookup runs to completion in background. */
-const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
+const withDnsTimeout = <T>(p: Promise<T>, dnsTimeoutMs: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout>
   return Promise.race([
     p,
@@ -65,15 +68,25 @@ const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
 const pinHop = async (
   url: string,
   dnsLookup: DnsLookup | undefined,
+  dnsTimeoutMs: number,
 ): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string; targetFault: boolean }> => {
   try {
-    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup))
+    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup), dnsTimeoutMs)
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : String(err),
       targetFault: err instanceof BlockedUrlError || err instanceof UnresolvableHostError,
     }
   }
+}
+
+/** The caller's redirect choice, strict literal match: `true`, `false`, or null for the per-method default. */
+const parseFollowOverride = (raw: string | null): boolean | null => {
+  const value = raw?.toLowerCase()
+  if (value === 'true') {
+    return true
+  }
+  return value === 'false' ? false : null
 }
 
 const isPrintableAscii = (value: string) => /^[\x20-\x7E]*$/.test(value)
@@ -174,10 +187,14 @@ export type CreateUniversalProxyRoutesOptions = {
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
   dnsLookup?: DnsLookup
+  /** How long a hop may spend resolving its host; tests shorten it. */
+  dnsTimeoutMs?: number
+  /** Checks a request naming an org MCP server. Without it, every such request is refused. */
+  resolveOrgMcp?: ResolveOrgMcp
 }
 
 export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, dnsTimeoutMs = defaultDnsTimeoutMs, resolveOrgMcp } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const observability = options.observability ?? noopObservability
 
@@ -199,7 +216,8 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
           '/',
           async (ctx) => {
             const method = ctx.request.method.toUpperCase()
-            const userId = (ctx.user as { id?: string } | undefined)?.id ?? 'unknown'
+            const user = ctx.user as { id: string; isAnonymous?: boolean | null }
+            const userId = user.id
 
             /** Emit a final observability event. `bytesIn`/`bytesOut` default to 0
              *  for paths that never opened an upstream connection. */
@@ -255,7 +273,20 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               return fail(400, `Invalid ${targetUrlHeader} header`, 'invalid_target')
             }
 
-            const normalised = normaliseTargetUrl(targetHeader)
+            // An org MCP request goes to the server's stored URL, with its key on hop 0 only, and its
+            // redirects come back unfollowed: the key never leaves the URL it was saved for.
+            const orgMcpServerId = ctx.request.headers.get(orgMcpServerHeaderLower)
+            const orgMcp =
+              orgMcpServerId === null
+                ? null
+                : resolveOrgMcp
+                  ? await resolveOrgMcp({ user, serverId: orgMcpServerId, targetUrl: targetHeader })
+                  : ({ ok: false } as const)
+            if (orgMcp && !orgMcp.ok) {
+              return fail(403, 'Forbidden', 'auth_reject')
+            }
+
+            const normalised = normaliseTargetUrl(orgMcp?.url ?? targetHeader)
             if ('error' in normalised) {
               return fail(400, normalised.error, 'invalid_target')
             }
@@ -279,16 +310,24 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               }
             }
 
-            // Strict literal match — anything other than 'true'/'false' falls back to default.
-            const followRedirectsValue = ctx.request.headers.get(followRedirectsHeaderLower)?.toLowerCase()
-            const followOverride =
-              followRedirectsValue === 'true' ? true : followRedirectsValue === 'false' ? false : null
+            // An org MCP request never follows a redirect, whatever the caller asks.
+            const followOverride = orgMcp
+              ? false
+              : parseFollowOverride(ctx.request.headers.get(followRedirectsHeaderLower))
 
             const initialHeadersResult = buildOutboundHeaders(ctx.request.headers)
             if ('error' in initialHeadersResult) {
               return fail(400, initialHeadersResult.error, 'invalid_target', targetUrl)
             }
             const initialPassthroughHeaders = initialHeadersResult
+            if (orgMcp) {
+              initialPassthroughHeaders.delete('authorization')
+              // The key goes to the stored URL's host only; a caller's Host could pick another vhost on an IP-literal URL.
+              initialPassthroughHeaders.set('host', new URL(orgMcp.url).host)
+              if (orgMcp.authorization) {
+                initialPassthroughHeaders.set('authorization', orgMcp.authorization)
+              }
+            }
 
             // Decide whether redirect-following will need a buffered body.
             // - GET/HEAD have no body, so we can stream the initial hop and follow
@@ -340,7 +379,7 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
 
             for (let hop = 0; hop <= maxHops; hop++) {
               // DNS-pin each hop so cross-origin redirects can't bypass SSRF.
-              const pinned = await pinHop(currentUrl, dnsLookup)
+              const pinned = await pinHop(currentUrl, dnsLookup, dnsTimeoutMs)
               if ('error' in pinned) {
                 const errorType = pinned.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf'
                 const failHop = pinned.targetFault ? targetFail : fail

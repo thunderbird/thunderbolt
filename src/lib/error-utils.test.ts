@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { describe, expect, it } from 'bun:test'
 import {
   type ChatErrorKind,
@@ -14,10 +15,12 @@ import {
   getErrorStatusCode,
   getInferenceQuotaWindow,
   isAgentInstructionsTooLargeError,
+  isAgentProviderUnavailableError,
   isAgentRunInProgressError,
   isContentRejectionError,
   isContextOverflowError,
   isRateLimitError,
+  isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from './error-utils'
 import type { HandleErrorCode } from '@/types/handle-errors'
@@ -190,6 +193,42 @@ describe('getChatErrorKind', () => {
     expect(getChatErrorKind(new Error('openai (500): Internal Server Error'))).toBe('provider')
     expect(getChatErrorKind(new Error('openai (408): Request Timeout'))).toBe('timeout')
     expect(getChatErrorKind(new Error('Something went wrong'))).toBeUndefined()
+  })
+})
+
+describe('getChatErrorKind with org model refusals', () => {
+  const body = (code: string) => JSON.stringify({ error: { code } })
+
+  it('reads the org code before any status rule, flattened or serialized', () => {
+    for (const message of [
+      `502 ${JSON.stringify({ code: 'ORG_MODEL_UPSTREAM_AUTH' })}`,
+      `502 ${body('ORG_MODEL_UPSTREAM_AUTH')}`,
+      JSON.stringify({ error: body('ORG_MODEL_UPSTREAM_AUTH'), status: 502, kind: 'provider' }),
+    ]) {
+      expect(getChatErrorKind(new Error(message))).toBe('model-setup')
+    }
+    expect(
+      getChatErrorKind(
+        new Error(JSON.stringify({ error: body('ORG_MODEL_UNAVAILABLE'), status: 404, kind: 'provider' })),
+      ),
+    ).toBe('model-unavailable')
+  })
+
+  it('names only the refusals an admin must fix as setup', () => {
+    for (const code of ['ORG_MODEL_WRONG_API', 'ORG_MODEL_UPSTREAM_NOT_FOUND', 'ORG_MODEL_UPSTREAM_BLOCKED']) {
+      expect(getChatErrorKind(new Error(`502 ${body(code)}`))).toBe('model-setup')
+    }
+    // A provider that is down is retried, and a rejected request is the member's to change.
+    expect(getChatErrorKind(new Error(JSON.stringify({ error: body('ORG_MODEL_UPSTREAM_ERROR'), status: 502 })))).toBe(
+      'provider',
+    )
+    expect(getChatErrorKind(new Error(`422 ${body('ORG_MODEL_UPSTREAM_REJECTED')}`))).not.toBe('model-setup')
+    expect(getChatErrorKind(new Error(`429 ${body('ORG_MODEL_RATE_LIMITED')}`))).not.toBe('model-setup')
+  })
+
+  it('treats an org context-length refusal as a context overflow', () => {
+    expect(isContextOverflowError(new Error(`422 ${body('ORG_MODEL_CONTEXT_LENGTH')}`))).toBe(true)
+    expect(isContextOverflowError(new Error(`422 ${body('ORG_MODEL_UPSTREAM_REJECTED')}`))).toBe(false)
   })
 })
 
@@ -693,10 +732,39 @@ describe('hosted agent refusals', () => {
     expect(isContentRejectionError(agentError('AGENT_FILES_UNSUPPORTED', 400))).toBe(true)
   })
 
+  it('recognizes an unavailable provider only on the coded 503', () => {
+    expect(isAgentProviderUnavailableError(agentError('AGENT_PROVIDER_UNAVAILABLE', 503))).toBe(true)
+    expect(isAgentProviderUnavailableError(agentError('AGENT_RUN_IN_PROGRESS', 503))).toBe(false)
+    expect(isAgentProviderUnavailableError(agentError('AGENT_PROVIDER_UNAVAILABLE', 502))).toBe(false)
+    expect(isAgentProviderUnavailableError(null)).toBe(false)
+  })
+
   it('recognizes a run in progress only on the coded 429', () => {
     expect(isAgentRunInProgressError(agentError('AGENT_RUN_IN_PROGRESS', 429))).toBe(true)
     expect(isAgentRunInProgressError(agentError('AGENT_INSTRUCTIONS_TOO_LARGE', 429))).toBe(false)
     expect(isAgentRunInProgressError(agentError('AGENT_RUN_IN_PROGRESS', 400))).toBe(false)
+  })
+})
+
+describe('context window too small for the instructions and tools', () => {
+  const message = new ContextWindowTooSmallError(16_384, 6_500, 17_408).message
+
+  it.each([
+    ['plain stream error text', message],
+    ['serialized envelope', JSON.stringify({ error: message })],
+  ])('recognizes %s', (_label, text) => {
+    const error = new Error(text)
+
+    expect(getChatErrorKind(error)).toBe('context-too-small')
+    expect(isContextWindowTooSmallError(error)).toBe(true)
+    expect(isContextOverflowError(error)).toBe(false)
+    expect(isContentRejectionError(error)).toBe(false)
+  })
+
+  it('leaves an ordinary context overflow alone', () => {
+    const error = new Error('400: prompt is too long: 20000 tokens > 16384 maximum')
+    expect(isContextWindowTooSmallError(error)).toBe(false)
+    expect(isContextOverflowError(error)).toBe(true)
   })
 })
 

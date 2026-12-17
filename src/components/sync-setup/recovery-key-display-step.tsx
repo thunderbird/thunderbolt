@@ -7,11 +7,14 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { clearRecoveryPhrasePending } from '@/lib/recovery-phrase-pending'
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
+import { WizardStep, type WizardStepLayout } from '@/components/ui/wizard-step'
 
 type RecoveryKeyDisplayStepProps = {
+  layout?: WizardStepLayout
   recoveryKey: string
-  onDone: () => void
+  onDone: () => void | Promise<void>
+  isLoading?: boolean
   onConfirmedChange?: (confirmed: boolean) => void
   /** Contextual heading (defaults to the first-device setup copy). */
   title?: string
@@ -25,6 +28,8 @@ export const RecoveryKeyDisplayStep = ({
   onConfirmedChange,
   title,
   description,
+  layout = 'inline',
+  isLoading = false,
 }: RecoveryKeyDisplayStepProps) => {
   const { t } = useLingui()
   // Defaults are the first-device setup copy, translated; callers pass contextual
@@ -35,6 +40,8 @@ export const RecoveryKeyDisplayStep = ({
     t`Write down these 24 words in order and store them somewhere safe. You'll need them to recover your data if you lose access to all your devices. This phrase won't be shown again.`
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [confirmed, setConfirmed] = useState(false)
+  const [isFinishing, startFinishing] = useTransition()
+  const busy = isLoading || isFinishing
 
   const handleCopy = async () => {
     try {
@@ -52,18 +59,41 @@ export const RecoveryKeyDisplayStep = ({
   }
 
   return (
-    <div className="w-full flex flex-col">
-      <div className="text-center space-y-4">
-        <h2 className="text-2xl font-bold">{heading}</h2>
-        <p className="text-muted-foreground">{explanation}</p>
-      </div>
-
-      <div className="pt-5 space-y-4">
+    <WizardStep
+      title={heading}
+      description={explanation}
+      layout={layout}
+      actions={
+        <Button
+          onClick={() =>
+            startFinishing(async () => {
+              try {
+                await navigator.clipboard.writeText('')
+              } catch {
+                // Best-effort clear; awaited so a denied permission lands here, not as an uncaught rejection.
+              }
+              // The single choke point for "the user acknowledged saving a phrase" —
+              // every surface that displays one (setup wizard, migration, revoke
+              // rotation, change-phrase) renders this step, so clearing here can
+              // never be forgotten by a caller.
+              clearRecoveryPhrasePending()
+              await onDone()
+            })
+          }
+          isLoading={busy}
+          disabled={!confirmed}
+          className={layout === 'wizard' ? 'min-w-32' : undefined}
+        >
+          {layout === 'wizard' ? <Trans>Continue</Trans> : <Trans>Done</Trans>}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
         <div role="region" aria-label={t`Recovery phrase`} className="rounded-xl bg-muted p-4">
           <p className="text-sm font-medium leading-relaxed">{recoveryKey}</p>
         </div>
 
-        <Button variant="outline" className="w-full" onClick={handleCopy}>
+        <Button variant="outline" className="w-full" onClick={handleCopy} disabled={busy}>
           {copyState === 'copied' ? (
             <>
               <Check className="size-4 mr-2" />
@@ -84,32 +114,17 @@ export const RecoveryKeyDisplayStep = ({
         )}
 
         <label className="flex items-start gap-3 cursor-pointer">
-          <Checkbox checked={confirmed} onCheckedChange={(v) => handleConfirmedChange(v === true)} className="mt-0.5" />
+          <Checkbox
+            disabled={busy}
+            checked={confirmed}
+            onCheckedChange={(v) => handleConfirmedChange(v === true)}
+            className="mt-0.5"
+          />
           <span className="text-sm">
             <Trans>I have saved my recovery phrase</Trans>
           </span>
         </label>
-
-        <Button
-          className="w-full"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText('')
-            } catch {
-              // Best-effort clear; awaited so a denied permission lands here, not as an uncaught rejection.
-            }
-            // The single choke point for "the user acknowledged saving a phrase" —
-            // every surface that displays one (setup wizard, migration, revoke
-            // rotation, change-phrase) renders this step, so clearing here can
-            // never be forgotten by a caller.
-            clearRecoveryPhrasePending()
-            onDone()
-          }}
-          disabled={!confirmed}
-        >
-          <Trans>Done</Trans>
-        </Button>
       </div>
-    </div>
+    </WizardStep>
   )
 }

@@ -1,7 +1,5 @@
 # End-to-End Encryption
 
-> ⚠️ End-to-end encryption is in **Preview**. It has not yet undergone a cryptography audit and is subject to further refinements.
-
 Thunderbolt encrypts the fields covered by its sync-encryption map before upload and decrypts them locally after download. Coverage is per column; ids, timestamps and other fields outside the map remain readable. Device approval requires trusted code on both devices and a user-verified recipient fingerprint. The web-host, first-adoption and escrow limits are described below and in the threat model.
 
 This document describes **E2EE v2** — the AK/DEK key hierarchy with hybrid post-quantum device envelopes, AAD-bound versioned ciphertext, ECDSA challenge-response device management, and the **data-preserving v1 → v2 migration** — explained from first principles, then grounded in operations, endpoints, and examples. For the sync pipeline internals, see [powersync-sync-middleware.md](powersync-sync-middleware.md); for the adversary model and security claims, see [e2ee-threat-model.md](e2ee-threat-model.md).

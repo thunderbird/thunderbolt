@@ -5,7 +5,7 @@
 // What the native harness reads from the tree Maestro dumps: the screen and the on-screen keyboard. Layout problems
 // come from the web probe injected into every native QA build: the tree has no z-order and leaves out unlabelled
 // boxes, so it can miss a field the keyboard hides and report a cover that is not there. Two rules stay on the
-// tree: Android's behind-keyboard, because the Android WebView never sees the keyboard, and unnamed-control,
+// tree: Android's behind-keyboard, because the web probe cannot see Gboard, and unnamed-control,
 // because the name a screen reader reads comes from the platform's accessibility tree, not from the page.
 
 import platforms from './platforms.json'
@@ -260,8 +260,8 @@ export const keepsProbeLine = (line: string, platform: 'ios' | 'android') => {
 }
 
 /**
- * The Android WebView keeps its full height with the keyboard up, so the probe cannot see the keyboard there; on iOS
- * the probe can. The keyboard is drawn over everything, so the behind-keyboard rule needs no stacking order.
+ * The Android WebView can resize without exposing the keyboard's bounds to the page. Compare the focused
+ * field with Gboard in screen coordinates. The keyboard draws above the app, so no stacking order is needed.
  */
 export const measureNative = (root: NativeNode, platform: 'ios' | 'android'): NativeMeasure => {
   const keyboard = allNodes(root).find(keyboardNode[platform])?.bounds

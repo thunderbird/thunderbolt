@@ -13,7 +13,10 @@ import type {
   orgResourceGrant,
 } from '@/db/schema'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
+import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
+import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
+import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
@@ -111,6 +114,13 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
+      contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
+      // Org skills
+      contract<Same<Wire<Resolved<typeof listOrgSkills>>, OrgSkill[]>>(),
+      contract<Same<Wire<Resolved<typeof createOrgSkill>>, OrgSkill>>(),
+      contract<Same<Wire<Resolved<typeof updateOrgSkill>>, OrgSkill>>(),
+      contract<Same<Static<typeof createOrgSkillBodySchema>, CreateOrgSkillBody>>(),
+      contract<Same<Static<typeof updateOrgSkillBodySchema>, UpdateOrgSkillBody>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),

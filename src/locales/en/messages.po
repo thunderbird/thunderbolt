@@ -334,6 +334,10 @@ msgstr "{agentName} receives this chat and manages its own model connection. Thi
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (hosted, private)"
 
+#: admin/admin-sidebar.tsx
+msgid "{appName} agent"
+msgstr "{appName} agent"
+
 #: src/components/memory-default-notice/memory-default-notice.tsx
 msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
 msgstr "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
@@ -648,6 +652,10 @@ msgstr "⚠ This export was made by a different account ({importSourceEmail}). I
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "3-D chart"
 msgstr "3-D chart"
+
+#: admin/api/error-messages.ts
+msgid "A built-in skill already uses this slug or name. Choose another one."
+msgstr "A built-in skill already uses this slug or name. Choose another one."
 
 #: admin/screens/domains/domain-claim-section.tsx
 #~ msgid "A claim covers {name} only. Subdomains such as mail.{name} are never trusted automatically: add, verify and claim each one on its own."
@@ -3383,6 +3391,7 @@ msgstr "Create project"
 msgid "Create Project"
 msgstr "Create Project"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/search/commands/create-commands.ts
 #: src/skills/skills-view.tsx
@@ -4186,6 +4195,7 @@ msgstr "Edit Model"
 msgid "Edit skill"
 msgstr "Edit skill"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
@@ -5944,6 +5954,10 @@ msgstr "Managed by {managedBy}"
 msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Managed by your deployment — always available, no setup needed."
 
+#: src/skills/skill-detail.tsx
+msgid "Managed by your organization"
+msgstr "Managed by your organization"
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Map chart"
 msgstr "Map chart"
@@ -6029,6 +6043,10 @@ msgstr "Member updated"
 #: admin/screens/members/members-page.tsx
 msgid "Members"
 msgstr "Members"
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Members can no longer use it once their app next loads the organization's skills."
+msgstr "Members can no longer use it once their app next loads the organization's skills."
 
 #: admin/api/audit-action-labels.ts
 msgid "Membership source added"
@@ -7171,6 +7189,8 @@ msgid "Or enter the 8-digit code"
 msgstr "Or enter the 8-digit code"
 
 #: admin/api/audit-action-labels.ts
+#: src/skills/organization-badge.tsx
+#: src/skills/skills-list.tsx
 msgid "Organization"
 msgstr "Organization"
 
@@ -7909,6 +7929,7 @@ msgstr "Remove {person} from {group}?"
 msgid "Remove {removingName} from the waitlist?"
 msgstr "Remove {removingName} from the waitlist?"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
 msgstr "Remove {removingName}?"
@@ -7951,6 +7972,10 @@ msgstr "Remove icon"
 msgid "Remove quote"
 msgstr "Remove quote"
 
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove skill"
+msgstr "Remove skill"
+
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the action filter"
 msgstr "Remove the action filter"
@@ -7986,6 +8011,10 @@ msgstr "Remove the target type filter"
 #: src/components/remove-bridge-dialog.tsx
 msgid "Remove this bridge?"
 msgstr "Remove this bridge?"
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove this skill?"
+msgstr "Remove this skill?"
 
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove your own admin role?"
@@ -9352,6 +9381,7 @@ msgstr "Skill deleted"
 msgid "Skill updated"
 msgstr "Skill updated"
 
+#: admin/admin-sidebar.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -10714,6 +10744,10 @@ msgstr "This sign-in request has expired. Start a new one from your terminal."
 #: src/components/create-item/skill-detail-panel.tsx
 msgid "This skill is no longer in your library."
 msgstr "This skill is no longer in your library."
+
+#: admin/api/error-messages.ts
+msgid "This skill no longer exists."
+msgstr "This skill no longer exists."
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."

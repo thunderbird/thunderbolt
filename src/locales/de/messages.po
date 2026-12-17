@@ -334,6 +334,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (gehostet, privat)"
 
+#: admin/admin-sidebar.tsx
+msgid "{appName} agent"
+msgstr ""
+
 #: src/components/memory-default-notice/memory-default-notice.tsx
 msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
 msgstr "{appName} kann sich dauerhafte Vorlieben und Fakten merken, die Sie teilen. Sie können das jederzeit unter Einstellungen → Gedächtnis deaktivieren."
@@ -648,6 +652,10 @@ msgstr "⚠ Dieser Export wurde von einem anderen Konto erstellt ({importSourceE
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "3-D chart"
 msgstr "3D-Diagramm"
+
+#: admin/api/error-messages.ts
+msgid "A built-in skill already uses this slug or name. Choose another one."
+msgstr ""
 
 #: admin/screens/domains/domain-claim-section.tsx
 #~ msgid "A claim covers {name} only. Subdomains such as mail.{name} are never trusted automatically: add, verify and claim each one on its own."
@@ -3379,6 +3387,7 @@ msgstr "Projekt erstellen"
 msgid "Create Project"
 msgstr "Projekt erstellen"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/search/commands/create-commands.ts
 #: src/skills/skills-view.tsx
@@ -4182,6 +4191,7 @@ msgstr "Modell bearbeiten"
 msgid "Edit skill"
 msgstr "Skill bearbeiten"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/components/create-item/skill-detail-panel.tsx
 #: src/skills/skills-view.tsx
@@ -5940,6 +5950,10 @@ msgstr ""
 msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Von Ihrer Bereitstellung verwaltet – immer verfügbar, keine Einrichtung nötig."
 
+#: src/skills/skill-detail.tsx
+msgid "Managed by your organization"
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Map chart"
 msgstr "Kartendiagramm"
@@ -6024,6 +6038,10 @@ msgstr ""
 #: admin/screens/members/members-filters.tsx
 #: admin/screens/members/members-page.tsx
 msgid "Members"
+msgstr ""
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Members can no longer use it once their app next loads the organization's skills."
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
@@ -7159,6 +7177,8 @@ msgid "Or enter the 8-digit code"
 msgstr "Oder geben Sie den 8-stelligen Code ein"
 
 #: admin/api/audit-action-labels.ts
+#: src/skills/organization-badge.tsx
+#: src/skills/skills-list.tsx
 msgid "Organization"
 msgstr ""
 
@@ -7897,6 +7917,7 @@ msgstr ""
 msgid "Remove {removingName} from the waitlist?"
 msgstr ""
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
 msgstr ""
@@ -7939,6 +7960,10 @@ msgstr "Symbol entfernen"
 msgid "Remove quote"
 msgstr "Zitat entfernen"
 
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove skill"
+msgstr ""
+
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the action filter"
 msgstr ""
@@ -7974,6 +7999,10 @@ msgstr ""
 #: src/components/remove-bridge-dialog.tsx
 msgid "Remove this bridge?"
 msgstr "Diese Bridge entfernen?"
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove this skill?"
+msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove your own admin role?"
@@ -9340,6 +9369,7 @@ msgstr ""
 msgid "Skill updated"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -10702,6 +10732,10 @@ msgstr "Diese Anmeldeanfrage ist abgelaufen. Starten Sie eine neue in Ihrem Term
 #: src/components/create-item/skill-detail-panel.tsx
 msgid "This skill is no longer in your library."
 msgstr "Dieser Skill ist nicht mehr in deiner Bibliothek."
+
+#: admin/api/error-messages.ts
+msgid "This skill no longer exists."
+msgstr ""
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."

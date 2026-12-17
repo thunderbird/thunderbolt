@@ -26,8 +26,19 @@ import { buildDisplayNameToSlug, skillDisplayName, skillMatchesQuery, tokenForSk
  * Agent commands insert their literal `name`.
  */
 export type SlashItem =
-  | { kind: 'skill'; id: string; name: string; label: string; description: string; skill: Skill }
+  | {
+      kind: 'skill'
+      id: string
+      name: string
+      label: string
+      description: string
+      skill: Skill
+      /** The member's organization provides it, read-only. */
+      fromOrganization: boolean
+    }
   | { kind: 'command'; id: string; name: string; label: string; description: string }
+
+const noOrgSkillIds: ReadonlySet<string> = new Set()
 
 /** Position of the in-progress `/slug` (or `@slug`) token at the caret, or `null`. */
 export type SlashState = { tokenStart: number; query: string }
@@ -158,12 +169,15 @@ export const useSlashCommand = ({
   isEnabled,
   agentCommands = [],
   enabled = true,
+  orgSkillIds = noOrgSkillIds,
 }: {
   value: string
   setValue: (v: string) => void
   inputRef: RefObject<HTMLTextAreaElement | null>
   library: Skill[]
   isEnabled: (slug: string) => boolean
+  /** The library rows the member's organization provides, badged in the menu. */
+  orgSkillIds?: ReadonlySet<string>
   /** Commands advertised by the connected ACP agent, shown as external items. */
   agentCommands?: AcpCommand[]
   /** When false, `/` and `@` are ordinary text: no slash state, so the popup
@@ -197,6 +211,7 @@ export const useSlashCommand = ({
           label: skillDisplayName(s),
           description: s.description,
           skill: s,
+          fromOrganization: orgSkillIds.has(s.id),
         }))
       // A skill and an agent command can share a name; the skill wins so the
       // menu doesn't show two identical `/foo` rows.
@@ -213,7 +228,7 @@ export const useSlashCommand = ({
         }))
       return [...skillItems, ...commandItems]
     },
-    [library, isEnabled, agentCommands],
+    [library, isEnabled, agentCommands, orgSkillIds],
   )
   const popupItems = useMemo(() => (slashState ? itemsFor(slashState.query) : []), [slashState, itemsFor])
 

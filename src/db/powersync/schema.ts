@@ -60,6 +60,10 @@ export const localOnlyTables = {
     tableDefinition: tables.orgPoliciesTable,
     options: { localOnly: true },
   } satisfies DrizzleTableWithPowerSyncOptions,
+  org_skills: {
+    tableDefinition: tables.orgSkillsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
 }
 
 /**

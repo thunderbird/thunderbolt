@@ -402,3 +402,12 @@ export const orgPoliciesTable = sqliteTable('org_policies', {
   id: text('id').primaryKey(),
   value: text('value').notNull(),
 })
+
+/** The org's skills. `name` is the slash slug. */
+export const orgSkillsTable = sqliteTable('org_skills', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  label: text('label'),
+  description: text('description'),
+  instruction: text('instruction').notNull(),
+})

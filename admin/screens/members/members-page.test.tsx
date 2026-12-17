@@ -332,6 +332,7 @@ describe('MembersPage', () => {
     await flush()
 
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
     expect(
       screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }),
     ).toBeInTheDocument()

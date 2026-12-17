@@ -70,11 +70,10 @@ export const createOrgUpstreamFetch = (
 }
 
 /**
- * The URL rules for a model provider connection's saved URL: how it may be written (`format`) and where it may be
- * dialled (`pin`). The admin saves it on purpose, and a model server on the organization's own network is the main
- * reason to self-host, so the saved URL's private-network address and plain http there are allowed, unless the
- * operator turned that off (`ORG_PRIVATE_MODEL_URLS_ENABLED=false`). A URL the admin only types, for a test, never
- * gets this: it keeps the strict rules. MCP servers, agents and Haystack keep them too.
+ * The URL rules for a model provider connection's URL, saved or typed for a test: how it may be written
+ * (`format`) and where it may be dialled (`pin`). A model server on the organization's own network is the main
+ * reason to self-host, so the URL's private-network address and plain http are allowed, unless the operator
+ * turned that off (`ORG_PRIVATE_MODEL_URLS_ENABLED=false`). MCP servers, agents and Haystack keep the strict rules.
  */
 export const orgProviderUrlRules = (): { format: OrgUrlOptions; pin: PinOptions } =>
   getSettings().orgPrivateModelUrlsEnabled
@@ -147,7 +146,8 @@ export const orgUpstreamStatusFailure = (status: number): OrgConnectionTestFailu
 /**
  * Check that a provider answers at `url` and takes `key`. A `custom` server may serve `/models`
  * without a key, so a pass there proves only that it is reachable. The reply is a reason code,
- * never the upstream's body. `pinOptions` is the policy for `url`: the provider rules only for a saved URL.
+ * never the upstream's body. `pinOptions` is the policy for `url`: the provider rules for a model provider URL,
+ * saved or typed for a test.
  */
 export const testOrgProviderUpstream = async (
   { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },

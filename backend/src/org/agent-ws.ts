@@ -119,6 +119,8 @@ type OrgAgentSocketState = {
   userId: string | null
   /** The live frames, chained so a prompt held up by its usage-limit lookup is not overtaken by the next frame. */
   forwarding: Promise<void>
+  /** The live frames still waiting for their turn in `forwarding`, held to the pre-connect queue's budget. */
+  waiting: { pending: { length: number }; pendingBytes: number }
 }
 
 /** Stashed on `ws.data`, the upgrade context, so the key is prefixed to stay clear of its fields. */
@@ -374,6 +376,7 @@ export const createOrgAgentWsRoutes = ({
         guard: null,
         userId: null,
         forwarding: Promise.resolve(),
+        waiting: { pending: { length: 0 }, pendingBytes: 0 },
       }
       socketData(ws).__orgAgent = state
 
@@ -490,7 +493,18 @@ export const createOrgAgentWsRoutes = ({
       const text = plainText.success ? plainText.data : JSON.stringify(message)
       if (state.ready && state.agent && state.userId) {
         const userId = state.userId
+        const { waiting } = state
+        const bytes = Buffer.byteLength(text, 'utf-8')
+        // A frame with nothing waiting ahead always joins, so a socket that keeps up sends frames of any allowed size.
+        if (waiting.pending.length > 0 && overflowsPreConnectQueue(waiting, bytes)) {
+          refuse(ws, state, wsCloseCodes.queueOverflow, 'live queue overflow')
+          return
+        }
+        waiting.pending.length += 1
+        waiting.pendingBytes += bytes
         state.forwarding = state.forwarding.then(async () => {
+          waiting.pending.length -= 1
+          waiting.pendingBytes -= bytes
           if ((await state.guard?.check()) && !state.closing) {
             await forwardToAgent(ws, state, text, userId)
           }

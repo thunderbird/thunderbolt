@@ -1064,6 +1064,45 @@ describe('WS /v1/org/agents/ws', () => {
       expect(received).toEqual([promptFrame(1), cancelFrame])
     })
 
+    /** An initialize request carrying `bytes` of padding. */
+    const paddedFrame = (id: number, bytes: number) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method: 'initialize', params: { pad: 'x'.repeat(bytes) } })
+
+    it('closes 4008 when more than 64 frames wait behind a prompt lookup, passing none of them on', async () => {
+      const lookup = Promise.withResolvers<boolean>()
+      const { client } = await openGranted({ usageLimitReached: () => lookup.promise })
+      await request(client, 1, initializeFrame(1))
+      const frames = agent.frames.length
+      const ended = termination(client)
+      client.send(promptFrame(2))
+      // One past the 64 frames allowed to wait.
+      for (const id of Array.from({ length: 65 }, (_, i) => i + 3)) {
+        client.send(initializeFrame(id))
+      }
+
+      expect((await ended).code).toBe(4008)
+      lookup.resolve(false)
+      await Bun.sleep(100)
+      expect(agent.frames.length).toBe(frames)
+    })
+
+    it('closes 4008 when the frames waiting behind a prompt lookup pass 256 KiB, but not for one large frame', async () => {
+      const lookup = Promise.withResolvers<boolean>()
+      const { client } = await openGranted({ usageLimitReached: () => lookup.promise })
+      expect(JSON.parse(await request(client, 1, paddedFrame(1, 300 * 1024))).id).toBe(1)
+      const frames = agent.frames.length
+      const ended = termination(client)
+      client.send(promptFrame(2))
+      for (const id of [3, 4, 5]) {
+        client.send(paddedFrame(id, 100 * 1024))
+      }
+
+      expect((await ended).code).toBe(4008)
+      lookup.resolve(false)
+      await Bun.sleep(100)
+      expect(agent.frames.length).toBe(frames)
+    })
+
     it('answers the prompt with an internal error when the lookup throws, logging only the error name', async () => {
       const { client, logger } = await openGranted({
         usageLimitReached: () => Promise.reject(new Error('secret failure text')),

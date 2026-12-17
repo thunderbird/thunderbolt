@@ -654,6 +654,7 @@ The realm `thunderbolt` is auto-imported from `config/keycloak-realm.json` on fi
 - OIDC client: `thunderbolt-app` (confidential)
 - Self-registration is turned off. An existing realm keeps its old setting after an upgrade, because startup imports skip existing realms; see [Existing bundled realms](../docs/self-hosting/authentication.md#existing-bundled-realms).
 - Demo user: `demo@thunderbolt.io` / `demo`
+- The shared PR preview realm is not re-imported either, so a change to the file needs the same change made by hand there; see [After changing the Keycloak realm file](../docs/internals/development/ci-and-previews.md#after-changing-the-keycloak-realm-file).
 - Admin console at `/admin` on the Keycloak service itself — the images set no `KC_HTTP_RELATIVE_PATH`, so Keycloak serves from the root. Under Docker Compose that is http://localhost:8180/admin. On Kubernetes and Fargate it is reachable through the `auth` hostname when one is configured; the path-based fallback routes only `/realms` (plus `/resources` on Kubernetes and `/auth/*` on the ALB), so without an `auth` hostname use `kubectl port-forward` instead.
 
 ### PowerSync

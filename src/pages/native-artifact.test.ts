@@ -75,6 +75,20 @@ describe('applyArtifactMetrics', () => {
     expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: true, height: 449 })
   })
 
+  it('opens the card after a bounded wait for a page whose height keeps growing, then keeps following it', () => {
+    const id = usePageStore
+      .getState()
+      .ensure({ id: 'page', title: 'Page', source: { kind: 'html', html: '<p>hi</p>' } }, { presentation: 'inline' })
+    for (let read = 1; read <= 5; read += 1) {
+      applyArtifactMetrics(id, { height: 400 + read * 100, error: null }, true)
+      expect(usePageStore.getState().sessions[0].painted).toBe(false)
+    }
+    applyArtifactMetrics(id, { height: 1000, error: null }, true)
+    expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: true, height: 1000 })
+    applyArtifactMetrics(id, { height: 1100, error: null }, true)
+    expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: true, height: 1100 })
+  })
+
   it('never shows the placeholder height once the page is revealed', () => {
     const id = usePageStore
       .getState()

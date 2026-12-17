@@ -29,25 +29,37 @@ export const nativeArtifactDocument = (html: string, nonce: string): string | nu
 export const shouldReadArtifact = (sessionId: string, visible: boolean): boolean =>
   visible || !usePageStore.getState().sessions.find((session) => session.id === sessionId)?.painted
 
+/** How many reads of a view that has not settled are waited out (about three seconds) before its card opens anyway. */
+const maxUnsettledReads = 6
+const unsettledReads = new Map<string, number>()
+
 /**
  * Give a native artifact the height and runtime error its iframe harness would have reported.
  *
  * The first reads of a view can be far off while the page settles into the size the view was given (a reading of
  * 1043 for a page whose content is 449, steady for a second or more). Until a read agrees with the height the view
  * currently has, the card stays collapsed and the view follows the reads, so the reveal happens once, at a height
- * the page confirmed from inside the view.
+ * the page confirmed from inside the view. A page that keeps growing never agrees, so the wait is bounded: after
+ * {@link maxUnsettledReads} reads the card opens at the latest height and keeps following the page from there.
  */
 export const applyArtifactMetrics = (sessionId: string, metrics: NativeArtifactMetrics, inline: boolean) => {
   const store = usePageStore.getState()
   const current = store.sessions.find((session) => session.id === sessionId)
   if (!current) {
+    unsettledReads.delete(sessionId)
     return
   }
   // Zero means the document has not laid out yet; keep the placeholder rather than collapsing the card.
   const height = metrics.height > 0 ? clampArtifactHeight(metrics.height) : current.height
   const patch: Partial<Pick<PageSession, 'height' | 'painted'>> = {}
-  if (!current.painted && Math.abs(height - current.height) <= 1) {
-    patch.painted = true
+  if (!current.painted) {
+    const reads = (unsettledReads.get(sessionId) ?? 0) + 1
+    if (Math.abs(height - current.height) <= 1 || reads >= maxUnsettledReads) {
+      unsettledReads.delete(sessionId)
+      patch.painted = true
+    } else {
+      unsettledReads.set(sessionId, reads)
+    }
   }
   if (inline && Math.abs(height - current.height) > 1) {
     patch.height = height

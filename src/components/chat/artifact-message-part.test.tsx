@@ -13,6 +13,7 @@ import { mockIntersectionObserver } from '@/test-utils/mock-intersection-observe
 import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { ArtifactMessagePart } from './artifact-message-part'
+import { ChatGeneratingContext } from './chat-generating-context'
 import { InlineArtifactCard } from './inline-artifact-card'
 
 type PartOverrides = {
@@ -89,11 +90,14 @@ describe('ArtifactMessagePart', () => {
     expect(container.textContent).toContain('My Artifact')
   })
 
-  it('keeps the very same preview element when the call finishes, so the page is not reloaded', async () => {
+  const bodyRows = (container: HTMLElement) => container.querySelector('.grid')?.className ?? ''
+  const previews = (container: HTMLElement) =>
+    [...container.querySelectorAll('iframe')].filter((frame) => !frame.closest('[data-page-host]'))
+
+  it('shows no preview once the call is complete, and opens the card only when the live page is measured', async () => {
     const html = '<body><h1>Hi</h1></body>'
     const view = renderPart(toolPart({ toolCallId: 'a2c', state: 'input-available', html }))
-    const before = view.container.querySelector('iframe')
-    expect(before).not.toBeNull()
+    expect(previews(view.container)).toHaveLength(0)
     view.rerender(
       <ContentViewProvider>
         <ArtifactMessagePart
@@ -104,37 +108,96 @@ describe('ArtifactMessagePart', () => {
     await act(async () => {
       await getClock().tickAsync(1000)
     })
-    const previews = [...view.container.querySelectorAll('iframe')].filter(
-      (frame) => !frame.closest('[data-page-host]'),
-    )
-    expect(previews).toEqual([before as HTMLIFrameElement])
+    // The live page is loading, out of sight in a collapsed card.
+    expect(usePageStore.getState().sessions).toHaveLength(1)
+    expect(previews(view.container)).toHaveLength(0)
+    expect(bodyRows(view.container)).toContain('grid-rows-[0fr]')
+
+    act(() => usePageStore.getState().update(usePageStore.getState().sessions[0].id, { painted: true, height: 480 }))
+    expect(bodyRows(view.container)).toContain('grid-rows-[1fr]')
+    expect(previews(view.container)).toHaveLength(0)
   })
 
-  it('keeps a static preview of the page until the live renderer has loaded its document', async () => {
-    const { container } = renderPart(toolPart({ toolCallId: 'a2b', state: 'output-available', output: { ok: true } }))
-    await act(async () => {
-      await getClock().tickAsync(1000)
-    })
-    const preview = () =>
-      [...container.querySelectorAll('iframe')].filter((frame) => !frame.closest('[data-page-host]'))
-    expect(preview()).toHaveLength(1)
-    expect(preview()[0].getAttribute('sandbox')).toBe('')
-    act(() => usePageStore.getState().update(usePageStore.getState().sessions[0].id, { painted: true }))
-    expect(preview()).toHaveLength(0)
-  })
-
-  it('keeps the static preview and starts no live renderer while the card is held back', async () => {
-    const page = { id: 'held', title: 'Held', source: { kind: 'html' as const, html: '<body><h1>Hi</h1></body>' } }
-    const { container } = render(
+  it('shows a stand-in of the measured height while the card is held back, then hands over to the live page', async () => {
+    const html = '<body><h1>Hi</h1></body>'
+    const page = { id: 'held', title: 'Held', source: { kind: 'html' as const, html } }
+    const card = (holdLive: boolean) => (
       <ContentViewProvider>
-        <InlineArtifactCard html="<body><h1>Hi</h1></body>" title="Held" page={page} holdLive />
-      </ContentViewProvider>,
+        <InlineArtifactCard html={html} title="Held" page={page} holdLive={holdLive} />
+      </ContentViewProvider>
     )
+    const view = render(card(true))
     await act(async () => {
       await getClock().tickAsync(1000)
     })
-    expect(usePageStore.getState().sessions).toHaveLength(0)
-    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('')
+    const session = () => usePageStore.getState().sessions[0]
+    // Loaded and measured out of sight; nothing is shown yet.
+    expect(session().concealed).toBe(true)
+    // The stand-in is already loading inside the collapsed card, so it is ready when the card opens.
+    expect(previews(view.container)).toHaveLength(1)
+    expect(bodyRows(view.container)).toContain('grid-rows-[0fr]')
+
+    act(() => usePageStore.getState().update(session().id, { painted: true, height: 480 }))
+    expect(bodyRows(view.container)).toContain('grid-rows-[1fr]')
+    expect(previews(view.container)).toHaveLength(1)
+    expect(previews(view.container)[0].getAttribute('sandbox')).toBe('')
+    expect(previews(view.container)[0].parentElement?.style.height).toBe('480px')
+    expect(session().concealed).toBe(true)
+
+    view.rerender(card(false))
+    // The thread is still settling, so the stand-in stays and the live page stays out of sight a moment longer.
+    expect(previews(view.container)).toHaveLength(1)
+    expect(session().concealed).toBe(true)
+    await act(async () => {
+      await getClock().tickAsync(600)
+    })
+    expect(previews(view.container)).toHaveLength(0)
+    expect(session().concealed).toBe(false)
+    expect(bodyRows(view.container)).toContain('grid-rows-[1fr]')
+  })
+
+  it('keeps a finished artifact out of the way while another turn in the chat is generating', async () => {
+    // A native view lags the thread as it scrolls to follow a reply, so every artifact waits for the reply to settle.
+    Object.assign(window, { isTauri: true, __TAURI_OS_PLUGIN_INTERNALS__: { platform: 'macos' } })
+    try {
+      const html = '<body><h1>Hi</h1></body>'
+      const part = toolPart({ toolCallId: 'held', state: 'output-available', output: { ok: true }, html })
+      const view = render(
+        <ContentViewProvider>
+          <ChatGeneratingContext value>
+            <ArtifactMessagePart part={part} />
+          </ChatGeneratingContext>
+        </ContentViewProvider>,
+      )
+      await act(async () => {
+        await getClock().tickAsync(1000)
+      })
+      expect(usePageStore.getState().sessions[0].concealed).toBe(true)
+      view.rerender(
+        <ContentViewProvider>
+          <ChatGeneratingContext value={false}>
+            <ArtifactMessagePart part={part} />
+          </ChatGeneratingContext>
+        </ContentViewProvider>,
+      )
+      await act(async () => {
+        await getClock().tickAsync(600)
+      })
+      expect(usePageStore.getState().sessions[0].concealed).toBe(false)
+    } finally {
+      Reflect.deleteProperty(window, 'isTauri')
+      Reflect.deleteProperty(window, '__TAURI_OS_PLUGIN_INTERNALS__')
+    }
+  })
+
+  it('shows a load error even though the page was never measured', async () => {
+    const { container } = renderPart(toolPart({ toolCallId: 'a2e', state: 'output-available', output: { ok: true } }))
+    await act(async () => {
+      await getClock().tickAsync(1000)
+    })
+    act(() => usePageStore.getState().update(usePageStore.getState().sessions[0].id, { error: 'Boom' }))
+    expect(bodyRows(container)).toContain('grid-rows-[1fr]')
+    expect(container.textContent).toContain('Boom')
   })
 
   it('moves the display slot without replacing the running iframe between inline and sidebar', async () => {

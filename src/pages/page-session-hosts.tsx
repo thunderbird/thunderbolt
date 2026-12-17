@@ -18,7 +18,13 @@ import { useLocalAppUrl } from '@/local-apps/use-local-app-url'
 import { MobilePageHost } from './mobile-page-host'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
-import { applyArtifactMetrics, artifactAddress, nativeArtifactDocument, watchArtifactMetrics } from './native-artifact'
+import {
+  applyArtifactMetrics,
+  artifactAddress,
+  nativeArtifactDocument,
+  shouldReadArtifact,
+  watchArtifactMetrics,
+} from './native-artifact'
 import { parseNativeMetrics } from '@/artifacts/harness-protocol'
 import { preservePageFocus } from './preserve-page-focus'
 
@@ -185,7 +191,7 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     return watchArtifactMetrics(
       async () => parseNativeMetrics(await invoke<string>('browser_artifact_metrics', { label })),
       (metrics) => applyArtifactMetrics(session.id, metrics, inlineRef.current),
-      () => visibleRef.current,
+      () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
   // Creation failed before the document ever showed: let the sandboxed iframe render it as it did before.

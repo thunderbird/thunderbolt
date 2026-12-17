@@ -17,6 +17,8 @@ export type PageSession = {
   nativeLabel?: string
   /** Whether the live renderer has loaded its document, so a placeholder showing the same page can step aside. */
   painted: boolean
+  /** Keep the live view hidden even where it would be drawn: it loads and measures, but the page shows a stand-in. */
+  concealed: boolean
   chatThreadId: string | null
 }
 type PageStore = {
@@ -30,7 +32,9 @@ type PageStore = {
   close: (id: string) => void
   update: (
     id: string,
-    patch: Partial<Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted'>>,
+    patch: Partial<
+      Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted' | 'concealed'>
+    >,
   ) => void
 }
 
@@ -63,6 +67,7 @@ export const usePageStore = create<PageStore>((set, get) => ({
       height: 400,
       error: null,
       painted: false,
+      concealed: false,
       chatThreadId: options.chatThreadId ?? null,
     }
     set((state) => ({

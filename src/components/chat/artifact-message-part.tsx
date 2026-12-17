@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useChatGenerating } from './chat-generating-context'
 import { artifactPageId } from '@/pages/artifact-page-id'
 import { renderHtmlInput, renderHtmlOutput, type RenderHtmlPart } from '@/artifacts/render-html-tool'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,7 @@ type ArtifactMessagePartProps = {
  * call renders nothing here (it stays an ordinary tool call in the group).
  */
 export const ArtifactMessagePart = ({ part, replyStreaming = false }: ArtifactMessagePartProps) => {
+  const chatGenerating = useChatGenerating()
   const { t } = useLingui()
   const artifactId = part.toolCallId
   const input = renderHtmlInput(part as RenderHtmlPart)
@@ -67,7 +69,16 @@ export const ArtifactMessagePart = ({ part, replyStreaming = false }: ArtifactMe
 
   // Live inline card from the moment the call starts (even before any HTML arrives).
   if (streaming) {
-    return <InlineArtifactCard html={awaitingApproval ? '' : html} title={title} streaming />
+    // The preview is only for watching the page being written; once the call is complete the card waits, header
+    // only, while the approved page loads out of sight to be measured.
+    return (
+      <InlineArtifactCard
+        html={html}
+        title={title}
+        streaming
+        composing={part.state === 'input-streaming' && !awaitingApproval}
+      />
+    )
   }
   // Finished but not verified — it stays an ordinary tool call in the group.
   if (!verified) {
@@ -89,7 +100,7 @@ export const ArtifactMessagePart = ({ part, replyStreaming = false }: ArtifactMe
       page={page}
       // A native view is moved by asynchronous calls, so it lags a thread that scrolls as text streams in below it.
       // The preview moves with the page; the live view takes over once the reply has finished.
-      holdLive={replyStreaming && isTauri()}
+      holdLive={(replyStreaming || chatGenerating) && isTauri()}
       /* The session rendering this transcript is the one that produced the
          artifact, so it owns any passage picked out of it. Read at click time
          rather than subscribed to: this is an event handler, and re-rendering

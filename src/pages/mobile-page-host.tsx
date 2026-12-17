@@ -8,7 +8,7 @@ import { mobilePage, measureMobilePage } from './adapters/mobile-page'
 import { pageController } from './page-controller'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
-import { applyArtifactMetrics, artifactAddress, watchArtifactMetrics } from './native-artifact'
+import { applyArtifactMetrics, artifactAddress, shouldReadArtifact, watchArtifactMetrics } from './native-artifact'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
 
 const capabilities = {
@@ -202,15 +202,20 @@ export const MobilePageHost = ({
               : pick
           },
         })
+        // A new view is sized by its first present, and a page laid out before that (a `100vh` layout above all) reads
+        // as whatever the view happened to be. Reading starts once it has its real size.
+        await present()
+        if (!active) {
+          return
+        }
         // The iframe harness reports its own height and errors; a native document is read while it is on screen.
         if (artifact !== null) {
           stopMetrics = watchArtifactMetrics(
             () => mobilePage.measure(label),
             (metrics) => applyArtifactMetrics(session.id, metrics, presentationRef.current === 'inline'),
-            () => visibleRef.current,
+            () => shouldReadArtifact(session.id, visibleRef.current),
           )
         }
-        present()
         await poll()
       } catch (error) {
         // Before the view exists the iframe can still render the artifact, as it did before native views.

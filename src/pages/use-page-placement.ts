@@ -126,7 +126,7 @@ export const usePagePlacement = (session: PageSession, active: boolean) => {
         width: rect.width,
         height: rect.height,
         clip: `inset(${Math.max(0, top - rect.top)}px ${Math.max(0, rect.right - right)}px ${Math.max(0, rect.bottom - bottom)}px ${Math.max(0, left - rect.left)}px)`,
-        visible: !covered && right > left && bottom > top,
+        visible: !covered && !session.concealed && right > left && bottom > top,
       }
       setPlacement((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next))
     }
@@ -171,6 +171,6 @@ export const usePagePlacement = (session: PageSession, active: boolean) => {
       window.removeEventListener('resize', schedule)
       window.visualViewport?.removeEventListener('resize', schedule)
     }
-  }, [session.id, session.presentation, active])
+  }, [session.id, session.presentation, session.concealed, active])
   return placement
 }

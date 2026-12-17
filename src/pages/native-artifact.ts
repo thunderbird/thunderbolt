@@ -25,7 +25,18 @@ export const nativeArtifactDocument = (html: string, nonce: string): string | nu
   return new TextEncoder().encode(wrapped).byteLength <= maxNativeArtifactBytes ? wrapped : null
 }
 
-/** Give a native artifact the height and runtime error its iframe harness would have reported. */
+/** Whether a native artifact's document is worth reading: on screen, or not yet measured (it loads hidden to be sized). */
+export const shouldReadArtifact = (sessionId: string, visible: boolean): boolean =>
+  visible || !usePageStore.getState().sessions.find((session) => session.id === sessionId)?.painted
+
+/**
+ * Give a native artifact the height and runtime error its iframe harness would have reported.
+ *
+ * The first reads of a view can be far off while the page settles into the size the view was given (a reading of
+ * 1043 for a page whose content is 449, steady for a second or more). Until a read agrees with the height the view
+ * currently has, the card stays collapsed and the view follows the reads, so the reveal happens once, at a height
+ * the page confirmed from inside the view.
+ */
 export const applyArtifactMetrics = (sessionId: string, metrics: NativeArtifactMetrics, inline: boolean) => {
   const store = usePageStore.getState()
   const current = store.sessions.find((session) => session.id === sessionId)
@@ -34,10 +45,8 @@ export const applyArtifactMetrics = (sessionId: string, metrics: NativeArtifactM
   }
   // Zero means the document has not laid out yet; keep the placeholder rather than collapsing the card.
   const height = metrics.height > 0 ? clampArtifactHeight(metrics.height) : current.height
-  // An answer means the document was written into the view, so a preview of the same page can step aside. Both
-  // land in one update: the card must never pass through the placeholder height on its way to the measured one.
   const patch: Partial<Pick<PageSession, 'height' | 'painted'>> = {}
-  if (!current.painted) {
+  if (!current.painted && Math.abs(height - current.height) <= 1) {
     patch.painted = true
   }
   if (inline && Math.abs(height - current.height) > 1) {

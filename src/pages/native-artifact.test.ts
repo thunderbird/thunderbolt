@@ -7,7 +7,12 @@ import { wrapArtifactHtml } from '@/artifacts/harness'
 import { artifactCsp } from '@/artifacts/harness-protocol'
 import { clampArtifactHeight, maxArtifactHeightPx, minArtifactHeightPx } from '@/artifacts/constants'
 
-import { applyArtifactMetrics, maxNativeArtifactBytes, nativeArtifactDocument } from './native-artifact'
+import {
+  applyArtifactMetrics,
+  maxNativeArtifactBytes,
+  nativeArtifactDocument,
+  shouldReadArtifact,
+} from './native-artifact'
 import { usePageStore } from './page-store'
 
 describe('nativeArtifactDocument', () => {
@@ -20,6 +25,20 @@ describe('nativeArtifactDocument', () => {
 
   it('hands a document too large for a data URL back to the iframe', () => {
     expect(nativeArtifactDocument('x'.repeat(maxNativeArtifactBytes), 'nonce')).toBeNull()
+  })
+})
+
+describe('shouldReadArtifact', () => {
+  beforeEach(() => usePageStore.setState({ sessions: [], activeId: null }))
+
+  it('reads a hidden artifact until it has been measured, then only while it is on screen', () => {
+    const id = usePageStore
+      .getState()
+      .ensure({ id: 'p', title: 'P', source: { kind: 'html', html: '<p>hi</p>' } }, { presentation: 'inline' })
+    expect(shouldReadArtifact(id, false)).toBe(true)
+    usePageStore.getState().update(id, { painted: true })
+    expect(shouldReadArtifact(id, false)).toBe(false)
+    expect(shouldReadArtifact(id, true)).toBe(true)
   })
 })
 
@@ -44,10 +63,23 @@ describe('clampArtifactHeight', () => {
 describe('applyArtifactMetrics', () => {
   beforeEach(() => usePageStore.setState({ sessions: [], activeId: null }))
 
-  it('marks the page painted and sizes it in one update, so the card never passes through the placeholder height', () => {
+  it('reveals the page only once a read agrees with the height the view has, following the reads until then', () => {
     const id = usePageStore
       .getState()
       .ensure({ id: 'page', title: 'Page', source: { kind: 'html', html: '<p>hi</p>' } }, { presentation: 'inline' })
+    applyArtifactMetrics(id, { height: 1043, error: null }, true)
+    expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: false, height: 1043 })
+    applyArtifactMetrics(id, { height: 449, error: null }, true)
+    expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: false, height: 449 })
+    applyArtifactMetrics(id, { height: 449, error: null }, true)
+    expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: true, height: 449 })
+  })
+
+  it('never shows the placeholder height once the page is revealed', () => {
+    const id = usePageStore
+      .getState()
+      .ensure({ id: 'page', title: 'Page', source: { kind: 'html', html: '<p>hi</p>' } }, { presentation: 'inline' })
+    applyArtifactMetrics(id, { height: 487, error: null }, true)
     const states: Array<{ painted: boolean; height: number }> = []
     const unsubscribe = usePageStore.subscribe((state) => {
       const session = state.sessions[0]
@@ -62,6 +94,7 @@ describe('applyArtifactMetrics', () => {
     const id = usePageStore
       .getState()
       .ensure({ id: 'page', title: 'Page', source: { kind: 'html', html: '<p>hi</p>' } }, { presentation: 'inline' })
+    applyArtifactMetrics(id, { height: 0, error: null }, true)
     applyArtifactMetrics(id, { height: 0, error: null }, true)
     expect(usePageStore.getState().sessions[0]).toMatchObject({ painted: true, height: 400 })
   })

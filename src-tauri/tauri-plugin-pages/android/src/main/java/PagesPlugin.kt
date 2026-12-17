@@ -76,10 +76,21 @@ private fun allowedUrl(value: String): Boolean {
 /** What an artifact's address reads as: it is a document, not a site, and `about:blank` would read as an empty tab. */
 private const val ARTIFACT_ADDRESS = "about:srcdoc"
 
+/**
+ * Holds a page's view. While `passThrough` is set it takes no touches, so a hidden artifact that is still drawing
+ * (and so can be shown without a blank frame) cannot get in the way of what is behind it.
+ */
+class PageContainer(activity: Activity) : FrameLayout(activity) {
+    var passThrough = false
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (passThrough) false else super.dispatchTouchEvent(event)
+}
+
 private class Page(
     val epoch: Long,
     val view: WebView,
-    val container: FrameLayout,
+    val container: PageContainer,
     var currentUrl: String,
     val artifact: Boolean = false,
 ) {
@@ -177,6 +188,12 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         parent.getLocationInWindow(parentPosition)
         val scale = hostView.scale.takeIf { it > 0 } ?: activity.resources.displayMetrics.density
         val clip = bounds.clip ?: PageInsets()
+        // A hidden artifact stays attached, full size and drawing, only transparent and untouchable: Chromium stops
+        // drawing an INVISIBLE or GONE WebView, and rebuilding its surface when it is shown is the blank flash a
+        // loaded artifact showed. Its height is still measured at its real size.
+        val concealed = page.artifact && page.alive && !visible
+        page.container.passThrough = concealed
+        page.container.alpha = if (concealed) 0f else 1f
         // The main view's parent measures children with margins, so a bare ViewGroup.LayoutParams crashes it.
         page.container.layoutParams = FrameLayout.LayoutParams(
             ((bounds.width - clip.left - clip.right) * scale).toInt().coerceAtLeast(1),
@@ -191,7 +208,11 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         page.view.x = (-clip.left * scale).toFloat()
         page.view.y = (-clip.top * scale).toFloat()
         if (page.container.parent !== parent) parent.addView(page.container)
-        page.container.visibility = if (visible && page.alive) View.VISIBLE else View.GONE
+        page.container.visibility = when {
+            !page.alive -> View.GONE
+            visible || page.artifact -> View.VISIBLE
+            else -> View.GONE
+        }
     }
 
     private fun isolatedWebView(profile: String = profileName): WebView {
@@ -219,7 +240,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         check(allowedUrl(url)) { "An HTTP(S) page address is required" }
         val bounds = args.bounds ?: error("Page bounds are required")
         val view = isolatedWebView()
-        val container = FrameLayout(activity).apply { clipChildren = true; clipToPadding = true }
+        val container = PageContainer(activity).apply { clipChildren = true; clipToPadding = true }
         container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val page = Page(args.epoch, view, container, url)
         view.settings.apply {
@@ -309,7 +330,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         val html = args.html ?: error("An HTML document is required")
         val bounds = args.bounds ?: error("Page bounds are required")
         val view = isolatedWebView(artifactProfileName)
-        val container = FrameLayout(activity).apply { clipChildren = true; clipToPadding = true }
+        val container = PageContainer(activity).apply { clipChildren = true; clipToPadding = true }
         container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val page = Page(args.epoch, view, container, ARTIFACT_ADDRESS, artifact = true)
         view.settings.apply {

@@ -3,17 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createArtifactConnection, requestArtifactPage } from '@/artifacts/connection'
+import { clampArtifactHeight } from '@/artifacts/constants'
 import { formatHarnessError, wrapArtifactHtml, wrapArtifactPreviewHtml } from '@/artifacts/harness'
 import { getArtifactHostContext } from '@/artifacts/host-context'
 
 import { cn } from '@/lib/utils'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-/** Height used before the page reports its own, and the floor/ceiling for the reported height. */
+/** Height used before the page reports its own. */
 const defaultAutoHeightPx = 400
-const minAutoHeightPx = 60
-// Ceiling so a page (which knows its own nonce) can't report a huge height and blow out the transcript.
-const maxAutoHeightPx = 20_000
 
 export type SandboxedHtmlFrameProps = {
   /** Complete, self-contained HTML document to render. */
@@ -111,7 +109,7 @@ export const SandboxedHtmlFrame = ({
       hostContext: getArtifactHostContext(),
       onRuntimeError: (error) => onErrorRef.current?.(formatHarnessError(error)),
       onSizeChanged: (height) => {
-        const next = Math.min(maxAutoHeightPx, Math.max(minAutoHeightPx, Math.round(height)))
+        const next = clampArtifactHeight(height)
         heightCallback.current?.(next)
         // Ignore sub-pixel jitter so a self-measuring page can't oscillate.
         setContentHeight((prev) => (prev !== null && Math.abs(prev - next) <= 1 ? prev : next))

@@ -487,7 +487,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
 
     // Eagerly connect the agent + warm its ACP session so the agent commands
     // are populated before the user's first message (not just after a send).
-    useWarmAcpCommands({ id: chatThreadId, selectedAgent, chatThread, projectId })
+    useWarmAcpCommands({ id: chatThreadId, selectedAgent, chatThread })
 
     const {
       setCursorPos,

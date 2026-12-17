@@ -8,13 +8,14 @@ import { useMutation } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import type { PageChrome, PageNavigation } from '@shared/page-protocol'
 import { pageController } from './page-controller'
-import { openUrlPage, usePageStore, type PageSession } from './page-store'
+import { isChatArtifact, openUrlPage, returnChatArtifactsInline, usePageStore, type PageSession } from './page-store'
 import { useSavePage, useSavedPages } from './use-saved-pages'
 import { pageDefinitionForPin } from './page-display'
 import { pagePath } from './page-path'
 import type { SavedPage } from './saved-page'
 import { usePagePicker } from './use-page-picker'
 
+/** Page panel state and handlers: tab selection, navigation, address entry, pinning and the element picker. */
 export const usePagePanelState = ({
   sessionId,
   mode = 'sidebar',
@@ -62,9 +63,17 @@ export const usePagePanelState = ({
       addressRef.current?.select()
     })
   }
+  const closeOrReturn = (target: PageSession) => {
+    // A chat artifact goes back to its thread with its live document intact.
+    if (isChatArtifact(target) && mode !== 'expanded') {
+      usePageStore.getState().present(target.id, 'inline')
+      return
+    }
+    pageController.close(target.id)
+  }
   const closeTab = (id: string) => {
     const next = tabs.find((item) => item.id !== id)
-    pageController.close(id)
+    closeOrReturn(sessions.find((item) => item.id === id)!)
     if (mode === 'expanded') {
       return
     }
@@ -77,10 +86,10 @@ export const usePagePanelState = ({
   const closeAllTabs = () => {
     // Close the selected page last so the expanded presenter navigates once.
     for (const tab of tabs.filter((tab) => tab.id !== session?.id)) {
-      pageController.close(tab.id)
+      closeOrReturn(tab)
     }
     if (session && session.presentation !== 'inline') {
-      pageController.close(session.id)
+      closeOrReturn(session)
     }
     if (mode !== 'expanded') {
       onClose()
@@ -121,6 +130,11 @@ export const usePagePanelState = ({
     } catch {
       /* Mutation exposes the save error below. */
     }
+  }
+  /** Closing the panel sends its chat artifacts back to their thread; expanding keeps the raw close so it moves only the expanded page. */
+  const closePanel = () => {
+    returnChatArtifactsInline()
+    onClose()
   }
   const expand = () => {
     if (session) {
@@ -181,6 +195,7 @@ export const usePagePanelState = ({
     newTab,
     closeTab,
     closeAllTabs,
+    closePanel,
     pinPage,
     unpin,
     runNavigation,

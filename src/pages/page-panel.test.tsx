@@ -64,6 +64,33 @@ it('expands the exact HTML session without mounting another renderer or creating
   expect(usePageStore.getState().sessions[0].presentation).toBe('expanded')
 })
 
+it('sends side-panel chat artifacts back to the thread on close, but expanding moves only the open one', () => {
+  const artifact = (id: string) => ({
+    id,
+    title: id,
+    source: { kind: 'html' as const, html: '<p>hi</p>', artifact: { toolCallId: id, chatThreadId: 'chat' } },
+  })
+  const store = usePageStore.getState()
+  const openId = store.ensure(artifact('open'), { presentation: 'sidebar' })
+  const otherId = store.ensure(artifact('other'), { presentation: 'sidebar' })
+  usePageStore.getState().present(openId, 'sidebar')
+
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: 'Expand page' }))
+  const afterExpand = new Map(usePageStore.getState().sessions.map((session) => [session.id, session.presentation]))
+  expect(afterExpand.get(openId)).toBe('expanded')
+  expect(afterExpand.get(otherId)).toBe('sidebar')
+
+  cleanup()
+  usePageStore.getState().present(openId, 'sidebar')
+  const { onClose } = mount()
+  fireEvent.click(screen.getByRole('button', { name: 'Close browser' }))
+  expect(onClose).toHaveBeenCalledTimes(1)
+  for (const id of [openId, otherId]) {
+    expect(usePageStore.getState().sessions.find((session) => session.id === id)?.presentation).toBe('inline')
+  }
+})
+
 it('pins HTML through the context menu as an app and preserves its snapshot', async () => {
   const id = usePageStore
     .getState()

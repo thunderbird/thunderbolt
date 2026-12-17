@@ -86,7 +86,10 @@ export const ProjectExecutionField = ({
       </DropdownMenu>
       {computer && <p className="break-all text-xs text-muted-foreground">{execution.cwd}</p>}
       <p className="text-xs text-muted-foreground">
-        <Trans>Every chat in this project uses this environment. It cannot be changed after creation.</Trans>
+        <Trans>
+          Chats in this project that use the built-in agent run in this environment, which cannot be changed after
+          creation. Other agents run in their own environment.
+        </Trans>
       </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">

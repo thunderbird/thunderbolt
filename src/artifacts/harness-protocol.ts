@@ -26,6 +26,7 @@
  */
 import { z } from 'zod'
 
+import { clampedString } from '@shared/lib/clamped-string'
 import {
   espCoreMethods,
   espErrorCodes,
@@ -86,6 +87,10 @@ const cspMetaTag = (): string => `<meta http-equiv="Content-Security-Policy" con
 export const formatHarnessError = (error: HarnessError): string =>
   `${harnessErrorLabels[error.reason]}: ${error.message}`
 
+/** The same line for an error a native webview's document reports, which names its text `detail`. */
+export const formatArtifactError = (error: { reason: HarnessErrorReason; detail: string }): string =>
+  formatHarnessError({ reason: error.reason, message: error.detail })
+
 /**
  * What each failure reads as to the user.
  *
@@ -99,6 +104,22 @@ const harnessErrorLabels: Record<HarnessErrorReason, string> = {
   // `null`, so the gesture fails quietly; this is what makes the *cause* visible.
   handler: 'Error answering a host request',
 }
+
+/** What a native webview's host reads from the document, in place of the iframe's ESP notifications. */
+const nativeMetricsSchema = z.object({
+  height: z.number().finite(),
+  error: z
+    .object({
+      reason: z.enum(['exception', 'unhandled-rejection', 'handler']),
+      detail: clampedString(espLimits.runtimeError),
+    })
+    .nullable(),
+})
+export type NativeArtifactMetrics = z.infer<typeof nativeMetricsSchema>
+
+/** Parse the string `native-metrics.js` returns; the page wrote it, so anything off-shape is rejected. */
+export const parseNativeMetrics = (raw: unknown): NativeArtifactMetrics =>
+  nativeMetricsSchema.parse(JSON.parse(z.string().max(8_192).parse(raw)))
 
 /**
  * The ESP guest script, injected as the FIRST script in the artifact document
@@ -133,7 +154,10 @@ const harnessScript = (nonce: string, sessionId: string): string => `<script>
   }
   function notify(method, params) { post({ method: method, params: params }); }
   function reportError(reason, message) {
-    notify(${JSON.stringify(espGuestNotifications.runtimeError)}, { reason: reason, message: String(message || 'Error').slice(0, MAX_MESSAGE) });
+    var text = String(message || 'Error').slice(0, MAX_MESSAGE);
+    // A top-level native webview has no parent to hear the port; its host reads the first error from here.
+    if (!window.__artifactError) { window.__artifactError = { reason: reason, detail: text }; }
+    notify(${JSON.stringify(espGuestNotifications.runtimeError)}, { reason: reason, message: text });
   }
   window.addEventListener('error', function (e) {
     var t = e.target;
@@ -238,33 +262,46 @@ const harnessScript = (nonce: string, sessionId: string): string => `<script>
 })();
 </script>`
 
-/** Splice `injected` markup into the document `<head>` (creating one if absent), before any agent content. */
-const injectIntoHead = (html: string, injected: string): string => {
-  const headMatch = html.match(/<head\b[^>]*>/i)
-  if (headMatch?.index !== undefined) {
-    const at = headMatch.index + headMatch[0].length
-    return html.slice(0, at) + injected + html.slice(at)
+/** Where a leading comment ends, as the HTML parser reads it (including `<!-->`), or -1 when it never closes. */
+const commentEnd = (html: string, start: number): number => {
+  if (html.startsWith('<!-->', start)) {
+    return start + 5
   }
-
-  const htmlMatch = html.match(/<html\b[^>]*>/i)
-  if (htmlMatch?.index !== undefined) {
-    const at = htmlMatch.index + htmlMatch[0].length
-    return html.slice(0, at) + `<head>${injected}</head>` + html.slice(at)
+  if (html.startsWith('<!--->', start)) {
+    return start + 6
   }
+  const closers = ['-->', '--!>'].map((closer) => html.indexOf(closer, start + 4)).filter((index) => index >= 0)
+  return closers.length ? Math.min(...closers) + (html.startsWith('--!>', Math.min(...closers)) ? 4 : 3) : -1
+}
 
-  const doctypeMatch = html.match(/<!doctype[^>]*>/i)
-  if (doctypeMatch?.index !== undefined) {
-    const at = doctypeMatch.index + doctypeMatch[0].length
-    return html.slice(0, at) + injected + html.slice(at)
+/** The offset after the whitespace, comments and doctype that may precede a document without changing how it renders. */
+const prologueEnd = (html: string): number => {
+  let at = html.length - html.trimStart().length
+  while (html.startsWith('<!--', at)) {
+    const end = commentEnd(html, at)
+    if (end < 0) {
+      return at
+    }
+    at = end + (html.length - html.slice(end).trimStart().length - end)
   }
+  const doctype = html.slice(at).match(/^<!doctype[^>]*>/i)
+  return doctype ? at + doctype[0].length : at
+}
 
-  return injected + html
+/**
+ * Splice `injected` markup in before any agent content. It goes at the start of the document, not at the first
+ * textual `<head>`: a script placed ahead of `<head>`, or a `<head>` hidden in a comment or `<textarea>`, must not
+ * run before the policy or leave it inert. A `<meta>` there still lands in the head the parser creates.
+ */
+const injectBeforeContent = (html: string, injected: string): string => {
+  const at = prologueEnd(html)
+  return html.slice(0, at) + injected + html.slice(at)
 }
 
 /**
  * Wrap agent-authored HTML with the network-policy `<meta>` and the
- * error-reporting harness, injected at the very start of `<head>` (created if
- * absent) so the harness runs before any agent script. Used identically for
+ * error-reporting harness, injected before any agent content so the policy
+ * holds and the harness runs before any agent script. Used identically for
  * hidden verification and visible rendering, so what we verify is exactly what
  * we show.
  *
@@ -275,7 +312,7 @@ const injectIntoHead = (html: string, injected: string): string => {
  * without its CSP. Do not add a render path that skips verification.
  */
 export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string, driverSource = ''): string =>
-  injectIntoHead(html, `${cspMetaTag()}${harnessScript(nonce, sessionId)}<script>${driverSource}</script>`)
+  injectBeforeContent(html, `${cspMetaTag()}${harnessScript(nonce, sessionId)}<script>${driverSource}</script>`)
 
 /**
  * Wrap the (partial) HTML for the scripts-off streaming preview: inject ONLY the
@@ -283,4 +320,4 @@ export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string,
  * live preview is bound by the same no-network policy and a streaming artifact
  * cannot beacon out via a subresource (`<img>`, CSS `url()`) before it's verified.
  */
-export const wrapArtifactPreviewHtml = (html: string): string => injectIntoHead(html, cspMetaTag())
+export const wrapArtifactPreviewHtml = (html: string): string => injectBeforeContent(html, cspMetaTag())

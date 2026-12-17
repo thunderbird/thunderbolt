@@ -12,6 +12,7 @@ import { PDFDocument, PDFName, PDFString } from 'pdf-lib'
 import { Key, remote, type ChainablePromiseElement } from 'webdriverio'
 import { z } from 'zod'
 import { browserBannerPrompt, browserBannerReply, browserBannerThinking, fakeProviderReply } from '../fake-provider'
+import { wrapArtifactHtml } from '../../src/artifacts/harness-protocol'
 import type { PageAction, PageSnapshot } from '../../shared/page-protocol'
 import { clickButton, completeSetup } from './setup-wizard'
 
@@ -45,6 +46,67 @@ type NativeBrowserState = {
 
 type NativeBrowserSnapshot = Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabilities'> & {
   capabilities: { nativeInput: boolean; screenshot: boolean }
+}
+
+/** An artifact is a fixed offline document: no Tauri runtime, no network, no navigation, and it keeps its DOM state. */
+const exerciseArtifact = async () => {
+  const label = `sidebar-webview-artifact-${crypto.randomUUID()}`
+  const bounds = { x: 320, y: 120, width: 480, height: 360 }
+  // A real listener makes "offline" falsifiable: the artifact is told to fetch it, and it must never be reached.
+  let reached = 0
+  const listener = createServer((_request, response) => {
+    reached += 1
+    response.writeHead(200, { 'Access-Control-Allow-Origin': '*' }).end('reached')
+  })
+  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done))
+  const address = listener.address()
+  assert(address && typeof address === 'object', 'The control listener should have a port')
+  const source = `<!doctype html><title>Artifact smoke</title><p id="report"></p><p id="document"></p>
+    <script>
+      const leaked = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'].filter(name => name in window)
+      const report = document.getElementById('report')
+      report.textContent = leaked.length ? 'Native runtime leaked' : 'Artifact runtime isolated'
+      fetch('http://127.0.0.1:${address.port}/').then(() => report.textContent += ' network reached', () => report.textContent += ' offline')
+          // A reload would draw a new token, so an unchanged one proves the same live document.
+      // Math.random, not crypto.randomUUID: an artifact document is not a secure context.
+      document.getElementById('document').textContent = 'Document ' + Math.random().toString(36).slice(2)
+    </script>`
+  // The same wrapper the app applies, so the offline policy under test is the shipped one.
+  // The native document has no host connection, so its session id only has to be well-formed.
+  const html = wrapArtifactHtml(source, crypto.randomUUID(), 'native-artifact')
+  await invokeNative('browser_create_artifact', { label, html, bounds, hidden: false })
+  try {
+    const observe = async () =>
+      (await invokeNative('browser_agent_snapshot', { label, screenshot: false })) as NativeBrowserSnapshot
+    await browser.waitUntil(async () => (await observe()).text.includes('offline'), {
+      timeout: 10_000,
+      timeoutMsg: 'The artifact did not render offline',
+    })
+    const rendered = await observe()
+    assert(rendered.text.includes('Artifact runtime isolated'), 'An artifact must not detect or receive Tauri APIs')
+    assert(!rendered.text.includes('network reached'), 'An artifact must not reach the network')
+    assert.equal(((await invokeNative('browser_get_state', { label })) as NativeBrowserState).url, 'about:srcdoc')
+    await assert.rejects(
+      invokeNative('browser_navigate', { label, url: 'https://example.com/' }),
+      /cannot be navigated/,
+      'An artifact is one fixed document',
+    )
+
+    // Moving the native view keeps the live document across a presentation change.
+    const token = /Document [0-9a-z]{6,}/.exec(rendered.text)?.[0]
+    assert(token, 'The artifact should report which document it is')
+    await invokeNative('browser_present', {
+      label,
+      bounds: { ...bounds, y: bounds.y + 40 },
+      clip: { top: 0, right: 0, bottom: 0, left: 0 },
+    })
+    const moved = await observe()
+    assert(moved.text.includes(token), 'Moving an artifact must not reload its document')
+    assert.equal(reached, 0, 'The artifact reached a local listener')
+  } finally {
+    await invokeNative('browser_close', { label })
+    listener.close()
+  }
 }
 
 /** Menus in the composer must hand off to their siblings without stacking. */
@@ -1109,6 +1171,7 @@ try {
     // The native browser does not depend on the setup choice, so one pass covers it.
     await exerciseBrowser()
   }
+  await exerciseArtifact()
   await browser.waitUntil(() => Date.now() - appReadyAt >= 6000, { timeout: 10_000 })
   assert.equal((await (await browser.$('body')).getText()).includes('Update failed'), false)
   if (setup === 'local') {

@@ -18,6 +18,35 @@ pub const APP_COMMANDS: &[&str] = &[
     "stop_oauth_server",
     "install_thunderbolt_cli",
     "retry_webview_after_crash",
+    "browser_create",
+    "browser_create_artifact",
+    "browser_artifact_metrics",
+    "browser_present",
+    "browser_set_visibility",
+    "browser_navigate",
+    "browser_action",
+    "browser_get_state",
+    "browser_close",
+    "browser_agent_snapshot",
+    "browser_agent_action",
+    "browser_begin_agent_action",
+    "browser_cancel_agent_action",
+    "browser_set_picker",
+    "browser_poll_picker",
+    "browser_configure_shortcuts",
+    "browser_resize_update",
+    "browser_resize_drag",
+    "browser_resize_raise",
+    "agent_preview_start",
+    "agent_preview_status",
+    "agent_preview_stop",
+    "agent_pick_workspace",
+    "agent_fs",
+    "agent_cleanup_output_files",
+    "agent_prepare_command",
+    "agent_cancel_command",
+    "agent_forget_command",
+    "agent_exec",
 ];
 
 #[cfg(test)]
@@ -125,6 +154,30 @@ pub(crate) mod tests {
             .unwrap();
         for cmd in APP_COMMANDS {
             assert!(!invoke(main.as_ref(), cmd, "https://example.com/"), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn the_resize_grip_may_only_report_drags() {
+        let app = app();
+        let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let grip = main
+            .as_ref()
+            .window()
+            .add_child(
+                WebviewBuilder::new("browser-resize-handle", WebviewUrl::default()),
+                LogicalPosition::new(0, 0),
+                LogicalSize::new(10, 10),
+            )
+            .unwrap();
+        for cmd in APP_COMMANDS {
+            assert_eq!(
+                invoke(&grip, cmd, LOCAL_URL),
+                *cmd == "browser_resize_drag",
+                "{cmd} in the grip"
+            );
         }
     }
 }

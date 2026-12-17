@@ -2131,6 +2131,10 @@ msgstr "Chats"
 msgid "Chats in a project inherit its instructions."
 msgstr "Los chats de un proyecto heredan sus instrucciones."
 
+#: src/projects/project-execution-field.tsx
+msgid "Chats in this project that use the built-in agent run in this environment, which cannot be changed after creation. Other agents run in their own environment."
+msgstr ""
+
 #: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Check again"
@@ -4915,8 +4919,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/projects/project-execution-field.tsx
-msgid "Every chat in this project uses this environment. It cannot be changed after creation."
-msgstr ""
+#~ msgid "Every chat in this project uses this environment. It cannot be changed after creation."
+#~ msgstr ""
 
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "Every member is an admin"
@@ -11286,8 +11290,8 @@ msgid "This agent asks for a sign-in. Agents that need one aren't supported."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
-msgid "This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project."
-msgstr ""
+#~ msgid "This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This agent no longer exists."

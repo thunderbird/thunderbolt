@@ -118,6 +118,10 @@ Inline JS and CSS run (and may `eval`) and `data:`/`blob:` media loads;
 everything else is denied. `connect-src` inherits `default-src 'none'`: no
 `fetch`, XHR or WebSocket.
 
+### Native webview (desktop and mobile)
+
+On Tauri the visible artifact is a native webview, not an iframe (see [unified pages](unified-pages.md)). It receives the same `wrapArtifactHtml` output as verification, so the CSP is identical. Streaming previews, verification and the chat-thread preview still use the iframe.
+
 ### iframe sandbox
 
 `allow-scripts`, never `allow-same-origin`: together they would hand the page

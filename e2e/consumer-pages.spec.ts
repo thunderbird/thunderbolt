@@ -123,6 +123,13 @@ test('the same artifact keeps DOM state through inline, sidebar and expanded pre
   await expect(page.locator('[data-page-panel]')).toHaveCount(0)
   await expect.poll(async () => (await page.locator('#content-view').boundingBox())?.width).toBeLessThan(1)
   await expect(iframe).toHaveAttribute('data-retained-frame', marker)
+  // Closing the panel returns the artifact to its thread without a "Show inline" step.
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click()
+  await expect(page.locator('[data-page-panel]')).toBeVisible()
+  await page.locator('[data-page-panel]').getByRole('button', { name: 'Close browser', exact: true }).click()
+  await expect(page.locator('[data-page-panel]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show inline', exact: true })).toHaveCount(0)
+  await expect(iframe).toHaveAttribute('data-retained-frame', marker)
   await page.getByRole('button', { name: 'Open in side panel', exact: true }).click()
   // Frame locators track the inner button; the outer frame must also finish sliding into place.
   await iframe.click({ trial: true })
@@ -458,7 +465,9 @@ test('project creation fixes its environment while standalone chats keep the env
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Fixed environment')
   await expect(dialog.getByRole('button', { name: 'Project environment', exact: true })).toHaveText('Local sandbox')
   await expect(
-    dialog.getByText('Every chat in this project uses this environment. It cannot be changed after creation.'),
+    dialog.getByText(
+      'Chats in this project that use the built-in agent run in this environment, which cannot be changed after creation. Other agents run in their own environment.',
+    ),
   ).toBeVisible()
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page).toHaveURL(/\/chats\/new\?projectId=/)

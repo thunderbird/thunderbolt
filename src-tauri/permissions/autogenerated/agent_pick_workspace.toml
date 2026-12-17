@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-pick-workspace"
+description = "Enables the agent_pick_workspace command without any pre-configured scope."
+commands.allow = ["agent_pick_workspace"]
+
+[[permission]]
+identifier = "deny-agent-pick-workspace"
+description = "Denies the agent_pick_workspace command without any pre-configured scope."
+commands.deny = ["agent_pick_workspace"]

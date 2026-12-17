@@ -18,6 +18,7 @@ export class ProjectAgentUnavailableError extends Error {
   }
 }
 
+/** Recognizes the project-agent rejection, including one that crossed a boundary that kept only its name or message. */
 export const isProjectAgentUnavailableError = (error?: Error | null): boolean =>
   error?.name === 'ProjectAgentUnavailableError' || error?.message === projectAgentUnavailableMessage
 

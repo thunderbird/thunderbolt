@@ -15,6 +15,7 @@ import { pagePath } from './page-path'
 import type { SavedPage } from './saved-page'
 import { usePagePicker } from './use-page-picker'
 
+/** Page panel state and handlers: tab selection, navigation, address entry, pinning and the element picker. */
 export const usePagePanelState = ({
   sessionId,
   mode = 'sidebar',

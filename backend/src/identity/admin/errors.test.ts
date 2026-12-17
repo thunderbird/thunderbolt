@@ -36,6 +36,7 @@ describe('toAdminErrorResponse', () => {
     ['LINK_REVIEW_RESOLVED', 409],
     ['LINK_REVIEW_SELF', 409],
     ['LINK_REVIEW_RECORD_EXISTS', 409],
+    ['INVITATION_MEMBER_UNAVAILABLE', 409],
   ] as const)('maps AdmissionError %s to %i', (code, status) => {
     expect(toAdminErrorResponse(new AdmissionError(code))).toEqual({ status, body: { code } })
   })
@@ -49,6 +50,16 @@ describe('toAdminErrorResponse', () => {
       status: 409,
       body: { code: 'CONNECTION_NAME_TAKEN' },
     })
+    expect(toAdminErrorResponse(uniqueViolation({ constraint: 'org_skill_org_id_name_uidx' }))).toEqual({
+      status: 409,
+      body: { code: 'ORG_SKILL_NAME_TAKEN' },
+    })
+    for (const constraint of ['org_resource_grant_local_unique', 'org_resource_grant_scim_unique']) {
+      expect(toAdminErrorResponse(uniqueViolation({ constraint }))).toEqual({
+        status: 409,
+        body: { code: 'ORG_GRANT_EXISTS' },
+      })
+    }
     expect(toAdminErrorResponse(uniqueViolation({ constraint: 'some_other_unique' }))).toBeNull()
     expect(toAdminErrorResponse(new Error('boom'))).toBeNull()
   })

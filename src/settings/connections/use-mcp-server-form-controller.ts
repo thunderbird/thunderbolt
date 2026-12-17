@@ -18,13 +18,13 @@ import {
 } from '@/dal'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import type { useAddServerForm } from '@/hooks/use-add-server-form'
+import { mcpServerFormGates, urlEnterAction } from '@/hooks/mcp-server-form-gates'
 import type { useMcpServerOAuth } from '@/hooks/use-mcp-server-oauth'
 import type { StoredCredentialType } from '@/lib/mcp-auth/auth-decision'
 import { fireAndForgetSelfEnrollment } from '@/lib/iroh-enrollment'
 import { parseMcpServersConfig, type ParsedMcpServer } from '@/lib/mcp-config-import'
 import type { useMCP } from '@/lib/mcp-provider'
 import type { MCPTransportType } from '@/lib/mcp-transport'
-import { validateMcpServerUrl } from '@/lib/mcp-url-validation'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
 import type { McpServer } from '@/types'
 import type { AddServerMode } from './mcp-server-form'
@@ -96,11 +96,9 @@ export const useMcpServerFormController = ({
       authMethod: mcpAuthMethods[credentialType],
       ...(count && count > 1 && { count }),
     })
-  const { url, isIroh, token, testResult, resolveServerName } = form
-  const urlValidation = !isIroh && url ? validateMcpServerUrl(url) : null
-  const isUrlReady = Boolean(url) && urlValidation?.ok === true
-  const isSaveReady = isIroh ? resolveServerName().length > 0 : isUrlReady
-  const isEditProbeWaived = isIroh || !form.hasConnectionEdits || form.isClearingBearerOnly || form.isOAuthEdit
+  const { url, isIroh, token, resolveServerName } = form
+  const gates = mcpServerFormGates(form)
+  const { urlValidation, isUrlReady, isSaveReady, isEditProbeWaived } = gates
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => updateMcpServerEnabled(db, id, enabled),
@@ -369,24 +367,10 @@ export const useMcpServerFormController = ({
       return
     }
     event.preventDefault()
-    if (isIroh && !form.editingServerId) {
-      void add()
-      return
-    }
-    if (form.editingServerId && isSaveReady && isEditProbeWaived) {
-      void update()
-      return
-    }
-    if (testResult.kind === 'idle' && isUrlReady) {
-      void form.testConnection()
-      return
-    }
-    if (testResult.kind === 'success') {
-      void (form.editingServerId ? update() : add())
-      return
-    }
-    if (testResult.kind === 'needs-oauth' && !form.editingServerId) {
-      void addAndAuthorize()
+    const actions = { add, update, test: form.testConnection, 'add-and-authorize': addAndAuthorize }
+    const action = urlEnterAction(form, gates)
+    if (action) {
+      void actions[action]()
     }
   }
 

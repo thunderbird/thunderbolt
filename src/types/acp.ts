@@ -24,6 +24,8 @@ import type { ChatThread, Model, SaveMessagesFunction } from '@/types'
 import type { AgentTransport, AgentType } from '@shared/acp-types'
 import type { CompactionCheckpoint, CompactionStatus } from '@shared/agent-core'
 import type { AcpCompaction, AcpSessionEvent } from '@/acp/compaction'
+import type { OrgAgentCategory } from '@shared/org-agents'
+import type { OrgResourceOrigin } from '@shared/org-resources'
 
 /** Capabilities advertised by an ACP agent on `initialize`. Stored on the
  *  adapter so the connect logic can branch on `loadSession` and future
@@ -65,6 +67,10 @@ export type Agent = {
   enabled: 0 | 1
   deletedAt: string | null
   userId: string | null
+  /** Set only on an org agent: what of the member's own (skills) its sessions get. */
+  orgCategory?: OrgAgentCategory
+  /** Set only on an org agent: who provides it. */
+  orgOrigin?: OrgResourceOrigin
 }
 
 /** Per-request context handed to `AgentAdapter.fetch`. Carries everything the

@@ -5,7 +5,7 @@
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { agentAcceptsAttachments, isAgentAvailable as isAgentAvailable_default } from '@/acp/agent-availability'
 import { preloadAgentConnection } from '@/acp/adapter-cache'
-import { useCurrentChatSession } from '@/chats/chat-store'
+import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
 import { usePendingQuotes, usePendingQuotesStore } from '@/chats/pending-quotes-store'
 import { mergeIntoDraft, useConsumePendingPrompt } from '@/chats/pending-prompt-store'
 import { useCreateItem } from '@/components/create-item/context'
@@ -41,6 +41,7 @@ import { useWarmAcpCommands as useWarmAcpCommands_default } from '@/chats/use-wa
 import {
   useEnabledSkills as useEnabledSkills_default,
   useLibrarySkills as useLibrarySkills_default,
+  useOrgSkills as useOrgSkills_default,
 } from '@/skills/use-skills'
 import { type AttachmentData, type Model, type Skill } from '@/types'
 import { useChat as useChat_default } from '@ai-sdk/react'
@@ -93,7 +94,11 @@ import { isBuiltInAgent } from '@/defaults/agents'
 import { selectOfferedSkillRows, skillInstructionLength } from '@/defaults/skills'
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { selectOperatorAppName } from '@/lib/branding-selectors'
+import { composerSkillRows } from '@/skills/composer-skill-rows'
+import { unshadowedOrgSkills } from '@/skills/org-skills'
+import { isModelReady } from '@/settings/models/model-policy'
 import { useModelNeedsSetup } from './use-model-needs-setup'
+import { usePersonalModelsAllowed } from '@/org/model-policies'
 import { ComposerAlert } from './composer-alert'
 import { ImageSupportNotice } from './image-support-notice'
 import { useImageSupportCheck as useImageSupportCheck_default } from './use-image-support-check'
@@ -224,6 +229,7 @@ type ChatPromptInputProps = {
   useIsMobile?: typeof useIsMobile_default
   useLibrarySkills?: typeof useLibrarySkills_default
   useEnabledSkills?: typeof useEnabledSkills_default
+  useOrgSkills?: typeof useOrgSkills_default
   /** Inject for tests that need to drive the unavailable-agent fallback. */
   isAgentAvailable?: typeof isAgentAvailable_default
   useImageSupportCheck?: typeof useImageSupportCheck_default
@@ -246,6 +252,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       useIsMobile = useIsMobile_default,
       useLibrarySkills = useLibrarySkills_default,
       useEnabledSkills = useEnabledSkills_default,
+      useOrgSkills = useOrgSkills_default,
       isAgentAvailable = isAgentAvailable_default,
       useImageSupportCheck = useImageSupportCheck_default,
       useWarmAcpCommands = useWarmAcpCommands_default,
@@ -295,31 +302,46 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const summaryView = useCompactionSummaryState(messages)
 
     const { skills: storedSkills } = useLibrarySkills()
+    const { orgSkills, orgSkillIds } = useOrgSkills()
     // The Office skills teach the built-in agent's `run_office_script`, which a model without tools and every other
     // agent lack. The send paths leave them out there, so the menu, the highlight, the token estimate and the pinned
     // chips do too. Where they are offered, an Office row owns its name, as it does on the send path.
     const officeSkillsUsable = isBuiltInAgent(selectedAgent) && selectedModel.toolUsage !== 0
     // A rebranded deployment does not offer About Thunderbolt, as on the send path.
     const keepsThunderboltName = useConfigStore((state) => selectOperatorAppName(state.config) === undefined)
+    // Org skills reach the built-in agent only; a member's own skill keeps its slug and its name.
     const library = useMemo(
-      () => selectOfferedSkillRows(storedSkills, officeSkillsUsable, keepsThunderboltName),
-      [keepsThunderboltName, officeSkillsUsable, storedSkills],
+      () =>
+        selectOfferedSkillRows(
+          composerSkillRows({
+            agent: selectedAgent,
+            personalSkills: storedSkills,
+            orgSkills: unshadowedOrgSkills(storedSkills, orgSkills),
+          }),
+          officeSkillsUsable,
+          keepsThunderboltName,
+        ),
+      [keepsThunderboltName, officeSkillsUsable, storedSkills, orgSkills, selectedAgent],
     )
-    const librarySkillIds = useMemo(() => new Set(library.map(({ id }) => id)), [library])
+    // A sealed org agent takes none of the member's skills, so the composer offers none: no skills bar,
+    // no highlight, no skill rows in the slash menu. The agent's own commands stay.
+    const isSealedAgent = selectedAgent.orgCategory === 'sealed'
+    const offeredLibrary = useMemo(() => (isSealedAgent ? [] : library), [isSealedAgent, library])
+    const librarySkillIds = useMemo(() => new Set(offeredLibrary.map(({ id }) => id)), [offeredLibrary])
     const { isEnabled } = useEnabledSkills()
     // Minimal mode treats `/` as ordinary text: no popup, token resolution,
     // highlighting or token-aware editing (resolution is gated in
     // `resolveSkillTokenInstructions`).
     const minimalMode = useConfigCapability(selectMinimalMode)
     const configSettled = useConfigStore(selectConfigSettled)
-    const skillBySlug = useMemo(() => new Map(library.map((s) => [s.name, s])), [library])
+    const skillBySlug = useMemo(() => new Map(offeredLibrary.map((s) => [s.name, s])), [offeredLibrary])
     // Display-title → slug, for the whole library (disabled skills still
     // highlight as amber chips). The composer shows `/Daily Brief`; the model
     // and stored message get `/daily-brief` via send-time normalization.
-    const displayNameToSlug = useMemo(() => buildDisplayNameToSlug(library), [library])
+    const displayNameToSlug = useMemo(() => buildDisplayNameToSlug(offeredLibrary), [offeredLibrary])
     const enabledSlugs = useMemo(
-      () => new Set(library.filter((s) => isEnabled(s.id)).map((s) => s.name)),
-      [library, isEnabled],
+      () => new Set(offeredLibrary.filter((s) => isEnabled(s.id)).map((s) => s.name)),
+      [offeredLibrary, isEnabled],
     )
     const isValidSkillSlug = useCallback((slug: string) => enabledSlugs.has(slug), [enabledSlugs])
 
@@ -407,6 +429,8 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // it, or the user switched) stay visible so they can be removed, but hold the send.
     const queuedAttachmentsBlockSend = !acceptsAttachments && attachments.length > 0
     const modelNeedsSetup = useModelNeedsSetup()
+    const personalModelsAllowed = usePersonalModelsAllowed()
+    const usableModelExists = useChatStore((state) => state.models.some((model) => isModelReady(model)))
     const sendBlocked = imageSupportBlocksSend || queuedAttachmentsBlockSend || modelNeedsSetup
     // Deferred callers such as runSkill must read the latest draft, including
     // text restored after their callback was created.
@@ -479,10 +503,11 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       value: input,
       setValue: setInput,
       inputRef: textareaRef,
-      library,
+      library: offeredLibrary,
       isEnabled: isValidSkillSlug,
       agentCommands,
       enabled: !minimalMode,
+      orgSkillIds,
     })
 
     const addSkillChip = useCallback(
@@ -548,6 +573,8 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // once during render and clear the state via `navigate(replace)` so
     // back/forward doesn't re-trigger; the ref guard keeps StrictMode's
     // double-render from inserting the token twice.
+    // A sealed agent takes no skill, so its request is consumed and dropped: kept, it would insert
+    // the chip later, once the member switches to another agent.
     const consumedRunSkillRef = useRef<string | null>(null)
     const runSkill = minimalMode ? undefined : (location.state as { runSkill?: string } | null)?.runSkill
     if (!runSkill) {
@@ -556,8 +583,11 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       consumedRunSkillRef.current = runSkill
       // Defer setState until after render to avoid setState-in-render warnings.
       queueMicrotask(() => {
-        addSkillChip(runSkill)
         navigate(location.pathname, { replace: true, state: {} })
+        if (isSealedAgent) {
+          return
+        }
+        addSkillChip(runSkill)
         const resolved = skillBySlug.get(runSkill)
         if (resolved) {
           trackSkillEvent('skill_used', { via: 'settings-nav' })
@@ -608,7 +638,10 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // and the send-time resolver in `ai/fetch.ts` resolve tokens through the
     // same helper (`resolveSkillTokenSkills`), so a future change to
     // resolution semantics moves both surfaces together.
-    const enabledSkills = useMemo(() => library.filter((skill) => isEnabled(skill.id)), [library, isEnabled])
+    const enabledSkills = useMemo(
+      () => offeredLibrary.filter((skill) => isEnabled(skill.id)),
+      [offeredLibrary, isEnabled],
+    )
 
     // Estimate the token cost of resolved skill instructions and pending
     // quote passages so the overflow modal fires correctly when /name tokens
@@ -1071,7 +1104,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           <div className="pointer-events-none absolute inset-x-0 bottom-full flex flex-col">
             {/* Pinning is a new-chat affordance. Unmount its queries once the
                 thread starts; the composer owns ongoing skill insertion. */}
-            {messages.length === 0 && (
+            {messages.length === 0 && !isSealedAgent && (
               <div className="pointer-events-auto pb-2">
                 <ChatSkillsBar
                   onAddToChat={handleAddChipFromBar}
@@ -1091,7 +1124,12 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
                   <Trans>{agentName} can&apos;t take attachments. Remove the attached files to send.</Trans>
                 </ComposerAlert>
               )}
-              {modelNeedsSetup && (
+              {modelNeedsSetup && !personalModelsAllowed && !usableModelExists && (
+                <ComposerAlert key="model-needs-admin" tone="info">
+                  <Trans>Your organization hasn&apos;t given you a model yet. Ask your administrator.</Trans>
+                </ComposerAlert>
+              )}
+              {modelNeedsSetup && personalModelsAllowed && (
                 <ComposerAlert key="model-needs-setup" tone="info">
                   <Trans>
                     <button
@@ -1188,9 +1226,9 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             // Empty + idle composer shows the voice-mode trigger in the send slot (swaps back to Send
             // once there's input); withheld in minimal mode and until config settles.
             emptyStateAction={minimalMode || !configSettled ? undefined : <VoiceModeButton onStart={voice.start} />}
-            // No overlay at all in minimal mode: its presence makes the textarea text transparent.
+            // No overlay in minimal mode or for a sealed agent: its presence makes the textarea text transparent.
             renderOverlay={
-              minimalMode
+              minimalMode || isSealedAgent
                 ? undefined
                 : (value) =>
                     renderHighlightedSkillTokens(value, classifySkill, {

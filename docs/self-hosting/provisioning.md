@@ -67,7 +67,7 @@ A member managed by a connection that has an SSO side signs in through SSO only:
 
 **Revocation is not a remote wipe.** A revoked device clears its local data the next time it reaches the server. A device that stays offline keeps what it has.
 
-Retained data after `DELETE` is readable only by the person, with their recovery phrase or passkey, unless [organizational key escrow](./configuration.md#organizational-key-escrow) is on; see [Devices and Accounts](../admin/devices.md#organizational-key-escrow) for what escrow changes. Only an admin can delete a removed member's data for good, with **Delete** in their page's ⋯ menu (`DELETE /v1/admin/members/:userId`).
+Retained data after `DELETE` is readable only by the person, with their recovery phrase or passkey, unless [organizational key escrow](./configuration.md#organizational-key-escrow) is on; see [Devices and Accounts](../admin/devices.md#organizational-key-escrow) for what escrow changes. Only an admin can delete a member's data for good, a removed member or an active local one (not one the identity provider still manages), with **Delete** in their page's ⋯ menu (`DELETE /v1/admin/members/:userId`).
 
 ## Collisions and the review queue
 

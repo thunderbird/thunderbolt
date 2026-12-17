@@ -16,6 +16,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSidebarResize } from '@/hooks/use-sidebar-resize'
 import { mergeButtonRefs } from '@/lib/merge-button-refs'
+import { isMacDesktop } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import {
   type ComponentProps,
@@ -55,6 +56,13 @@ const sidebarKeyboardShortcut = 'b'
 //* new constants for sidebar resizing
 const minSidebarWidth = '14rem'
 const maxSidebarWidth = '22rem'
+
+// The macOS app's sidebar header also holds the space for the traffic lights,
+// so its row (traffic lights, collapse toggle, Search, and the Chats/Settings/
+// Admin toggle) needs ~276px. Default and minimum widths there are raised so
+// the toggle never overflows the sidebar.
+const macDesktopSidebarWidth = '18rem'
+const macDesktopMinSidebarWidth = '17.5rem'
 
 type SidebarContextProps = {
   state: 'expanded' | 'collapsed'
@@ -109,7 +117,7 @@ const SidebarProvider = forwardRef<
       className,
       style,
       children,
-      defaultWidth = sidebarWidth,
+      defaultWidth = isMacDesktop() ? macDesktopSidebarWidth : sidebarWidth,
       ...props
     },
     ref,
@@ -404,7 +412,7 @@ const SidebarRail = forwardRef<
     onToggle: toggleSidebar,
     currentWidth: width,
     isCollapsed: state === 'collapsed',
-    minResizeWidth: minSidebarWidth,
+    minResizeWidth: isMacDesktop() ? macDesktopMinSidebarWidth : minSidebarWidth,
     maxResizeWidth,
     setIsDraggingRail,
     widthCookieName: 'sidebar:width',

@@ -5,7 +5,7 @@
 import JSZip from 'jszip'
 import { closeImportResult, importResult, resultCount } from './import-backup'
 import { expect, test } from './test'
-import { loginViaEmailCode } from './helpers'
+import { loginViaEmailCode, openSidebarOnMobile } from './helpers'
 
 const conversation = (id: string, title: string) => ({
   id,
@@ -52,6 +52,7 @@ test('previews, cancels, reselects and imports split ChatGPT files', async ({ pa
   await expect(resultCount(page, 'Messages')).toHaveText('4')
   await closeImportResult(page)
   await page.goto('/')
+  await openSidebarOnMobile(page)
   await page.getByText('ChatGPT imported one', { exact: true }).click()
   await expect(page.getByText('Import test question', { exact: true })).toBeVisible()
   await expect(page.getByText('Import test answer', { exact: true })).toBeVisible()
@@ -108,6 +109,7 @@ test('imports a ZIP export with split files and ignores other archive contents',
   await expect(resultCount(page, 'Messages')).toHaveText('4')
   await closeImportResult(page)
   await page.goto('/')
+  await openSidebarOnMobile(page)
   await page.getByText('ZIP imported chat', { exact: true }).click()
   await expect(page.getByText('Import test answer', { exact: true })).toBeVisible()
   await page.reload()
@@ -183,6 +185,7 @@ test('imports uploaded images and documents, and images ChatGPT generated, from 
   await expect(resultCount(page, 'Files imported')).toHaveText('3')
   await closeImportResult(page)
   await page.goto('/')
+  await openSidebarOnMobile(page)
   await page.getByText('ChatGPT media chat', { exact: true }).click()
   await expect(page.getByText('Here is your cat', { exact: true })).toBeVisible()
   for (const name of ['photo.png', 'report.pdf', '0d9c2f.png']) {

@@ -10,9 +10,9 @@ import { t } from 'elysia'
 import { createAdminRoutes } from '../admin-macro'
 import { pageQuery } from './pagination'
 import { timestampCursor } from './route-helpers'
-import { approveWaitlistRequest, listWaitlistRequests } from './waitlist'
+import { approveWaitlistRequest, listWaitlistRequests, removeWaitlistRequest } from './waitlist'
 
-/** The waitlist: pending requests, and approving one. */
+/** The waitlist: pending requests, and approving or removing one. */
 export const createWaitlistAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('waitlist-admin-routes', auth, database)
     .get(
@@ -34,5 +34,13 @@ export const createWaitlistAdminRoutes = (auth: Auth, database: typeof DbType) =
           // The email goes out in the approving admin's language.
           locale: resolveEmailLocale(request.headers.get('X-App-Language')),
         }),
+      { params: t.Object({ requestId: t.String({ maxLength: 255 }) }) },
+    )
+    .delete(
+      '/admin/waitlist/:requestId',
+      async ({ params, user, set }) => {
+        await removeWaitlistRequest(database, { id: params.requestId, actorId: user.id })
+        set.status = 204
+      },
       { params: t.Object({ requestId: t.String({ maxLength: 255 }) }) },
     )

@@ -4,7 +4,7 @@
 
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import type { SharedModel } from '../../../shared/defaults/models.ts'
+import type { SharedModel } from '../../../shared/models.ts'
 import { formatTurnError } from '../ui/render.ts'
 import { appVersionGateResponse } from '../update/test-fixtures.ts'
 import {
@@ -76,6 +76,38 @@ describe('createManagedDirectBinding — generic managed model', () => {
       url: 'https://api.test/v1/chat/completions',
       body: { model: 'future-direct-fixture' },
     })
+  })
+
+  test('sends an admin row on an Anthropic connection over Messages, naming the row', async () => {
+    const requests: { readonly url: string; readonly headers: Headers }[] = []
+    const orgAnthropicModel: SharedModel = { ...futureDirectModel, model: 'claude-org-fixture', vendor: 'anthropic' }
+    const messagesStream = [
+      'event: message_start',
+      `data: ${JSON.stringify({ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-org-fixture', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } })}`,
+      '',
+      'event: message_stop',
+      'data: {"type":"message_stop"}',
+      '',
+      '',
+    ].join('\n')
+    const binding = await createManagedDirectBinding({
+      supportsImages: false,
+      credential: patCredential(),
+      model: orgAnthropicModel,
+      observeResponse: async () => {},
+      fetchFn: async (input, init) => {
+        requests.push({ url: requestUrl(input), headers: new Headers(init?.headers) })
+        return new Response(messagesStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      },
+    })
+
+    await runBinding(binding)
+
+    expect(binding.providerId).toBe('thunderbolt')
+    expect(binding.piModel).toMatchObject({ id: 'claude-org-fixture', provider: 'thunderbolt', input: ['text'] })
+    expect(requests.map(({ url }) => url)).toEqual(['https://api.test/v1/chat/v1/messages'])
+    expect(requests[0]?.headers.get('x-inference-model-id')).toBe(orgAnthropicModel.id)
+    expect(requests[0]?.headers.get('x-api-key')).toBe('environment-pat')
   })
 
   test.each([[true, ['text', 'image']], [false, ['text']]] as const)('maps supportsImages %s to the Pi input', async (supportsImages, input) => {

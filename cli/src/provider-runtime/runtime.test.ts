@@ -5,7 +5,7 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { ImageSupport, SharedModel } from '../../../shared/defaults/models.ts'
+import type { ImageSupport, SharedModel } from '../../../shared/models.ts'
 import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import type { CliDeviceMetadata } from '../auth/account-client.ts'
 import { createCredentialedFetch, type CredentialResponseObserver } from '../agent/credentialed-fetch.ts'
@@ -933,6 +933,17 @@ describe('ProviderRuntime one-producer managed dispatch', () => {
       code: 'model-not-found',
     })
     expect(calls).toMatchObject({ byok: 0, direct: 0, tinfoil: 0 })
+  })
+  test("falls back to the catalog's default when the saved default left the catalog", async () => {
+    const { runtime, directArguments } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: { defaultModelId: 'retired-model' } }),
+      credential: sessionCredential,
+      catalog: { ...bundledManagedCatalog, defaultModelId: directModel.id },
+    })
+
+    await runtime.prepare({})
+
+    expect(directArguments.map(({ model }) => model.id)).toEqual([directModel.id])
   })
 })
 

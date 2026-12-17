@@ -33,7 +33,7 @@ a fixed order, and the order is the whole policy.
 | 1     | An address `admitsWithoutWaitlist` allows   | Approved, with no waitlist row: a `BOOTSTRAP_ADMIN_EMAILS` address, a usable invitation, an enrollable org domain, or open sign-up ([identity-and-access.md](identity-and-access.md#admission-at-sign-in)) |
 | 2     | A waitlist row with `status = 'approved'`   | Approved                                                                                                                                                                                                   |
 | 3     | A domain in `WAITLIST_AUTO_APPROVE_DOMAINS` | Approved. Missing row created as `approved`, existing `pending` row upgraded in place (`isAutoApprovedDomain`, [utils.tsx:16](../../../backend/src/waitlist/utils.tsx))                                    |
-| 4     | Anything else                               | Queued. New address: `pending` row plus the "joined" email. Known `pending` address: the "reminder" email                                                                                                  |
+| 4     | Anything else                               | Queued. New address: `pending` row plus the "joined" email. Known `pending` address: the "reminder" email. Known `removed` address: back to `pending` with the "joined" email                              |
 
 Both branches return a challenge with the same lifetime and reuse rules. The token binds the
 verification request to the email address. Only the approved branch sends a sign-in code
@@ -57,7 +57,7 @@ a new address skips the waitlist, so a new way in is added to that one function.
 
 | Copy                                  | Where                                                                 | What only it does                                                                                                                                                                                                                                      |
 | ------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/join`                               | [routes.ts:63-103](../../../backend/src/waitlist/routes.ts)           | Selects the sign-in or waitlist email                                                                                                                                                                                                   |
+| `/join`                               | [routes.ts:63-103](../../../backend/src/waitlist/routes.ts)           | Selects the sign-in or waitlist email                                                                                                                                                                                                                  |
 | `sendVerificationOTP`                 | [backend/src/auth/auth.ts:531-589](../../../backend/src/auth/auth.ts) | Blocks Better Auth's own send-OTP endpoint, which is reachable directly. `deletePersistedSignInOtp` then deletes the code Better Auth had already written to `verification` before the check ran, so no usable code survives for an unapproved address |
 | `before` hook on `/sign-in/email-otp` | [auth.ts:457-465](../../../backend/src/auth/auth.ts)                  | Defence-in-depth backstop: a caller with no `user` row and no `approved` entry is refused even holding a valid challenge token                                                                                                                         |
 
@@ -68,15 +68,21 @@ to write, so whichever path asked first, both hand out the same token.
 
 ## Approving an address
 
-An admin approves one address from the admin app (Members → Filters → Waitlist → Approve), through
+An admin approves or removes one address from the admin app (Members → Filters → Waitlist → Approve or Remove), through
 `POST /v1/admin/waitlist/:requestId/approve` ([backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)),
 which flips the row, audits it and emails a sign-in code in the admin's language. If the email fails the
 approval stands and the route answers `WAITLIST_APPROVAL_EMAIL_FAILED`. The only automatic lever is
 `WAITLIST_AUTO_APPROVE_DOMAINS`, and `approveWaitlistEntry` ([backend/src/dal/waitlist.ts:25](../../../backend/src/dal/waitlist.ts)) has two
 callers, both on that branch.
 
+Remove is a soft delete: `DELETE /v1/admin/waitlist/:requestId` sets a `pending` row to `removed` and audits
+`waitlist.removed`; any other status is refused with 409 `WAITLIST_REQUEST_NOT_PENDING` and an unknown id is
+`WAITLIST_REQUEST_NOT_FOUND`. Approving a removed request is refused the same way. A removed address that asks
+again goes back to `pending` and gets the "joined" email, as a new address does, and an invitation or an
+auto-approved domain still admits it.
+
 The `waitlist` table ([backend/src/db/waitlist-schema.ts](../../../backend/src/db/waitlist-schema.ts)) is
-`{ id, email (unique), status: 'pending' | 'approved', batchId, createdAt, updatedAt }`, indexed on `status`
+`{ id, email (unique), status: 'pending' | 'approved' | 'removed', batchId, createdAt, updatedAt }`, indexed on `status`
 and `batch_id`. `batchId` is carried for bulk approvals but no code reads or writes it.
 
 ## Approval becomes a membership at sign-in
@@ -138,18 +144,17 @@ SSO uses /signed-out to avoid an automatic IdP login loop.
 
 ## Which switches actually change the flow
 
-| Switch                          | Where                                                                     | Effect                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `WAITLIST_AUTO_APPROVE_DOMAINS` | Backend env, read through `getSettings()`                                 | Approves matching email domains when they join                   |
-| `VITE_BYPASS_WAITLIST`          | Build-time flag, [src/lib/auth-mode.ts:16](../../../src/lib/auth-mode.ts) | Allows guest entry when paired with the anonymous overlay; `/sign-in` remains available   |
+| Switch                          | Where                                                                     | Effect                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `WAITLIST_AUTO_APPROVE_DOMAINS` | Backend env, read through `getSettings()`                                 | Approves matching email domains when they join                                                                             |
+| `VITE_BYPASS_WAITLIST`          | Build-time flag, [src/lib/auth-mode.ts:16](../../../src/lib/auth-mode.ts) | Allows guest entry when paired with the anonymous overlay; `/sign-in` remains available                                    |
 | `VITE_AUTH_MODE=sso`            | Build-time flag, [src/lib/auth-mode.ts:5](../../../src/lib/auth-mode.ts)  | Replaces the sign-in screen with an IdP redirect. Email-code sign-in at `/sign-in/email-code` still runs the waitlist code |
 
 `getSettings()` memoizes per process, so an auto-approve-domain change needs a backend restart; the `VITE_`
 flags are baked into the bundle and need a rebuild.
 
 The gate itself is **always on in the backend**. `WAITLIST_ENABLED` is parsed into `settings.waitlistEnabled`
-and read by nothing outside test fixtures, even though several deployment configs set it; reasoning and the
-full env table are in [Self-hosting § Configuration](../../self-hosting/configuration.md).
+and read by nothing outside test fixtures, even though several deployment configs set it. The full env table is in [Self-hosting § Configuration](../../self-hosting/configuration.md).
 
 ### Anonymous previews keep account entry available
 
@@ -169,12 +174,12 @@ Dismissing the sign-in modal after a session expiry skips the `/sign-in` (or `/s
 Four React components under [backend/src/emails/](../../../backend/src/emails) passed to Resend's `react`
 option, not hosted templates. The approval decision above picks one.
 
-| Template                 | Sent to                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `magic-link.tsx`         | An approved address (the sign-in email, sent by `sendSignInEmail`)                                     |
-| `waitlist-joined.tsx`    | A new address, on being queued                                                                         |
-| `waitlist-reminder.tsx`  | A known `pending` address that asks again                                                              |
-| `waitlist-not-ready.tsx` | A `pending` address that reached send-OTP directly; the one email only Better Auth's native path sends |
+| Template                 | Sent to                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `magic-link.tsx`         | An approved address (the sign-in email, sent by `sendSignInEmail`)                                        |
+| `waitlist-joined.tsx`    | A new address, on being queued                                                                            |
+| `waitlist-reminder.tsx`  | A known address that is not approved and asks again                                                       |
+| `waitlist-not-ready.tsx` | A not-approved address that reached send-OTP directly; the one email only Better Auth's native path sends |
 
 Each renders in the recipient's locale from the request's `X-App-Language` header rather than a stored
 column, because three of the four go to addresses with no `user` row yet. Traps in the backend's macro-free
@@ -191,19 +196,19 @@ Use the backend log to retrieve the code; the test environment uses its fixed te
 
 ## Where the code lives
 
-| File                                                                                                    | Role                                                          |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)                               | `/v1/waitlist/join`, approval resolution, per-email cooldown  |
-| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)                               | Auto-approve matching and the three waitlist email senders    |
-| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                                           | The second gate copy in `sendVerificationOTP`, both OTP hooks |
-| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)                           | Challenge issue / validate / cleanup                          |
-| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                                     | Waitlist reads and the approve write                          |
-| [backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)               | The admin list and approve of pending requests                |
-| [backend/src/identity/admin/waitlist-routes.ts](../../../backend/src/identity/admin/waitlist-routes.ts) | The two admin routes, admin-server only                       |
-| [src/account-entry/](../../../src/account-entry)                                      | Shared email form, connection state, page, modal and language picker |
-| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx) | `/auth/verify`                                                       |
-| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                 | The build-time flags                                                 |
-| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)             | Module-local endpoint and schema reference                           |
+| File                                                                                                    | Role                                                                 |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)                               | `/v1/waitlist/join`, approval resolution, per-email cooldown         |
+| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)                               | Auto-approve matching and the three waitlist email senders           |
+| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                                           | The second gate copy in `sendVerificationOTP`, both OTP hooks        |
+| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)                           | Challenge issue / validate / cleanup                                 |
+| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                                     | Waitlist reads and the approve write                                 |
+| [backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)               | The admin list, approve and remove of pending requests               |
+| [backend/src/identity/admin/waitlist-routes.ts](../../../backend/src/identity/admin/waitlist-routes.ts) | The three admin routes, admin-server only                            |
+| [src/account-entry/](../../../src/account-entry)                                                        | Shared email form, connection state, page, modal and language picker |
+| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx)                   | `/auth/verify`                                                       |
+| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                                   | The build-time flags                                                 |
+| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)                               | Module-local endpoint and schema reference                           |
 
 Tests worth reading before changing any of this:
 

@@ -116,7 +116,7 @@ All groups mount on one Elysia app with `prefix: '/v1'` (`backend/src/index.ts`)
 | `/v1/auth/google/*`, `/v1/auth/microsoft/*` | Confidential-client OAuth token exchange and refresh for the Google and Microsoft integrations, so the client secret stays server-side |
 | `/v1/auth/oidc/config`                      | Expected OIDC issuer origin for redirect validation (mounted only in `oidc` mode)                                                      |
 | `/v1/sso/discover`                          | The SSO connections the login screen offers for an email's domain (mounted only in `oidc`/`saml` mode)                                 |
-| `/v1/config`                                | Unauthenticated bootstrap config: feature flags the client needs before sign-in, plus the OTA default-models payload                   |
+| `/v1/config`                                | Unauthenticated bootstrap config: feature flags the client needs before sign-in, plus the models every caller may use                  |
 | `/v1/health`, `/v1/health/*`                | Liveness, plus token-gated deep probes for database, PowerSync, email, and models                                                      |
 | `/v1/waitlist/*`                            | Waitlist join; issues the OTP challenge token                                                                                          |
 | `/v1/account/*`                             | Account deletion, CLI device registration/logout, device revocation                                                                    |
@@ -229,6 +229,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [HTML Artifacts](artifacts.md): model-authored HTML, sandboxed and verified.
 - [MCP Connections](mcp-connections.md): data model, three transports, OAuth, silent breakage.
 - [ACP Agents](acp-agents.md): three agent kinds, transport routing, the iroh trust model.
+- [Organization Resources](org-resources.md): admin-set connections, models, skills and agents; server-only tables, one member read, checks at use.
 - [The In-Browser Agent Harness](in-browser-agent-harness.md): the Pi agent, its virtual filesystem, its workspace jail.
 
 ### Backend surface

@@ -14,11 +14,16 @@
 
 import '@/testing-library'
 
-import { describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
 import { builtInAgent } from '@/defaults/agents'
 import { defaultSkillOfficeXlsx } from '@/defaults/skills'
+import { createSkill } from '@/dal/skills'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
+import type { OrgAgentCategory } from '@shared/org-agents'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -122,6 +127,9 @@ const hydrateSessionWith = (
 }
 
 describe('createAgentRoutingFetch', () => {
+  beforeEach(setupTestDatabase)
+  afterEach(teardownTestDatabase)
+
   it.each([
     ['managed-http', 'hosted'],
     ['remote-acp', 'acp'],
@@ -550,6 +558,50 @@ describe('createAgentRoutingFetch', () => {
     expect(ctx.skillInstructions).toEqual(['Tell a cat joke.'])
   })
 
+  it.each([
+    ['sealed', undefined],
+    ['extensible', ['Tell a cat joke.']],
+  ] as [OrgAgentCategory, string[] | undefined][])(
+    'gives a %s org agent the forced skill instructions: %p',
+    async (category, expected) => {
+      await setupTestDatabase()
+      try {
+        resetStore()
+        const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, orgCategory: 'extensible' }
+        await getDb().insert(orgAgentsTable).values({
+          id: orgAgent.id,
+          name: 'Org',
+          url: orgAgent.url!,
+          category,
+          type: 'remote-acp',
+          origin: 'admin',
+        })
+        const { adapter, fetch: adapterFetch } = buildFakeAdapter(orgAgent)
+        const getAllSkills = mock(async () => [
+          { id: 's1', name: 'tell-a-joke', description: 'd', instruction: 'Tell a cat joke.', enabled: 1 },
+        ])
+        hydrateSessionWith('t-org-skill', orgAgent)
+
+        const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+          getAvailableModels: async () => useChatStore.getState().models,
+          getChatReasoningEffort: async () => undefined,
+          isAgentActive,
+          connectToAgent: mock(async () => adapter) as never,
+          getAllSkills: getAllSkills as never,
+          getDb,
+        })
+
+        const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: '/tell-a-joke' }] }] })
+        await customFetch('/chat', { method: 'POST', body })
+
+        const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { skillInstructions?: string[] }]
+        expect(ctx.skillInstructions).toEqual(expected)
+      } finally {
+        await teardownTestDatabase()
+      }
+    },
+  )
+
   it.each(['remote-acp', 'managed-http'] as const)(
     'keeps an Office skill token from a %s agent, which has no Office tool',
     async (type) => {
@@ -618,6 +670,50 @@ describe('createAgentRoutingFetch', () => {
       expect(adapterFetch).toHaveBeenCalledTimes(1)
     },
   )
+
+  // Org skills reach the built-in agent only: an ACP or hosted agent resolves `/slug` from the member's own skills.
+  it.each(['remote-acp', 'managed-http'] as const)('keeps an org skill token from a %s agent', async (type) => {
+    await setupTestDatabase()
+    try {
+      resetStore()
+      await getDb()
+        .insert(orgSkillsTable)
+        .values({ id: 'org-1', name: 'team-joke', label: null, description: null, instruction: 'Org secret.' })
+      await createSkill(getDb(), {
+        name: 'tell-a-joke',
+        label: 'Joke',
+        description: 'd',
+        instruction: 'Tell a cat joke.',
+      })
+      const agent: Agent = { ...remoteAgent, type, isSystem: type === 'managed-http' ? 1 : 0 }
+      const sent: Array<string[] | undefined> = []
+      const adapter: AgentAdapter = {
+        ...buildFakeAdapter(agent).adapter,
+        fetch: async (_init, { skillInstructions }) => {
+          sent.push(skillInstructions)
+          return new Response('streamed')
+        },
+      }
+      hydrateSessionWith('t-org-skill', agent)
+
+      const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+      })
+
+      const text = '/team-joke /tell-a-joke'
+      await customFetch('/chat', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text }] }] }),
+      })
+
+      expect(sent).toEqual([['Tell a cat joke.']])
+    } finally {
+      await teardownTestDatabase()
+    }
+  })
 
   it('waits for an in-flight project move before choosing the runtime', async () => {
     resetStore()

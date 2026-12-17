@@ -2,11 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { defaultModelIds } from '@shared/defaults/model-ids'
 import type { ModelProfile } from '@/types'
-import { defaultModelGlm53 } from '@shared/defaults/models'
 
 export const defaultModelProfileGlm53: ModelProfile = {
-  modelId: defaultModelGlm53.id,
+  modelId: defaultModelIds.glm53,
   temperature: 0.2,
   maxSteps: 20,
   maxAttempts: 2,

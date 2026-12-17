@@ -89,7 +89,7 @@ const orgDeploymentUrlProviders = ['anthropic', 'tinfoil'] as const satisfies re
 export const isOrgDeploymentUrlProvider = (provider: OrgProviderType) =>
   (orgDeploymentUrlProviders as readonly OrgProviderType[]).includes(provider)
 
-/** Custom endpoints and pipeline-service workspaces may accept requests without a key. */
+/** Custom endpoints and pipeline workspaces may accept requests without a key. */
 export const orgConnectionTakesNoKey = ({ provider }: { provider: OrgProviderType }) =>
   provider === 'custom' || provider === 'haystack'
 
@@ -135,7 +135,7 @@ export type OrgProviderConnection = {
 /** A removed deployment connection, which an admin can add back. `url` is masked like a live one's. */
 export type RemovedOrgConnection = { id: string; provider: OrgProviderType; name: string; url: string }
 
-/** Custom and pipeline-service connections require a URL and accept an optional key. */
+/** Custom and pipeline connections require a URL and accept an optional key. */
 export type CreateOrgProviderConnectionBody = {
   provider: OrgProviderType
   name: string

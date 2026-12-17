@@ -204,11 +204,11 @@ its independent dependency.
 `openTransport` ([src/acp/transports/index.ts](../../../src/acp/transports/index.ts)) picks a socket
 from the agent type and the runtime, in order:
 
-| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                              |
-| --- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                                  |
+| #   | Condition           | Socket                                                                                                                                                                                                                                                                                                                     |
+| --- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `transport: 'iroh'` | Dials a peer bridge by NodeId or ticket. No URL, proxy, or bearer routing applies.                                                                                                                                                                                                                                         |
 | 2   | `managed-acp`       | Org agents, pipelines included, connect directly, and only to the active backend's origin; any other is refused. With an `httpClient`, the app offers the `thunderbolt.v1` carrier and any available `thunderbolt.bearer.<token>` ([shared/ws-bearer.ts](../../../shared/ws-bearer.ts)). Without one, the app offers none. |
-| 3   | `remote-acp`        | The member's own agents. `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                                        |
+| 3   | `remote-acp`        | The member's own agents. `createProxyWebSocket` ([src/lib/proxy-fetch.ts](../../../src/lib/proxy-fetch.ts)) reads Use Cloud Proxy per connection: Tauri defaults to direct `new WebSocket()`; ON uses `${cloudUrl}/proxy/ws`. Loopback is always direct on Tauri. Web always uses the proxy.                               |
 
 - Rule 2 ignores the universal-proxy toggle: the endpoint is the cloud backend itself, and the
   toggle governs _external_ traffic. Tunnelling through `/v1/proxy/ws` breaks auth, because the
@@ -348,7 +348,7 @@ Visibility settings ([backend/src/config/settings.ts](../../../backend/src/confi
 Providers live in a module-level registry
 ([backend/src/agents/discovery.ts](../../../backend/src/agents/discovery.ts)). Registration is
 side-effectful (`createHostedAgentRoutes()` registers during construction) and idempotent on `id`, so
-HMR and repeated test setup cannot double-register. The pipeline service doesn't register one: its pipelines
+HMR and repeated test setup cannot double-register. Pipelines register none: they
 reach the app as org agents only, since `composeAllAgents` doesn't dedupe and a pipeline would list
 twice. Until a device's first discovery refresh prunes its old `agents_system` row, it can still show
 twice; a thread resolves to the first match, on the same URL. A provider whose `list()` throws is logged and

@@ -44,7 +44,7 @@ import { isSameOrgUrl, isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
  * The org's provider connections, managed by admins. Soft-deleted; a removed connection's key is
- * hard-deleted with it. Custom and pipeline-service connections take a URL and an optional key.
+ * hard-deleted with it. Custom and pipeline connections take a URL and an optional key.
  *
  * A deployment connection, imported from the env at startup, is removed like any other but never renamed. Its
  * key can change, and so can its URL for the providers whose env gave one. Its URL may break the org rules (an
@@ -209,11 +209,11 @@ export const getOrgProviderConnection = async (
   return view
 }
 
-/** Custom endpoints and pipeline-service workspaces have no fixed URL, so the admin always gives one. */
+/** Custom endpoints and pipeline workspaces have no fixed URL, so the admin always gives one. */
 const takesAdminUrl = (provider: OrgProviderType) => provider === 'custom' || provider === 'haystack'
 
 /**
- * The URL a connection of `provider` is looked up or stored with: the admin's for custom and pipeline-service connections, the
+ * The URL a connection of `provider` is looked up or stored with: the admin's for custom and pipeline connections, the
  * provider's own for the other creatable ones unless the admin sends one, and none for the rest unless sent.
  */
 const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
@@ -229,7 +229,7 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
   return isOrgCreatableProvider(provider) ? orgProviderDefaultUrls[provider] : undefined
 }
 
-/** The URL a draft test runs against: the admin's for custom and pipeline-service connections, the provider's own otherwise. */
+/** The URL a draft test runs against: the admin's for custom and pipeline connections, the provider's own otherwise. */
 const connectionUrl = (provider: OrgAdminCreatableProviderType, url: string | undefined) => {
   if (takesAdminUrl(provider)) {
     if (url === undefined) {
@@ -323,7 +323,7 @@ const restoreRemovedConnection = (
 /**
  * Add a connection. A removed connection with the same provider and URL, or the one named by `restoreId`, is restored
  * instead (see `restoreRemovedConnection`; an unknown `restoreId` is a 404); that is the only way to add back Tinfoil,
- * Exa or a fixed-URL provider's own URL. Otherwise only the admin-creatable providers are accepted, custom and pipeline-service
+ * Exa or a fixed-URL provider's own URL. Otherwise only the admin-creatable providers are accepted, custom and pipeline
  * connections need a URL and take an optional key, and every other provider needs `apiKey` (a 422 `ORG_SECRET_REQUIRED`) and
  * takes no URL.
  */
@@ -405,8 +405,8 @@ export type UpdateOrgProviderConnectionInput = {
 
 /**
  * The fields a save may send for this row, checked before any parse or DNS. A connection's provider never changes,
- * so only custom and pipeline-service connections, and a deployment connection whose env gave its URL, take a URL. A deployment
- * connection takes no name, and only custom and pipeline-service connections may clear their key.
+ * so only custom and pipeline connections, and a deployment connection whose env gave its URL, take a URL. A deployment
+ * connection takes no name, and only custom and pipeline connections may clear their key.
  */
 const refuseUnsupportedFields = (
   row: { provider: OrgProviderType; origin: OrgResourceOrigin },
@@ -463,7 +463,7 @@ const turnOffConnectionModels = async (tx: QueryableDatabase, connectionId: stri
 
 /**
  * Rename, toggle, repoint or rekey a connection. Changing the URL without a new key (or, for
- * custom and pipeline-service connections, clearing it) is a 409 `ORG_SECRET_URL_CHANGED`, recorded as a denied attempt. A change
+ * custom and pipeline connections, clearing it) is a 409 `ORG_SECRET_URL_CHANGED`, recorded as a denied attempt. A change
  * that changes nothing writes nothing.
  */
 export const updateOrgProviderConnection = (

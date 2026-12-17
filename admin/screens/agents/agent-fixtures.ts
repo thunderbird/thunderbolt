@@ -36,7 +36,7 @@ export const makeOrgAgent = (overrides: Partial<AdminOrgAgent> = {}): AdminOrgAg
   ...overrides,
 })
 
-/** An admin pipeline-service workspace connection. */
+/** An admin pipeline workspace connection. */
 export const haystackConnection: OrgProviderConnection = {
   id: 'conn-haystack',
   provider: 'haystack',

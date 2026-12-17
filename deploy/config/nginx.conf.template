@@ -78,7 +78,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $backend_forwarded_proto;
         # The backend builds the WebSocket URLs it hands out from this host and port, so it must be the public one.
-        # The app refuses to send credentials to a socket outside its backend origin, so a forged Host gains nothing.
+        # The app sends the member's credentials only to its own backend origin, so a forged Host cannot redirect them.
         # nosemgrep: generic.nginx.security.request-host-used.request-host-used
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_http_version 1.1;

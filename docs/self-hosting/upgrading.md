@@ -172,7 +172,7 @@ Releases up to v0.1.179 read `HAYSTACK_BASE_URL`, `HAYSTACK_API_KEY`, `HAYSTACK_
 
 After you upgrade, set your pipelines up again under **Admin**:
 
-1. Under **Connections**, add each workspace as a pipeline-service connection. The URL is `https://<host>/api/v1/workspaces/<workspace>`. The API key is optional.
+1. Under **Connections**, add each workspace as a pipeline connection. The URL is `https://<host>/api/v1/workspaces/<workspace>`. The API key is optional.
 2. Under **Agents**, register each pipeline as an agent with its pipeline name and ID, and grant it to the groups that should use it.
 
 What changes for users:

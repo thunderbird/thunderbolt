@@ -34,6 +34,10 @@ type PageStore = {
   ) => void
 }
 
+/** An artifact produced in a chat has a home in that thread's transcript to return to. */
+export const isChatArtifact = (session: PageSession) =>
+  session.page.source.kind === 'html' && session.page.source.artifact != null
+
 /** Live documents outlive routes and display slots; only closing a page destroys its session. */
 export const usePageStore = create<PageStore>((set, get) => ({
   sessions: [],
@@ -90,6 +94,16 @@ export const usePageStore = create<PageStore>((set, get) => ({
       sessions: state.sessions.map((session) => (session.id === id ? { ...session, ...patch } : session)),
     })),
 }))
+
+/** Send chat artifacts open in the side panel back to their thread, moving the live document rather than closing it. */
+export const returnChatArtifactsInline = () => {
+  const { sessions, present } = usePageStore.getState()
+  for (const session of sessions) {
+    if (session.presentation === 'sidebar' && isChatArtifact(session)) {
+      present(session.id, 'inline')
+    }
+  }
+}
 
 /** New user-created tabs are independent; the panel toggle may reuse an existing blank page. */
 export const openUrlPage = (url = 'about:blank', reuseBlank = false) => {

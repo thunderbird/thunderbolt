@@ -5,7 +5,7 @@
 import { artifactPageId } from '@/pages/artifact-page-id'
 import { msg } from '@lingui/core/macro'
 import { pageController } from '@/pages/page-controller'
-import { usePageStore, openUrlPage } from '@/pages/page-store'
+import { usePageStore, openUrlPage, returnChatArtifactsInline } from '@/pages/page-store'
 import { PageSessionHosts } from '@/pages/page-session-hosts'
 import { i18n } from '@lingui/core'
 import { getMcpToolDisplay } from '@/lib/mcp-tool-display'
@@ -185,6 +185,9 @@ export const ContentViewProvider = ({
   const close = useCallback(() => {
     if (state.type !== null) {
       trackEvent('content_view_close', { view_type: state.type })
+    }
+    if (state.type === 'preview') {
+      returnChatArtifactsInline()
     }
     setState({ type: null, data: null })
   }, [state.type, trackEvent])

@@ -37,14 +37,15 @@ model of its own, chosen at its end, and ignores what you configure here.
 
 ### Providers
 
-| Provider              | API key    | Endpoint URL | Notes                                                                                 |
-| --------------------- | ---------- | ------------ | ------------------------------------------------------------------------------------- |
-| Thunderbolt (managed) | Not needed | Not needed   | Provided by your deployment, authenticated by the server                              |
-| Anthropic             | Required   | Not needed   |                                                                                       |
-| OpenAI                | Required   | Not needed   |                                                                                       |
-| OpenRouter            | Required   | Not needed   |                                                                                       |
-| Tinfoil               | Required   | Not needed   | Confidential inference in a verified hardware enclave                                 |
-| Custom                | Optional   | Required     | Any OpenAI-compatible endpoint on this machine, or on an address reachable over HTTPS |
+| Provider              | API key        | Endpoint URL     | Notes                                                                                 |
+| --------------------- | -------------- | ---------------- | ------------------------------------------------------------------------------------- |
+| Thunderbolt (managed) | Not needed     | Not needed       | Provided by your deployment, authenticated by the server                              |
+| Anthropic             | Required       | Not needed       |                                                                                       |
+| OpenAI                | Required       | Not needed       |                                                                                       |
+| OpenRouter            | Required       | Not needed       |                                                                                       |
+| Tinfoil               | Required       | Not needed       | Confidential inference in a verified hardware enclave                                 |
+| Otari                 | Sign in or key | Self-hosted only | Models and web search from the official Otari server or your own Otari gateway        |
+| Custom                | Optional       | Required         | Any OpenAI-compatible endpoint on this machine, or on an address reachable over HTTPS |
 
 The **Custom** URL field starts empty. Its placeholder shows `http://localhost:11434/v1`, the usual
 address of a local Ollama install. The model list loads once you enter a URL. Leave the key blank if

@@ -36,7 +36,6 @@ export const NewConnectionPicker = ({
   onMemoryProvider,
   memoryOnly = false,
   capability,
-  otariEnabled = false,
 }: {
   onProvider: (provider: ProviderType) => void
   onMcp?: () => void
@@ -44,7 +43,6 @@ export const NewConnectionPicker = ({
   onIntegration?: (id: string) => void
   onMemoryProvider?: (id: MemoryMcpProviderId) => void
   memoryOnly?: boolean
-  otariEnabled?: boolean
   capability?: ProviderCapability
 }) => {
   const { t, i18n } = useLingui()
@@ -87,7 +85,6 @@ export const NewConnectionPicker = ({
       (provider) =>
         provider.id !== 'custom' &&
         !memoryOnly &&
-        (provider.id !== 'otari' || otariEnabled) &&
         (!capability || provider.capabilities.includes(capability)) &&
         matchesType(provider.capabilities),
     )

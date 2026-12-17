@@ -48,7 +48,6 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  await updateSettings(getDb(), { experimental_feature_otari: true })
   originalCloudUrl = getLocalSetting('cloudUrl')
   originalLocalMode = getLocalSetting('localMode')
   useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', localMode: false })
@@ -504,6 +503,18 @@ describe('OnboardingDialog', () => {
         }
       },
     )
+    it('does not blame Otari for missing search once its connection is gone', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      await reconcileDefaults(getDb())
+      useSearchProviderStore.getState().configureProviderSearch('removed-otari', 'not_configured')
+      await updateSettings(getDb(), { onboarding_current_step: '10', selected_model: '' })
+      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
+      await flush()
+      expect(screen.getByText('Add web search')).toBeInTheDocument()
+      expect(
+        screen.queryByText('Otari web search isn’t available. Choose a search provider below, or skip for now.'),
+      ).toBeNull()
+    })
     it('keeps connection-owned search when all its models are disabled', async () => {
       useLocalSettingsStore.setState({ cloudUrl: '' })
       await reconcileDefaults(getDb())

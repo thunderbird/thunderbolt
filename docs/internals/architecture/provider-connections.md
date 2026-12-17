@@ -26,7 +26,7 @@ Onboarding connects a provider and chooses an initial/default model. Otari/Tinfo
 
 Search onboarding uses one choice per provider, reusing an available connection after authorization rather than adding a duplicate choice. Exa and Tavily offer OAuth or an API key; Brave uses an API key. Browser and native OAuth returns resume the originating wizard or aside.
 
-Otari is an opt-in preview under **Settings → Preferences → Preview Features**. The `experimental_feature_otari` setting defaults to false and controls its visibility in onboarding, connections, model selection and search. Switching it off preserves saved connections and models.
+Otari is available to everyone alongside OpenRouter and Tinfoil in onboarding, connections, model selection and search. It was previously gated behind the `experimental_feature_otari` preview setting; existing rows for that key are left in place, unmanaged.
 
 ## Migration, backup and rollout
 

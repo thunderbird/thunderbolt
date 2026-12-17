@@ -4,7 +4,12 @@
 
 import { promises as dnsPromises } from 'node:dns'
 import type { LookupFunction } from 'node:net'
-import { isPrivateOrInternalAddress, parseIpAddress } from '@shared/ip-classification'
+import {
+  isPrivateNetworkAddress,
+  isPrivateOrInternalAddress,
+  parseIpAddress,
+  type ParsedIpAddress,
+} from '@shared/ip-classification'
 
 /** DNS lookup used by URL validation. Shape mirrors `dns.promises.lookup(host, { all: true })`.
  *  Injected as a dep so tests can substitute a deterministic resolver without
@@ -97,8 +102,40 @@ export const isAllowedTestProxyTarget = (url: URL): boolean =>
   (url.protocol === 'http:' || url.protocol === 'https:') &&
   (process.env.TEST_PROXY_ALLOWED_HOSTS ?? '').split(',').includes(url.host)
 
-/** The addresses `hostname` resolves to, refused with `BlockedUrlError` when any of them is private or internal. */
-const resolvePublicAddresses = async (hostname: string, dnsLookup: DnsLookup) => {
+/** Options for `validateAndPin` and `createSafeFetch`. */
+export type PinOptions = {
+  /**
+   * Let the target sit on a private network (RFC 1918, tailnet 100.64.0.0/10, IPv6 unique-local) and be reached
+   * over plain http there. Loopback, link-local (cloud metadata) and every other reserved range stay blocked, and
+   * plain http to a public address is blocked too, so a key never crosses the internet unencrypted. Only for a
+   * URL an admin entered on purpose, never one a user or a page supplied.
+   */
+  allowPrivateNetwork?: boolean
+}
+
+/** The kind of address that bars dialling `address` over `protocol` under `options`, or null when it may be dialled. */
+const blockReason = (address: ParsedIpAddress, protocol: string, { allowPrivateNetwork }: PinOptions) => {
+  if (allowPrivateNetwork) {
+    if (isPrivateNetworkAddress(address)) {
+      return null
+    }
+    if (protocol === 'http:' && !isPrivateOrInternalAddress(address)) {
+      return 'public'
+    }
+  }
+  return isPrivateOrInternalAddress(address) ? 'private/internal' : null
+}
+
+/** Says why a public address is refused: only an address on a private network is reached over plain http. */
+const plainHttpNote = (reason: string) => (reason === 'public' ? ' (plain http reaches private networks only)' : '')
+
+/** The addresses `hostname` resolves to, refused with `BlockedUrlError` when any of them `blockReason` refuses. */
+const resolvePublicAddresses = async (
+  hostname: string,
+  dnsLookup: DnsLookup,
+  protocol = 'https:',
+  options: PinOptions = {},
+) => {
   const addresses = await lookupHost(hostname, dnsLookup)
   if (!addresses.length) {
     throw new Error(`DNS resolution returned no addresses for ${hostname}`)
@@ -108,8 +145,9 @@ const resolvePublicAddresses = async (hostname: string, dnsLookup: DnsLookup) =>
     if (!resolvedAddress) {
       throw new BlockedUrlError(`Blocked: ${hostname} resolves to invalid IP address ${address}`)
     }
-    if (isPrivateOrInternalAddress(resolvedAddress)) {
-      throw new BlockedUrlError(`Blocked: ${hostname} resolves to private/internal address ${address}`)
+    const reason = blockReason(resolvedAddress, protocol, options)
+    if (reason) {
+      throw new BlockedUrlError(`Blocked: ${hostname} resolves to ${reason} address ${address}${plainHttpNote(reason)}`)
     }
   }
   return addresses
@@ -152,6 +190,7 @@ export const validateAndPin = async (
   url: string,
   extraHeaders?: HeadersInit,
   dnsLookup: DnsLookup = defaultDnsLookup,
+  options: PinOptions = {},
 ): Promise<[pinnedUrl: string, headers: Headers, tls: PinnedTls | undefined]> => {
   const parsed = new URL(url)
   parsed.username = ''
@@ -164,13 +203,14 @@ export const validateAndPin = async (
   }
 
   if (literalAddress) {
-    if (isPrivateOrInternalAddress(literalAddress)) {
-      throw new BlockedUrlError(`Blocked: ${hostname} is a private/internal address`)
+    const reason = blockReason(literalAddress, parsed.protocol, options)
+    if (reason) {
+      throw new BlockedUrlError(`Blocked: ${hostname} is a ${reason} address${plainHttpNote(reason)}`)
     }
     return [parsed.toString(), new Headers(extraHeaders), undefined]
   }
 
-  const addresses = await resolvePublicAddresses(hostname, dnsLookup)
+  const addresses = await resolvePublicAddresses(hostname, dnsLookup, parsed.protocol, options)
 
   const pinnedUrl = new URL(parsed.toString())
   const resolvedIp = addresses[0].address
@@ -196,13 +236,13 @@ export const validateAndPin = async (
 export const createSafeFetch = (
   fetchFn: typeof fetch,
   dnsLookup: DnsLookup = defaultDnsLookup,
-  options: { httpsOnly?: boolean } = {},
+  options: { httpsOnly?: boolean } & PinOptions = {},
 ) => {
   const validateHop = (url: string, extraHeaders: HeadersInit | undefined) => {
     if (options.httpsOnly && new URL(url).protocol !== 'https:') {
       throw new BlockedUrlError(`Blocked: ${new URL(url).host} is not served over https`)
     }
-    return validateAndPin(url, extraHeaders, dnsLookup)
+    return validateAndPin(url, extraHeaders, dnsLookup, options)
   }
   return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url

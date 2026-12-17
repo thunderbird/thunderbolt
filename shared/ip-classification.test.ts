@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   extractEmbeddedIpv4Address,
   isLocalNetworkAddress,
+  isPrivateNetworkAddress,
   isLocalNetworkHost,
   isPrivateOrInternalAddress,
   parseIpAddress,
@@ -181,6 +182,34 @@ describe('local network IP classification', () => {
     '2606:4700:4700::1111',
   ])('excludes non-local address %s', (literal) => {
     expect(isLocalNetworkAddress(parseLiteral(literal))).toBe(false)
+  })
+})
+
+describe('private network classification', () => {
+  test.each([
+    ['10.0.0.1', true],
+    ['172.16.5.4', true],
+    ['172.31.255.255', true],
+    ['172.32.0.1', false],
+    ['192.168.1.10', true],
+    ['100.64.0.1', true],
+    ['100.127.255.255', true],
+    ['100.128.0.1', false],
+    ['127.0.0.1', false],
+    ['169.254.169.254', false],
+    ['0.0.0.0', false],
+    ['224.0.0.1', false],
+    ['8.8.8.8', false],
+    ['::ffff:192.168.1.10', true],
+    ['::ffff:127.0.0.1', false],
+    ['::ffff:169.254.169.254', false],
+    ['fd12:3456::1', true],
+    ['fc00::1', true],
+    ['::1', false],
+    ['fe80::1', false],
+    ['2606:4700::1', false],
+  ])('%s is private network: %p', (literal, expected) => {
+    expect(isPrivateNetworkAddress(parseLiteral(literal))).toBe(expected)
   })
 })
 

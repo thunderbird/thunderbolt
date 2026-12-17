@@ -128,16 +128,49 @@ describe('org provider connections', () => {
     ).toMatchObject({ statusCode: 422, body: { code: 'ORG_SECRET_REQUIRED' } })
   })
 
-  it('refuses a custom URL that resolves to a private address', async () => {
-    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+  it('refuses a custom URL that resolves to loopback or the metadata address', async () => {
+    for (const address of ['127.0.0.1', '169.254.169.254']) {
+      const dnsLookup: DnsLookup = async () => [{ address, family: 4 }]
+      const error = await thrown(() =>
+        createOrgProviderConnection(
+          db,
+          { provider: 'custom', name: 'C', url: 'https://intranet.example.com/v1', actorId },
+          { dnsLookup },
+        ),
+      )
+      expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    }
+  })
+
+  it('refuses plain http to a public host', async () => {
+    const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
     const error = await thrown(() =>
       createOrgProviderConnection(
         db,
-        { provider: 'custom', name: 'C', url: 'https://intranet.example.com/v1', actorId },
-        { dnsLookup: privateDns },
+        { provider: 'custom', name: 'C', url: 'http://models.example.com/v1', actorId },
+        { dnsLookup: publicDns },
       ),
     )
     expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+  })
+
+  it('accepts a model server on a private network over plain http, and binds its key to that URL', async () => {
+    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+    const created = await createOrgProviderConnection(
+      db,
+      {
+        provider: 'custom',
+        name: 'Ollama',
+        url: 'http://llm.internal:11434/v1',
+        apiKey: 'sk-test-0123456789ab',
+        actorId,
+      },
+      { dnsLookup: privateDns },
+    )
+    expect(created.url).toBe('http://llm.internal:11434/v1')
+    expect(await db.select({ boundUrl: orgSecret.boundUrl }).from(orgSecret)).toEqual([
+      { boundUrl: 'http://llm.internal:11434/v1' },
+    ])
   })
 
   it('refuses a key that is too short or holds a space, without quoting it', async () => {
@@ -426,7 +459,7 @@ describe('org provider connections', () => {
 
     it('moves an imported plain-http row only to a URL the rules accept, with a new key', async () => {
       const id = await seedDeploymentConnection(db, { provider: 'anthropic', url: plainUrl, key: 'short1' })
-      expect(await thrown(() => update(id, { url: 'http://other.internal:8080', apiKey: otherKey }))).toMatchObject({
+      expect(await thrown(() => update(id, { url: 'ftp://other.internal:8080', apiKey: otherKey }))).toMatchObject({
         statusCode: 400,
         body: { code: 'ORG_URL_INVALID' },
       })

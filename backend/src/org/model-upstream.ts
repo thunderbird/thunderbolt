@@ -20,6 +20,7 @@ import { z } from 'zod'
 import { isToolRejectionStatus, needsToolRejectionConfirmation } from '@shared/model-tool-probe'
 import {
   createOrgUpstreamFetch,
+  orgProviderPinOptions,
   isOrgUpstreamBlocked,
   logTestFailure,
   orgProviderCredentialHeaders,
@@ -166,7 +167,7 @@ const withoutEventLines = (response: Response): Response => {
 
 /** The org fetch with this model's headers on every request, error bodies capped, and OpenAI-wire `event:` lines dropped. */
 const createOrgModelFetch = (upstream: OrgModelUpstream, deps: OrgUpstreamDeps): typeof fetch => {
-  const orgFetch = upstream.sealedFetch ?? createOrgUpstreamFetch(deps)
+  const orgFetch = upstream.sealedFetch ?? createOrgUpstreamFetch(deps, orgProviderPinOptions)
   return Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const response = await withCappedErrorBody(
@@ -313,7 +314,7 @@ export const fetchOrgModelCatalog = async (
   { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },
   deps: OrgUpstreamDeps = {},
 ): Promise<OrgModelCatalogResult> => {
-  const orgFetch = createOrgUpstreamFetch(deps)
+  const orgFetch = createOrgUpstreamFetch(deps, orgProviderPinOptions)
   const read = async () => {
     try {
       return await withDeadline(catalogTimeoutMs, async (signal) => {

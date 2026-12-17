@@ -12,6 +12,7 @@ import { testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
 const key = 'sk-test-upstream-0123'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
+const metadataDns: DnsLookup = async () => [{ address: '169.254.169.254', family: 4 }]
 const loopback = { fetchFn: realFetch }
 
 type Seen = { url: string; headers: Headers }
@@ -142,12 +143,34 @@ describe('testOrgProviderUpstream', () => {
     })
   })
 
-  it('refuses a host that resolves to a private address, before any request', async () => {
+  it('reaches a model server on a private network, over plain http too', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'http://llm.internal:8080/v1', key },
+        { fetchFn, dnsLookup: privateDns },
+      ),
+    ).toEqual({ ok: true })
+    expect(seen.map(({ url }) => url)).toEqual(['http://10.0.0.7:8080/v1/models'])
+  })
+
+  it('refuses a host that resolves to loopback or the metadata address, before any request', async () => {
     const { seen, fetchFn } = fakeFetch(200)
     expect(
       await testOrgProviderUpstream(
         { provider: 'custom', url: 'https://models.example.com/v1', key },
-        { fetchFn, dnsLookup: privateDns },
+        { fetchFn, dnsLookup: metadataDns },
+      ),
+    ).toEqual({ ok: false, reason: 'blocked' })
+    expect(seen).toEqual([])
+  })
+
+  it('refuses plain http to a public host, so a key never crosses the internet unencrypted', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'http://models.example.com/v1', key },
+        { fetchFn, dnsLookup: publicDns },
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toEqual([])

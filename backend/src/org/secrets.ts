@@ -112,7 +112,7 @@ export const putOrgSecret = async (
   const fields = {
     value,
     last4: lastFour(value),
-    boundUrl: input.skipsUrlRules ? input.url : validateOrgUrl(input.url),
+    boundUrl: input.skipsUrlRules ? input.url : validateOrgUrl(input.url, { allowPlainHttp: true }),
   }
   const orgId = getCurrentOrganizationId()
   if (input.secretId) {

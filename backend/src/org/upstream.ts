@@ -5,7 +5,7 @@
 import { createMcpFetch } from '@/hosted-agent/mcp-fetch'
 import { withDeadline } from '@/utils/deadline'
 import { createMCPClient } from '@ai-sdk/mcp'
-import { BlockedUrlError, createSafeFetch, type DnsLookup } from '@/utils/url-validation'
+import { BlockedUrlError, createSafeFetch, type DnsLookup, type PinOptions } from '@/utils/url-validation'
 import type {
   OrgConnectionTestFailure,
   OrgConnectionTestResult,
@@ -46,10 +46,14 @@ const urlOf = (input: Parameters<typeof fetch>[0]) =>
 /**
  * The fetch every org call that carries a key goes through. A plain-http loopback URL (development
  * and tests only) goes direct; anything else through the SSRF guard. Redirects are never followed:
- * a 3xx is cancelled unread and throws `OrgUpstreamRedirectError`.
+ * a 3xx is cancelled unread and throws `OrgUpstreamRedirectError`. `pinOptions` loosens the guard for
+ * the caller: a model provider's URL may sit on a private network (see `PinOptions`).
  */
-export const createOrgUpstreamFetch = ({ fetchFn = globalThis.fetch, dnsLookup }: OrgUpstreamDeps = {}) => {
-  const safeFetch = createSafeFetch(fetchFn, dnsLookup)
+export const createOrgUpstreamFetch = (
+  { fetchFn = globalThis.fetch, dnsLookup }: OrgUpstreamDeps = {},
+  pinOptions: PinOptions = {},
+) => {
+  const safeFetch = createSafeFetch(fetchFn, dnsLookup, pinOptions)
   const orgFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = urlOf(input)
     const manual = { ...init, redirect: 'manual' } as const
@@ -62,6 +66,13 @@ export const createOrgUpstreamFetch = ({ fetchFn = globalThis.fetch, dnsLookup }
   }
   return Object.assign(orgFetch, { preconnect: fetchFn.preconnect }) as typeof fetch
 }
+
+/**
+ * The SSRF policy for a model provider's connection. An admin enters its URL on purpose, and a model server
+ * on the organization's own network is the main reason to self-host, so a private-network address and plain
+ * http there are allowed. MCP servers and agents keep the strict guard.
+ */
+export const orgProviderPinOptions: PinOptions = { allowPrivateNetwork: true }
 
 /** Whether an upstream call failed on the SSRF guard or a redirect: the server is not one a key may go to. */
 export const isOrgUpstreamBlocked = (error: unknown) =>
@@ -135,7 +146,7 @@ export const testOrgProviderUpstream = async (
   { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },
   deps: OrgUpstreamDeps = {},
 ): Promise<OrgConnectionTestResult> => {
-  const orgFetch = createOrgUpstreamFetch(deps)
+  const orgFetch = createOrgUpstreamFetch(deps, orgProviderPinOptions)
   try {
     const response = await withDeadline(orgUpstreamTimeoutMs, (signal) =>
       orgFetch(orgUpstreamUrl(url, providerCheckPaths[provider]), {

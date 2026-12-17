@@ -38,7 +38,7 @@ import {
   writeOrgSecretChange,
 } from './resource-secrets'
 import { deleteOrgSecret, toOrgSecretView } from './secrets'
-import { type OrgUpstreamDeps, testOrgProviderUpstream } from './upstream'
+import { type OrgUpstreamDeps, orgProviderPinOptions, testOrgProviderUpstream } from './upstream'
 import { isSameOrgUrl, isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
@@ -197,6 +197,9 @@ export const getOrgProviderConnection = async (
   return view
 }
 
+/** A provider connection's URL: https, or plain http for a model server on the organization's own network. */
+const validateConnectionUrl = (url: string) => validateOrgUrl(url, { allowPlainHttp: true })
+
 /**
  * The URL a connection of `provider` is looked up or stored with: the admin's for `custom`, the provider's own for
  * the other creatable ones unless the admin sends one, and none for the rest unless sent.
@@ -206,7 +209,7 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
-    return validateOrgUrl(url)
+    return validateConnectionUrl(url)
   }
   if (url !== undefined) {
     return url
@@ -220,7 +223,7 @@ const connectionUrl = (provider: OrgCreatableProviderType, url: string | undefin
     if (url === undefined) {
       throw orgInvalidRequest()
     }
-    return validateOrgUrl(url)
+    return validateConnectionUrl(url)
   }
   if (url !== undefined) {
     throw orgInvalidRequest()
@@ -327,7 +330,7 @@ export const createOrgProviderConnection = async (
   }
   const target = requestedUrl(provider, url)
   if (provider === 'custom' && target !== undefined) {
-    await refuseBlockedOrgUrl(target, deps)
+    await refuseBlockedOrgUrl(target, deps, orgProviderPinOptions)
   }
   const restoredId =
     target === undefined
@@ -459,10 +462,12 @@ export const updateOrgProviderConnection = (
       // A deployment URL sent unchanged is never checked: it may be an imported one the rules refuse.
       const sentUrlChanges = url !== undefined && !isStoredOrgUrl(url, current.url)
       const typedUrl =
-        url === undefined || (current.origin === 'deployment' && !sentUrlChanges) ? undefined : validateOrgUrl(url)
+        url === undefined || (current.origin === 'deployment' && !sentUrlChanges)
+          ? undefined
+          : validateConnectionUrl(url)
       // DNS can be slow, so the blocked-host check runs before the transaction, on the URL as last read.
       if (typedUrl !== undefined && !isSameOrgUrl(typedUrl, current.url)) {
-        await refuseBlockedOrgUrl(typedUrl, deps)
+        await refuseBlockedOrgUrl(typedUrl, deps, orgProviderPinOptions)
       }
       const secretChange: OrgSecretChange =
         apiKey === undefined ? { kind: 'keep' } : apiKey === null ? { kind: 'clear' } : { kind: 'set', value: apiKey }
@@ -572,7 +577,7 @@ const testDeploymentConnection = async (
     throw orgSecretUrlChanged()
   }
   if (url !== undefined && !isStoredOrgUrl(url, row.url)) {
-    const target = validateOrgUrl(url)
+    const target = validateConnectionUrl(url)
     if (apiKey === undefined && row.secretId) {
       throw orgSecretUrlChanged()
     }
@@ -605,7 +610,7 @@ export const testOrgProviderConnection = async (
   if (!isOrgCreatableProvider(saved.provider)) {
     throw orgInvalidRequest()
   }
-  const target = url === undefined ? saved.url : validateOrgUrl(url)
+  const target = url === undefined ? saved.url : validateConnectionUrl(url)
   if (!saved.secretId) {
     return testOrgProviderUpstream({ provider: saved.provider, url: target, key: null }, deps)
   }

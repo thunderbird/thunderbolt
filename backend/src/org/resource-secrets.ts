@@ -13,7 +13,7 @@ import {
   readOrgSecretForUrl,
 } from './secrets'
 import type { OrgUpstreamDeps } from './upstream'
-import { isLocalDevelopmentUrl } from './url'
+import { isLocalDevelopmentUrl, type OrgUrlOptions } from './url'
 
 /* What the org resources that hold a key (provider connections, MCP servers) share when they save one. */
 
@@ -83,6 +83,7 @@ export const writeOrgSecretChange = async (
     change,
     url,
     skipsUrlRules,
+    urlOptions,
     actorId,
     ownerNotFound,
   }: {
@@ -91,13 +92,15 @@ export const writeOrgSecretChange = async (
     url: string
     /** Bind the key to `url` as it is stored, skipping the URL rules (see `putOrgSecret`). */
     skipsUrlRules?: boolean
+    /** The URL form rules `url` is held to (see `putOrgSecret`). */
+    urlOptions?: OrgUrlOptions
     actorId: string
     ownerNotFound: () => Error
   },
 ): Promise<string | null> => {
   if (change.kind === 'set') {
     try {
-      return await putOrgSecret(tx, { secretId, value: change.value, url, skipsUrlRules, actorId })
+      return await putOrgSecret(tx, { secretId, value: change.value, url, skipsUrlRules, urlOptions, actorId })
     } catch (error) {
       throw error instanceof OrgSecretNotFoundError ? ownerNotFound() : error
     }

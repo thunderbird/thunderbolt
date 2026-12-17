@@ -20,7 +20,7 @@ export const orgUrlMaxLength = 2048
 /** The secure schemes an org URL may use. `wss` is for agents, and only when the caller asks for it. */
 export type OrgUrlScheme = 'https' | 'wss'
 
-type OrgUrlOptions = {
+export type OrgUrlOptions = {
   schemes?: readonly OrgUrlScheme[]
   /**
    * Also accept plain `http`, for a model server on the organization's own network. Where it may be dialled is

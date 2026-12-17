@@ -46,6 +46,13 @@ OpenAI-compatible model provider, and an MCP server.
   cloud metadata address `169.254.169.254`, plus Alibaba's `100.100.100.200` and AWS's IPv6 `fd00:ec2::254`) and other internal ranges stay refused, so a model
   server on the API's own host needs the host's network address, not `localhost`. Only a development
   or test server accepts plain `http` or `ws` on `localhost`.
+- **A server on your network, for example Ollama.** Add it as an OpenAI-compatible provider with its
+  address, such as `http://192.168.1.20:11434/v1`. Saving the connection is all it takes: no
+  allowlist to edit. The private address is allowed for that saved URL only. **Test connection** on
+  a URL you have only typed, not saved, is held to the public-address rules and reports it as
+  blocked, so save the connection, then test it. The self-hoster can turn private addresses off for
+  every connection with `ORG_PRIVATE_MODEL_URLS_ENABLED=false`, which a deployment whose admins are
+  not trusted with its network should do.
 
 Removing a connection deletes its key, and members lose it, and any models on it, at their next
 refresh. The dialog lists what stops. Removing an MCP server with a key stops it from the next request.

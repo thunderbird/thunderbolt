@@ -7,13 +7,15 @@ import { realFetch } from '@/test-utils/real-fetch'
 import type { DnsLookup } from '@/utils/url-validation'
 import { orgProviderDefaultUrls, type OrgCreatableProviderType } from '@shared/org-connections'
 import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
+import { orgProviderUrlRules, testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
 
 const key = 'sk-test-upstream-0123'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
 const metadataDns: DnsLookup = async () => [{ address: '169.254.169.254', family: 4 }]
 const loopback = { fetchFn: realFetch }
+/** What a saved model provider URL is dialled with. */
+const savedUrlPin = orgProviderUrlRules().pin
 
 type Seen = { url: string; headers: Headers }
 
@@ -149,9 +151,21 @@ describe('testOrgProviderUpstream', () => {
       await testOrgProviderUpstream(
         { provider: 'custom', url: 'http://llm.internal:8080/v1', key },
         { fetchFn, dnsLookup: privateDns },
+        savedUrlPin,
       ),
     ).toEqual({ ok: true })
     expect(seen.map(({ url }) => url)).toEqual(['http://10.0.0.7:8080/v1/models'])
+  })
+
+  it('keeps a private network out of reach unless the caller grants it, as for a URL that is only typed', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'https://llm.internal:8080/v1', key },
+        { fetchFn, dnsLookup: privateDns },
+      ),
+    ).toEqual({ ok: false, reason: 'blocked' })
+    expect(seen).toEqual([])
   })
 
   it('refuses a host that resolves to loopback or the metadata address, before any request', async () => {
@@ -160,6 +174,7 @@ describe('testOrgProviderUpstream', () => {
       await testOrgProviderUpstream(
         { provider: 'custom', url: 'https://models.example.com/v1', key },
         { fetchFn, dnsLookup: metadataDns },
+        savedUrlPin,
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toEqual([])
@@ -171,6 +186,7 @@ describe('testOrgProviderUpstream', () => {
       await testOrgProviderUpstream(
         { provider: 'custom', url: 'http://models.example.com/v1', key },
         { fetchFn, dnsLookup: publicDns },
+        savedUrlPin,
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toEqual([])

@@ -2,10 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getSettings } from '@/config/settings'
 import { createMcpFetch } from '@/hosted-agent/mcp-fetch'
 import { withDeadline } from '@/utils/deadline'
 import { createMCPClient } from '@ai-sdk/mcp'
 import { BlockedUrlError, createSafeFetch, type DnsLookup, type PinOptions } from '@/utils/url-validation'
+import type { OrgUrlOptions } from './url'
 import type {
   OrgConnectionTestFailure,
   OrgConnectionTestResult,
@@ -68,11 +70,16 @@ export const createOrgUpstreamFetch = (
 }
 
 /**
- * The SSRF policy for a model provider's connection. An admin enters its URL on purpose, and a model server
- * on the organization's own network is the main reason to self-host, so a private-network address and plain
- * http there are allowed. MCP servers and agents keep the strict guard.
+ * The URL rules for a model provider connection's saved URL: how it may be written (`format`) and where it may be
+ * dialled (`pin`). The admin saves it on purpose, and a model server on the organization's own network is the main
+ * reason to self-host, so the saved URL's private-network address and plain http there are allowed, unless the
+ * operator turned that off (`ORG_PRIVATE_MODEL_URLS_ENABLED=false`). A URL the admin only types, for a test, never
+ * gets this: it keeps the strict rules. MCP servers, agents and Haystack keep them too.
  */
-export const orgProviderPinOptions: PinOptions = { allowPrivateNetwork: true }
+export const orgProviderUrlRules = (): { format: OrgUrlOptions; pin: PinOptions } =>
+  getSettings().orgPrivateModelUrlsEnabled
+    ? { format: { allowPlainHttp: true }, pin: { allowPrivateNetwork: true } }
+    : { format: {}, pin: {} }
 
 /** Whether an upstream call failed on the SSRF guard or a redirect: the server is not one a key may go to. */
 export const isOrgUpstreamBlocked = (error: unknown) =>
@@ -140,13 +147,14 @@ export const orgUpstreamStatusFailure = (status: number): OrgConnectionTestFailu
 /**
  * Check that a provider answers at `url` and takes `key`. A `custom` server may serve `/models`
  * without a key, so a pass there proves only that it is reachable. The reply is a reason code,
- * never the upstream's body.
+ * never the upstream's body. `pinOptions` is the policy for `url`: the provider rules only for a saved URL.
  */
 export const testOrgProviderUpstream = async (
   { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },
   deps: OrgUpstreamDeps = {},
+  pinOptions: PinOptions = {},
 ): Promise<OrgConnectionTestResult> => {
-  const orgFetch = createOrgUpstreamFetch(deps, orgProviderPinOptions)
+  const orgFetch = createOrgUpstreamFetch(deps, pinOptions)
   try {
     const response = await withDeadline(orgUpstreamTimeoutMs, (signal) =>
       orgFetch(orgUpstreamUrl(url, providerCheckPaths[provider]), {

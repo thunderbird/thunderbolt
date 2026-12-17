@@ -416,6 +416,97 @@ describe('org provider connections', () => {
     })
   })
 
+  describe('a private-network model server', () => {
+    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+    const ollamaUrl = 'http://llm.internal:11434/v1'
+    const createOllama = () =>
+      createOrgProviderConnection(
+        db,
+        { provider: 'custom', name: 'Ollama', url: ollamaUrl, apiKey: key, actorId },
+        { dnsLookup: privateDns },
+      )
+    const dialled = () => {
+      const seen: string[] = []
+      const fetchFn = (async (input: Parameters<typeof fetch>[0]) => {
+        seen.push(String(input))
+        return Response.json({ data: [] })
+      }) as typeof fetch
+      return { seen, upstream: { fetchFn, dnsLookup: privateDns } }
+    }
+
+    it('is tested at its saved URL, which is allowed without any other step', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      expect(await testOrgProviderConnection(db, { provider: 'custom', connectionId: id }, upstream)).toEqual({
+        ok: true,
+      })
+      expect(
+        await testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models', 'http://192.168.1.10:11434/v1/models'])
+    })
+
+    it('is not reachable by testing a typed URL: plain http fails the form check, https the address check', async () => {
+      const { seen, upstream } = dialled()
+      expect(
+        await thrown(() =>
+          testOrgProviderConnection(db, { provider: 'custom', url: ollamaUrl, apiKey: key }, upstream),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'custom', url: 'https://llm.internal:11434/v1', apiKey: key },
+          upstream,
+        ),
+      ).toEqual({ ok: false, reason: 'blocked' })
+      expect(seen).toEqual([])
+    })
+
+    it('is not reachable by testing another URL against a saved connection', async () => {
+      const { id } = await createCustom()
+      const { seen, upstream } = dialled()
+      const error = await thrown(() =>
+        testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
+      )
+      expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+      expect(seen).toEqual([])
+    })
+  })
+
+  describe('with ORG_PRIVATE_MODEL_URLS_ENABLED=false', () => {
+    beforeEach(() => {
+      process.env.ORG_PRIVATE_MODEL_URLS_ENABLED = 'false'
+      clearSettingsCache()
+    })
+
+    afterEach(() => {
+      delete process.env.ORG_PRIVATE_MODEL_URLS_ENABLED
+      clearSettingsCache()
+    })
+
+    it('refuses plain http and a private address for a model provider, as before', async () => {
+      expect(
+        await thrown(() =>
+          createOrgProviderConnection(
+            db,
+            { provider: 'custom', name: 'C', url: 'http://llm.internal:11434/v1', apiKey: key, actorId },
+            { dnsLookup: async () => [{ address: '192.168.1.10', family: 4 }] },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+      expect(
+        await thrown(() =>
+          createOrgProviderConnection(
+            db,
+            { provider: 'custom', name: 'C', url: 'https://llm.internal:11434/v1', apiKey: key, actorId },
+            { dnsLookup: async () => [{ address: '192.168.1.10', family: 4 }] },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    })
+  })
+
   describe('deployment connections', () => {
     const plainUrl = 'http://llm.internal:8080/'
     const storedKey = (connectionId: string) =>

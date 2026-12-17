@@ -595,15 +595,16 @@ const testDeploymentConnection = async (
   if (apiKey && expectedUrl !== undefined && !isShownOrgUrl(expectedUrl, row.url)) {
     throw orgSecretUrlChanged()
   }
+  const rules = orgProviderUrlRules()
   if (url !== undefined && !isStoredOrgUrl(url, row.url)) {
-    const target = validateOrgUrl(url)
+    const target = validateOrgUrl(url, rules.format)
     if (apiKey === undefined && row.secretId) {
       throw orgSecretUrlChanged()
     }
-    return testOrgProviderUpstream({ provider: row.provider, url: target, key: apiKey ?? null }, deps)
+    return testOrgProviderUpstream({ provider: row.provider, url: target, key: apiKey ?? null }, deps, rules.pin)
   }
   const key = apiKey ?? (row.secretId ? await readOrgSecretForUrlOrConflict(database, row.secretId, row.url) : null)
-  return testOrgProviderUpstream({ provider: row.provider, url: row.url, key }, deps, orgProviderUrlRules().pin)
+  return testOrgProviderUpstream({ provider: row.provider, url: row.url, key }, deps, rules.pin)
 }
 
 /**

@@ -901,6 +901,28 @@ describe('org provider connections', () => {
       ).toMatchObject({ statusCode: 422, body: { code: 'ORG_INVALID_REQUEST' } })
     })
 
+    it('tests a typed private http URL on a deployment row under the provider rules, as a save does', async () => {
+      const id = await seedDeploymentConnection(db, {
+        provider: 'anthropic',
+        url: 'https://anthropic.example.com/',
+        key,
+      })
+      const seen: string[] = []
+      const fetchFn = (async (input: Parameters<typeof fetch>[0]) => {
+        seen.push(String(input))
+        return Response.json({ data: [] })
+      }) as typeof fetch
+      const upstream = { fetchFn, dnsLookup: publicDns }
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'anthropic', connectionId: id, url: 'http://10.0.0.7:8080', apiKey: otherKey },
+          upstream,
+        ),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://10.0.0.7:8080/v1/models'])
+    })
+
     it('answers 409 testing a deployment row whose key was rebound to another URL meanwhile', async () => {
       const id = await seedDeploymentConnection(db, {
         provider: 'anthropic',

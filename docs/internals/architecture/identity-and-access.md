@@ -31,6 +31,18 @@ identity tables are also declared to Better Auth ([plugin-schema.ts](../../../ba
 so hooks can use them through the auth adapter. Better Auth checks on every `auth.api` call that the
 Drizzle schema has every column its models write, and fails the call if not.
 
+## Org resources
+
+The org's own resources live in server-only `org_*` tables, none synced through PowerSync:
+`org_policy`, `org_secret`, `org_provider_connection`, `org_mcp_server`, `org_model`, `org_skill`,
+`org_agent` and `org_resource_grant` ([org-schema.ts](../../../backend/src/db/org-schema.ts)). A member
+reads what applies to them from `GET /v1/org/resources`.
+
+Policies are the first resource a device copies: the app writes them into the local-only `org_policies`
+table (`src/org/org-resources-sync.ts`). They hide UI only; the server refuses nothing by them. Policy
+keys are snake_case on the wire (`personal_models_allowed`), by design: the key is the stored row's
+key and the audit target id, so it reads the same everywhere.
+
 ## The access check
 
 `computeAccess` ([access.ts](../../../backend/src/identity/access.ts)) decides, in this order:
@@ -431,7 +443,8 @@ What this protects, stated honestly:
   change a member's email, issue a key or create SCIM credentials.
 - **Secrets at rest.** An SSO client secret is stored in `sso_provider.oidc_config` in plain text,
   where the SSO plugin reads it: the env OIDC client secret once `ensureEnvSsoConnection` has
-  written it at boot, and every secret an admin adds. Anyone who can read the database can read them.
+  written it at boot, and every secret an admin adds. An `org_secret.value` (an org key) is stored in
+  plain text too, with `last4` for display. Anyone who can read the database can read them.
 
 ## Audit
 
@@ -540,7 +553,8 @@ audit screen labels client-reported: the device's word, not something the server
 
 A caller who can trigger an event at will must not grow the log at will. `admin.access_denied` is
 capped at 10 per user an hour and never recorded for anonymous callers, whose every sign-in is a new
-user; client reports are capped at 60 per user an hour. Both caps ignore `RATE_LIMIT_ENABLED`
+user; `org_resource.access_denied` is capped the same way, at 10 per user an hour and never for anonymous
+callers; client reports are capped at 60 per user an hour. The three caps ignore `RATE_LIMIT_ENABLED`
 ([rate-limiting.md](../../../backend/docs/rate-limiting.md#audit-budgets)). Failed sign-ins are bounded
 by the `auth` IP tier instead, which a distributed attempt can spread across addresses.
 

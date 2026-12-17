@@ -8,6 +8,7 @@ import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
 import { usePendingLinkReviewCount } from './screens/members/use-pending-link-review-count'
+import { adminPaths } from './admin-paths'
 
 /** The admin sidebar. Each entry matches a route in `admin-routes.tsx`. */
 export const adminNavGroups: SectionNavGroup[] = [
@@ -16,16 +17,16 @@ export const adminNavGroups: SectionNavGroup[] = [
     label: msg`People`,
     items: [
       // The badge counts the identities waiting on Members for an admin to link them.
-      { path: '/admin/members', label: msg`Members`, icon: Users, useBadge: usePendingLinkReviewCount },
-      { path: '/admin/groups', label: msg`Groups`, icon: Boxes },
+      { path: adminPaths.members, label: msg`Members`, icon: Users, useBadge: usePendingLinkReviewCount },
+      { path: adminPaths.groups, label: msg`Groups`, icon: Boxes },
     ],
   },
   {
     id: 'security',
     label: msg`Security`,
     items: [
-      { path: '/admin/sign-in-methods', label: msg`Sign In`, icon: KeyRound },
-      { path: '/admin/audit-log', label: msg`Audit Log`, icon: ScrollText },
+      { path: adminPaths.signInMethods, label: msg`Sign In`, icon: KeyRound },
+      { path: adminPaths.auditLog, label: msg`Audit Log`, icon: ScrollText },
     ],
   },
 ]

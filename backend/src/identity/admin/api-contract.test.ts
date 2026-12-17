@@ -7,8 +7,19 @@ import type {
   identityConnectionStatuses,
   membershipSourceKinds,
   membershipSourceStatuses,
+  orgAgent,
+  orgMcpServer,
+  orgProviderConnection,
+  orgResourceGrant,
 } from '@/db/schema'
+import type { createOrgMemberRoutes } from '@/org/member-routes'
+import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
+import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
+import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
+import type { OrgAgentCategory, OrgGrantableResourceType } from '@shared/org-agents'
+import type { OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
+import type { OrgPolicyValues } from '@shared/org-policies'
 import { describe, expect, it } from 'bun:test'
 import type { Static } from 'elysia'
 import type { AccessDecision, AccessRefusal } from '../access'
@@ -43,6 +54,11 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const contract = <T extends true>() => true as T
 
 type Resolved<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>
+
+/** What `GET /org/resources` answers with, read from the route's own type. */
+type MemberResourcesReply = ReturnType<
+  typeof createOrgMemberRoutes
+>['~Routes']['org']['resources']['get']['response'][200]
 
 /**
  * The admin services' responses against `shared/admin-api.ts`. The assertions are types: a drift on
@@ -89,6 +105,18 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),
       contract<Same<Wire<Resolved<typeof issueAdminApiKey>>, Api.CreatedAdminApiKey>>(),
+      // Org policies
+      contract<Same<Resolved<typeof getOrgPolicies>, OrgPolicyValues>>(),
+      contract<Same<Resolved<typeof updateOrgPolicies>, OrgPolicyValues>>(),
+      contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
+      // Org resources
+      contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
+      contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
+      contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
+      contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),
+      contract<Same<(typeof orgAgent.$inferSelect)['category'], OrgAgentCategory>>(),
+      contract<Same<(typeof orgAgent.$inferSelect)['origin'], OrgResourceOrigin>>(),
+      contract<Same<(typeof orgResourceGrant.$inferSelect)['resourceType'], OrgGrantableResourceType>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

@@ -391,3 +391,14 @@ export const agentsSecretsTable = sqliteTable('agents_secrets', {
   apiKey: text('api_key'),
   authMethod: text('auth_method'),
 })
+
+/*
+ * Local-only copies of what the org gives the signed-in member, from `GET /v1/org/resources`. Each
+ * refresh replaces their contents, and none of them holds a key. See `src/org/org-resources-sync.ts`.
+ */
+
+/** The org's policies: `id` is the policy key, `value` its stored text. */
+export const orgPoliciesTable = sqliteTable('org_policies', {
+  id: text('id').primaryKey(),
+  value: text('value').notNull(),
+})

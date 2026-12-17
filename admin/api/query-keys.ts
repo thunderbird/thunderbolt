@@ -54,4 +54,28 @@ export const adminQueryKeys = {
     detail: (eventId: string) => ['admin', 'audit-events', 'detail', eventId] as const,
   },
   breakGlass: ['admin', 'break-glass'] as const,
+  orgPolicies: ['admin', 'org-policies'] as const,
+  orgConnections: {
+    all: ['admin', 'org-connections'] as const,
+    list: () => ['admin', 'org-connections', 'list'] as const,
+  },
+  orgMcpServers: {
+    all: ['admin', 'org-mcp-servers'] as const,
+    list: () => ['admin', 'org-mcp-servers', 'list'] as const,
+  },
+  orgModels: {
+    all: ['admin', 'org-models'] as const,
+    list: () => ['admin', 'org-models', 'list'] as const,
+  },
+  orgSkills: {
+    list: () => ['admin', 'org-skills', 'list'] as const,
+  },
+  orgAgents: {
+    all: ['admin', 'org-agents'] as const,
+    list: () => ['admin', 'org-agents', 'list'] as const,
+  },
+  orgGrants: {
+    all: ['admin', 'org-grants'] as const,
+    forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,
+  },
 }

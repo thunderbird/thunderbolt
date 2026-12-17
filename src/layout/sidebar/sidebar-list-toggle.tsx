@@ -10,18 +10,21 @@ import { cn } from '@/lib/utils'
 export const SidebarListToggle = ({
   showAll,
   onToggle,
+  disabled,
   controls,
   label,
   className,
 }: {
   showAll: boolean
   onToggle: () => void
+  disabled?: boolean
   controls: string
   label: string
   className?: string
 }) => (
   <SidebarMenuButton
     onClick={onToggle}
+    disabled={disabled}
     aria-expanded={showAll}
     aria-controls={controls}
     aria-label={label}

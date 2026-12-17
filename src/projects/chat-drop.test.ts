@@ -10,6 +10,12 @@ describe('drag id encoding', () => {
     expect(chatIdFromDragId(chatDragId('chat-1'))).toBe('chat-1')
   })
 
+  it('distinguishes the same chat in cloud Recents and the project tree', () => {
+    const nested = chatDragId('chat-1', true)
+    expect(nested).not.toBe(chatDragId('chat-1'))
+    expect(chatIdFromDragId(nested)).toBe('chat-1')
+  })
+
   it('rejects ids that are not chat drags', () => {
     expect(chatIdFromDragId(projectDropId('p1'))).toBeNull()
     expect(chatIdFromDragId('task-7')).toBeNull()

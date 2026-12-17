@@ -87,19 +87,23 @@ const createAppDirectory = async (): Promise<string> => {
   return await createAppDir()
 }
 
-const initializeDatabase = async (appDirPath: string): Promise<{ db: AnyDrizzleDatabase; database: Database }> => {
+const initializeDatabase = async (
+  appDirPath: string,
+  cloudStorage: boolean,
+): Promise<{ db: AnyDrizzleDatabase; database: Database }> => {
   const existing = getCurrentDatabase()
   if (existing?.isInitialized) {
     return { db: existing.db, database: existing }
   }
 
   const databaseType = await getDatabaseType()
-  const dbPath = await getDatabasePath(appDirPath, await openLocalData())
+  const filename = await openLocalData()
+  const dbPath = cloudStorage ? `memory-${crypto.randomUUID()}` : await getDatabasePath(appDirPath, filename)
 
   const database = existing ?? new Database()
   // Keep the owner registered even if opening fails, so Retry/Reset can retire partial resources.
   setDatabase(database)
-  const db = await database.initialize({ type: databaseType, path: dbPath })
+  const db = await database.initialize({ type: databaseType, path: dbPath, cloudStorage })
   return { db, database }
 }
 
@@ -224,23 +228,9 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   const totalStartedAt = performance.now()
   console.info('[init] start')
 
-  // Step 0: Fire-and-forget `/config` fetch. On success `fetchConfig` hydrates
-  // `useConfigStore` (persisted to localStorage), so subsequent boots read the
-  // last-known value synchronously — `pickModelsDefaults` below reads the
-  // cache directly and no downstream step awaits this fetch. Reconcile's
-  // version gate no-ops any OTA payload that isn't strictly newer than the
-  // stored marker, so a fresh OTA arriving mid-boot lands cleanly on the
-  // next boot without needing to gate this one.
-  //
-  // `.catch` consumes the promise so it can't float unhandled — `fetchConfig`
-  // swallows errors internally today, but this guards the invariant against
-  // future changes. `step0_fetch_config_ms` still appears in the timing
-  // payload whenever the fetch completes before `trackEvent` fires; on
-  // returning boots where init finishes quickly it may be absent, which is
-  // the acceptable trade for not blocking every refresh on the network.
-  time('step0_fetch_config', () => fetchConfig(getLocalSetting('cloudUrl'), httpClient)).catch((error) => {
-    console.warn('[init] /config fetch failed:', error)
-  })
+  // Start policy discovery alongside the storage and session checks. The VFS choice is
+  // irreversible for this tab, so even a returning client must wait before opening SQLite.
+  const configRequest = time('step0_fetch_config', () => fetchConfig(getLocalSetting('cloudUrl'), httpClient))
 
   // Step 0.5: Storage pre-flight. IndexedDB is required by both the local
   // PowerSync VFS (web) and the E2EE key store (all platforms). iOS Lockdown
@@ -311,7 +301,17 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   let db: AnyDrizzleDatabase
   let database: Database
   try {
-    const result = await time('step2_initialize_database', () => initializeDatabase(appDirPath))
+    const config = await configRequest
+    const cached = useConfigStore.getState().config
+    if (selectedServer && (!isCurrentServer(selectedServer) || (!config && typeof cached.cloudStorage !== 'boolean'))) {
+      return {
+        success: false,
+        error: createHandleError('STORAGE_POLICY_UNAVAILABLE', 'Cannot determine the storage policy for this server'),
+      }
+    }
+    const result = await time('step2_initialize_database', () =>
+      initializeDatabase(appDirPath, (config ?? cached).cloudStorage === true),
+    )
     db = result.db
     database = result.database
   } catch (error) {

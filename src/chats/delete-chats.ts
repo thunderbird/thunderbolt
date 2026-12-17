@@ -13,6 +13,7 @@
  * (`softDeleteProject`), so it does not come through here either.
  */
 
+import { withChatMessages } from '@/db/powersync/cloud-chat'
 import { deleteChatThread, deleteNonProjectChatThreads } from '@/dal'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { forgetCachedPreviews } from '@/widgets/link-preview'
@@ -24,7 +25,7 @@ import { forgetCachedPreviews } from '@/widgets/link-preview'
  * @param id - The chat thread to delete.
  */
 export const deleteChat = async (db: AnyDrizzleDatabase, id: string): Promise<void> =>
-  forgetCachedPreviews(await deleteChatThread(db, id))
+  forgetCachedPreviews(await withChatMessages(id, () => deleteChatThread(db, id)))
 
 /**
  * Delete every chat outside a project, and clear their cached link previews from this device.

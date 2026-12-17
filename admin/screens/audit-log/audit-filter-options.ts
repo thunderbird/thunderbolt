@@ -36,6 +36,7 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   admission_policy: 'connections',
   scim: 'provisioning',
   user_connection: 'personal',
+  organization: 'administration',
   audit: 'administration',
   admin: 'administration',
   admin_api_key: 'administration',

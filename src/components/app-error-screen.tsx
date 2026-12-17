@@ -54,9 +54,20 @@ export const AppErrorScreen = ({ error, onClearDatabase }: AppErrorScreenProps) 
       <div className="text-destructive text-center mb-4">
         <Trans>Failed to initialize app</Trans>
       </div>
-      <div className="text-sm text-muted-foreground text-center mb-6">{error.message}</div>
+      <div className="text-sm text-muted-foreground text-center mb-6">
+        {error.code === 'STORAGE_POLICY_UNAVAILABLE' ? (
+          <Trans>Couldn’t load the organization’s storage policy. Check your connection and try again.</Trans>
+        ) : (
+          error.message
+        )}
+      </div>
 
       <div className="flex flex-col gap-3">
+        {error.code === 'STORAGE_POLICY_UNAVAILABLE' && (
+          <Button onClick={() => window.location.reload()}>
+            <Trans>Retry</Trans>
+          </Button>
+        )}
         {isDatabaseError && (
           <AlertDialog>
             <AlertDialogTrigger asChild>

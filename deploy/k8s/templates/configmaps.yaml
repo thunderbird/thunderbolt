@@ -45,6 +45,13 @@ data:
             # `user_id` is load-bearing, not belt-and-braces: it is what keeps the
             # row scoped to its owner now that the stream keys on device id.
             query: SELECT * FROM powersync.devices WHERE id = auth.parameter('device_id') AND user_id = auth.user_id()
+          cloud_history:
+            priority: 1
+            query: SELECT * FROM powersync.chat_threads WHERE user_id IN active_device_account AND id IN subscription.parameter('ids')
+          cloud_chat:
+            queries:
+              - SELECT * FROM powersync.chat_threads WHERE user_id IN active_device_account AND id = subscription.parameter('id')
+              - SELECT * FROM powersync.chat_messages WHERE user_id IN active_device_account AND chat_thread_id = subscription.parameter('id')
           user_essentials:
             priority: 1
             auto_subscribe: true
@@ -57,12 +64,12 @@ data:
               - SELECT * FROM powersync.provider_connections WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.model_profiles WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.devices WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
-              - SELECT * FROM powersync.chat_threads WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
+              - SELECT * FROM powersync.chat_threads WHERE (user_id IN active_device_account AND auth.parameter('cloud_storage') IS NULL) OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
           user_data:
             priority: 2
             auto_subscribe: true
             queries:
-              - SELECT * FROM powersync.chat_messages WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
+              - SELECT * FROM powersync.chat_messages WHERE (user_id IN active_device_account AND auth.parameter('cloud_storage') IS NULL) OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.tasks WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.prompts WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)
               - SELECT * FROM powersync.skills WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)

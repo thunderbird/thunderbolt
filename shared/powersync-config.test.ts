@@ -17,6 +17,16 @@ describe('provider connection sync rollout', () => {
     expect(essentials).toContain(
       "SELECT * FROM powersync.provider_connections WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)",
     )
+    expect(config.match(/auth\.parameter\('cloud_storage'\) IS NULL/g)).toHaveLength(2)
+    expect(config).toContain(
+      "chat_threads WHERE user_id IN active_device_account AND id IN subscription.parameter('ids')",
+    )
+    expect(config).toContain(
+      "chat_threads WHERE user_id IN active_device_account AND id = subscription.parameter('id')",
+    )
+    expect(config).toContain(
+      "chat_messages WHERE user_id IN active_device_account AND chat_thread_id = subscription.parameter('id')",
+    )
     expect(config).not.toContain('provider_connection_secrets')
     expect(powersyncTableNames).toContain('provider_connections')
   })

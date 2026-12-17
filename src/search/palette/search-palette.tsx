@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { selectMinimalMode } from '@/api/config-store'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -144,7 +145,8 @@ export const SearchPalette = ({
     }),
     [],
   )
-  const commands = useCommands(commandOpts)
+  const allCommands = useCommands(commandOpts)
+  const commands = usesCloudStorage() ? allCommands.filter((command) => command.id !== 'clear-all-chats') : allCommands
   // Filter on the typed query: Enter pressed before the debounce lands would otherwise run the first unfiltered command.
   const typedQuery = query.trim()
   const visibleCommands = typedQuery ? commands.filter((command) => commandMatchesQuery(command, typedQuery)) : commands
@@ -277,7 +279,13 @@ export const SearchPalette = ({
         shouldFilter={false}
       >
         <CommandInput
-          placeholder={minimalMode ? t`Search chats…` : t`Search chats, models, skills, agents…`}
+          placeholder={
+            usesCloudStorage() && !minimalMode
+              ? t`Search loaded chats and settings…`
+              : minimalMode
+                ? t`Search chats…`
+                : t`Search chats, models, skills, agents…`
+          }
           value={query}
           onValueChange={handleQueryChange}
         />

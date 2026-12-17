@@ -15,6 +15,7 @@ const screens = [
   ['/admin/members', 'Members'],
   ['/admin/groups', 'Groups'],
   ['/admin/sign-in-methods', 'Sign In'],
+  ['/admin/data-retention', 'Data Retention'],
   ['/admin/audit-log', 'Audit Log'],
 ]
 
@@ -24,6 +25,7 @@ const CurrentPath = () => <output aria-label="path">{useLocation().pathname}</ou
 const emptyReads: Record<string, unknown> = {
   'admin/link-reviews': { reviews: [], nextCursor: null },
   'admin/audit-events': { events: [], nextCursor: null },
+  'admin/storage': { cloudStorage: false },
   'admin/break-glass': { allAdminsIdpManaged: false, adminCount: 1, localAdminCount: 1 },
 }
 
@@ -57,6 +59,12 @@ describe('AdminRoutes', () => {
   it.each(screens)('renders %s as "%s"', (path, title) => {
     renderAt(path)
     expect(screen.getByRole('heading', { name: title, level: 1 })).toBeInTheDocument()
+  })
+
+  it('redirects the original storage link to Data Retention', () => {
+    renderAt('/admin/storage')
+    expect(screen.getByLabelText('path')).toHaveTextContent('/admin/data-retention')
+    expect(screen.getByRole('heading', { name: 'Data Retention', level: 1 })).toBeInTheDocument()
   })
 
   it('opens on members', () => {

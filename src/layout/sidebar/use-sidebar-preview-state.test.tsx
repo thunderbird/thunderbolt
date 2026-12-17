@@ -5,7 +5,7 @@
 import '@/testing-library'
 import { act, renderHook } from '@testing-library/react'
 import { expect, it } from 'bun:test'
-import { useSidebarPreviewState } from './use-sidebar-preview-state'
+import { useSidebarPreviewLimit, useSidebarPreviewState } from './use-sidebar-preview-state'
 
 const items = Array.from({ length: 12 }, (_, index) => ({ id: `item-${index + 1}` }))
 
@@ -53,4 +53,29 @@ it('only offers expansion when the live collection exceeds five items', () => {
   rerender({ count: 4 })
   expect(result.current.hasOverflow).toBe(false)
   expect(result.current.items).toHaveLength(4)
+})
+
+it('offers Show more while only the first batch of remote chats is available', () => {
+  const chats = Array.from({ length: 27 }, (_, index) => ({ id: String(index) }))
+  const { result, rerender } = renderHook(
+    ({ loaded }) => {
+      const limit = useSidebarPreviewLimit(20)
+      return useSidebarPreviewState(chats.slice(0, loaded), undefined, 20, {
+        ...limit,
+        total: chats.length,
+        loading: false,
+      })
+    },
+    { initialProps: { loaded: 20 } },
+  )
+
+  expect(result.current.hasOverflow).toBe(true)
+  expect(result.current.showAll).toBe(false)
+  act(() => result.current.toggle())
+  expect(result.current.items).toEqual(chats.slice(0, 20))
+  rerender({ loaded: 27 })
+  expect(result.current.items).toEqual(chats.slice(0, 25))
+  act(() => result.current.toggle())
+  expect(result.current.items).toEqual(chats)
+  expect(result.current.showAll).toBe(true)
 })

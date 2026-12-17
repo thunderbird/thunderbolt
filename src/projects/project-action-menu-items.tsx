@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { Trans } from '@lingui/react/macro'
 import { MessageCirclePlus, Pin, PinOff, SquarePen, Trash2 } from 'lucide-react'
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
@@ -40,7 +41,7 @@ export const ProjectActionMenuItems = ({
         <SquarePen />
         <Trans>Edit</Trans>
       </Item>
-      <Item onSelect={onDelete} className="cursor-pointer">
+      <Item disabled={usesCloudStorage()} onSelect={onDelete} className="cursor-pointer">
         <Trash2 />
         <Trans>Delete</Trans>
       </Item>

@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
+import { CloudChat } from './cloud-chat'
 import ChatUI from '@/components/chat/chat-ui'
 import { MiniAppChatBanner } from '@/mini-apps/mini-app-chat-banner'
 import { useChatDestination } from '@/mini-apps/use-chat-destination'
@@ -49,7 +51,19 @@ type ChatHydrateHandlerProps = PropsWithChildren<{
  * only works inside this handler. The Mini Apps side panel
  * (`src/mini-apps/mini-app-page.tsx`) is the current second caller.
  */
-export const ChatHydrateHandler = ({
+export const ChatHydrateHandler = (props: ChatHydrateHandlerProps) => {
+  const content = <ChatSessionHandler {...props} />
+  if (!usesCloudStorage()) {
+    return content
+  }
+  return (
+    <CloudChat id={props.existingId ?? props.newChatId} isNew={props.existingId === null}>
+      {content}
+    </CloudChat>
+  )
+}
+
+const ChatSessionHandler = ({
   children,
   existingId,
   projectId,

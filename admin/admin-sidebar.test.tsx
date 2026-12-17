@@ -47,7 +47,7 @@ describe('AdminSidebar', () => {
     const onNavigate = mock((_path: string) => {})
     renderSidebar('/admin/members', onNavigate)
 
-    for (const label of ['Members', 'Groups', 'Sign In', 'Audit Log']) {
+    for (const label of ['Members', 'Groups', 'Sign In', 'Data Retention', 'Audit Log']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
     fireEvent.click(screen.getByRole('button', { name: 'Audit Log' }))

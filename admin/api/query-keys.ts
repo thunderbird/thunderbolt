@@ -10,6 +10,7 @@ import type { AuditEventQuery, ListInvitationsQuery, ListLinkReviewsQuery, ListW
  */
 export const adminQueryKeys = {
   all: ['admin'] as const,
+  storage: ['admin', 'storage'] as const,
   members: {
     all: ['admin', 'members'] as const,
     list: (q?: string) => ['admin', 'members', 'list', { q }] as const,

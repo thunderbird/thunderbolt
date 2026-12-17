@@ -13,6 +13,7 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'auth.session_revoked': msg`Session revoked`,
   'auth.session_expired': msg`Session expired`,
   'account.deleted': msg`Account deleted`,
+  'organization.storage_changed': msg`Chat storage changed`,
   'member.admitted': msg`Member admitted`,
   'member.source_added': msg`Membership source added`,
   'member.source_suspended': msg`Membership source suspended`,

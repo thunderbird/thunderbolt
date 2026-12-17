@@ -26,7 +26,7 @@ const created = { createdAt: date(false) }
 const timestamps = { createdAt: date(false), updatedAt: date(false) }
 
 export const identityPluginSchema = {
-  organization: { fields: { name: text(), slug: text(), ...timestamps } },
+  organization: { fields: { name: text(), slug: text(), cloudStorage: flag(false), ...timestamps } },
   orgMembership: {
     fields: {
       orgId: ref('organization'),

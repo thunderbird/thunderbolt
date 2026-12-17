@@ -13,6 +13,7 @@
  */
 
 const chatPrefix = 'chat-drag:'
+const nestedChatPrefix = 'project-chat-drag:'
 const projectPrefix = 'project-drop:'
 /** Drop target that clears a chat's project instead of assigning one. */
 export const unassignDropId = 'project-drop:__none__'
@@ -26,14 +27,17 @@ export type ChatDragData = {
 }
 
 /** dnd-kit id for a draggable chat row. */
-export const chatDragId = (chatThreadId: string): string => `${chatPrefix}${chatThreadId}`
+export const chatDragId = (chatThreadId: string, inProjectTree = false): string =>
+  `${inProjectTree ? nestedChatPrefix : chatPrefix}${chatThreadId}`
 
 /** dnd-kit id for a droppable project row. */
 export const projectDropId = (projectId: string): string => `${projectPrefix}${projectId}`
 
 /** The chat a drag id refers to, or null when it isn't a chat drag. */
-export const chatIdFromDragId = (dragId: string): string | null =>
-  dragId.startsWith(chatPrefix) ? dragId.slice(chatPrefix.length) : null
+export const chatIdFromDragId = (dragId: string): string | null => {
+  const prefix = [chatPrefix, nestedChatPrefix].find((candidate) => dragId.startsWith(candidate))
+  return prefix ? dragId.slice(prefix.length) : null
+}
 
 export type ChatDrop = {
   chatThreadId: string

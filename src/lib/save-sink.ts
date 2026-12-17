@@ -21,6 +21,7 @@
  * - **iOS:** plugin-fs appends to a file it created in `Documents`.
  */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { BaseDirectory } from '@tauri-apps/api/path'
 import { uint8ArrayToBase64 } from '@/crypto/primitives'
 import { createInDocuments, loadTauriNative, notifyMobileSave, saveBlobViaBrowser, toSaveError } from './download'
@@ -102,7 +103,7 @@ const defaultDeps = (): SaveSinkDeps => {
     isTauri,
     loadNative: loadTauriNative,
     showSaveFilePicker: picker?.bind(window),
-    getDirectory: storage?.getDirectory ? () => storage.getDirectory() : undefined,
+    getDirectory: !usesCloudStorage() && storage?.getDirectory ? () => storage.getDirectory() : undefined,
     createStageWorker: () => new Worker(new URL('./opfs-stage.worker.ts', import.meta.url), { type: 'module' }),
     saveBlob: saveBlobViaBrowser,
   }

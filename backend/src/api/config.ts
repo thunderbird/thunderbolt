@@ -52,57 +52,66 @@ const emailLogoCache = 'public, max-age=3600'
  *
  * @param settings - The backend settings.
  * @param brandingAssets - The branding files downloaded so far.
+ * @param loadStoragePolicy - Read the current organization policy on every boot.
  */
-export const createConfigRoutes = (settings: Settings, brandingAssets: BrandingAssets) =>
+export const createConfigRoutes = (
+  settings: Settings,
+  brandingAssets: BrandingAssets,
+  loadStoragePolicy: () => Promise<{ cloudStorage: boolean }>,
+) =>
   new Elysia({ prefix: configRoutesPrefix })
     .onError(safeErrorHandler)
-    .get('/', () => ({
-      // Compatibility shim, not a live flag. E2EE is unconditionally on, but
-      // pre-cutover bundles gate `encodeForUpload` on `config.e2eeEnabled`, and
-      // `updateConfig` replaces the whole config object — so omitting this key
-      // makes a stale client read it as `undefined`, skip encryption, and upload
-      // PLAINTEXT into an account current clients treat as encrypted. There is no
-      // bulk re-encryption pass, so that data stays plaintext forever.
-      // Safe to delete once MIN_APP_VERSION is at or above the first release that
-      // shipped always-on E2EE, which 426s every client that still reads this.
-      e2eeEnabled: true,
-      authMode: settings.authMode,
-      authAllowAnonymous: settings.authAllowAnonymous,
-      openSignupEnabled: settings.openSignupEnabled,
-      captchaProvider: settings.captchaProvider,
-      orgEscrowEnabled: settings.orgEscrowEnabled,
-      debugTranscriptsEnabled: settings.debugTranscriptsEnabled,
-      passkeyEnabled: isPasskeyEnabled(settings),
-      // The client's sync-unlock assertion must name the same RP ID as sign-in, or
-      // an apex PASSKEY_RP_ID wouldn't find the passkey from a subdomain.
-      passkeyRpId: isPasskeyEnabled(settings) ? settings.passkeyRpId : undefined,
-      // Inverted so the env reads as an opt-in switch ("disable") while the wire
-      // contract reads as a positive capability ("enabled").
-      builtInAgentEnabled: !settings.disableBuiltInAgent,
-      allowCustomAgents: settings.allowCustomAgents,
-      minimalMode: settings.minimalMode,
-      brandLogoUrl: settings.brandLogoUrl,
-      brandLogoDarkUrl: settings.brandLogoDarkUrl,
-      brandLogoAlt: settings.brandLogoAlt,
-      // Omitted when unset, so the client keeps its bundled theme. `fonts` and `logo`
-      // are omitted until their downloads land.
-      branding:
-        settings.branding &&
-        toPublicBranding(settings.branding, { fonts: brandingAssets.fonts(), logo: brandingAssets.logo() }),
-      // Omit when unset so the frontend treats it as "no enforcement" without parsing an empty string as semver.
-      minAppVersion: settings.minAppVersion || undefined,
-      // Where the admin screens send their requests: the admin server, which is not public. Null when
-      // this deployment runs none.
-      adminApiUrl: settings.adminApiUrl || null,
-      defaults: {
-        models: {
-          version: defaultModelsVersion,
-          defaultModelId,
-          data: defaultModels,
-          imageSupport: defaultModelImageSupport,
+    .get('/', async ({ set }) => {
+      set.headers['Cache-Control'] = 'no-store'
+      return {
+        ...(await loadStoragePolicy()),
+        // Compatibility shim, not a live flag. E2EE is unconditionally on, but
+        // pre-cutover bundles gate `encodeForUpload` on `config.e2eeEnabled`, and
+        // `updateConfig` replaces the whole config object — so omitting this key
+        // makes a stale client read it as `undefined`, skip encryption, and upload
+        // PLAINTEXT into an account current clients treat as encrypted. There is no
+        // bulk re-encryption pass, so that data stays plaintext forever.
+        // Safe to delete once MIN_APP_VERSION is at or above the first release that
+        // shipped always-on E2EE, which 426s every client that still reads this.
+        e2eeEnabled: true,
+        authMode: settings.authMode,
+        authAllowAnonymous: settings.authAllowAnonymous,
+        openSignupEnabled: settings.openSignupEnabled,
+        captchaProvider: settings.captchaProvider,
+        orgEscrowEnabled: settings.orgEscrowEnabled,
+        debugTranscriptsEnabled: settings.debugTranscriptsEnabled,
+        passkeyEnabled: isPasskeyEnabled(settings),
+        // The client's sync-unlock assertion must name the same RP ID as sign-in, or
+        // an apex PASSKEY_RP_ID wouldn't find the passkey from a subdomain.
+        passkeyRpId: isPasskeyEnabled(settings) ? settings.passkeyRpId : undefined,
+        // Inverted so the env reads as an opt-in switch ("disable") while the wire
+        // contract reads as a positive capability ("enabled").
+        builtInAgentEnabled: !settings.disableBuiltInAgent,
+        allowCustomAgents: settings.allowCustomAgents,
+        minimalMode: settings.minimalMode,
+        brandLogoUrl: settings.brandLogoUrl,
+        brandLogoDarkUrl: settings.brandLogoDarkUrl,
+        brandLogoAlt: settings.brandLogoAlt,
+        // Omitted when unset, so the client keeps its bundled theme. `fonts` and `logo`
+        // are omitted until their downloads land.
+        branding:
+          settings.branding &&
+          toPublicBranding(settings.branding, { fonts: brandingAssets.fonts(), logo: brandingAssets.logo() }),
+        // Omit when unset so the frontend treats it as "no enforcement" without parsing an empty string as semver.
+        minAppVersion: settings.minAppVersion || undefined,
+        // Where the admin screens send their requests: the admin server, which is not public. Null when
+        // this deployment runs none.
+        adminApiUrl: settings.adminApiUrl || null,
+        defaults: {
+          models: {
+            version: defaultModelsVersion,
+            defaultModelId,
+            data: defaultModels,
+            imageSupport: defaultModelImageSupport,
+          },
         },
-      },
-    }))
+      }
+    })
     // The light logo for emails: the operator's when email clients can show it,
     // else a redirect to the bundled mark.
     .get(emailLogoRoute, () => {

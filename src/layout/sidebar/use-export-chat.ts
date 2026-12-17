@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { withChatMessages } from '@/db/powersync/cloud-chat'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import type { UserDataExport } from '@/dal'
 import { chatExportFilenameFor } from '@/lib/export-download'
@@ -52,14 +53,13 @@ export const useExportChat = (
         run: async (sink, { report, signal }) => {
           // Loaded on demand: the sidebar is in the entry bundle, and the archive code (zip.js) isn't.
           const { exportArchive } = await import('@/dal/archive-export')
-          const result = await exportArchive(
-            db,
-            { kind: 'chat', threadId: chat.id },
-            { id, email },
-            sink,
-            report,
+          const result = await withChatMessages(
+            chat.id,
+            () =>
+              exportArchive(db, { kind: 'chat', threadId: chat.id }, { id, email }, sink, report, signal, {
+                includeFiles,
+              }),
             signal,
-            { includeFiles },
           )
           trackEvent('chat_export')
           return result

@@ -7,6 +7,8 @@ import type { AnyDrizzleDatabase, DatabaseInterface, InitialSyncOutcome } from '
 
 export type DatabaseType = 'bun-sqlite' | 'powersync'
 
+type OpenOptions = { type: DatabaseType; path: string; cloudStorage?: boolean }
+
 export class Database {
   #database: DatabaseInterface | null = null
   #initialized = false
@@ -18,11 +20,11 @@ export class Database {
    * @param type - The database type to use: 'powersync' in the app, 'bun-sqlite' in tests
    * @param path - The path/filename for the database
    */
-  public initialize(options: { type: DatabaseType; path: string }): Promise<AnyDrizzleDatabase> {
+  public initialize(options: OpenOptions): Promise<AnyDrizzleDatabase> {
     return this.#enqueue(() => this.initializeNow(options))
   }
 
-  private async initializeNow({ type, path }: { type: DatabaseType; path: string }): Promise<AnyDrizzleDatabase> {
+  private async initializeNow({ type, path, cloudStorage }: OpenOptions): Promise<AnyDrizzleDatabase> {
     if (this.#initialized && this.#database) {
       return this.#database.db
     }
@@ -38,7 +40,7 @@ export class Database {
       this.#database = new BunSQLiteDatabase()
     } else {
       const { PowerSyncDatabaseImpl } = await import('./powersync')
-      this.#database = new PowerSyncDatabaseImpl()
+      this.#database = new PowerSyncDatabaseImpl(cloudStorage)
     }
 
     await this.#database.initialize(path)

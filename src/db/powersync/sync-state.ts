@@ -15,7 +15,13 @@
 import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { withTimeout } from '@/lib/timeout'
 import type { PowerSyncDatabase, SyncStatus } from '@powersync/web'
-import { getDatabaseInstance } from '../database'
+import { getCurrentDatabase, getDatabaseInstance } from '../database'
+
+/** Pin the policy to the open database. A config refresh must never change its sync scope. */
+export const usesCloudStorage = (): boolean => {
+  const owner = getCurrentDatabase()
+  return !!owner?.isInitialized && owner.database.cloudStorage === true
+}
 
 /** Custom event name for sync enabled changes */
 export const syncEnabledChangeEvent = 'powersync_sync_enabled_change'

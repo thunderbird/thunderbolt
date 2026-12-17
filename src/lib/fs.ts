@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useConfigStore } from '@/api/config-store'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { resetDatabase } from '@/db/database'
 import { appIndexedDbNames, forgetLocalDataSlots } from './local-data-owner'
 import { deleteIndexedDbDatabase, isOpfsAvailable, isTauri, powerSyncDbFilename } from './platform'
@@ -90,6 +92,7 @@ const resetAppDirOpfs = async (): Promise<void> => {
  */
 const resetAppDirNow = async (): Promise<void> => {
   // Must await for PowerSync to properly call disconnectAndClear()
+  const memory = usesCloudStorage() || useConfigStore.getState().config.cloudStorage
   await resetDatabase()
 
   const indexedDbNames = await appIndexedDbNames()
@@ -114,6 +117,9 @@ const resetAppDirNow = async (): Promise<void> => {
   }
 
   await resetAppDirOpfs()
+  if (memory) {
+    return
+  }
   // The data is wiped, so the next start can move to OPFS. An empty OPFS database file tells it
   // to, even while another tab keeps the IndexedDB database open and its delete pending.
   const root = await navigator.storage.getDirectory()

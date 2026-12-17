@@ -344,6 +344,13 @@
       "when": 1796468388778,
       "tag": "0048_identity-foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797364445419,
+      "tag": "0049_org_cloud_storage",
+      "breakpoints": true
     }
   ]
 }

@@ -22,6 +22,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { Suspense, lazy, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { usesCloudStorage } from '@/db/powersync/sync-state'
+import { CloudChatSidebar } from './cloud-chat-sidebar'
 import { ChatSidebarContent } from './chat-sidebar'
 import { ExportChatNotice } from './export-chat-notice'
 import { useExportChat } from './use-export-chat'
@@ -38,6 +40,7 @@ const AdminSidebar = lazy(async () => ({ default: (await loadAdminModule()).Admi
  * Main sidebar component that orchestrates between chat and settings sidebars
  */
 export default function Sidebar() {
+  const ChatSidebar = usesCloudStorage() ? CloudChatSidebar : ChatSidebarContent
   const db = useDatabase()
   const navigate = useNavigate()
   const location = useLocation()
@@ -190,7 +193,7 @@ export default function Sidebar() {
             onSearchClick={openSearchPalette}
           />
         ) : (
-          <ChatSidebarContent
+          <ChatSidebar
             isMobile={isMobile}
             isCollapsed={isCollapsed}
             chatThreads={chatThreads}

@@ -41,7 +41,7 @@ import { createChatInstance } from './chat-instance'
 import { resolveSessionAgent } from './resolve-session-agent'
 import { resolveSessionModel } from './resolve-session-model'
 import { prewarmTinfoilModel } from '@/ai/prewarm-tinfoil-model'
-import { waitForSyncCatchUp as defaultWaitForSyncCatchUp } from '@/db/powersync/sync-state'
+import { usesCloudStorage, waitForSyncCatchUp as defaultWaitForSyncCatchUp } from '@/db/powersync/sync-state'
 
 type UseHydrateChatStoreParams = {
   id: string
@@ -213,12 +213,14 @@ export const useHydrateChatStore = ({
     const { createSession, sessions, setCurrentSessionId, setGetMcpClients, setReconnectClient, setModels } =
       useChatStore.getState()
 
-    // Check if this ID belongs to a deleted chat - redirect to 404 if so
-    const isDeleted = !isNew && (await isChatThreadDeleted(db, id))
+    // The cloud route has already waited for this chat's first checkpoint.
+    // A local replica may still be catching up, so only a tombstone is definitive there.
+    const unavailable =
+      !isNew && (usesCloudStorage() ? !(await getChatThread(db, id)) : await isChatThreadDeleted(db, id))
     if (signal?.aborted) {
       return
     }
-    if (isDeleted) {
+    if (unavailable) {
       navigate('/not-found', { replace: true })
       return
     }

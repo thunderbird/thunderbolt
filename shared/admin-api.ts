@@ -436,6 +436,8 @@ export const connectionEventActions = [
 /** What a client-reported connection event can be about. */
 export const connectionEventTargetTypes = ['provider_connection', 'mcp_server', 'integration'] as const
 
+export type StoragePolicy = { cloudStorage: boolean }
+
 /**
  * Every audit action the backend records. The outcome (`success`, `failure`, `denied`) is its own
  * column, so an action has no failed variant. Adding an action is a code change, not a migration.
@@ -447,6 +449,7 @@ export const auditActions = [
   'auth.session_revoked',
   'auth.session_expired',
   'account.deleted',
+  'organization.storage_changed',
   // Members
   'member.admitted',
   'member.source_added',

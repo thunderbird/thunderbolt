@@ -85,7 +85,10 @@ const hydrate = () => {
 }
 
 /** Build a chat instance whose retry callbacks and original methods are observable. */
-const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {}) => {
+const createRetryHarness = (
+  saveMessages: SaveMessagesFunction = async () => {},
+  withTranscript?: CreateChatInstanceDeps['withTranscript'],
+) => {
   const regenerate = mock(async () => {})
   const sendMessage = mock(async (_message: ThunderboltUIMessage) => {})
   const budgets: TurnBudget[] = []
@@ -119,6 +122,7 @@ const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {})
   const instance = createChatInstance(sessionId, [], saveMessages, httpClient, getProxyFetch, {
     createChat,
     createTurnBudget: createTrackedTurnBudget,
+    withTranscript,
     wakeAdapterReconnect,
     trackEvent,
   })
@@ -1008,6 +1012,43 @@ describe('createChatInstance — retry policy', () => {
 
     expect(instance.messages[0]!.metadata?.stoppedByUser).toBe(true)
     expect(getTurnBudget()).toBe(newTurnBudget)
+  })
+
+  it.each(['send', 'regenerate'])('Stop cancels a cloud %s that is waiting for history', async (action) => {
+    const waiting = Promise.withResolvers<AbortSignal>()
+    const ready = Promise.withResolvers<void>()
+    const { instance, sendMessage, regenerate } = createRetryHarness(undefined, async (_id, run, signal) => {
+      waiting.resolve(signal)
+      await ready.promise
+      await run()
+    })
+    const pending = action === 'send' ? instance.sendMessage({ text: 'Cancelled prompt' }) : instance.regenerate()
+    const signal = await waiting.promise
+    await instance.stop()
+    expect(signal.aborted).toBe(true)
+    const next = instance.sendMessage({ text: 'New prompt' })
+    ready.resolve()
+    await Promise.all([pending, next])
+    expect(regenerate).not.toHaveBeenCalled()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({ text: 'New prompt' })
+  })
+
+  it('honors Stop before the cloud subscription even starts', async () => {
+    const withTranscript = mock(async () => {})
+    const { instance } = createRetryHarness(undefined, withTranscript)
+    const pending = instance.sendMessage({ text: 'Cancelled immediately' })
+    await instance.stop()
+    await pending
+    expect(withTranscript).not.toHaveBeenCalled()
+  })
+
+  it('keeps a cloud sync failure visible when the user did not cancel', async () => {
+    const { instance, sendMessage } = createRetryHarness(undefined, async () => {
+      throw new DOMException('History timed out', 'TimeoutError')
+    })
+    await expect(instance.sendMessage({ text: 'Wait for history' })).rejects.toThrow('History timed out')
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   it('does not flag the last prompt when stop() runs with nothing in flight', async () => {

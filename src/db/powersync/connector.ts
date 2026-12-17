@@ -130,6 +130,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
   constructor(
     private backendUrl: string,
     private fetchFn: typeof fetch = globalThis.fetch.bind(globalThis),
+    private readonly cloudStorage = false,
   ) {
     this.backendUrl = normalizeBackendUrl(this.backendUrl)
   }
@@ -172,7 +173,10 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
         return null
       }
       const tokenRequestStartedAt = performance.now()
-      const response = await this.fetchFn(`${this.backendUrl}/powersync/token`, auth)
+      const response = await this.fetchFn(
+        `${this.backendUrl}/powersync/token${this.cloudStorage ? '?storage=memory' : ''}`,
+        auth,
+      )
       console.info(`[PowerSync] /powersync/token: ${Math.round(performance.now() - tokenRequestStartedAt)}ms`)
 
       if (!response.ok) {

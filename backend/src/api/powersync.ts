@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getCloudHistory } from '@/dal/cloud-history'
+import { readStoragePolicy } from '@/identity/storage-policy'
 import type { Auth } from '@/auth/elysia-plugin'
 import type { Settings } from '@/config/settings'
 import { isRequestOriginAllowed } from '@/config/settings'
@@ -30,6 +32,7 @@ type DeviceValidationResult =
   | { ok: false; status: 409; body: { code: 'DEVICE_ID_TAKEN' } }
 
 type IssuePowerSyncTokenResult =
+  | { ok: false; status: 409; body: { code: 'CLOUD_STORAGE_REQUIRED' } }
   | { ok: true; token: string; expiresAt: string; powerSyncUrl: string }
   | { ok: false; status: 400; body: { code: 'DEVICE_ID_REQUIRED' } }
   | { ok: false; status: 403; body: { code: 'DEVICE_DISCONNECTED' | 'DEVICE_NOT_TRUSTED' | 'DEVICE_NOT_BOUND' } }
@@ -98,7 +101,9 @@ const validateDeviceForSync = async (
 const issuePowerSyncToken = async (
   userId: string,
   request: Request,
-  powersyncJwt: { sign: (payload: { sub: string; user_id: string; device_id: string }) => Promise<string> },
+  powersyncJwt: {
+    sign: (payload: { sub: string; user_id: string; device_id: string; cloud_storage?: string }) => Promise<string>
+  },
   settings: Settings,
   database: typeof DbType,
   boundDeviceId: string | null,
@@ -120,7 +125,18 @@ const issuePowerSyncToken = async (
 
   await touchDevice(database, { id: deviceId, userId, name: deviceName, ...(appVersion ? { appVersion } : {}) })
 
-  const token = await powersyncJwt.sign({ sub: userId, user_id: userId, device_id: deviceId })
+  // A client already running in memory stays there until reload. Never hand a persistent
+  // client a partial replica: the next checkpoint could evict its existing history.
+  const memory = new URL(request.url).searchParams.get('storage') === 'memory'
+  if (!memory && (await readStoragePolicy(database)).cloudStorage) {
+    return { ok: false, status: 409, body: { code: 'CLOUD_STORAGE_REQUIRED' } }
+  }
+  const token = await powersyncJwt.sign({
+    sub: userId,
+    user_id: userId,
+    device_id: deviceId,
+    ...(memory ? { cloud_storage: 'memory' } : {}),
+  })
   const expiresAt = new Date(Date.now() + settings.powersyncTokenExpirySeconds * 1000).toISOString()
 
   return { ok: true, token, expiresAt, powerSyncUrl: settings.powersyncUrl }
@@ -242,6 +258,24 @@ export const createPowerSyncRoutes = (auth: Auth, settings: Settings, database: 
       }
       return { token: result.token, expiresAt: result.expiresAt, powerSyncUrl: result.powerSyncUrl }
     })
+    .get(
+      '/history',
+      async ({ user, request, boundDeviceId, status, query, set }) => {
+        if (!isRequestOriginAllowed(request, settings)) {
+          return status(403, { code: 'ORIGIN_NOT_ALLOWED' })
+        }
+        if (!user || user.isAnonymous) {
+          return status(401, { error: 'Sign in required' })
+        }
+        const validation = await validateDeviceForSync(user.id, request, database, boundDeviceId)
+        if (!validation.ok) {
+          return status(validation.status, validation.body)
+        }
+        set.headers['Cache-Control'] = 'private, no-store'
+        return getCloudHistory(database, user.id, query.page)
+      },
+      { query: t.Object({ page: t.Integer({ minimum: 0, maximum: 10000000 }) }) },
+    )
     .put(
       '/upload',
       async ({ body, request, set, user, boundDeviceId }) => {

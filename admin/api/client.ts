@@ -38,6 +38,7 @@ import type {
   PageQuery,
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
+  StoragePolicy,
   ScimGroup,
   WaitlistRequest,
   UpdateGroupBody,
@@ -114,6 +115,10 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
   const page = (query: PageQuery = {}) => ({ cursor: query.cursor, limit: query.limit })
 
   return {
+    storage: {
+      get: () => read<StoragePolicy>(http.get('admin/storage')),
+      update: (cloudStorage: boolean) => read<StoragePolicy>(http.put('admin/storage', { json: { cloudStorage } })),
+    },
     members: {
       list: (query: ListMembersQuery = {}) =>
         // The API refuses an empty `q`: a cleared search lists everyone.

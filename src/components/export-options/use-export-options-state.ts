@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { withChatMessages } from '@/db/powersync/cloud-chat'
 import type { ArchiveEstimate } from '@/dal/archive-estimate'
 import type { ExportScope } from '@/dal/export-rows'
 import { useDatabase } from '@/contexts'
@@ -33,7 +34,9 @@ export const useExportOptionsState = (scope: ExportScope) => {
         // Loaded on demand: the sidebar is in the entry bundle, and the archive code isn't.
         const { estimateArchive } = await import('@/dal/archive-estimate')
         const scope: ExportScope = threadId === null ? { kind: 'full' } : { kind: 'chat', threadId }
-        const result = await estimateArchive(db, scope, controller.signal)
+        const measure = () => estimateArchive(db, scope, controller.signal)
+        const result =
+          threadId === null ? await measure() : await withChatMessages(threadId, measure, controller.signal)
         setEstimate({ status: 'ready', ...result })
       } catch (error) {
         if (controller.signal.aborted) {

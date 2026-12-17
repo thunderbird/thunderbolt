@@ -38,8 +38,8 @@ const isOpfsAvailable = (): boolean =>
 /** Performs the actual mount: OPFS when available and usable, in-memory otherwise.
  *  Always resolves (never rejects) so the memoised mount can't get stuck on a
  *  rejected promise — an unusable OPFS degrades to the in-memory backend. */
-const doMountAgentFs = async (): Promise<MountedBackend> => {
-  if (isOpfsAvailable()) {
+const doMountAgentFs = async (memoryOnly: boolean): Promise<MountedBackend> => {
+  if (!memoryOnly && isOpfsAvailable()) {
     try {
       // The one-line OPFS swap: wire @zenfs/dom's WebAccess backend over the
       // origin's private directory handle. {@link BrowserExecutionEnv} and
@@ -69,10 +69,11 @@ let agentFsMount: Promise<MountedBackend> | undefined
  * Prefers OPFS persistence and falls back to in-memory. Safe to call repeatedly —
  * subsequent calls return the same in-flight/settled mount.
  *
+ * @param memoryOnly - On the first mount, skip OPFS entirely for an ephemeral workspace.
  * @returns the backend that was actually mounted (`opfs` or `memory`)
  */
-export const mountAgentFs = (): Promise<MountedBackend> => {
-  agentFsMount ??= doMountAgentFs()
+export const mountAgentFs = (memoryOnly = false): Promise<MountedBackend> => {
+  agentFsMount ??= doMountAgentFs(memoryOnly)
   return agentFsMount
 }
 

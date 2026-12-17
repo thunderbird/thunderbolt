@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { usesCloudStorage } from '@/db/powersync/sync-state'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { FolderMinus, Plus, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
@@ -86,7 +87,7 @@ export const ProjectTree = (props: ProjectTreeProps) => {
                 {
                   label: t`Delete all projects`,
                   icon: <Trash2 className="size-4" />,
-                  disabled: projects.length === 0,
+                  disabled: usesCloudStorage() || projects.length === 0,
                   onSelect: openDeleteAll,
                 },
               ]}

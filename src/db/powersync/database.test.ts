@@ -10,7 +10,7 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
-import { PowerSyncDatabaseImpl } from './database'
+import { getCloudStorageOptions, PowerSyncDatabaseImpl } from './database'
 import { WASQLiteVFS } from '@powersync/web'
 import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
 
@@ -49,6 +49,12 @@ describe('getPowerSyncDatabaseConfig', () => {
   it('returns default for web + unknown browser (non-Safari)', () => {
     expect(getPowerSyncDatabaseConfig('web', 'unknown')).toBe('default')
   })
+})
+
+it('uses a private in-memory VFS even on platforms with disk storage', () => {
+  const options = getCloudStorageOptions('memory-1')
+  expect(options.database).toMatchObject({ vfs: WASQLiteVFS.InMemoryVfs, enableMultiTabs: false })
+  expect(options).not.toHaveProperty('sync')
 })
 
 describe('getPowerSyncOptions', () => {

@@ -12,13 +12,9 @@
  * We drive the OPFS-present-but-broken branch by installing a `navigator.storage`
  * whose `getDirectory` rejects (the realistic failure shape), assert the code
  * actually attempted OPFS, then assert the catch fell through to memory.
- *
- * Note: `agentFsMount` is module-scoped and memoised for the process lifetime, so
- * this file deliberately exercises `mountAgentFs` exactly once — a second
- * scenario would observe the cached promise, not a fresh evaluation.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import * as fsp from '@zenfs/core/promises'
 import { mountAgentFs, mountInMemoryFs, resetAgentFsMountForTests } from './mount.ts'
 
@@ -49,6 +45,19 @@ describe('mountInMemoryFs', () => {
 })
 
 describe('mountAgentFs', () => {
+  it('never opens OPFS when a cloud tab initializes its workspace', async () => {
+    const getDirectory = mock(async () => {
+      throw new Error('Unexpected OPFS access')
+    })
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { storage: { getDirectory } },
+    })
+    expect(await mountAgentFs(true)).toBe('memory')
+    expect(await mountAgentFs()).toBe('memory')
+    expect(getDirectory).not.toHaveBeenCalled()
+  })
+
   it('attempts OPFS, degrades to "memory" without rejecting when it fails, and memoises (in-flight + settled)', async () => {
     let getDirectoryCalls = 0
     Object.defineProperty(globalThis, 'navigator', {

@@ -11,6 +11,7 @@ import { createConnectionAdminRoutes } from './connections-routes'
 import { createGroupAdminRoutes } from './groups-routes'
 import { createLinkReviewAdminRoutes } from './link-review-routes'
 import { createMemberAdminRoutes } from './members-routes'
+import { createStorageAdminRoutes } from './storage-routes'
 import { createWaitlistAdminRoutes } from './waitlist-routes'
 
 /**
@@ -19,6 +20,7 @@ import { createWaitlistAdminRoutes } from './waitlist-routes'
  */
 export const createIdentityAdminRoutes = (auth: Auth, database: typeof DbType) =>
   new Elysia({ name: 'identity-admin-routes' })
+    .use(createStorageAdminRoutes(auth, database))
     .use(createMemberAdminRoutes(auth, database))
     .use(createGroupAdminRoutes(auth, database))
     .use(createConnectionAdminRoutes(auth, database))

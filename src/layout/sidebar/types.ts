@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { SidebarPreviewLimit } from './use-sidebar-preview-state'
 import type { ExportedChat } from './use-export-chat'
 import type { DeleteAllChatsDialogRef } from '@/components/delete-all-chats-dialog'
 import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
@@ -31,6 +32,7 @@ export type DeleteChatMutationType = Pick<
 export type DeleteAllChatsMutationType = Pick<UseMutationResult<void, Error, void, unknown>, 'mutate' | 'isPending'>
 
 export type ChatListProps = {
+  recents?: SidebarPreviewLimit & { retry?: () => void }
   chatThreads: ChatThread[]
   currentChatThreadId?: string
   isCollapsed: boolean

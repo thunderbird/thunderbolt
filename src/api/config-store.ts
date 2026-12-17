@@ -8,6 +8,7 @@ import { persist } from 'zustand/middleware'
 import { usesLocalProviders } from '@/lib/provider-mode'
 
 export type AppConfig = {
+  cloudStorage?: boolean
   /** Public authentication capabilities for servers selected at runtime. */
   authMode?: 'consumer' | 'oidc' | 'saml'
   authAllowAnonymous?: boolean

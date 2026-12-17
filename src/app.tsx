@@ -73,8 +73,9 @@ import type { InitData } from './types'
 import { useSettings } from './hooks/use-settings'
 import { isSsoMode } from './lib/auth-mode'
 import { isTauri } from './lib/platform'
-import { getPowerSyncInstance } from './db/powersync/sync-state'
-import { type ComponentProps, Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { CloudUploadProvider } from './layout/cloud-upload-status'
+import { getPowerSyncInstance, usesCloudStorage } from './db/powersync/sync-state'
+import { type ComponentProps, Fragment, Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { isCurrentServer, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createAuthenticatedClient } from '@/lib/http'
 import { getAuthToken } from '@/lib/auth-token'
@@ -415,6 +416,7 @@ export const App = () => {
     // TODO: PowerSync is our only database provider, so we can safely assert it's not null.
     // We may need to refactor the database classes to make this more robust.
     const powerSyncInstance = getPowerSyncInstance()
+    const UploadGuard = usesCloudStorage() ? CloudUploadProvider : Fragment
 
     if (!initData || !powerSyncInstance) {
       return <Loading />
@@ -436,7 +438,9 @@ export const App = () => {
                           <ContentViewProvider>
                             <ExternalLinkDialogProvider>
                               <RecoveryContinuityProvider>
-                                <AppContent initData={initData} />
+                                <UploadGuard>
+                                  <AppContent initData={initData} />
+                                </UploadGuard>
                                 {/* Catches every phrase that was minted but never
                                     confirmed — reload, crash, or a dialog that
                                     never got the chance to render. Must live

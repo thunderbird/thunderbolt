@@ -46,7 +46,7 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
    make doctor
    ```
 
-   `make doctor` generates `BETTER_AUTH_SECRET` if it's empty or still the placeholder. Add at least one provider key (e.g. `ANTHROPIC_API_KEY`); full list in [Configuration](../../self-hosting/configuration.md). Root `.env` is the Vite/Tauri frontend, `backend/.env` the API server.
+   `make doctor` generates `BETTER_AUTH_SECRET` if it's empty or still the placeholder. Add at least one provider key (e.g. `ANTHROPIC_API_KEY`); full list in [Configuration](../../self-hosting/configuration.md). The API imports provider keys into the database on its first start, so a later change to a key in `backend/.env` is ignored: change it under Admin → Connections, or reset the local database. Root `.env` is the Vite/Tauri frontend, `backend/.env` the API server.
 
 3. **Start Postgres + PowerSync.**
 
@@ -58,12 +58,12 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
 
 4. **Run the dev servers.**
 
-   | Target             | Notes                                                                                     |
-   | ------------------ | ----------------------------------------------------------------------------------------- |
+   | Target             | Notes                                                                                                                            |
+   | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
    | `make run`         | Browser (recommended). Backend `http://localhost:8000` (admin server `http://localhost:8001`), frontend `http://localhost:1420`. |
-   | `make dev-desktop` | Tauri desktop.                                                                            |
-   | `make dev-ios`     | iOS simulator. Boot one first: `open -a Simulator`.                                       |
-   | `make dev-android` | Android emulator.                                                                         |
+   | `make dev-desktop` | Tauri desktop.                                                                                                                   |
+   | `make dev-ios`     | iOS simulator. Boot one first: `open -a Simulator`.                                                                              |
+   | `make dev-android` | Android emulator.                                                                                                                |
 
    Use these, not the `bun tauri:dev:*` scripts underneath. Each starts the backend and works around a failure mode ([Mobile Setup](mobile-setup.md) has the detail):
    - Tauri brings its own Vite, so `make run` alongside `bun tauri:dev:desktop` collides on `:1420`.
@@ -85,16 +85,16 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
 
 ## Helpful Makefile Targets
 
-| Command                 | What it does                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `make doctor`           | Verifies your tools + env files. `make doctor-q` only prints issues.           |
+| Command                 | What it does                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `make doctor`           | Verifies your tools + env files. `make doctor-q` only prints issues.                                            |
 | `make run` / `make dev` | Starts backend (with the admin server) + frontend. Kills stale processes on `:8000`, `:8001` and `:1420` first. |
-| `make up`               | Starts PowerSync and Postgres.                                                 |
-| `make down`             | Stops containers, keeps volumes.                                               |
-| `make nuke`             | Wipes all container data and rebuilds from scratch.                            |
-| `make check`            | Runs type-check, lint, format-check, and the license-header check.             |
-| `make test`             | Frontend test suite, then backend.                                             |
-| `make format`           | Formats frontend, backend, and Rust.                                           |
+| `make up`               | Starts PowerSync and Postgres.                                                                                  |
+| `make down`             | Stops containers, keeps volumes.                                                                                |
+| `make nuke`             | Wipes all container data and rebuilds from scratch.                                                             |
+| `make check`            | Runs type-check, lint, format-check, and the license-header check.                                              |
+| `make test`             | Frontend test suite, then backend.                                                                              |
+| `make format`           | Formats frontend, backend, and Rust.                                                                            |
 
 `make help` lists the full set.
 

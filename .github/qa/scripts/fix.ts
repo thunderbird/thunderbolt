@@ -754,6 +754,7 @@ const cliPaths = [
   'shared/agent-core/',
   'shared/cli-device-id.ts',
   'shared/defaults/models.ts',
+  'shared/models.ts',
   'shared/inference-usage.ts',
 ]
 const backendPaths = ['backend/', 'shared/']

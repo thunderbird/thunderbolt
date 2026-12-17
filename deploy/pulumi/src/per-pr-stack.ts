@@ -43,6 +43,8 @@ export type PerPrStackArgs = {
   shared: SharedStackOutputs
   /** PR-specific auth secret (random per stack via random.RandomPassword). */
   betterAuthSecret: pulumi.Output<string>
+  /** At-rest secrets key: base64 of 32 bytes. Changing it after the first deploy fails boot. */
+  secretsEncryptionKey: pulumi.Output<string>
   /** Optional thunderbolt inference URL — same value across all stacks today. */
   thunderboltInferenceUrl?: pulumi.Input<string>
   /** Optional Tinfoil enclave URL — same value across all stacks today. */
@@ -402,6 +404,17 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     return s.arn
   })()
 
+  const secretsEncryptionKeyArn = (() => {
+    const s = new aws.secretsmanager.Secret(`${name}-secrets-encryption-key`, {
+      tags: { Name: `${name}-secrets-encryption-key` },
+    })
+    new aws.secretsmanager.SecretVersion(`${name}-secrets-encryption-key-version`, {
+      secretId: s.id,
+      secretString: args.secretsEncryptionKey,
+    })
+    return s.arn
+  })()
+
   // The backend and PowerSync connect as the preview's own role, never the superuser.
   const dbRolePassword = new random.RandomPassword(`${name}-db-role-password`, {
     length: 48,
@@ -456,6 +469,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
           Resource: [
             // Per-PR
             betterAuthSecretArn,
+            secretsEncryptionKeyArn,
             debugTranscriptKeySecret.arn,
             databaseUrlSecret.arn,
             dbRolePasswordSecret.arn,
@@ -536,6 +550,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     { name: 'DATABASE_URL', valueFrom: databaseUrlSecret.arn },
     { name: 'OIDC_CLIENT_SECRET', valueFrom: oidcClientSecretArn },
     { name: 'BETTER_AUTH_SECRET', valueFrom: betterAuthSecretArn },
+    { name: 'SECRETS_ENCRYPTION_KEY', valueFrom: secretsEncryptionKeyArn },
     { name: 'DEBUG_TRANSCRIPT_UPSTREAM_KEY', valueFrom: debugTranscriptKeySecret.arn },
     { name: 'POWERSYNC_JWT_SECRET', valueFrom: shared.powersyncJwtSecretArn },
     { name: 'ANTHROPIC_API_KEY', valueFrom: shared.anthropicApiKeySecretArn },

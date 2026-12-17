@@ -80,6 +80,20 @@ describe('Auth Waitlist Integration', () => {
       expect(mockSendWaitlistNotReadyEmail).toHaveBeenCalledTimes(1)
     })
 
+    it('should put a removed user back to pending and send the joined email', async () => {
+      await db.insert(waitlist).values({ id: crypto.randomUUID(), email: 'removed@example.com', status: 'removed' })
+
+      await auth.api.sendVerificationOTP({
+        body: { email: 'removed@example.com', type: 'sign-in' },
+      })
+
+      expect(mockSendSignInEmail).toHaveBeenCalledTimes(0)
+      expect(mockSendWaitlistNotReadyEmail).toHaveBeenCalledTimes(0)
+      expect(mockSendWaitlistJoinedEmail).toHaveBeenCalledTimes(1)
+      const [entry] = await db.select().from(waitlist).where(eq(waitlist.email, 'removed@example.com'))
+      expect(entry.status).toBe('pending')
+    })
+
     it('should add unknown user to waitlist and send joined email (without revealing status)', async () => {
       // Should succeed (not throw) to prevent revealing whether email exists
       await auth.api.sendVerificationOTP({

@@ -14,8 +14,8 @@
  */
 
 import { type AppConfig, useConfigStore } from '@/api/config-store'
-import { type ModelsDefaults, pickModelsDefaults } from '@/lib/pick-defaults'
-import { type ImageSupport, type ImageSupportModel, staticImageSupport } from '@shared/defaults/models'
+import { pickModelsDefaults } from '@/lib/pick-defaults'
+import { type ImageSupport, type ImageSupportLineup, type ImageSupportModel, staticImageSupport } from '@shared/models'
 import { z } from 'zod'
 
 const storageKey = 'thunderbolt_image_support'
@@ -65,28 +65,20 @@ export const clearImageSupportCache = (): void => {
 
 type ServerModelsDefaults = NonNullable<NonNullable<AppConfig['defaults']>['models']>
 
-const pickedLineups = new WeakMap<ServerModelsDefaults, ModelsDefaults>()
+const emptyLineup: ImageSupportLineup = { data: [], imageSupport: {} }
 
 /**
- * The lineup image support is judged against: what `pickModelsDefaults` picks from
- * the cached `/config`, once per payload, so its rejection warning fires once
- * rather than on every lookup.
+ * The lineup image support is judged against: the cached `/config` payload, or an
+ * empty one when there is none (the vendor and provider rules and detection apply).
  */
 export const pickImageSupportLineup = (
   server: ServerModelsDefaults | undefined = useConfigStore.getState().config.defaults?.models,
-): ModelsDefaults => {
-  if (!server) {
-    return pickModelsDefaults(undefined)
-  }
-  const picked = pickedLineups.get(server) ?? pickModelsDefaults(server)
-  pickedLineups.set(server, picked)
-  return picked
-}
+): ImageSupportLineup => pickModelsDefaults(server) ?? emptyLineup
 
 /** Image support fixed by rule, judged against the picked lineup. */
 export const getStaticImageSupport = (
   model: ImageSupportModel,
-  lineup: ModelsDefaults = pickImageSupportLineup(),
+  lineup: ImageSupportLineup = pickImageSupportLineup(),
 ): ImageSupport | undefined => staticImageSupport(model, lineup)
 
 /** Image support known right now without a network call, or undefined when it still needs detecting. */

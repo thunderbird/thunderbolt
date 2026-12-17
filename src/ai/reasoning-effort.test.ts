@@ -470,3 +470,11 @@ it.each([
 ])('does not infer support for an unknown serving provider or model ($provider/$model)', async (model) => {
   expect((await loadReasoningCapabilities(createMockModel(model))).efforts).toEqual([])
 })
+
+it('offers Opus 5.5 the same efforts under its slug and its upstream id', async () => {
+  const load = createReasoningCapabilitiesLoader()
+  const opus = { provider: 'thunderbolt' as const, vendor: 'anthropic' }
+  const bySlug = await load(createMockModel({ ...opus, model: 'opus-5-5' }))
+  expect(bySlug.efforts).not.toEqual([])
+  expect(await load(createMockModel({ ...opus, model: 'claude-opus-5-5' }))).toEqual(bySlug)
+})

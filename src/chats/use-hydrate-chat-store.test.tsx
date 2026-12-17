@@ -13,7 +13,14 @@ import { createProject, setChatThreadProject, softDeleteProject } from '@/dal/pr
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
-import { agentsSystemTable, chatThreadsTable, modelsTable, projectsTable } from '@/db/tables'
+import {
+  agentsSystemTable,
+  chatThreadsTable,
+  modelsTable,
+  orgAgentsTable,
+  orgPoliciesTable,
+  projectsTable,
+} from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
 import { v7 as uuidv7 } from 'uuid'
 import { eq } from 'drizzle-orm'
@@ -154,6 +161,16 @@ const TestWrapper = ({ children }: { children: ReactNode }) => {
     null,
     createElement(queryWrapper, null, createElement(MCPProvider, null, children)),
   )
+}
+
+/** An org agent the member may use, as the org resources refresh writes it. */
+const orgAgentRow = {
+  id: 'org-agent',
+  name: 'Org Agent',
+  url: 'wss://org.example.test/acp',
+  category: 'sealed' as const,
+  type: 'remote-acp' as const,
+  origin: 'admin' as const,
 }
 
 /** The hosted agent's row as discovery writes it, named as the default. */
@@ -559,6 +576,38 @@ describe('useHydrateChatStore', () => {
       await hydrateNewChat()
 
       expect(getCurrentSession()?.selectedAgent.id).toBe('custom-last-used')
+    })
+
+    it('opens a new chat on the last-used org agent', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await updateSettings(getDb(), { selected_agent: orgAgentRow.id })
+
+      await hydrateNewChat()
+
+      expect(getCurrentSession()?.selectedAgent).toMatchObject({ id: orgAgentRow.id, orgCategory: 'sealed' })
+    })
+
+    it('leaves the built-in agent out when the org turns it off', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(builtInAgent.id)
+
+      cleanup()
+      resetStore()
+      await getDb().insert(orgPoliciesTable).values({ id: 'builtin_agent_allowed', value: 'false' })
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(orgAgentRow.id)
+    })
+
+    it('keeps the built-in agent out of a new chat when discovery listed it before the org turned it off', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await getDb().insert(orgPoliciesTable).values({ id: 'builtin_agent_allowed', value: 'false' })
+      await updateSettings(getDb(), { selected_agent: builtInAgent.id })
+      useChatStore.getState().applyDiscoveredDefaultAgent(builtInAgent, [builtInAgent], {})
+
+      await hydrateNewChat()
+
+      expect(getCurrentSession()?.selectedAgent.id).toBe(orgAgentRow.id)
     })
 
     it('opens on the discovered default when discovery lands while hydration is reading', async () => {

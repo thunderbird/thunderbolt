@@ -108,6 +108,23 @@ describe('ErrorMessage', () => {
     }
   })
 
+  describe('org model refusals', () => {
+    for (const [code, message] of [
+      ['ORG_MODEL_UNAVAILABLE', 'This model is no longer available. Choose another model to continue.'],
+      [
+        'ORG_MODEL_UPSTREAM_AUTH',
+        "This organization model isn't working. Ask your administrator to check it, or choose another model.",
+      ],
+    ] as const) {
+      it(`names ${code} from the backend's code`, () => {
+        const status = code === 'ORG_MODEL_UNAVAILABLE' ? 404 : 502
+        const error = new Error(`${status} ${JSON.stringify({ error: { code } })}`)
+        render(<ErrorMessage retryCount={0} retriesExhausted={true} error={error} />)
+        expect(screen.getByText(message)).toBeTruthy()
+      })
+    }
+  })
+
   describe('rate limit errors', () => {
     it('keeps the generic rate-limit copy for an unrelated JSON 429', () => {
       const error = new Error(JSON.stringify({ error: 'Rate limited', status: 429 }))
@@ -215,6 +232,19 @@ describe('ErrorMessage', () => {
       fireEvent.click(screen.getByText('Retry'))
       expect(onRetry).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('sends the member to an administrator when the hosted agent has no model provider', () => {
+    const unavailable = new Error(
+      JSON.stringify({ error: JSON.stringify({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } }), status: 503 }),
+    )
+    render(<ErrorMessage retryCount={0} retriesExhausted={true} error={unavailable} />)
+
+    expect(
+      screen.getByText(
+        "This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.",
+      ),
+    ).toBeTruthy()
   })
 
   it('names oversized project and skill instructions when the hosted agent refuses them', () => {

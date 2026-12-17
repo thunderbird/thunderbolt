@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import { createAdminTestHarness } from '../../test-utils'
 import { waitlistActions } from './member-actions'
+import { waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
 
 const request: WaitlistRequest = {
@@ -23,11 +24,17 @@ describe('WaitlistRequestPanel', () => {
   afterAll(teardownTestDatabase)
   afterEach(cleanup)
 
-  it('shows the address and when it asked, and offers Approve in its menu', async () => {
+  it('shows the address and when it asked, and offers Approve and Remove in its menu', async () => {
     const harness = createAdminTestHarness(() => ({ body: {} }))
     const onApprove = mock()
+    const patch = mock()
+    const page = { patch }
     render(
-      <WaitlistRequestPanel request={request} actions={waitlistActions(request, { onApprove })} onClose={() => {}} />,
+      <WaitlistRequestPanel
+        request={request}
+        actions={waitlistActions(request, { page, onApprove })}
+        onClose={() => {}}
+      />,
       { wrapper: harness.wrapper },
     )
 
@@ -39,5 +46,10 @@ describe('WaitlistRequestPanel', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Approve' }))
 
     expect(onApprove).toHaveBeenCalledWith(request)
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+
+    expect(patch).toHaveBeenCalledWith({ removeId: waitlistEditId('w1') })
   })
 })

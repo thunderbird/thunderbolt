@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { AdminGroup, AdminGroupMember } from '@shared/admin-api'
+import type { GroupOrgAgentGrant } from '@shared/org-agents'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 import { makeMember } from '../members/member-fixtures'
 
@@ -34,9 +35,12 @@ export const ada: AdminGroupMember = {
 
 export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
 
+/** An agent granted to `ops`. */
+export const reviewerGrant: GroupOrgAgentGrant = { grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }
+
 /**
- * A backend with the group `ops` holding Ada, and members Ada and Bob. The groups list answers a
- * search `q` by name. A created group is served back as `g-new`.
+ * A backend with the group `ops` holding Ada and granted Reviewer, and members Ada and Bob. The
+ * groups list answers a search `q` by name. A created group is served back as `g-new`.
  */
 export const groupBackend = () => {
   let created: AdminGroup | null = null
@@ -72,6 +76,9 @@ export const groupBackend = () => {
     if (path === 'admin/groups') {
       const q = search.get('q')?.toLowerCase()
       return { body: { items: q && !ops.name.toLowerCase().includes(q) ? [] : [ops], nextCursor: null } }
+    }
+    if (path === 'admin/org-agents/grants') {
+      return { body: { items: [reviewerGrant] } }
     }
     return { body: ops }
   }

@@ -43,7 +43,10 @@ test('a skill the agent creates is saved at once and opens for review, where the
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText(`${createdSkill.instruction} Keep it short.`, { exact: true })).toBeVisible()
 
-  await panel.getByRole('button', { name: 'Close details' }).click()
+  // Below 768px the panel is a full-screen dialog whose close control is named Close.
+  const phoneWidth = (page.viewportSize()?.width ?? 1280) < 768
+  const surface = phoneWidth ? page.getByRole('dialog') : panel
+  await surface.getByRole('button', { name: phoneWidth ? 'Close' : 'Close details', exact: true }).click()
   await expect(panelTitle).toHaveCount(0)
 
   await page.goto('/settings/skills')

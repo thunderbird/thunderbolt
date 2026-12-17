@@ -12,8 +12,11 @@ import {
   browserBannerReply,
   createFakeProvider,
   cutReplyTrigger,
+  e2eOrgModelKey,
   fakeOpenAiModelId,
   fakeProviderReply,
+  orgSkillMarker,
+  orgSkillReply,
   selectReply,
   slowReplyTrigger,
   unsupportedRequestMarker,
@@ -61,6 +64,31 @@ test('the triggers match in any case, as a phone keyboard capitalizes them', () 
   const cutTexts = new Set<string>()
   expect(selectReply('Qa:slow write a story', cutTexts)).toMatchObject({ delayMs: 3000 })
   expect(selectReply('QA:CUT write a story', cutTexts)).toMatchObject({ cut: true })
+})
+
+test('answers an org skill marker in the last user turn or in the system text', () => {
+  const cutTexts = new Set<string>()
+  const orgPlan = { reply: orgSkillReply, delayMs: 150, cut: false }
+  expect(selectReply(`${orgSkillMarker}\n\nWrite the notes`, cutTexts)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, `You are helpful.\n${orgSkillMarker}`)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, 'You are helpful.')).toMatchObject({ reply: fakeProviderReply })
+})
+
+test('reads the system text from its string or block form', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+    for (const system of [orgSkillMarker, [{ type: 'text' as const, text: `Use this: ${orgSkillMarker}` }]]) {
+      const message = await client.messages
+        .stream({ model: 'test-model', max_tokens: 100, system, messages: [{ role: 'user', content: 'Go' }] })
+        .finalMessage()
+      expect(message.content).toMatchObject([{ type: 'text', text: orgSkillReply }])
+    }
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
 })
 
 test('streams a complete reply over IPv4 loopback', async () => {
@@ -508,6 +536,24 @@ test('the browser banner fixture runs two tools then answers, without leaking in
     expect(completed.content).toMatchObject([{ type: 'text', text: browserBannerReply }])
     messages.push({ role: 'assistant', content: completed.content }, { role: 'user', content: 'Hello again.' })
     expect((await send()).content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+})
+
+test('answers the org routes only with the org key', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const models = (authorization?: string) =>
+      fetch(`http://127.0.0.1:${port}/org/v1/models`, { headers: authorization ? { authorization } : {} })
+    expect((await models()).status).toBe(401)
+    expect((await models('Bearer wrong-key')).status).toBe(401)
+    const listed = await models(`Bearer ${e2eOrgModelKey}`)
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toMatchObject({ data: [{ id: fakeOpenAiModelId }] })
+    expect((await fetch(`http://127.0.0.1:${port}/v1/models`)).status).toBe(200)
   } finally {
     server.close()
     server.closeAllConnections()

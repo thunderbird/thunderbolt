@@ -262,10 +262,12 @@ describe('ensureValidMcpOAuthToken', () => {
 
   const mem0Url = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'mem0')!)
   const bankUrl = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'hindsight')!, 'work-notes')
+  const solstoneUrl = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'solstone')!, 'abcd2345')
   it.each([
     [mem0Url, 'https://mcp.mem0.ai/', 'https://mcp.mem0.ai/'],
     [bankUrl, 'https://api.hindsight.vectorize.io/mcp', 'https://api.hindsight.vectorize.io/mcp'],
     [bankUrl, undefined, 'https://api.hindsight.vectorize.io/mcp/work-notes/'],
+    [solstoneUrl, 'https://abcd2345.solstone.me/mcp', 'https://abcd2345.solstone.me/mcp'],
   ])('refreshes and stores a token for the memory address %s (pinned audience %s)', async (url, resource, sent) => {
     await getDb().insert(mcpServersTable).values({ id: serverId, name: 'Memory', type: 'http', url, enabled: 1 })
     await setMcpServerCredentials(getDb(), serverId, {

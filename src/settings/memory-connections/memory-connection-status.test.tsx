@@ -45,7 +45,9 @@ test.each(memoryMcpProviders)(
     fireEvent.click(screen.getByRole('button', { name: 'Re-authorize' }))
     expect(props.onAuthorize).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('link', { name: 'Setup instructions' })).toHaveAttribute('href', provider.documentationUrl)
-    expect(screen.queryByText(provider.url, { exact: true })).toBeNull()
+    expect(
+      screen.queryByText(provider.scope === 'subdomain' ? provider.hostSuffix : provider.url, { exact: true }),
+    ).toBeNull()
     expect(screen.queryByText('Server URL', { exact: true })).toBeNull()
     expect(screen.queryByText(/Transport:/)).toBeNull()
   },

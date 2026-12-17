@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { memoryMcpServerUrl, type MemoryMcpProvider } from '@/memory/providers'
+import { isValidMemoryMcpScope, memoryMcpServerUrl, type MemoryMcpProvider } from '@/memory/providers'
 import { ProviderConnectionButton } from '@/components/provider-connection-button'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 
@@ -30,18 +30,18 @@ export const MemoryProviderForm = ({
   onBack: () => void
 }) => {
   const { t } = useLingui()
-  const [bankId, setBankId] = useState('')
+  const [scopeValue, setScopeValue] = useState('')
   const [connecting, startConnecting] = useTransition()
   const pending = externalPending || connecting
-  const valid = !provider.bankScoped || /^[a-zA-Z0-9_-]+$/.test(bankId.trim())
+  const valid = isValidMemoryMcpScope(provider, scopeValue)
   const connect = () => {
     if (!valid || pending) {
       return
     }
     startConnecting(async () => {
       await onConnect(
-        memoryMcpServerUrl(provider, bankId.trim()),
-        provider.bankScoped ? `${provider.name} · ${bankId.trim()}` : provider.name,
+        memoryMcpServerUrl(provider, scopeValue.trim()),
+        provider.scope === 'bank' ? `${provider.name} · ${scopeValue.trim()}` : provider.name,
       )
     })
   }
@@ -57,31 +57,61 @@ export const MemoryProviderForm = ({
         <MemoryProviderLogo provider={provider.id} className="size-7" />
       </span>
       <p className="max-w-sm text-center text-sm text-muted-foreground">
-        <Trans>
-          Sign in to {provider.name} to let your agent use the memories you authorize there. These memories are stored
-          by the provider.
-        </Trans>
+        {provider.id === 'solstone' ? (
+          <Trans>
+            Connect your solstone journal to let your agent use the memories you authorize there. These memories stay in
+            your journal on your own device.
+          </Trans>
+        ) : (
+          <Trans>
+            Sign in to {provider.name} to let your agent use the memories you authorize there. These memories are stored
+            by the provider.
+          </Trans>
+        )}
       </p>
       {provider.id === 'zep' && (
         <p className="max-w-sm text-center text-sm text-muted-foreground">
           <Trans>Your organization must enable Zep MCP access before you can connect.</Trans>
         </p>
       )}
-      {provider.bankScoped && (
+      {provider.id === 'solstone' && (
+        <p className="max-w-sm text-center text-sm text-muted-foreground">
+          <Trans>Make a pairing code for solstone.me in your journal's agents app before connecting.</Trans>
+        </p>
+      )}
+      {provider.scope === 'bank' && (
         <div className="flex w-full flex-col gap-2">
           <Label htmlFor="memory-bank-id">
             <Trans>Memory bank ID</Trans>
           </Label>
           <Input
             id="memory-bank-id"
-            value={bankId}
-            onChange={(event) => setBankId(event.target.value)}
+            value={scopeValue}
+            onChange={(event) => setScopeValue(event.target.value)}
             placeholder={t`Your Hindsight bank ID`}
             disabled={pending}
             autoFocus
           />
           <p className="text-xs text-muted-foreground">
             <Trans>Use the bank ID from Hindsight Cloud's Connect page. Only that bank will be connected.</Trans>
+          </p>
+        </div>
+      )}
+      {provider.scope === 'subdomain' && (
+        <div className="flex w-full flex-col gap-2">
+          <Label htmlFor="memory-provider-address">
+            <Trans>Journal address</Trans>
+          </Label>
+          <Input
+            id="memory-provider-address"
+            value={scopeValue}
+            onChange={(event) => setScopeValue(event.target.value)}
+            placeholder={t`https://your-address.solstone.me/mcp`}
+            disabled={pending}
+            autoFocus
+          />
+          <p className="text-xs text-muted-foreground">
+            <Trans>Paste your solstone.me address or full URL from your journal's agents app.</Trans>
           </p>
         </div>
       )}

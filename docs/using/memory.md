@@ -49,12 +49,13 @@ When this switch is off, a chat inside a project can still search the project's 
 
 Instead of the built-in document, you can keep memory in an external memory service. Pick one provider under **Settings → Memory**. The assistant then uses only that provider's memory tools, and the built-in document is neither sent nor changed. Switching back to **Built-in** finds your document as you left it.
 
-| Provider        | What you need to connect                                                             |
-| --------------- | ------------------------------------------------------------------------------------ |
-| Supermemory     | A Supermemory account. You sign in in the browser                                    |
-| Mem0            | A Mem0 Platform account. You sign in in the browser                                  |
-| Hindsight Cloud | A Hindsight Cloud account and the memory bank ID from its Connect page               |
-| Zep             | A Zep organization whose administrator has turned on MCP access and given you a seat |
+| Provider        | What you need to connect                                                                                               |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Supermemory     | A Supermemory account. You sign in in the browser                                                                      |
+| Mem0            | A Mem0 Platform account. You sign in in the browser                                                                    |
+| Hindsight Cloud | A Hindsight Cloud account and the memory bank ID from its Connect page                                                 |
+| Zep             | A Zep organization whose administrator has turned on MCP access and given you a seat                                   |
+| solstone        | A solstone journal with `solstone.me` enabled, your journal address, and a pairing code from your journal's agents app |
 
 Add a provider with **+**. The choice of provider follows your account, but the connection to it stays on the device where you made it. Each device needs its own connection. Until you add it there, that device shows "The selected provider is not connected on this device" and its chats have no saved memory. They do not fall back to the built-in document. Reference earlier chats is separate and keeps working there.
 

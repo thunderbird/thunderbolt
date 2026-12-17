@@ -13,7 +13,7 @@ import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
-import { memoryMcpProviders } from './providers'
+import { memoryMcpProviders, memoryMcpServerUrl } from './providers'
 
 beforeAll(setupTestDatabase)
 beforeEach(resetTestDatabase)
@@ -158,7 +158,7 @@ describe('saved memory access', () => {
   })
 
   it('uses each device’s local connection for the same synced Supermemory address', async () => {
-    const { url } = memoryMcpProviders.find(({ id }) => id === 'supermemory')!
+    const url = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'supermemory')!)
     const selection = memoryProviderForUrl(url)
     const desktop = new BunSQLiteDatabase()
     await desktop.initialize(':memory:')

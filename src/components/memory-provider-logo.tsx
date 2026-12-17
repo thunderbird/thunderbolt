@@ -4,6 +4,7 @@
 
 import hindsightLogo from '@/assets/hindsight.png'
 import mem0Logo from '@/assets/mem0.svg'
+import solstoneLogo from '@/assets/solstone.svg'
 import supermemoryLogo from '@/assets/supermemory.svg'
 import zepLogo from '@/assets/zep.svg'
 import { cn } from '@/lib/utils'
@@ -14,6 +15,7 @@ const providerLogos = {
   mem0: mem0Logo,
   hindsight: hindsightLogo,
   zep: zepLogo,
+  solstone: solstoneLogo,
 } satisfies Record<MemoryMcpProviderId, string>
 
 /** Official local provider marks; decorative beside the visible connection name. */

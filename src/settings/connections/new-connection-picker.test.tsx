@@ -19,14 +19,14 @@ afterEach(() => {
   mock.restore()
 })
 
-test('memory-only picker exposes the four MCP providers and preserves selection', () => {
+test('memory-only picker exposes the MCP memory providers and preserves selection', () => {
   const onMemoryProvider = mock((_id: string) => {})
   render(
     <I18nProvider i18n={i18n}>
       <NewConnectionPicker memoryOnly onProvider={() => {}} onMemoryProvider={onMemoryProvider} />
     </I18nProvider>,
   )
-  expect(screen.getAllByRole('button')).toHaveLength(4)
+  expect(screen.getAllByRole('button')).toHaveLength(memoryMcpProviders.length)
   expect(screen.queryByRole('button', { name: 'MCP server' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'OpenAI Models' })).toBeNull()
   for (const provider of memoryMcpProviders) {

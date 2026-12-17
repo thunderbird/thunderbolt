@@ -358,14 +358,19 @@ describe('validateAndPin with allowPrivateNetwork', () => {
     },
   )
 
-  it.each(['127.0.0.1', '[::1]', '169.254.169.254', '[fe80::1]', '0.0.0.0', '224.0.0.1', '[::ffff:127.0.0.1]'])(
-    'still refuses %s, which is loopback, link-local or reserved',
-    async (host) => {
-      await expect(validateAndPin(`http://${host}/`, undefined, undefined, allow)).rejects.toBeInstanceOf(
-        BlockedUrlError,
-      )
-    },
-  )
+  it.each([
+    '127.0.0.1',
+    '[::1]',
+    '169.254.169.254',
+    '100.100.100.200',
+    '[fd00:ec2::254]',
+    '[fe80::1]',
+    '0.0.0.0',
+    '224.0.0.1',
+    '[::ffff:127.0.0.1]',
+  ])('still refuses %s, which is loopback, link-local or reserved', async (host) => {
+    await expect(validateAndPin(`http://${host}/`, undefined, undefined, allow)).rejects.toBeInstanceOf(BlockedUrlError)
+  })
 
   it('pins a name that resolves to a private-network address and keeps the Host header', async () => {
     const [pinned, headers, tls] = await validateAndPin(

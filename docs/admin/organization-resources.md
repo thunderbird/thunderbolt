@@ -43,7 +43,7 @@ OpenAI-compatible model provider, and an MCP server.
   `172.16-31.x`, `192.168.x`, a tailnet `100.64-127.x`, or IPv6 `fc00::/7`), by IP or by a name that
   resolves to one. Plain `http` works only there: a public address must use `https`, so a key
   never crosses the internet unencrypted. Loopback (`localhost`, `127.x`), link-local (including the
-  cloud metadata address `169.254.169.254`) and other internal ranges stay refused, so a model
+  cloud metadata address `169.254.169.254`, plus Alibaba's `100.100.100.200` and AWS's IPv6 `fd00:ec2::254`) and other internal ranges stay refused, so a model
   server on the API's own host needs the host's network address, not `localhost`. Only a development
   or test server accepts plain `http` or `ws` on `localhost`.
 

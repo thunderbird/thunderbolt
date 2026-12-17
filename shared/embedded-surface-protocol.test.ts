@@ -155,12 +155,12 @@ describe('espGuestCapabilitiesSchema', () => {
 })
 
 describe('espInitializeParamsSchema', () => {
-  const valid = { protocolVersion: 1, surface: 'mini-app', name: 'Finance', capabilities: { tools: true } }
+  const valid = { protocolVersion: 1, surface: 'browser', name: 'Finance', capabilities: { tools: true } }
 
   it('accepts a minimal handshake', () => {
     expect(espInitializeParamsSchema.parse(valid)).toEqual({
       protocolVersion: 1,
-      surface: 'mini-app',
+      surface: 'browser',
       name: 'Finance',
       capabilities: { tools: true },
     })

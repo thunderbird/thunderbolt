@@ -4,8 +4,8 @@
 
 /**
  * The Embedded Surface Protocol (ESP) wire format — the transport-agnostic
- * contract between Thunderbolt and a visible web surface (a Mini App, an
- * artifact, or a desktop browser page).
+ * contract between Thunderbolt and a visible web surface (an artifact or a
+ * pinned browser page).
  *
  * This module is the **wire half** only: envelope, handshake, capabilities,
  * error codes, deadlines and size bounds. It knows nothing about windows,
@@ -13,10 +13,9 @@
  * a payload reaches anything here — and nothing about request correlation,
  * which lives with the host connection in `src/components/embedded/`.
  *
- * It replaces the Mini App bridge's own envelope (`mini-app-protocol.ts`) and
- * the artifact harness's nonce-stamped messages as those surfaces migrate. The
- * spec is the Embedded Surface Protocol project in Linear; the rules this file
- * inherits from the Mini App protocol are deliberate and earned:
+ * It replaces the artifact harness's nonce-stamped messages. The spec is the
+ * Embedded Surface Protocol project in Linear; the rules below are deliberate
+ * and earned:
  *
  *  - **Bounds clamp, they don't reject.** Free text goes through
  *    {@link clampedString}; collections parse per element ({@link parseEach});
@@ -30,9 +29,8 @@
  *
  * **Frontend and guest code only — the backend must not import this.** It
  * imports `zod` at runtime, and the backend's Docker image installs only
- * `backend/node_modules`, so a backend import fails at boot (see
- * `shared/mini-app-registry.ts`). `shared/mini-app-protocol.ts` makes the same
- * trade for the same reason: both ends of this wire are browser documents.
+ * `backend/node_modules`, so a backend import fails at boot. Both ends of this
+ * wire are browser documents.
  */
 
 import { z } from 'zod'
@@ -58,9 +56,9 @@ export const espProtocolVersion = 1
 /**
  * Every ESP wire version this host can still speak.
  *
- * A set because Mini Apps are independent customer deployments: a new version
- * is added here and the old one kept for an overlap window, so dropping support
- * is a deliberate line to delete rather than a side effect of a bump.
+ * A set so a new version can be added here beside the old one for an overlap
+ * window, which makes dropping support a deliberate line to delete rather than
+ * a side effect of a bump.
  */
 export const espSupportedProtocolVersions: ReadonlySet<number> = new Set([espProtocolVersion])
 
@@ -104,7 +102,6 @@ export const espDeadlinesMs = {
   /**
    * Shorter than a tool call because it sits on the model's critical path: an
    * honest "unavailable" beats a stall that reads as the assistant hanging.
-   * Matches the Mini App bridge's `contextRequestTimeoutMs`.
    */
   context: 2_000,
   elementAt: 600,
@@ -182,8 +179,8 @@ type EspEnvelope = {
   jsonrpc: '2.0'
   protocol: typeof espProtocolMarker
   /**
-   * The document session. Absent only on a Mini App's first `ui/initialize`,
-   * which its transport authenticates by source and origin instead.
+   * The document session id, handed to the guest's bootstrap. Optional only in
+   * the parsed shape: the host ignores any payload that lacks its own id.
    */
   sessionId?: string
 }
@@ -300,7 +297,7 @@ export const classifyEspMessage = (data: unknown): ClassifiedEspMessage | null =
 }
 
 /** The surface types ESP carries. */
-export const espSurfaceKinds = ['mini-app', 'artifact', 'browser'] as const
+export const espSurfaceKinds = ['artifact', 'browser'] as const
 export type EspSurfaceKind = (typeof espSurfaceKinds)[number]
 
 /** Typed DOM actions a guest may declare. Unknown names are dropped. */

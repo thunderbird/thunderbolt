@@ -183,16 +183,10 @@ export const defineSurfaceNotification = <P>({
 export type SurfaceConnectionOptions = {
   transport: SurfaceTransport
   /**
-   * This document session's id. For transports that inject a bootstrap
-   * (artifacts, browser pages) it is the id handed to that bootstrap; for a
-   * Mini App it is freshly minted and returned in the `ui/initialize` result.
+   * This document session's id: the id handed to the transport's bootstrap
+   * (artifacts, browser pages) and returned in the `ui/initialize` result.
    */
   sessionId: string
-  /**
-   * Accept a first `ui/initialize` with no `sessionId`. Only for the Mini App
-   * profile, whose transport authenticates that request by source and origin.
-   */
-  allowSessionlessInitialize?: boolean
   host: {
     name: string
     capabilities: EspHostCapabilities
@@ -421,23 +415,9 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
 
   /**
    * The session check, run on the raw payload so it costs property reads
-   * rather than a schema. A sessionless payload passes only as a candidate for
-   * the Mini App profile's first `ui/initialize`.
+   * rather than a schema. A wrong, previous or absent session id is ignored.
    */
-  const isOwnSession = (data: unknown) => {
-    if (!isRecord(data)) {
-      return false
-    }
-    if (data.sessionId === sessionId) {
-      return true
-    }
-    return (
-      data.sessionId === undefined &&
-      options.allowSessionlessInitialize === true &&
-      guest === null &&
-      data.method === espCoreMethods.initialize
-    )
-  }
+  const isOwnSession = (data: unknown) => isRecord(data) && data.sessionId === sessionId
 
   /**
    * Dispatches a guest notification. Handlers are isolated like request
@@ -469,9 +449,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       return
     }
     const message = classifyEspMessage(data)
-    // A sessionless payload was admitted only as a `ui/initialize`; if it turns
-    // out to be anything else, it is ignored rather than answered.
-    if (!message || (message.sessionId === undefined && message.kind !== 'request')) {
+    if (!message) {
       return
     }
 

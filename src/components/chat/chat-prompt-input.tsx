@@ -96,6 +96,9 @@ import { useModelNeedsSetup } from './use-model-needs-setup'
 import { ComposerAlert } from './composer-alert'
 import { ImageSupportNotice } from './image-support-notice'
 import { useImageSupportCheck as useImageSupportCheck_default } from './use-image-support-check'
+import { cn } from '@/lib/utils'
+import { incognitoComposerClass } from './retention-prototype/incognito-look'
+import { InAppSessionModeSwitch, useInAppIncognito } from './retention-prototype/in-app/in-app-retention'
 
 /** Max size for a chat attachment stored locally and sent to the agent. */
 const maxAttachmentBytes = 25 * 1024 * 1024
@@ -276,6 +279,8 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       selectedAgent,
       selectedModel,
     } = useCurrentChatSession()
+    // Dev-only retention prototype: the composer says when a session is incognito.
+    const { incognito } = useInAppIncognito(chatThreadId)
     // Bound to a local so the catalog placeholder is named `{agentName}` — a
     // member expression inside a macro extracts as positional `{0}`.
     const agentName = selectedAgent.name
@@ -1051,12 +1056,16 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             {/* Pinning is a new-chat affordance. Unmount its queries once the
                 thread starts; the composer owns ongoing skill insertion. */}
             {messages.length === 0 && (
-              <div className="pointer-events-auto pb-2">
-                <ChatSkillsBar
-                  onAddToChat={handleAddChipFromBar}
-                  onAddInstruction={insertInstructionText}
-                  canInsertSkill={(skillId) => librarySkillIds.has(skillId)}
-                />
+              <div className="pointer-events-auto flex items-end gap-2 pb-2">
+                <div className="min-w-0 flex-1">
+                  <ChatSkillsBar
+                    onAddToChat={handleAddChipFromBar}
+                    onAddInstruction={insertInstructionText}
+                    canInsertSkill={(skillId) => librarySkillIds.has(skillId)}
+                  />
+                </div>
+                {/* Dev-only retention prototype: Saved / Incognito, chosen before the first message. */}
+                <InAppSessionModeSwitch sessionId={chatThreadId} />
               </div>
             )}
             <AnimatePresence initial={false}>
@@ -1141,7 +1150,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
               }
               handleSlashChange(value, getTextarea()?.selectionStart ?? value.length)
             }}
-            placeholder={t`Ask me anything…`}
+            placeholder={incognito ? t`Message in incognito` : t`Ask me anything…`}
             showSubmitButton
             onSubmit={handleSubmit}
             // Allow sending an attachment even with no typed text (matches the Enter behavior).
@@ -1161,7 +1170,10 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             // Voice mode covers the composer with an overlay; make the underlying
             // input non-interactive so Tab/Enter can't reach the hidden textarea.
             inert={voice.active}
-            className="composer-surface relative z-10 flex flex-col w-full gap-0 rounded-3xl border border-transparent focus-within:border-border p-2 shadow-glow dark:shadow-none transition-colors"
+            className={cn(
+              'composer-surface relative z-10 flex flex-col w-full gap-0 rounded-3xl border border-transparent focus-within:border-border p-2 shadow-glow dark:shadow-none transition-colors',
+              incognito && incognitoComposerClass,
+            )}
             footerStartElements={footerStartElements}
             footerEndElements={footerEndElements}
             // Empty + idle composer shows the voice-mode trigger in the send slot (swaps back to Send

@@ -24,6 +24,7 @@ import { useChat as useChat_default } from '@ai-sdk/react'
 import { statusOnlyThrottleMs } from '@/chats/chat-throttle'
 import { RenameChatDialog } from './rename-chat-dialog'
 import { MiniAppChatBadge } from '@/mini-apps/mini-app-chat-badge'
+import { InAppRetentionBadge } from '@/components/chat/retention-prototype/in-app/in-app-retention'
 
 /** `useChat` is injectable so tests exercise the real component without a global
  *  `mock.module('@ai-sdk/react')` (which leaks across files under `--randomize`). */
@@ -261,6 +262,8 @@ export const ChatListItem = memo(
             {showSpinner && streamingIcon}
             {thread.miniAppId && <MiniAppChatBadge appId={thread.miniAppId} />}
             <span className="min-w-0 flex-1 truncate">{displayTitle}</span>
+            {/* Dev-only retention prototype: a timer on sessions that auto-delete. */}
+            <InAppRetentionBadge threadId={thread.id} />
           </div>
         </SidebarMenuButton>
       )
@@ -340,6 +343,8 @@ export const ChatListItem = memo(
                     {showSpinner && streamingIcon}
                     {thread.miniAppId && <MiniAppChatBadge appId={thread.miniAppId} />}
                     <span className="truncate flex-1 min-w-0">{displayTitle}</span>
+                    {/* Dev-only retention prototype: a timer on sessions that auto-delete. */}
+                    <InAppRetentionBadge threadId={thread.id} />
                   </div>
                 </SidebarMenuButton>
               </ContextMenuTrigger>

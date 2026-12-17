@@ -7,6 +7,10 @@ import type { DeleteAllChatsDialogRef } from '@/components/delete-all-chats-dial
 import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
 import { Sidebar as SidebarRoot, useSidebar } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import {
+  useIncognitoFocusSession,
+  useWithoutIncognito,
+} from '@/components/chat/retention-prototype/in-app/in-app-retention'
 import { useAuth, useDatabase } from '@/contexts'
 import { deleteChat } from '@/chats/delete-chats'
 import { getAllChatThreads, updateChatThread } from '@/dal'
@@ -73,7 +77,9 @@ export default function Sidebar() {
     placeholderData: (previousData) => previousData,
   })
 
-  const chatThreads = useMemo(() => data ?? [], [data])
+  const allChatThreads = useMemo(() => data ?? [], [data])
+  // Dev-only retention prototype: incognito sessions stay out of the list until saved.
+  const chatThreads = useWithoutIncognito(allChatThreads)
 
   const deleteChatMutation = useMutation({
     mutationFn: async ({ id }: { id: string }) => {
@@ -166,12 +172,15 @@ export default function Sidebar() {
     [chatDestination, navigateAndCloseSidebar],
   )
 
+  const incognitoFocus = useIncognitoFocusSession() !== null
+
   const handleNavigate = (path: string) => {
     void navigateAndCloseSidebar(path)
   }
 
   return (
-    <SidebarRoot collapsible={isMobile ? 'offcanvas' : 'icon'}>
+    // Dev-only retention prototype: incognito slides the sidebar fully off-canvas rather than to its rail.
+    <SidebarRoot collapsible={isMobile || incognitoFocus ? 'offcanvas' : 'icon'}>
       <TooltipProvider>
         {activeSection === 'admin' ? (
           <Suspense fallback={<PageFallback />}>

@@ -21,6 +21,10 @@ import { useResolvedTheme } from '@/lib/theme-provider'
 import { cn } from '@/lib/utils'
 import { PanelLeftRounded } from '@/components/icons/panel-left-rounded'
 import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
+import {
+  InAppRetentionHeader,
+  useIncognitoFocusSession,
+} from '@/components/chat/retention-prototype/in-app/in-app-retention'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
@@ -223,6 +227,8 @@ export const Header = () => {
   // Derived outside the store selector: it returns a fresh object, which zustand would see as a changed snapshot every render.
   const brandLogo = selectBrandLogo(useConfigStore((state) => state.config))
   const resolvedTheme = useResolvedTheme()
+  // Dev-only retention prototype: incognito hides the sidebar, so its toggles go too.
+  const incognitoFocus = useIncognitoFocusSession() !== null
 
   const { chatInstance, selectedAgent, setSelectedAgent, chatThreadId, chatThread } = useChatStore(
     useShallow((state) => {
@@ -325,18 +331,20 @@ export const Header = () => {
               the pl-20 above. It wears the same muted circle as the overlay's
               own header controls (close X, ⋯), filled at rest so the tap target
               is visible without hover. */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn(mutedIconButtonClass, mobileHeaderControlFillClass, 'relative')}
-            onClick={toggleSidebar}
-          >
-            <PanelLeftRounded className="size-[var(--icon-size-default)]" />
-            <span className="sr-only">
-              <Trans>Toggle Sidebar</Trans>
-            </span>
-            <RecoveryContinuityNavDot placement="corner" />
-          </Button>
+          {!incognitoFocus && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn(mutedIconButtonClass, mobileHeaderControlFillClass, 'relative')}
+              onClick={toggleSidebar}
+            >
+              <PanelLeftRounded className="size-[var(--icon-size-default)]" />
+              <span className="sr-only">
+                <Trans>Toggle Sidebar</Trans>
+              </span>
+              <RecoveryContinuityNavDot placement="corner" />
+            </Button>
+          )}
         </div>
 
         {agentSelector}
@@ -359,7 +367,7 @@ export const Header = () => {
   // occupies in the expanded sidebar's strip. On web and the Windows/Linux apps
   // the toggle stays inside the sidebar itself. Hidden while the collapse is
   // forced by a narrow window — expanding is a no-op there.
-  const showSidebarToggle = isMacDesktop() && sidebarState === 'collapsed' && !forceCollapsed
+  const showSidebarToggle = isMacDesktop() && sidebarState === 'collapsed' && !forceCollapsed && !incognitoFocus
 
   return (
     <header
@@ -381,6 +389,8 @@ export const Header = () => {
             independently positioned icon-only control. */}
         {isChatRoute && <ProjectBadge chatThreadId={chatThreadId ?? null} />}
       </div>
+      {/* Dev-only retention prototype (Dev Settings → Design prototypes); renders nothing otherwise. */}
+      {isChatRoute && <InAppRetentionHeader sessionId={chatThreadId} />}
       {brandLogoImage}
     </header>
   )

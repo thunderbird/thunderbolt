@@ -41,6 +41,8 @@ type DetailPanelProps = {
   /** Optional leading icon tile rendered beside the title. */
   icon?: ReactNode
   title: string
+  /** Replaces the desktop title text, e.g. with an inline-editable name. `title` still names the mobile header. */
+  titleContent?: ReactNode
   /** Optional provenance/subtitle line under the title. */
   subtitle?: string
   /** Extra header actions (e.g. a ⋯ menu), rendered left of the Close button. */
@@ -62,6 +64,7 @@ type DetailPanelProps = {
 export const DetailPanel = ({
   icon,
   title,
+  titleContent,
   subtitle,
   actions,
   onClose,
@@ -92,7 +95,7 @@ export const DetailPanel = ({
           <div className="flex min-w-0 items-center gap-3">
             {icon}
             <div className="flex min-w-0 flex-col justify-center leading-tight">
-              <h2 className="min-w-0 truncate text-xl leading-tight text-foreground">{title}</h2>
+              {titleContent ?? <h2 className="min-w-0 truncate text-xl leading-tight text-foreground">{title}</h2>}
               {subtitle && <span className="truncate text-xs text-muted-foreground">{subtitle}</span>}
             </div>
           </div>

@@ -21,6 +21,7 @@ import { useChatAutomation } from '@/chats/use-chat-automation'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
 import { AppLogo } from '../app-logo'
 import { getGreeting } from './chat-ui-greeting'
+import { InAppIncognitoGreeting, useIncognitoSession } from './retention-prototype/in-app/in-app-retention'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
 import { useOpenRequestedSkillView } from '@/skills/use-open-requested-skill-view'
@@ -43,13 +44,30 @@ const firstSendTween: Transition = { type: 'tween', ease: [0.2, 0.9, 0.1, 1], du
 
 const EmptyChatGreeting = () => {
   const { i18n } = useLingui()
+  // Dev-only retention prototype: an incognito session greets with what incognito means.
+  const incognito = useIncognitoSession() !== null
 
   return (
-    // The logo's transparent padding shifts the combined ink bounds 10px right, so compensate to optically center them.
-    <div className="-translate-x-2.5 flex items-center gap-5">
-      <AppLogo size={72} className="opacity-60" />
-      <span className="font-heading text-3xl font-medium text-muted-foreground">{i18n._(getGreeting())}</span>
-    </div>
+    // Crossfades between the two greetings so the switch into incognito reads as one motion.
+    <AnimatePresence mode="wait" initial={false}>
+      <m.div
+        key={incognito ? 'incognito' : 'greeting'}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.2, ease: [0.2, 0.9, 0.1, 1] }}
+      >
+        {incognito ? (
+          <InAppIncognitoGreeting />
+        ) : (
+          // The logo's transparent padding shifts the combined ink bounds 10px right, so compensate to optically center them.
+          <div className="-translate-x-2.5 flex items-center gap-5">
+            <AppLogo size={72} className="opacity-60" />
+            <span className="font-heading text-3xl font-medium text-muted-foreground">{i18n._(getGreeting())}</span>
+          </div>
+        )}
+      </m.div>
+    </AnimatePresence>
   )
 }
 

@@ -15,6 +15,7 @@ import {
   membershipSource,
   orgDomain,
   orgMembership,
+  scimUser,
   session as sessionTable,
   user,
 } from '@/db/schema'
@@ -228,6 +229,18 @@ describe('admin API with IdP-managed members', () => {
     expect((await page('')).names).toEqual(['A local local', 'C local local'])
     expect((await call('GET', `/admin/groups/${synced}`)).status).toBe(404)
     expect(await (await call('GET', `/admin/members/${userId}`)).json()).toMatchObject({ groups: [] })
+  })
+
+  it('takes a synced group off a member whose SCIM record the IdP deactivated, as grants and limits do', async () => {
+    const { scim } = await newConnection()
+    const { scimId, userId } = await provision(scim)
+    const groupId = await createGroup(scim, `Deactivated ${uniqueSuffix()}`, [scimId])
+    const groupsOf = async () =>
+      ((await (await call('GET', `/admin/members/${userId}`)).json()) as { groups: { id: string }[] }).groups
+
+    expect((await groupsOf()).map((group) => group.id)).toEqual([groupId])
+    await db.update(scimUser).set({ active: false }).where(eq(scimUser.userId, userId))
+    expect(await groupsOf()).toEqual([])
   })
 
   it('lets only one of two concurrent claims on a domain win', async () => {

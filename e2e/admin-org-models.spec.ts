@@ -7,9 +7,10 @@ import type { OrgProviderConnection } from '../shared/org-connections'
 import type { OrgModel } from '../shared/org-models'
 import {
   adminApiBaseUrl,
+  type AdminApiRequest,
   adminAppUrl,
   adminTest as test,
-  type AdminApiRequest,
+  escapeRegExp,
   isTooShortToHold,
   mayGoUnread,
   recordTraffic,
@@ -48,8 +49,6 @@ const send = async (page: Page, text: string) => {
 
 /** Whether a request's headers name `rowId` as the model row, which the backend resolves before the body's model. */
 const namesRow = (headers: Record<string, string>, rowId: string) => headers['x-inference-model-id'] === rowId
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Remove what a test made in the shared org. Gone already (a 404) is fine; any other failure fails the test. */
 const removeQuietly = async (adminApi: AdminApiRequest, path: string) => {

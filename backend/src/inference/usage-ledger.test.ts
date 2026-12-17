@@ -2,15 +2,22 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { createAuth } from '@/auth/auth'
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
+import { orgUsageLimit } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { loadMemberGroups } from '@/org/access'
 import { createTestDb } from '@/test-utils/db'
+import { addTestMembership } from '@/test-utils/identity'
+import { seedLocalGroup, seedScimConnection, seedScimMembership } from '@/test-utils/org-groups'
 import { and, eq, sql } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from 'bun:test'
 import { resolve } from 'path'
 import { maxPostgresInteger } from '@/db/limits'
 import { observeAgentUsage } from './acp-usage'
 import {
+  agentUsageProvider,
   calculateInferenceCost,
   checkManagedInferenceAdmission,
   checkInferenceQuota,
@@ -18,11 +25,14 @@ import {
   InferenceCostOverflowError,
   InferenceTokenCountOutOfRangeError,
   loadInferencePrice,
+  loadMemberUsageLimit,
+  memberMonthlyLimitCents,
   recordAgentUsage,
   recordInferenceUsage,
   releaseInferenceHold,
   releaseInferenceHolds,
   retainInferenceHold,
+  usageLimitReached,
   type InferenceDatabase,
   type ManagedInferenceIdentity,
   type InferencePrice,
@@ -65,6 +75,7 @@ const usageInput = (
 
 /** A hold of a fixed amount, whatever the price. */
 const fixedHold = (id: string, maxCostNanoUsd: bigint) => ({ id, maxCostNanoUsd: () => maxCostNanoUsd })
+const noMonthlyLimit = async () => null
 
 describe('inference usage ledger', () => {
   let database: TestDatabase
@@ -365,6 +376,7 @@ describe('inference usage ledger', () => {
           'fireworks-admission-user',
           limits,
           fixedHold('fireworks-glm-hold', 1n),
+          noMonthlyLimit,
         ),
       ).toEqual({
         outcome: 'allowed',
@@ -382,6 +394,7 @@ describe('inference usage ledger', () => {
           'fireworks-admission-user',
           limits,
           fixedHold('fireworks-minimax-hold', 1n),
+          noMonthlyLimit,
         ),
       ).toEqual({
         outcome: 'allowed',
@@ -869,7 +882,14 @@ describe('inference usage ledger', () => {
       const sixCents = 6n * oneCentNanoUsd
       const sixCentCounts = { promptTokens: 200_000, completionTokens: 0, totalTokens: 200_000 }
       const admit = (userId: string, id: string, maxCostNanoUsd = sixCents) =>
-        checkManagedInferenceAdmission(database, deepseekIdentity, userId, limits, fixedHold(id, maxCostNanoUsd))
+        checkManagedInferenceAdmission(
+          database,
+          deepseekIdentity,
+          userId,
+          limits,
+          fixedHold(id, maxCostNanoUsd),
+          noMonthlyLimit,
+        )
       const holdRow = async (id: string) =>
         (await database.select().from(inferenceUsage).where(eq(inferenceUsage.id, id)))[0]
 
@@ -1046,6 +1066,7 @@ describe('inference usage ledger', () => {
             userId,
             sevenDayLimits,
             fixedHold(id, maxCostNanoUsd),
+            noMonthlyLimit,
           )
 
         expect((await admitWeekly('seven-day-a', 3n * oneCentNanoUsd)).outcome).toBe('allowed')
@@ -1076,6 +1097,7 @@ describe('inference usage ledger', () => {
           userId,
           { fiveHourCents: 1, sevenDayCents: 1 },
           fixedHold('missing-price-hold', 1n),
+          noMonthlyLimit,
         ),
       ).toEqual({ outcome: 'price-unavailable' })
     })
@@ -1113,5 +1135,155 @@ describe('inference usage ledger', () => {
       expect(getInferenceQuotaLimits(settings, true)).toEqual({ fiveHourCents: 10, sevenDayCents: 60 })
       expect(getInferenceQuotaLimits(settings, false)).toEqual({ fiveHourCents: 1_500, sevenDayCents: 7_500 })
     })
+  })
+})
+
+describe('monthly usage limits', () => {
+  let db: TestDatabase
+  let cleanup: () => Promise<void>
+  let auth: ReturnType<typeof createAuth>
+  const orgId = getCurrentOrganizationId()
+
+  /** A fresh database whose clock reads `now`: Postgres pins `now()` at the start of the test's transaction. */
+  const start = async (now?: Date) => {
+    if (now) {
+      setSystemTime(now)
+    }
+    ;({ db, cleanup } = await createTestDb())
+    auth = createAuth(db)
+  }
+
+  afterEach(async () => {
+    await cleanup()
+    setSystemTime()
+  })
+
+  const seedMember = async () => {
+    const userId = crypto.randomUUID()
+    await insertUser(db, userId)
+    const membership = await addTestMembership(db, userId)
+    return { userId, membershipId: membership.id }
+  }
+
+  const setLimit = (monthlyLimitCents: number, target: Partial<typeof orgUsageLimit.$inferInsert>) =>
+    db.insert(orgUsageLimit).values({ id: crypto.randomUUID(), orgId, monthlyLimitCents, ...target })
+
+  const spend = (userId: string, cents: number, { createdAt, settled = true } = {} as SpendOptions) =>
+    db.insert(inferenceUsage).values({
+      id: crypto.randomUUID(),
+      userId,
+      provider: agentUsageProvider,
+      model: 'agent-1',
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      costNanoUsd: BigInt(cents) * oneCentNanoUsd,
+      settled,
+      createdAt,
+    })
+  type SpendOptions = { createdAt?: Date; settled?: boolean }
+
+  const deps = () => ({ auth, database: db })
+
+  it('applies no limit when none is set, and reads no member when the org has none', async () => {
+    await start()
+    const { userId } = await seedMember()
+    await spend(userId, 1_000)
+    const noAdapter = {
+      get $context(): never {
+        throw new Error('the adapter was read')
+      },
+    }
+    expect(await memberMonthlyLimitCents({ auth: noAdapter, database: db }, userId)).toBeNull()
+    expect(await usageLimitReached({ auth: noAdapter, database: db }, userId)).toBe(false)
+  })
+
+  it("prefers the member's own limit, even below a group's", async () => {
+    await start()
+    const { userId, membershipId } = await seedMember()
+    await seedLocalGroup(db, 'engineering', [membershipId])
+    await setLimit(500, { localGroupId: 'engineering' })
+    await setLimit(100, { membershipId })
+    expect(await memberMonthlyLimitCents(deps(), userId)).toBe(100)
+  })
+
+  it('takes the highest limit among local and SCIM groups', async () => {
+    await start()
+    const { userId, membershipId } = await seedMember()
+    await seedLocalGroup(db, 'engineering', [membershipId])
+    await seedLocalGroup(db, 'design', [membershipId])
+    await seedScimConnection(db, 'okta')
+    await seedScimMembership(db, 'okta', userId, 'okta-research')
+    await setLimit(200, { localGroupId: 'engineering' })
+    await setLimit(300, { localGroupId: 'design' })
+    await setLimit(700, { identityConnectionId: 'okta', scimGroupId: 'okta-research' })
+    expect(await memberMonthlyLimitCents(deps(), userId)).toBe(700)
+    const groups = await loadMemberGroups({ adapter: (await auth.$context).adapter, database: db }, userId)
+    expect(await loadMemberUsageLimit(db, groups!)).toEqual({
+      memberCents: null,
+      group: { groupId: 'okta-research', name: 'okta-research', cents: 700 },
+    })
+  })
+
+  it("ignores another member's limit and a group the member is not in", async () => {
+    await start()
+    const { userId } = await seedMember()
+    const other = await seedMember()
+    await seedLocalGroup(db, 'finance', [other.membershipId])
+    await setLimit(100, { membershipId: other.membershipId })
+    await setLimit(100, { localGroupId: 'finance' })
+    expect(await memberMonthlyLimitCents(deps(), userId)).toBeNull()
+  })
+
+  it("is reached by the month's spend of every provider, holds included", async () => {
+    await start()
+    const { userId, membershipId } = await seedMember()
+    await setLimit(100, { membershipId })
+    await spend(userId, 60)
+    expect(await usageLimitReached(deps(), userId)).toBe(false)
+    await spend(userId, 40, { settled: false })
+    expect(await usageLimitReached(deps(), userId)).toBe(true)
+  })
+
+  it('counts from the start of the UTC month', async () => {
+    await start(new Date('2026-04-01T00:30:00Z'))
+    const { userId, membershipId } = await seedMember()
+    await setLimit(100, { membershipId })
+    await spend(userId, 500, { createdAt: new Date('2026-03-31T23:59:59Z') })
+    expect(await usageLimitReached(deps(), userId)).toBe(false)
+    await spend(userId, 100, { createdAt: new Date('2026-04-01T00:00:00Z') })
+    expect(await usageLimitReached(deps(), userId)).toBe(true)
+  })
+
+  it('refuses a managed request in the month window and caps its hold at what is left of the month', async () => {
+    await start()
+    const { userId } = await seedMember()
+    const limits = { fiveHourCents: 10_000, sevenDayCents: 10_000 }
+    const monthlyLimit = async () => 100
+    await spend(userId, 70)
+
+    const holdId = crypto.randomUUID()
+    const admitted = await checkManagedInferenceAdmission(
+      db,
+      deepseekIdentity,
+      userId,
+      limits,
+      fixedHold(holdId, 50n * oneCentNanoUsd),
+      monthlyLimit,
+    )
+    expect(admitted.outcome).toBe('allowed')
+    const [hold] = await db.select().from(inferenceUsage).where(eq(inferenceUsage.id, holdId))
+    expect(hold.costNanoUsd).toBe(30n * oneCentNanoUsd)
+
+    await retainInferenceHold(db, holdId)
+    const refused = await checkManagedInferenceAdmission(
+      db,
+      deepseekIdentity,
+      userId,
+      limits,
+      fixedHold(crypto.randomUUID(), oneCentNanoUsd),
+      monthlyLimit,
+    )
+    expect(refused).toMatchObject({ outcome: 'quota-exceeded', decision: { exceededWindow: 'month' } })
   })
 })

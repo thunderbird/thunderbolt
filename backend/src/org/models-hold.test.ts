@@ -81,10 +81,17 @@ describe('the cost hold on admin Tinfoil models', () => {
     }
     const outcomes: string[] = []
     for (let index = 0; index < 5; index++) {
-      const result = await checkManagedInferenceAdmission(db, resolved.identity, actorId, limits, {
-        id: crypto.randomUUID(),
-        maxCostNanoUsd: tinfoilHold(resolved.contextWindow),
-      })
+      const result = await checkManagedInferenceAdmission(
+        db,
+        resolved.identity,
+        actorId,
+        limits,
+        {
+          id: crypto.randomUUID(),
+          maxCostNanoUsd: tinfoilHold(resolved.contextWindow),
+        },
+        async () => null,
+      )
       outcomes.push(result.outcome)
     }
     expect(outcomes).toEqual(['allowed', ...Array(4).fill('request-in-progress')])

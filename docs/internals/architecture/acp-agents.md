@@ -371,7 +371,8 @@ as a `managed-acp` agent pointing at `/v1/haystack/ws?agent=<id>`
 
 - **Granted like any org agent.** `listMemberAgents` lists a pipeline while a grant reaches one of
   the member's groups and the agent and its connection are on and not removed. Admins register
-  pipelines in the Agents screen. There are no prices and no usage metering for them.
+  pipelines in the Agents screen. There are no prices and no usage metering for them, but the member's
+  monthly usage limit still gates each prompt (see the wire below).
 - **Capabilities are static.** The agent's capabilities come from the adapter's own `initialize`
   response (`haystackInitializeResponse`), not from a probe. It advertises `queryOnly`.
 - **Files are agent-scoped.** Citation file ids are `<agentId>.<deepsetFileId>`, in both
@@ -400,6 +401,10 @@ half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
   The same check runs again before every turn, so a grant, agent or connection turned off while
   the socket is open stops the next prompt. The server gets the connection's workspace URL and
   key, read with `readOrgSecretForUrl`.
+- Every `session/prompt` first checks the member's monthly usage limit (`usageLimitReached`). A member
+  at the limit gets a JSON-RPC error with code -32029 and `data` set to `usageLimitRefusal`, and the
+  pipeline is never called. A lookup that throws answers that prompt with -32603, logged as
+  `haystack_usage_limit_lookup_failed`. See [org-resources.md](org-resources.md#usage-limits).
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
 
@@ -548,8 +553,16 @@ the app drop that agent's sessions. The route ignores it.
   never delays a frame and a failed write never ends a turn. A dropped reply is not metered.
   Agents must include reasoning tokens in `outputTokens` because a separate `thoughtTokens` count
   is not billed. Thunderbolt does not meter turns that end in an error or the CLI's `/compact` command.
+- **Usage limit:** every `session/prompt` from the app, live or queued before the agent opened, goes
+  through `forwardToAgent`, which checks the member's monthly usage limit before the frame reaches the
+  agent. A member at the limit gets a JSON-RPC error on the app's socket (code -32029, `data`
+  `usageLimitRefusal` from [shared/usage-limits.ts](../../../shared/usage-limits.ts)) and the agent never
+  sees the prompt. A lookup that throws answers that prompt with -32603. Neither closes the socket, and
+  a turn already running finishes. Spend is metered without being awaited, so the check can trail the
+  last turn by one write. See [org-resources.md](org-resources.md#usage-limits).
 - **Logs:** a fixed event name and the error's class (`org_agent_dial_failed`,
-  `org_agent_lookup_failed`, `org_agent_denial_record_failed`, `org_agent_usage_record_failed`).
+  `org_agent_lookup_failed`, `org_agent_denial_record_failed`, `org_agent_usage_record_failed`,
+  `org_agent_usage_limit_lookup_failed`).
   Never the URL, the error message or the agent's text.
 
 ### Limits

@@ -9,6 +9,7 @@ import { logInferenceSafely, type InferenceLogger, type InferenceProvider } from
 import {
   checkManagedInferenceAdmission,
   getInferenceQuotaLimits,
+  memberMonthlyLimitCents,
   recordInferenceUsage,
   releaseInferenceHold,
   releaseInferenceHolds,
@@ -18,6 +19,7 @@ import {
   type InferencePrice,
   type InferenceTokenCounts,
   type ManagedInferenceIdentity,
+  type UsageLimitDeps,
 } from './usage-ledger'
 import {
   createPriceUnavailableResponse,
@@ -51,6 +53,8 @@ type AdmitManagedRequestOptions = {
   settings: Parameters<typeof getInferenceQuotaLimits>[0]
   identity: ManagedInferenceIdentity
   user: ManagedRequestUser
+  /** Where the member's monthly usage limit is read, as a third window beside the rolling ones. */
+  usageLimits: UsageLimitDeps
   /** The route's `ctx.set`, given the rejection status too. The access log reads the status from the returned Response. */
   set: Pick<Context['set'], 'status'>
   /**
@@ -67,17 +71,18 @@ type AdmitManagedRequestOptions = {
 }
 
 /**
- * Gate a managed request on price and the user's rolling quota. An admitted request gets a hold for its maximum
- * cost, capped at what is left of the limit. The hold is recorded under a new usage event ID, and the request's usage
- * callbacks must use that ID to settle, release or retain it. A returned Response is the rejection to send: 503 when
- * the model has no price, which is a deployment fault and logged as an error, and 429 when a quota window is
- * exhausted or the request does not fit beside the user's requests still running.
+ * Gate a managed request on price, the user's rolling quota and their monthly usage limit. An admitted request gets
+ * a hold for its maximum cost, capped at what is left of the limit. The hold is recorded under a new usage event ID,
+ * and the request's usage callbacks must use that ID to settle, release or retain it. A returned Response is the rejection to send: 503 when
+ * the model has no price, which is a deployment fault and logged as an error, and 429 when a quota window or the
+ * monthly limit is exhausted or the request does not fit beside the user's requests still running.
  */
 export const admitManagedRequest = async ({
   database,
   settings,
   identity,
   user,
+  usageLimits,
   set,
   maxCostNanoUsd,
   logger,
@@ -91,6 +96,7 @@ export const admitManagedRequest = async ({
     user.id,
     getInferenceQuotaLimits(settings, user.isAnonymous === true),
     { id: eventId, maxCostNanoUsd },
+    () => memberMonthlyLimitCents(usageLimits, user.id),
   )
   if (admission.outcome === 'price-unavailable') {
     logger?.error?.({ event: 'inference_price_unavailable', ...identity }, 'Inference price unavailable')

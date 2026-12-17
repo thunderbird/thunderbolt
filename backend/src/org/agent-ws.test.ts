@@ -13,7 +13,7 @@ import { createAuth } from '@/auth/auth'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
 import { inferenceUsage } from '@/db/inference-usage-schema'
-import { auditEvent, organization, orgAgent, orgMembership, orgResourceGrant } from '@/db/schema'
+import { auditEvent, organization, orgAgent, orgMembership, orgResourceGrant, orgUsageLimit } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import * as acpUsage from '@/inference/acp-usage'
 import * as usageLedger from '@/inference/usage-ledger'
@@ -33,6 +33,7 @@ import {
 import { addTestMembership } from '@/test-utils/identity'
 import { createGatedAuth } from '@/test-utils/mock-auth'
 import { seedLocalGroup } from '@/test-utils/org-groups'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import { encodeWsBearer, wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -198,7 +199,12 @@ describe('WS /v1/org/agents/ws', () => {
     return id
   }
 
-  type RouteOptions = { gate?: Promise<unknown>; database?: IsolatedTestDb['db']; deps?: OrgAgentProbeDeps }
+  type RouteOptions = {
+    gate?: Promise<unknown>
+    database?: IsolatedTestDb['db']
+    deps?: OrgAgentProbeDeps
+    usageLimitReached?: (userId: string) => Promise<boolean>
+  }
 
   /**
    * Only this route, under `/v1` behind the app version gate with a minimum no client meets, signed in as `userId`
@@ -216,6 +222,7 @@ describe('WS /v1/org/agents/ws', () => {
         recordDenial: createOrgResourceDenialRecorder(iso.db),
         deps: options.deps,
         logger,
+        usageLimitReached: options.usageLimitReached,
       }),
     )
     await new Promise<void>((resolve) => app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve()))
@@ -372,16 +379,15 @@ describe('WS /v1/org/agents/ws', () => {
       ])
     })
 
-    it('passes plain text through and sends a number too large for JSON as null, never Infinity', async () => {
-      const { client } = await openGranted({}, '/scalars')
-      const frames = agent.frames.length
-      client.send('1e309')
-      client.send('plain text')
-      const received = await waitFor(
-        async () => agent.frames.slice(frames),
-        (sent) => sent.length >= 2,
-      )
-      expect(received.map((frame) => frame.text)).toEqual(['null', 'plain text'])
+    it('closes 1002 on plain text or a JSON scalar, which never reach the agent', async () => {
+      for (const frame of ['plain text', '1e309', '"text"']) {
+        const { client } = await openGranted({}, '/scalars')
+        const frames = agent.frames.length
+        const ended = termination(client)
+        client.send(frame)
+        expect((await ended).code).toBe(1002)
+        expect(agent.frames.length).toBe(frames)
+      }
     })
 
     it('forwards a parsed object that carries its own toString field', async () => {
@@ -926,6 +932,151 @@ describe('WS /v1/org/agents/ws', () => {
           ]),
         ]),
       )
+    })
+  })
+
+  describe('the usage limit', () => {
+    /** Put the member's group at a one-cent limit with a cent already spent this month. */
+    const reachLimit = async (userId: string, groupId: string | null) => {
+      await iso.db
+        .insert(orgUsageLimit)
+        .values({ id: crypto.randomUUID(), orgId, localGroupId: groupId, monthlyLimitCents: 1 })
+      cleanups.push(async () => {
+        await iso.db.delete(orgUsageLimit).where(eq(orgUsageLimit.localGroupId, groupId!))
+      })
+      await iso.db.insert(inferenceUsage).values({
+        id: crypto.randomUUID(),
+        userId,
+        provider: 'agent',
+        model: 'another-agent',
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        costNanoUsd: 10_000_000n,
+      })
+    }
+
+    const limitError = (id: number) =>
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        error: { code: usageLimitRpcCode, message: 'Monthly usage limit reached', data: usageLimitRefusal },
+      })
+
+    const promptsSeen = (since: number) =>
+      agent.frames.slice(since).filter((frame) => frame.text.includes('session/prompt'))
+
+    it('answers a prompt over the limit itself, keeps the socket open, and the agent never sees it', async () => {
+      const { client, userId, groupId } = await openGranted()
+      await reachLimit(userId, groupId)
+      const frames = agent.frames.length
+
+      expect(await request(client, 1, promptFrame(1))).toBe(limitError(1))
+      expect(JSON.parse(await request(client, 2, initializeFrame(2))).id).toBe(2)
+      expect(promptsSeen(frames)).toEqual([])
+      expect(client.readyState).toBe(WebSocket.OPEN)
+    })
+
+    it('refuses an over-limit prompt with a null id, and drops one with no id', async () => {
+      const { client } = await openGranted({ usageLimitReached: async () => true })
+      const frames = agent.frames.length
+      const reply = nextMessage(client)
+      client.send(JSON.stringify({ ...JSON.parse(promptFrame(1)), id: null }))
+
+      expect(JSON.parse(await reply)).toEqual(JSON.parse(limitError(1).replace('"id":1', '"id":null')))
+      const { id: _id, ...notification } = JSON.parse(promptFrame(2))
+      client.send(JSON.stringify(notification))
+      expect(JSON.parse(await request(client, 3, initializeFrame(3))).id).toBe(3)
+      expect(promptsSeen(frames)).toEqual([])
+    })
+
+    it('closes 1002 on a batch frame, which never reaches the agent, even with a prompt inside', async () => {
+      const { client } = await openGranted({ usageLimitReached: async () => true })
+      await request(client, 1, initializeFrame(1))
+      const frames = agent.frames.length
+      const ended = termination(client)
+      client.send(`[${promptFrame(2)}]`)
+
+      expect((await ended).code).toBe(1002)
+      expect(agent.frames.length).toBe(frames)
+    })
+
+    it('closes 1002 on a frame of two JSON lines or a string holding them, so a prompt cannot hide in either', async () => {
+      const twoLines = `${promptFrame(2)}\n{}`
+      for (const frame of [twoLines, JSON.stringify(twoLines)]) {
+        const { client } = await openGranted({ usageLimitReached: async () => true })
+        await request(client, 1, initializeFrame(1))
+        const frames = agent.frames.length
+        const ended = termination(client)
+        client.send(frame)
+        expect((await ended).code).toBe(1002)
+        expect(agent.frames.length).toBe(frames)
+      }
+    })
+
+    it('relays an object sent over several lines on one line', async () => {
+      const { client } = await openGranted()
+      const frames = agent.frames.length
+      client.send(` ${JSON.stringify(JSON.parse(initializeFrame(1)), null, 2)}`)
+      const received = await waitFor(
+        async () => agent.frames.slice(frames),
+        (sent) => sent.length >= 1,
+      )
+      expect(received.map((sent) => sent.text)).toEqual([JSON.stringify(JSON.parse(initializeFrame(1)))])
+    })
+
+    it('refuses a prompt queued before the agent opened, passing the frames around it on', async () => {
+      const member = await seedMember()
+      await reachLimit(member.userId, member.groupId)
+      const agentId = await seedAgent(`${agent.url}/acp`, member.groupId)
+      const gate = Promise.withResolvers<void>()
+      const route = await startRoute(member.userId, { gate: gate.promise })
+      const frames = agent.frames.length
+      const client = connect(route.url(agentId))
+      await opened(client)
+      const refused = nextMessage(client, isResponseTo(2))
+      const after = nextMessage(client, isResponseTo(3))
+      client.send(initializeFrame(1))
+      client.send(promptFrame(2))
+      client.send(initializeFrame(3))
+      await pingRoundTrip(client)
+      gate.resolve()
+
+      expect(await refused).toBe(limitError(2))
+      await after
+      expect(agent.frames.slice(frames).map((frame) => frame.text)).toEqual([initializeFrame(1), initializeFrame(3)])
+    })
+
+    it('keeps a cancel sent during the prompt lookup behind the prompt', async () => {
+      const lookup = Promise.withResolvers<boolean>()
+      const { client } = await openGranted({ usageLimitReached: () => lookup.promise })
+      const frames = agent.frames.length
+      const cancelFrame = '{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fake-session"}}'
+      client.send(promptFrame(1))
+      client.send(cancelFrame)
+      await pingRoundTrip(client)
+      lookup.resolve(false)
+
+      const received = await waitFor(
+        async () => agent.frames.slice(frames).map((frame) => frame.text),
+        (texts) => texts.length >= 2,
+      )
+      expect(received).toEqual([promptFrame(1), cancelFrame])
+    })
+
+    it('answers the prompt with an internal error when the lookup throws, logging only the error name', async () => {
+      const { client, logger } = await openGranted({
+        usageLimitReached: () => Promise.reject(new Error('secret failure text')),
+      })
+      const frames = agent.frames.length
+
+      expect(JSON.parse(await request(client, 1, promptFrame(1))).error.code).toBe(-32603)
+      expect(promptsSeen(frames)).toEqual([])
+      expect(logger.error).toHaveBeenCalledWith(
+        { event: 'org_agent_usage_limit_lookup_failed', errorName: 'Error' },
+        'org agent usage limit lookup failed',
+      )
+      expect(JSON.parse(await request(client, 2, initializeFrame(2))).id).toBe(2)
     })
   })
 })

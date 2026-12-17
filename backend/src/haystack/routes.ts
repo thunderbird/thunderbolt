@@ -7,6 +7,7 @@ import { createWsSessionGuard, wsCloseAuthUnavailable, wsCloseUnauthorized } fro
 import { createStandaloneLogger } from '@/config/logger'
 import type { Settings } from '@/config/settings'
 import type { QueryableDatabase } from '@/db/client'
+import { usageLimitReached } from '@/inference/usage-ledger'
 import { canUseOrgResource } from '@/org/access'
 import { readOrgSecretForUrl } from '@/org/secrets'
 import { findUsableHaystackAgent } from './agents'
@@ -270,6 +271,21 @@ export const createHaystackRoutes = ({ settings, auth, database, deps }: CreateH
               throw new Error('This pipeline is off or no longer available')
             }
             return current.upstream
+          },
+          usageLimitReached: async () => {
+            try {
+              return await usageLimitReached({ auth, database }, user.id)
+            } catch (error) {
+              log.error(
+                {
+                  event: 'haystack_usage_limit_lookup_failed',
+                  errorName: error instanceof Error ? error.name : 'UnknownError',
+                  agentId,
+                },
+                'haystack usage limit lookup failed',
+              )
+              throw error
+            }
           },
           deps,
         })

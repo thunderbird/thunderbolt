@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { describe, expect, it } from 'bun:test'
-import { parseUsageSearch, usagePath } from './usage-url'
+import { parseUsageSearch, parseUsageTab, usagePath } from './usage-url'
 
 describe('usage URL', () => {
   it('links to the unfiltered screen', () => {
@@ -38,10 +38,32 @@ describe('usage URL', () => {
     expect(parseUsageSearch(new URLSearchParams({ userId: 'u'.repeat(255) }))).toEqual({ userId: 'u'.repeat(255) })
   })
 
+  it('drops a range that ends before it starts, keeping the other filters', () => {
+    const search = new URLSearchParams({
+      userId: 'u1',
+      from: '2026-12-15T00:00:00.000Z',
+      to: '2026-12-05T23:59:59.999Z',
+    })
+    expect(parseUsageSearch(search)).toEqual({ userId: 'u1' })
+  })
+
   it('drops empty values, unknown names and a bound that is not a date', () => {
     const search = new URLSearchParams('?userId=&from=not-a-date&cursor=x&to=2026-11-17T23:59:59.999Z')
     expect(parseUsageSearch(search)).toEqual({
       to: '2026-11-17T23:59:59.999Z',
     })
+  })
+
+  it('writes a tab other than the overview and reads it back, never into the filters', () => {
+    const path = usagePath({ from: '2026-11-01T00:00:00.000Z', tab: 'limits' })
+    const params = new URL(path, 'http://app.test').searchParams
+    expect(parseUsageTab(params)).toBe('limits')
+    expect(parseUsageSearch(params)).toEqual({ from: '2026-11-01T00:00:00.000Z' })
+    expect(usagePath({ tab: 'overview' })).toBe('/admin/usage')
+  })
+
+  it('reads a missing or unknown tab as the overview', () => {
+    expect(parseUsageTab(new URLSearchParams())).toBe('overview')
+    expect(parseUsageTab(new URLSearchParams('tab=billing'))).toBe('overview')
   })
 })

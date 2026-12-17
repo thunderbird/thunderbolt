@@ -10,13 +10,16 @@ import {
   orgAgent,
   organization,
   orgMembership,
+  orgUsageLimit,
   user,
 } from '@/db/schema'
+import { addTestMembership } from '@/test-utils/identity'
+import { seedLocalGroup } from '@/test-utils/org-groups'
 import { encodeCursor } from '@/identity/admin/pagination'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createAdminTestApp, harnessUserId } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
-import type { UsageEventPage, UsageTotals } from '@shared/admin-api'
+import type { UsageEventPage, UsageMemberList, UsageReport, UsageTotals } from '@shared/admin-api'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { eq, type SQL, sql } from 'drizzle-orm'
 import { agentUsageProvider, recordAgentUsage } from './usage-ledger'
@@ -232,7 +235,7 @@ describe('admin usage API', () => {
       expect([...seen].sort()).toEqual([...ids].sort())
     })
 
-    it('compares `from` and `to` to the microsecond', async () => {
+    it('compares `from` and `to` to the microsecond, leaving out a turn at exactly `to`', async () => {
       const ana = await addUser('Ana')
       const second = daysAgo(1).toISOString().slice(0, 19)
       const atTo = await addUsage({ userId: ana.id, createdAt: at(`${second}.123004Z`) })
@@ -243,8 +246,12 @@ describe('admin usage API', () => {
       expect(await totals(reversed)).toEqual(noTotals)
 
       const endingAtRow = `?from=${second}.123001Z&to=${second}.123004Z`
-      expect((await events(endingAtRow)).events.map((event) => event.id)).toEqual([atTo])
-      expect((await totals(endingAtRow)).turns).toBe(1)
+      expect((await events(endingAtRow)).events).toEqual([])
+      expect(await totals(endingAtRow)).toEqual(noTotals)
+
+      const endingAfterRow = `?from=${second}.123001Z&to=${second}.123005Z`
+      expect((await events(endingAfterRow)).events.map((event) => event.id)).toEqual([atTo])
+      expect((await totals(endingAfterRow)).turns).toBe(1)
     })
 
     it('leaves out a hold that has not settled', async () => {
@@ -407,6 +414,172 @@ describe('admin usage API', () => {
           costNanoUsd: '9399500',
         },
       ])
+    })
+
+    describe('report', () => {
+      const report = async (query = '') => {
+        const res = await get(`usage-report${query}`)
+        expect(res.status).toBe(200)
+        return (await res.json()) as UsageReport
+      }
+
+      it('sums the window per UTC day and per source, beside the cost of the window before it', async () => {
+        const ana = await addUser('Ana')
+        const bruno = await addUser('Bruno')
+        const agentId = await addAgent('Researcher')
+        const agent = { provider: agentUsageProvider, model: agentId }
+        await addUsage({ userId: ana.id, ...agent, costNanoUsd: 1000n, createdAt: new Date('2026-03-01T08:00:00Z') })
+        await addUsage({ userId: bruno.id, costNanoUsd: 3000n, createdAt: new Date('2026-03-03T23:59:00Z') })
+        await addUsage({ userId: ana.id, ...agent, costNanoUsd: 500n, createdAt: new Date('2026-03-03T01:00:00Z') })
+        await addUsage({ userId: ana.id, costNanoUsd: 700n, createdAt: new Date('2026-02-26T12:00:00Z') })
+        await addUsage({ userId: ana.id, costNanoUsd: 9000n, createdAt: new Date('2026-02-25T12:00:00Z') })
+        // At exactly `to`: outside the half-open window, so in neither the totals nor any day.
+        await addUsage({ userId: ana.id, costNanoUsd: 20_000n, createdAt: new Date('2026-03-04T00:00:00Z') })
+        await addUsage({
+          userId: ana.id,
+          costNanoUsd: 50n,
+          settled: false,
+          createdAt: new Date('2026-03-02T00:00:00Z'),
+        })
+
+        const result = await report('?from=2026-03-01T00:00:00Z&to=2026-03-04T00:00:00Z')
+
+        expect(result.totals).toEqual({ turns: 3, inputTokens: 300, outputTokens: 30, costNanoUsd: '4500' })
+        expect(result.previousCostNanoUsd).toBe('700')
+        const modelKey = 'model:openai:example-model'
+        const agentKey = `agent:${agentId}`
+        expect(result.days).toEqual([
+          { day: '2026-03-01', costNanoUsd: '1000', bySource: [{ key: agentKey, costNanoUsd: '1000' }] },
+          { day: '2026-03-02', costNanoUsd: '0', bySource: [] },
+          {
+            day: '2026-03-03',
+            costNanoUsd: '3500',
+            bySource: [
+              { key: modelKey, costNanoUsd: '3000' },
+              { key: agentKey, costNanoUsd: '500' },
+            ],
+          },
+        ])
+        expect(result.sources).toEqual([
+          {
+            key: modelKey,
+            kind: 'model',
+            name: 'example-model',
+            turns: 1,
+            inputTokens: 100,
+            outputTokens: 10,
+            costNanoUsd: '3000',
+          },
+          {
+            key: agentKey,
+            kind: 'agent',
+            name: 'Researcher',
+            turns: 2,
+            inputTokens: 200,
+            outputTokens: 20,
+            costNanoUsd: '1500',
+          },
+        ])
+        expect((await report(`?from=2026-03-01T00:00:00Z&to=2026-03-04T00:00:00Z&userId=${bruno.id}`)).totals).toEqual({
+          turns: 1,
+          inputTokens: 100,
+          outputTokens: 10,
+          costNanoUsd: '3000',
+        })
+      })
+
+      it('lists the 31 UTC days the default 30-day window touches, ending today', async () => {
+        setSystemTime(new Date('2026-03-15T12:00:00Z'))
+        const result = await report()
+        expect(result.days).toHaveLength(31)
+        expect(result.days[0].day).toBe('2026-02-13')
+        expect(result.days.at(-1)?.day).toBe('2026-03-15')
+      })
+
+      it('refuses a bound that is not a timestamp, and a window of decades', async () => {
+        expect((await get('usage-report?from=yesterday')).status).toBe(422)
+        expect((await get('usage-report?from=1990-01-01T00:00:00Z&to=2026-01-01T00:00:00Z')).status).toBe(422)
+      })
+    })
+
+    describe('members', () => {
+      const members = async (query = '') => {
+        const res = await get(`usage-members${query}`)
+        expect(res.status).toBe(200)
+        return (await res.json()) as UsageMemberList
+      }
+
+      /** A member with access, so their groups count. */
+      const addMember = async (name: string) => {
+        const id = crypto.randomUUID()
+        await harness.db.insert(user).values({ id, name, email: `${id}@example.com`, emailVerified: true })
+        const membership = await addTestMembership(harness.db, id)
+        return { member: { id, name, email: `${id}@example.com` }, membershipId: membership.id }
+      }
+
+      it('lists members with usage in the window, highest cost first, with month to date and limits', async () => {
+        const ana = await addMember('Ana')
+        const bruno = await addMember('Bruno')
+        await addMember('Carla')
+        await addUsage({ userId: bruno.member.id, costNanoUsd: 1000n })
+        await addUsage({ userId: ana.member.id, costNanoUsd: 3000n })
+        await addUsage({ userId: ana.member.id, costNanoUsd: 5000n, createdAt: daysAgo(40) })
+        await seedLocalGroup(harness.db, 'engineering', [bruno.membershipId])
+        await harness.db.insert(orgUsageLimit).values([
+          {
+            id: crypto.randomUUID(),
+            orgId: getCurrentOrganizationId(),
+            membershipId: ana.membershipId,
+            monthlyLimitCents: 150,
+          },
+          {
+            id: crypto.randomUUID(),
+            orgId: getCurrentOrganizationId(),
+            localGroupId: 'engineering',
+            monthlyLimitCents: 200,
+          },
+        ])
+
+        expect((await members()).members).toEqual([
+          {
+            member: ana.member,
+            turns: 1,
+            inputTokens: 100,
+            outputTokens: 10,
+            costNanoUsd: '3000',
+            monthToDateNanoUsd: '3000',
+            limit: { memberCents: 150, group: null },
+          },
+          {
+            member: bruno.member,
+            turns: 1,
+            inputTokens: 100,
+            outputTokens: 10,
+            costNanoUsd: '1000',
+            monthToDateNanoUsd: '1000',
+            limit: { memberCents: null, group: { groupId: 'engineering', name: 'engineering', cents: 200 } },
+          },
+        ])
+      })
+
+      it('returns one member even without usage, and a 404 for someone who is not a member', async () => {
+        const carla = await addMember('Carla')
+        expect((await members(`?userId=${carla.member.id}`)).members).toEqual([
+          {
+            member: carla.member,
+            turns: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            costNanoUsd: '0',
+            monthToDateNanoUsd: '0',
+            limit: { memberCents: null, group: null },
+          },
+        ])
+        const outsider = await addUser('Outsider', null)
+        const res = await get(`usage-members?userId=${outsider.id}`)
+        expect(res.status).toBe(404)
+        expect(await res.json()).toMatchObject({ code: 'MEMBER_NOT_FOUND' })
+      })
     })
   })
 })

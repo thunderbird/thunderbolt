@@ -26,7 +26,10 @@ import { getClock } from '@/testing-library'
 
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar'
 import { SignInModalProvider } from '@/contexts'
-import type { AuthClient } from '@/contexts'
+import type { AuthClient, HttpClient } from '@/contexts'
+import { createClient } from '@/lib/http'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import { centsToNanoUsd } from '@shared/usage-limits'
 import { getDatabaseInstance } from '@/db/database'
 import type { DatabaseInterface } from '@/db/database-interface'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -63,8 +66,8 @@ const MobileSidebarStateProbe = () => {
   )
 }
 
-const renderWithProviders = (authClient: AuthClient, children?: ReactNode) => {
-  const TestProvider = createTestProvider({ authClient })
+const renderWithProviders = (authClient: AuthClient, children?: ReactNode, httpClient?: HttpClient) => {
+  const TestProvider = createTestProvider({ authClient, httpClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
       <TestProvider>
@@ -158,7 +161,7 @@ describe('SidebarFooter', () => {
       const menu = screen.getByRole('dialog', { name: 'Account menu' })
       expect(menu).toHaveAttribute('data-slot', mobile ? 'drawer-content' : 'popover-content')
       fireEvent.keyDown(menu, { key: 'Escape' })
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
 
       expect(screen.queryByRole('dialog', { name: 'Account menu' })).toBeNull()
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
@@ -175,12 +178,12 @@ describe('SidebarFooter', () => {
       const trigger = screen.getByRole('button', { name: 'Account menu' })
       fireEvent.click(trigger)
       fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('dialog', { name: 'Account menu' })).toBeNull()
       const confirmation = screen.getByRole('dialog', { name: 'Log out' })
       fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
 
       expect(screen.queryByRole('dialog', { name: 'Log out' })).toBeNull()
       expect(signOut).not.toHaveBeenCalled()
@@ -196,10 +199,60 @@ describe('SidebarFooter', () => {
       useLocalSettingsStore.setState({ syncEnabled: false })
       renderWithProviders(createMockAuthClient({ session }))
       fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
-      await act(async () => getClock().runAllAsync())
+      await act(async () => getClock().tickAsync(1000))
       expect(screen.getByText('Cloud Sync')).toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Enable cloud sync' })).toBeNull()
       expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+    })
+  })
+
+  describe('member usage', () => {
+    const session = { user: { id: 'real-1', email: 'user@example.com', name: 'Real User' } }
+    const usage = {
+      monthToDateNanoUsd: centsToNanoUsd(9240).toString(),
+      turns: 3,
+      limitCents: 20000,
+      bySource: [{ name: 'Research', costNanoUsd: centsToNanoUsd(9240).toString() }],
+      resetsAt: '2027-01-01T00:00:00.000Z',
+    }
+
+    const openMenu = async (httpClient: HttpClient) => {
+      renderWithProviders(createMockAuthClient({ session }), undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    }
+
+    it('shows the usage block above Log out when the endpoint reports usage', async () => {
+      await openMenu(createMockHttpClient({ usage }))
+
+      const heading = screen.getByText('Your usage this month')
+      const logout = screen.getByRole('button', { name: 'Log out' })
+      expect(heading.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByText('Research')).toBeInTheDocument()
+    })
+
+    it('shows nothing when usage is hidden', async () => {
+      await openMenu(createMockHttpClient({ usage: null }))
+
+      expect(screen.queryByText('Your usage this month')).toBeNull()
+    })
+
+    it('does not ask for usage when the session is anonymous', async () => {
+      const paths: string[] = []
+      const httpClient = createClient({
+        prefixUrl: 'http://backend.test',
+        fetch: async (input) => {
+          paths.push(new URL(input instanceof Request ? input.url : input).pathname)
+          return Response.json({ usage })
+        },
+      })
+      const anonymous = createMockAuthClient({
+        session: { user: { id: 'anon-1', email: 'temp@anon.com', name: 'Anonymous', isAnonymous: true } },
+      })
+      renderWithProviders(anonymous, undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+
+      expect(paths).not.toContain('/org/usage')
     })
   })
 

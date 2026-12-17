@@ -488,6 +488,7 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
           settings,
           identity,
           user: ctx.user,
+          usageLimits: { auth, database },
           set: ctx.set,
           maxCostNanoUsd: (price) =>
             calculateMaxInferenceCost(priceForServiceTier(price, settings), promptTokens, outputTokens),

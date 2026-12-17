@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { createClient } from '@/lib/http'
+import { orgPolicyDefaults } from '@shared/org-policies'
 import { describe, expect, it, mock } from 'bun:test'
 import { AdminApiError, createAdminApi } from './client'
 
@@ -44,7 +45,7 @@ describe('createAdminApi', () => {
   })
 
   it('reads and changes the org policies', async () => {
-    const policies = { personal_models_allowed: false, personal_agents_allowed: true, builtin_agent_allowed: true }
+    const policies = { ...orgPolicyDefaults, personal_models_allowed: false }
     const { api, requests } = setup({ body: policies })
     expect(await api.orgPolicies.get()).toEqual(policies)
     expect(await api.orgPolicies.update({ personal_models_allowed: false })).toEqual(policies)

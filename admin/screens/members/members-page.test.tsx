@@ -4,13 +4,20 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getClock } from '@/testing-library'
-import type { Invitation, InvitationStatus, LinkReview, WaitlistRequest } from '@shared/admin-api'
+import type {
+  Invitation,
+  InvitationStatus,
+  LinkReview,
+  UsageLimitView,
+  UsageMemberRow,
+  WaitlistRequest,
+} from '@shared/admin-api'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { linkReview } from './link-review-fixtures'
-import { makeMember } from './member-fixtures'
+import { localSource, makeMember } from './member-fixtures'
 import { MembersPage } from './members-page'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { linkReviewEditId } from './link-review-rules'
@@ -37,6 +44,28 @@ const invitation = (
   createdAt: '2026-11-17T00:00:00.000Z',
   ...overrides,
 })
+
+/** A $200 limit on the group `makeMember` is in, which the member inherits. */
+const engineeringLimit: UsageLimitView = {
+  target: { kind: 'group', groupId: 'g1', name: 'Engineering', source: 'local' },
+  monthlyLimitCents: 20000,
+  updatedAt: '2026-11-02T00:00:00.000Z',
+}
+
+const memberInEngineering = makeMember({ groups: [{ id: 'g1', name: 'Engineering', source: localSource }] })
+
+/** The member the backend lists; a test swaps it before rendering. */
+let listedMember = memberInEngineering
+
+const usageRow: UsageMemberRow = {
+  member: { id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  turns: 3,
+  inputTokens: 10,
+  outputTokens: 5,
+  costNanoUsd: '0',
+  monthToDateNanoUsd: '1000000000',
+  limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
+}
 
 /** The link reviews the backend holds; a test sets them before rendering. */
 let reviews: LinkReview[] = []
@@ -73,8 +102,14 @@ const reviewPage = (matching: LinkReview[], cursor: string | null) => {
  */
 const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   const q = search.get('q') ?? ''
+  if (path === 'admin/usage-limits') {
+    return method === 'PUT' ? { status: 204 } : { body: { limits: [engineeringLimit] } }
+  }
+  if (method === 'GET' && path === 'admin/usage-members') {
+    return { body: { members: [usageRow] } }
+  }
   if (method === 'GET' && path === 'admin/members') {
-    return { body: { items: [makeMember()].filter((member) => member.email.includes(q)), nextCursor: null } }
+    return { body: { items: [listedMember].filter((member) => member.email.includes(q)), nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/link-reviews') {
     const matching = reviews.filter(
@@ -109,7 +144,7 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     return { body: { items: [] } }
   }
   if (method === 'GET' && path === 'admin/groups') {
-    return { body: { items: [{ id: 'g1', name: 'Engineering', source: { kind: 'local' } }], nextCursor: null } }
+    return { body: { items: [{ id: 'g1', name: 'Engineering', source: localSource }], nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/org-agents/grants') {
     return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
@@ -183,6 +218,7 @@ describe('MembersPage', () => {
     waitlist = []
     pagesReviews = false
     applyReply = { status: 204 }
+    listedMember = memberInEngineering
   })
 
   /** A panel's ⋯ menu item; the panel's menu is the only ⋯ on the page. */
@@ -219,6 +255,30 @@ describe('MembersPage', () => {
     expect(within(row('revoked@example.com')).getByText('Revoked')).toBeInTheDocument()
     expect(within(row('revoked@example.com')).getByText(/^Invited /)).toBeInTheDocument()
     expect(screen.queryByText('accepted@example.com')).not.toBeInTheDocument()
+  })
+
+  it("shows a member's inherited limit on their row, and a custom one saves without opening the panel", async () => {
+    const harness = await renderPage()
+
+    const trigger = screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '120' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'member', userId: 'user-1' },
+      monthlyLimitCents: 12000,
+    })
+    expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).toBeNull()
+  })
+
+  it('shows no inherited limit on the row of a member without access, whose groups no longer apply', async () => {
+    listedMember = { ...memberInEngineering, access: { allowed: false, reason: 'blocked' } }
+    await renderPage()
+
+    expect(screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: No limit' })).toBeInTheDocument()
   })
 
   it('shows an error state with Try again when the members cannot load', async () => {

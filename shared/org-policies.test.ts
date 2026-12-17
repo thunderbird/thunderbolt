@@ -12,6 +12,7 @@ describe('org policies', () => {
       personal_models_allowed: true,
       personal_agents_allowed: true,
       builtin_agent_allowed: true,
+      member_usage_visible: false,
     })
     expect(resolveOrgPolicies([])).toEqual(orgPolicyDefaults)
   })

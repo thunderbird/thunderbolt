@@ -12,16 +12,17 @@ signed-in read, checked again by the server on every use.** None of it syncs thr
 
 All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), keyed by `org_id`.
 
-| Table                     | Holds                                                                                                                         | Delete |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. The value is sealed                                               | Hard   |
-| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                  | Soft   |
-| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                               | Soft   |
-| `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`) | Soft   |
-| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                   | Soft   |
-| `org_agent`               | An admin's ACP agent (a URL) or Haystack pipeline (a connection), with its category and capabilities                          | Soft   |
-| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                      | Hard   |
-| `org_policy`              | One policy override as text. A missing row reads as the default                                                               | Never  |
+| Table                     | Holds                                                                                                                                      | Delete |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. The value is sealed                                                            | Hard   |
+| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                               | Soft   |
+| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                                            | Soft   |
+| `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`)              | Soft   |
+| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                                | Soft   |
+| `org_agent`               | An admin's ACP agent (a URL) or Haystack pipeline (a connection), with its category and capabilities                                       | Soft   |
+| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                                   | Hard   |
+| `org_policy`              | One policy override as text. A missing row reads as the default                                                                            | Never  |
+| `org_usage_limit`         | A monthly limit in cents on a member (`membership_id`), a local group, or a SCIM group by its stable id. See [Usage limits](#usage-limits) | Hard   |
 
 - **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
   no sync rule reads them.
@@ -37,7 +38,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
   `org_resource_grant.resource_id` has no foreign key, so a grant on a removed resource stays inert.
 - **Policies** are a registry in [`shared/org-policies.ts`](../../../shared/org-policies.ts): each key,
   its default and its parser: `personal_models_allowed`, `personal_agents_allowed` and
-  `builtin_agent_allowed`, all default `true`. They hide UI only; the server refuses nothing by them. An unknown or unparsable row reads as the default.
+  `builtin_agent_allowed`, all default `true`, and `member_usage_visible`, default `false`. They hide UI only, and the server refuses nothing by them. The one server-side read is `member_usage_visible`: while it is off, `GET /v1/org/usage` answers `null`. An unknown or unparsable row reads as the default.
 
 ## Secrets
 
@@ -82,7 +83,7 @@ Nothing in the module logs, and no error carries a key or its URL.
 Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin` on the admin server
 (`createOrgAdminRoutes` in `backend/src/org/routes.ts`), behind an admin pass or an admin API key: `org-connections` (with `/test`), `org-mcp-servers` (with `/test`), `org-models` (with
 `/catalog`, `/prices` and `/test`), `org-skills`, `org-agents` (with `/:agentId/probe`,
-`/grants` and `/member-access/:userId`) and `policies`. `/open-access` is kept only for released admin builds and
+`/grants` and `/member-access/:userId`) and `policies`. The usage routes sit beside them on the same server, in `backend/src/inference/admin-usage.ts` (`usage-events`, `usage-totals`, `usage-report`, `usage-members`) and `admin-usage-limits.ts` (`GET` and `PUT usage-limits`). `/open-access` is kept only for released admin builds and
 always answers an empty list; it can go once no released build calls it. Each write is audited;
 the actions are `auditActions` in [`shared/admin-api.ts`](../../../shared/admin-api.ts) and their labels are in [`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
 
@@ -140,6 +141,16 @@ use, whatever the device holds.
   refresh, not the next request.
 - **The route does not stop someone who knows the agent's URL.** See
   [acp-agents.md](acp-agents.md#limits).
+
+## Usage limits
+
+An admin can cap what a member spends in a UTC calendar month, in USD. `org_usage_limit` holds one row per target: a member, a local group, or a SCIM group (`identity_connection_id` and `scim_group_id`, as grants store it). The limit is `monthly_limit_cents`, 1 to `usageLimitMaxCents` ($1,000,000). There is no org-wide default.
+
+- **Which limit applies.** The member's own, else the highest among their groups, else none (`effectiveMonthlyLimitCents` in [`shared/usage-limits.ts`](../../../shared/usage-limits.ts)). Groups come from `loadMemberGroups`, so local and SCIM groups count alike, and a member without access has none. `loadMemberUsageLimit` and `memberMonthlyLimitCents` are in [`usage-ledger.ts`](../../../backend/src/inference/usage-ledger.ts). An org with no limit at all answers from one indexed query.
+- **What counts.** Every `inference_usage` row of the member since `date_trunc('month', now() at time zone 'utc')`, on the database clock: managed models and org agents alike. Enforcement counts unsettled holds; reports count settled rows only.
+- **Where it refuses.** At or above the limit, a new turn is refused and a turn already running finishes. Managed models: admission answers `429 { error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: 'month' } }` ([managed-inference.md](managed-inference.md#the-monthly-usage-limit)). Org agents and Haystack pipelines: each `session/prompt` is checked before it reaches the agent, and a refused one is answered on the socket with a JSON-RPC error, code `usageLimitRpcCode` (-32029), `data` equal to `usageLimitRefusal`. A lookup that throws answers that prompt with -32603 and leaves the socket open ([acp-agents.md](acp-agents.md#the-org-agent-route)).
+- **Admin API.** `GET /v1/admin/usage-limits` lists the limits; `PUT` sets one (`monthlyLimitCents`) or removes it (`null`), by `{ kind: 'member', userId }` or `{ kind: 'group', groupId }` with the id the groups API uses. An unknown member or group is a 404, a change writes one `usage_limit.updated` event, and a change to nothing writes none. `GET /v1/admin/usage-members` gives each member's month to date and both their limits.
+- **Members.** `GET /v1/org/usage` answers the caller's own month: settled spend, turns, spend per agent or model, the effective limit and `resetsAt`. It answers `{ usage: null }` unless `member_usage_visible` is on and the caller is a member with access.
 
 ## Trace redaction
 

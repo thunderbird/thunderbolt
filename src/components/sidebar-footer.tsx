@@ -24,6 +24,7 @@ import type { User } from '@shared/types/auth'
 
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { LogoutModal } from '@/components/logout-modal'
+import { MemberUsageSummary } from '@/components/member-usage-summary'
 import { BrandGradientIcon } from '@/components/ui/brand-gradient-icon'
 import { Button } from '@/components/ui/button'
 import { mobileCardMenuItemClass } from '@/components/ui/mobile-card-menu'
@@ -40,6 +41,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
 import { usePowerSyncStatus, type PowerSyncConnectionStatus } from '@/hooks/use-powersync-status'
+import { useMemberUsage } from '@/org/use-member-usage'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
@@ -220,6 +222,8 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const sessionUser: (Pick<User, 'name' | 'email'> & { isAnonymous?: boolean | null }) | undefined = session?.user
   const user = sessionUser?.isAnonymous ? null : sessionUser
 
+  const memberUsage = useMemberUsage(!!user)
+
   const displayName = user?.name ?? null
   const displayEmail = user?.email
 
@@ -332,6 +336,14 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
               onNavigate={closeMenu}
             />
           </div>
+        </>
+      )}
+
+      {memberUsage && (
+        <>
+          <div className="h-px bg-border" />
+
+          <MemberUsageSummary usage={memberUsage} />
         </>
       )}
 

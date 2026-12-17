@@ -133,16 +133,30 @@ Members open a pipeline like any other agent, and only through a group grant. Pi
 ## Usage
 
 **Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
-used. The screen only measures. It adds no quota, and no agent turn is blocked by it. The spend and rate
-limits on managed [models](#models) still apply and can refuse a model request.
+used. The limits it shows are set on members and groups (see [Usage limits](#usage-limits)). The spend
+and rate limits on managed [models](#models) still apply and can refuse a model request.
 
-The top shows the totals for the current filters: turns, input tokens, output tokens and cost. Below
-them, each turn lists when it ran, who ran it, the agent or model that served it, its input and output
-tokens, and its cost. Newest turns come first; **Load more** adds older ones.
+- **Period.** The menu at the top picks the period every tab but **Limits** and **Settings** covers:
+  **Month to date**, **Last 30 days** (the default), **Past month**, **Quarter to date**, **Year to
+  date** or **Past year**, on your local calendar. **Custom range…** adds **From** and **To** dates; an
+  empty **From** means 30 days ago and an empty **To** means now. The period and the open tab live in
+  the page address, so a link opens the same view.
+- **Overview.** The totals for the period (cost, turns, input tokens and output tokens), with the cost
+  up or down against the previous period of the same length. Below them, **Daily cost by agent** draws
+  each day's cost stacked by agent and model, with each one's share of the total, and **Top members**
+  lists the five members who spent the most. **View all members** opens the **Members** tab.
+- **Members.** Every member with usage in the period, highest cost first, with their spend this month
+  against their limit and their cost in the period. Selecting a member opens their usage.
+- **Limits.** Every limit you set, group limits first, then member limits. **Edit** opens the group's or
+  the member's panel, where the limit is changed.
+- **Settings.** **Show usage to members** (see [Usage limits](#usage-limits)).
 
-- **Filters.** Member, **From** and **To**. With no dates the screen covers the last 30 days. The
-  filters live in the page address, so a link opens the same view. A member's detail has a **View
-  usage** link that opens the screen for that member.
+A member's usage shows their spend this month against their limit, where the limit comes from and when
+it resets, with **Edit limit** to open their panel. Below are the same totals and daily cost as the
+overview for that member alone, a table of their turns, tokens and cost **By agent and model**, and
+every turn they ran: when, which agent or model served it, its tokens and its cost. Newest turns come
+first; **Load more** adds older ones. A member's panel has a **View usage** link that opens it.
+
 - **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
   shows up to four decimals, as in $0.0094, and a cost too small for that shows enough digits to be
   above zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
@@ -155,6 +169,24 @@ tokens, and its cost. Newest turns come first; **Load more** adds older ones.
   the same address as one you registered.
   Agents must include reasoning tokens in `outputTokens` because a separate `thoughtTokens` count
   is not billed. Thunderbolt does not meter agent turns that end in an error or the CLI's `/compact` command.
+
+### Usage limits
+
+A usage limit caps what a member can spend in a month, in USD. You set it on a member, or on a group,
+with the limit button on each row of the Members and Groups lists, or in the member's or group's panel.
+
+- **What counts.** Every turn **Usage** counts: your agents and the managed models, at the prices you set.
+  Haystack pipelines have no price, so they add nothing, but a member at the limit can't use them either.
+- **The month.** The UTC calendar month. It resets on the 1st at 00:00 UTC.
+- **Member or group.** A limit on the member wins, even when it is lower than a group's. Without one, the
+  highest limit among the member's groups applies, local and synced groups alike. Without either, there
+  is no limit. There is no organization-wide default.
+- **At the limit.** A member at or above 100% can't start a new turn with an organization agent, a Haystack
+  pipeline or a managed model until the month resets or you raise the limit. A turn already running
+  finishes, so spend can pass the limit by that turn's cost.
+- **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.
+  Then each member sees their own spend this month, their limit, and when it resets, in the account
+  menu. They never see anyone else's usage. A member who reaches the limit is told so in the chat.
 
 ## Policies
 

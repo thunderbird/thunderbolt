@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import type { AdminConnection, AdminMember } from '@shared/admin-api'
+import type { AdminConnection, AdminMember, UsageMemberRow } from '@shared/admin-api'
 import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -44,11 +44,28 @@ const synced = {
   source: { kind: 'scim' as const, connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' as const } },
 }
 
+/** Ada has spent $160 this month against the $200 limit her group gives her. */
+const usageRow: UsageMemberRow = {
+  member: { id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  turns: 4,
+  inputTokens: 100,
+  outputTokens: 50,
+  costNanoUsd: '0',
+  monthToDateNanoUsd: '160000000000',
+  limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
+}
+
 const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
   let current = member
   return ({ method, path, search }: FakeRequest): FakeReply => {
     if (path === 'admin/connections') {
       return { body: { items: connections } }
+    }
+    if (path === 'admin/usage-limits') {
+      return { status: 204 }
+    }
+    if (path === 'admin/usage-members') {
+      return { body: { members: [usageRow] } }
     }
     if (path === 'admin/groups') {
       return { body: { items: [{ id: 'g2', name: 'Design', source: localSource }], nextCursor: null } }
@@ -169,6 +186,29 @@ describe('MemberPanel', () => {
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
       await chooseMenuItem('Edit')
       expect(edit).toHaveBeenCalledWith('user-1')
+    })
+
+    it('shows the usage this month against the limit that applies, and saves a limit of their own', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByText('Usage this month')).toBeInTheDocument()
+      expect(screen.getByText('$160.00 of $200.00')).toBeInTheDocument()
+      expect(harness.requests.find((request) => request.path === 'admin/usage-members')?.search.get('userId')).toBe(
+        'user-1',
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '300' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+        target: { kind: 'member', userId: 'user-1' },
+        monthlyLimitCents: 30000,
+      })
     })
 
     it("links to the usage screen filtered to the member's id", async () => {

@@ -587,6 +587,7 @@ export const auditActions = [
   'org_resource_grant.created',
   'org_resource_grant.deleted',
   'org_resource.access_denied',
+  'usage_limit.updated',
   // Audit administration
   'audit.read_bulk',
   'audit.exported',
@@ -687,3 +688,63 @@ export type UsageEventQuery = PageQuery & UsageQuery
 
 /** `GET /admin/usage-totals`: the sums over every page of the filter. */
 export type UsageTotals = { turns: number; inputTokens: number; outputTokens: number; costNanoUsd: string }
+
+/** One agent or model in a usage report. `key` stays the same across reports; `name` is what the events list shows. */
+export type UsageSourceSummary = {
+  key: string
+  kind: 'agent' | 'model'
+  name: string
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  costNanoUsd: string
+}
+
+/** `GET /admin/usage-report`: the filter's totals, the cost of the window just before it, and its cost per day. */
+export type UsageReport = {
+  totals: UsageTotals
+  /** The cost of the same-length window that ends where this one starts. */
+  previousCostNanoUsd: string
+  /** Every UTC day in the window, oldest first, days without usage included. `day` is `YYYY-MM-DD`. */
+  days: { day: string; costNanoUsd: string; bySource: { key: string; costNanoUsd: string }[] }[]
+  /** Highest cost first. */
+  sources: UsageSourceSummary[]
+}
+
+/** A member's own limit and the highest limit among their groups. The member's wins; see `effectiveMonthlyLimitCents`. */
+export type MemberUsageLimit = {
+  memberCents: number | null
+  group: { groupId: string; name: string; cents: number } | null
+}
+
+/** One member's usage in the window, their spend this UTC month and their limits. */
+export type UsageMemberRow = {
+  member: { id: string; name: string; email: string }
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  costNanoUsd: string
+  /** Settled spend since the start of the current UTC month, whatever the window. */
+  monthToDateNanoUsd: string
+  limit: MemberUsageLimit
+}
+
+/**
+ * `GET /admin/usage-members`: without `userId`, every member with usage in the window, highest cost first; with it,
+ * that member alone, even without usage.
+ */
+export type UsageMemberList = { members: UsageMemberRow[] }
+
+export type UsageLimitTargetView =
+  | { kind: 'member'; userId: string; name: string; email: string }
+  | { kind: 'group'; groupId: string; name: string; source: GroupSourceKind }
+
+export type UsageLimitView = { target: UsageLimitTargetView; monthlyLimitCents: number; updatedAt: Timestamp }
+
+/** `GET /admin/usage-limits`: every limit an admin set, on a member or a group. */
+export type UsageLimitList = { limits: UsageLimitView[] }
+
+export type UsageLimitTarget = { kind: 'member'; userId: string } | { kind: 'group'; groupId: string }
+
+/** `PUT /admin/usage-limits`: set a monthly limit in cents (1 to `usageLimitMaxCents`), or remove it with null. */
+export type SetUsageLimitBody = { target: UsageLimitTarget; monthlyLimitCents: number | null }

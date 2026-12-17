@@ -1,0 +1,30 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import { Trans } from '@lingui/react/macro'
+import { useAdminOrgPolicies } from '../../api/use-admin-org-policies'
+import { InlineError } from '../../components/inline-error'
+import { PolicySwitch } from '../../components/policy-switch'
+
+/** Whether members see their own usage: the `member_usage_visible` org policy. */
+export const UsageSettingsTab = () => {
+  const { policies, update } = useAdminOrgPolicies()
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+      <PolicySwitch
+        id="member-usage-visible"
+        label={<Trans>Show usage to members</Trans>}
+        description={
+          <Trans>
+            Members see their own spend this month and their limit in the account menu. They never see anyone else's.
+          </Trans>
+        }
+        checked={policies.data?.member_usage_visible ?? false}
+        disabled={!policies.data || update.isPending}
+        onCheckedChange={(checked) => update.mutate({ member_usage_visible: checked })}
+      />
+      <InlineError error={policies.error ?? update.error} />
+    </div>
+  )
+}

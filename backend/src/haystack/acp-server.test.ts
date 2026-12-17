@@ -22,6 +22,7 @@
 
 import { AGENT_METHODS, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'bun:test'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
 import type { HaystackSearchSession } from './types'
 
@@ -74,6 +75,7 @@ const buildServer = (opts: {
   supportsFiles?: boolean
   upstreamConnection?: Partial<HaystackUpstream>
   loadUpstream?: () => Promise<HaystackUpstream>
+  usageLimitReached?: () => Promise<boolean>
   persistentSearchSessions?: Map<string, HaystackSearchSession>
 }) => {
   const sent: string[] = []
@@ -115,6 +117,7 @@ const buildServer = (opts: {
     pipelineName: opts.pipelineName ?? 'pipe-slug-1',
     supportsFiles: opts.supportsFiles,
     loadUpstream: opts.loadUpstream ?? (async () => buildUpstream(opts.upstreamConnection)),
+    usageLimitReached: opts.usageLimitReached ?? (async () => false),
     deps: {
       fetchFn: wrappedFetch,
       dnsLookup: stubDnsLookup,
@@ -231,6 +234,117 @@ describe('HaystackAcpServer', () => {
     const updates = sessionUpdates(sent)
     expect(updates.map((u) => u.update.content.text)).toEqual(['Hello ', 'world'])
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
+  })
+
+  it('refuses a prompt over the usage limit with the limit error and never calls the pipeline', async () => {
+    const { server, sent, captures } = buildServer({
+      upstream: happyUpstream(['[DONE]']),
+      sessionIds: ['ses-limit'],
+      usageLimitReached: async () => true,
+    })
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-limit', prompt: [{ type: 'text', text: 'Hi' }] },
+      }),
+    )
+    expect(captures).toEqual([])
+    expect(findResponse(sent, 2)).toEqual({
+      jsonrpc: '2.0',
+      id: 2,
+      error: { code: usageLimitRpcCode, message: 'Monthly usage limit reached', data: usageLimitRefusal },
+    })
+  })
+
+  it('cancels a prompt whose session/cancel arrives during the usage limit lookup', async () => {
+    const lookup = Promise.withResolvers<boolean>()
+    const { server, sent, captures } = buildServer({
+      upstream: happyUpstream(['[DONE]']),
+      sessionIds: ['ses-limit-cancel'],
+      usageLimitReached: () => lookup.promise,
+    })
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    const prompt = server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-limit-cancel', prompt: [{ type: 'text', text: 'Hi' }] },
+      }),
+    )
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: AGENT_METHODS.session_cancel,
+        params: { sessionId: 'ses-limit-cancel' },
+      }),
+    )
+    lookup.resolve(false)
+    await prompt
+
+    expect(captures).toEqual([])
+    expect(findResponse(sent, 2).result.stopReason).toBe('cancelled')
+  })
+
+  it('leaves the turn already streaming running when a prompt over the limit arrives', async () => {
+    const releaseStream = Promise.withResolvers<void>()
+    const streamOpened = Promise.withResolvers<void>()
+    const upstream: Upstream = async (input) => {
+      if (input.toString().endsWith('/search_sessions')) {
+        return jsonResponse(200, { search_session_id: 'sess-busy' })
+      }
+      streamOpened.resolve()
+      await releaseStream.promise
+      return sseResponse([{ type: 'delta', delta: { text: 'done' } }, '[DONE]'])
+    }
+    const limitReached = [false, true]
+    const { server, sent } = buildServer({
+      upstream,
+      sessionIds: ['ses-busy'],
+      usageLimitReached: async () => limitReached.shift()!,
+    })
+    const prompt = (id: number) =>
+      server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-busy', prompt: [{ type: 'text', text: 'Hi' }] },
+        }),
+      )
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    const first = prompt(2)
+    await streamOpened.promise
+    await prompt(3)
+    releaseStream.resolve()
+    await first
+
+    expect(findResponse(sent, 3).error.code).toBe(usageLimitRpcCode)
+    expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
+  })
+
+  it('answers a prompt with an internal error when the usage limit lookup throws', async () => {
+    const { server, sent, captures } = buildServer({
+      upstream: happyUpstream(['[DONE]']),
+      sessionIds: ['ses-limit-down'],
+      usageLimitReached: async () => {
+        throw new Error('database down')
+      },
+    })
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-limit-down', prompt: [{ type: 'text', text: 'Hi' }] },
+      }),
+    )
+    expect(captures).toEqual([])
+    expect(findResponse(sent, 2).error.code).toBe(-32603)
   })
 
   it("reads the connection once per turn, so a turn never pairs one connection's URL with another's key", async () => {

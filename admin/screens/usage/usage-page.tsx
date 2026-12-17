@@ -3,30 +3,80 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { useLingui } from '@lingui/react/macro'
+import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { parseUsageSearch, usagePath } from '../../api/usage-url'
+import { useIsMobile } from '@/hooks/use-mobile'
+import type { UsageQuery } from '@shared/admin-api'
+import { parseUsageSearch, parseUsageTab, type UsageSearch, type UsageTab, usagePath } from '../../api/usage-url'
 import { AdminPage } from '../../components/admin-page'
-import { UsageEventList } from './usage-event-list'
-import { UsageFilters } from './usage-filters'
-import { UsageTotalsSummary } from './usage-totals'
+import { PanelSections } from '../../components/panel-sections'
+import { MemberUsageDetail } from './member-usage-detail'
+import { UsageCustomRange } from './usage-custom-range'
+import { UsageLimitsTab } from './usage-limits-tab'
+import { UsageMembersTab } from './usage-members-tab'
+import { UsageOverview } from './usage-overview'
+import { UsagePeriodMenu } from './usage-period-menu'
+import { usagePeriodOf } from './usage-periods'
+import { UsageSettingsTab } from './usage-settings-tab'
 
 /**
- * What the org's agents and managed models cost: the totals and the turns behind them, for a member and a
- * period. The filters live in the URL, so the member panel can link to a member's view.
+ * What the org's agents and managed models cost, over a period: an overview, the members, the limits and whether
+ * members see their own usage. The period, the tab and the member open live in the URL, so a link can open any view.
  */
 export const UsagePage = () => {
   const { t } = useLingui()
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const [customPicked, setCustomPicked] = useState(false)
   const filters = parseUsageSearch(params)
+  const tab = parseUsageTab(params)
+  const go = (next: UsageSearch) => navigate(usagePath(next), { replace: true })
+  const setPeriod = (bounds: Pick<UsageQuery, 'from' | 'to'>) => go({ ...filters, ...bounds, tab })
+  const { isMobile } = useIsMobile()
+  const showCustom = customPicked || usagePeriodOf(filters, new Date()) === 'custom'
+  const sections: { id: UsageTab; label: string }[] = [
+    { id: 'overview', label: t`Overview` },
+    { id: 'members', label: t`Members` },
+    { id: 'limits', label: t`Limits` },
+    { id: 'settings', label: t`Settings` },
+  ]
+
+  const periodMenu = (
+    <UsagePeriodMenu
+      filters={filters}
+      onChange={(bounds) => {
+        setCustomPicked(false)
+        setPeriod(bounds)
+      }}
+      onCustom={() => setCustomPicked(true)}
+    />
+  )
 
   return (
-    <AdminPage title={t`Usage`}>
+    // On phones a header action stays in flow under the page body, which slides up beneath the floating header and
+    // would cover it, so the period menu opens the body there.
+    <AdminPage title={t`Usage`} action={isMobile ? undefined : periodMenu}>
       <div className="flex flex-col gap-4">
-        <UsageFilters filters={filters} onChange={(next) => navigate(usagePath(next), { replace: true })} />
-        <UsageTotalsSummary filters={filters} />
-        {/* Keyed by the view, so a new filter starts a list of its own: the shared hook would keep the old rows under it. */}
-        <UsageEventList key={usagePath(filters)} filters={filters} isFiltered={Object.values(filters).some(Boolean)} />
+        {isMobile && periodMenu}
+        {showCustom && <UsageCustomRange filters={filters} onChange={setPeriod} />}
+        {filters.userId ? (
+          <MemberUsageDetail filters={filters} userId={filters.userId} />
+        ) : (
+          <>
+            <PanelSections
+              label={t`Usage sections`}
+              sections={sections}
+              value={tab}
+              onChange={(next) => go({ ...filters, tab: next })}
+            />
+            {tab === 'overview' && (
+              <UsageOverview filters={filters} onViewAllMembers={() => go({ ...filters, tab: 'members' })} />
+            )}
+            {tab === 'members' && <UsageMembersTab filters={filters} />}
+            {tab === 'limits' && <UsageLimitsTab />}
+            {tab === 'settings' && <UsageSettingsTab />}
+          </>
+        )}
       </div>
     </AdminPage>
   )

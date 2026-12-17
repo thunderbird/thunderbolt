@@ -6,6 +6,7 @@ import { thunderboltAcpMetaKey } from '@shared/agent-core/skills'
 import { createOrgUpstreamFetch } from '@/org/upstream'
 import type { DnsLookup } from '@/utils/url-validation'
 import { isBoundedWsJson } from '@/utils/ws-message'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import {
   AGENT_METHODS,
   PROTOCOL_VERSION,
@@ -67,7 +68,7 @@ type Sender = (payload: string) => void
  * the SDK error code keep working when we surface it from
  * {@link runLoadSession}.
  */
-const rpcErrors = {
+export const rpcErrors = {
   parseError: -32700,
   invalidRequest: -32600,
   methodNotFound: -32601,
@@ -183,6 +184,8 @@ export type HaystackAcpServerOptions = {
    * and every request of a turn pairs one connection's URL with its own key.
    */
   loadUpstream: () => Promise<HaystackUpstream>
+  /** Whether the member's monthly usage limit is reached, read before each prompt. A throw refuses that prompt. */
+  usageLimitReached: () => Promise<boolean>
   deps?: HaystackAcpDeps
 }
 
@@ -249,6 +252,7 @@ export class HaystackAcpServer {
   private readonly pipelineName: string
   private readonly supportsFiles: boolean
   private readonly loadUpstream: () => Promise<HaystackUpstream>
+  private readonly usageLimitReached: () => Promise<boolean>
   private readonly fetchFn: typeof fetch
   private readonly generateSessionId: () => string
   private readonly retryBaseDelayMs: number
@@ -262,6 +266,7 @@ export class HaystackAcpServer {
     this.pipelineName = opts.pipelineName
     this.supportsFiles = opts.supportsFiles ?? false
     this.loadUpstream = opts.loadUpstream
+    this.usageLimitReached = opts.usageLimitReached
     this.fetchFn = createOrgUpstreamFetch({ fetchFn: opts.deps?.fetchFn, dnsLookup: opts.deps?.dnsLookup })
     this.generateSessionId = opts.deps?.generateSessionId ?? (() => crypto.randomUUID())
     this.retryBaseDelayMs = opts.deps?.retryBaseDelayMs ?? defaultRetryBaseDelayMs
@@ -297,6 +302,7 @@ export class HaystackAcpServer {
   /** Tear down all sessions. Idempotent — `close` may fire twice in edge cases. */
   dispose(): void {
     for (const ctx of this.sessions.values()) {
+      ctx.cancels += 1
       ctx.currentTurnAbort?.abort()
       ctx.currentTurnAbort = null
     }
@@ -336,6 +342,7 @@ export class HaystackAcpServer {
     }
     // Abort only the in-flight turn — the session itself stays alive so the
     // FE can immediately follow up with another `session/prompt`.
+    ctx.cancels += 1
     ctx.currentTurnAbort?.abort()
   }
 
@@ -394,6 +401,7 @@ export class HaystackAcpServer {
       pipelineName: this.pipelineName,
       searchSession,
       currentTurnAbort: null,
+      cancels: 0,
     })
   }
 
@@ -444,6 +452,16 @@ export class HaystackAcpServer {
     const ctx = this.sessions.get(params.sessionId)
     if (!ctx) {
       this.sendError(req.id, rpcErrors.invalidRequest, `unknown session: ${params.sessionId}`)
+      return
+    }
+
+    // A refused prompt leaves the turn already running alone; a cancel sent during the lookup still cancels this one.
+    const cancels = ctx.cancels
+    if (await this.refusedByUsageLimit(req.id)) {
+      return
+    }
+    if (ctx.cancels !== cancels) {
+      this.sendResult(req.id, { stopReason: 'cancelled' } as PromptResponse)
       return
     }
 
@@ -763,8 +781,28 @@ export class HaystackAcpServer {
     this.send(JSON.stringify(payload))
   }
 
-  private sendError(id: JsonRpcRequest['id'], code: number, message: string): void {
-    const payload: JsonRpcError = { jsonrpc: '2.0', id, error: { code, message } }
+  /**
+   * Whether the member's usage limit refuses this prompt, which is then answered here: with the limit's error, or
+   * with an internal error when the lookup throws. The pipeline is never called for it.
+   */
+  private async refusedByUsageLimit(id: JsonRpcRequest['id']): Promise<boolean> {
+    try {
+      if (!(await this.usageLimitReached())) {
+        return false
+      }
+      this.sendError(id, usageLimitRpcCode, 'Monthly usage limit reached', usageLimitRefusal)
+    } catch {
+      this.sendError(id, rpcErrors.internalError, 'Usage limit unavailable')
+    }
+    return true
+  }
+
+  private sendError(id: JsonRpcRequest['id'], code: number, message: string, data?: unknown): void {
+    const payload: JsonRpcError = {
+      jsonrpc: '2.0',
+      id,
+      error: data === undefined ? { code, message } : { code, message, data },
+    }
     this.send(JSON.stringify(payload))
   }
 

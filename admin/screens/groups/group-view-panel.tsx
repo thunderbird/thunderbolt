@@ -12,6 +12,7 @@ import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { adminItemLink } from '../../components/use-resource-page-state'
+import { UsageLimitControl, useUsageLimits } from '../usage-limits'
 import { GroupSourceBadge } from './group-source-badge'
 import type { GroupPanelState } from './use-group-panel-state'
 
@@ -27,6 +28,7 @@ type GroupViewPanelProps = {
  */
 export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps) => {
   const { t } = useLingui()
+  const limits = useUsageLimits()
   const group = panel.group.data
 
   if (!group) {
@@ -87,6 +89,23 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
           </ul>
         )}
         <LoadMoreFooter hasMore={members.hasMore} isLoading={members.isLoadingMore} onLoadMore={members.loadMore} />
+      </DetailField>
+      <DetailDivider />
+      <DetailField label={<Trans>Usage limit</Trans>}>
+        <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+          <Trans>
+            Applies to each member without a limit of their own. A member in several groups gets the highest.
+          </Trans>
+        </p>
+        {limits && (
+          <div>
+            <UsageLimitControl
+              target={{ kind: 'group', groupId: group.id }}
+              name={group.name}
+              ownCents={limits.groupCents(group.id)}
+            />
+          </div>
+        )}
       </DetailField>
       {group.source.kind === 'local' && (
         <>

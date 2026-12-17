@@ -8,12 +8,14 @@ import { createWsTokenGuard, resolveWsToken, wsCloseAuthUnavailable } from '@/au
 import { getSettings } from '@/config/settings'
 import type { QueryableDatabase } from '@/db/client'
 import { orgAgent } from '@/db/schema'
+import { rpcErrors } from '@/haystack/acp-server'
 import { observeAgentUsage } from '@/inference/acp-usage'
-import { recordAgentUsage } from '@/inference/usage-ledger'
+import { recordAgentUsage, usageLimitReached } from '@/inference/usage-ledger'
 import { overflowsPreConnectQueue, preConnectQueueBytes, relayCloseCode, wsCloseCodes } from '@/proxy/ws'
 import { withDeadline } from '@/utils/deadline'
 import { BlockedUrlError } from '@/utils/url-validation'
 import { isBoundedWsJson } from '@/utils/ws-message'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import { wsBearerSubprotocolPrefix, wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { APIError } from 'better-auth'
 import { createHmac } from 'crypto'
@@ -50,6 +52,39 @@ const noStatusCloseCode = 1006
 /** A frame Elysia left as text because it did not look like JSON. */
 const wsTextFrame = z.string()
 
+/** Close code for a frame the route refuses to relay: anything but a single JSON object. */
+const protocolErrorCloseCode = 1002
+
+/**
+ * A frame that starts a turn: the one the usage limit gates. Matched on the method alone, whatever its id (the ACP
+ * SDK takes a null id as a request) or none, so a member at the limit cannot slip a turn past the check.
+ */
+const promptRequest = z.object({ method: z.literal('session/prompt'), id: z.unknown() })
+
+/** `text` parsed as JSON, or undefined when it is not JSON. */
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * What the usage-limit gate sees in `text`: null for anything but a single JSON object, which is never relayed, since
+ * an agent reading newline-delimited JSON could split a batch, several lines or a string into a prompt the gate never
+ * saw. Otherwise the object re-serialized on one line, and whether it is a `session/prompt` with which id (undefined
+ * when it has none).
+ */
+const gatedFrame = (text: string) => {
+  const frame = parseJson(text)
+  if (typeof frame !== 'object' || frame === null || Array.isArray(frame)) {
+    return null
+  }
+  const prompt = promptRequest.safeParse(frame)
+  return { line: JSON.stringify(frame), isPrompt: prompt.success, promptId: prompt.data?.id }
+}
+
 /** The subprotocols the request offers, trimmed. */
 const offeredSubprotocols = (request: Request) =>
   request.headers
@@ -80,6 +115,10 @@ type OrgAgentSocketState = {
   pendingBytes: number
   closing: boolean
   guard: ReturnType<typeof createWsTokenGuard> | null
+  /** The member, once the token is checked. */
+  userId: string | null
+  /** The live frames, chained so a prompt held up by its usage-limit lookup is not overtaken by the next frame. */
+  forwarding: Promise<void>
 }
 
 /** Stashed on `ws.data`, the upgrade context, so the key is prefixed to stay clear of its fields. */
@@ -108,6 +147,8 @@ const refuse = (
   ws.close(code, reason)
 }
 
+type AppSocket = Parameters<typeof refuse>[0] & { send: (data: string) => void }
+
 type AgentAccess = { ok: true; url: string } | { ok: false; reason: OrgResourceDenialReason | null }
 
 export type CreateOrgAgentWsRoutesOptions = {
@@ -118,6 +159,8 @@ export type CreateOrgAgentWsRoutesOptions = {
   /** The DNS lookup, socket factory and deadline of the dial; the save-time probe's by default. */
   deps?: OrgAgentProbeDeps
   logger: Pick<Logger, 'error'>
+  /** Whether the member's monthly usage limit is reached; the usage ledger's check by default. */
+  usageLimitReached?: (userId: string) => Promise<boolean>
 }
 
 /**
@@ -134,7 +177,9 @@ export type CreateOrgAgentWsRoutesOptions = {
  * serialized again after Elysia parses them; the agent's replies reach the app byte for byte. A
  * binary frame from the agent closes 1011. Each frame sent to the app goes through the usage observer, and
  * a turn's usage is written for the member and this agent without being awaited. A connection
- * already open is not cut when the grant goes.
+ * already open is not cut when the grant goes. Every `session/prompt` is checked against the member's monthly
+ * usage limit before it reaches the agent: a member at the limit gets a JSON-RPC error instead, and a lookup that
+ * throws answers that prompt with an internal error. The socket stays open either way.
  */
 export const createOrgAgentWsRoutes = ({
   auth,
@@ -142,6 +187,7 @@ export const createOrgAgentWsRoutes = ({
   recordDenial,
   deps = {},
   logger,
+  usageLimitReached: limitReached = (userId) => usageLimitReached({ auth, database }, userId),
 }: CreateOrgAgentWsRoutesOptions) => {
   const openSocket = deps.openSocket ?? openProbeSocket
 
@@ -256,6 +302,50 @@ export const createOrgAgentWsRoutes = ({
     }
   }
 
+  /**
+   * Send one of the app's frames to the agent, unless it is a prompt the member's usage limit refuses: that one is
+   * answered on the app's socket (unless it has no id to answer) and never reaches the agent. A frame that is not a
+   * single JSON object, which ACP clients never send and which could carry a prompt past the check, closes the
+   * socket. The live path and the pre-ready queue both go through here.
+   */
+  const forwardToAgent = async (ws: AppSocket, state: OrgAgentSocketState, text: string, userId: string) => {
+    const gated = gatedFrame(text)
+    if (!gated) {
+      refuse(ws, state, protocolErrorCloseCode, 'only single JSON object frames are relayed')
+      return
+    }
+    if (gated.isPrompt) {
+      const error = await usageLimitError(userId)
+      if (state.closing) {
+        return
+      }
+      if (error) {
+        if (gated.promptId !== undefined) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', id: gated.promptId, error }))
+        }
+        return
+      }
+    }
+    state.agent?.send(gated.line)
+  }
+
+  /** The JSON-RPC error that refuses a prompt, or null to let it through. A lookup that throws fails closed. */
+  const usageLimitError = async (userId: string) => {
+    try {
+      if (!(await limitReached(userId))) {
+        return null
+      }
+      return { code: usageLimitRpcCode, message: 'Monthly usage limit reached', data: usageLimitRefusal }
+    } catch (error) {
+      logError(
+        'org_agent_usage_limit_lookup_failed',
+        error instanceof Error ? error.name : 'UnknownError',
+        'org agent usage limit lookup failed',
+      )
+      return { code: rpcErrors.internalError, message: 'Usage limit unavailable' }
+    }
+  }
+
   return new Elysia({ name: 'org-agent-ws-routes' }).ws('/org/agents/ws', {
     upgrade({ request, set }) {
       // As in the Haystack route: echo only the carrier, never the bearer subprotocol. Idempotent.
@@ -282,6 +372,8 @@ export const createOrgAgentWsRoutes = ({
         pendingBytes: 0,
         closing: false,
         guard: null,
+        userId: null,
+        forwarding: Promise.resolve(),
       }
       socketData(ws).__orgAgent = state
 
@@ -299,6 +391,7 @@ export const createOrgAgentWsRoutes = ({
         return
       }
       const { user } = authorization
+      state.userId = user.id
       const agentId = new URL(request.url).searchParams.get('agent') ?? ''
 
       const access = await lookUpAccess(user.id, agentId)
@@ -365,10 +458,10 @@ export const createOrgAgentWsRoutes = ({
       if (!(await state.guard.check()) || state.closing) {
         return
       }
-      for (const text of state.pending) {
-        agent.send(text)
+      // Frames that arrive while a queued prompt is checked join the queue, so the order holds.
+      while (state.pending.length > 0 && !state.closing) {
+        await forwardToAgent(ws, state, state.pending.shift()!, user.id)
       }
-      state.pending = []
       state.pendingBytes = 0
       state.ready = true
     },
@@ -395,11 +488,14 @@ export const createOrgAgentWsRoutes = ({
       // frame, though not always the app's exact bytes. JSON turns a parsed 1e309 into null.
       const plainText = wsTextFrame.safeParse(message)
       const text = plainText.success ? plainText.data : JSON.stringify(message)
-      if (state.ready && state.agent) {
-        if (!(await state.guard?.check()) || state.closing) {
-          return
-        }
-        state.agent.send(text)
+      if (state.ready && state.agent && state.userId) {
+        const userId = state.userId
+        state.forwarding = state.forwarding.then(async () => {
+          if ((await state.guard?.check()) && !state.closing) {
+            await forwardToAgent(ws, state, text, userId)
+          }
+        })
+        await state.forwarding
         return
       }
       const bytes = Buffer.byteLength(text, 'utf-8')

@@ -20,6 +20,7 @@ const orgPolicyRegistry = {
   personal_models_allowed: booleanPolicy(true),
   personal_agents_allowed: booleanPolicy(true),
   builtin_agent_allowed: booleanPolicy(true),
+  member_usage_visible: booleanPolicy(false),
 } as const
 
 export type OrgPolicyKey = keyof typeof orgPolicyRegistry

@@ -19,12 +19,14 @@ import { itemContextMenuItems } from '../../components/item-actions'
 import { groupActions } from './group-actions'
 import { GroupSourceBadge } from './group-source-badge'
 import { GroupPanel } from './group-panel'
+import { UsageLimitControl, useUsageLimits } from '../usage-limits'
 import { useGroupsPageState } from './use-groups-page-state'
 
 export const GroupsPage = () => {
   const { t } = useLingui()
   const { page, list, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
+  const limits = useUsageLimits()
 
   return (
     <>
@@ -59,6 +61,15 @@ export const GroupsPage = () => {
                   title={group.name}
                   subtitle={<Plural value={group.memberCount} one="# member" other="# members" />}
                   trailingIcon={<GroupSourceBadge source={group.source} />}
+                  trailing={
+                    limits && (
+                      <UsageLimitControl
+                        target={{ kind: 'group', groupId: group.id }}
+                        name={group.name}
+                        ownCents={limits.groupCents(group.id)}
+                      />
+                    )
+                  }
                 />
               </li>
             ))}

@@ -14,7 +14,8 @@ import type {
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
-import type { getUsageTotals, listUsageEvents } from '@/inference/admin-usage'
+import type { getUsageReport, getUsageTotals, listUsageEvents, listUsageMembers } from '@/inference/admin-usage'
+import type { listUsageLimits, setUsageLimitBody } from '@/inference/admin-usage-limits'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
 import type {
   connectionAgentGrantsQuerySchema,
@@ -81,6 +82,7 @@ import type {
   UpdateOrgModelBody,
 } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
+import type { MemberUsageResponse } from '@shared/usage-limits'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
@@ -125,6 +127,7 @@ type Resolved<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>
 type MemberResourcesReply = ReturnType<
   typeof createOrgMemberRoutes
 >['~Routes']['org']['resources']['get']['response'][200]
+type MemberUsageReply = ReturnType<typeof createOrgMemberRoutes>['~Routes']['org']['usage']['get']['response'][200]
 
 /**
  * The admin services' responses against `shared/admin-api.ts`. The assertions are types: a drift on
@@ -172,6 +175,11 @@ describe('admin API contract', () => {
       // Usage
       contract<Same<Wire<Resolved<typeof listUsageEvents>>, Api.UsageEventPage>>(),
       contract<Same<Resolved<typeof getUsageTotals>, Api.UsageTotals>>(),
+      contract<Same<Resolved<typeof getUsageReport>, Api.UsageReport>>(),
+      contract<Same<Resolved<typeof listUsageMembers>, Api.UsageMemberList>>(),
+      contract<Same<Wire<Resolved<typeof listUsageLimits>>, Api.UsageLimitList>>(),
+      contract<Same<Static<typeof setUsageLimitBody>, Api.SetUsageLimitBody>>(),
+      contract<Same<MemberUsageReply, MemberUsageResponse>>(),
       // Admin pass and admin API keys
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),

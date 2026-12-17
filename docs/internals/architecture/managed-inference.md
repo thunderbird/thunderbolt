@@ -78,9 +78,17 @@ Defaults, overridden by the `INFERENCE_QUOTA_*` knobs:
 | 7 d    | 60¢               | 7500¢              |
 
 - Admission reads the spend with `readInferenceSpend`, inside `checkManagedInferenceAdmission`'s transaction. It sums `inference_usage.cost_nano_usd` of the managed-model rows over both windows in one aggregate using Postgres's own `now()`, keeping windows consistent across replicas. The sum includes holds.
-- **Agent rows do not count toward the limit.** `inference_usage` also holds rows with `provider = 'agent'` and `model` set to an organization agent's id, written by `recordAgentUsage` from the token counts `observeAgentUsage` ([`acp-usage.ts`](../../../backend/src/inference/acp-usage.ts)) reads out of an ACP turn result. They are priced from an `inference_prices` row with the same key, or cost zero when there is none. `readInferenceSpend` and the `usage-report` command skip them, so an agent never uses up a member's managed-model limit.
+- **Agent rows do not count toward the limit.** `inference_usage` also holds rows with `provider = 'agent'` and `model` set to an organization agent's id, written by `recordAgentUsage` from the token counts `observeAgentUsage` ([`acp-usage.ts`](../../../backend/src/inference/acp-usage.ts)) reads out of an ACP turn result. They are priced from an `inference_prices` row with the same key, or cost zero when there is none. The rolling windows in `readInferenceSpend` and the `usage-report` command skip them, so an agent never uses up a member's managed-model quota. The monthly usage limit below does count them.
 - Limits are integer cents, split anonymous from registered (`getInferenceQuotaLimits`), because anonymous sessions are free to create. Knobs: [configuration.md](../../self-hosting/configuration.md#managed-inference-quotas).
 - Settlement is idempotent on the event id: `recordInferenceUsage` overwrites only an unsettled row and returns `'inserted'` or `'duplicate'`. A replayed write cannot change the charge, which is what lets `createUsageCallbacks` retry a failed write twice, after 100 ms and 500 ms, with the same id. A third failure is logged and the hold stays charged.
+
+### The monthly usage limit
+
+An admin can also set a monthly limit, in cents, on an org member or on one of their groups ([org-resources.md](org-resources.md#usage-limits)). Admission treats it as a third window, the UTC calendar month:
+
+- `admitManagedRequest` passes `checkManagedInferenceAdmission` a reader of the member's limit (`memberMonthlyLimitCents`), called once the price is loaded. An org with no limit at all answers from one indexed query and never loads the member's groups. Anonymous users and non-members have no limit.
+- `readInferenceSpend` sums the month in the same aggregate as the rolling windows, from `date_trunc('month', now() at time zone 'utc')`, so the bound follows the database clock. The month counts **every** row of the member, agent rows and holds included.
+- The month is checked first, so a request refused by both reports `"window": "month"`. A hold is capped at the least of what is left of the three windows, and the request-in-progress check uses the same least.
 
 ### Holds
 

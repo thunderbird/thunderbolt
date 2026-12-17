@@ -23,6 +23,8 @@
 import '@/testing-library'
 
 import { act } from '@testing-library/react'
+import { getInferenceQuotaWindow } from '@/lib/error-utils'
+import { usageLimitRefusal, usageLimitRpcCode } from '@shared/usage-limits'
 import type {
   Agent as AcpSdkAgent,
   CancelNotification,
@@ -125,6 +127,8 @@ const buildFakeConnection = (
     rejectCancel?: boolean
     /** Reject prompt after its gate opens so transport-death mapping is observable. */
     rejectPrompt?: boolean
+    /** Reject prompt with this error (a JSON-RPC refusal, say) once its gate opens. */
+    promptError?: Error
   } = {},
 ) => {
   const calls = {
@@ -180,6 +184,9 @@ const buildFakeConnection = (
     prompt = async (req: PromptRequest) => {
       calls.prompt.push(req)
       await promptGatePromise
+      if (opts.promptError) {
+        throw opts.promptError
+      }
       if (opts.rejectPrompt) {
         throw new Error('SDK connection aborted')
       }
@@ -453,6 +460,41 @@ describe('connectAcpAdapter — handshake failure modes', () => {
 
     expect(chunks.join('')).toContain('connection-lost')
     expect(chunks).toContain('[CLOSED]')
+  })
+
+  it('maps a usage-limit refusal to the serialized 429 quota error', async () => {
+    const { transport } = buildFakeTransport()
+    const refusal = Object.assign(new Error('Monthly usage limit reached'), {
+      code: usageLimitRpcCode,
+      data: usageLimitRefusal,
+    })
+    const { FakeConnection, releasePrompts } = buildFakeConnection({ promptError: refusal })
+    const adapter = await connectAcpAdapter(remoteAgent, baseCtx(), {
+      openTransport: async () => transport,
+      ClientSideConnection: FakeConnection as never,
+    })
+    const response = await adapter.fetch(promptInit('over the limit'), threadCtx('over-limit'))
+    releasePrompts()
+    const errorText = (await readSse(response))
+      .flatMap((chunk) => chunk.split('\n'))
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice('data: '.length)) as { type: string; errorText?: string })
+      .find((part) => part.type === 'error')?.errorText
+
+    expect(getInferenceQuotaWindow(new Error(errorText))).toBe('month')
+  })
+
+  it('keeps other prompt errors as their message', async () => {
+    const { transport } = buildFakeTransport()
+    const { FakeConnection, releasePrompts } = buildFakeConnection({ promptError: new Error('boom') })
+    const adapter = await connectAcpAdapter(remoteAgent, baseCtx(), {
+      openTransport: async () => transport,
+      ClientSideConnection: FakeConnection as never,
+    })
+    const response = await adapter.fetch(promptInit('hi'), threadCtx('boom'))
+    releasePrompts()
+
+    expect((await readSse(response)).join('')).toContain('boom')
   })
 
   it('folds resolved skill instructions into the prompt ahead of the user text', async () => {

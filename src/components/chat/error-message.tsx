@@ -19,6 +19,8 @@ import {
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
+import { useFormatters } from '@/i18n/use-formatters'
+import { nextMonthStartDayUtc } from '@shared/usage-limits'
 import { Loader2 } from 'lucide-react'
 import { memo } from 'react'
 
@@ -39,7 +41,7 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,
   '7d': msg`You've reached your AI usage limit for the current 7-day window. Try again later.`,
-} satisfies Record<InferenceQuotaWindow, MessageDescriptor>
+} satisfies Record<Exclude<InferenceQuotaWindow, 'month'>, MessageDescriptor>
 
 const agentRunInProgressMessage = msg`The agent is still finishing your previous message. Try again in a minute.`
 const agentProviderUnavailableMessage = msg`This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.`
@@ -85,11 +87,17 @@ export const ErrorMessage = memo(
     onTurnOffTools,
     isTurningOffTools,
   }: ErrorMessageProps) => {
-    const { i18n } = useLingui()
+    const { i18n, t } = useLingui()
+    const formatters = useFormatters()
     const runInProgress = isAgentRunInProgressError(error)
     // A run still in progress is retried after a delay, so it is not shown as a rate limit.
     const rateLimited = isRateLimitError(error) && !runInProgress
     const inferenceQuotaWindow = getInferenceQuotaWindow(error)
+
+    const monthlyLimitMessage = () => {
+      const resetDate = formatters.date(nextMonthStartDayUtc(new Date()))
+      return t`You've reached your monthly usage limit. It resets on ${resetDate}. Ask your admin if you need more.`
+    }
 
     // Show rate limit message immediately — don't auto-retry since the server told us to slow down
     if (rateLimited) {
@@ -101,7 +109,9 @@ export const ErrorMessage = memo(
                 <Trans>AI usage limit reached</Trans>
               </p>
               <p className="text-foreground text-[length:var(--font-size-body)]">
-                {i18n._(inferenceQuotaMessages[inferenceQuotaWindow])}
+                {inferenceQuotaWindow === 'month'
+                  ? monthlyLimitMessage()
+                  : i18n._(inferenceQuotaMessages[inferenceQuotaWindow])}
               </p>
             </div>
           ) : (

@@ -130,6 +130,62 @@ describe('GroupsPage', () => {
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
   })
 
+  it("shows each group's limit on its row and saves a change from there", async () => {
+    const harness = createAdminTestHarness(groupBackend())
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ops: $200.00 / month' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '250' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'group', groupId: 'g1' },
+      monthlyLimitCents: 25000,
+    })
+    // The row's click did not open the group's panel.
+    expect(screen.queryByRole('heading', { name: 'Ops' })).toBeNull()
+  })
+
+  it("has a Usage limit section in the group's panel, for a synced group too", async () => {
+    const respond = groupBackend()
+    const harness = createAdminTestHarness((request) => {
+      if (request.method !== 'GET') {
+        return respond(request)
+      }
+      if (request.path === 'admin/groups') {
+        return { body: { items: [engineering], nextCursor: null } }
+      }
+      if (request.path === 'admin/groups/scim-g1') {
+        return { body: engineering }
+      }
+      return request.path === 'admin/groups/scim-g1/members'
+        ? { body: { items: [], nextCursor: null } }
+        : respond(request)
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Engineering' }))
+    await flush()
+
+    expect(screen.getByText('Usage limit')).toBeInTheDocument()
+    // The row's control and the panel's.
+    const triggers = screen.getAllByRole('button', { name: 'Usage limit for Engineering: No limit' })
+    expect(triggers).toHaveLength(2)
+
+    fireEvent.click(triggers[1]!)
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '75' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'group', groupId: 'scim-g1' },
+      monthlyLimitCents: 7500,
+    })
+  })
+
   it('opens a group read-only, with its members linked to their panels', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })

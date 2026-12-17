@@ -6,8 +6,10 @@ import type { Auth } from '@/auth/auth'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import type { db as DbType } from '@/db/client'
 import { safeErrorHandler } from '@/middleware/error-handling'
+import { getMemberUsage } from '@/inference/member-usage'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
+import type { MemberUsageResponse } from '@shared/usage-limits'
 import { Elysia } from 'elysia'
 import { getAccess } from '@/identity/access'
 import { loadMemberGroups } from './access'
@@ -46,6 +48,23 @@ export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
           listMemberAgents(database, groups, request),
         ])
         return { policies, mcpServers, skills, agents }
+      },
+      { auth: true },
+    )
+    /**
+     * `GET /org/usage`: the signed-in member's own usage this UTC month and their limit, or null unless they are a
+     * member with access and the org shows usage to members (`member_usage_visible`).
+     */
+    .get(
+      '/org/usage',
+      async ({ user }): Promise<MemberUsageResponse> => {
+        // The policy is read first: every app polls this, and most orgs keep usage hidden.
+        if (user.isAnonymous || !(await getOrgPolicies(database)).member_usage_visible) {
+          return { usage: null }
+        }
+        const { adapter } = await auth.$context
+        const groups = await loadMemberGroups({ adapter, database }, user.id)
+        return { usage: groups ? await getMemberUsage(database, groups) : null }
       },
       { auth: true },
     )

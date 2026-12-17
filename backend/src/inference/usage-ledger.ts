@@ -2,12 +2,18 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { Auth } from '@/auth/auth'
 import type { Settings } from '@/config/settings'
-import type { db } from '@/db/client'
+import type { db, QueryableDatabase } from '@/db/client'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { maxPostgresInteger } from '@/db/limits'
+import { localGroup, orgUsageLimit, scimGroup } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { loadMemberGroups, type MemberGroups } from '@/org/access'
+import type { MemberUsageLimit } from '@shared/admin-api'
 import type { OrgModelProviderType } from '@shared/org-connections'
-import { and, eq, gte, inArray, ne, sql } from 'drizzle-orm'
+import { centsToNanoUsd, effectiveMonthlyLimitCents } from '@shared/usage-limits'
+import { and, eq, gte, inArray, ne, or, sql } from 'drizzle-orm'
 import type { AgentUsage } from './acp-usage'
 
 /** The providers a metered call can run on: every connection type that holds a model. */
@@ -34,7 +40,12 @@ type PriceRates = Readonly<{
 export type InferencePrice = ManagedInferenceIdentity & PriceRates
 /** A price the ledger can bill: a managed model's, or an org agent's. */
 export type LedgerPrice = LedgerIdentity & PriceRates
-export type InferenceQuotaLimits = Readonly<{ fiveHourCents: number; sevenDayCents: number }>
+/** The rolling windows' limits, and the member's monthly usage limit when one applies. */
+export type InferenceQuotaLimits = Readonly<{
+  fiveHourCents: number
+  sevenDayCents: number
+  monthlyCents?: number | null
+}>
 export type InferenceQuotaDecision =
   | Readonly<{
       allowed: true
@@ -45,7 +56,7 @@ export type InferenceQuotaDecision =
     }>
   | Readonly<{
       allowed: false
-      exceededWindow: '5h' | '7d'
+      exceededWindow: '5h' | '7d' | 'month'
       fiveHourSpentNanoUsd: bigint
       sevenDaySpentNanoUsd: bigint
       limits: InferenceQuotaLimits
@@ -57,8 +68,12 @@ export type ManagedInferenceAdmission =
   /** Below the limit, but the request does not fit beside the user's requests still running. */
   | Readonly<{ outcome: 'request-in-progress' }>
 export type InferenceDatabase = Pick<typeof db, 'insert' | 'select'>
-/** What admission and a hold's end need: admission opens a transaction, release deletes a hold, retain updates it. */
-export type InferenceLedgerDatabase = InferenceDatabase & Pick<typeof db, 'delete' | 'transaction' | 'update'>
+/**
+ * What admission and a hold's end need: admission opens a transaction and reads the member's limit, release deletes
+ * a hold, retain updates it.
+ */
+export type InferenceLedgerDatabase = InferenceDatabase &
+  Pick<typeof db, 'delete' | 'execute' | 'transaction' | 'update'>
 /** The hold admission records for a request: a ledger row written before the provider is called. */
 export type InferenceHold = Readonly<{
   /** The request's usage event ID. The request's usage settles the hold under this ID. */
@@ -74,7 +89,6 @@ export type RecordInferenceUsageInput = Readonly<{
 }>
 
 const postgresBigintMax = 9_223_372_036_854_775_807n
-const nanoUsdPerCent = 10_000_000n
 
 export class InferenceTokenCountOutOfRangeError extends Error {}
 export class InferenceCostOverflowError extends Error {}
@@ -246,25 +260,39 @@ export const retainInferenceHold = async (database: InferenceLedgerDatabase, id:
     .where(and(eq(inferenceUsage.id, id), eq(inferenceUsage.settled, false)))
 }
 
-type InferenceSpend = Readonly<{ fiveHourSpentNanoUsd: bigint; sevenDaySpentNanoUsd: bigint; heldRequests: number }>
+type InferenceSpend = Readonly<{
+  fiveHourSpentNanoUsd: bigint
+  sevenDaySpentNanoUsd: bigint
+  monthSpentNanoUsd: bigint
+  heldRequests: number
+}>
+
+/** The start of the current UTC calendar month on the database clock. */
+export const monthStartSql = () => sql`date_trunc('month', now() at time zone 'utc') at time zone 'utc'`
 
 /**
- * Read both rolling windows' spend, holds included, and the number of unsettled holds from the last 5 hours, whose
- * requests may still be running. One database-clock aggregate query reads all three.
+ * Read both rolling windows' managed spend, the UTC month's spend of every provider (org agents too), holds
+ * included, and the number of unsettled holds from the last 5 hours, whose requests may still be running. One
+ * database-clock aggregate query reads them all.
  */
 const readInferenceSpend = async (database: InferenceDatabase, userId: string): Promise<InferenceSpend> => {
+  const managed = ne(inferenceUsage.provider, agentUsageProvider)
   const [spend] = await database
     .select({
       fiveHourSpentNanoUsd:
-        sql`coalesce(sum(${inferenceUsage.costNanoUsd}) filter (where ${inferenceUsage.createdAt} >= now() - interval '5 hours'), 0)::bigint`.mapWith(
+        sql`coalesce(sum(${inferenceUsage.costNanoUsd}) filter (where ${managed} and ${inferenceUsage.createdAt} >= now() - interval '5 hours'), 0)::bigint`.mapWith(
           inferenceUsage.costNanoUsd,
         ),
       sevenDaySpentNanoUsd:
-        sql`coalesce(sum(${inferenceUsage.costNanoUsd}) filter (where ${inferenceUsage.createdAt} >= now() - interval '7 days'), 0)::bigint`.mapWith(
+        sql`coalesce(sum(${inferenceUsage.costNanoUsd}) filter (where ${managed} and ${inferenceUsage.createdAt} >= now() - interval '7 days'), 0)::bigint`.mapWith(
+          inferenceUsage.costNanoUsd,
+        ),
+      monthSpentNanoUsd:
+        sql`coalesce(sum(${inferenceUsage.costNanoUsd}) filter (where ${inferenceUsage.createdAt} >= ${monthStartSql()}), 0)::bigint`.mapWith(
           inferenceUsage.costNanoUsd,
         ),
       heldRequests:
-        sql`count(*) filter (where not ${inferenceUsage.settled} and ${inferenceUsage.createdAt} >= now() - interval '5 hours')`.mapWith(
+        sql`count(*) filter (where ${managed} and not ${inferenceUsage.settled} and ${inferenceUsage.createdAt} >= now() - interval '5 hours')`.mapWith(
           Number,
         ),
     })
@@ -272,23 +300,25 @@ const readInferenceSpend = async (database: InferenceDatabase, userId: string): 
     .where(
       and(
         eq(inferenceUsage.userId, userId),
-        ne(inferenceUsage.provider, agentUsageProvider),
-        gte(inferenceUsage.createdAt, sql`now() - interval '7 days'`),
+        gte(inferenceUsage.createdAt, sql`least(now() - interval '7 days', ${monthStartSql()})`),
       ),
     )
   return spend
 }
 
-const centsToNanoUsd = (cents: number): bigint => BigInt(cents) * nanoUsdPerCent
+/** What is left of `limitCents` after `spent`; negative once spend passed it. */
+const leftOf = (limitCents: number, spent: bigint) => centsToNanoUsd(limitCents) - spent
 
-/** Decide a request alone: it is admitted while both windows are below their limits. */
+/** Decide a request alone: it is admitted while every window is below its limit. */
 const decideQuota = (
-  { fiveHourSpentNanoUsd, sevenDaySpentNanoUsd }: InferenceSpend,
+  { fiveHourSpentNanoUsd, sevenDaySpentNanoUsd, monthSpentNanoUsd }: InferenceSpend,
   limits: InferenceQuotaLimits,
 ): InferenceQuotaDecision => {
-  const fiveHourExceeded = fiveHourSpentNanoUsd >= centsToNanoUsd(limits.fiveHourCents)
-  const sevenDayExceeded = sevenDaySpentNanoUsd >= centsToNanoUsd(limits.sevenDayCents)
-  const exceededWindow = fiveHourExceeded ? '5h' : sevenDayExceeded ? '7d' : null
+  // The month first: it blocks the longest, so it is the one worth telling the member about.
+  const monthExceeded = limits.monthlyCents != null && leftOf(limits.monthlyCents, monthSpentNanoUsd) <= 0n
+  const fiveHourExceeded = leftOf(limits.fiveHourCents, fiveHourSpentNanoUsd) <= 0n
+  const sevenDayExceeded = leftOf(limits.sevenDayCents, sevenDaySpentNanoUsd) <= 0n
+  const exceededWindow = monthExceeded ? 'month' : fiveHourExceeded ? '5h' : sevenDayExceeded ? '7d' : null
   const spend = { fiveHourSpentNanoUsd, sevenDaySpentNanoUsd, limits }
 
   return exceededWindow
@@ -296,7 +326,7 @@ const decideQuota = (
     : { allowed: true, exceededWindow: null, ...spend }
 }
 
-/** Read both rolling spend windows, holds included, with one database-clock aggregate query. */
+/** Read every spend window, holds included, with one database-clock aggregate query. */
 export const checkInferenceQuota = async (
   database: InferenceDatabase,
   userId: string,
@@ -304,9 +334,10 @@ export const checkInferenceQuota = async (
 ): Promise<InferenceQuotaDecision> => decideQuota(await readInferenceSpend(database, userId), limits)
 
 /**
- * Admit a request against the user's rolling quota and record its hold in the same transaction. A per-user
- * advisory lock serializes admissions across every backend process, so each admission sees the holds of the
- * requests still running. Admission never lets settled spend plus holds pass a limit:
+ * Admit a request against the user's rolling quota and monthly usage limit, and record its hold in the same
+ * transaction. `monthlyLimitCents` reads the member's limit (see {@link memberMonthlyLimitCents}) once the model
+ * has a price. A per-user advisory lock serializes admissions across every backend process, so each admission sees
+ * the holds of the requests still running. Admission never lets settled spend plus holds pass a limit:
  *
  * - Beside requests still running, a request is admitted only if its whole maximum cost fits in what is left.
  *   Otherwise it is refused as `request-in-progress`, because it is admitted alone once those requests end, unless
@@ -325,26 +356,30 @@ export const checkManagedInferenceAdmission = async (
   userId: string,
   limits: InferenceQuotaLimits,
   hold: InferenceHold,
+  monthlyLimitCents: () => Promise<number | null>,
 ): Promise<ManagedInferenceAdmission> => {
   const price = await loadInferencePrice(database, identity)
   if (!price) {
     return { outcome: 'price-unavailable' }
   }
   const requestMaxNanoUsd = hold.maxCostNanoUsd(price)
+  const windows = { ...limits, monthlyCents: await monthlyLimitCents() }
 
   return database.transaction(async (tx) => {
     // `hashtext` is 32 bits, so two users can share a lock; they then only wait on each other's admissions.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`inference-quota:${userId}`})::bigint)`)
     const spend = await readInferenceSpend(tx, userId)
-    const fiveHourLeftNanoUsd = centsToNanoUsd(limits.fiveHourCents) - spend.fiveHourSpentNanoUsd
-    const sevenDayLeftNanoUsd = centsToNanoUsd(limits.sevenDayCents) - spend.sevenDaySpentNanoUsd
-    const leftNanoUsd = fiveHourLeftNanoUsd < sevenDayLeftNanoUsd ? fiveHourLeftNanoUsd : sevenDayLeftNanoUsd
+    const leftNanoUsd = [
+      leftOf(windows.fiveHourCents, spend.fiveHourSpentNanoUsd),
+      leftOf(windows.sevenDayCents, spend.sevenDaySpentNanoUsd),
+      ...(windows.monthlyCents == null ? [] : [leftOf(windows.monthlyCents, spend.monthSpentNanoUsd)]),
+    ].reduce((least, left) => (left < least ? left : least))
     // This runs before the limit check. A lone hold capped at what is left fills the limit, but only until its
     // request ends.
     if (spend.heldRequests > 0 && requestMaxNanoUsd > leftNanoUsd) {
       return { outcome: 'request-in-progress' }
     }
-    const decision = decideQuota(spend, limits)
+    const decision = decideQuota(spend, windows)
     if (!decision.allowed) {
       return { outcome: 'quota-exceeded', decision }
     }
@@ -384,4 +419,85 @@ export const getInferenceQuotaLimits = (
     fiveHourCents: settings.inferenceQuotaRegisteredFiveHourCents,
     sevenDayCents: settings.inferenceQuotaRegisteredSevenDayCents,
   }
+}
+
+/** What a limit lookup needs: the auth adapter, read only when the org has limits, and the database. */
+export type UsageLimitDeps = { auth: Pick<Auth, '$context'>; database: QueryableDatabase }
+
+/**
+ * The limits that reach a member with access: their own, and the highest among their groups', local and SCIM, with
+ * that group's name. Both null when neither is set.
+ */
+export const loadMemberUsageLimit = async (
+  database: QueryableDatabase,
+  groups: MemberGroups,
+): Promise<MemberUsageLimit> => {
+  const rows = await database
+    .select({
+      membershipId: orgUsageLimit.membershipId,
+      groupId: sql<string | null>`coalesce(${orgUsageLimit.localGroupId}, ${orgUsageLimit.scimGroupId})`,
+      name: sql<string | null>`coalesce(${localGroup.name}, ${scimGroup.displayName})`,
+      cents: orgUsageLimit.monthlyLimitCents,
+    })
+    .from(orgUsageLimit)
+    .leftJoin(localGroup, eq(localGroup.id, orgUsageLimit.localGroupId))
+    .leftJoin(scimGroup, eq(scimGroup.id, orgUsageLimit.scimGroupId))
+    .where(
+      and(
+        eq(orgUsageLimit.orgId, getCurrentOrganizationId()),
+        or(
+          eq(orgUsageLimit.membershipId, groups.membershipId),
+          ...(groups.localGroupIds.length > 0 ? [inArray(orgUsageLimit.localGroupId, groups.localGroupIds)] : []),
+          ...groups.scimGroups.map((group) =>
+            and(
+              eq(orgUsageLimit.identityConnectionId, group.identityConnectionId),
+              eq(orgUsageLimit.scimGroupId, group.scimGroupId),
+            ),
+          ),
+        ),
+      ),
+    )
+  const memberCents = rows.find((row) => row.membershipId !== null)?.cents ?? null
+  const highest = rows
+    .filter((row) => row.membershipId === null)
+    .reduce<(typeof rows)[number] | null>((top, row) => (top === null || row.cents > top.cents ? row : top), null)
+  return {
+    memberCents,
+    group: highest && { groupId: highest.groupId ?? '', name: highest.name ?? '', cents: highest.cents },
+  }
+}
+
+/** The limit that applies: the member's own, else their highest group's. */
+export const effectiveLimitCents = ({ memberCents, group }: MemberUsageLimit) =>
+  effectiveMonthlyLimitCents(memberCents, group ? [group.cents] : [])
+
+/**
+ * The member's monthly limit in cents, or null when none applies: the org set no limit at all, the user is not a
+ * member with access, or neither they nor their groups have one. An org without limits never reads the adapter.
+ */
+export const memberMonthlyLimitCents = async ({ auth, database }: UsageLimitDeps, userId: string) => {
+  const [anyLimit] = await database
+    .select({ id: orgUsageLimit.id })
+    .from(orgUsageLimit)
+    .where(eq(orgUsageLimit.orgId, getCurrentOrganizationId()))
+    .limit(1)
+  if (!anyLimit) {
+    return null
+  }
+  const { adapter } = await auth.$context
+  const groups = await loadMemberGroups({ adapter, database }, userId)
+  return groups && effectiveLimitCents(await loadMemberUsageLimit(database, groups))
+}
+
+/**
+ * Whether the member's spend this UTC month, every provider and holds included, has reached their limit. The agent
+ * sockets refuse a new prompt then; a turn already running finishes.
+ */
+export const usageLimitReached = async (deps: UsageLimitDeps, userId: string): Promise<boolean> => {
+  const limitCents = await memberMonthlyLimitCents(deps, userId)
+  if (limitCents === null) {
+    return false
+  }
+  const { monthSpentNanoUsd } = await readInferenceSpend(deps.database, userId)
+  return leftOf(limitCents, monthSpentNanoUsd) <= 0n
 }

@@ -68,7 +68,7 @@ import {
 import { renderMessageQuotesAsText } from '@/lib/quotes'
 import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
-import { createAgentUnavailableError } from '@/lib/error-utils'
+import { createAgentUnavailableError, isUsageLimitRefusal, usageLimitErrorMessage } from '@/lib/error-utils'
 import { getClientInfo } from '@/lib/client-identity'
 import { isOrgAgent } from '@/dal/org-agents'
 import { openTransport } from './transports'
@@ -79,6 +79,14 @@ import type { WebSocketFactory } from './transports/websocket'
 import { configSelectOptions, sessionConfigKey, useSessionConfigStore } from './session-config-store'
 import { useAcpSessionStore, type AcpSessionState } from './session-state-store'
 import { acpCompactionKey, applyAcpCompactionUpdate, type AcpCompaction, type AcpSessionEvent } from './compaction'
+
+/** The message a failed prompt shows: the quota copy for a usage-limit refusal, else the error's own text. */
+const promptErrorMessage = (err: unknown): string => {
+  if (isUsageLimitRefusal(err)) {
+    return usageLimitErrorMessage
+  }
+  return err instanceof Error ? err.message : String(err)
+}
 
 /** ACP requires `cwd` on session/new + session/load. Browser clients cannot
  *  know a remote agent's absolute path, so use its launch-relative directory. */
@@ -958,7 +966,8 @@ export const connectAcpAdapter = async (
         // both makes us resilient to adapters that only set one path.
         translator.ingestMeta(response._meta)
       } catch (err) {
-        translator.error(terminationError?.message ?? (err instanceof Error ? err.message : String(err)))
+        // The agent refused the turn over the member's monthly limit: surface it as the managed path's 429 quota error.
+        translator.error(terminationError?.message ?? promptErrorMessage(err))
       } finally {
         activePrompts.delete(sessionId)
         teardown()

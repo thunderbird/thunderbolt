@@ -9,6 +9,7 @@ import { DetailField } from '@/components/settings/detail-field'
 import { usagePath } from '../../api/usage-url'
 import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
+import { UsageThisMonth } from '../usage-limits'
 import { MemberAccessSection } from './member-access-section'
 import { MemberGroupList } from './member-group-list'
 import { MemberProfileSection } from './member-profile-section'
@@ -84,6 +85,8 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
           empty={<Trans>No agents with access.</Trans>}
         />
       </DetailField>
+      <DetailDivider />
+      <UsageThisMonth userId={member.userId} name={memberName} />
       <DetailDivider />
       <Link
         to={usagePath({ userId: member.userId })}

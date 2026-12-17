@@ -34,6 +34,7 @@ import { InvitationBadge, LinkReviewBadge, MemberBadges, WaitlistBadge } from '.
 import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { MembersFiltersButton } from './members-filters'
+import { highestGroupLimit, UsageLimitControl, useUsageLimits } from '../usage-limits'
 import { useMembersPageState } from './use-members-page-state'
 import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
@@ -77,6 +78,7 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
+  const limits = useUsageLimits()
   const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
@@ -218,6 +220,17 @@ export const MembersPage = () => {
       title={member.name || member.email}
       subtitle={member.name ? member.email : undefined}
       trailingIcon={<MemberBadges member={member} />}
+      trailing={
+        limits && (
+          <UsageLimitControl
+            target={{ kind: 'member', userId: member.userId }}
+            name={member.name || member.email}
+            ownCents={limits.memberCents(member.userId)}
+            // As enforcement counts them: a member without access has no groups that apply.
+            groupLimit={member.access.allowed ? highestGroupLimit(member.groups, limits.groupCents) : null}
+          />
+        )
+      }
     />
   )
 

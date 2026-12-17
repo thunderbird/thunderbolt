@@ -2,9 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { defaultModelIds } from '@shared/defaults/model-ids'
 import { hashValues } from '@/lib/utils'
 import type { Prompt } from '@/types'
-import { defaultModelOpus55 } from '@shared/defaults/models'
+
+/** The Opus row's id in the shipped lineup. */
+const opusModelId = defaultModelIds.opus55
 
 /**
  * Compute hash of user-editable fields for a prompt
@@ -24,7 +27,7 @@ export const defaultAutomationDailyBrief: Prompt = {
   deletedAt: null,
   defaultHash: null,
   userId: null,
-  modelId: defaultModelOpus55.id,
+  modelId: opusModelId,
   prompt: `Create a daily brief with the following sections. Do not ask me for any missing information - just skip sections for which you are missing information or tools.
 
 1. If you know my location, show me the 7-day forecast. If not, skip this section.
@@ -68,7 +71,7 @@ export const defaultAutomationImportantEmails: Prompt = {
   deletedAt: null,
   defaultHash: null,
   userId: null,
-  modelId: defaultModelOpus55.id,
+  modelId: opusModelId,
   prompt: `Review my inbox and summarize the 5 most important emails that need my attention today. Include sender, subject, and why each is important.`,
 }
 

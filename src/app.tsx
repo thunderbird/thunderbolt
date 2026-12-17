@@ -2,11 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { I18nProvider } from '@lingui/react'
 import { useLingui } from '@lingui/react/macro'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/query-client'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router'
 import { PowerSyncContext } from '@powersync/react'
 
 import { i18n } from '@/i18n'
@@ -25,31 +26,37 @@ import NotFound from '@/components/not-found'
 import { WindowControls } from '@/components/window-controls'
 import ChatLayout from '@/layout/main-layout'
 import SettingsLayout from '@/settings/layout'
-import WaitlistLayout from '@/waitlist/layout'
-import WaitlistPage from '@/waitlist/waitlist-page'
+import { AccountEntryLayout, AccountEntryPage } from '@/account-entry'
+import { SectionLayout } from '@/layout/section-layout'
+import { AdminRoute } from '@/layout/admin-route'
+import { loadAdminModule } from '@/lib/admin-module'
 import { HapticsProvider } from '@/hooks/use-haptics'
 import { AuthProvider, DatabaseProvider, HttpClientProvider, SignInModalProvider } from '@/contexts'
 import { usePageTracking } from '@/hooks/use-analytics'
 import { useAnalyticsConsent } from '@/hooks/use-analytics-consent'
 import { useAppLanguage } from '@/hooks/use-app-language'
 import { useUnitDefaults } from '@/hooks/use-unit-defaults'
+import { useConfigSync } from '@/hooks/use-config-sync'
 import { useDeepLinkListener } from '@/hooks/use-deep-link-listener'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useViewportLock } from '@/hooks/use-viewport-lock'
 import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
+import { useLegacyGoogleMigration } from '@/integrations/google-mcp/use-legacy-google-migration'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
+import { useOrgResourcesSync } from '@/org/use-org-resources-sync'
 import { PostHogProvider } from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
 import { AppErrorScreen } from './components/app-error-screen'
 import { UpgradeRequired } from './components/upgrade-required'
 import { useConfigStore } from '@/api/config-store'
-import { isVersionBelowMinimum } from '@/lib/app-version'
+import { getAppVersion, isVersionBelowMinimum } from '@/lib/app-version'
 import { AuthGate } from './components/auth-gate'
 import { OnboardingDialog } from './components/onboarding/onboarding-dialog'
-import { WelcomeDialog } from './components/welcome-dialog'
+import { MemoryDefaultNoticeProvider } from './components/memory-default-notice'
 import { PendingDeviceModal } from './components/pending-device-modal'
 import { UpdateNotification } from './components/update-notification'
+import { SavedFileNotice } from './components/saved-file-notice'
 import { ExternalLinkDialogProvider } from './components/chat/markdown-utils'
 import { ContentViewProvider } from './content-view/context'
 import { useAppInitialization } from './hooks/use-app-initialization'
@@ -57,6 +64,7 @@ import { useAppVersionUnsupportedListener } from './hooks/use-app-version-unsupp
 import { useMigrationRecoveryKey } from './hooks/use-migration-recovery-key'
 import { RecoveryKeyDialog } from './components/recovery-key-dialog'
 import { UnsavedRecoveryPhrasePrompt } from './components/unsaved-recovery-phrase-prompt'
+import { RecoveryContinuityProvider } from './components/recovery-continuity'
 import { useSafeAreaInset } from './hooks/use-safe-area-inset'
 import Layout from './layout'
 import { loadSearchPalette } from '@/search/palette/search-palette-loader'
@@ -65,7 +73,7 @@ import { ProxyFetchProvider } from './lib/proxy-fetch-context'
 import Loading from './loading'
 import type { InitData } from './types'
 import { useSettings } from './hooks/use-settings'
-import { isSsoMode, isWaitlistBypassed } from './lib/auth-mode'
+import { isSsoMode } from './lib/auth-mode'
 import { isTauri } from './lib/platform'
 import { getPowerSyncInstance } from './db/powersync/sync-state'
 import { type ComponentProps, Suspense, lazy, useEffect, useMemo, useState } from 'react'
@@ -77,6 +85,7 @@ import { preloadInBackground } from '@/lib/after-paint'
 import { takeDeviceApprovalReturn } from '@/lib/device-approval-return'
 import { LazyMotion } from 'framer-motion'
 import { ProjectRedirect } from '@/projects/project-redirect'
+import { ssoEmailCodePath } from '@/lib/sso-paths'
 
 // Loaded after first paint so framer-motion feature code lives in an
 // async chunk instead of the entry bundle.
@@ -97,6 +106,7 @@ const routeChunkLoaders = {
   preferences: () => import('@/settings/preferences'),
   models: () => import('@/settings/models'),
   search: () => import('@/settings/search'),
+  memory: () => import('@/settings/memory'),
   devices: () => import('@/settings/devices'),
   connections: () => import('@/settings/connections'),
   skills: () => import('@/settings/skills'),
@@ -104,6 +114,8 @@ const routeChunkLoaders = {
   // The CLI device-authorization approval page is off the chat/landing
   // critical path (only reached via a QR/link).
   deviceApproval: () => import('@/components/device-approval'),
+  // Reached only from an invitation email's link.
+  inviteAccept: () => import('@/components/invite-accept'),
 }
 
 const TasksPage = lazy(routeChunkLoaders.tasks)
@@ -112,11 +124,16 @@ const Settings = lazy(routeChunkLoaders.settings)
 const PreferencesSettingsPage = lazy(routeChunkLoaders.preferences)
 const ModelsPage = lazy(routeChunkLoaders.models)
 const SearchSettingsPage = lazy(routeChunkLoaders.search)
+const MemorySettingsPage = lazy(routeChunkLoaders.memory)
 const DevicesSettingsPage = lazy(routeChunkLoaders.devices)
 const ConnectionsPage = lazy(routeChunkLoaders.connections)
 const SkillsPage = lazy(routeChunkLoaders.skills)
 const AgentsSettingsPage = lazy(routeChunkLoaders.agents)
 const DeviceApproval = lazy(routeChunkLoaders.deviceApproval)
+const InviteAcceptPage = lazy(routeChunkLoaders.inviteAccept)
+// The admin screens (UNLICENSED `admin/`) are shown only to org admins: deliberately cold, not in
+// routeChunkLoaders, so the desktop preload never fetches them for everyone else.
+const AdminApp = lazy(loadAdminModule)
 
 // Voice settings is feature-flagged and hidden by default, so it's a
 // deliberately-cold chunk (outside routeChunkLoaders) — lazy but not warmed.
@@ -124,8 +141,10 @@ const VoiceSettingsPage = lazy(() => import('@/settings/voice'))
 
 // Keep SSO out of consumer builds' startup requests. SSO deployments warm the
 // redirect during initialization so routing doesn't add a chunk-fetch waterfall.
-const loadSsoRedirect = () => import('@/components/sso-redirect')
+const loadSsoRedirect = () => import('@/components/sso-sign-in')
 const SsoRedirect = lazy(loadSsoRedirect)
+// Same chunk as the redirect, so it costs nothing extra once the redirect is warm.
+const SsoEmailCodePage = lazy(async () => ({ default: (await loadSsoRedirect()).SsoEmailCodePage }))
 // Reached only after a failed SSO login: deliberately cold, not in routeChunkLoaders.
 const SsoError = lazy(() => import('@/components/sso-error'))
 
@@ -147,7 +166,10 @@ const preloadAllRouteChunks = () => {
 const AppContent = ({ initData }: { initData: InitData }) => {
   useDeviceSessionBinding()
   useMcpSync()
+  useLegacyGoogleMigration()
   useBootstrapSystemAgents()
+  useOrgResourcesSync()
+  useConfigSync()
   useAppLanguage()
   useAnalyticsConsent()
   useUnitDefaults()
@@ -163,13 +185,23 @@ const AppContent = ({ initData }: { initData: InitData }) => {
     }
   }, [])
 
-  return (
-    <BrowserRouter>
-      <AppRoutes initData={initData} />
-      <UpdateNotification />
-      <PendingDeviceModal />
-    </BrowserRouter>
+  // A data router, so screens can block a navigation (`useBlocker`) while they hold unsaved edits.
+  const [router] = useState(() =>
+    createBrowserRouter([
+      {
+        path: '*',
+        element: (
+          <>
+            <AppRoutes initData={initData} />
+            <UpdateNotification />
+            <SavedFileNotice />
+            <PendingDeviceModal />
+          </>
+        ),
+      },
+    ]),
   )
+  return <RouterProvider router={router} />
 }
 
 /**
@@ -184,11 +216,10 @@ const HomeShell = ({ sidebarOpen }: { sidebarOpen: boolean }) => {
     return <Navigate to={deviceReturn} replace />
   }
   return (
-    <>
+    <MemoryDefaultNoticeProvider>
       <Layout initialSidebarOpen={sidebarOpen} />
       <OnboardingDialog />
-      <WelcomeDialog />
-    </>
+    </MemoryDefaultNoticeProvider>
   )
 }
 
@@ -202,7 +233,6 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
   })
 
   const ssoMode = isSsoMode()
-  const shouldBypassWaitlist = isWaitlistBypassed()
 
   return (
     <Suspense fallback={<Loading />}>
@@ -214,23 +244,29 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
         <Route path="/oauth/tinfoil" element={<TinfoilCallback />} />
         <Route path="/auth/verify" element={<MagicLinkVerify />} />
         <Route path="/device" element={<DeviceApproval />} />
+        <Route path="/invite/:token" element={<InviteAcceptPage />} />
 
         {/* SSO redirect route — no guard, only in OIDC/SAML mode */}
         {ssoMode && <Route path="/sso-redirect" element={<SsoRedirect />} />}
         {ssoMode && <Route path="/sso-error" element={<SsoError />} />}
+        {ssoMode && <Route path={ssoEmailCodePath} element={<SsoEmailCodePage />} />}
 
-        {/* Waitlist routes - unauthenticated only (skip when bypass or SSO mode) */}
-        {!ssoMode && !shouldBypassWaitlist && (
+        {/* Account entry remains available even when anonymous access bypasses the waitlist. */}
+        {!ssoMode && (
           <Route element={<AuthGate require="unauthenticated" />}>
-            <Route path="waitlist" element={<WaitlistLayout />}>
-              <Route index element={<WaitlistPage />} />
+            <Route path="sign-in" element={<AccountEntryLayout />}>
+              <Route index element={<AccountEntryPage />} />
             </Route>
           </Route>
         )}
+        {/* Preserve existing bookmarks without keeping a second sign-in surface. */}
+        <Route path="waitlist" element={<Navigate to={ssoMode ? '/sso-redirect' : '/sign-in'} replace />} />
 
         {/* Main app routes - authenticated only. The gate decides redirect
             targets internally from VITE_AUTH_MODE + VITE_AUTH_ENABLE_ANONYMOUS. */}
         <Route element={<AuthGate require="authenticated" />}>
+          {/* Each child layout wraps its main column in `CreateItemLayout`;
+              without it, quick-create panels can't open on its routes. */}
           <Route path="/" element={<HomeShell sidebarOpen={initData.sidebarOpen} />}>
             {/* Home routes with HomeLayout */}
             <Route element={<ChatLayout />}>
@@ -244,12 +280,20 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
               {import.meta.env.DEV && <Route path="message-simulator" element={<MessageSimulatorPage />} />}
             </Route>
 
+            {/* Admin keeps its chrome in minimal mode, unlike Settings, so a minimal deployment can be administered. */}
+            <Route element={<AdminRoute />}>
+              <Route path="admin" element={<SectionLayout />}>
+                <Route path="*" element={<AdminApp />} />
+              </Route>
+            </Route>
+
             {/* Settings routes with SettingsLayout */}
             <Route path="settings" element={<SettingsLayout />}>
               <Route index element={<Settings />} />
               <Route path="preferences" element={<PreferencesSettingsPage />} />
               <Route path="models" element={<ModelsPage />} />
               <Route path="search" element={<SearchSettingsPage />} />
+              <Route path="memory" element={<MemorySettingsPage />} />
               {experimentalFeatureVoice.value && <Route path="voice" element={<VoiceSettingsPage />} />}
               <Route path="devices" element={<DevicesSettingsPage />} />
               <Route path="connections" element={<ConnectionsPage />} />
@@ -264,7 +308,7 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
         </Route>
 
         {/* Fallback routes - no guards */}
-        <Route path="/signed-out" element={<SignedOut />} />
+        <Route path="/signed-out" element={ssoMode ? <SignedOut /> : <Navigate to="/sign-in" replace />} />
         <Route path="/account-deleted" element={<AccountDeleted />} />
         <Route path="/device-revoked" element={<DeviceRevoked />} />
         <Route path="/not-found" element={<NotFound />} />
@@ -340,7 +384,7 @@ export const App = () => {
   // the WebView's default white background from flashing before the theme loads.
   useEffect(() => {
     if (isTauri()) {
-      import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().show()).catch(console.error)
+      getCurrentWindow().show().catch(console.error)
     }
   }, [])
 
@@ -349,7 +393,7 @@ export const App = () => {
   const minAppVersion = useConfigStore((s) => s.config.minAppVersion)
   const forceUpgrade = useConfigStore((s) => s.forceUpgrade)
   const forceUpgradeMinVersion = useConfigStore((s) => s.forceUpgradeMinVersion)
-  const appVersion = import.meta.env.VITE_APP_VERSION
+  const appVersion = getAppVersion()
   // A response-triggered 426 (`forceUpgrade`) blocks immediately for the session;
   // the config-driven semver gate blocks on every load below the enforced minimum.
   // Same rule the sync layer enforces via `isAppVersionUnsupported` — shared so the
@@ -395,8 +439,9 @@ export const App = () => {
                         <HapticsProvider>
                           <ContentViewProvider>
                             <ExternalLinkDialogProvider>
-                              <AppContent initData={initData} />
-                              {/* Catches every phrase that was minted but never
+                              <RecoveryContinuityProvider>
+                                <AppContent initData={initData} />
+                                {/* Catches every phrase that was minted but never
                                     confirmed — reload, crash, or a dialog that
                                     never got the chance to render. Must live
                                     INSIDE HttpClientProvider: it rotates the key
@@ -415,7 +460,8 @@ export const App = () => {
                                     dialog displaying it. The prompt's own
                                     mount-time snapshot cannot see this — only
                                     the parent holding both can. */}
-                              {migrationRecoveryKey == null && <UnsavedRecoveryPhrasePrompt />}
+                                {migrationRecoveryKey == null && <UnsavedRecoveryPhrasePrompt />}
+                              </RecoveryContinuityProvider>
                             </ExternalLinkDialogProvider>
                           </ContentViewProvider>
                         </HapticsProvider>

@@ -22,7 +22,7 @@ import { getPlatform, isTauri, isWebMobilePlatform } from '@/lib/platform'
  *
  * Skipped on Tauri iOS where the native lockWebViewScrollPosition() (main.mm)
  * handles the WKWebView scroll lock instead — running both causes a blank gap.
- * Runs normally on Tauri Android (no native scroll lock available).
+ * Tauri Android also locks scrolling natively in MainActivity.kt.
  *
  * Pair with `paddingBottom: var(--kb)` on content containers so inputs remain
  * visible above the keyboard (see `useKeyboardInset` for the `--kb` variable).
@@ -37,7 +37,7 @@ export const useViewportLock = (): void => {
     // (iOS: lockWebViewScrollPosition in main.mm, Android: MainActivity.kt).
     // We only scroll the focused input into view after --kb reflows layout.
     if (isTauri()) {
-      // On Android with adjustNothing, --kb padding already repositions the input.
+      // Android resizes the WebView around the keyboard.
       // scrollIntoView during the keyboard animation causes visible flickering.
       // Only run on iOS where the native scroll lock needs this assist.
       if (getPlatform() !== 'ios') {

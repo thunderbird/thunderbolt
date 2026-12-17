@@ -5,6 +5,7 @@
 import { useLingui } from '@lingui/react/macro'
 import { useEffect, useRef } from 'react'
 
+import { OrganizationBadge } from './organization-badge'
 import type { SlashItem } from './use-slash-command'
 
 /**
@@ -76,6 +77,7 @@ export const SlashPopup = ({
                 <span className="truncate text-[length:var(--font-size-body)] text-foreground">
                   {item.kind === 'command' ? `/${item.name}` : item.label}
                 </span>
+                {item.kind === 'skill' && item.fromOrganization && <OrganizationBadge />}
                 {item.kind === 'command' && (
                   <span className="max-w-[10rem] shrink-0 truncate rounded-sm border border-border px-1 py-px text-[length:var(--font-size-xs)] text-muted-foreground">
                     {agentName}

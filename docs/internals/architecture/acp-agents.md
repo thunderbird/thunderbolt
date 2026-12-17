@@ -5,21 +5,25 @@ pipeline. The wire is the [Agent Client Protocol](https://agentclientprotocol.co
 over a bidirectional byte stream. Client library: [`src/acp/`](../../../src/acp); the agent the CLI
 serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 
-## Four kinds of agent, three places rows live
+## Kinds of agent, and where rows live
 
-`AgentType` ([shared/acp-types.ts](../../../shared/acp-types.ts)) has four members.
+`AgentType` ([shared/acp-types.ts](../../../shared/acp-types.ts)) has four members; an org agent is not a fifth type.
 
 | Type           | What it is                                                      | Where the row lives                                                                                        |
 | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `built-in`     | The in-process Thunderbolt assistant. No ACP wire is involved.  | Nowhere: a hardcoded constant, `builtInAgent` in [src/defaults/agents.ts](../../../src/defaults/agents.ts) |
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
-| `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `agents_system`, re-hydrated from `GET /v1/agents` on every bootstrap                           |
+| `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack pipeline is a deployment org agent)      |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
+| org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
-- Both local-only tables sit under `localOnlyTables` in
+- An org agent is a `remote-acp` (or, for a Haystack pipeline, `managed-acp`) agent whose row
+  carries a `category`; it reads as a system agent, read-only to the member. See
+  [Org agents](#org-agents).
+- The local-only tables sit under `localOnlyTables` in
   [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
-  deliberate for `agents_secrets` (API keys), structural for `agents_system` (the backend is source
-  of truth, so a synced cache would only create conflicts).
+  deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
+  backend is source of truth, so a synced cache would only create conflicts).
 - The synced `agents` table is **not** in `encryptedColumnsMap`
   ([e2e-encryption.md](e2e-encryption.md)).
 
@@ -86,9 +90,44 @@ disconnects and throws.
 - registers a background rebuild with the reconnect scheduler, unless the termination carries
   `retryable: false` (redialing the same endpoint cannot succeed).
 
-`disposeAdapter` / `disposeAllAdapters` are the real teardown path (agent deleted, config edited,
-sign-out). `clearLocalData` calls the latter first so no transport survives an identity change
-([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)).
+`disposeAdapter` / `disposeAllAdapters` are the real teardown path (agent disabled or deleted,
+config edited, sign-out). `clearLocalData` calls the latter first so no transport survives an
+identity change ([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)).
+
+### A disabled or deleted agent gets no new prompt
+
+An open chat holds the `Agent` object it picked. Disabling or deleting the agent, in Settings or
+through a sync from another device, never updates that object, so the client rereads the row with
+`isAgentActive` ([src/dal/agents.ts](../../../src/dal/agents.ts)). A custom agent must be enabled and
+not soft-deleted. A system agent must still be listed by discovery. These places check it:
+
+- `connectToAgent`, before it opens any new connection. A send, the commands warm-up and a
+  background rebuild all go through it, so none of them dials a disabled or deleted agent.
+- The ACP adapter, before `initialize`, before each `session/new`, `session/resume` or
+  `session/load`, and right before each `session/prompt`. A sync can land while the transport opens
+  or a session is set up, and a cached connection never goes back through `connectToAgent`.
+- The send path (`createAgentRoutingFetch`), before it saves the user turn and again just before
+  `adapter.fetch` or `adapter.compact`. The second read is the last one for the hosted agent, which
+  posts as soon as `adapter.fetch` runs.
+- `useWarmAcpCommands`, before it opens a session on a cached connection.
+
+A refused send fails with the `agent-unavailable` chat error and is not retried. If its prompt was
+already saved, it is flagged like a stopped prompt, so the auto-run never sends it after a reload to
+whatever agent the thread falls back to.
+
+The race point is the last read before the prompt goes out: right before `session/prompt` for an
+ACP agent, right before `adapter.fetch` for the hosted agent. Nothing awaits between that read and
+the dispatch.
+
+A prompt dispatched before the change lands is already in flight. Disabling or deleting the agent on
+this device disposes the adapter, which ends the prompt. A change synced from another device lets it
+finish, and does not dispose the cached connection either: it sits idle until it closes, and is
+never rebuilt. A connection that was already opening when the agent was disabled or deleted may
+finish opening its transport, but it is closed before the ACP handshake.
+
+The chat keeps the disabled or deleted agent selected. Falling back on its own could hand the
+history to an agent the user never chose for that chat, so the user picks another one in the header
+instead.
 
 A stopped prompt closes its local stream and removes its notification and permission handlers immediately.
 The adapter keeps the session occupied until the remote prompt resolves or rejects: a second prompt or
@@ -155,8 +194,10 @@ that fails or completes silently is never automatically retried. Agents without 
 notifications can still describe the result through ordinary messages.
 
 The frontend pins ACP SDK **1.9.0**, which provides native compaction validation while retaining
-the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration;
-the CLI and backend keep their independent dependencies.
+the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration.
+The CLI pins its own copy at the same version, because older SDKs strip `clientCapabilities.session`
+during validation, and `acp serve` could not see that the app displays compaction. The backend keeps
+its independent dependency.
 
 ## Transport routing
 
@@ -222,15 +263,17 @@ The iroh transport ([src/acp/iroh/iroh-transport.ts](../../../src/acp/iroh/iroh-
 
 ### Two trust layers
 
-A bridge admits a peer whose handshake-authenticated NodeId is in **either** place
+An updated CLI bridge admits a peer whose handshake-authenticated NodeId is in **either** place
 ([cli/src/iroh/bridge.ts](../../../cli/src/iroh/bridge.ts), `isConnectionAllowed`):
 
-| Layer                    | Source                                                          | Notes                                                                                                                                                                           |
-| ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account allowlist        | `GET /v1/devices/allowlist`, fetched with the stored credential | The trusted, non-revoked NodeIds of the account the CLI is logged in to. Cached in memory, refreshed on a 45s heartbeat. Checked first, and short-circuits.                     |
-| Manual `iroh allow` file | A newline-delimited NodeId list                                 | Mandatory for Standalone (no account), cross-account, and CI use. When the CLI has no credential the account layer is simply absent and the bridge falls back without erroring. |
+| Layer                    | Source                                                          | Notes                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account allowlist        | `GET /v1/devices/allowlist`, fetched with the stored credential | Admits only trusted, non-revoked `normal` app devices on the account. Bridge rows remain listed for self-revocation. Cached in memory, refreshed on a 45s heartbeat. Checked first, and short-circuits.        |
+| Manual `iroh allow` file | A newline-delimited NodeId list                                 | Mandatory for another CLI's bridge identity, Standalone (no account), cross-account, and CI use. When the CLI has no credential the account layer is simply absent and the bridge falls back without erroring. |
 
-#### Self-enrollment: no manual `iroh allow` for your own machines
+The server lists bridge rows apart, in `bridgeNodeIds`, so no CLI version admits them. A CLI from before that split reads only `nodeIds`, does not find its own row there, and turns account auto-trust off until it is upgraded and restarted; its manual `iroh allow` file keeps working.
+
+#### Self-enrollment: no manual `iroh allow` for your own app devices
 
 - `ensureSelfEnrollment` ([src/lib/iroh-enrollment.ts](../../../src/lib/iroh-enrollment.ts)) posts the
   app's dialer NodeId to `POST /v1/devices/me/node-id`, which pins the write to the session's bound
@@ -239,8 +282,10 @@ A bridge admits a peer whose handshake-authenticated NodeId is in **either** pla
 - Best-effort: the transport awaits it before dialling but it warns rather than rejects, and the
   add-agent panel posts through `fireAndForgetSelfEnrollment`, so a failure never blocks the add.
   Manual pairing is the fallback.
-- The bridge registers symmetrically via `POST /v1/devices/bridge`, creating a
-  `device_type = 'bridge'` row named after the host. Subject to the per-account device cap (422), and
+- The bridge registers via `POST /v1/devices/bridge`, creating a
+  `device_type = 'bridge'` row named after the host. Updated CLI bridges use it for self-revocation
+  only, because registration accepts an account credential with no device-bound session.
+  Registration is subject to the per-account device cap (422) and
   refuses to resurrect a revoked identity (409, surfaced as `BridgeDeviceRevokedError` telling the
   user to remove it in Settings → Devices). Lifecycle:
   [powersync-account-devices.md](powersync-account-devices.md).
@@ -294,16 +339,19 @@ cleared secret.
 
 Visibility settings ([backend/src/config/settings.ts](../../../backend/src/config/settings.ts)):
 
-| Env                      | Effect                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered.                                                             |
-| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                   |
-| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list. |
+| Env                      | Effect                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered. Also filters Haystack pipelines, by slug, in the org resources and the socket. |
+| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                                      |
+| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list.                    |
 
 Providers live in a module-level registry
 ([backend/src/agents/discovery.ts](../../../backend/src/agents/discovery.ts)). Registration is
-side-effectful (`createHaystackRoutes()` registers during construction) and idempotent on `id`, so
-HMR and repeated test setup cannot double-register. A provider whose `list()` throws is logged and
+side-effectful (`createHostedAgentRoutes()` registers during construction) and idempotent on `id`, so
+HMR and repeated test setup cannot double-register. Haystack no longer registers one: its pipelines
+reach the app as org agents only, since `composeAllAgents` doesn't dedupe and a pipeline would list
+twice. Until a device's first discovery refresh prunes its old `agents_system` row, it can still show
+twice; a thread resolves to the first match, on the same URL. A provider whose `list()` throws is logged and
 skipped.
 
 `buildWebSocketUrl` derives descriptor scheme and host from `x-forwarded-proto` /
@@ -312,9 +360,12 @@ skipped.
 
 ### Haystack / Deepset
 
-One of the two managed-agent providers today, alongside the hosted agent below. Each entry in the `HAYSTACK_PIPELINES` JSON array becomes a
-`managed-acp` descriptor pointing at `/v1/haystack/ws?pipeline=<id>`
-([backend/src/haystack/](../../../backend/src/haystack)):
+One of the two server-run agents today, alongside the hosted agent below. Each entry in the
+`HAYSTACK_PIPELINES` JSON array is imported once, at boot, as an `org_agent` row with
+`origin = 'deployment'` on the Haystack deployment connection
+([backend/src/org/deployment-import.ts](../../../backend/src/org/deployment-import.ts)), and the
+member's app gets it from `GET /v1/org/resources` as a `managed-acp` agent pointing at
+`/v1/haystack/ws?pipeline=<id>` ([backend/src/haystack/](../../../backend/src/haystack)):
 
 ```json
 [
@@ -330,16 +381,28 @@ One of the two managed-agent providers today, alongside the hosted agent below. 
 
 The three id-like fields are not interchangeable:
 
-| Field          | Is                                                            |
-| -------------- | ------------------------------------------------------------- |
-| `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS` |
-| `pipelineName` | The Deepset URL slug                                          |
-| `pipelineId`   | The Deepset UUID                                              |
+| Field          | Is                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS`. Also the `org_agent` id and `deployment_key` |
+| `pipelineName` | The Deepset URL slug                                                                                        |
+| `pipelineId`   | The Deepset UUID                                                                                            |
 
-**Parsing is fail-soft.** A missing, empty, malformed-JSON or schema-mismatched value yields zero
-descriptors with a WARN log and no error ([provider.ts](../../../backend/src/haystack/provider.ts));
-throwing would fail discovery for unrelated providers too. If pipelines do not appear, check the log
-for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatch` first.
+- **Imported per pipeline.** The import is keyed by `deployment_key` = `id`, and the unique index
+  counts soft-deleted rows, so an entry added later is imported on the next boot. A changed entry, or
+  one whose row was removed, leaves the stored row alone and logs `deployment_pipeline_ignored`; an
+  entry dropped from the list is silent. The row's id is the slug,
+  so `chat_threads.agent_id` from before the import still resolves. `pipelineName`, `pipelineId`
+  and `supportedContent` live in the row's `config` (`OrgDeploymentAgentConfig`), and the category
+  is `extensible`, so the member's skills reach it as they did before.
+- **Every member, gated three ways.** A pipeline needs no grant. `listMemberAgents` lists it while
+  it is on, its connection is on and not removed, and `ENABLED_AGENTS` (not imported, so it keeps filtering every request) lets
+  its slug through. Admins switch pipelines in the Haystack connection's Pipelines section
+  (`/v1/admin/deployment-agents`).
+- **Parsing is fail-soft.** A missing, empty, malformed-JSON or schema-mismatched value imports
+  nothing, with a WARN log and no error
+  ([provider.ts](../../../backend/src/haystack/provider.ts)). If pipelines do not appear, check the
+  log for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatch` first, then
+  for `deployment_pipeline_skipped`, which means no live Haystack connection exists.
 
 #### The `WS /v1/haystack/ws` wire
 
@@ -347,16 +410,28 @@ for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatc
 half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
 ([sse-parser.ts](../../../backend/src/haystack/sse-parser.ts)).
 
-- Auth is the same bearer subprotocol the client attaches, validated in `open()` rather than
-  `beforeHandle`: Bun's adapter can invoke `beforeHandle` more than once per upgrade, `open()` runs
-  exactly once per accepted socket.
+- Auth uses the same bearer subprotocol the client attaches. The first validation runs in `open()`
+  rather than `beforeHandle`: Bun's adapter can invoke `beforeHandle` more than once per upgrade.
+  Sockets using the same bearer in one backend process share a successful session check for at most
+  one second on inbound frames. A forced database poll every five seconds ignores that short cache,
+  including while idle or streaming. Revocation closes all sockets for that bearer and aborts active
+  Deepset work. Inbound and server-initiated traffic may pass for up to five seconds after revocation,
+  plus lookup and close time. Checks do not refresh session expiry, and individual SSE chunks do not
+  trigger database lookups. A lookup that fails, for example while the database restarts, is not a
+  revocation: only the handshake that made it is refused with `1013`, and live sockets keep their last
+  result until a lookup succeeds or finds the session gone.
+- After auth, `open()` resolves the slug: `ENABLED_AGENTS` must allow it, the deployment agent and
+  its connection must be live and on (`findUsableDeploymentAgent`), and `canUseOrgResource` must
+  find a member with access. Every refusal closes `4001 unknown pipeline`. The server then gets the
+  connection's URL, workspace and key; an open socket keeps the key it opened with, and the next
+  socket picks up a change.
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
 
 #### `GET /v1/haystack/files/:fileId`
 
-Proxies Deepset file downloads with the server-side workspace key, streaming the body straight
-through. File ids are constrained to `^[\w-]+$` before the upstream call. An upstream 401/403
+Proxies Deepset file downloads with the stored Haystack connection's workspace and key, read per
+request, streaming the body straight through. A connection that is off or removed answers 503. File ids are constrained to `^[\w-]+$` before the upstream call. An upstream 401/403
 becomes a 502: it means a misconfigured server key, and passing it through would send the client to
 re-authenticate for no reason.
 
@@ -385,13 +460,103 @@ again. The operator's view is in
 The hosted agent takes no attachments for now: the composer hides the attach action and ignores
 dropped and pasted files (`agentAcceptsAttachments`), files queued before the chat moved onto it stay
 visible but hold the send until they are removed, and the adapter replaces any file already in
-the history (a chat that switched agents) with one "could not be delivered" note per user turn. Its
-threads are created with `isEncrypted` 0: the content reaches the backend unencrypted, so the thread
-is never a private chat, and the private-chat model lock is skipped while the hosted agent answers.
-When the built-in takes such a thread over, its model is swapped for one that fits the lock (see
-`resolveSessionModel` in [chat-runtime.md](chat-runtime.md)).
-Moving an existing private chat onto it, or onto any ACP agent, asks the user first
-([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
+the history (a chat that switched agents) with one "could not be delivered" note per user turn. The
+content reaches the backend unencrypted. Any chat can move onto it, or onto any ACP agent, without a
+confirmation ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
+
+## Org agents
+
+An org admin registers ACP agents in the admin Agents screen and grants each one to groups
+([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). A member sees an org agent only
+while a grant reaches one of their groups; a deployment (Haystack) agent is open to every member,
+while it and its connection are on and `ENABLED_AGENTS` allows it.
+
+On the device the rows live in `org_agents` ([src/dal/org-agents.ts](../../../src/dal/org-agents.ts))
+and join the agent list between the system agents and the member's own. `isAgentActive` rereads
+the row before every connect and send, so an agent whose grant was removed stops at the next
+refresh, even in an open chat. A refresh that changes the URL or category of an agent still listed
+clears its threads' ACP sessions and disposes its adapter
+([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). Each row carries its
+`origin`, `admin` or `deployment`, which labels it an organization or a deployment agent. An
+agent the reply no longer gives has its adapter disposed but keeps its sessions, as a removed system
+agent does: `chat_threads` is synced, and turning an agent off for a minute must not end its chats
+on every device. Only the tab that ran the refresh disposes; another tab's warm adapter closes on
+its own, and its next connect or send is refused by the missing row. For an agent that stays listed but whose
+URL changed, another tab keeps its adapter on the old URL until its own refresh or close, which is
+accepted because an admin chose that URL. Sign-out
+and a 401 empty the local tables and dispose the adapters, and leave the sessions alone too.
+
+### Sealed and extensible
+
+An org agent's `category` decides what of the member's it gets, read fresh from `org_agents` when
+each session starts and on each turn, so an admin's change applies to the next session:
+
+- **Sealed:** none of the member's skills. No wire skills or fallback disclosure at session time
+  (`connect.ts`), no forced `/slug` instructions (`chat-instance.ts`), and the composer offers no
+  skills, skills bar or highlight; the agent's own commands stay in the slash menu.
+- **Extensible:** the member's own enabled skills, as any external ACP agent gets them. Org skills
+  are for the built-in agent only and never reach it.
+- Either way, no MCP servers: `session/new` always sends `mcpServers: []`.
+- Either way, the chat's project context: a chat in a project sends its instructions and knowledge
+  to the agent (`resolveAcpProjectSection` in `chat-instance.ts`), sealed or not. That is context
+  the member chose for the chat, not a skill, so the category doesn't gate it.
+
+### The save-time probe
+
+Registering an agent, a save that changes its URL, and "Check again" run `probeOrgAgent`
+([backend/src/org/agent-probe.ts](../../../backend/src/org/agent-probe.ts)): connect, `initialize`,
+`session/new`, close. A failed probe refuses the save. The write checks under the row lock that the
+probed URL is still the agent's, and refuses with `ORG_AGENT_CHANGED` when another save changed it,
+so the stored capabilities snapshot is always one the agent's URL gave.
+
+- The URL is resolved with `validateAndPin`, so a host that resolves to a private or internal
+  address is refused (`ORG_URL_BLOCKED`). The socket dials the pinned IP with the real `Host`
+  (port included) and the real name for TLS. Plain `ws://` loopback is dialled as is, in
+  development and tests only.
+- One 30-second deadline covers the DNS lookup through `session/new`. The deadline and every refusal
+  drop the connection at once (`terminate()`), so a peer that ignores a close frame can't keep
+  streaming; only a full handshake ends with `close(1000)`.
+- The agent's frames are checked before the ACP SDK sees them: text JSON-RPC only, at most 64
+  frames and 1 MiB per probe, 256 KiB per frame. The agent's own requests are answered by the probe
+  (cancelled, or method not found).
+- The probe offers no `permessage-deflate`, so those budgets count bytes as they arrive rather than
+  an inflated copy. They still run only once Bun has buffered a whole message, and Bun's client has
+  no maximum payload, so one uncompressed message can reach Bun's own ceiling (about 128 MiB)
+  before the probe refuses it. The 1 MiB is a bound on what the probe keeps, not on what Bun
+  allocates.
+- No error quotes the URL or the agent's text.
+- `session/new` creates a real session on the agent each time. ACP v1 has no call to close it.
+- The pinned `wss` path is tested against a local TLS server with a certificate generated at test
+  time (`agent-probe.test.ts`). If a Bun upgrade breaks dialling an IP with `Host` and
+  `tls.serverName`, the probe fails closed (`ORG_AGENT_UNREACHABLE`). The fallback is then to keep
+  the address check but dial the host name, which reopens the DNS-rebinding gap the relay has.
+
+### The relay check
+
+A member's `remote-acp` dial goes through `/v1/proxy/ws` on web, and on desktop with Use Cloud
+Proxy on. Before it dials, the relay asks a target guard
+([backend/src/org/agent-relay.ts](../../../backend/src/org/agent-relay.ts)): a target that matches a
+live admin agent's URL (`isSameOrgUrl`, after dropping credentials, query and fragment) is refused
+with close code 4003 unless the agent is enabled and granted to one of the member's groups. The
+refusal is recorded as `org_resource.access_denied`, within a per-caller budget. A guard that
+throws closes with 1011 and dials nothing. A personal agent at the same URL is refused too: it is
+the same agent.
+
+### Limits
+
+The relay check is a guard on the default path, not a security boundary. These reach the agent
+without it:
+
+- A different spelling of the URL: an extra path segment, a percent-encoded or recased path, a
+  trailing dot on the host, an IP address, another host name for the same server.
+- Desktop with Use Cloud Proxy off, and loopback, which dial directly.
+- Any other ACP client.
+
+An open relay is not cut when a grant is removed; only the next connect is refused. An agent on a
+private network can't be registered, because the probe refuses private addresses; that holds at save
+time only, since the relay's own dial checks the host name, not what it resolves to. Only the
+agent's own auth can refuse the paths above, and org agents behind a secret are not supported.
+Do not read `org_resource.access_denied` as proof that no member without a grant reached an agent.
 
 ## Where the code lives
 

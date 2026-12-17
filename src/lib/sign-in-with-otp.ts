@@ -3,8 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { AuthClient } from '@/contexts'
-import { authRequestHeaders } from '@/contexts/auth-context'
+import { authRequestHeaders, requestSyncOnSignIn } from '@/contexts/auth-context'
 import { challengeTokenHeader } from '@/lib/constants'
+import { bindSignedInAccount } from '@/lib/local-data-owner'
 import { markOnboardedForReturningUser } from '@/lib/returning-user-onboarding'
 
 type SignInWithOtpArgs = {
@@ -16,6 +17,7 @@ type SignInWithOtpArgs = {
    */
   challengeToken?: string
   signal?: AbortSignal
+  onSyncSignIn?: () => void
   /** The credentials were accepted; cancellation can no longer undo this sign-in. */
   onAuthenticated?: () => void
 }
@@ -38,14 +40,16 @@ type SignInWithOtpArgs = {
  */
 export const signInWithOtp = async (
   authClient: AuthClient,
-  { email, otp, challengeToken, signal, onAuthenticated }: SignInWithOtpArgs,
+  { email, otp, challengeToken, signal, onSyncSignIn, onAuthenticated }: SignInWithOtpArgs,
 ): Promise<Awaited<ReturnType<AuthClient['signIn']['emailOtp']>>> => {
   signal?.throwIfAborted()
+  const previousUser = authClient.$store.atoms.session.get().data?.user
   const result = await authClient.signIn.emailOtp({
     email,
     otp,
     fetchOptions: {
       signal,
+      ...(onSyncSignIn && { onRequest: requestSyncOnSignIn(onSyncSignIn) }),
       ...(challengeToken === undefined
         ? {}
         : { headers: authRequestHeaders({ [challengeTokenHeader]: challengeToken }) }),
@@ -56,6 +60,8 @@ export const signInWithOtp = async (
   })
 
   if (!result.error) {
+    // Bind before the session listeners hear of it: they refetch the session on a timer.
+    bindSignedInAccount(result.data?.user, previousUser)
     onAuthenticated?.()
     // Success has already committed through the auth hooks. Finish housekeeping
     // even when that successful sign-in removes this form from the page.

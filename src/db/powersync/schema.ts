@@ -56,6 +56,22 @@ export const localOnlyTables = {
     tableDefinition: tables.agentsSecretsTable,
     options: { localOnly: true },
   } satisfies DrizzleTableWithPowerSyncOptions,
+  org_policies: {
+    tableDefinition: tables.orgPoliciesTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_mcp_servers: {
+    tableDefinition: tables.orgMcpServersTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_skills: {
+    tableDefinition: tables.orgSkillsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_agents: {
+    tableDefinition: tables.orgAgentsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
 }
 
 /**
@@ -64,6 +80,14 @@ export const localOnlyTables = {
 export const drizzleSchema = {
   ...syncedTables,
   ...localOnlyTables,
+  models: {
+    tableDefinition: tables.modelsTable,
+    options: { trackMetadata: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  provider_connections: {
+    tableDefinition: tables.providerConnectionsTable,
+    options: { trackMetadata: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
 }
 
 /**

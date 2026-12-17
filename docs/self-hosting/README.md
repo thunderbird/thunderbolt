@@ -2,8 +2,6 @@
 
 Thunderbolt runs entirely on infrastructure you control, with no vendor control plane to call home to. Traffic leaves your network to reach the AI providers you configure and a short list of feature endpoints, every one of which is listed in [Requirements](./requirements.md).
 
-> **Evaluation.** Thunderbolt has not completed a security audit. Deploy it for evaluation and internal testing, not yet for production.
-
 ## Pick a deployment path
 
 | Path                                  | What it takes                                                                                                            | How it scales                                                             | Good for                                                                |
@@ -22,6 +20,8 @@ For a public deployment where visitors chat anonymously with one hosted agent, a
 
 The app is the chat interface, served to a browser as a static site. The API behind it handles sign-in, authorizes each device for sync, fetches link previews, runs web search, and makes the outbound calls to AI providers.
 
+The admin server serves the organization admin screens' API (members, groups, sign-in methods, the audit log) from a second process that should be reachable only from your private network; see [Admin server](./configuration.md#admin-server).
+
 Three more pieces run alongside them. PostgreSQL holds accounts, sessions, and the server-side copy of synced data. PowerSync keeps every signed-in device holding the same data and streams changes as they happen; it is part of the stack and needs no external service. Keycloak, the identity provider, arrives preloaded with a realm and a demo user, so sign-in works on first boot.
 
 Only the database and the identity provider can be replaced. Any OIDC or SAML identity provider can stand in for Keycloak. The database can be replaced on Docker Compose: drop the bundled PostgreSQL and point `DATABASE_URL` at a managed service such as Amazon RDS, after creating the replication role and publication the sync service needs. That value is written into `deploy/docker-compose.yml` rather than read from `deploy/.env`, so it has to be changed in the compose file. The Kubernetes chart and the AWS project do not offer that; both always run the PostgreSQL they deploy.
@@ -37,7 +37,7 @@ Each user's device keeps its own local database and reads and writes there first
 | Setting               | Default                                                                                                                                                                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Sign-in               | OIDC through the bundled Keycloak. SAML is also supported: switch `AUTH_MODE` to `saml` and supply your provider's details.                                                                                                                                  |
-| Identity realm        | `thunderbolt`, imported the first time Keycloak boots.                                                                                                                                                                                                       |
+| Identity realm        | `thunderbolt`, imported the first time Keycloak boots, with self-registration turned off.                                                                                                                                                                    |
 | Demo user             | `demo@thunderbolt.io` / `demo`                                                                                                                                                                                                                               |
 | Keycloak admin        | `admin` / `admin` on every path, AWS included. Set `keycloakAdminPassword` before anyone can reach the deployment.                                                                                                                                           |
 | Analytics             | Off unless configured. Users can turn off app analytics; backend inference analytics remain enabled when PostHog is configured.                                                                                                                              |
@@ -52,6 +52,7 @@ Each user's device keeps its own local database and reads and writes there first
 - TLS certificates, because anything other than `localhost` must be served over HTTPS. Issue them with cert-manager on Kubernetes, AWS Certificate Manager on AWS, or your own certificate authority.
 - Access to at least one model, whether a provider key set on the server, a key each user adds in the app, or a local endpoint such as Ollama or llama.cpp.
 - `BETTER_AUTH_SECRET` to sign sessions, generated with `openssl rand -hex 32`. Compose and Kubernetes refuse to start without it. The AWS path does not: leave `betterAuthSecret` unset and it falls back to a fixed value published in this repository.
+- `SECRETS_ENCRYPTION_KEY` to encrypt stored provider keys and SSO client secrets, generated with `openssl rand -base64 32`. The API refuses to start without it, and Pulumi generates one per stack. Back it up with your database.
 - `POWERSYNC_JWT_SECRET`, 32 characters or more, required once sync is turned on. The API and the sync service must be given the same value.
 
 [Requirements](./requirements.md) has the detail behind each of these: sizing per service, database prerequisites, ports, and the outbound addresses to allow through a firewall.

@@ -12,21 +12,28 @@
 
 import type { AgentHarnessEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import { detectAppVersionRejection, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import {
   attachRenderer,
+  compactingStatusText,
+  formatCompactionOutcomeLine,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
-  sanitizeTerminalText,
   statusLadderMessage,
   type ToolResultPreview,
   workingStatusText,
 } from './render.ts'
-import { assistantMessage, assistantUpdate, rendererEvents } from './test-fixtures.ts'
+import { compactionCancelledText } from '../agent/compaction-text.ts'
+import type { ProviderStatus } from '../provider-runtime/types.ts'
+import { assistantMessage, assistantUpdate, compactionEvents, rendererEvents } from './test-fixtures.ts'
 
 /** A Pi tool result carrying a single text content block. */
 const textResult = (text: string): ToolResultPreview => ({ content: [{ type: 'text', text }] })
+
+const signedIn = (): ProviderStatus => 'authenticated'
 
 test('status ladder derives working, reasoning, and reassurance from an injected clock', () => {
   const startedAt = 1_000
@@ -42,7 +49,7 @@ describe('attachRenderer — prompt status', () => {
     const events = rendererEvents()
     const stdout: string[] = []
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: (text) => stdout.push(text) },
       stderr: { isTTY: true, write: (text) => stderr.push(text) },
     })
@@ -75,7 +82,7 @@ describe('attachRenderer — prompt status', () => {
     const events = rendererEvents()
     const stdout: string[] = []
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: (text) => stdout.push(text) },
       stderr: { isTTY: true, write: (text) => stderr.push(text) },
     })
@@ -90,7 +97,7 @@ describe('attachRenderer — prompt status', () => {
   test('does not print status when stderr is redirected', () => {
     const events = rendererEvents()
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: () => {} },
       stderr: { isTTY: false, write: (text) => stderr.push(text) },
     })
@@ -116,7 +123,7 @@ describe('attachRenderer — prompt status', () => {
     for (const terminalEvent of terminalEvents) {
       const events = rendererEvents('anthropic-profile')
       const stderr: string[] = []
-      attachRenderer(events.runtime, {
+      attachRenderer(events.runtime, signedIn, {
         stdout: { write: () => {} },
         stderr: { isTTY: true, write: (text) => stderr.push(text) },
       })
@@ -131,56 +138,31 @@ describe('attachRenderer — prompt status', () => {
       }
     }
   })
+
+  test('reads the account status when a managed turn errors', () => {
+    const events = rendererEvents('thunderbolt')
+    const stderr: string[] = []
+    let accountStatus: ProviderStatus = 'authenticated'
+    attachRenderer(
+      events.runtime,
+      () => accountStatus,
+      { stdout: { write: () => {} }, stderr: { isTTY: false, write: (text) => stderr.push(text) } },
+    )
+    const turnEnd: AgentHarnessEvent = {
+      type: 'turn_end',
+      message: { ...assistantMessage(), stopReason: 'error', errorMessage: '401 status code (no body)' },
+      toolResults: [],
+    }
+
+    accountStatus = 'authentication required'
+    events.emit(turnEnd)
+
+    expect(stderr.join('')).toContain('Session expired')
+    expect(stderr.join('')).toContain('run /login to sign in again')
+  })
 })
 
-describe('sanitizeTerminalText — control-sequence stripping', () => {
-  test('strips an OSC 52 clipboard-write sequence', () => {
-    const result = sanitizeTerminalText('safe\x1b]52;c;aGVsbG8=\x07 after')
-    expect(result).toBe('safe after')
-    expect(result).not.toContain('\x1b')
-  })
-
-  test('strips a CSI cursor-move sequence', () => {
-    expect(sanitizeTerminalText('a\x1b[2J\x1b[1;1Hb')).toBe('ab')
-  })
-
-  test('strips an OSC window-title-set sequence (BEL-terminated)', () => {
-    expect(sanitizeTerminalText('\x1b]0;pwned\x07home')).toBe('home')
-  })
-
-  test('strips an OSC sequence terminated by ST (ESC backslash)', () => {
-    expect(sanitizeTerminalText('\x1b]8;;http://evil\x1b\\link')).toBe('link')
-  })
-
-  test('strips an SGR color sequence embedded mid-string', () => {
-    expect(sanitizeTerminalText('red\x1b[31mtext\x1b[0m!')).toBe('redtext!')
-  })
-
-  test('defangs a lone/unterminated ESC by dropping its introducer', () => {
-    // A split or truncated sequence loses its ESC, leaving inert printable text.
-    expect(sanitizeTerminalText('oops\x1b')).toBe('oops')
-    expect(sanitizeTerminalText('oops\x1b[2')).toBe('oops2')
-  })
-
-  test('strips a raw C1 control byte (single-byte CSI introducer)', () => {
-    expect(sanitizeTerminalText('a\x9bb')).toBe('ab')
-  })
-
-  test('strips lone C0 control bytes but preserves tab and newline', () => {
-    expect(sanitizeTerminalText('a\x00\x07b\tc\nd')).toBe('ab\tc\nd')
-  })
-
-  test('leaves ordinary text untouched', () => {
-    expect(sanitizeTerminalText('plain text, no escapes 123')).toBe('plain text, no escapes 123')
-  })
-
-  test('strips a run of unterminated OSC introducers without leaving an ESC', () => {
-    // The OSC body is a negated class, so each bare introducer degrades via the
-    // lone-ESC fallback instead of rescanning to the end (keeps the pass linear).
-    const result = sanitizeTerminalText('\x1b]'.repeat(500) + 'tail')
-    expect(result).toBe('tail')
-  })
-
+describe('tool formatters — control-sequence stripping', () => {
   // These assert the untrusted payload is gone, not the absence of all ESC: the
   // app's own color SGR (added by gray() under a TTY) is intentionally kept.
   test('flows through formatToolEnd so hostile tool output cannot spoof the terminal', () => {
@@ -266,10 +248,32 @@ describe('formatToolEnd — result preview', () => {
   })
 })
 
+describe('formatTurnError — backend version rejection', () => {
+  afterEach(resetAppVersionRejectionForTesting)
+
+  test('stays quiet, leaving the explanation and update offer to the entrypoint', async () => {
+    const rejection = await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+    const message: AgentMessage = {
+      ...assistantMessage(),
+      stopReason: 'error',
+      errorMessage: `426 ${rejection?.message}`,
+    }
+
+    expect(formatTurnError(message, 'thunderbolt', 'authentication required')).toBeUndefined()
+  })
+
+  test('leaves an unrelated provider error alone after a rejection', async () => {
+    await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+    const message: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage: 'rate limited' }
+
+    expect(formatTurnError(message, 'anthropic-profile', 'authenticated')).toContain('rate limited')
+  })
+})
+
 describe('formatTurnError — error gate', () => {
   test('an errored turn returns its detail message', () => {
     const message = { stopReason: 'error', errorMessage: 'rate limited' } as unknown as AgentMessage
-    const line = formatTurnError(message, 'thunderbolt')
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
     expect(line).toContain('rate limited')
     expect(line).toContain('retry the message — it is kept in history (↑)')
   })
@@ -281,9 +285,9 @@ describe('formatTurnError — error gate', () => {
       errorMessage: 'network authentication unreachable',
     }
     const expired: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage: 'stored session expired' }
-    const networkError = formatTurnError(network, 'anthropic-profile')
-    const accountError = formatTurnError(expired, 'thunderbolt')
-    const byokError = formatTurnError(expired, 'anthropic-profile')
+    const networkError = formatTurnError(network, 'anthropic-profile', 'authenticated')
+    const accountError = formatTurnError(expired, 'thunderbolt', 'authentication required')
+    const byokError = formatTurnError(expired, 'anthropic-profile', 'authentication required')
 
     expect(networkError).toContain('check your connection — your message is kept in history (↑)')
     expect(networkError).toContain('network authentication unreachable')
@@ -296,12 +300,26 @@ describe('formatTurnError — error gate', () => {
     )
   })
 
+  test.each([
+    ['a provider 401 the backend relays', '401 "Unauthorized"'],
+    ['an origin check 403', '403 status code (no body)'],
+    ['an auth-worded provider error', 'stored session expired'],
+  ])('a managed turn keeps the session and shows the detail for %s', (_case, errorMessage) => {
+    const message: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage }
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
+
+    expect(line).toContain(errorMessage)
+    expect(line).toContain('retry the message — it is kept in history (↑)')
+    expect(line).not.toContain('Session expired')
+    expect(line).not.toContain('run /login')
+  })
+
   test('an errored turn strips terminal control sequences from provider detail', () => {
     const message = {
       stopReason: 'error',
       errorMessage: 'upstream\x1b]52;c;cHduZWQ=\x07\x1b[2J failed',
     } as unknown as AgentMessage
-    const line = formatTurnError(message, 'thunderbolt')
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
 
     expect(line).toContain('upstream failed')
     expect(line).not.toContain('52;')
@@ -310,11 +328,104 @@ describe('formatTurnError — error gate', () => {
 
   test('an errored turn with no message uses a generic detail', () => {
     const message = { stopReason: 'error' } as unknown as AgentMessage
-    expect(formatTurnError(message, 'thunderbolt')).toContain('the request failed')
+    expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toContain('the request failed')
   })
 
   test('a non-error turn returns undefined', () => {
     const message = { stopReason: 'endTurn' } as unknown as AgentMessage
-    expect(formatTurnError(message, 'thunderbolt')).toBeUndefined()
+    expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toBeUndefined()
+  })
+})
+
+describe('compaction rendering', () => {
+  test('status ladder names the compaction phase with its elapsed time', () => {
+    expect(statusLadderMessage(1_000, 6_000, 'compacting')).toBe(`${compactingStatusText} 5s`)
+  })
+
+  test('renders a cancelled compaction with the shared text', () => {
+    expect(formatCompactionOutcomeLine({ kind: 'cancelled', text: compactionCancelledText })).toContain(
+      compactionCancelledText,
+    )
+  })
+
+  test('plain renderer shows compaction status on a TTY and notes only automatic runs', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    const stderr: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: true, write: (text) => stderr.push(text) },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'manual')
+    expect(stderr.join('')).toContain(compactingStatusText)
+    events.emitCompaction(compactionEvents.compacted, 'manual')
+    expect(stderr.at(-1)).toContain('\x1b[2K')
+    expect(stdout).toEqual([])
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.compacted, 'automatic')
+    expect(stdout.join('')).toContain('earlier conversation was summarized')
+    // The turn carries on, so its status comes back until the model streams.
+    expect(stderr.at(-1)).toContain(workingStatusText)
+  })
+
+  test('plain renderer notes an automatic compaction that failed', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(stdout.join('')).toContain("earlier conversation couldn't be summarized: provider down")
+  })
+
+  test('plain renderer strips terminal escapes from an automatic compaction failure reason', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(
+      { status: 'failed', error: new Error('bad key\x1b]0;spoofed\x07'), rethrown: false },
+      'automatic',
+    )
+
+    const output = stdout.join('')
+    expect(output).toContain("couldn't be summarized: bad key")
+    expect(output).not.toContain('spoofed')
+  })
+
+  test('plain renderer leaves a rethrown automatic failure to the turn error', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction({ ...compactionEvents.failed, rethrown: true }, 'automatic')
+
+    expect(stdout.join('')).not.toContain("couldn't be summarized")
+  })
+
+  test('plain renderer writes no notice when an automatic compaction is cancelled', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.cancelled, 'automatic')
+
+    expect(stdout).toEqual([])
   })
 })

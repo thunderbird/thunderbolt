@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { promises as dnsPromises } from 'node:dns'
+import type { LookupFunction } from 'node:net'
 import { isPrivateOrInternalAddress, parseIpAddress } from '@shared/ip-classification'
 
 /** DNS lookup used by URL validation. Shape mirrors `dns.promises.lookup(host, { all: true })`.
@@ -72,11 +73,62 @@ export class BlockedUrlError extends Error {}
 /** A URL whose redirects run past the hop limit: a loop, which no retry escapes. */
 export class TooManyRedirectsError extends Error {}
 
+/**
+ * A hostname DNS answers does not exist (`ENOTFOUND`), as for an invented domain. A DNS timeout or a
+ * failing resolver is a different error, since the next try may succeed.
+ */
+export class UnresolvableHostError extends Error {}
+
+/** Look `hostname` up, reporting a domain that does not exist as `UnresolvableHostError`. */
+const lookupHost = async (hostname: string, dnsLookup: DnsLookup) => {
+  try {
+    return await dnsLookup(hostname)
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOTFOUND') {
+      throw new UnresolvableHostError(`${hostname} does not resolve`)
+    }
+    throw error
+  }
+}
+
 /** Permit one exact local proxy fixture only while the backend runs tests. */
 export const isAllowedTestProxyTarget = (url: URL): boolean =>
   process.env.NODE_ENV === 'test' &&
   (url.protocol === 'http:' || url.protocol === 'https:') &&
   (process.env.TEST_PROXY_ALLOWED_HOSTS ?? '').split(',').includes(url.host)
+
+/** The addresses `hostname` resolves to, refused with `BlockedUrlError` when any of them is private or internal. */
+const resolvePublicAddresses = async (hostname: string, dnsLookup: DnsLookup) => {
+  const addresses = await lookupHost(hostname, dnsLookup)
+  if (!addresses.length) {
+    throw new Error(`DNS resolution returned no addresses for ${hostname}`)
+  }
+  for (const { address } of addresses) {
+    const resolvedAddress = parseIpAddress(address)
+    if (!resolvedAddress) {
+      throw new BlockedUrlError(`Blocked: ${hostname} resolves to invalid IP address ${address}`)
+    }
+    if (isPrivateOrInternalAddress(resolvedAddress)) {
+      throw new BlockedUrlError(`Blocked: ${hostname} resolves to private/internal address ${address}`)
+    }
+  }
+  return addresses
+}
+
+/**
+ * A `lookup` for `node:http(s)` requests that refuses a host resolving to a private or internal address, so the
+ * socket opens only to an address that passed the check. Node skips `lookup` for an IP-literal host, so the caller
+ * checks that one itself.
+ */
+export const createPublicOnlyLookup =
+  (dnsLookup: DnsLookup = defaultDnsLookup): LookupFunction =>
+  (hostname, options, callback) => {
+    resolvePublicAddresses(hostname, dnsLookup).then(
+      (addresses) =>
+        options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family),
+      (error: Error) => callback(error, ''),
+    )
+  }
 
 /** Bun-specific `fetch` TLS options for a pinned request. */
 export type PinnedTls = { serverName: string }
@@ -118,20 +170,7 @@ export const validateAndPin = async (
     return [parsed.toString(), new Headers(extraHeaders), undefined]
   }
 
-  const addresses = await dnsLookup(hostname)
-  if (!addresses.length) {
-    throw new Error(`DNS resolution returned no addresses for ${hostname}`)
-  }
-
-  for (const { address } of addresses) {
-    const resolvedAddress = parseIpAddress(address)
-    if (!resolvedAddress) {
-      throw new BlockedUrlError(`Blocked: ${hostname} resolves to invalid IP address ${address}`)
-    }
-    if (isPrivateOrInternalAddress(resolvedAddress)) {
-      throw new BlockedUrlError(`Blocked: ${hostname} resolves to private/internal address ${address}`)
-    }
-  }
+  const addresses = await resolvePublicAddresses(hostname, dnsLookup)
 
   const pinnedUrl = new URL(parsed.toString())
   const resolvedIp = addresses[0].address

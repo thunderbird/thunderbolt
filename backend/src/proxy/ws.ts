@@ -3,25 +3,29 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { authorizeWsBearer } from '@/auth/ws-bearer-auth'
+import { createWsSessionGuard } from '@/auth/ws-bearer-auth'
 import { isPrivateAddress } from '@/utils/url-validation'
+import { isBoundedWsJson } from '@/utils/ws-message'
 import { wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { Elysia, type AnyElysia } from 'elysia'
 import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } from './observability'
 
 const targetPrefix = 'tbproxy.target.'
 
-const queueBytes = 256 * 1024
+export const preConnectQueueBytes = 256 * 1024
 const queueMessages = 64
 
 /** Close codes used by the relay. */
 export const wsCloseCodes = {
+  /** Parsed JSON exceeded the serialization depth or work budget. */
+  messageTooLarge: 1009,
   /** Internal upstream error or upstream connection failed unexpectedly. */
   internalError: 1011,
   /** Subprotocol parsing/encoding error or non-wss target. */
   invalidSubprotocol: 4002,
-  /** Target URL has a scheme other than wss://. */
-  schemeRejected: 4003,
+  /** The target guard refused the user this target. The client treats 4003 as final. A target
+   *  other than `wss://` never gets this far: the upgrade answers it with a 400. */
+  forbidden: 4003,
   /** Pre-connect message queue exceeded byte or message budget. */
   queueOverflow: 4008,
 } as const
@@ -31,12 +35,16 @@ export const wsCloseCodes = {
  *  codes the proxy can't safely categorise — these emit without `error_type`,
  *  the same way HTTP 2xx/3xx responses do on the routes path. */
 export const classifyWsCloseCode = (code: number): ProxyErrorType | undefined => {
-  if (code === wsCloseCodes.invalidSubprotocol || code === wsCloseCodes.schemeRejected) {
+  if (code === wsCloseCodes.invalidSubprotocol) {
     return 'invalid_target'
   }
-  if (code === wsCloseCodes.queueOverflow) {
+  if (code === wsCloseCodes.forbidden) {
+    return 'auth_reject'
+  }
+  if (code === wsCloseCodes.queueOverflow || code === wsCloseCodes.messageTooLarge) {
     return 'cap_exceeded'
   }
+  // Also a target guard that threw: the relay can't tell that close from an upstream failure.
   if (code === wsCloseCodes.internalError) {
     return 'upstream_5xx'
   }
@@ -134,12 +142,13 @@ type RelayState = {
   pending: Array<string | ArrayBuffer | Uint8Array>
   pendingBytes: number
   closing: boolean
+  guard: ReturnType<typeof createWsSessionGuard> | null
 }
 
 /** Whether one more frame of `bytes` would push a pre-connect queue past its message or byte cap
  *  (shared with the Haystack route, which queues frames while its bearer check runs). */
 export const overflowsPreConnectQueue = (queue: { pending: { length: number }; pendingBytes: number }, bytes: number) =>
-  queue.pending.length + 1 > queueMessages || queue.pendingBytes + bytes > queueBytes
+  queue.pending.length + 1 > queueMessages || queue.pendingBytes + bytes > preConnectQueueBytes
 
 const messageByteLength = (msg: string | ArrayBuffer | Uint8Array): number => {
   if (typeof msg === 'string') {
@@ -152,6 +161,17 @@ const messageByteLength = (msg: string | ArrayBuffer | Uint8Array): number => {
 }
 
 const sharedEncoder = new TextEncoder()
+
+/**
+ * Decides whether a signed-in user may dial a target, once per connect. A refusal closes with
+ * `forbidden` and then runs `onRefused` (an audit write, say); its failure is logged and changes
+ * nothing. A guard
+ * that throws closes with `internalError`. Either way nothing is dialled.
+ */
+export type RelayTargetGuard = (
+  userId: string,
+  targetUrl: string,
+) => Promise<{ allowed: true } | { allowed: false; onRefused: () => Promise<void> }>
 
 export type WsConnectArgs = { targetUrl: string; callerProtocols: string[] }
 
@@ -230,6 +250,31 @@ const openUpstream = (
   }
 }
 
+/**
+ * Run the target guard. Fails closed: a guard that throws refuses with `internalError`. A refusal
+ * closes before `onRefused` runs, so a slow or failing audit write can't hold the socket open.
+ */
+const passesTargetGuard = async (
+  guard: RelayTargetGuard,
+  userId: string,
+  targetUrl: string,
+  refuse: (code: number, reason: string) => void,
+): Promise<boolean> => {
+  try {
+    const decision = await guard(userId, targetUrl)
+    if (decision.allowed) {
+      return true
+    }
+    refuse(wsCloseCodes.forbidden, 'forbidden')
+    await decision.onRefused().catch((error: unknown) => console.error('Relay refusal record failed', error))
+    return false
+  } catch (error) {
+    console.error('Relay target check failed', error)
+    refuse(wsCloseCodes.internalError, 'unavailable')
+    return false
+  }
+}
+
 /** Build the relay routes plugin. The websocket factory is injected so tests
  *  can stub the upstream connection.
  *
@@ -250,6 +295,8 @@ export const createUniversalProxyWsRoutes = (options: {
   wsFactory?: (url: string, protocols?: string[]) => WebSocket
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
+  /** Checked once per connect, after auth and before the dial. */
+  targetGuard?: RelayTargetGuard
 }) => {
   const { auth } = options
   const wsFactory = options.wsFactory ?? ((url, protocols) => new WebSocket(url, protocols))
@@ -317,25 +364,33 @@ export const createUniversalProxyWsRoutes = (options: {
         pending: [],
         pendingBytes: 0,
         closing: false,
+        guard: null,
       }
       extras.relay = state
       const refuse = (code: number, reason: string) => {
         state.closing = true
+        state.guard?.stop()
         state.pending = []
         state.pendingBytes = 0
+        if (state.upstream) {
+          safeWsClose(state.upstream)
+        }
         ws.close(code, reason)
       }
 
-      // Validate the bearer exactly once per accepted socket. The bearer rides
+      // Validate the bearer on open, then recheck the live session. The bearer rides
       // a `thunderbolt.bearer.<token>` subprotocol entry (browsers can't set
       // `Authorization` on `new WebSocket()`); it is verified via the same
       // Better Auth path REST uses (HMAC + DB lookup). Anonymous users are
       // rejected — they must never open a proxy WebSocket.
       const data = ws.data as unknown as { request?: Request }
       const subprotocolHeader = data.request?.headers.get('sec-websocket-protocol') ?? null
-      const authorization = await authorizeWsBearer(auth, subprotocolHeader)
+      state.guard = createWsSessionGuard(auth, subprotocolHeader, refuse)
+      const authorization = await state.guard.authorize()
       if (!authorization.ok) {
-        refuse(authorization.closeCode, authorization.closeReason)
+        if (!state.closing) {
+          refuse(authorization.closeCode, authorization.closeReason)
+        }
         return
       }
       const userId = authorization.user.id
@@ -365,21 +420,40 @@ export const createUniversalProxyWsRoutes = (options: {
         observedClose = null
       }
 
+      const refuseUnlessClosed = (code: number, reason: string) => {
+        if (!state.closing) {
+          refuse(code, reason)
+        }
+      }
+      if (
+        options.targetGuard &&
+        !(await passesTargetGuard(options.targetGuard, userId, targetUrl, refuseUnlessClosed))
+      ) {
+        state.guard.stop()
+        extras.observe()
+        return
+      }
+
       if (state.closing) {
-        // The client closed, or overflowed the queue, while the bearer check ran: log it, dial nothing.
+        // The client closed, or overflowed the queue, while the bearer or target check ran: log it, dial nothing.
+        state.guard.stop()
         extras.observe()
         return
       }
 
       const upstream = openUpstream(wsFactory, targetUrl, connectArgs.callerProtocols, ws)
       if (!upstream) {
+        state.guard.stop()
         return
       }
       state.upstream = upstream
 
-      upstream.addEventListener('open', () => {
+      upstream.addEventListener('open', async () => {
         if (state.closing) {
           upstream.close(1000)
+          return
+        }
+        if (!(await state.guard?.check()) || state.closing) {
           return
         }
         state.upstreamReady = true
@@ -391,6 +465,9 @@ export const createUniversalProxyWsRoutes = (options: {
       })
 
       upstream.addEventListener('message', (event: MessageEvent) => {
+        if (state.closing) {
+          return
+        }
         try {
           ws.send(event.data as never)
         } catch {
@@ -403,6 +480,7 @@ export const createUniversalProxyWsRoutes = (options: {
           return
         }
         state.closing = true
+        state.guard?.stop()
         safeWsClose(ws, relayCloseCode(event.code) ?? downstreamNoStatusCloseCode, event.reason || '')
       })
 
@@ -411,15 +489,34 @@ export const createUniversalProxyWsRoutes = (options: {
           return
         }
         state.closing = true
+        state.guard?.stop()
         safeWsClose(ws, wsCloseCodes.internalError, 'upstream error')
       })
     },
-    message(ws, message) {
+    async message(ws, message) {
       const state = wsExtras(ws).relay
       if (!state) {
         return
       }
       if (state.closing) {
+        return
+      }
+
+      if (
+        typeof message === 'object' &&
+        !isBoundedWsJson(message, state.upstreamReady ? undefined : preConnectQueueBytes - state.pendingBytes)
+      ) {
+        state.closing = true
+        state.pending = []
+        state.pendingBytes = 0
+        if (state.upstream) {
+          safeWsClose(state.upstream, 1000)
+        }
+        safeWsClose(
+          ws,
+          state.upstreamReady ? wsCloseCodes.messageTooLarge : wsCloseCodes.queueOverflow,
+          'JSON message limit exceeded',
+        )
         return
       }
 
@@ -431,6 +528,11 @@ export const createUniversalProxyWsRoutes = (options: {
           : sharedEncoder.encode(typeof message === 'object' ? JSON.stringify(message) : String(message))
 
       if (state.upstreamReady && state.upstream) {
+        // Only forwarded frames await the session check: the queue below must stay capped while a lookup is
+        // slow, and the upstream `open` listener checks the session once before it flushes that queue.
+        if (!(await state.guard?.check()) || state.closing) {
+          return
+        }
         state.upstream.send(payload as never)
         return
       }
@@ -439,6 +541,7 @@ export const createUniversalProxyWsRoutes = (options: {
       const bytes = messageByteLength(payload)
       if (overflowsPreConnectQueue(state, bytes)) {
         state.closing = true
+        state.guard?.stop()
         if (state.upstream) {
           safeWsClose(state.upstream, 1000)
         }
@@ -457,6 +560,7 @@ export const createUniversalProxyWsRoutes = (options: {
         return
       }
       state.closing = true
+      state.guard?.stop()
       // A close during the bearer check would otherwise keep the queue alive until auth settles.
       state.pending = []
       state.pendingBytes = 0

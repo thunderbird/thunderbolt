@@ -20,29 +20,55 @@ We recommend server keys if you are willing to fund inference. Users get a worki
 
 Neither provider key is set by default, so a deployment is bring-your-own-key only until you set one.
 
-No setting hides the deployment-provided models, though each user can disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
+An admin can turn off or remove a deployment-provided model for everyone under **Admin → Models** (see [Managing the built-in models](#managing-the-built-in-models)). Each user can also disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
 
-> Three deployment-provided models are listed in the app regardless of what you configure, because the list ships with the release. Without the matching server key they look selectable and fail when a message is sent.
+> Four deployment-provided models are listed in the app regardless of what you configure, because the list ships with the release. Without the matching server key they look selectable and fail when a message is sent.
 
 ## Deployment-provided models
 
-Set these on the API service and restart.
+Set these on the API service and restart. They are read once: on the first start that sees a key, the server imports it into a deployment connection, and from then on the connection is the source of truth. Manage it under **Admin → Connections**, where an admin can turn it off, replace its key, or change its URL where the variable set one. An admin can also remove it and add it back with a key; a removed connection is never imported again from the variables. See [Removing a deployment connection](#removing-a-deployment-connection).
 
-| Variable              | Default                           | Enables                                                  |
-| --------------------- | --------------------------------- | -------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`   | none                              | Opus 5.5, routed to Anthropic through your server        |
-| `TINFOIL_API_KEY`     | none                              | DeepSeek V4.1 Flash and GLM 5.3, the confidential models |
-| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | The enclave endpoint. Keep the `/v1` suffix              |
+After the import, the server no longer reads these variables. Changing or removing one has no effect, and each start logs `deployment_env_ignored` with the variable names (never the values) while the variable differs from the stored connection. Setting a variable for a provider that was never imported does import it on the next start. See [Upgrading](./upgrading.md#provider-keys-move-into-the-database).
 
-Those keys cover three models. The catalog is fixed by the release you are running.
+Changing an imported key needs an admin, so set [`BOOTSTRAP_ADMIN_EMAILS`](./configuration.md#first-admin) before the first start: a deployment with no admin can't rotate its keys until someone holds the role. The keys are sealed with `SECRETS_ENCRYPTION_KEY` before they reach the database; see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys).
 
-| Model               | Tier         | Context window   | Notes                                                                                                                                          |
-| ------------------- | ------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek V4.1 Flash | Confidential | 1,048,576 tokens | The default model on a new account. Fastest and cheapest of the three. Accepts image attachments                                               |
-| GLM 5.3             | Confidential | 131,072 tokens   | Stronger and slower. Text only, image attachments are dropped before sending                                                                   |
-| Opus 5.5            | Standard     | 1,000,000 tokens | Anthropic's top reasoning model, and the only one of the three where your server sees the full request and response. Accepts image attachments |
+| Variable              | Default                           | Enables                                                                 |
+| --------------------- | --------------------------------- | ----------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`   | none                              | Opus 5.5, routed to Anthropic through your server                       |
+| `TINFOIL_API_KEY`     | none                              | DeepSeek V4.1 Flash, GLM 5.3 and Kimi K3.1 Pro, the confidential models |
+| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | The enclave endpoint. Keep the `/v1` suffix                             |
 
-Adding a fourth deployment-provided model is a change to the software, not a configuration change. You can still expose any other model to users through their own keys or a custom endpoint.
+Those keys cover four models. The first start with a release seeds them into **Admin → Models**; a model a later release adds is seeded on its first start.
+
+| Model               | Tier         | Context window   | Notes                                                                                                                                         |
+| ------------------- | ------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek V4.1 Flash | Confidential | 1,048,576 tokens | The default model on a new account. Fastest and cheapest of the four. Accepts image attachments                                               |
+| GLM 5.3             | Confidential | 131,072 tokens   | Stronger and slower. Text only, image attachments are dropped before sending                                                                  |
+| Kimi K3.1 Pro       | Confidential | 262,144 tokens   | Moonshot's flagship, for coding and agentic work. The most expensive confidential model. Accepts image attachments                            |
+| Opus 5.5            | Standard     | 1,000,000 tokens | Anthropic's top reasoning model, and the only one of the four where your server sees the full request and response. Accepts image attachments |
+
+Beyond these four, an admin can add models on any connection, including the deployment ones, under **Admin → Models**. Users can also add their own keys or a custom endpoint.
+
+### Managing the built-in models
+
+Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A device drops the model when it next reads the server's config, which is at launch, when the app becomes visible, and every five minutes. Until then sending to it shows the model as unavailable.
+
+Every model is priced and counted against the spend limits below, so a model with no price is refused with a 503 until an admin sets one. A model also needs its provider's connection. A row on a connection that is off or removed does nothing, and the row says which connection it needs.
+
+Some limits:
+
+- Edits and removals stick. The release's defaults are not read again for a slug that has a row, deleted or not.
+- Adding a model on the Tinfoil connection lists the chat models the enclave serves, with Tinfoil's list prices and context windows filled in. Every model on it is confidential. Its ID can't be changed afterwards: the app seals each request to the enclave with the name it already holds.
+- Older confidential model names that earlier app releases still send aren't rows; turn the Tinfoil connection off to stop them.
+- Voice follows only the Tinfoil connection, not the models.
+- The hosted agent's model (`AGENT_MODEL`) is not a row in this list. Turning its provider's connection off stops it.
+- For confidential chats, the server reads which model a request is for from a header the app sends, as spend accounting does. It can't read the sealed body.
+
+### Removing a deployment connection
+
+An admin can remove a deployment connection under **Admin → Connections**, like any other. The dialog says what stops: for Anthropic, Opus 5.5 and any model on it and the hosted agent if it runs there; for Tinfoil, the confidential models and voice; for Exa, web search and page fetches. The key is deleted. The models on it leave the list and return when the connection is added back.
+
+To add it back, open **New Connection**, choose the name under **Add back** and enter a key. The same provider and URL restore the removed connection with its models, and nothing else needs a restart. The environment variables are not read again, so a removed connection stays removed across restarts until an admin adds it back.
 
 ### Spend limits
 
@@ -59,7 +85,9 @@ Anonymous sessions get far less because they cost an attacker nothing to create.
 
 Windows roll continuously, with no monthly reset and no top-up. A user over the limit sees "AI usage limit reached" with the window named, and can keep using their own keys and any custom endpoint. The per-token prices used for this accounting are seeded into your database when you run the release's migrations. Don't treat those figures as an invoice. They approximate provider list prices; read your provider's own billing for what you owe.
 
-Your server cannot read confidential chats, so it asks the Tinfoil enclave for each chat's token counts and charges them at the stored price. A user who presses Stop is still charged for the whole answer, because the server reads the response to the end. A few kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search; audio requests; requests that start at the same time, which can all pass the quota check before any of them is recorded; and a chat whose usage report never arrives, which the server logs as `inference_usage_missing`.
+While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop on a built-in model still charges the whole answer, because the server reads the response to the end. On a model from a connection an admin added, Stop ends the provider call and charges an estimate of what had streamed, or nothing if no output had.
+
+Your server cannot read requests sent to confidential models, so it asks the Tinfoil enclave for their token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
 
 Bring-your-own-key and custom-endpoint traffic is never counted.
 
@@ -67,7 +95,7 @@ Bring-your-own-key and custom-endpoint traffic is never counted.
 
 Quota accounting looks up a price for every deployment-provided request in the `inference_prices` table, keyed by `(provider, model)`. A model with no row is refused with `price-unavailable` before any upstream call, so a price row is necessary for a model to be usable, but not sufficient: the model must also be registered and routed. The managed chat routes recognize the Anthropic and confidential models only; the Fireworks rows are used by the hosted agent when `AGENT_MODEL` names a Fireworks model (see [Hosted agent](./configuration.md#hosted-agent)). Prices are integers in nano-USD per token (USD per million tokens x 1000), so $1.40 per million input tokens is `1400`.
 
-Rows are seeded by data-only Drizzle migrations (`backend/drizzle/0028_*`, `0029_*`, `0033_*`, `0034_*`, `0035_*`), `0037` adds the cache-read column and sets the Fireworks rates, and `0040` moves the Tinfoil rows to Tinfoil's list prices; there is no admin route. To add a model:
+Rows are seeded by data-only Drizzle migrations (`backend/drizzle/0028_*`, `0029_*`, `0033_*`, `0034_*`, `0035_*`, `0047_*`), `0037` adds the cache-read column and sets the Fireworks rates, and `0040` moves the Tinfoil rows to Tinfoil's list prices; there is no admin route. To add a model:
 
 1. Run `bun db generate --custom --name=seed-<provider>-<model>-price` from `backend/`. This creates an empty migration and its `_journal.json` entry, and also writes `meta/00NN_snapshot.json`, which must be committed with the migration.
 2. Add an `INSERT INTO "inference_prices"` row, with the source and verification date in a comment. The `model` value must match the id the request sends; for Fireworks that is the full `accounts/fireworks/models/<name>`. End the statement with `ON CONFLICT` so it keeps an operator's hand-set price: the live upsert below can create the same row out of band, and a plain INSERT would then fail at startup. Set the cached-input rate when the provider publishes one; null bills cache reads at the input rate (Anthropic: a tenth of it).
@@ -94,23 +122,30 @@ SET input_nano_usd_per_token = EXCLUDED.input_nano_usd_per_token,
 
 Migration `0033` seeds `accounts/fireworks/models/glm-5p3` and `accounts/fireworks/models/minimax-m3`. Those two and `claude-opus-5-5` are the ids the [hosted agent](./configuration.md#hosted-agent) accepts as `AGENT_MODEL` (`managedAgentModels` in `backend/src/inference/managed-models.ts`); a new agent model needs an entry there as well as a price row.
 
-Prompt tokens served from the provider's cache are priced by the nullable `cache_read_nano_usd_per_token` column. Migration `0037` sets it from Fireworks' published cached-input prices, 260 for `glm-5p3` and 60 for `minimax-m3`, and `0040` sets Tinfoil's, 450 for `glm-5-3` and 10 for `deepseek-v4-1-flash`. When the column is null, Anthropic rows bill cache reads at a tenth of the input price and every other provider bills them at the full input price, which overstates spend. The upsert above sets it on a running deployment.
+Prompt tokens served from the provider's cache are priced by the nullable `cache_read_nano_usd_per_token` column. Migration `0037` sets it from Fireworks' published cached-input prices, 260 for `glm-5p3` and 60 for `minimax-m3`, `0040` sets Tinfoil's, 450 for `glm-5-3` and 10 for `deepseek-v4-1-flash`, and `0047` sets 400 for `kimi-k3-1-pro`. When the column is null, Anthropic rows bill cache reads at a tenth of the input price and every other provider bills them at the full input price, which overstates spend. The upsert above sets it on a running deployment.
+
+## Company models
+
+An admin can also add models for every member of the organization, on provider connections they set
+up under **Admin → Connections**: OpenAI, Anthropic, OpenRouter, Fireworks or any OpenAI-compatible
+server. The key is stored on your server and never reaches a device. Admins set a price for each
+company model, its calls count against spending limits, and the per-user request rate limit applies.
+Anonymous users and people outside the organization don't get them. Every request goes through your server, which can read it. See
+[Organization resources](../admin/organization-resources.md#models).
 
 ## Confidential inference
 
 The confidential models run inside a hardware enclave: an isolated, memory-encrypted part of a server that can prove which software it is running and that nobody, not even whoever operates the machine, can read what is inside. Before sending anything, the app checks that proof and then encrypts the request so that only that enclave can open it. Your server relays sealed bytes it cannot read, in either direction.
 
-In the app these models carry a **Private** badge, and a chat that uses one is called a private chat.
-
-A chat started on a confidential model stays confidential. Standard models are greyed out inside it, and the reverse, so a conversation cannot silently change mode mid-thread. Users start a new chat to switch. Moving a private chat to an agent other than the built-in one asks the user to confirm first, since that agent receives the conversation unencrypted.
+In the app these models carry a **Private** badge. The badge describes the model, not the chat: users can switch any chat between confidential and standard models, and only the requests sent to a confidential model take the enclave path. Moving a chat to an agent other than the built-in one needs no confirmation, and that agent can read the history sent to it.
 
 Message content is what the enclave path protects, in both directions, from your server, from the operators of the relay, and from the inference provider's own operators. The metadata around it stays visible: your server records the account, the model name, token counts and timing, which reveals who is talking to the model and the fact that the conversation happened.
 
-Voice input and speech output use the same protected path by default, so they need `TINFOIL_API_KEY` too. Without it the built-in voice engine returns an error. Voice requests are never counted against spend limits.
+Voice input and speech output use the same protected path by default, so they need the Tinfoil connection too. Without it, or with it turned off, the built-in voice engine returns an error. Voice requests are never counted against spend limits.
 
 By default a personal access token cannot reach confidential models: the request is refused and the user is told to sign in through the app. `CONFIDENTIAL_API_KEYS_ENABLED=true` lifts that, so don't set it until you have reviewed what it means for the way you issue tokens.
 
-If the enclave cannot be verified, the message fails with an error saying so. There is no fallback to an unprotected path. Without `TINFOIL_API_KEY`, confidential requests are refused with `503 Tinfoil provider not configured`, while a missing `ANTHROPIC_API_KEY` makes the standard tier fail less cleanly, with a generic server error.
+If the enclave cannot be verified, the message fails with an error saying so. There is no fallback to an unprotected path. Without a Tinfoil connection that is on and has a key, confidential requests are refused with `503 Tinfoil provider not configured`, while a missing or switched-off Anthropic connection makes the standard tier fail less cleanly, with a generic server error.
 
 ## Bring your own key
 
@@ -165,21 +200,22 @@ The deep health check sends one real chat message to every deployment-provided m
 curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/models
 ```
 
-`{"status":"ok"}` means every model answered. Otherwise the response is `503` and names each failure:
+`{"status":"ok"}` means every model answered. A model an admin switched off is not probed. Otherwise the response is `503` and names each failure:
 
-| Reason           | Meaning                                                           |
-| ---------------- | ----------------------------------------------------------------- |
-| `not-configured` | No server key for that model's provider                           |
-| `missing-price`  | The model has no price entry, so every request will be refused    |
-| `timeout`        | No answer within 20 seconds                                       |
-| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key |
-| `no-text`        | The provider answered but returned nothing usable                 |
+| Reason           | Meaning                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `not-configured` | That model's provider has no deployment connection or its connection has no key. Off and removed connections are skipped |
+| `missing-price`  | The model has no price entry, so every request will be refused                                                           |
+| `timeout`        | No answer within 30 seconds                                                                                              |
+| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key                                                        |
+| `no-text`        | The provider answered but returned nothing usable                                                                        |
 
 ## Troubleshooting
 
 | Symptom                                                 | Likely cause                                                                                                                        |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| A deployment-provided model fails on every message      | The matching server key is unset. Check `ANTHROPIC_API_KEY` and `TINFOIL_API_KEY`, then restart the API                             |
+| A deployment-provided model fails on every message      | Its connection is missing, off or has no key. Check **Admin → Connections**. A key set in the env after the first import is ignored |
+| A built-in model is missing from every picker           | An admin turned it off or removed it under **Admin → Models**, or its connection is off or removed                                  |
 | "AI usage limit reached"                                | A rolling spend window is exhausted. Raise the `INFERENCE_QUOTA_*` value or wait for the window to roll                             |
 | A model shows "API key not configured"                  | A bring-your-own-key model with no key on this device. Keys do not sync, so this is expected on a second device                     |
 | Test Connection fails with a key set                    | The provider rejected the key, or the address is wrong. Give an OpenAI-compatible server its root address and let the app add `/v1` |

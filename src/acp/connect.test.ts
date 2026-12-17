@@ -16,6 +16,8 @@ import { getClock } from '@/testing-library'
 import { useConfigStore } from '@/api/config-store'
 import { defaultSkillResearch, defaultSkillWeather } from '@/defaults/skills'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
 import { skillsCapabilityMeta } from '@shared/agent-core/skills'
 import type {
   Agent as AcpSdkAgent,
@@ -63,6 +65,7 @@ const remoteAgent: Agent = {
 }
 
 const httpClient: HttpClient = {} as HttpClient
+const isAgentActive = async () => true
 const getProxyFetch: () => FetchFn = () => (async () => new Response('ok')) as unknown as FetchFn
 
 const baseAdapterContext = (overrides: Partial<AgentAdapterContext> = {}): AgentAdapterContext => ({
@@ -135,7 +138,7 @@ describe('connectToAgent: managed-http dispatch', () => {
     const openTransport = refuseAcpTransport()
     const { httpClient: contextClient, fetchSpy } = createSpyHttpClient(async () => new Response('streamed'))
 
-    const adapter = await connectToAgent(hostedAgent, { httpClient, getProxyFetch }, { openTransport })
+    const adapter = await connectToAgent(hostedAgent, { httpClient, getProxyFetch }, { openTransport, isAgentActive })
     const response = await adapter.fetch(promptInit('hi'), baseAdapterContext({ httpClient: contextClient }))
 
     expect(adapter.capabilities).toBeNull()
@@ -148,9 +151,36 @@ describe('connectToAgent: managed-http dispatch', () => {
     const openTransport = refuseAcpTransport()
 
     await expect(
-      connectToAgent({ ...hostedAgent, isSystem: 0, userId: 'u1' }, { httpClient, getProxyFetch }, { openTransport }),
+      connectToAgent(
+        { ...hostedAgent, isSystem: 0, userId: 'u1' },
+        { httpClient, getProxyFetch },
+        { openTransport, isAgentActive },
+      ),
     ).rejects.toThrow('Refusing managed-http for non-system agent')
     expect(openTransport).not.toHaveBeenCalled()
+  })
+})
+
+describe('connectToAgent: disabled or deleted agent', () => {
+  it('refuses before opening a transport', async () => {
+    const openTransport = mock(async () => {
+      throw new Error('an inactive agent must not be dialed')
+    })
+    const refuse = mock(async () => false)
+
+    await expect(
+      connectToAgent(remoteAgent, { httpClient, getProxyFetch }, { openTransport, isAgentActive: refuse }),
+    ).rejects.toThrow('"kind":"agent-unavailable"')
+    expect(refuse).toHaveBeenCalledTimes(1)
+    expect(openTransport).not.toHaveBeenCalled()
+  })
+
+  it('never checks a row for the built-in agent', async () => {
+    const refuse = mock(async () => false)
+
+    await connectToAgent(builtInAgent, { httpClient, getProxyFetch }, { aiFetch: mock(), isAgentActive: refuse })
+
+    expect(refuse).not.toHaveBeenCalled()
   })
 })
 
@@ -161,9 +191,9 @@ describe('connectToAgent: unknown agent type', () => {
     })
     const futureAgent = { ...remoteAgent, type: 'future-kind' } as unknown as Agent
 
-    await expect(connectToAgent(futureAgent, { httpClient, getProxyFetch }, { openTransport })).rejects.toThrow(
-      'Unknown agent type future-kind',
-    )
+    await expect(
+      connectToAgent(futureAgent, { httpClient, getProxyFetch }, { openTransport, isAgentActive }),
+    ).rejects.toThrow('Unknown agent type future-kind')
     expect(openTransport).not.toHaveBeenCalled()
   })
 })
@@ -249,7 +279,7 @@ describe('connectToAgent: skills in session metadata', () => {
         const adapter = await connectToAgent(
           remoteAgent,
           { httpClient, getProxyFetch },
-          { openTransport, ClientSideConnection: FakeConnection as never },
+          { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive },
         )
         await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: null }))
 
@@ -263,7 +293,71 @@ describe('connectToAgent: skills in session metadata', () => {
   )
 })
 
+describe('connectToAgent: org agent category', () => {
+  const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, userId: null, orgCategory: 'extensible' }
+
+  const seedOrgAgent = (category: 'sealed' | 'extensible') =>
+    getDb().insert(orgAgentsTable).values({
+      id: orgAgent.id,
+      name: 'Org',
+      url: orgAgent.url!,
+      category,
+      type: 'remote-acp',
+      origin: 'admin',
+    })
+
+  const sessionSkills = async () => {
+    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({ capabilities: { skills: true } })
+    const adapter = await connectToAgent(
+      orgAgent,
+      { httpClient, getProxyFetch },
+      { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive },
+    )
+    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: null }))
+    return JSON.stringify(calls.newSession[0]?._meta ?? {})
+  }
+
+  beforeEach(setupTestDatabase)
+  afterEach(teardownTestDatabase)
+
+  it("gives an extensible org agent the member's skills", async () => {
+    await seedOrgAgent('extensible')
+    expect(await sessionSkills()).toContain(`"name":"${defaultSkillResearch.name}"`)
+  })
+
+  it('gives a sealed org agent none, whatever the agent object it was picked with says', async () => {
+    await seedOrgAgent('sealed')
+    const meta = await sessionSkills()
+    expect(meta).not.toContain(defaultSkillResearch.name)
+    expect(meta).not.toContain(defaultSkillWeather.name)
+  })
+
+  it('reads the category when the session starts, not when the agent was picked', async () => {
+    await seedOrgAgent('extensible')
+    const getSkills = mock(async () => [{ name: 'mine', description: 'd', instruction: 'i' }])
+    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({ capabilities: { skills: true } })
+    const adapter = await connectToAgent(
+      orgAgent,
+      { httpClient, getProxyFetch },
+      { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive, getEnabledSkills: getSkills },
+    )
+    await getDb().update(orgAgentsTable).set({ category: 'sealed' })
+    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: null }))
+    expect(JSON.stringify(calls.newSession[0]?._meta ?? {})).not.toContain('"name":"mine"')
+    expect(getSkills).not.toHaveBeenCalled()
+  })
+
+  it("reads only the member's own skills table for an extensible agent", async () => {
+    await seedOrgAgent('extensible')
+    await getDb().insert(orgSkillsTable).values({ id: 'org-skill', name: 'org-only-skill', instruction: 'Org.' })
+    expect(await sessionSkills()).not.toContain('org-only-skill')
+  })
+})
+
 describe('connectToAgent — remote-acp dispatch', () => {
+  beforeEach(setupTestDatabase)
+  afterEach(teardownTestDatabase)
+
   it('sends initialize at connect, then newSession on first fetch when no acpSessionId is present', async () => {
     const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({})
     const onAcpSessionId = mock(async (_id: string) => {})
@@ -271,7 +365,7 @@ describe('connectToAgent — remote-acp dispatch', () => {
     const adapter = await connectToAgent(
       remoteAgent,
       { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [] },
+      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
     )
 
     // initialize runs at connect; session resolution is now lazy/per-thread.
@@ -294,7 +388,7 @@ describe('connectToAgent — remote-acp dispatch', () => {
     const adapter = await connectToAgent(
       remoteAgent,
       { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [] },
+      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
     )
 
     await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: 'existing-sess' }))
@@ -313,7 +407,7 @@ describe('connectToAgent — remote-acp dispatch', () => {
     const adapter = await connectToAgent(
       remoteAgent,
       { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [] },
+      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
     )
     expect(adapter.capabilities).toMatchObject({ resume: true })
 
@@ -337,7 +431,7 @@ describe('connectToAgent — remote-acp dispatch', () => {
     const adapter = await connectToAgent(
       remoteAgent,
       { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [] },
+      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
     )
 
     await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: 'old-stale', onAcpSessionId }))
@@ -353,7 +447,7 @@ describe('connectToAgent — remote-acp dispatch', () => {
     const adapter = await connectToAgent(
       remoteAgent,
       { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [] },
+      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
     )
 
     const init: RequestInit = {
@@ -385,5 +479,31 @@ describe('connectToAgent — remote-acp dispatch', () => {
     expect(sent).toContain('user: older')
     expect(sent).toContain('assistant: reply')
     expect(sent.endsWith('newest question')).toBe(true)
+  })
+})
+
+describe('connectToAgent: Office skills stay in the app', () => {
+  it.each([
+    ['session/new metadata', { skills: true }, null],
+    ['session/resume metadata', { skills: true, resume: true }, 'stored-session'],
+    ['the fallback disclosure', { skills: false }, null],
+  ])('leaves them out of %s', async (_, capabilities, acpSessionId) => {
+    await setupTestDatabase()
+    try {
+      const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({ capabilities })
+      const adapter = await connectToAgent(
+        remoteAgent,
+        { httpClient, getProxyFetch },
+        { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive },
+      )
+      await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId }))
+
+      const sent = JSON.stringify(calls)
+      expect(sent).toContain(`${defaultSkillWeather.name}`)
+      expect(sent).not.toContain('office-')
+      expect(sent).not.toContain('run_office_script')
+    } finally {
+      await teardownTestDatabase()
+    }
   })
 })

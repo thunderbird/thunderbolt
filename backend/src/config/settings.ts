@@ -5,8 +5,10 @@
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
+import { orgDeploymentUrls, orgProviderDefaultUrls } from '@shared/org-connections'
 import { z } from 'zod'
 import { httpUrlMessage, isHttpUrl, loopbackOrigin } from '@shared/url'
+import { googleMcpServiceNames, parseGoogleMcpServices } from '@shared/google-mcp-services'
 
 const betterAuthTimeString = z.string().regex(/^\d+[smhd]$/, {
   message: 'must be a Better Auth time string (digits followed by s, m, h, or d)',
@@ -24,7 +26,38 @@ const rpIdFromAppUrl = (appUrl: string): string => (URL.canParse(appUrl) ? new U
 /** WebAuthn forbids IP addresses as a Relying Party ID; it must be a domain name. */
 const isIpLiteral = (host: string): boolean => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[')
 
-const defaultCorsExposeHeaders = `set-auth-token,X-Proxy-Final-Url,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate,Ehbp-Response-Nonce,X-Proxy-Timing,Server-Timing,X-Passkey-Challenge`
+const defaultCorsExposeHeaders = `set-auth-token,X-Proxy-Final-Url,X-Proxy-Target-Error,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate,Ehbp-Response-Nonce,X-Proxy-Timing,Server-Timing,X-Passkey-Challenge`
+
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * What is wrong with an `ADMIN_API_URL` (trailing slashes already stripped), or null. It is the
+ * admin server's API base, so it ends in `/v1`. In production it must be https, so a pass never
+ * crosses a network in cleartext, unless it is on this machine's loopback, or `APP_URL` is set and
+ * is itself http (an app served on an internal network), where a browser allows it and it is no
+ * weaker than the app. An unset `APP_URL` defaults to `http://localhost:1420`, which exempts nothing.
+ */
+export const getAdminApiUrlProblem = (
+  adminApiUrl: string,
+  { production, explicitAppUrl }: { production: boolean; explicitAppUrl: string | undefined },
+): string | null => {
+  if (adminApiUrl === '') {
+    return null
+  }
+  if (!isHttpUrl(adminApiUrl)) {
+    return `ADMIN_API_URL ${httpUrlMessage}`
+  }
+  const url = new URL(adminApiUrl)
+  if (!url.pathname.endsWith('/v1')) {
+    return 'ADMIN_API_URL must end with /v1, the admin API base'
+  }
+  const appOverHttp =
+    explicitAppUrl !== undefined && URL.canParse(explicitAppUrl) && new URL(explicitAppUrl).protocol === 'http:'
+  if (production && url.protocol !== 'https:' && !loopbackHosts.has(url.hostname) && !appOverHttp) {
+    return `ADMIN_API_URL (${adminApiUrl}) must be https in production unless it is on localhost, 127.0.0.1 or [::1], or APP_URL is set to an http URL (APP_URL: ${explicitAppUrl ?? 'unset'})`
+  }
+  return null
+}
 
 /**
  * Settings schema for environment variables validation
@@ -94,18 +127,51 @@ const brandingField = z
   // Keeps the key optional on `Settings`, so hand-built settings objects needn't list it.
   .optional()
 
+const secretsKeyLength = 32
+
+/** Whether `value` is base64 that decodes to exactly 32 bytes. */
+const isSecretsKey = (value: string): boolean =>
+  /^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').length === secretsKeyLength
+
+const secretsKeyMessage = (name: string) =>
+  `${name} must be base64 of exactly ${secretsKeyLength} random bytes (generate one with: openssl rand -base64 32)`
+
+const secretsEncryptionKeyField = z
+  .string({ error: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') + '; it is required' })
+  .refine(isSecretsKey, { message: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') })
+
+/** Comma-separated keys in the same format; empty entries are ignored. */
+const secretsDecryptionKeysField = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .refine((keys) => keys.every(isSecretsKey), { message: secretsKeyMessage('SECRETS_DECRYPTION_KEYS') })
+
 const settingsSchema = z
   .object({
     // API Keys
+    /** Imported once at startup into the Fireworks deployment connection, managed under Admin → Connections after. */
     fireworksApiKey: z.string().default(''),
+    /** Imported once at startup into the Anthropic deployment connection, managed under Admin → Connections after. */
     anthropicApiKey: z.string().default(''),
-    anthropicBaseUrl: z.string().default('https://api.anthropic.com'),
+    /** Imported once at startup as the Anthropic deployment connection's URL, managed under Admin → Connections after. */
+    anthropicBaseUrl: z.string().default(orgProviderDefaultUrls.anthropic),
     resendMonitoringApiKey: z.string().default(''),
+    /** Imported once at startup into the Exa deployment connection, managed under Admin → Connections after. */
     exaApiKey: z.string().default(''),
+    /** Imported once at startup into the Tinfoil deployment connection, managed under Admin → Connections after. */
     tinfoilApiKey: z.string().default(''),
-    // Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live
-    // under `/v1/chat/completions`, `/v1/models`, etc.
-    tinfoilEnclaveUrl: z.string().default('https://inference.tinfoil.sh/v1'),
+    /**
+     * Imported once at startup as the Tinfoil deployment connection's URL, managed under Admin → Connections after.
+     * Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live under `/v1/chat/completions`,
+     * `/v1/models`, etc.
+     */
+    tinfoilEnclaveUrl: z.string().default(orgDeploymentUrls.tinfoil),
 
     // Health Check Configuration
     monitoringToken: z.string().default(''),
@@ -116,6 +182,9 @@ const settingsSchema = z
     googleClientId: z.string().trim().default(''),
     googleClientSecret: z.string().trim().default(''),
     googleBaseUrl: z.string().default('https://oauth2.googleapis.com'),
+    // Google Workspace MCP products whose API is enabled in the client's Cloud project. Unknown names fail the
+    // boot rather than silently connecting a product every call would then reject.
+    googleMcpServices: z.array(z.enum(googleMcpServiceNames)),
     microsoftClientId: z.string().trim().default(''),
     microsoftClientSecret: z.string().trim().default(''),
     microsoftBaseUrl: z.string().default('https://login.microsoftonline.com'),
@@ -145,6 +214,10 @@ const settingsSchema = z
     samlAllowIdpInitiated: z.boolean().default(false),
     betterAuthUrl: z.string().default('http://localhost:8000'),
     betterAuthSecret: z.string().min(1),
+    /** Root of the key that seals org secrets and OIDC provider configs at rest; seals and opens. */
+    secretsEncryptionKey: secretsEncryptionKeyField,
+    /** Retired keys, kept so values sealed under them still open until the sweep re-seals them. */
+    secretsDecryptionKeys: secretsDecryptionKeysField,
 
     // Device Authorization Grant (RFC 8628) — used by the `thunderbolt` CLI to log in
     // headless. `deviceAuthExpiresIn` is how long the device/user code stays valid before
@@ -164,6 +237,20 @@ const settingsSchema = z
     // General settings
     logLevel: z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']).default('INFO'),
     port: z.coerce.number().default(8000),
+    // The admin server (`src/admin-server.ts`): the port it listens on, and the URL the app reaches its
+    // API at (`…/v1`). Without `adminApiUrl` the public server mints no admin pass and the admin
+    // screens say the admin server is not configured.
+    // Strictly a port number: a Kubernetes-injected `ADMIN_PORT=tcp://…` fails here instead of binding a NaN.
+    adminPort: z
+      .string()
+      .regex(/^\d+$/, { message: 'ADMIN_PORT must be a port number' })
+      .transform(Number)
+      .refine((port) => port >= 1 && port <= 65535, { message: 'ADMIN_PORT must be between 1 and 65535' })
+      .default(8001),
+    adminApiUrl: z
+      .string()
+      .default('')
+      .transform((value) => value.replace(/\/+$/, '')),
     appUrl: z
       .string()
       .default('http://localhost:1420')
@@ -176,6 +263,10 @@ const settingsSchema = z
     // Waitlist settings
     waitlistEnabled: z.boolean().default(false),
     waitlistAutoApproveDomains: z.string().default(''),
+    // Addresses that get the admin role once, at their first verified sign-in
+    bootstrapAdminEmails: z.string().default(''),
+    // Lets any address that verifies its email in, without the waitlist
+    openSignupEnabled: z.boolean().default(false),
 
     // PowerSync settings
     powersyncUrl: z.string().default(''),
@@ -321,8 +412,9 @@ const settingsSchema = z
 
     // Trusted proxy (controls which proxy headers are trusted for IP extraction)
     // Set to 'cloudflare' to trust CF-Connecting-IP, 'akamai' for True-Client-IP,
+    // a positive hop count (1–32) for a fixed X-Forwarded-For chain,
     // or leave empty to use only the direct socket IP (proxy headers are NOT trusted)
-    trustedProxy: z.enum(['', 'cloudflare', 'akamai']).default(''),
+    trustedProxy: z.union([z.enum(['', 'cloudflare', 'akamai']), z.coerce.number().int().min(1).max(32)]).default(''),
 
     // ACP (Agent Client Protocol) settings
     // Comma-separated list of agent IDs to expose via GET /agents. Empty = all registered.
@@ -347,13 +439,19 @@ const settingsSchema = z
     // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Surfaced
     // to the UI via GET /config as `branding`; see docs/self-hosting/configuration.md#branding.
     branding: brandingField,
-    // Haystack-specific config (consumed by the Haystack provider, defined here for centralized config).
+    // Haystack: imported once at startup into the Haystack deployment connection and its pipeline agents,
+    // managed under Admin → Connections after.
+    /** Imported once at startup as the Haystack deployment connection's URL; setting it imports the connection. */
     haystackBaseUrl: z.string().default(''),
+    /** Imported once at startup as the Haystack deployment connection's optional key. */
     haystackApiKey: z.string().default(''),
-    // Deepset workspace slug. URLs are `${baseUrl}/api/v1/workspaces/${workspace}/...`.
+    /** Deepset workspace slug, imported once at startup into the connection's config. */
     haystackWorkspace: z.string().default(''),
-    // JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}].
-    // `id` is the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID.
+    /**
+     * JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}]. `id` is
+     * the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID. Each entry is
+     * imported once at startup as a deployment org agent keyed by `id`; one added later is imported on the next start.
+     */
     haystackPipelines: z.string().default(''),
 
     // Hosted agent settings (see `@/hosted-agent/routes`). Name, description, icon and anonymous discovery
@@ -387,6 +485,20 @@ const settingsSchema = z
     allowAnonymousAgentDiscovery: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
+    const adminApiUrlProblem = getAdminApiUrlProblem(data.adminApiUrl, {
+      production: process.env.NODE_ENV === 'production',
+      explicitAppUrl: process.env.APP_URL || undefined,
+    })
+    if (adminApiUrlProblem) {
+      ctx.addIssue({ code: 'custom', message: adminApiUrlProblem, path: ['adminApiUrl'] })
+    }
+    if (data.monitoringToken && data.monitoringToken.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'MONITORING_TOKEN must be at least 32 characters when set',
+        path: ['monitoringToken'],
+      })
+    }
     if (data.passkeyEnabled && (!data.passkeyRpId || isIpLiteral(data.passkeyRpId))) {
       ctx.addIssue({
         code: 'custom',
@@ -558,11 +670,11 @@ const parseSettings = (): Settings => {
   const env = {
     fireworksApiKey: process.env.FIREWORKS_API_KEY || '',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
-    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || orgProviderDefaultUrls.anthropic,
     resendMonitoringApiKey: process.env.RESEND_MONITORING_API_KEY || '',
     exaApiKey: process.env.EXA_API_KEY || '',
     tinfoilApiKey: process.env.TINFOIL_API_KEY || '',
-    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || 'https://inference.tinfoil.sh/v1',
+    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || orgDeploymentUrls.tinfoil,
     monitoringToken: process.env.MONITORING_TOKEN || '',
     integrationOAuthAllowPublic: process.env.INTEGRATION_OAUTH_ALLOW_PUBLIC === 'true',
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -570,6 +682,7 @@ const parseSettings = (): Settings => {
     // Only a loopback override (a QA stack's fake provider) is honoured, so the client secret never leaves for
     // another host.
     googleBaseUrl: loopbackOrigin(process.env.GOOGLE_BASE_URL) ?? 'https://oauth2.googleapis.com',
+    googleMcpServices: parseGoogleMcpServices(process.env.GOOGLE_MCP_SERVICES),
     microsoftClientId: process.env.MICROSOFT_CLIENT_ID || '',
     microsoftClientSecret: process.env.MICROSOFT_CLIENT_SECRET || '',
     microsoftBaseUrl: loopbackOrigin(process.env.MICROSOFT_BASE_URL) ?? 'https://login.microsoftonline.com',
@@ -587,16 +700,22 @@ const parseSettings = (): Settings => {
     samlAllowIdpInitiated: process.env.SAML_ALLOW_IDP_INITIATED === 'true',
     betterAuthUrl: process.env.BETTER_AUTH_URL || 'http://localhost:8000',
     betterAuthSecret: process.env.BETTER_AUTH_SECRET,
+    secretsEncryptionKey: process.env.SECRETS_ENCRYPTION_KEY,
+    secretsDecryptionKeys: process.env.SECRETS_DECRYPTION_KEYS,
     deviceAuthExpiresIn: process.env.DEVICE_AUTH_EXPIRES_IN || '30m',
     deviceAuthInterval: process.env.DEVICE_AUTH_INTERVAL || '5s',
     apiKeyDefaultExpiresInSeconds: process.env.API_KEY_DEFAULT_EXPIRES_IN,
     logLevel: (process.env.LOG_LEVEL || 'INFO').toUpperCase(),
+    adminPort: process.env.ADMIN_PORT || undefined,
+    adminApiUrl: process.env.ADMIN_API_URL || '',
     port: process.env.PORT || '8000',
     appUrl,
     posthogHost: process.env.POSTHOG_HOST || 'https://us.i.posthog.com',
     posthogApiKey: process.env.POSTHOG_API_KEY || '',
     waitlistEnabled: process.env.WAITLIST_ENABLED === 'true',
     waitlistAutoApproveDomains: process.env.WAITLIST_AUTO_APPROVE_DOMAINS || '',
+    bootstrapAdminEmails: process.env.BOOTSTRAP_ADMIN_EMAILS || '',
+    openSignupEnabled: process.env.OPEN_SIGNUP_ENABLED === 'true',
     // Localhost defaults apply only in development. In any other NODE_ENV the
     // value defaults to '' so the schema's superRefine guard correctly rejects
     // an empty JWT secret whenever POWERSYNC_URL is set explicitly.
@@ -814,6 +933,13 @@ export const isAgentAllowed = (settings: Pick<Settings, 'enabledAgents'>, id: st
   const enabledIds = getEnabledAgentsList(settings)
   return enabledIds.length === 0 || enabledIds.includes(id)
 }
+
+/** Parse the comma-separated bootstrap admin addresses into a list of normalized emails. */
+export const getBootstrapAdminEmails = (settings: Pick<Settings, 'bootstrapAdminEmails'>): string[] =>
+  settings.bootstrapAdminEmails
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0)
 
 /** Parse comma-separated auto-approved domains into a list */
 export const getWaitlistAutoApproveDomains = (settings: Settings): string[] => {

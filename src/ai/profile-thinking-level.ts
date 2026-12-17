@@ -126,6 +126,13 @@ export const resolveProfileReasoningEffort = (
     return undefined
   }
   const effort = level === 'off' ? 'none' : level
+  // A disabled profile on a model that cannot turn thinking off has no native option worth keeping (Opus 5.5
+  // rejects it), so it falls back to the supported default, like a saved Off does. OpenRouter disables
+  // reasoning apart from its effort list, so its `reasoning.enabled: false` stays native.
+  const routerDisabled = profileThinkingOptionsSchema.safeParse(providerOptions).data?.reasoning?.enabled === false
+  if (effort === 'none' && !capabilities.efforts.includes('none') && !routerDisabled) {
+    return undefined
+  }
   // A budget-based profile is On regardless of which Pi level its budget maps to.
   return (
     resolveReasoningEffort(capabilities.kind === 'toggle' && effort !== 'none' ? 'high' : effort, capabilities) ?? null

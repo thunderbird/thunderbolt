@@ -30,6 +30,7 @@ export type ProjectTreeProps = Pick<
   | 'onChatClick'
   | 'onRename'
   | 'onMoveToProject'
+  | 'onExport'
 > & {
   isDragging: boolean
   draggingFromProjectId: string | null
@@ -105,6 +106,7 @@ export const ProjectTree = (props: ProjectTreeProps) => {
                   onChatClick={props.onChatClick}
                   onRename={props.onRename}
                   onMoveToProject={props.onMoveToProject}
+                  onExport={props.onExport}
                   draggingFromProjectId={props.draggingFromProjectId}
                   actions={getProjectActions(project)}
                   project={project}
@@ -127,7 +129,7 @@ export const ProjectTree = (props: ProjectTreeProps) => {
               )}
             </SidebarMenu>
             {projects.length === 0 && (
-              <p className="px-2 py-3 text-xs text-muted-foreground">
+              <p className="px-2 py-3 text-[length:var(--font-size-sm)] text-muted-foreground">
                 <Trans>Organize chats with projects.</Trans>
               </p>
             )}

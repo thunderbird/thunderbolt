@@ -83,6 +83,7 @@ type TagFrame = { readonly characters: string[]; quote?: HtmlQuote }
 
 /**
  * Resolve, validate, and pin one request hop to its first public IP address.
+ * Requires a URL from parseWebUrl, which already removed embedded credentials.
  * `tls` carries the original hostname for SNI and certificate checks, which Bun 1.4.1+
  * no longer derives from the Host header; it is undefined when the URL was not rewritten.
  */
@@ -90,14 +91,11 @@ const validateAndPin = async (
   url: URL,
   resolve: WebFetchResolver,
 ): Promise<[pinnedUrl: string, headers: Headers, tls: PinnedTls | undefined]> => {
-  const parsedUrl = new URL(url)
-  parsedUrl.username = ''
-  parsedUrl.password = ''
-  const hostname = parsedUrl.hostname.replace(/^\[|\]$/g, '')
+  const hostname = url.hostname.replace(/^\[|\]$/g, '')
   const literalAddress = parseIpAddress(hostname)
   if (literalAddress) {
     if (isPrivateOrInternalAddress(literalAddress)) throw new Error(privateAddressError)
-    return [parsedUrl.toString(), new Headers(), undefined]
+    return [url.toString(), new Headers(), undefined]
   }
 
   const addresses = await resolve(hostname)
@@ -107,7 +105,7 @@ const validateAndPin = async (
     throw new Error(privateAddressError)
   }
 
-  const pinnedUrl = new URL(parsedUrl)
+  const pinnedUrl = new URL(url)
   const firstAddress = addresses[0].address
   pinnedUrl.hostname = parsedAddresses[0]?.version === 6 ? `[${firstAddress}]` : firstAddress
   const headers = new Headers()
@@ -140,11 +138,22 @@ const fetchWithValidatedRedirects = async (
   }
 }
 
-/** Parse model-provided URL and permit network schemes only. */
+/** Strip credentials and throw for any scheme other than http/https. */
 const parseWebUrl = (value: string): URL => {
   const url = new URL(value)
+  url.username = ''
+  url.password = ''
   if (url.protocol === 'http:' || url.protocol === 'https:') return url
   throw new Error('webfetch only supports http and https URLs')
+}
+
+/** Show the first URL webfetch will request, or the raw text if it does not parse. */
+export const summarizeWebUrl = (value: string): string => {
+  try {
+    return parseWebUrl(value).href
+  } catch {
+    return value
+  }
 }
 
 /** Decode common and numeric HTML entities without pulling in DOM machinery. */

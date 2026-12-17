@@ -17,7 +17,11 @@ projects
 | `search_project_chats` | Tool for searching the project's _other_ conversations |
 
 Chats are otherwise isolated: one never sees another's transcript unless the
-model searches for it.
+model searches for it. Saved memory is account-wide, not per project: while it
+is on with the Built-in provider, every built-in-agent chat, in a project or not,
+gets the same memory document. With Reference earlier chats on, a tool-capable
+model gets `search_sessions` in place of `search_project_chats`, reaching every
+other chat ([memory and session recall](memory-and-session-recall.md)).
 
 ## Knowledge, and why it isn't here
 
@@ -55,7 +59,9 @@ remain in their source chats.
 `search_project_chats` queries the FTS5 index (`search_index`,
 `unicode61 remove_diacritics 2`, BM25 with titles weighted 10×), scoped to
 `entity_type = 'message'` and the project's sibling threads. The current chat is
-excluded; its history is already in context. Scripts unicode61 cannot tokenize
+excluded; its history is already in context. The tool is registered only while
+Reference earlier chats (`session_history_enabled`) is off: with it on,
+`search_sessions` and `read_session` already reach the project's chats. Scripts unicode61 cannot tokenize
 (Japanese, Thai) fall back to substring matching (`src/search/query-plan.ts`).
 
 **There are no embeddings anywhere in the app**, so a differently-phrased
@@ -72,7 +78,7 @@ line the model answers "I can't see your other chats" without ever calling it.
 ## Reactivity: compile queries, don't invalidate them
 
 `powersyncTableToQueryKeys` (`shared/powersync-tables.ts`) looks like the
-invalidation map for synced data but **has had no consumer since THU-249**.
+invalidation map for synced data but **has no consumer**.
 Updates come from PowerSync's own reactivity, so a query refreshes only if it is
 compiled through `toCompilableQuery`.
 

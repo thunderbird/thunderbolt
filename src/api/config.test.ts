@@ -43,6 +43,16 @@ describe('fetchConfig', () => {
     expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
   })
 
+  it('keeps the cached model lineup when the response carries no defaults.models', async () => {
+    const models = { version: 3, defaultModelId: 'model-a', data: [] }
+    useConfigStore.getState().updateConfig({ defaults: { models } })
+
+    const result = await fetchConfig('http://test-api.local', createMockHttpClient({ builtInAgentEnabled: true }))
+
+    expect(result).toEqual({ builtInAgentEnabled: true, defaults: { models } })
+    expect(useConfigStore.getState().config.defaults?.models).toEqual(models)
+  })
+
   it('settles locally and clears stale server policy without a request in standalone mode', async () => {
     useConfigStore.setState({ config: { minimalMode: true, minAppVersion: '99.0.0' }, forceUpgrade: true })
     const client = createMockHttpClient({})
@@ -84,6 +94,21 @@ describe('fetchConfig', () => {
     await fetchConfig('http://test-api.local', failingClientFor())
 
     expect(useConfigStore.getState().configLoaded).toBe(true)
+  })
+
+  it('leaves the store alone when the fetch was superseded', async () => {
+    useConfigStore.getState().updateConfig({ builtInAgentEnabled: true })
+    const controller = new AbortController()
+    controller.abort()
+
+    const result = await fetchConfig(
+      'http://test-api.local',
+      createMockHttpClient({ builtInAgentEnabled: false }),
+      controller.signal,
+    )
+
+    expect(result).toBeNull()
+    expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
   })
 
   it('marks the config as loaded when the fetch succeeds', async () => {

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { QueryableDatabase } from '@/db/client'
 import type { Auth } from '@/auth/elysia-plugin'
 import { getSettings } from '@/config/settings'
 import { errorKindFromStatus } from '@/inference/error-kind'
@@ -12,10 +13,14 @@ import {
   createUsageTelemetry,
   recordTokenCounts,
   type ManagedRequestUser,
+  type UsageCallbacks,
 } from '@/inference/managed-request'
 import { createMeteredRouteGuard } from '@/inference/metered-route-guard'
-import type { InferenceDatabase } from '@/inference/usage-ledger'
-import { resolveConfidentialManagedModel } from '@/inference/managed-models'
+import { calculateMaxInferenceCost, type InferenceLedgerDatabase } from '@/inference/usage-ledger'
+import { createMembershipCheck, resolveModelForCall } from '@/org/models'
+import { modelUnavailableResponse } from '@/org/inference'
+import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
+import { deploymentProviders } from '@/org/deployment-providers'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { captureInferenceError } from '@/posthog/client'
 import { capStream } from '@/proxy/streaming'
@@ -25,7 +30,7 @@ import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from
 import { defaultModelGlm53 } from '@shared/defaults/models'
 import { inferenceModelHeader } from '@shared/inference-usage'
 import { Elysia, type AnyElysia, type Context } from 'elysia'
-import { fetchWithTrailers, type TinfoilFetch, type TinfoilResponse } from './trailer-fetch'
+import { fetchPublicWithTrailers, type TinfoilFetch, type TinfoilResponse } from './trailer-fetch'
 import { tinfoilUpstreamOriginStore, type TinfoilUpstreamOriginStore } from './upstream-origin'
 import {
   parseTinfoilUsageMetrics,
@@ -112,23 +117,27 @@ const decodePolicyPathname = (pathname: string): string => {
   }
 }
 
-type UsageCallbacks = ReturnType<typeof createUsageCallbacks>
-
 /**
  * Charge a managed chat from the enclave's usage report, which arrives as a response header when unstreamed and as
- * an HTTP trailer after a streamed body. Rejected requests usually carry no report, so only a successful response
- * without one is logged as missing.
+ * an HTTP trailer after a streamed body. A rejected request usually carries no report and costs nothing, so its
+ * hold is released. A successful response without one is logged as missing, and its hold stays charged.
  */
 const recordEnclaveUsage = async (upstream: TinfoilResponse, callbacks: UsageCallbacks): Promise<void> => {
-  const report =
-    upstream.headers.get(tinfoilUsageMetricsHeader) ?? (await upstream.trailers)?.get(tinfoilUsageMetricsHeader)
-  const counts = report ? parseTinfoilUsageMetrics(report) : null
-  if (counts) {
-    await recordTokenCounts(callbacks, counts)
-    return
-  }
-  if (upstream.ok) {
-    callbacks.onUsageMissing()
+  try {
+    const report =
+      upstream.headers.get(tinfoilUsageMetricsHeader) ?? (await upstream.trailers)?.get(tinfoilUsageMetricsHeader)
+    const counts = report ? parseTinfoilUsageMetrics(report) : null
+    if (counts) {
+      await recordTokenCounts(callbacks, counts)
+      return
+    }
+    if (upstream.ok) {
+      callbacks.onUsageMissing()
+      return
+    }
+    await callbacks.release()
+  } finally {
+    await callbacks.onEnd()
   }
 }
 
@@ -140,12 +149,15 @@ const slowClientError = new DOMException('The client fell too far behind the Tin
  * Forward the body to the client and keep reading it to the end whatever the client does, so the usage trailer
  * still arrives after a Stop. A client more than `maxUnreadResponseBytes` behind is cut off rather than buffered:
  * through `cutOff`, which resets its socket, or by erroring its stream when there is no server to do that. The
- * read is released once the client is gone and the upstream request has been aborted.
+ * read is released once the client is gone and the upstream request has been aborted. The client's stream closes
+ * only after `usageHandled` resolves (the usage recorded, logged as missing, or the hold released), so a client
+ * that sends its next request at once finds this request's hold settled or gone.
  */
 const relayToEnd = (
   body: ReadableStream<Uint8Array>,
   upstreamSignal: AbortSignal,
   cutOff: (() => void) | undefined,
+  usageHandled: Promise<void>,
 ): ReadableStream<Uint8Array> => {
   const reader = body.getReader()
   const client = { attached: true }
@@ -177,6 +189,7 @@ const relayToEnd = (
           for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
             forward(chunk.value)
           }
+          await usageHandled
           if (client.attached && !upstreamSignal.aborted) {
             controller.close()
           }
@@ -197,21 +210,25 @@ const relayToEnd = (
   )
 }
 
-/** Resolve an optional ATC-assigned enclave origin, applying the configured API path prefix. */
+const isTinfoilHost = (hostname: string) => hostname === 'tinfoil.sh' || hostname.endsWith('.tinfoil.sh')
+
+/**
+ * Resolve an optional ATC-assigned enclave origin, applying the configured API path prefix. The header applies only
+ * while the stored URL is itself a tinfoil.sh host: a key bound elsewhere goes only there.
+ */
 const resolveEnclaveUrl = (
   assignedEnclaveUrl: string | null,
   fallbackEnclaveUrl: string,
   apiPathPrefix: string,
 ): string | null => {
-  if (assignedEnclaveUrl === null) {
+  if (assignedEnclaveUrl === null || !isTinfoilHost(new URL(fallbackEnclaveUrl).hostname)) {
     return fallbackEnclaveUrl
   }
 
   try {
     const parsedUrl = new URL(assignedEnclaveUrl)
-    const isAllowedHostname = parsedUrl.hostname === 'tinfoil.sh' || parsedUrl.hostname.endsWith('.tinfoil.sh')
 
-    if (parsedUrl.protocol !== 'https:' || !isAllowedHostname) {
+    if (parsedUrl.protocol !== 'https:' || !isTinfoilHost(parsedUrl.hostname)) {
       return null
     }
 
@@ -231,20 +248,25 @@ type ProxyToEnclaveOptions = {
   user: ManagedRequestUser
 }
 
-/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the bearer key from env. */
+/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the stored Tinfoil connection's key. */
 export type CreateTinfoilRoutesOptions = {
   auth: Auth
-  database: InferenceDatabase
-  /** The upstream transport. Defaults to {@link fetchWithTrailers}, which can read a stream's usage trailer. */
+  database: InferenceLedgerDatabase & QueryableDatabase
+  /** The upstream transport. Defaults to {@link fetchPublicWithTrailers}, which can read a stream's usage trailer. */
   fetchFn?: TinfoilFetch
   logger?: TinfoilProxyLogger
   usageLogger?: InferenceLogger
   /** Monotonic clock used for latency instrumentation. */
   nowFn?: () => number
   rateLimit?: AnyElysia
-  /** Override the enclave bearer key. Defaults to `TINFOIL_API_KEY`. */
+  /** The deployment's provider connections; defaults to reading them from `database` per request. */
+  deploymentConnections?: DeploymentConnectionReader
+  /** Override the enclave bearer key (a test seam). Defaults to the Tinfoil connection's, read per request. */
   apiKey?: string
-  /** Override the upstream enclave URL. Defaults to `TINFOIL_ENCLAVE_URL`. */
+  /**
+   * The enclave URL for the `apiKey` override, and ignored without it: a stored key goes only to its stored URL,
+   * and `X-Tinfoil-Enclave-Url` steers it only while that URL is a tinfoil.sh host. Defaults to Tinfoil's own.
+   */
   enclaveUrl?: string
   /** Time allowed for upstream response headers. Defaults to 30 seconds. */
   upstreamHeadersTimeoutMs?: number
@@ -256,14 +278,25 @@ export type CreateTinfoilRoutesOptions = {
 
 export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
   const { auth, database, rateLimit } = options
-  const fetchFn = options.fetchFn ?? fetchWithTrailers
+  const fetchFn = options.fetchFn ?? fetchPublicWithTrailers
   const logger = options.logger
   const usageLogger = options.usageLogger
   const nowFn = options.nowFn ?? (() => performance.now())
   const settings = getSettings()
-  const apiKey = options.apiKey ?? settings.tinfoilApiKey
-  const enclaveUrl = (options.enclaveUrl ?? settings.tinfoilEnclaveUrl).replace(/\/$/, '')
-  const enclaveApiPathPrefix = new URL(enclaveUrl).pathname.replace(/\/$/, '')
+  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
+  /** The enclave's key and URL for this request, or null when the Tinfoil connection is off or has no key. */
+  const readEnclave = async () => {
+    const connection =
+      options.apiKey === undefined
+        ? await deploymentConnections('tinfoil')
+        : { key: options.apiKey, url: options.enclaveUrl ?? deploymentProviders.tinfoil.defaultUrl }
+    if (!connection?.key) {
+      return null
+    }
+    // A stored key goes only to its stored URL (see `resolveEnclaveUrl`); `enclaveUrl` applies only beside `apiKey`.
+    const url = connection.url.replace(/\/+$/, '')
+    return { apiKey: connection.key, enclaveUrl: url, apiPathPrefix: new URL(url).pathname.replace(/\/$/, '') }
+  }
   const upstreamHeadersTimeoutMs = options.upstreamHeadersTimeoutMs ?? defaultUpstreamHeadersTimeoutMs
   const upstreamIdleTimeoutMs = options.upstreamIdleTimeoutMs ?? defaultUpstreamIdleTimeoutMs
   const upstreamOriginStore = options.upstreamOriginStore ?? tinfoilUpstreamOriginStore
@@ -324,10 +357,16 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       return textResponse(405, 'Method not allowed')
     }
 
-    if (!apiKey) {
+    const enclave = await readEnclave()
+    if (!enclave) {
+      usageLogger?.error?.(
+        { event: 'deployment_connection_unavailable', provider: 'tinfoil' },
+        'The Tinfoil connection is off or has no key',
+      )
       recordLatency({ status: 503, completedAt: nowFn() })
       return textResponse(503, 'Tinfoil provider not configured')
     }
+    const { apiKey, enclaveUrl, apiPathPrefix: enclaveApiPathPrefix } = enclave
 
     // ATC dynamically assigns the enclave whose HPKE key sealed this body, so forwarding elsewhere guarantees a
     // key-config 422; only HTTPS tinfoil.sh hosts are accepted here as the SSRF guard.
@@ -349,32 +388,62 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       recordLatency({ status: 404, completedAt: nowFn() })
       return textResponse(404, 'Not found')
     }
-    upstreamOriginStore.record(upstreamUrl)
+    upstreamOriginStore.record(upstreamUrl, enclaveUrl)
 
     let metered: { model: string; usage: UsageCallbacks } | null = null
     const isManagedChat = method === 'POST' && upstreamPath === '/v1/chat/completions'
     // Preserve the default for clients predating the header.
-    const identity = resolveConfidentialManagedModel(
-      request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model,
-    )
-    if (isManagedChat && !identity) {
+    const modelSlug = request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model
+    // The model is resolved on managed chat only: voice runs on the same default identity.
+    const resolved = isManagedChat
+      ? await resolveModelForCall(
+          database,
+          { rowId: null, wire: modelSlug, confidential: true },
+          user,
+          createMembershipCheck(auth, database),
+        )
+      : null
+    if (
+      resolved &&
+      (resolved.state === 'unknown' || (resolved.state === 'ready' && resolved.identity.provider !== 'tinfoil'))
+    ) {
       recordLatency({ status: 400, completedAt: nowFn() })
       return textResponse(400, `Invalid ${inferenceModelHeader}: expected a confidential managed model`)
     }
-    if (isManagedChat && identity) {
-      const admission = await admitManagedRequest({ database, settings, identity, user, set, logger: usageLogger })
+    if (resolved?.state === 'unavailable') {
+      recordLatency({ status: 404, completedAt: nowFn() })
+      return modelUnavailableResponse()
+    }
+    if (resolved?.state === 'ready') {
+      const { identity, contextWindow } = resolved
+      // The body is sealed for the enclave, so only the model's context window bounds the request's tokens.
+      const admission = await admitManagedRequest({
+        database,
+        settings,
+        identity,
+        user,
+        set,
+        // Prompt and output share the window, so the cost is at most the whole window billed at the higher of the
+        // two rates.
+        maxCostNanoUsd: (price) => {
+          const allPrompt = calculateMaxInferenceCost(price, contextWindow, 0)
+          const allOutput = calculateMaxInferenceCost(price, 0, contextWindow)
+          return allPrompt > allOutput ? allPrompt : allOutput
+        },
+        logger: usageLogger,
+      })
       if (admission instanceof Response) {
         recordLatency({ status: admission.status, completedAt: nowFn() })
         return admission
       }
-      const eventId = crypto.randomUUID()
+      const { eventId, price } = admission
       metered = {
         model: identity.model,
         usage: createUsageCallbacks({
           database,
           eventId,
           userId: user.id,
-          price: admission.price,
+          price,
           telemetry: createUsageTelemetry({ eventId, logger: usageLogger, ...identity, route, transport: 'tinfoil' }),
         }),
       }
@@ -443,17 +512,16 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
             onIdleError: server ? () => server.timeout(request, abruptResponseCloseTimeoutSeconds) : undefined,
           }).stream
         : null
+      const usageHandled = metered ? recordEnclaveUsage(upstream, metered.usage) : null
       const responseBody =
-        metered && cappedBody
+        usageHandled && cappedBody
           ? relayToEnd(
               cappedBody,
               upstreamController.signal,
               server ? () => server.timeout(request, abruptResponseCloseTimeoutSeconds) : undefined,
+              usageHandled,
             )
           : cappedBody
-      if (metered) {
-        void recordEnclaveUsage(upstream, metered.usage)
-      }
 
       const response = new Response(responseBody, {
         status: upstream.status,
@@ -481,6 +549,8 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
 
       return response
     } catch (error) {
+      // No response, so no report: the enclave may have run the request, and its hold stays charged.
+      await metered?.usage.onEnd()
       const completedAt = nowFn()
       const isClientAbort = isClientAbortError(error, request.signal)
       const status = isClientAbort ? 499 : error === upstreamHeadersTimeoutError ? 504 : 500

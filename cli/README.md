@@ -28,6 +28,21 @@ Set `THUNDERBOLT_VERSION` to install a specific release, for example:
 curl -fsSL https://raw.githubusercontent.com/thunderbird/thunderbolt/main/install.sh | THUNDERBOLT_VERSION=v0.1.107 sh
 ```
 
+### Updating
+
+A release binary updates itself with `thunderbolt update`. It downloads the newest stable
+release for your platform, checks it against the release's `SHA256SUMS`, and atomically
+replaces the binary it is running from. Nothing is installed if the checksum does not match.
+
+When a Thunderbolt server requires a newer CLI (it answers `426 Upgrade Required`), the CLI
+names the version it needs. In a terminal, when a published release meets that version, it also
+asks whether to update now. If you say yes, it updates and re-runs your command, unless the
+session had already run a tool or finished a turn: then it updates without restarting, so that
+work is not repeated or lost, and asks you to run the command again. When no release is new
+enough yet, it says so and asks you to contact the server's administrator. Builds from source
+cannot replace themselves; update them by pulling and rebuilding, or switch to the installer
+above.
+
 ### From source
 
 Requires [Bun](https://bun.sh):
@@ -159,13 +174,14 @@ thunderbolt
 
 The TUI and plain REPL share these commands:
 
-| Command        | Purpose                                                   |
-| -------------- | --------------------------------------------------------- |
-| `/providers`   | Manage the account connection and local BYOK profiles.    |
-| `/models`      | Select a model for the active provider.                   |
-| `/login`       | Bind this CLI to a Thunderbolt account through web login. |
-| `/logout`      | Revoke and clear the stored Thunderbolt web session.      |
-| `/permissions` | Choose any tool permission mode.                          |
+| Command                   | Purpose                                                   |
+| ------------------------- | --------------------------------------------------------- |
+| `/providers`              | Manage the account connection and local BYOK profiles.    |
+| `/models`                 | Select a model for the active provider.                   |
+| `/login`                  | Bind this CLI to a Thunderbolt account through web login. |
+| `/logout`                 | Revoke and clear the stored Thunderbolt web session.      |
+| `/permissions`            | Choose any tool permission mode.                          |
+| `/compact [instructions]` | Summarize earlier conversation to free up context.        |
 
 While a TUI turn is running, Enter queues another message. Press ↑ to select a
 queued message, then Enter to send it immediately, Backspace/Delete to remove
@@ -175,10 +191,75 @@ The picker always offers `ask`, `accept-edits`, `read-only`, and `yolo`. In the
 TUI, Shift+Tab cycles through those modes in that order. `--yolo` only selects
 the initial mode; it does not limit later switching.
 
+In `ask` mode, `bash`, `write`, `edit`, and `webfetch` ask before each call unless
+allowed for the session. When stdin is closed, the prompt counts as a denial, so
+unattended runs that use those tools need `--yolo`.
+
+### Context compaction
+
+Long sessions are compacted automatically. Before each model request, including
+each tool step of a long turn, the CLI checks the context against the model's
+window; at about 80% it summarizes the earlier conversation and keeps the recent
+messages verbatim. Windows under about 100K tokens compact sooner, so the reply
+still has room: the model's output is limited to what the conversation leaves
+free. Before summarizing, it clears tool output older than the newest 10% of the
+window (at most 20,000 tokens), leaving a note that the model can run the tool
+again; the saved session keeps the full output. When that frees enough room, no
+summary is needed. A summary waits until at least 2,000 tokens of older
+conversation can go into it, and after one the next waits for another 2,000
+tokens, unless the model's reply would otherwise get fewer than 256 tokens. If a
+summary request fails, the CLI says so and the turn carries on with the full
+context while it still fits. `/compact` does the same on demand, and any text
+after it tells the summary what to focus on (`/compact keep the API decisions`).
+With under about 2,000 tokens of conversation it answers "Nothing to compact
+yet": the summary would be longer than what it replaces. In the TUI, Esc cancels
+a compaction in progress and leaves the conversation unchanged; messages queued
+while it runs are sent once it ends. The plain REPL has no Esc handling: Ctrl+C
+cancels the compaction but also ends the session.
+
+Built-in BYOK models come with a known window, and managed models use the size
+their catalog lists, or 128K tokens when it lists none. An `openai-compat`
+endpoint reports none, so the CLI assumes 128K tokens unless you say otherwise.
+Setting up or repairing an OpenAI-compatible profile asks for the window of its
+model and saves it with the profile in `config.json`. A repair offers the saved
+base URL and window as defaults, so Enter keeps them; a local endpoint
+(`localhost` or `127.0.0.1`) needs no API key, while a remote one always takes a
+new key. `--context-window <tokens>` overrides an OpenAI-compatible profile's
+window for one process (other providers reject it, and so does a first run with
+no profile yet), until a `/providers` repair saves a new one; pass it with
+`--model` too, since a different model falls back to 128K. Set it for small local models: with a 32K
+model left at 128K, the conversation overflows before compaction starts. The
+smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
+and tools nearly fill the space before compaction starts, so a summary can't
+bring the context back under it. For any model, once the conversation needs a
+summary, a request fails with an error naming the window it needs if the system
+prompt and tools leave no room for a summary and the recent messages. Shorter
+conversations still work. After a summary request fails, automatic
+compaction tries again once the context grows by another 5% of the window.
+
+A saved window is a new key in the profile. CLI releases from before context
+compaction reject a `config.json` that has one ("config at … is invalid"). So
+going back to an older CLI, or running one alongside this one on the same
+`~/.thunderbolt`, fails until you remove `contextWindow` from the profile. This
+release keeps keys it doesn't know, so later additions won't break it.
+
+`acp serve` advertises the same `compact` command to its client and compacts
+automatically too, so long sessions from the Thunderbolt app keep working. A
+client that advertises `clientCapabilities.session.compaction` gets a
+`compaction_update` when a compaction starts and again when it completes, is
+cancelled or fails, with the summary on completion and the reason on failure.
+Other clients get a completed `/compact` as message text and a failed one as an
+error. A `/compact` with nothing to summarize yet is a short text reply for every
+client. Every client gets a `usage_update` with the estimated context size after
+each turn and each completed compaction. The implementation
+is shared with the app (`shared/agent-core/compaction.ts`).
+
 ### Tools
 
 The local agent runs with five tools — `bash`, `read`, `write`, `edit`, and
 `webfetch` — plus provider-native web search where the provider supports it.
+Provider-native web search runs on the provider's side and never prompts in
+any mode.
 
 A served agent (`thunderbolt acp serve`, directly or behind a bridge) runs a
 different set: `read`, `write`, and `edit` confined to the workspace root, plus
@@ -191,8 +272,10 @@ of discovering it mid-task.
 `acp serve` also advertises a skills capability in its `initialize` response. A
 client that sends skill definitions on `_meta` with `session/new` or
 `session/resume` gets one more tool, `skill`, which returns the full instruction
-text for any skill listed in the system prompt. Like `webfetch`, it never raises
-a permission prompt — both are read-only.
+text for any skill listed in the system prompt. `skill` never prompts because it
+only returns client-supplied text. `webfetch` asks the client for approval unless
+the server was started with `--yolo` or the client has already allowed it for the
+session.
 
 `webfetch` refuses private, internal, and loopback addresses. It classifies both
 literal IPs and the DNS answer, then pins the request to the resolved address,
@@ -263,14 +346,15 @@ cross-account and CI peers.
 Same-account auto-trust activates when the CLI has a stored web session or a
 `THUNDERBOLT_TOKEN`. The bridge registers its own NodeId with the backend as an
 account device named after the host, primes an allowlist from
-`GET /devices/allowlist` before accepting any connection, and admits any NodeId
-on it with no `iroh allow` step. A 45s heartbeat refreshes that list and closes
-any live session whose peer has since been revoked, so revoking a device in the
-app takes effect within one interval. If the refreshed list no longer contains
-the bridge's own NodeId, the account has revoked this device: auto-trust turns
-off and same-account sessions are torn down, while manually allowed peers
-survive. Pairing that bridge again means removing it in Settings → Devices
-first.
+`GET /devices/allowlist` before accepting any connection, and admits the account's
+app devices with no `iroh allow` step. Another CLI's bridge identity is listed but
+never auto-admitted, so it needs `thunderbolt iroh allow <nodeid>`. A 45s heartbeat
+refreshes that list and closes any live session whose peer has since been revoked,
+so revoking a device in the app takes effect within one interval. If the refreshed
+list no longer contains the bridge's own NodeId, the account has revoked this
+device: auto-trust turns off and same-account sessions are torn down, while
+manually allowed peers survive. Pairing that bridge again means removing it in
+Settings → Devices first.
 
 Auto-trust is best-effort. A missing credential, a cloud URL that is not a
 secure transport, or a failed registration or allowlist fetch disables it for
@@ -281,18 +365,19 @@ The startup banner reports which mode is live:
 
 ### Agent and `acp serve` flags
 
-| Flag                 | Description                                                                |
-| -------------------- | -------------------------------------------------------------------------- |
-| `-m`, `--model <id>` | Provider model id (provider-specific default).                             |
-| `--provider <id>`    | Profile ID or unique provider/label shorthand for this process.            |
-| `--base-url <url>`   | Custom endpoint URL (required for `openai-compat`).                        |
-| `--api-key <key>`    | Compatibility-only provider key override; may leak via shell history.      |
-| `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: `medium`). |
-| `-y`, `--yolo`       | Start in yolo permission mode (alias: `--dangerously-skip-permissions`).   |
-| `--no-tui`           | Force plain readline REPL (`agent` only).                                  |
-| `--fullscreen`       | Use the alternate screen; native scrollback is unavailable (`agent` only). |
-| `-h`, `--help`       | Show help and exit.                                                        |
-| `-v`, `--version`    | Print version and exit.                                                    |
+| Flag                        | Description                                                                  |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `-m`, `--model <id>`        | Provider model id (provider-specific default).                               |
+| `--provider <id>`           | Profile ID or unique provider/label shorthand for this process.              |
+| `--base-url <url>`          | Custom endpoint URL (required for `openai-compat`).                          |
+| `--context-window <tokens>` | `openai-compat` context window for this process (default: saved, else 128K). |
+| `--api-key <key>`           | Compatibility-only provider key override; may leak via shell history.        |
+| `--thinking <level>`        | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: `medium`).   |
+| `-y`, `--yolo`              | Start in yolo permission mode (alias: `--dangerously-skip-permissions`).     |
+| `--no-tui`                  | Force plain readline REPL (`agent` only).                                    |
+| `--fullscreen`              | Use the alternate screen; native scrollback is unavailable (`agent` only).   |
+| `-h`, `--help`              | Show help and exit.                                                          |
+| `-v`, `--version`           | Print version and exit.                                                      |
 
 ACP/MCP bridge commands accept `--transport wss|iroh` (default `wss`) and
 `--port <0-65535>` for WSS (defaults: ACP `8839`, MCP `8840`). Arguments after

@@ -20,6 +20,11 @@ const navigationInput = z.object({
 })
 const interactionInput = actionSchema.omit({ tabId: true }).extend({ sessionId })
 
+/**
+ * Shapes a page snapshot for the model: the page text and structure go out as one JSON text part
+ * (with only the screenshot's dimensions), and the screenshot pixels as a separate image part so
+ * the base64 data never inflates the text the model reads.
+ */
 export const pageSnapshotModelOutput = ({ output }: { output: PageSnapshot }) => {
   const { screenshot, ...page } = output
   return {

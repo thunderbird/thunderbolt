@@ -20,12 +20,13 @@ import { buildOpenAiCompatModel, type OpenAiCompatFetch } from './openai-compat-
 import type { ReasoningEffort } from '../reasoning-effort.ts'
 
 const vendorAliases = { zhipu: 'zai' } as const
-// pi-ai 0.82.1 has no glm-5.3 and no deepseek-v4-1-flash; swap each alias for the real catalog id when upgrading Pi
+// pi-ai 0.82.1 has no glm-5.3, deepseek-v4-1-flash or kimi-k3.1-pro; swap each alias for the real catalog id when upgrading Pi
 const modelAliases = {
   'glm-5-2': 'glm-5.2',
   'glm-5-3': 'glm-5.2',
   'glm-5-3-flash': 'glm-5.2',
   'deepseek-v4-1-flash': 'deepseek-v4-flash',
+  'kimi-k3-1-pro': 'kimi-k3',
 } as const
 
 /** Stable structural codes surfaced by confidential model construction and transport. */
@@ -41,7 +42,7 @@ export type BuildConfidentialModelOptions = {
   readonly providerId: string
   /** Catalog model identifier used to resolve Pi compatibility metadata and sent unchanged on the wire. */
   readonly modelId: string
-  /** Catalog vendor used to resolve Pi compatibility metadata; null fails construction. */
+  /** Catalog vendor used to resolve Pi compatibility metadata; null builds a generic chat model. */
   readonly vendor: string | null
   readonly baseURL: string
   readonly apiKey: string
@@ -85,6 +86,21 @@ export const resolveConfidentialModelCompatibility = (
     return {
       ...resolved,
       thinkingLevelMap: { ...resolved.thinkingLevelMap, low: 'low', medium: 'high', high: 'high', max: 'max' },
+    }
+  }
+  // Tinfoil serves Kimi K3.1 Pro with low, high and max only; map every Pi level onto them.
+  if (model.modelId === 'kimi-k3-1-pro') {
+    return {
+      ...resolved,
+      thinkingLevelMap: {
+        ...resolved.thinkingLevelMap,
+        minimal: 'low',
+        low: 'low',
+        medium: 'high',
+        high: 'high',
+        xhigh: 'max',
+        max: 'max',
+      },
     }
   }
   // Legacy inherited Pi levels use the chat-template compatibility mapping.
@@ -208,11 +224,18 @@ const createAttestationNormalizingProvider = (
   })
 }
 
+/** Output budget for confidential models, which serve long outputs. It must hold
+ *  the reasoning plus a long tool call: DeepSeek reasons ~8k tokens and writes an
+ *  ~8k office script on one step, which the 8k default cut off. */
+const confidentialMaxTokens = 32_768
+
 /** Build a catalog-driven confidential model over an already-attested fetch. */
 export const buildConfidentialModel = (
   options: BuildConfidentialModelOptions,
 ): ReturnType<typeof buildOpenAiCompatModel> => {
-  const compatible = resolveConfidentialModelCompatibility(options)
+  // A model an admin added carries no vendor, so Pi has no metadata for it: it runs as a generic
+  // OpenAI-compatible chat model. A seeded one always names its vendor, and a missing match there fails loudly.
+  const compatible = options.vendor === null ? null : resolveConfidentialModelCompatibility(options)
   let attestationFailure: ConfidentialModelError<'attestation-failed'> | null = null
   const fetch: OpenAiCompatFetch = async (input, init) => {
     try {
@@ -234,11 +257,12 @@ export const buildConfidentialModel = (
     fetch,
     reasoning: options.reasoning,
     contextWindow: options.contextWindow,
+    maxTokens: confidentialMaxTokens,
     supportsImages: options.supportsImages,
     getReasoningEffort: options.getReasoningEffort,
     effortFormat: 'tinfoil',
-    compat: compatible.compat,
-    thinkingLevelMap: options.thinkingLevelMap ?? compatible.thinkingLevelMap,
+    compat: compatible?.compat,
+    thinkingLevelMap: options.thinkingLevelMap ?? compatible?.thinkingLevelMap,
   })
   const sourceProvider = built.models.getProvider(options.providerId)
   if (!sourceProvider) {

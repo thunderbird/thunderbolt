@@ -8,7 +8,12 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import type { McpServer } from '@/types'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { generateServerName, useAddServerForm, type AddServerFormDeps } from './use-add-server-form'
+import {
+  generateServerName,
+  useAddServerForm,
+  type AddServerFormDeps,
+  type ServerProbeDeps,
+} from './use-add-server-form'
 
 const fakeFetch = (async () => new Response()) as unknown as FetchFn
 
@@ -430,6 +435,54 @@ describe('useAddServerForm', () => {
     expect(result.current.testResult.kind).toBe('success')
   })
 
+  describe('stored bearer after a URL edit', () => {
+    // A 401 tells the two cases apart: a probe that carried a credential reports it rejected,
+    // while an empty-credential probe asks discovery whether the server takes OAuth.
+    const renderEditWithStoredBearer = () => {
+      const probeMcpServerTools = mock<AddServerFormDeps['probeMcpServerTools']>(() => Promise.reject(unauthorized()))
+      const classifyMcpServerAuth = mock<AddServerFormDeps['classifyMcpServerAuth']>(async () => 'authorizable')
+      const rendered = renderForm(makeDeps({ probeMcpServerTools, classifyMcpServerAuth }))
+      act(() =>
+        rendered.result.current.openEditForm(
+          makeMcpServer({ url: 'https://mcp.example.com/mcp' }),
+          'saved-secret',
+          'bearer',
+        ),
+      )
+      return { ...rendered, classifyMcpServerAuth }
+    }
+
+    it('does not send it when the URL moves to another destination before Save', async () => {
+      const { result, classifyMcpServerAuth } = renderEditWithStoredBearer()
+
+      act(() => result.current.changeUrl('https://evil.example.com/mcp'))
+      await act(async () => {
+        getClock().tick(700)
+        await getClock().runAllAsync()
+      })
+
+      expect(classifyMcpServerAuth).toHaveBeenCalledTimes(1)
+      expect(result.current.testResult.kind).toBe('needs-oauth')
+      expect(result.current.hasStoredBearerToken).toBe(false)
+      expect(result.current.isStoredCredentialLeftBehind).toBe(true)
+    })
+
+    it('keeps sending it for another spelling of the same URL', async () => {
+      const { result, classifyMcpServerAuth } = renderEditWithStoredBearer()
+
+      act(() => result.current.changeUrl('https://MCP.example.com:443/mcp'))
+      await act(async () => {
+        getClock().tick(700)
+        await getClock().runAllAsync()
+      })
+
+      expect(classifyMcpServerAuth).not.toHaveBeenCalled()
+      expect(result.current.testResult.kind).toBe('token-rejected')
+      expect(result.current.hasStoredBearerToken).toBe(true)
+      expect(result.current.isStoredCredentialLeftBehind).toBe(false)
+    })
+  })
+
   it('hasConnectionEdits is true in Add mode (no original snapshot)', () => {
     const { result } = renderForm(makeDeps())
 
@@ -451,5 +504,138 @@ describe('useAddServerForm', () => {
     expect(result.current.token).toBe('')
     expect(result.current.name).toBe('')
     expect(result.current.testResult.kind).toBe('idle')
+  })
+})
+
+describe('useAddServerForm with a server-side probe', () => {
+  const renderServerProbe = (probeServer: ServerProbeDeps['probeServer'], allowIroh = false) =>
+    renderHook(() =>
+      useAddServerForm({
+        cloudUrl: 'https://cloud.example.com',
+        deps: { probeServer },
+        onClearDialogError: () => {},
+        allowIroh,
+      }),
+    )
+
+  const editHeldByServer = (result: { current: ReturnType<typeof useAddServerForm> }) =>
+    act(() =>
+      result.current.openEditForm(
+        makeMcpServer({ url: 'https://tools.example.com/mcp' }),
+        { heldByServer: true },
+        'bearer',
+      ),
+    )
+
+  const runTest = async (result: { current: ReturnType<typeof useAddServerForm> }) => {
+    await act(async () => {
+      await result.current.testConnection()
+    })
+  }
+
+  it('probes through the caller with the typed token, never a transport of its own', async () => {
+    const probeServer = mock(async () => ['echo'])
+    const { result } = renderServerProbe(probeServer)
+    act(() => result.current.openAddForm())
+    act(() => result.current.changeUrl('https://tools.example.com/mcp'))
+    act(() => result.current.changeToken('sk-test-token'))
+    await runTest(result)
+    expect(probeServer).toHaveBeenCalledWith({
+      url: 'https://tools.example.com/mcp',
+      transport: 'http',
+      token: 'sk-test-token',
+      useStoredCredential: false,
+    })
+    expect(result.current.testResult).toEqual({ kind: 'success', tools: ['echo'] })
+  })
+
+  it('shows a key only the server holds as stored, and asks the server to use it', async () => {
+    const probeServer = mock(async () => ['echo'])
+    const { result } = renderServerProbe(probeServer)
+    editHeldByServer(result)
+    expect(result.current.hasStoredBearerToken).toBe(true)
+    await runTest(result)
+    expect(probeServer).toHaveBeenLastCalledWith({
+      url: 'https://tools.example.com/mcp',
+      transport: 'http',
+      useStoredCredential: true,
+    })
+
+    act(() => result.current.toggleClearStoredToken())
+    await runTest(result)
+    expect(probeServer).toHaveBeenLastCalledWith({
+      url: 'https://tools.example.com/mcp',
+      transport: 'http',
+      useStoredCredential: false,
+    })
+  })
+
+  it('reports a stored key the server rejects as a rejected token', async () => {
+    const { result } = renderServerProbe(
+      mock(async () => {
+        throw Object.assign(new Error('unauthorized'), { status: 401 })
+      }),
+    )
+    editHeldByServer(result)
+    await runTest(result)
+    expect(result.current.testResult).toEqual({ kind: 'token-rejected' })
+  })
+
+  it('asks for a token when a server with no key answers 401', async () => {
+    const { result } = renderServerProbe(
+      mock(async () => {
+        throw Object.assign(new Error('unauthorized'), { status: 401 })
+      }),
+    )
+    act(() => result.current.openAddForm())
+    act(() => result.current.changeUrl('https://tools.example.com/mcp'))
+    await runTest(result)
+    expect(result.current.testResult).toEqual({ kind: 'needs-token' })
+  })
+
+  it('starts open, to add or prefilled to edit', () => {
+    const adding = renderHook(() =>
+      useAddServerForm({
+        cloudUrl: '',
+        deps: { probeServer: mock(async () => []) },
+        onClearDialogError: () => {},
+        initiallyOpen: 'add',
+      }),
+    )
+    expect(adding.result.current).toMatchObject({ isAddFormOpen: true, editingServerId: null })
+    const editing = renderHook(() =>
+      useAddServerForm({
+        cloudUrl: '',
+        deps: { probeServer: mock(async () => []) },
+        onClearDialogError: () => {},
+        initiallyOpen: {
+          server: makeMcpServer({ name: 'Docs', type: 'sse', url: 'https://docs.example.com/sse' }),
+          bearerToken: null,
+          credentialType: 'none',
+        },
+      }),
+    )
+    expect(editing.result.current).toMatchObject({
+      isAddFormOpen: true,
+      editingServerId: 's1',
+      name: 'Docs',
+      url: 'https://docs.example.com/sse',
+      transport: 'sse',
+      hasConnectionEdits: false,
+    })
+  })
+
+  it('treats an iroh target as a URL when iroh is off', () => {
+    const nodeId = 'a'.repeat(52)
+    const withIroh = renderServerProbe(
+      mock(async () => []),
+      true,
+    )
+    act(() => withIroh.result.current.changeUrl(nodeId))
+    expect(withIroh.result.current.isIroh).toBe(true)
+    const { result } = renderServerProbe(mock(async () => []))
+    act(() => result.current.changeUrl(nodeId))
+    expect(result.current.isIroh).toBe(false)
+    expect(result.current.transport).toBe('http')
   })
 })

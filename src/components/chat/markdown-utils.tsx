@@ -16,13 +16,15 @@ import {
   type MouseEvent,
 } from 'react'
 import { defaultUrlTransform, type Components } from 'react-markdown'
+import { Link } from 'react-router'
+import { validate as isUuid } from 'uuid'
 
 import { CitationBadge } from '@/components/chat/citation-badge'
 import { ExternalLinkDialog } from '@/components/chat/external-link-dialog'
 import { useSetPreviewHidden, useShowPreview } from '@/content-view/context'
 import { useExternalLinkDialog } from '@/hooks/use-external-link-dialog'
 import { resolveLinkAction } from '@/lib/external-link-behavior'
-import { isDesktop } from '@/lib/platform'
+import { canUseBrowserPanel } from '@/lib/browser-panel'
 import { isContactUrl, isSafeUrl } from '@/lib/url-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import type { CitationMap } from '@/types/citation'
@@ -73,7 +75,7 @@ const citationPlaceholderRegex = /\{\{CITE:(\d+)\}\}/
  * Processes text content to convert <br> tags into actual React <br /> elements.
  * Models use <br> for line breaks in table cells and lists where Markdown doesn't support native breaks.
  */
-const processTextContent = (children: ReactNode): ReactNode => {
+export const processTextContent = (children: ReactNode): ReactNode => {
   if (typeof children === 'string') {
     const parts = children.split(brSplitRegex)
     if (parts.length === 1) {
@@ -177,11 +179,11 @@ const processChildren = (children: ReactNode, citations?: CitationMap): ReactNod
  * Provider that renders a single ExternalLinkDialog for all SafeLinks in the tree.
  * Wrap markdown content with this to avoid N dialog instances for N links.
  *
- * `isDesktopPlatform` is injectable (as `ContentViewProvider` does with `trackEvent`)
+ * `canUseSidePanel` is injectable (as `ContentViewProvider` does with `trackEvent`)
  * so the sidebar route can be exercised without a real Tauri desktop environment.
  */
 export const ExternalLinkDialogProvider = memo(
-  ({ children, isDesktopPlatform = isDesktop }: { children: ReactNode; isDesktopPlatform?: () => boolean }) => {
+  ({ children, canUseSidePanel = canUseBrowserPanel }: { children: ReactNode; canUseSidePanel?: () => boolean }) => {
     const {
       dialogOpen,
       pendingUrl,
@@ -198,7 +200,7 @@ export const ExternalLinkDialogProvider = memo(
 
     const showPreview = useShowPreview()
     const setPreviewHidden = useSetPreviewHidden()
-    const desktop = isDesktopPlatform() && !!showPreview
+    const desktop = canUseSidePanel() && !!showPreview
     const linkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
 
     const openExternalLink = useCallback(
@@ -268,6 +270,12 @@ ExternalLinkDialogProvider.displayName = 'ExternalLinkDialogProvider'
 export const markdownUrlTransform = (url: string): string =>
   url.toLowerCase().startsWith('tel:') ? url : defaultUrlTransform(url)
 
+/** Permit source-chat navigation without opening arbitrary model-generated app routes. */
+const isChatHistoryLink = (url: string): boolean => {
+  const match = /^\/chats\/([0-9a-f-]{36})$/i.exec(url)
+  return match !== null && isUuid(match[1])
+}
+
 /**
  * Validates and renders markdown links with external link confirmation.
  * Always uses ExternalLinkDialogContext provided by ExternalLinkDialogProvider.
@@ -281,6 +289,14 @@ const SafeLink = memo((props: ComponentProps<'a'>) => {
   if (!context) {
     throw new Error(
       'SafeLink requires ExternalLinkDialogProvider. Wrap your markdown content with <ExternalLinkDialogProvider>.',
+    )
+  }
+
+  if (href && isChatHistoryLink(href)) {
+    return (
+      <Link {...restProps} to={href}>
+        {children}
+      </Link>
     )
   }
 

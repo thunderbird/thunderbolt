@@ -16,6 +16,7 @@ import { useChatStore } from '@/chats/chat-store'
 import { sessionConfigKey, useSessionConfigStore } from '@/acp/session-config-store'
 import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import { EffortSelector } from './effort-selector'
+import { noModelPlaceholder } from '@/dal/models'
 import { useEffortSelectorState } from './use-effort-selector-state'
 import { http } from '@/lib/http'
 import { attestationStore } from '@/attestation/store'
@@ -418,21 +419,11 @@ describe('effort selector state', () => {
     await modelsDal.createModel(getDb(), { ...other, reasoningEffort: 'max' })
     renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
     await waitForElement(() => screen.queryByRole('button', { name: 'High' }))
-    const getModelQuery = modelsDal.getModelQuery
-    const saved = [
-      {
-        ...(await modelsDal.getModel(getDb(), other.id))!,
-        oauthProvider: null,
-        providerDefault: null,
-        hasLocalCredentialRecord: true,
-        providerConnectionId: null,
-        connectionName: null,
-        connectionReady: true,
-      },
-    ]
+    const getModelReasoningEffortQuery = modelsDal.getModelReasoningEffortQuery
+    const saved = await getModelReasoningEffortQuery(getDb(), other.id)
     const loaded = Promise.withResolvers<typeof saved>()
-    const read = spyOn(modelsDal, 'getModelQuery').mockImplementation((db, id) => {
-      const query = getModelQuery(db, id)
+    const read = spyOn(modelsDal, 'getModelReasoningEffortQuery').mockImplementation((db, id) => {
+      const query = getModelReasoningEffortQuery(db, id)
       if (id === other.id) {
         spyOn(query, 'execute').mockImplementation(() => loaded.promise)
       }
@@ -605,6 +596,11 @@ describe('effort selector state', () => {
     })
     await waitForElement(() => screen.queryByText('low', { selector: 'output' }))
     expect(await getChatReasoningEffort('effort-chat', model)).toBe('low')
+    await act(async () => {
+      await modelsDal.updateModel(getDb(), model.id, { deletedAt: new Date().toISOString() })
+      triggerChange(['models'])
+    })
+    await waitForElement(() => screen.queryByText('max', { selector: 'output' }))
   })
 
   it('preselects the profile effort and follows synced changes until the user chooses a model preference', async () => {
@@ -644,5 +640,18 @@ describe('effort selector state', () => {
     renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
     await act(async () => {})
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('names the trigger "Select model" for the stand-in, and the model once there is one', async () => {
+    const team = createMockModel({ id: 'team', name: 'Team model', provider: 'thunderbolt' })
+    useChatStore.getState().updateSession('effort-chat', { selectedModel: noModelPlaceholder })
+    renderWithReactivity(<EffortSelector modelPicker={() => <button>Choose model</button>} />, {
+      tables: ['settings', 'models'],
+    })
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveTextContent('Select model')
+    act(() => {
+      useChatStore.getState().updateSession('effort-chat', { selectedModel: team })
+    })
+    expect(screen.getByRole('button', { name: 'Team model' })).toBeInTheDocument()
   })
 })

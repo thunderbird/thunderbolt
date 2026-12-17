@@ -28,8 +28,8 @@ const flush = () =>
   act(async () => {
     await getClock().runAllAsync()
   })
-const mount = () =>
-  renderHook(() => ({ ...useOnboardingState(), queryClient: useQueryClient() }), {
+const mount = (options: Parameters<typeof useOnboardingState>[0] = {}) =>
+  renderHook(() => ({ ...useOnboardingState(options), queryClient: useQueryClient() }), {
     wrapper: createTestProvider(),
   })
 const stored = async (key: string) => {
@@ -103,7 +103,7 @@ describe('onboarding drafts', () => {
     expect(result.current.state.canGoNext).toBe(false)
   })
 
-  it.each(['0', '11', '2.5', '3invalid', ''])('rejects invalid saved step %s', async (step) => {
+  it.each(['0', '12', '2.5', '3invalid', ''])('rejects invalid saved step %s', async (step) => {
     await dal.updateSettings(getDb(), { onboarding_current_step: step })
     const { result } = mount()
     await flush()
@@ -303,6 +303,50 @@ describe('onboarding persistence', () => {
     expect(result.current.state.currentStep).toBe(4)
   })
 
+  it("fills the name step with the account's name without saving it, until the person saves their own", async () => {
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    expect(result.current.state).toMatchObject({ nameValue: 'Ada', isNameValid: true })
+    expect(await stored('preferred_name')).toBeUndefined()
+
+    await dal.updateSettings(getDb(), { preferred_name: 'Countess' })
+    await act(() => result.current.queryClient.invalidateQueries())
+    await flush()
+    expect(result.current.state.nameValue).toBe('Countess')
+  })
+
+  it("saves the account's name on Continue when the person keeps it", async () => {
+    await dal.updateSettings(getDb(), { onboarding_current_step: '3' })
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    await act(() => result.current.actions.nextStep())
+    expect(await stored('preferred_name')).toBe('Ada')
+    expect(result.current.state.currentStep).toBe(4)
+  })
+
+  it('takes an account name that arrives late, but never over what the person typed', async () => {
+    const { result, rerender } = renderHook(
+      ({ accountName }) => ({ ...useOnboardingState({ accountName }), queryClient: useQueryClient() }),
+      { wrapper: createTestProvider(), initialProps: { accountName: '' } },
+    )
+    await flush()
+    expect(result.current.state.nameValue).toBe('')
+
+    rerender({ accountName: 'Ada' })
+    expect(result.current.state.nameValue).toBe('Ada')
+
+    act(() => result.current.actions.setNameValue('Augusta'))
+    rerender({ accountName: 'Someone Else' })
+    expect(result.current.state.nameValue).toBe('Augusta')
+  })
+
+  it("doesn't bring the account's name back once the name step was skipped", async () => {
+    await dal.updateSettings(getDb(), { onboarding_current_step: '4', preferred_name: '' })
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    expect(result.current.state.nameValue).toBe('')
+  })
+
   it('skips the name and persists the destination in one write', async () => {
     const { result } = mount()
     act(() => {
@@ -385,16 +429,17 @@ describe('navigation selector', () => {
 
 describe('standalone flow', () => {
   it('keeps connected step identities and excludes server-only setup from the standalone path', () => {
-    expect(getOnboardingSteps(false)).toEqual([1, 2, 3, 4, 5, 6, 7])
-    expect(getOnboardingSteps(true)).toEqual([1, 8, 9, 10, 3, 5, 7])
-    expect(getOnboardingSteps(true, true)).toEqual([1, 8, 9, 3, 5, 7])
-    expect(getOnboardingSteps(false, true)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(getOnboardingSteps(false)).toEqual([1, 2, 3, 4, 5, 6, 11, 7])
+    expect(getOnboardingSteps(true)).toEqual([1, 8, 9, 10, 3, 5, 11, 7])
+    expect(getOnboardingSteps(true, true)).toEqual([1, 8, 9, 3, 5, 11, 7])
+    expect(getOnboardingSteps(false, true)).toEqual([1, 2, 3, 4, 5, 6, 11, 7])
     expect(resolveOnboardingStep(10, true, true)).toBe(3)
     expect(resolveOnboardingStep(8, false)).toBe(2)
     expect(resolveOnboardingStep(4, true)).toBe(8)
+    expect(resolveOnboardingStep(8, true)).toBe(8)
   })
 
-  it('offers server selection and permits skipping AI and search setup', async () => {
+  it('offers combined AI selection and permits skipping AI and search setup', async () => {
     const { result } = renderHook(() => useOnboardingState({ isStandalone: true }), {
       wrapper: createTestProvider(),
     })
@@ -402,8 +447,9 @@ describe('standalone flow', () => {
       await result.current.actions.nextStep()
     })
     expect(result.current.state.currentStep).toBe(8)
+    expect(result.current.state.canSkip).toBe(false)
     await act(async () => {
-      await result.current.actions.skipStep()
+      await result.current.actions.nextStep()
     })
     expect(result.current.state.currentStep).toBe(9)
     expect(result.current.state.canSkip).toBe(true)

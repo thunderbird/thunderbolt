@@ -3,15 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { generateTestCert } from '@/test-utils/tls-cert'
 import {
   BlockedUrlError,
+  createPublicOnlyLookup,
   createSafeFetch,
   isPrivateAddress,
   TooManyRedirectsError,
+  UnresolvableHostError,
   validateAndPin,
   validateSafeUrl,
   type DnsLookup,
@@ -225,7 +224,26 @@ const testLookup: DnsLookup = (host) => {
   return Promise.reject(new Error(`ENOTFOUND ${host}`))
 }
 
+/** A lookup that fails the way Node's resolver does, with `code` set. */
+const failingLookup =
+  (code: string): DnsLookup =>
+  async () => {
+    throw Object.assign(new Error(`getaddrinfo ${code} example.invalid`), { code })
+  }
+
 describe('validateAndPin', () => {
+  it('reports a domain that does not exist as UnresolvableHostError', async () => {
+    await expect(
+      validateAndPin('https://example.invalid/', undefined, failingLookup('ENOTFOUND')),
+    ).rejects.toBeInstanceOf(UnresolvableHostError)
+  })
+
+  it('keeps any other lookup failure, such as a failing resolver, a plain error', async () => {
+    const request = validateAndPin('https://example.invalid/', undefined, failingLookup('EAI_AGAIN'))
+    await expect(request).rejects.toThrow('getaddrinfo EAI_AGAIN')
+    await expect(request).rejects.not.toBeInstanceOf(UnresolvableHostError)
+  })
+
   it('allows only the exact test host and port in the test environment', async () => {
     const previousEnv = process.env.NODE_ENV
     const previousHosts = process.env.TEST_PROXY_ALLOWED_HOSTS
@@ -321,6 +339,31 @@ describe('validateAndPin', () => {
     const [pinnedUrl, , tls] = await validateAndPin('http://93.184.216.34/ok', undefined, testLookup)
     expect(pinnedUrl).toBe('http://93.184.216.34/ok')
     expect(tls).toBeUndefined()
+  })
+})
+
+describe('createPublicOnlyLookup', () => {
+  type Answer = { error: Error | null; address: unknown; family?: number }
+  const resolve = (lookup: ReturnType<typeof createPublicOnlyLookup>, all: boolean) =>
+    new Promise<Answer>((done) =>
+      lookup('host.test', { all }, (error, address, family) => done({ error, address, family })),
+    )
+  const answering =
+    (address: string, family = 4): DnsLookup =>
+    async () => [{ address, family }]
+
+  it('answers a public address in the shape the caller asked for', async () => {
+    const lookup = createPublicOnlyLookup(answering('93.184.216.34'))
+    expect(await resolve(lookup, false)).toEqual({ error: null, address: '93.184.216.34', family: 4 })
+    expect(await resolve(lookup, true)).toMatchObject({
+      error: null,
+      address: [{ address: '93.184.216.34', family: 4 }],
+    })
+  })
+
+  it('refuses a host resolving to a private address', async () => {
+    const { error } = await resolve(createPublicOnlyLookup(answering('10.0.0.5')), false)
+    expect(error).toBeInstanceOf(BlockedUrlError)
   })
 })
 
@@ -437,31 +480,6 @@ describe('createSafeFetch', () => {
   })
 })
 
-/** Generate a throwaway self-signed cert valid only for `hostname`, so no private key is committed
- *  (same approach as e2e/saml-test-certs.ts). */
-const generateCert = (hostname: string) => {
-  const dir = mkdtempSync(join(tmpdir(), 'pinned-tls-'))
-  const keyPath = join(dir, 'key.pem')
-  const certPath = join(dir, 'cert.pem')
-  try {
-    execFileSync(
-      'openssl',
-      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${hostname}`].concat([
-        '-addext',
-        `subjectAltName=DNS:${hostname}`,
-        '-keyout',
-        keyPath,
-        '-out',
-        certPath,
-      ]),
-      { stdio: 'pipe' },
-    )
-    return { key: readFileSync(keyPath, 'utf-8'), cert: readFileSync(certPath, 'utf-8') }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
 // A real TLS handshake, not a fetch stub: the assertions above only prove `tls.serverName`
 // is passed, so this guards against a Bun upgrade that stops honouring it for an IP URL
 // (Bun 1.4.1 already stopped deriving SNI from the Host header).
@@ -473,7 +491,7 @@ describe('createSafeFetch TLS handshake', () => {
 
   // Generated here rather than at collection time, so a missing or old openssl fails only this block.
   beforeAll(() => {
-    const generated = generateCert(hostname)
+    const generated = generateTestCert(hostname)
     cert = generated.cert
     server = Bun.serve({
       hostname: '127.0.0.1',

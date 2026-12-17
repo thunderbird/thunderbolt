@@ -2,13 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { ContentViewProvider } from '@/content-view/context'
+import { ContentViewProvider, useContentView } from '@/content-view/context'
 import type { ReasoningGroupItem } from '@/lib/assistant-message'
 import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReasoningUIPart, ToolUIPart } from 'ai'
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { ReasoningGroup } from './reasoning-group'
 import { type ReactNode } from 'react'
 
@@ -175,6 +176,8 @@ describe('ReasoningGroup', () => {
       )
 
       expect(screen.getByRole('button', { name: 'Thinking' })).toBeInTheDocument()
+      // Shown, not only announced: a reasoning phase can last half a minute before any tool starts.
+      expect(screen.getByText('Thinking')).not.toHaveClass('sr-only')
     })
 
     it('should not expose the active tool status once streaming completes', () => {
@@ -192,6 +195,33 @@ describe('ReasoningGroup', () => {
       )
 
       expect(screen.queryByTestId('tool-status')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('spacing above the group', () => {
+    const renderGroup = (isAfterText?: boolean) => {
+      const toolPart = createMockToolPart('search')
+      const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
+      const { container } = render(
+        <ReasoningGroup
+          parts={parts}
+          isStreaming={false}
+          isLastPartInMessage={false}
+          isAfterText={isAfterText}
+          hasTextPart={true}
+          reasoningTime={testReasoningTime}
+        />,
+        { wrapper: TestWrapper },
+      )
+      return container.firstElementChild as HTMLElement
+    }
+
+    it('separates the group from what precedes it by default', () => {
+      expect(renderGroup()).toHaveClass('mt-4')
+    })
+
+    it('drops the top margin after message text, which leaves its own space', () => {
+      expect(renderGroup(true)).not.toHaveClass('mt-4')
     })
   })
 
@@ -643,4 +673,93 @@ it('flushes a completed reasoning part and resets a new part with an identical p
   const length = container.querySelector('.hide-scrollbar')!.textContent!.length
   expect(length).toBeGreaterThan(0)
   expect(length).toBeLessThan(1500)
+})
+
+describe('ReasoningGroup tool rows', () => {
+  const chatId = 'chat-a'
+
+  beforeEach(() => {
+    useChatStore.setState({
+      currentSessionId: chatId,
+      sessions: new Map([[chatId, { id: chatId } as unknown as ChatSession]]),
+    })
+  })
+  afterEach(() => useChatStore.setState({ currentSessionId: null, sessions: new Map() }))
+
+  const View = () => {
+    const { state } = useContentView()
+    return <p data-testid="view">{String(state.type)}</p>
+  }
+
+  /** Click the tool's row; returns the content view opened and the skill the chat was asked to show. */
+  const clickRow = (tool: ToolUIPart) => {
+    const parts: ReasoningGroupItem[] = [{ type: 'tool', content: tool, id: tool.toolCallId }]
+    render(
+      <ContentViewProvider trackEvent={() => {}}>
+        <ReasoningGroup
+          parts={parts}
+          isStreaming={false}
+          isLastPartInMessage={false}
+          hasTextPart={false}
+          reasoningTime={testReasoningTime}
+        />
+        <View />
+      </ContentViewProvider>,
+    )
+    // The rows sit in the collapsed group; open it first.
+    fireEvent.click(document.querySelector('button')!)
+    const row = document.querySelector('.max-h-\\[200px\\] button')!
+    fireEvent.click(row)
+    return {
+      view: screen.getByTestId('view').textContent,
+      skill: useChatStore.getState().sessions.get(chatId)?.skillViewRequest?.name ?? null,
+    }
+  }
+
+  it('opens the skill a finished get_skill call read in the skill panel', () => {
+    const tool = { ...createMockToolPart('get_skill'), input: { name: 'notes' } } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'notes' })
+  })
+
+  it('opens the skill an update saved under its new slug', () => {
+    const tool = {
+      ...createMockToolPart('update_skill'),
+      input: { name: 'notes', newName: 'memo' },
+      output: JSON.stringify({ status: 'updated', skill: { name: 'memo' } }),
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'memo' })
+  })
+
+  it('opens the saved skill from a result the Pi harness wrapped in its envelope', () => {
+    const text = JSON.stringify({ status: 'created', skill: { name: 'memo' } })
+    const tool = {
+      ...createMockToolPart('create_skill'),
+      input: { name: 'memo' },
+      output: { content: [{ type: 'text', text }], details: text },
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'memo' })
+  })
+
+  it('falls back to the raw output when a write result names no saved skill', () => {
+    const tool = { ...createMockToolPart('create_skill'), input: { name: 'memo' }, output: 'not json' } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'object-view', skill: null })
+  })
+
+  it('opens a failed get_skill call as its raw output', () => {
+    const tool = {
+      ...createMockToolPart('get_skill', 'output-error'),
+      input: { name: 'notes' },
+      errorText: 'x',
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'object-view', skill: null })
+  })
+
+  it('opens other tool calls as their raw output', () => {
+    expect(clickRow(createMockToolPart('search'))).toEqual({ view: 'object-view', skill: null })
+  })
 })

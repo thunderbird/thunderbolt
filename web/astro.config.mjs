@@ -15,6 +15,7 @@ const repoTreeUrl = 'https://github.com/thunderbird/thunderbolt/tree/main';
 export default defineConfig({
 	site: 'https://thunderbolt.io',
 	redirects: {
+		'/designs/spark': '/',
 		'/announcing-thunderbolt': '/blog/mozilla-introduces-thunderbolt',
 		// Old root-level self-hosting docs were duplicates of /docs/self-hosting/*.
 		// Removed to eliminate drift; redirect old URLs to the canonical ones.
@@ -66,8 +67,8 @@ export default defineConfig({
 				themes: ['night-owl'],
 				useStarlightUiThemeColors: false,
 				styleOverrides: {
-					borderRadius: '0',
-					codeBackground: '#0f172a',
+					borderRadius: '0.625rem',
+					codeBackground: '#1b1e1f',
 					codeFontFamily: 'var(--tb-font-mono)',
 					frames: {
 						frameBoxShadowCssValue: 'none',
@@ -82,7 +83,12 @@ export default defineConfig({
 			components: {
 				Head: './src/components/starlight/Head.astro',
 				Header: './src/components/starlight/Header.astro',
+				MobileMenuToggle: './src/components/starlight/MobileMenuToggle.astro',
+				PageFrame: './src/components/starlight/PageFrame.astro',
+				PageTitle: './src/components/starlight/PageTitle.astro',
+				PageSidebar: './src/components/starlight/PageSidebar.astro',
 				ThemeSelect: './src/components/starlight/ThemeSelect.astro',
+				ThemeProvider: './src/components/site-theme/ThemeProvider.astro',
 			},
 			sidebar: [
 				{
@@ -99,6 +105,7 @@ export default defineConfig({
 						{ label: 'Overview', slug: 'docs/using' },
 						{ label: 'Chat', slug: 'docs/using/chat' },
 						{ label: 'Projects', slug: 'docs/using/projects' },
+						{ label: 'Memory', slug: 'docs/using/memory' },
 						{ label: 'Skills', slug: 'docs/using/skills' },
 						{ label: 'Connections', slug: 'docs/using/connections' },
 						{ label: 'Search', slug: 'docs/using/search' },
@@ -127,6 +134,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Settings reference', slug: 'docs/self-hosting/configuration' },
 						{ label: 'Authentication', slug: 'docs/self-hosting/authentication' },
+						{ label: 'Provisioning (SCIM)', slug: 'docs/self-hosting/provisioning' },
 						{ label: 'Models and inference', slug: 'docs/self-hosting/models' },
 					],
 				},
@@ -134,6 +142,7 @@ export default defineConfig({
 					label: 'Administer',
 					items: [
 						{ label: 'Users and access', slug: 'docs/admin/users-and-access' },
+						{ label: 'Organization resources', slug: 'docs/admin/organization-resources' },
 						{ label: 'Devices and accounts', slug: 'docs/admin/devices' },
 						{ label: 'Security and privacy', slug: 'docs/admin/security-and-privacy' },
 					],
@@ -142,6 +151,9 @@ export default defineConfig({
 		}),
 	],
 	vite: {
+		// Build/typecheck content sync also optimizes dependencies. Keep its React
+		// production runtime from replacing a running dev server's cached runtime.
+		cacheDir: `./node_modules/.vite/${process.env.NODE_ENV === 'production' ? 'production' : 'development'}`,
 		plugins: [tailwindcss()],
 	},
 });

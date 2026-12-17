@@ -2,14 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Settings } from '@/config/settings'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { loadInferencePrice, type InferenceDatabase } from '@/inference/usage-ledger'
-import { defaultModels, type SharedModel } from '@shared/defaults/models'
+import type { ProbeTarget } from '@/org/builtin-models'
 import { randomBytes } from 'node:crypto'
 import OpenAI from 'openai'
 import { SecureClient } from 'tinfoil'
-import { getAnthropicV1BaseUrl } from './client'
-import { resolveConfidentialManagedModel, resolveManagedDirectRuntime } from './managed-models'
+import { openAIEnvDefaultsOff, withWireHeaders } from '@/org/model-upstream'
+import { managedProviderBaseUrl } from './client'
 
 export type ModelProbeFailureReason = 'no-text' | 'timeout' | 'upstream-error' | 'missing-price' | 'not-configured'
 export type ModelProbeFailure = {
@@ -22,9 +22,11 @@ export type ModelProbeFailure = {
   upstreamStatus?: number
 }
 export type ModelProbeDeps = {
-  models?: readonly SharedModel[]
+  /** The seeded models to probe, each with the managed identity it runs as. */
+  models: readonly ProbeTarget[]
   database: InferenceDatabase
-  settings: Pick<Settings, 'anthropicApiKey' | 'anthropicBaseUrl' | 'tinfoilApiKey'>
+  /** The deployment's provider connections: a model whose connection is missing or has no key is `not-configured`. */
+  deploymentConnections: DeploymentConnectionReader
   /** Transport for the Anthropic OpenAI-compatible client (tests inject a fake). */
   fetchFn: typeof fetch
   /** Attested Tinfoil transport; defaults to a fresh SecureClient per run. */
@@ -32,43 +34,43 @@ export type ModelProbeDeps = {
   logger?: { warn: (context: Record<string, string | number>, message: string) => void }
   /** Per-model deadline, default 30_000. */
   timeoutMs?: number
-  /** Max models probed at once, default 3. */
+  /** Max models probed at once; default all, so one slow upstream adds one deadline, not one per batch. */
   concurrency?: number
 }
 
 const modelProbeTimeoutMs = 30_000
-const modelProbeConcurrency = 3
 // A 256-token ceiling leaves room for reasoning models to answer; smaller budgets returned no text live.
 const modelProbeMaxTokens = 256
 
 /** Pair the encrypted transport with the enclave whose key was attested. */
-const createConfidentialTransport = async () => {
+export const createConfidentialTransport = async () => {
   const secure = new SecureClient({ userCacheSecret: randomBytes(32).toString('hex') })
   await secure.ready()
   return { fetch: secure.fetch, baseURL: secure.getBaseURL()! }
 }
 
-/** Probe the selected catalog models (all by default) once; returns the failing ones (empty = all healthy). */
+/** Probe the given built-in models once; returns the failing ones (empty = all healthy). */
 export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelProbeFailure[]> => {
-  const { database, settings, fetchFn, timeoutMs = modelProbeTimeoutMs, concurrency = modelProbeConcurrency } = deps
+  const {
+    models,
+    database,
+    deploymentConnections,
+    fetchFn,
+    timeoutMs = modelProbeTimeoutMs,
+    concurrency = models.length,
+  } = deps
   let confidentialTransport: Promise<NonNullable<ModelProbeDeps['confidentialTransport']>> | undefined
-  const probe = async (model: SharedModel): Promise<ModelProbeFailure | null> => {
+  const probe = async ({ model: slug, identity }: ProbeTarget): Promise<ModelProbeFailure | null> => {
     const started = performance.now()
     let stage: ModelProbeFailure['stage'] = 'configuration'
     let upstreamStatus: number | undefined
-    const runtime = model.provider === 'thunderbolt' ? resolveManagedDirectRuntime(model.model) : undefined
-    const identity = runtime
-      ? { provider: runtime.provider, model: runtime.internalName }
-      : model.provider === 'tinfoil' && model.isConfidential === 1
-        ? resolveConfidentialManagedModel(model.model)
-        : undefined
     const fail = (reason: ModelProbeFailureReason, error?: unknown): ModelProbeFailure => {
       const status = error instanceof OpenAI.APIError ? error.status : upstreamStatus
       const failure: ModelProbeFailure = {
-        model: model.model,
+        model: slug,
         reason,
-        provider: identity?.provider ?? model.provider,
-        upstreamModel: identity?.model ?? model.model,
+        provider: identity.provider,
+        upstreamModel: identity.model,
         elapsedMs: Math.round(performance.now() - started),
         stage,
         ...(status === undefined ? {} : { upstreamStatus: status }),
@@ -81,11 +83,8 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
     const abort = () => deadline.reject(signal.reason)
     signal.addEventListener('abort', abort, { once: true })
     try {
-      if (!identity) {
-        return fail('upstream-error')
-      }
-      const apiKey = runtime ? settings.anthropicApiKey : settings.tinfoilApiKey
-      if (!apiKey.trim()) {
+      const connection = await deploymentConnections(identity.provider)
+      if (!connection) {
         return fail('not-configured')
       }
       stage = 'price'
@@ -93,16 +92,24 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
         return fail('missing-price')
       }
       signal.throwIfAborted()
-      stage = runtime || deps.confidentialTransport ? 'completion' : 'attestation'
-      const transport = runtime
-        ? { fetch: fetchFn, baseURL: getAnthropicV1BaseUrl(settings.anthropicBaseUrl) }
-        : (deps.confidentialTransport ??
-          (await Promise.race([(confidentialTransport ??= createConfidentialTransport()), deadline.promise])))
+      const isDirect = identity.provider !== 'tinfoil'
+      stage = isDirect || deps.confidentialTransport ? 'completion' : 'attestation'
+      const transport =
+        identity.provider === 'anthropic'
+          ? {
+              fetch: fetchFn,
+              baseURL: managedProviderBaseUrl(identity.provider, connection.url),
+            }
+          : (deps.confidentialTransport ??
+            (await Promise.race([(confidentialTransport ??= createConfidentialTransport()), deadline.promise])))
       signal.throwIfAborted()
       stage = 'completion'
       const client = new OpenAI({
-        apiKey,
-        ...transport,
+        apiKey: connection.key,
+        baseURL: transport.baseURL,
+        ...openAIEnvDefaultsOff,
+        // Only the wire's headers and the stored key go out, whatever the SDK took from the server's env.
+        fetch: withWireHeaders(transport.fetch, { wire: 'openai', key: connection.key }),
         maxRetries: 0,
       })
       const request: OpenAI.ChatCompletionCreateParamsNonStreaming & { thinking?: { type: 'disabled' } } = {
@@ -111,7 +118,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
         stream: false,
         max_tokens: modelProbeMaxTokens,
       }
-      if (!runtime) {
+      if (!isDirect) {
         request.thinking = { type: 'disabled' }
       }
       // SDK attestation cannot be cancelled; bound the wait. Its key-rotation recovery is not a completion retry.
@@ -134,7 +141,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
       signal.removeEventListener('abort', abort)
     }
   }
-  const queue = (deps.models ?? defaultModels).entries()
+  const queue = models.entries()
   const results: (ModelProbeFailure | null)[] = []
   await Promise.all(
     Array.from({ length: concurrency }, async () => {

@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { getDb } from '@/db/database'
 import { modelsSecretsTable } from '@/db/tables'
@@ -11,9 +12,10 @@ import { saveProviderConnection, updateProviderConnection } from '@/dal/provider
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import * as providerModels from '@/providers/models'
 import { getClock } from '@/testing-library'
+import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { AddProviderModels } from './add-provider-models'
+import { AddProviderModels, type AddProviderModelsState } from './add-provider-models'
 import { useAddProviderModels } from './use-add-provider-models'
 
 const saved = mock(() => {})
@@ -32,6 +34,17 @@ const chooseConnection = async (name: string) => {
   fireEvent.click(await waitForElement(() => screen.queryByRole('combobox', { name: 'Connection' })))
   fireEvent.click(await waitForElement(() => screen.queryByRole('option', { name: new RegExp(name) })))
   await settle()
+}
+
+const modelOption = (name: string) => screen.getByRole('option', { name: new RegExp(name) })
+const modelIsTicked = (name: string) => modelOption(name).querySelector('svg') !== null
+const openModels = async () =>
+  fireEvent.click(await waitForElement(() => screen.queryByRole('combobox', { name: 'Models' })))
+const toggleModel = async (name: string) => {
+  if (!screen.queryByPlaceholderText('Search models…')) {
+    await openModels()
+  }
+  fireEvent.click(await waitForElement(() => screen.queryByRole('option', { name: new RegExp(name) })))
 }
 
 describe('connection model picker', () => {
@@ -59,11 +72,15 @@ describe('connection model picker', () => {
     ])
     renderPicker()
     await chooseConnection('Personal account')
-    fireEvent.click(await waitForElement(() => screen.queryByRole('checkbox', { name: 'First model' })))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search models' }), { target: { value: 'two' } })
+    await toggleModel('First model')
+    fireEvent.change(screen.getByPlaceholderText('Search models…'), { target: { value: 'two' } })
     await settle()
-    expect(screen.queryByRole('checkbox', { name: 'First model' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Second model' }))
+    expect(screen.queryByRole('option', { name: /First model/ })).not.toBeInTheDocument()
+    await toggleModel('Second model')
+    fireEvent.change(screen.getByPlaceholderText('Search models…'), { target: { value: '' } })
+    await settle()
+    expect(modelIsTicked('First model')).toBe(true)
+    expect(screen.getByRole('combobox', { name: 'Models' })).toHaveTextContent('2 models selected')
     fireEvent.click(screen.getByRole('button', { name: 'Add models' }))
     await settle()
     const models = await getAllModels(getDb())
@@ -86,9 +103,11 @@ describe('connection model picker', () => {
     spyOn(providerModels, 'fetchProviderModels').mockResolvedValue([{ id: 'one', name: 'Catalog name' }])
     renderPicker()
     await chooseConnection('Existing')
-    const checkbox = await waitForElement(() => screen.queryByRole('checkbox', { name: 'Catalog name' }))
-    expect(checkbox).toBeChecked()
-    expect(checkbox).toBeDisabled()
+    await openModels()
+    const option = await waitForElement(() => screen.queryByRole('option', { name: /Catalog name/ }))
+    expect(modelIsTicked('Catalog name')).toBe(true)
+    expect(option).toHaveAttribute('aria-disabled', 'true')
+    expect(option).toHaveTextContent('Added: one')
     expect(screen.getByRole('button', { name: 'Add models' })).toBeDisabled()
     expect((await getAllModels(getDb()))[0]).toMatchObject({ enabled: 0, name: 'My name', toolUsage: 0 })
   })
@@ -110,14 +129,16 @@ describe('connection model picker', () => {
     const fetch = spyOn(providerModels, 'fetchProviderModels').mockResolvedValue([{ id: 'model', name: 'A model' }])
     renderPicker()
     await chooseConnection('First')
-    fireEvent.click(await waitForElement(() => screen.queryByRole('checkbox', { name: 'A model' })))
+    await toggleModel('A model')
     await chooseConnection('Disabled')
     expect(screen.getByRole('button', { name: 'Add models' })).toBeDisabled()
     expect(screen.getByText('Enable this connection to add models.')).toBeInTheDocument()
     expect(fetch.mock.calls.some((call) => call[1] === disabled)).toBe(false)
     await chooseConnection('First')
-    expect(await waitForElement(() => screen.queryByRole('checkbox', { name: 'A model' }))).not.toBeChecked()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'A model' }))
+    await openModels()
+    await waitForElement(() => screen.queryByRole('option', { name: /A model/ }))
+    expect(modelIsTicked('A model')).toBe(false)
+    expect(screen.getByRole('combobox', { name: 'Models' })).toHaveTextContent('Choose models')
   })
 
   it('enables tools for manually entered models without an opt-in', async () => {
@@ -158,16 +179,15 @@ describe('connection model picker', () => {
     ])
     renderPicker()
     await chooseConnection('Mixed catalog')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Supported' }))
+    await toggleModel('Supported')
     expect(screen.queryByRole('status')).toBeNull()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unsupported' }))
+    await toggleModel('Unsupported')
     expect(screen.getByRole('status')).toHaveTextContent('Unsupported')
     expect(screen.getByRole('status')).toHaveTextContent('do not support tools')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unsupported' }))
+    await toggleModel('Unsupported')
     expect(screen.queryByRole('status')).toBeNull()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unsupported' }))
-    expect(screen.queryByRole('checkbox', { name: 'Enable tools for models with unknown support' })).toBeNull()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unknown' }))
+    await toggleModel('Unsupported')
+    await toggleModel('Unknown')
     fireEvent.click(screen.getByRole('button', { name: 'Add models' }))
     await settle()
     expect(Object.fromEntries((await getAllModels(getDb())).map((model) => [model.model, model.toolUsage]))).toEqual({
@@ -177,46 +197,51 @@ describe('connection model picker', () => {
     })
   })
 
-  it.each(['cancel', 'unmount', 'switch'] as const)('does not save queued selections after %s', async (action) => {
-    const id = await saveProviderConnection(getDb(), {
-      provider: 'openai',
-      name: 'Account',
-      authMethod: 'api_key',
-      credentials: { apiKey: 'key' },
-    })
-    spyOn(providerModels, 'fetchProviderModels').mockResolvedValue([{ id: 'model' }])
-    const started = Promise.withResolvers<void>()
-    const proceed = Promise.withResolvers<void>()
-    const addModels = providerModels.addProviderModels
-    spyOn(providerModels, 'addProviderModels').mockImplementationOnce(async (...args) => {
-      started.resolve()
-      await proceed.promise
-      return addModels(...args)
-    })
-    const { result, unmount } = renderHook(() => useAddProviderModels({ isOpen: true, onClose: saved }), {
-      wrapper: createTestProvider(),
-    })
-    await settle()
-    act(() => result.current.changeConnection(id))
-    await settle()
-    act(() => result.current.toggleModel('model'))
-    act(() => result.current.submit())
-    await started.promise
-    if (action === 'unmount') {
-      unmount()
-    } else if (action === 'cancel') {
-      act(() => result.current.onCancel())
-    } else {
-      act(() => result.current.changeConnection('another-account'))
-    }
-    proceed.resolve()
-    await settle()
-    expect(await getAllModels(getDb())).toEqual([])
-    expect(saved).toHaveBeenCalledTimes(action === 'cancel' ? 1 : 0)
-    if (action === 'switch') {
-      expect(result.current.connectionId).toBe('another-account')
-    }
-  })
+  it.each(['cancel', 'unmount', 'switch', 'identity change'] as const)(
+    'does not save queued selections after %s',
+    async (action) => {
+      const id = await saveProviderConnection(getDb(), {
+        provider: 'openai',
+        name: 'Account',
+        authMethod: 'api_key',
+        credentials: { apiKey: 'key' },
+      })
+      spyOn(providerModels, 'fetchProviderModels').mockResolvedValue([{ id: 'model' }])
+      const started = Promise.withResolvers<void>()
+      const proceed = Promise.withResolvers<void>()
+      const addModels = providerModels.addProviderModels
+      spyOn(providerModels, 'addProviderModels').mockImplementationOnce(async (...args) => {
+        started.resolve()
+        await proceed.promise
+        return addModels(...args)
+      })
+      const { result, unmount } = renderHook(() => useAddProviderModels({ isOpen: true, onClose: saved }), {
+        wrapper: createTestProvider(),
+      })
+      await settle()
+      act(() => result.current.changeConnection(id))
+      await settle()
+      act(() => result.current.toggleModel('model'))
+      act(() => result.current.submit())
+      await started.promise
+      if (action === 'unmount') {
+        unmount()
+      } else if (action === 'identity change') {
+        act(() => clearIdentityScopedMemory())
+      } else if (action === 'cancel') {
+        act(() => result.current.onCancel())
+      } else {
+        act(() => result.current.changeConnection('another-account'))
+      }
+      proceed.resolve()
+      await settle()
+      expect(await getAllModels(getDb())).toEqual([])
+      expect(saved).toHaveBeenCalledTimes(action === 'cancel' ? 1 : 0)
+      if (action === 'switch') {
+        expect(result.current.connectionId).toBe('another-account')
+      }
+    },
+  )
 
   it('blocks adding a hidden stale selection while refreshing or after a failed refresh', async () => {
     const id = await saveProviderConnection(getDb(), {
@@ -247,5 +272,50 @@ describe('connection model picker', () => {
     act(() => result.current.submit())
     await settle()
     expect(await getAllModels(getDb())).toEqual([])
+  })
+})
+
+describe('AddProviderModels with its state from outside', () => {
+  afterEach(cleanup)
+
+  const state: AddProviderModelsState = {
+    connections: [{ id: 'org-1', name: 'Team Fireworks', provider: 'fireworks' }],
+    connectionId: '',
+    connection: undefined,
+    isLoading: false,
+    canLoad: false,
+    manual: false,
+    search: '',
+    manualId: '',
+    selected: [],
+    visibleModels: [],
+    existingIds: new Set(),
+    modelsWithoutTools: [],
+    isLoadingCatalog: false,
+    catalogError: null,
+    submitError: null,
+    isPending: false,
+    canSubmit: false,
+    changeConnection: () => {},
+    toggleModel: () => {},
+    setSearch: () => {},
+    setManual: () => {},
+    setManualId: () => {},
+    refresh: () => {},
+    submit: () => {},
+    onCancel: () => {},
+  }
+
+  it('links "Manage connections" where the caller says', async () => {
+    render(
+      <MemoryRouter>
+        <AddProviderModels {...state} manageConnectionsTo="/admin/thunderbolt/connections" />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'Manage connections' }).getAttribute('href')).toBe(
+      '/admin/thunderbolt/connections',
+    )
+    fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }))
+    expect(await screen.findByRole('option', { name: /Team Fireworks/ })).toBeTruthy()
   })
 })

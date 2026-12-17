@@ -11,13 +11,19 @@
  * Scope:
  * - Raster images (png/jpeg/webp) → downscale + re-encode to WebP.
  * - GIF → skipped: canvas re-encoding would flatten animation to one frame.
- * - PDF → best-effort lossless re-save.
+ * - PDF → best-effort lossless re-save, up to {@link maxCompressiblePdfBytes}.
  * - Everything else (docx, text, csv, json) → passthrough: generic byte
  *   compression is useless here because the model has to read the bytes.
  */
 
 /** Only try to compress files larger than this. */
 export const compressionThresholdBytes = 10 * 1024 * 1024
+
+/**
+ * The largest PDF re-saved to shrink it. A lossless re-save rarely saves a fifth, so a larger PDF would stay over the
+ * composer's 25 MiB cap anyway, and pdf-lib holds the whole file and everything it inflates in memory.
+ */
+export const maxCompressiblePdfBytes = 32 * 1024 * 1024
 
 /** Raster image types worth re-encoding. GIF is intentionally excluded so we
  *  don't flatten animated frames. */
@@ -74,7 +80,7 @@ export const maybeCompressAttachment = async (file: File, deps: CompressDeps = d
       const compressed = await deps.compressImage(file)
       return compressed ? new File([compressed], withExtension(file.name, 'webp'), { type: 'image/webp' }) : file
     }
-    if (isPdf(file)) {
+    if (isPdf(file) && file.size <= maxCompressiblePdfBytes) {
       const compressed = await deps.compressPdf(file)
       return compressed ? new File([compressed], file.name, { type: 'application/pdf' }) : file
     }

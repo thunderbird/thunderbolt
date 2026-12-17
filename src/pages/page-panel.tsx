@@ -62,7 +62,7 @@ export const PagePanel = ({
       >
         {mode === 'expanded' ? <PanelRightRounded className="size-4" /> : <Maximize2 className="size-4" />}
       </BrowserToolbarButton>
-      <BrowserToolbarButton label={t`Close browser`} onClick={onClose}>
+      <BrowserToolbarButton label={t`Close browser`} onClick={state.closePanel}>
         <X className="size-4" />
       </BrowserToolbarButton>
     </>

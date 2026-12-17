@@ -2,8 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, eq, getTableColumns, isNotNull, isNull, ne, or } from 'drizzle-orm'
+import { and, eq, getTableColumns, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { modelConnectionMigrationMetadataPrefix } from '@/db/powersync/crud-metadata'
 import {
   integrationsSecretsTable,
   modelsSecretsTable,
@@ -11,7 +12,9 @@ import {
   providerConnectionsTable,
   providerConnectionSecretsTable,
 } from '@/db/tables'
+import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { normalizeProviderConnectionUrl, saveProviderConnectionInTransaction } from '@/dal/provider-connections'
+import { isSameModelKeyDestination } from '@/lib/credential-destination'
 import { getProviderDefinition } from '@/providers/registry'
 import { credentialBinding, writeProviderCredentials } from '@/providers/credentials'
 import type { ProviderAuthMethod, ProviderCredentials, ProviderType } from '@/providers/types'
@@ -50,7 +53,7 @@ export const migrateLegacyProviderCredential = async (
     .where(eq(providerConnectionsTable.id, input.id))
     .get()
   if (!existing) {
-    await saveProviderConnectionInTransaction(db, input)
+    await saveProviderConnectionInTransaction(db, input, { createOnly: true })
     return true
   }
   const local = await db
@@ -75,7 +78,11 @@ export const migrateLegacyProviderCredential = async (
   return true
 }
 
-/** Move each legacy model's local key once, preserving its identity across independently upgraded devices. */
+/**
+ * Move each legacy model's local key once, preserving its identity across independently upgraded devices.
+ * A key moves only while its model still has the provider and URL it was saved for; a key left behind
+ * by a changed endpoint stays unread in `models_secrets`.
+ */
 export const migrateProviderConnections = async (db: AnyDrizzleDatabase): Promise<void> =>
   db.transaction(async (tx) => {
     const tinfoil = await tx
@@ -136,9 +143,13 @@ export const migrateProviderConnections = async (db: AnyDrizzleDatabase): Promis
     if (rows.length === 0) {
       return
     }
+    // Keys saved by an older version belong to the URL their model has now; bind them before
+    // deciding which keys may follow their model.
+    await bindCredentialDestinations(tx)
     const legacySecrets = new Map((await tx.select().from(modelsSecretsTable)).map((row) => [row.modelId, row]))
     for (const model of rows) {
-      const secret = legacySecrets.get(model.id)
+      const stored = legacySecrets.get(model.id)
+      const secret = stored && isSameModelKeyDestination(stored, model) ? stored : undefined
       if (
         !model.provider ||
         model.provider === 'thunderbolt' ||
@@ -180,7 +191,12 @@ export const migrateProviderConnections = async (db: AnyDrizzleDatabase): Promis
       }
       // Retain the approved legacy URL until every device has migrated its own local key.
       if (model.providerConnectionId !== connectionId) {
-        await tx.update(modelsTable).set({ providerConnectionId: connectionId }).where(eq(modelsTable.id, model.id))
+        // The upload applies this link only while the remote model still has no connection
+        // and the same provider; an offline migration must not undo a deliberate relink.
+        await tx.run(sql`UPDATE ${modelsTable}
+          SET provider_connection_id = ${connectionId},
+              _metadata = ${`${modelConnectionMigrationMetadataPrefix}${model.provider}`}
+          WHERE id = ${model.id}`)
       }
       if (secret && (hasLegacyKey || secret.providerDefault !== null)) {
         await tx

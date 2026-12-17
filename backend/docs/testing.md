@@ -25,7 +25,7 @@ Preloaded via `bunfig.toml` before any tests run. It:
 
 - Pins three environment variables before anything imports `@/config/settings` or `@/db/client`:
   - `DATABASE_DRIVER=pglite`, so `db/client.ts` doesn't throw at module load when `DATABASE_URL` is unset (any test that transitively imports `createApp` hits this).
-  - `RATE_LIMIT_ENABLED=false`, because `RateLimiterDrizzle` issues its own queries that bypass PGlite transaction isolation and break rollback cleanup. Every limiter factory returns a bare `new Elysia()` when disabled (`src/middleware/rate-limit.ts`), so nothing built through `createApp` throttles. The limiters are tested directly in `src/middleware/rate-limit.test.ts`, which passes `{ enabled: true }` and uses `getSharedIsolatedTestDb()`.
+  - `RATE_LIMIT_ENABLED=false`, because `RateLimiterDrizzle` issues its own queries that bypass PGlite transaction isolation and break rollback cleanup. Every limiter factory returns a bare `new Elysia()` when disabled (`src/middleware/rate-limit.ts`), so nothing built through `createApp` throttles except the integration OAuth routes, which `index.ts` forces on. A test that requests those through `createApp` needs `getSharedIsolatedTestDb()`. The limiters are tested directly in `src/middleware/rate-limit.test.ts`, which passes `{ enabled: true }` and uses the same isolated database.
   - `BETTER_AUTH_SECRET` to a fixed value, so `signTestToken()` produces signatures the real auth stack accepts.
 - Initializes PGlite and runs migrations (the slow part).
 - Mocks `globalThis.fetch` to throw if tests call it without DI. The original is stashed on `globalThis.__originalFetch` for tests that opt in.
@@ -33,33 +33,34 @@ Preloaded via `bunfig.toml` before any tests run. It:
 
 ### 2. Choosing a database harness (`src/test-utils/db.ts`)
 
-| Helper                      | What you get                                                | Use when                                                                                                   | Cleanup                                                             |
-| --------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `createTestDb()`            | The shared PGlite instance inside a `BEGIN`/`ROLLBACK`      | Default. Anything driven through `app.handle(...)`.                                                        | `cleanup()` in `afterEach`, or isolation is lost                    |
-| `getSharedIsolatedTestDb()` | One shared isolated PGlite (own connection, committed rows) | Suites that cannot use the singleton: real `.listen()` servers, middleware that opens nested transactions. | None; global `afterAll` owns it                                     |
-| `createIsolatedTestDb()`    | A brand-new PGlite with its own WASM runtime                | Only when a suite genuinely needs its own instance.                                                        | `await close()` in `afterAll`, or Bun exits 99 under `--rerun-each` |
+| Helper                      | What you get                                                | Use when                                                                                                  | Cleanup                                                             |
+| --------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `createTestDb()`            | The shared PGlite instance inside a `BEGIN`/`ROLLBACK`      | Default. Anything driven through `app.handle(...)`.                                                       | `cleanup()` in `afterEach`, or isolation is lost                    |
+| `getSharedIsolatedTestDb()` | One shared isolated PGlite (own connection, committed rows) | Suites that cannot use the singleton: real `.listen()` servers, transactions that set an isolation level. | None; global `afterAll` owns it                                     |
+| `createIsolatedTestDb()`    | A brand-new PGlite with its own WASM runtime                | Only when a suite genuinely needs its own instance.                                                       | `await close()` in `afterAll`, or Bun exits 99 under `--rerun-each` |
 
 `createTestDb()` returns `client`, `db`, and a `cleanup()` that rolls the transaction back; the isolated helpers return an `IsolatedTestDb` (`client`, `db`, `close()`).
 
-The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file through one WASM mutex: a nested transaction (`RateLimiterDrizzle`) loses isolation, and a real `.listen()` server's read can block behind another test's open transaction. `getSharedIsolatedTestDb()` is shared rather than per-suite because a `new PGlite()` per `describe`, times the `--rerun-each` passes, accumulated WASM workers on CI until `new PGlite()` hung. Its rows commit, so **callers must use unique rows or clear the tables they own between tests**.
+The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file through one WASM mutex, so a real `.listen()` server's read can block behind another test's open transaction. A `db.transaction()` call inside a test runs as a savepoint of the test's transaction, one call at a time, so its rows still roll back (`nestTransactions` in `db.ts`). Without that, its `COMMIT` would end the test's transaction. A transaction that sets an isolation level or access mode, like the usage report's, cannot run on the singleton. `getSharedIsolatedTestDb()` is shared rather than per-suite because a `new PGlite()` per `describe`, times the `--rerun-each` passes, accumulated WASM workers on CI until `new PGlite()` hung. Its rows commit, so **callers must use unique rows or clear the tables they own between tests**.
 
 ### 3. Dependency Injection
 
 `createApp` takes one optional `AppDeps` bag ([`src/types.ts`](../src/types.ts)) and resolves defaults internally. Every field is optional:
 
-| Field                  | Injected instead of                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------- |
-| `database`             | the real `db/client` singleton, imported lazily so tests/CI without `DATABASE_URL` can inject one |
-| `fetchFn`              | `globalThis.fetch` (which the preload booby-traps)                                                |
-| `auth`                 | the real Better Auth instance (see `src/test-utils/mock-auth.ts`)                                 |
-| `waitlistEmailService` | Resend sends from the waitlist routes                                                             |
-| `otpCooldownMs`        | the 15s per-email OTP cooldown; pass `0` to disable                                               |
-| `upstreamWsFactory`    | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
-| `proxyObservability`   | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
-| `dnsLookup`            | `dns.promises.lookup` in the SSRF validator                                                       |
-| `searchExaClient`      | the Exa client the `/search` route resolves from `EXA_API_KEY`                                    |
+| Field                   | Injected instead of                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `database`              | the real `db/client` singleton, imported lazily so tests/CI without `DATABASE_URL` can inject one |
+| `fetchFn`               | `globalThis.fetch` (which the preload booby-traps)                                                |
+| `auth`                  | the real Better Auth instance (see `src/test-utils/mock-auth.ts`)                                 |
+| `waitlistEmailService`  | Resend sends from the waitlist routes                                                             |
+| `otpCooldownMs`         | the 15s per-email OTP cooldown; pass `0` to disable                                               |
+| `upstreamWsFactory`     | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
+| `proxyObservability`    | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
+| `dnsLookup`             | `dns.promises.lookup` in the SSRF validator                                                       |
+| `searchExaClient`       | the Exa client the `/search` route builds from the stored Exa connection                          |
+| `deploymentConnections` | the deployment connection reader over `database` (see `src/test-utils/deployment-connections.ts`) |
 
-`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files.
+`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files. Provider keys come from deployment connections, not the env: pass `connectionsFrom({ … })` as `deploymentConnections`, or seed a row with `seedDeploymentConnection` and let the default reader find it.
 
 Route creators take an options object rather than positional dependencies (see `createWaitlistRoutes` in [`src/waitlist/routes.ts`](../src/waitlist/routes.ts)).
 
@@ -169,6 +170,10 @@ bun run test:backend:ws
 # two WebSocket suites and keeps the 5s per-test timeout.
 bun run test:backend:5x
 
+# Replay one of main's backend-tests runs: its command, plus the seed printed at the
+# end of its log. The same seed only gives the same order over the same files.
+cd backend && bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+
 # A single file
 cd backend && bun test src/waitlist/routes.test.ts --timeout 5000
 ```
@@ -177,8 +182,8 @@ Never run a bare `bun test` from the repo root: it discovers every `*.test.*` fi
 
 ### In CI
 
-[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the backend job differently from local in three ways:
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the backend suite in its `backend-tests` job, differently from local in three ways:
 
 - **No meaningful per-test timeout** (`--timeout 3600000`; `--timeout 0` hangs async tests in Bun). The 10-minute step cap is the real ceiling, so a test only slow under CI/PGlite contention does not fail spuriously.
-- **Everything runs `--rerun-each 5`.** A test that passes once but not five times is a failing test.
-- **`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` are excluded from that run**, then run once afterwards under a retry wrapper (up to 5 attempts). Both wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.
+- **Repeated runs catch flakes.** A pull request runs the suite once and re-runs the test files it changed 5x; a push to `main` runs the whole suite five times in parallel, one randomized run per runner. A test that passes once but not five times is a failing test.
+- **`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` are excluded from that run**, and run once in the `backend-checks` job under a retry wrapper (up to 5 attempts). Both wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.

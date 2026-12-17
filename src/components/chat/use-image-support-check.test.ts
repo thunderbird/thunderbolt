@@ -4,6 +4,7 @@
 
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from '@/ai/image-support'
 import { useConfigStore } from '@/api/config-store'
+import { seedConfigModels } from '@/test-utils/config-models'
 import { buildAttachmentPart } from '@/lib/attachments'
 import { getClock } from '@/testing-library'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
@@ -14,8 +15,8 @@ import {
   defaultModelId,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
 } from '@shared/defaults/models'
+import { type ImageSupport } from '@shared/models'
 import { focusManager } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
@@ -81,8 +82,11 @@ describe('useImageSupportCheck', () => {
     clearImageSupportCache()
   })
 
+  const originalConfig = useConfigStore.getState().config
+
   afterEach(() => {
     cleanup()
+    useConfigStore.setState({ config: originalConfig })
   })
 
   it('does nothing without an image in the draft or the thread', () => {
@@ -217,6 +221,7 @@ describe('useImageSupportCheck', () => {
     })
 
     it('isn’t offered when a fixed rule rules images out', () => {
+      seedConfigModels()
       const glm53 = { id: 'glm', name: 'GLM 5.3', provider: 'tinfoil', model: 'glm-5-3', url: null } as Model
       const { result } = renderCheck({ model: glm53 })
       expect(result.current.notice).toBe('unsupported')
@@ -225,6 +230,10 @@ describe('useImageSupportCheck', () => {
   })
 
   describe('a newer lineup arriving with /config', () => {
+    beforeEach(() => {
+      seedConfigModels()
+    })
+
     const declare = (modelId: string, support: ImageSupport) =>
       act(async () => {
         useConfigStore.setState({

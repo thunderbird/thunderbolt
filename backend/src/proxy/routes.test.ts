@@ -7,6 +7,8 @@ import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { Elysia } from 'elysia'
+import { targetErrorHeader } from '@shared/proxy-protocol'
+import type { OrgMcpProxyRequest, ResolveOrgMcp } from '@/org/mcp-proxy'
 import { createUniversalProxyRoutes } from './routes'
 
 // Deterministic DNS resolver injected as a `createUniversalProxyRoutes` dep —
@@ -398,15 +400,60 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/resource'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
   })
 
   it('returns 400 when DNS times out on the initial hop', async () => {
     mockDnsLookup.mockImplementation(() => new Promise(() => {}))
+    // Only this app gets a short timeout: its lookup never resolves, so the timer always wins. On the shared
+    // app a short one would race the instant mocked lookups of every other test.
+    const slowDnsApp = new Elysia().use(
+      createUniversalProxyRoutes({
+        auth: fakeAuth,
+        fetchFn: mockFetch as unknown as typeof fetch,
+        dnsLookup: mockDnsLookup,
+        dnsTimeoutMs: 20,
+      }),
+    )
     const target = 'https://slow-dns.example.com/resource'
-    const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
+    const res = await drain(await slowDnsApp.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(400)
+    expect(res.headers.has(targetErrorHeader)).toBe(false)
     expect(mockFetch).not.toHaveBeenCalled()
-  }, 10_000)
+  })
+
+  it('waits for a slow lookup instead of timing out early on the default timeout', async () => {
+    mockDnsLookup.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve([{ address: '1.1.1.1', family: 4 }]), 300)),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://slow-dns.example.com/resource', { method: 'GET' })))
+    expect(res.status).toBe(200)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("marks a target whose domain does not exist as the target's failure", async () => {
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo ENOTFOUND invented.example.com'), { code: 'ENOTFOUND' })),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://invented.example.com/x', { method: 'GET' })))
+    expect(res.status).toBe(400)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("marks a blocked first hop as the target's failure, but not a failing resolver", async () => {
+    mockDnsLookup.mockImplementationOnce(() => Promise.resolve([{ address: '10.0.0.1', family: 4 }]))
+    const blocked = await drain(await app.handle(proxyRequest('https://internal.example.com/x', { method: 'GET' })))
+    expect(blocked.status).toBe(400)
+    expect(blocked.headers.get(targetErrorHeader)).toBe('true')
+
+    mockDnsLookup.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('getaddrinfo EAI_AGAIN example.com'), { code: 'EAI_AGAIN' })),
+    )
+    const resolverDown = await drain(await app.handle(proxyRequest('https://example.com/x', { method: 'GET' })))
+    expect(resolverDown.status).toBe(400)
+    expect(resolverDown.headers.has(targetErrorHeader)).toBe(false)
+  })
 
   // ---------------------------------------------------------------------------
   // Redirect behaviour
@@ -506,6 +553,7 @@ describe('createUniversalProxyRoutes', () => {
     const target = 'https://example.com/start'
     const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(502)
+    expect(res.headers.get(targetErrorHeader)).toBe('true')
     expect(mockFetch).toHaveBeenCalledTimes(6)
   })
 
@@ -887,6 +935,46 @@ describe('createUniversalProxyRoutes', () => {
       expect(events[0].bytes_out).toBe(2) // 'ok'
     })
 
+    it('keeps first-hop DNS details out of rejection responses', async () => {
+      const { app: a, events } = buildApp()
+      const cases = [
+        { target: 'https://private.synthetic.test/x', addresses: [{ address: '192.168.80.2', family: 4 }] },
+        {
+          target: 'http://user:pass@PRIVATE.synthetic.test:8081/x?q=1',
+          addresses: [{ address: 'fd00::2', family: 6 }],
+        },
+        {
+          target: 'https://private.synthetic.test./x',
+          addresses: [
+            { address: '1.1.1.1', family: 4 },
+            { address: '10.0.0.2', family: 4 },
+          ],
+        },
+        { target: 'https://private.synthetic.test/x', addresses: [] },
+        { target: 'https://private.synthetic.test/x', error: 'getaddrinfo EAI_AGAIN resolver 192.168.80.53' },
+        { target: 'https://private.synthetic.test/x', error: 'DNS_TIMEOUT' },
+      ]
+      for (const entry of cases) {
+        mockDnsLookup.mockImplementationOnce(() =>
+          entry.error ? Promise.reject(new Error(entry.error)) : Promise.resolve(entry.addresses ?? []),
+        )
+        const res = await a.handle(proxyRequest(entry.target))
+        expect(res.status).toBe(400)
+        expect(await res.text()).toBe('Blocked: target could not be validated')
+        expect(events.at(-1)?.error_type).toBe(entry.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf')
+        expect(mockFetch).not.toHaveBeenCalled()
+      }
+
+      const res = await a.handle(proxyRequest('https://public.synthetic.test/ok'))
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('ok')
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(url).toBe('https://1.1.1.1/ok')
+      expect(new Headers(init.headers).get('host')).toBe('public.synthetic.test')
+      expect(events.at(-1)?.error_type).toBeUndefined()
+    })
+
     it('tags error_type="ssrf" when target resolves to a private address', async () => {
       mockDnsLookup.mockImplementationOnce(() => Promise.resolve([{ address: '192.168.1.1', family: 4 }]))
       const { app: a, events } = buildApp()
@@ -933,6 +1021,135 @@ describe('createUniversalProxyRoutes', () => {
       const res = await a.handle(proxyRequest('https://example.com/r', { method: 'GET' }))
       await drain(res)
       expect(events[0].user_id).toBe('user-1')
+    })
+  })
+
+  describe('org MCP servers', () => {
+    const storedUrl = 'https://mcp.example.com/mcp/'
+    const orgKey = 'sk-test-org-proxy-key-1234'
+    const asked: OrgMcpProxyRequest[] = []
+
+    const buildOrgApp = (resolveOrgMcp?: ResolveOrgMcp) =>
+      new Elysia().use(
+        createUniversalProxyRoutes({
+          auth: fakeAuth,
+          fetchFn: mockFetch as unknown as typeof fetch,
+          dnsLookup: mockDnsLookup,
+          resolveOrgMcp,
+        }),
+      )
+
+    const allowing: ResolveOrgMcp = async (request) => {
+      asked.push(request)
+      return { ok: true, url: storedUrl, authorization: `Bearer ${orgKey}` }
+    }
+
+    const orgRequest = (target: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers)
+      headers.set('x-proxy-org-mcp-server', 'server-1')
+      return proxyRequest(target, { ...init, headers })
+    }
+
+    beforeEach(() => {
+      asked.length = 0
+    })
+
+    it("sends the org key, not the caller's, to the stored URL, and drops the org header", async () => {
+      const res = await drain(
+        await buildOrgApp(allowing).handle(
+          orgRequest('https://mcp.example.com/mcp', {
+            method: 'POST',
+            body: '{}',
+            headers: {
+              'X-Proxy-Passthrough-Authorization': 'Bearer device-token',
+              'X-Proxy-Passthrough-Accept': 'application/json',
+            },
+          }),
+        ),
+      )
+      expect(res.status).toBe(200)
+      expect(asked).toEqual([
+        {
+          user: expect.objectContaining({ id: 'user-1' }),
+          serverId: 'server-1',
+          targetUrl: 'https://mcp.example.com/mcp',
+        },
+      ])
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [calledUrl, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(calledUrl).toBe(pinnedUrl(storedUrl))
+      const headers = init.headers as Headers
+      expect(headers.get('authorization')).toBe(`Bearer ${orgKey}`)
+      expect(headers.get('accept')).toBe('application/json')
+      expect(headers.get('x-proxy-org-mcp-server')).toBeNull()
+      expect([...headers.keys()].some((name) => name.startsWith('x-proxy'))).toBe(false)
+    })
+
+    it("sets Host from the stored URL, never the caller's, for an IP-literal org server", async () => {
+      const literal: ResolveOrgMcp = async () => ({
+        ok: true,
+        url: 'https://8.8.8.8/mcp',
+        authorization: `Bearer ${orgKey}`,
+      })
+      await drain(
+        await buildOrgApp(literal).handle(
+          orgRequest('https://8.8.8.8/mcp', {
+            method: 'POST',
+            body: '{}',
+            headers: { 'X-Proxy-Passthrough-Host': 'attacker-vhost.example' },
+          }),
+        ),
+      )
+      const [, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      const headers = init.headers as Headers
+      expect(headers.get('authorization')).toBe(`Bearer ${orgKey}`)
+      expect(headers.get('host')).toBe('8.8.8.8')
+    })
+
+    it('drops the caller authorization for a keyless org server', async () => {
+      const keyless: ResolveOrgMcp = async () => ({ ok: true, url: storedUrl, authorization: null })
+      await drain(
+        await buildOrgApp(keyless).handle(
+          orgRequest(storedUrl, {
+            method: 'GET',
+            headers: { 'X-Proxy-Passthrough-Authorization': 'Bearer device-token' },
+          }),
+        ),
+      )
+      expect((mockFetch.mock.calls[0][1] as RequestInit & { headers: Headers }).headers.get('authorization')).toBeNull()
+    })
+
+    it('never follows a redirect, on a GET or on a POST that asks for it', async () => {
+      const redirect = () =>
+        Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } }))
+      mockFetch.mockImplementation(redirect)
+      const app = buildOrgApp(allowing)
+      const got = await drain(await app.handle(orgRequest(storedUrl, { method: 'GET' })))
+      expect(got.status).toBe(302)
+      const posted = await drain(
+        await app.handle(
+          orgRequest(storedUrl, { method: 'POST', body: '{}', headers: { 'X-Proxy-Follow-Redirects': 'true' } }),
+        ),
+      )
+      expect(posted.status).toBe(302)
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('refuses a stored URL that resolves to a private address', async () => {
+      mockDnsLookup.mockImplementation(() => Promise.resolve([{ address: '10.0.0.5', family: 4 }]))
+      const res = await drain(await buildOrgApp(allowing).handle(orgRequest(storedUrl, { method: 'GET' })))
+      expect(res.status).toBe(400)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('answers a refusal with a 403 and never calls upstream, with or without a resolver', async () => {
+      const refusing: ResolveOrgMcp = async () => ({ ok: false })
+      for (const app of [buildOrgApp(refusing), buildOrgApp()]) {
+        const res = await drain(await app.handle(orgRequest(storedUrl, { method: 'GET' })))
+        expect(res.status).toBe(403)
+        expect(res.headers.get('content-type')).toContain('text/plain')
+      }
+      expect(mockFetch).not.toHaveBeenCalled()
     })
   })
 })

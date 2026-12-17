@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { ExportedChat } from './use-export-chat'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { chatTitleLabel } from '@/lib/title-generator'
 
@@ -44,6 +45,7 @@ import { ProjectMoveErrorDialog } from '@/projects/project-move-error-dialog'
 import { useProjectMoveFeedback } from '@/projects/use-project-move-feedback'
 import { ChatList } from './chat-list'
 import { SidebarNavToggle } from './nav-toggle'
+import { useVisibleSections } from './use-visible-sections'
 import { SidebarHeader } from './sidebar-header'
 import { SidebarHeaderActions } from './sidebar-header-actions'
 import type { ChatThread, SidebarSection } from './types'
@@ -72,6 +74,7 @@ type ChatSidebarContentProps = {
   onPageClick: (pageId: string, returnTo: string) => void
   onChatClick: (threadId: string) => void
   onRename: (threadId: string, title: string) => void
+  onExport: (chat: ExportedChat) => void
   onSearchClick: () => void
 }
 
@@ -114,6 +117,7 @@ export const ChatSidebarContent = ({
   onPageClick,
   onChatClick,
   onRename,
+  onExport,
   onSearchClick,
 }: ChatSidebarContentProps) => {
   const { i18n, t } = useLingui()
@@ -124,6 +128,7 @@ export const ChatSidebarContent = ({
   const configLoaded = useConfigStore(selectConfigSettled)
   // Projects wait for `/config` like the section toggle, so they never paint and vanish.
   const showProjects = configLoaded && !minimalMode
+  const sections = useVisibleSections()
   const { projects, isLoading: projectsLoading } = useProjectsState()
   const projectIds = new Set(projects.map((project) => project.id))
   const sharedScrollRef = useRef<HTMLDivElement>(null)
@@ -141,11 +146,16 @@ export const ChatSidebarContent = ({
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
   // Minimal mode has no Settings section to switch to (see `selectMinimalMode`),
-  // so the toggle's slots stay empty. They also stay empty until `/config`
-  // answers, rather than showing a control that then disappears.
+  // so the toggle's slots stay empty unless the user is an admin. They also stay
+  // empty until `/config` answers, rather than showing a control that then disappears.
   const sectionControl = (vertical = false) =>
-    showProjects ? (
-      <SidebarNavToggle vertical={vertical} activeSection={activeSection} onSectionChange={onSectionChange} />
+    configLoaded && sections.length > 1 ? (
+      <SidebarNavToggle
+        vertical={vertical}
+        activeSection={activeSection}
+        onSectionChange={onSectionChange}
+        sections={sections}
+      />
     ) : null
 
   const headerControls = !isCollapsed ? (
@@ -181,6 +191,7 @@ export const ChatSidebarContent = ({
         threadIdRef={threadIdRef}
         onChatClick={onChatClick}
         onRename={onRename}
+        onExport={onExport}
         onMoveToProject={(chatThreadId, projectId) => setMoveTarget({ chatThreadId, projectId })}
         isDragging={draggingChat !== null}
         draggingFromProjectId={draggingChat?.projectId ?? null}
@@ -272,6 +283,7 @@ export const ChatSidebarContent = ({
               }
               onChatClick={onChatClick}
               onRename={onRename}
+              onExport={onExport}
               onMoveToProject={(chatThreadId, projectId) => setMoveTarget({ chatThreadId, projectId })}
             />
           </div>

@@ -14,6 +14,53 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import globals from 'globals'
 import { sharedParserOptions, sharedRules } from './shared/eslint/base.js'
 
+const noDefaultReactImport = {
+  name: 'react',
+  importNames: ['default'],
+  message: 'Do not import default React. Use named imports instead.',
+}
+
+const frontendRestrictedSyntax = [
+  {
+    selector: "ExpressionStatement > Literal[value='use client']",
+    message: "'use client' is not needed in Vite — remove it.",
+  },
+  {
+    selector: "MemberExpression[object.name='React']",
+    message:
+      "React namespace access is not allowed. Use direct imports instead (e.g. import { type ReactNode } from 'react').",
+  },
+  {
+    selector: "TSQualifiedName[left.name='React']",
+    message:
+      "React namespace access in types is not allowed. Use direct imports instead (e.g. import { type ReactNode } from 'react').",
+  },
+]
+
+/** A dynamic `import()` of the repo-root `admin/`; `no-restricted-imports` sees only static imports. */
+const adminDynamicImport = {
+  selector: 'ImportExpression[source.value=/(^|\\/)admin(\\/|$)/]',
+  message: 'Load admin/ through src/lib/admin-module.ts.',
+}
+
+/** Chat deletion goes through `src/chats/delete-chats.ts`, which also clears the chat's cached link previews. */
+const chatDeletionImports = ['@/dal', '@/dal/chat-threads'].map((name) => ({
+  name,
+  importNames: ['deleteChatThread', 'deleteNonProjectChatThreads'],
+  message:
+    'Delete chats with deleteChat / deleteNonProjectChats from @/chats/delete-chats, which also clear the device cache.',
+}))
+
+const adminImportPattern = {
+  group: ['**/admin', '**/admin/*'],
+  message: 'Load admin/ through src/lib/admin-module.ts.',
+}
+
+const bundledModelsPattern = {
+  group: ['@shared/defaults/models'],
+  message: 'The device lineup is the /config payload; read it from the config store.',
+}
+
 export default [
   // Global ignores (object with only `ignores` applies repo-wide). The generated
   // wasm-bindgen glue is a build artifact — never lint it.
@@ -21,8 +68,8 @@ export default [
   js.configs.recommended,
   prettier,
   {
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: ['node_modules', 'dist', 'dist-isolation', 'src-tauri', 'thunderbird-*', 'backend'],
+    files: ['src/**/*.{ts,tsx}', 'admin/**/*.{ts,tsx}'],
+    ignores: ['node_modules', 'dist', 'dist-isolation', 'dist-e2e', 'src-tauri', 'thunderbird-*', 'backend'],
     languageOptions: {
       parser: typescriptParser,
       parserOptions: {
@@ -57,31 +104,44 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
 
       // Frontend-specific restrictions
+      'no-restricted-imports': ['error', noDefaultReactImport],
+      '@typescript-eslint/no-restricted-imports': ['error', ...chatDeletionImports],
+      'no-restricted-syntax': ['error', ...frontendRestrictedSyntax],
+    },
+  },
+  {
+    // Licensing boundary: MPL code reaches the UNLICENSED admin/ only through its one lazy loader.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/lib/admin-module.ts'],
+    rules: {
       'no-restricted-imports': [
         'error',
         {
-          name: 'react',
-          importNames: ['default'],
-          message: 'Do not import default React. Use named imports instead.',
+          paths: [noDefaultReactImport],
+          patterns: [adminImportPattern, bundledModelsPattern],
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "ExpressionStatement > Literal[value='use client']",
-          message: "'use client' is not needed in Vite — remove it.",
-        },
-        {
-          selector: "MemberExpression[object.name='React']",
-          message:
-            "React namespace access is not allowed. Use direct imports instead (e.g. import { type ReactNode } from 'react').",
-        },
-        {
-          selector: "TSQualifiedName[left.name='React']",
-          message:
-            "React namespace access in types is not allowed. Use direct imports instead (e.g. import { type ReactNode } from 'react').",
-        },
-      ],
+      'no-restricted-syntax': ['error', ...frontendRestrictedSyntax, adminDynamicImport],
+    },
+  },
+  {
+    // The deletion module wraps these DAL calls; DAL and its tests exercise them directly.
+    files: ['src/chats/delete-chats.ts', 'src/dal/**', 'src/**/*.test.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': 'off',
+    },
+  },
+  {
+    // The device has no model bundle: its lineup is the `/config` payload. Tests and the eval harness seed from it.
+    files: [
+      'src/**/*.test.{ts,tsx}',
+      'src/**/test-utils/**',
+      'src/**/test-utils.ts',
+      'src/**/testing-library.ts',
+      'src/ai/eval/**',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [noDefaultReactImport], patterns: [adminImportPattern] }],
     },
   },
   {
@@ -99,7 +159,7 @@ export default [
     plugins: {
       '@typescript-eslint': typescript,
     },
-    rules: sharedRules,
+    rules: { ...sharedRules, 'no-restricted-syntax': ['error', adminDynamicImport] },
   },
   {
     // Playwright specs and their harness. Node-side test code that also runs

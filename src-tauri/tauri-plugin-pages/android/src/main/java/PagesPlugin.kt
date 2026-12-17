@@ -22,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.tauri.annotation.Command
@@ -416,6 +417,24 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
                 check(value is String) { "The page returned no observation" }
                 invoke.resolveObject(value)
             } catch (error: Exception) { invoke.reject(error.message ?: "Invalid page observation") }
+        }
+    }
+
+    /** Closes every page, then erases the shared profile's cookies and storage for the next account. */
+    @Command
+    fun clear_data(invoke: Invoke) {
+        activity.runOnUiThread {
+            closeAll()
+            try {
+                check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    "Update Android System WebView to clear in-app browser data."
+                }
+                // The named profile has its own cookie jar and storage; the global managers only cover the default one.
+                val profile = ProfileStore.getInstance().getOrCreateProfile(profileName)
+                profile.cookieManager.removeAllCookies(null)
+                profile.webStorage.deleteAllData()
+                invoke.resolve()
+            } catch (error: Exception) { invoke.reject(error.message ?: "Could not clear browser data") }
         }
     }
 

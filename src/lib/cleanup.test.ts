@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as adapterCache from '@/acp/adapter-cache'
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from '@/ai/image-support'
 import {
@@ -11,13 +11,15 @@ import {
   getDebugTranscriptNotes,
   setDebugTranscriptCaptureEnabled,
 } from '@/debug-transcript/recorder'
-import { clearLocalData } from './cleanup'
+import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
 import * as encryption from '@/services/encryption'
 import * as authToken from './auth-token'
-import * as fileBlobStorage from './file-blob-storage'
 import * as fs from './fs'
 import { clearIdentityScopedMemory } from './identity-memory'
 import { getIdentitySignal } from './identity-lifetime'
@@ -31,10 +33,12 @@ import {
 import { getOAuthState, setOAuthState } from './oauth-state'
 import { getMcpOAuthState, isMcpOAuthCallback, setMcpOAuthState } from './mcp-auth/mcp-oauth-state'
 import { providerAuthorizationDraftKey, providerAuthorizationDraftStorage } from '@/providers/authorization-draft'
+import { useSearchProviderStore } from '@/stores/search-provider-store'
+import type { exchangeOtariCode } from './otari-auth'
 
 const authorizationState = 'n'.repeat(43)
 /** Start an actual tab handoff while replacing only browser navigation and provider transport. */
-const startOtari = async (exchange = async (_origin: string, _grant: unknown, _signal: AbortSignal) => 'token') => {
+const startOtari = async (exchange: typeof exchangeOtariCode = async () => 'token') => {
   const dependencies = {
     mobile: () => false,
     storage: () => sessionStorage,
@@ -57,6 +61,8 @@ const startOtari = async (exchange = async (_origin: string, _grant: unknown, _s
   return dependencies
 }
 import { attestationStore } from '@/attestation/store'
+import { startTransferJob } from './transfer-job'
+import { useConfigStore } from '@/api/config-store'
 
 describe('clearLocalData', () => {
   const llava = { provider: 'custom', model: 'llava', url: 'http://localhost:11434/v1', vendor: null } as const
@@ -64,9 +70,12 @@ describe('clearLocalData', () => {
   // need a real database, adapters, sync, encryption keys, or auth state.
   const onlyLocalSteps = { disableSync: false, clearEncryptionKeys: false, clearAuth: false }
 
+  // A sign-out that keeps the database empties its org tables, so the tests need a database.
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
+
   beforeEach(() => {
     spyOn(fs, 'resetAppDir').mockResolvedValue()
-    spyOn(fileBlobStorage, 'clearAllAttachments').mockResolvedValue()
     spyOn(adapterCache, 'disposeAllAdapters').mockResolvedValue()
     setCachedImageSupport(llava, 'supported')
   })
@@ -74,6 +83,14 @@ describe('clearLocalData', () => {
     clearImageSupportCache()
     // Bun shares one process across test files; don't leak these spies.
     mock.restore()
+  })
+
+  it('drops the cached config models payload, which belongs to the outgoing account', async () => {
+    useConfigStore.setState({
+      config: { defaults: { models: { version: 2, defaultModelId: 'a', data: [], imageSupport: {} } } },
+    })
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(useConfigStore.getState().config.defaults).toBeUndefined()
   })
 
   it('invalidates key operations before waiting for adapter disposal', async () => {
@@ -120,18 +137,78 @@ describe('clearLocalData', () => {
     sessionStorage.setItem('oauth_connecting', 'x')
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: true })
     expect(getCachedImageSupport(llava)).toBeUndefined()
-    expect(fileBlobStorage.clearAllAttachments).toHaveBeenCalledTimes(1)
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
+  })
+
+  it('stops a running export and waits for it to release its file before wiping app storage', async () => {
+    const released = Promise.withResolvers<void>()
+    const events: string[] = []
+    startTransferJob(
+      'export',
+      ({ signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', async () => {
+            await released.promise
+            events.push('export released its file')
+            reject(signal.reason)
+          }),
+        ),
+      () => null,
+    )
+    ;(fs.resetAppDir as ReturnType<typeof mock>).mockImplementation(async () => {
+      events.push('app storage wiped')
+    })
+    const clearing = clearLocalData({ ...onlyLocalSteps, clearDatabase: true })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(events).toEqual([])
+    released.resolve()
+    await clearing
+    expect(events).toEqual(['export released its file', 'app storage wiped'])
   })
 
   it('keeps them when the database stays ("Leave data on device")', async () => {
     localStorage.setItem('retained-local-preference', 'x')
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
     expect(getCachedImageSupport(llava)).toBe('supported')
-    expect(fileBlobStorage.clearAllAttachments).not.toHaveBeenCalled()
+    expect(fs.resetAppDir).not.toHaveBeenCalled()
     expect(localStorage.getItem('retained-local-preference')).toBe('x')
     localStorage.removeItem('retained-local-preference')
+  })
+
+  const orgTables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
+
+  /** One row in each org resource table, as a refresh leaves them. */
+  const seedOrgResources = async () => {
+    const db = getDb()
+    await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db
+      .insert(orgMcpServersTable)
+      .values({ id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test', viaProxy: 1 })
+    await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
+    await db.insert(orgAgentsTable).values({
+      id: 'agent-1',
+      name: 'Coder',
+      url: 'wss://agent.test',
+      category: 'sealed',
+      type: 'remote-acp',
+      origin: 'admin',
+    })
+  }
+
+  const orgRowCounts = () => Promise.all(orgTables.map(async (table) => (await getDb().select().from(table)).length))
+
+  it('empties the org resource tables when the database stays', async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(await orgRowCounts()).toEqual([0, 0, 0, 0])
+  })
+
+  it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
+    expect(await orgRowCounts()).toEqual([1, 1, 1, 1])
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 
   it('rejects late integration and MCP callbacks after retained-data identity teardown', async () => {
@@ -158,6 +235,20 @@ describe('clearLocalData', () => {
     ).toBeNull()
   })
 
+  it('forgets them when another account signs in, whose database is not this one', async () => {
+    localStorage.setItem('oauth_flow_state', 'x')
+    localStorage.setItem('mcp_oauth_flow_state', 'x')
+    localStorage.setItem('thunderbolt_locale', 'de')
+    useSearchProviderStore.getState().selectSearchConnection('connection-of-a')
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
+    expect(getCachedImageSupport(llava)).toBeUndefined()
+    expect(localStorage.getItem('oauth_flow_state')).toBeNull()
+    expect(localStorage.getItem('mcp_oauth_flow_state')).toBeNull()
+    expect(localStorage.getItem('thunderbolt_locale')).toBeNull()
+    expect(useSearchProviderStore.getState().selection).toBe('auto')
+    expect(useSearchProviderStore.getState().connectionId).toBeNull()
+  })
+
   it('clears web storage only after removing the token, so other tabs hear about the sign-out', async () => {
     // Other tabs react to the keyed `storage` event of the token removal; clear() sends
     // only an unkeyed one, so the token must still be there to remove when it runs.
@@ -171,6 +262,27 @@ describe('clearLocalData', () => {
 
     expect(storageIntactAtTokenRemoval).toBe(true)
     expect(localStorage.length).toBe(0)
+  })
+
+  it('keeps the new account’s session but drops the old account’s device credentials', async () => {
+    authToken.setAuthToken('token-of-b')
+    setCachedSession({ user: { id: 'user-b' } })
+    const deviceId = authToken.getDeviceId()
+    await clearLocalData({ ...onlyLocalSteps, clearAuth: true, keepSession: true, clearDatabase: false })
+    expect(authToken.getAuthToken()).toBe('token-of-b')
+    expect(getCachedSession()?.user?.id).toBe('user-b')
+    expect(authToken.getDeviceId()).not.toBe(deviceId)
+    authToken.clearAuthToken()
+  })
+
+  it('clearLocalDataOrThrow runs every step, then rejects when one failed', async () => {
+    spyOn(encryption, 'handleFullWipe').mockRejectedValue(new Error('key store locked'))
+    spyOn(console, 'error').mockImplementation(() => {})
+    authToken.setAuthToken('token')
+    await expect(
+      clearLocalDataOrThrow({ ...onlyLocalSteps, clearEncryptionKeys: true, clearAuth: true, clearDatabase: false }),
+    ).rejects.toThrow('Failed to clear local data')
+    expect(authToken.getAuthToken()).toBeNull()
   })
 })
 
@@ -193,7 +305,7 @@ describe('clearIdentityScopedMemory', () => {
 
   it('aborts a claimed provider exchange before asynchronous teardown and permits new identity work', async () => {
     const pending = Promise.withResolvers<string>()
-    const exchange = mock(async (_origin: string, _grant: unknown, signal: AbortSignal) => {
+    const exchange = mock<typeof exchangeOtariCode>(async (_origin, _grant, signal) => {
       const token = await pending.promise
       signal.throwIfAborted()
       return token

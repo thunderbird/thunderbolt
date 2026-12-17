@@ -23,7 +23,7 @@ const ResizablePanel = ({ className, ...props }: ComponentProps<typeof Resizable
   return (
     <ResizablePrimitive.Panel
       data-slot="resizable-panel"
-      className={cn('transition-[flex-basis] duration-300 ease-in-out', className)}
+      className={cn('transition-[flex-basis] duration-200 ease-in-out', className)}
       {...props}
     />
   )

@@ -1,16 +1,16 @@
 # Docker Compose
 
-The fastest way to get a working Thunderbolt on one machine. One command brings up five containers, and there is no cluster or cloud account involved. Each service runs as a single copy with no redundancy, so this is not a highly available deployment.
+The fastest way to get a working Thunderbolt on one machine. One command brings up six containers, and there is no cluster or cloud account involved. Each service runs as a single copy with no redundancy, so this is not a highly available deployment.
 
 ## Before you start
 
-| You need                     | Notes                                                                         |
-| ---------------------------- | ----------------------------------------------------------------------------- |
-| Docker 24 or newer           | With the Compose plugin. `docker compose version` must succeed.               |
-| 4 GB RAM free                | 8 GB is comfortable. The first build is CPU heavy and takes several minutes.  |
-| Five free ports              | `3000`, `8000`, `8180`, `5434`, `8081`. All are remappable, see below.        |
-| A session secret             | A random string, 32 characters or more. There is no default, on purpose.      |
-| Access to at least one model | A provider key set here, or a key each user adds in the app after signing in. |
+| You need                     | Notes                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| Docker 24 or newer           | With the Compose plugin. `docker compose version` must succeed.                |
+| 4 GB RAM free                | 8 GB is comfortable. The first build is CPU heavy and takes several minutes.   |
+| Six free ports               | `3000`, `8000`, `8001`, `8180`, `5434`, `8081`. All are remappable, see below. |
+| A session secret             | A random string, 32 characters or more. There is no default, on purpose.       |
+| Access to at least one model | A provider key set here, or a key each user adds in the app after signing in.  |
 
 ## Start it
 
@@ -20,11 +20,13 @@ cd thunderbolt/deploy
 cp .env.example .env
 ```
 
-Open `deploy/.env` and set `BETTER_AUTH_SECRET`; Compose refuses to start while it is empty. Generate one with:
+Open `deploy/.env` and set `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY`; Compose refuses to start while either is empty. Generate each with:
 
 ```bash
 openssl rand -base64 32
 ```
+
+`SECRETS_ENCRYPTION_KEY` seals the stored provider keys and SSO client secrets. Keep a copy with your database backups: see [Secrets at rest](./configuration.md#secrets-at-rest).
 
 Then bring the stack up:
 
@@ -47,23 +49,24 @@ Both sets of credentials are published in this repository. So are four more that
 
 ## What is running
 
-| Container   | Port   | What it does                                                                             |
-| ----------- | ------ | ---------------------------------------------------------------------------------------- |
-| `frontend`  | `3000` | Serves the app and forwards API calls to the backend. This is the address users open.    |
-| `backend`   | `8000` | The API. Sign-in, sync tokens, and outbound calls to AI providers.                       |
-| `postgres`  | `5434` | Accounts, sessions, and the server-side copy of synced data.                             |
-| `powersync` | `8081` | Streams data changes to every signed-in device.                                          |
-| `keycloak`  | `8180` | The bundled identity provider, preloaded with a sign-in configuration and the demo user. |
+| Container       | Port   | What it does                                                                                              |
+| --------------- | ------ | --------------------------------------------------------------------------------------------------------- |
+| `frontend`      | `3000` | Serves the app and forwards API calls to the backend. This is the address users open.                     |
+| `backend`       | `8000` | The API. Sign-in, sync tokens, and outbound calls to AI providers.                                        |
+| `admin-backend` | `8001` | The admin API behind the admin screens. Published on `127.0.0.1` only, see [Admin server](#admin-server). |
+| `postgres`      | `5434` | Accounts, sessions, and the server-side copy of synced data.                                              |
+| `powersync`     | `8081` | Streams data changes to every signed-in device.                                                           |
+| `keycloak`      | `8180` | The bundled identity provider, preloaded with a sign-in configuration and the demo user.                  |
 
-Users open port `3000`, but their browser also talks to ports `8180` and `8081` directly: sign-in redirects to Keycloak, and the app opens its own connection to the sync service. All three must be reachable from wherever the browser runs. Port `8000` is published for convenience only, since the app reaches the API through port `3000`.
+Users open port `3000`, but their browser also talks to ports `8180` and `8081` directly: sign-in redirects to Keycloak, and the app opens its own connection to the sync service. All three must be reachable from wherever the browser runs. Port `8000` is published for convenience only, since the app reaches the API through port `3000`. Admins' browsers also call port `8001`, the admin server, directly, but Compose publishes it to this machine only.
 
-To change a port, edit `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT` or `KEYCLOAK_PORT` in `deploy/.env` and restart. The rest of the stack follows automatically.
+To change a port, edit `FRONTEND_PORT`, `BACKEND_PORT`, `ADMIN_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT` or `KEYCLOAK_PORT` in `deploy/.env` and restart. The rest of the stack follows automatically.
 
 Data lives in a single Docker volume that `docker volume ls` lists as `deploy_pg_data`, and nothing is written outside Docker.
 
 ## Add a model provider
 
-Users can add their own provider keys in the app, so the stack is usable without any server-side key. To make a provider available to everyone, set its key in `deploy/.env` and restart:
+Users can add their own provider keys in the app, so the stack is usable without any server-side key. To make a provider available to everyone, set its key in `deploy/.env` before the first start. The API imports each key once, into a connection that admins manage under **Admin → Connections** from then on, so changing the variable later does nothing:
 
 ```bash
 ANTHROPIC_API_KEY=
@@ -83,10 +86,31 @@ BRANDING='{"appName":"Acme AI","debugTranscriptRecipient":"Acme IT","cssVars":{"
 
 [Branding](./configuration.md#branding) lists every field. `debugTranscriptRecipient` names your team in the copy users see when they share a debug transcript, and defaults to Thunderbolt.
 
+## Name your admins
+
+Nobody is an admin on a new stack. List your admins' addresses in `deploy/.env` and restart; each gets the admin role at its first verified sign-in:
+
+```bash
+BOOTSTRAP_ADMIN_EMAILS=admin@example.com,break-glass@example.com
+```
+
+[Configuration](./configuration.md#first-admin) explains the rules, and [Provisioning](./provisioning.md) how to connect further identity providers.
+
+## Admin server
+
+The admin screens call a second API, the admin server (`admin-backend`), not the one behind port `3000`. It runs the API's own image, built once for both, and starts once the API is healthy. Nothing routes to it through the app's address. Compose publishes it on `127.0.0.1:8001` only, so only a browser on this machine reaches it, and `ADMIN_API_URL` tells the app where it is. It ignores any `TRUSTED_PROXY` in `deploy/.env`, because admins connect to it directly.
+
+To administer the stack from another machine, keep the server private instead of publishing it:
+
+- **SSH tunnel.** `ssh -L 8001:127.0.0.1:8001 you@server` makes the default `http://localhost:8001/v1` work from your machine.
+- **VPN.** Set `ADMIN_BIND` to the host's VPN address in `deploy/.env`, and `ADMIN_API_URL` to the address admins use, then restart. Only machines on the VPN can connect. When the app is served over HTTPS, that address must be HTTPS too: put a TLS reverse proxy or `tailscale serve` in front of port `8001` and point `ADMIN_API_URL` at it. Plain `http://<VPN address>:8001/v1` works only while the app itself is plain HTTP; otherwise the API and the admin server refuse to start.
+
+[Admin server](./configuration.md#admin-server) has the URL rules and explains the browser's one-time prompt for a VPN address.
+
 ## Verify it works
 
 ```bash
-docker compose ps                        # every service up, postgres and keycloak healthy
+docker compose ps                        # every service up; postgres, keycloak and both APIs healthy
 curl http://localhost:3000/v1/config     # returns JSON, no sign-in needed
 docker compose logs -f backend           # "Database server is ready.", then "Starting server..."
 ```
@@ -95,22 +119,22 @@ The `curl` goes through the app's own address, so a JSON reply means the browser
 
 ## First-run problems
 
-| Symptom                                                            | Cause and fix                                                                                                                                                                                         |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compose exits immediately complaining about `BETTER_AUTH_SECRET`   | It is unset in `deploy/.env`. Set it and retry.                                                                                                                                                       |
-| A port is already allocated                                        | Pick a free number in `deploy/.env` and restart.                                                                                                                                                      |
-| The app loads but the first sign-in fails or returns an error      | The API is still applying migrations on first boot. Watch `docker compose logs -f backend` for "Starting server", then retry.                                                                         |
-| Sign-in redirects to a page that will not load                     | Keycloak is still starting. It is the slowest service on first boot. Wait for `docker compose ps` to report it healthy.                                                                               |
-| The sync service restarts in a loop after an upgrade or a re-clone | Its database account is created only when the PostgreSQL volume is first initialised, so a volume from an older run will not have it. Run `docker compose down -v` to start clean, which erases data. |
-| The app loads but data never syncs between two windows             | The browser must reach the sync service directly. Check that `POWERSYNC_PORT` is reachable from the browser, not only from inside Docker.                                                             |
-| No models appear in the model picker                               | No provider key is set on the server and none has been added in the app. Add one of either.                                                                                                           |
-| The build fails on a machine with less than 4 GB RAM               | The app build is the memory-hungry step. Raise Docker's memory limit in Docker Desktop's settings.                                                                                                    |
+| Symptom                                                                                      | Cause and fix                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compose exits immediately complaining about `BETTER_AUTH_SECRET` or `SECRETS_ENCRYPTION_KEY` | It is unset in `deploy/.env`. Set it and retry.                                                                                                                                                       |
+| A port is already allocated                                                                  | Pick a free number in `deploy/.env` and restart.                                                                                                                                                      |
+| The app loads but the first sign-in fails or returns an error                                | The API is still applying migrations on first boot. Watch `docker compose logs -f backend` for "Starting server", then retry.                                                                         |
+| Sign-in redirects to a page that will not load                                               | Keycloak is still starting. It is the slowest service on first boot. Wait for `docker compose ps` to report it healthy.                                                                               |
+| The sync service restarts in a loop after an upgrade or a re-clone                           | Its database account is created only when the PostgreSQL volume is first initialised, so a volume from an older run will not have it. Run `docker compose down -v` to start clean, which erases data. |
+| The app loads but data never syncs between two windows                                       | The browser must reach the sync service directly. Check that `POWERSYNC_PORT` is reachable from the browser, not only from inside Docker.                                                             |
+| No models appear in the model picker                                                         | No provider key is set on the server and none has been added in the app. Add one of either.                                                                                                           |
+| The build fails on a machine with less than 4 GB RAM                                         | The app build is the memory-hungry step. Raise Docker's memory limit in Docker Desktop's settings.                                                                                                    |
 
 ## Known limits of this setup
 
 **It assumes `localhost`.** Sign-in URLs, the API origin and the sync address are all written as `localhost` addresses. Serving this stack to other machines under a real hostname means editing those addresses in `deploy/docker-compose.yml`, not only the port settings in `deploy/.env`. For a shared deployment we recommend Kubernetes or AWS instead.
 
-**There is no TLS.** Everything is plain HTTP. Don't let this stack leave your machine without a reverse proxy such as Caddy, nginx or Traefik in front of it. Browsers grant the local-database and isolation capabilities the app depends on only to secure origins, which means `localhost` or HTTPS and nothing in between, so on a plain-HTTP hostname the local database falls back to memory and every reload loses the user's data.
+**There is no TLS.** Everything is plain HTTP. Don't let this stack leave your machine without a reverse proxy such as Caddy, nginx or Traefik in front of it. Browsers grant the local-database and isolation capabilities the app depends on only to secure origins, which means `localhost` or HTTPS and nothing in between. On a plain-HTTP hostname the app cannot open its local database at all, so it does not start.
 
 **Rate limiting is off** and Keycloak runs in its development mode. Don't put this stack in front of real users.
 

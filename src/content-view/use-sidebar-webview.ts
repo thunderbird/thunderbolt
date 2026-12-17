@@ -8,6 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview, Webview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { previewsBlockedByEngine } from '@/lib/browser-panel'
 
 export type SidebarWebviewConfig = {
   /** Where the page is. For an artifact it is only a label for the document, which is never navigated. */
@@ -101,7 +102,12 @@ export const useSidebarWebview = (
     if (!enabled || !containerRef.current) {
       return
     }
-
+    // Linux (WebKitGTK cannot tell which frame sent an IPC message) and engines past their security
+    // updates send external pages to the browser; the native navigation guard enforces the same rule
+    // and keeps app content out of every preview.
+    if (previewsBlockedByEngine()) {
+      return
+    }
     const label = `sidebar-webview-${crypto.randomUUID()}`
     let active = true
     let created = false

@@ -9,7 +9,7 @@ import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
 import type { PostHog } from 'posthog-js'
 import type { z } from 'zod'
-import type { SharedModel } from '@shared/defaults/models'
+import type { SharedModel } from '@shared/models'
 import type { CompactionCheckpoint } from '@shared/agent-core'
 import type { AcpCompaction, AcpContextUsage } from '@/acp/compaction'
 import type { DebugTranscriptMessageMetadataV1 } from './debug-transcript/types'
@@ -189,6 +189,8 @@ export type UIMessageMetadata = {
   acpContextUsage?: AcpContextUsage
   /** An explicit agent command, sent verbatim without prompt decoration. */
   acpCommand?: 'compact'
+  /** An ask widget's answers, sent as a user turn the transcript does not show (the card is the visible record). */
+  askAnswers?: true
   modelId?: string
   /** Correlates a persisted turn with its richer session-scoped debug capture. */
   debugTranscript?: DebugTranscriptMessageMetadataV1

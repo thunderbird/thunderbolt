@@ -133,17 +133,18 @@ describe('useSyncEnabledToggle', () => {
     expect(mockTrackEvent).toHaveBeenCalledWith('settings_sync_disabled')
   })
 
-  it.each([true, false])('disables legacy sync only when setup is needed: %s', async (needsSetup) => {
-    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
-    mockNeedsSetup.mockResolvedValue(needsSetup)
-    await act(async () => {
-      renderHook(useSyncEnabledToggle)
-    })
-    expect(mockSetSyncEnabled).toHaveBeenCalledTimes(needsSetup ? 1 : 0)
-    if (needsSetup) {
-      expect(mockSetSyncEnabled).toHaveBeenCalledWith(false)
-    }
-  })
+  it.each([true, false])(
+    'preserves the sync preference while the global setup gate handles readiness: %s',
+    async (needsSetup) => {
+      useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+      mockNeedsSetup.mockResolvedValue(needsSetup)
+      await act(async () => {
+        renderHook(useSyncEnabledToggle)
+      })
+      expect(mockSetSyncEnabled).not.toHaveBeenCalled()
+      expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+    },
+  )
 
   it('ignores an abandoned migration probe', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
@@ -157,7 +158,7 @@ describe('useSyncEnabledToggle', () => {
     expect(mockSetSyncEnabled).not.toHaveBeenCalled()
   })
 
-  it('enables prepared devices and finishes the setup modal', async () => {
+  it('enables prepared devices and leaves the setup confirmation open', async () => {
     mockNeedsSetup.mockResolvedValue(false)
     const beforeSetup = mock(() => {})
     const { result } = renderHook(() => useSyncEnabledToggle(beforeSetup))
@@ -168,10 +169,23 @@ describe('useSyncEnabledToggle', () => {
     expect(beforeSetup).not.toHaveBeenCalled()
     act(() => result.current.setSyncSetupOpen(true))
     await act(async () => result.current.handleSyncSetupComplete())
-    expect(result.current.syncSetupOpen).toBe(false)
+    expect(result.current.syncSetupOpen).toBe(true)
     expect(mockSetSyncEnabled).toHaveBeenCalledTimes(2)
   })
 })
+
+afterEach(() => useLocalSettingsStore.setState({ syncEnabled: false }))
+
+it('reads the authoritative sync preference without a duplicate change event', () => {
+  useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
+  const { result } = renderHook(() => useSyncEnabledToggle())
+  act(() => useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true))
+  expect(result.current.syncEnabled).toBe(true)
+  act(() => useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false))
+  expect(result.current.syncEnabled).toBe(false)
+})
+
+afterEach(() => useLocalSettingsStore.setState({ syncEnabled: false }))
 
 it('reads the authoritative sync preference without a duplicate change event', () => {
   useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)

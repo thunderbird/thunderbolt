@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { deletePromptsForModel } from './model-prompt-deletion'
+
 import { and, desc, eq, getTableColumns, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import {
@@ -13,13 +15,15 @@ import {
   providerConnectionSecretsTable as secrets,
 } from '../db/tables'
 import { providerCredentialConnected } from '@/providers/credentials'
-import { defaultModelId, hashModel, type SharedModel } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
+import { isSameModelKeyDestination } from '../lib/credential-destination'
 import { clearNullableColumns, nowIso } from '../lib/utils'
 import type { DrizzleQueryWithPromise, Model } from '@/types'
 import { getLastMessage } from './chat-messages'
 import { createDefaultModelProfile, deleteModelProfileForModel } from './model-profiles'
 import { usesLocalProviders } from '@/lib/provider-mode'
 import { isModelReady } from '@/settings/models/model-policy'
+import { useConfigStore } from '@/api/config-store'
 
 /** Models whose requests and credentials do not require a Thunderbolt server. */
 const standaloneModelCondition = sql`${modelsTable.provider} != 'thunderbolt' AND (${modelsTable.provider} != 'tinfoil' OR COALESCE(${modelsTable.isSystem}, 0) != 1)`
@@ -31,9 +35,12 @@ const providerVisibilityCondition = sql`(${modelsTable.provider} != 'otari' OR E
     AND provider_settings.value = 'true'
 ))`
 
+/** A model can use only the enabled, locally approved connection for its own provider. */
+const modelConnectionReady = sql`${connections.provider} = ${modelsTable.provider} AND ${connections.enabled} = 1 AND ${providerCredentialConnected}`
+
 /** OAuth access is connection state, independent of the user's per-model toggle. */
 const providerConnectionCondition = sql`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL
-  THEN ${connections.provider} = ${modelsTable.provider} AND ${connections.enabled} = 1 AND ${providerCredentialConnected}
+  THEN ${modelConnectionReady}
   ELSE (${modelsSecretsTable.oauthProvider} IS NULL OR EXISTS (
   SELECT 1 FROM ${integrationsSecretsTable}
   WHERE ${integrationsSecretsTable.provider} = ${modelsSecretsTable.oauthProvider}
@@ -52,12 +59,12 @@ const modelWithSecretColumns = {
   >`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN ${connections.url} ELSE ${modelsTable.url} END`,
   connectionName: sql<string | null>`${connections.name}`.as('connection_name'),
   connectionReady:
-    sql<boolean>`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN COALESCE(${connections.provider} = ${modelsTable.provider} AND ${connections.enabled} = 1 AND ${providerCredentialConnected}, 0) ELSE 1 END`.mapWith(
+    sql<boolean>`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN COALESCE(${modelConnectionReady}, 0) ELSE 1 END`.mapWith(
       Boolean,
     ),
   apiKey: sql<
     string | null
-  >`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN CASE WHEN ${connections.enabled} = 1 AND ${providerCredentialConnected} THEN COALESCE(json_extract(${secrets.credentials}, '$.apiKey'), json_extract(${secrets.credentials}, '$.access_token')) END ELSE ${modelsSecretsTable.apiKey} END`,
+  >`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN CASE WHEN ${modelConnectionReady} THEN COALESCE(json_extract(${secrets.credentials}, '$.apiKey'), json_extract(${secrets.credentials}, '$.access_token')) END ELSE ${modelsSecretsTable.apiKey} END`,
   oauthProvider: sql<
     'tinfoil' | null
   >`CASE WHEN ${modelsTable.providerConnectionId} IS NOT NULL THEN CASE WHEN ${connections.provider} = 'tinfoil' AND ${connections.authMethod} = 'oauth' THEN 'tinfoil' END ELSE ${modelsSecretsTable.oauthProvider} END`,
@@ -65,12 +72,23 @@ const modelWithSecretColumns = {
   hasLocalCredentialRecord: sql<boolean>`${modelsSecretsTable.modelId} IS NOT NULL`.mapWith(Boolean),
 }
 
-/** Base query that LEFT JOINs models with their local-only secrets. */
+/**
+ * Base query that LEFT JOINs models with their local-only secrets. A key joins
+ * only while the model keeps the provider and URL it was saved for, so an
+ * endpoint changed by an edit, a sync or an import never reads it.
+ */
 const selectModelsWithSecrets = (db: AnyDrizzleDatabase) =>
   db
     .select(modelWithSecretColumns)
     .from(modelsTable)
-    .leftJoin(modelsSecretsTable, eq(modelsTable.id, modelsSecretsTable.modelId))
+    .leftJoin(
+      modelsSecretsTable,
+      and(
+        eq(modelsTable.id, modelsSecretsTable.modelId),
+        eq(modelsTable.provider, modelsSecretsTable.provider),
+        sql`${modelsTable.url} IS ${modelsSecretsTable.url}`,
+      ),
+    )
     .leftJoin(connections, eq(modelsTable.providerConnectionId, connections.id))
     .leftJoin(secrets, eq(connections.id, secrets.id))
 
@@ -112,12 +130,20 @@ export const getModelQuery = (db: AnyDrizzleDatabase, id: string) => {
   return query as typeof query & DrizzleQueryWithPromise<Model>
 }
 
+/** Read the live reasoning preference without resolving provider credentials or model availability. */
+export const getModelReasoningEffortQuery = (db: AnyDrizzleDatabase, id: string) =>
+  db
+    .select({ reasoningEffort: modelsTable.reasoningEffort })
+    .from(modelsTable)
+    .where(and(eq(modelsTable.id, id), isNull(modelsTable.deletedAt)))
+
 /**
  * Returns a Drizzle query for the currently selected model, falling back to system model.
  * Use with PowerSync's toCompilableQuery, or await the result to execute.
- * Returns the selected model if it exists and is enabled; otherwise the system model.
+ * Returns the selected model if it exists and is enabled; otherwise the system model, preferring
+ * `defaultModelId` (the one the `/config` payload names) and then by name.
  */
-export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
+export const getSelectedModelQuery = (db: AnyDrizzleDatabase, defaultModelId?: string) => {
   const standalone = usesLocalProviders()
   const query = selectModelsWithSecrets(db)
     .leftJoin(
@@ -141,7 +167,7 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
         ? [sql`CASE WHEN ${standaloneModelCondition} AND ${modelsTable.enabled} = 1 THEN 0 ELSE 1 END`]
         : []),
       sql`CASE WHEN ${settingsTable.value} IS NOT NULL THEN 0 ELSE 1 END`,
-      desc(eq(modelsTable.id, defaultModelId)),
+      ...(defaultModelId ? [desc(eq(modelsTable.id, defaultModelId))] : []),
       modelsTable.name,
     )
     .limit(1)
@@ -165,18 +191,48 @@ export const getSystemModel = async (db: AnyDrizzleDatabase): Promise<Model | nu
   return systemModel ? (systemModel as Model) : null
 }
 
+/** Id of the stand-in `getSelectedModel` returns when the device has no model rows. */
+export const noModelId = 'no-model'
+
+/**
+ * A disabled stand-in for a device with no model rows (Local mode, an offline first launch, every
+ * model turned off). It is never in a list, so the prompt input shows its setup state.
+ */
+export const noModelPlaceholder: Model = {
+  id: noModelId,
+  provider: 'thunderbolt',
+  vendor: null,
+  name: '',
+  model: '',
+  url: null,
+  apiKey: null,
+  isSystem: 0,
+  enabled: 0,
+  toolUsage: 1,
+  isConfidential: 0,
+  startWithReasoning: 0,
+  reasoningEffort: null,
+  supportsParallelToolCalls: 1,
+  contextWindow: null,
+  deletedAt: null,
+  defaultHash: null,
+  description: null,
+  userId: null,
+}
+
 /**
  * Gets the currently selected model or falls back to the system default model
- * If the selected model is disabled, automatically falls back to system model
+ * If the selected model is disabled, automatically falls back to system model.
+ * With no model row at all it returns {@link noModelPlaceholder}.
  */
 export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> => {
-  const result = await getSelectedModelQuery(db).all()
-  const row = result[0]
-  if (!row) {
-    throw new Error('No system model found')
-  }
-  return row as Model
+  const result = await getSelectedModelQuery(db, getConfigDefaultModelId()).all()
+  return (result[0] as Model | undefined) ?? noModelPlaceholder
 }
+
+/** The default model id the cached `/config` payload names, if any. */
+export const getConfigDefaultModelId = (): string | undefined =>
+  useConfigStore.getState().config.defaults?.models?.defaultModelId
 
 /**
  * Uses the last message's enabled model, falling back to the selected or system default model.
@@ -198,7 +254,12 @@ export const getDefaultModelForThread = async (db: AnyDrizzleDatabase, threadId:
 
 type ModelTransaction = Parameters<Parameters<AnyDrizzleDatabase['transaction']>[0]>[0]
 
-/** Update a model and its local credentials atomically. */
+/**
+ * Update a model and its local credentials atomically (preserves defaultHash for
+ * modification tracking). A new key is bound to the model's provider and URL after
+ * the update. A kept key follows the model only to an equivalent endpoint; otherwise
+ * it stays bound to the old one and drops out of reads.
+ */
 export const updateModel = (db: AnyDrizzleDatabase, id: string, updates: Partial<Model>): Promise<void> =>
   db.transaction((tx) => updateModelInTransaction(tx, id, updates))
 
@@ -226,21 +287,75 @@ export const updateModelInTransaction = async (
     await tx.update(modelsTable).set(updateFields).where(eq(modelsTable.id, id))
   }
 
+  const writesCredentials = apiKey !== undefined || oauthProvider !== undefined || providerDefault !== undefined
+  if (!writesCredentials && !('provider' in updateFields) && !('url' in updateFields)) {
+    return
+  }
+  const destination = await tx
+    .select({ provider: modelsTable.provider, url: modelsTable.url })
+    .from(modelsTable)
+    .where(eq(modelsTable.id, id))
+    .get()
+  if (!destination) {
+    return
+  }
+  const existing = await tx.select().from(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, id)).get()
+  if (!writesCredentials) {
+    if (existing && isSameModelKeyDestination(existing, destination)) {
+      await tx.update(modelsSecretsTable).set(destination).where(eq(modelsSecretsTable.modelId, id))
+    }
+    return
+  }
   // PowerSync exposes local-only tables as SQLite views, which don't support
   // INSERT...ON CONFLICT DO UPDATE. Emulate UPSERT with SELECT-then-INSERT/UPDATE.
-  if (apiKey !== undefined || oauthProvider !== undefined || providerDefault !== undefined) {
-    const existing = await tx.select().from(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, id)).get()
-    const credentials = {
-      providerDefault: providerDefault === undefined ? (existing?.providerDefault ?? null) : providerDefault,
-      apiKey: apiKey === undefined ? (existing?.apiKey ?? null) : apiKey,
-      // Explicit key changes switch back to BYOK; clearing access clears either kind.
-      oauthProvider:
-        oauthProvider === undefined ? (apiKey === undefined ? (existing?.oauthProvider ?? null) : null) : oauthProvider,
-    }
-    if (existing) {
-      await tx.update(modelsSecretsTable).set(credentials).where(eq(modelsSecretsTable.modelId, id))
-    } else if (credentials.apiKey !== null || credentials.oauthProvider !== null || credentials.providerDefault === 1) {
-      await tx.insert(modelsSecretsTable).values({ modelId: id, ...credentials })
+  const credentials = {
+    providerDefault: providerDefault === undefined ? (existing?.providerDefault ?? null) : providerDefault,
+    apiKey: apiKey === undefined ? (existing?.apiKey ?? null) : apiKey,
+    // Explicit key changes switch back to BYOK; clearing access clears either kind.
+    oauthProvider:
+      oauthProvider === undefined ? (apiKey === undefined ? (existing?.oauthProvider ?? null) : null) : oauthProvider,
+  }
+  // Only a new key binds to the model's current endpoint. Credentials that stay move with it
+  // only to an equivalent spelling of the endpoint they were saved for.
+  const binding =
+    apiKey === undefined && existing && !isSameModelKeyDestination(existing, destination) ? {} : destination
+  if (existing) {
+    await tx
+      .update(modelsSecretsTable)
+      .set({ ...credentials, ...binding })
+      .where(eq(modelsSecretsTable.modelId, id))
+  } else if (credentials.apiKey !== null || credentials.oauthProvider !== null || credentials.providerDefault === 1) {
+    await tx.insert(modelsSecretsTable).values({ modelId: id, ...credentials, ...destination })
+  }
+}
+
+/**
+ * Brings each key's saved destination in line with its model without ever
+ * moving a key somewhere new. A key with no destination yet (saved by an older
+ * version, or restored from an older backup) is bound to its model's current
+ * provider and URL. A key whose model spells the same endpoint differently, as
+ * after a sync or import, follows the new spelling. A key without a live model
+ * has nothing to bind to and is dropped, so it can never attach to a model
+ * created later under its id.
+ */
+export const bindModelKeyDestinations = async (db: AnyDrizzleDatabase): Promise<void> => {
+  // Two reads rather than a join: both tables have `provider` and `url` columns, which collide in one row.
+  const keys = await db
+    .select({ id: modelsSecretsTable.modelId, provider: modelsSecretsTable.provider, url: modelsSecretsTable.url })
+    .from(modelsSecretsTable)
+  for (const saved of keys) {
+    const current = await db
+      .select({ provider: modelsTable.provider, url: modelsTable.url })
+      .from(modelsTable)
+      .where(and(eq(modelsTable.id, saved.id), isNull(modelsTable.deletedAt)))
+      .get()
+    if (!current?.provider) {
+      await db.delete(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, saved.id))
+    } else if (
+      saved.provider === null ||
+      ((saved.provider !== current.provider || saved.url !== current.url) && isSameModelKeyDestination(saved, current))
+    ) {
+      await db.update(modelsSecretsTable).set(current).where(eq(modelsSecretsTable.modelId, saved.id))
     }
   }
 }
@@ -275,8 +390,6 @@ export const resetModelToDefault = async (
  * Only updates records that haven't been deleted yet to preserve original deletion datetimes
  */
 export const deleteModel = async (db: AnyDrizzleDatabase, id: string): Promise<void> => {
-  // Dynamic import to avoid circular dependency: models -> prompts -> models (via getModel)
-  const { deletePromptsForModel } = await import('./prompts')
   await db.transaction(async (tx) => {
     await deleteModelProfileForModel(tx, id)
     await deletePromptsForModel(tx, id)
@@ -307,7 +420,15 @@ export const createModelInTransaction = async (tx: ModelTransaction, data: NewMo
   } = data
   await tx.insert(modelsTable).values(modelData)
   if (apiKey != null || oauthProvider || providerDefault === 1) {
-    await tx.insert(modelsSecretsTable).values({ modelId: data.id, apiKey, oauthProvider, providerDefault })
+    // The credentials are bound to the provider and URL the model is created with.
+    await tx.insert(modelsSecretsTable).values({
+      modelId: data.id,
+      apiKey,
+      oauthProvider,
+      providerDefault,
+      provider: data.provider,
+      url: data.url ?? null,
+    })
   }
   await createDefaultModelProfile(tx, data.id)
 }

@@ -4,6 +4,7 @@
 
 import { getDb } from '@/db/database'
 import { mcpServersTable } from '@/db/tables'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 import {
@@ -11,11 +12,12 @@ import {
   createMcpServersWithCredentials,
   createMcpServerWithCredentials,
   deleteMcpServer,
+  enableMcpServerIfCurrent,
   getAllMcpServers,
   getRemoteMcpServers,
   updateMcpServerWithCredentials,
 } from './mcp-servers'
-import { getMcpServerCredentials } from './mcp-secrets'
+import { getMcpServerCredentials, getMcpServerCredentialsFor } from './mcp-secrets'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 beforeAll(async () => {
@@ -32,6 +34,26 @@ describe('MCP Servers DAL', () => {
     await resetTestDatabase()
   })
 
+  it('enables only the unchanged active connection and rejects cancelled enable actions', async () => {
+    const db = getDb()
+    const id = 'memory-connection'
+    const url = 'https://api.getzep.com/mcp'
+    await createMcpServer(db, { id, name: 'Zep', url, type: 'http', enabled: 0 })
+    await expect(enableMcpServerIfCurrent(db, id, url, AbortSignal.abort())).rejects.toThrow()
+    expect((await getAllMcpServers(db))[0].enabled).toBe(0)
+    expect(
+      await enableMcpServerIfCurrent(db, id, 'https://different.example/mcp', new AbortController().signal),
+    ).toBeNull()
+    expect((await getAllMcpServers(db))[0].enabled).toBe(0)
+    expect(await enableMcpServerIfCurrent(db, id, url, new AbortController().signal)).toMatchObject({ id, enabled: 1 })
+    await deleteMcpServer(db, id)
+    expect(await enableMcpServerIfCurrent(db, id, url, new AbortController().signal)).toBeNull()
+    expect(await db.select().from(mcpServersTable).where(eq(mcpServersTable.id, id)).get()).toMatchObject({
+      id,
+      enabled: null,
+    })
+  })
+
   describe('createMcpServerWithCredentials', () => {
     it('writes the server row and its credential together', async () => {
       const db = getDb()
@@ -44,7 +66,11 @@ describe('MCP Servers DAL', () => {
       const servers = await getAllMcpServers(db)
       expect(servers).toHaveLength(1)
       expect(servers[0]?.id).toBe(id)
-      expect(await getMcpServerCredentials(db, id)).toEqual({ type: 'bearer', token: 'secret-token' })
+      expect(await getMcpServerCredentials(db, id)).toEqual({
+        type: 'bearer',
+        token: 'secret-token',
+        approvedUrl: 'https://example.com/mcp',
+      })
     })
 
     it('writes the server row with no credential when none is given', async () => {
@@ -81,7 +107,11 @@ describe('MCP Servers DAL', () => {
       expect(servers).toHaveLength(2)
       expect(servers.map((s) => s.id)).toContain(withCredId)
       expect(servers.map((s) => s.id)).toContain(noCredId)
-      expect(await getMcpServerCredentials(db, withCredId)).toEqual({ type: 'bearer', token: 'secret-token' })
+      expect(await getMcpServerCredentials(db, withCredId)).toEqual({
+        type: 'bearer',
+        token: 'secret-token',
+        approvedUrl: 'https://a.example.com/mcp',
+      })
       expect(await getMcpServerCredentials(db, noCredId)).toBeNull()
     })
 
@@ -358,7 +388,14 @@ describe('MCP Servers DAL', () => {
       const servers = await getAllMcpServers(db)
       expect(servers[0]?.name).toBe('Renamed')
       expect(servers[0]?.url).toBe('https://new.example.com/mcp')
-      expect(await getMcpServerCredentials(db, id)).toEqual({ type: 'bearer', token: 'original-token' })
+      // The kept credential stays bound to the URL it was saved for, so the new one never gets it.
+      expect(await getMcpServerCredentials(db, id)).toEqual({
+        type: 'bearer',
+        token: 'original-token',
+        approvedUrl: 'https://example.com/mcp',
+      })
+      expect(await getMcpServerCredentialsFor(db, id, 'https://new.example.com/mcp')).toBeNull()
+      expect(await getMcpServerCredentialsFor(db, id, 'https://EXAMPLE.com:443/mcp')).not.toBeNull()
     })
 
     it('replaces the credential when an object is given', async () => {
@@ -372,7 +409,11 @@ describe('MCP Servers DAL', () => {
 
       await updateMcpServerWithCredentials(db, id, { name: 'Server' }, { type: 'bearer', token: 'new-token' })
 
-      expect(await getMcpServerCredentials(db, id)).toEqual({ type: 'bearer', token: 'new-token' })
+      expect(await getMcpServerCredentials(db, id)).toEqual({
+        type: 'bearer',
+        token: 'new-token',
+        approvedUrl: 'https://example.com/mcp',
+      })
     })
 
     it('deletes the credential when null is given', async () => {
@@ -402,7 +443,32 @@ describe('MCP Servers DAL', () => {
 
       await updateMcpServerWithCredentials(db, id, {}, { type: 'bearer', token: 'fresh' })
 
-      expect(await getMcpServerCredentials(db, id)).toEqual({ type: 'bearer', token: 'fresh' })
+      expect(await getMcpServerCredentials(db, id)).toEqual({
+        type: 'bearer',
+        token: 'fresh',
+        approvedUrl: 'https://example.com/mcp',
+      })
+    })
+
+    it('binds a credential typed with a new URL to that URL', async () => {
+      const db = getDb()
+      const id = uuidv7()
+      await createMcpServerWithCredentials(
+        db,
+        { id, name: 'Server', type: 'http', url: 'https://example.com/mcp', enabled: 1 },
+        { type: 'bearer', token: 'old-token' },
+      )
+
+      await updateMcpServerWithCredentials(
+        db,
+        id,
+        { url: 'https://other.example.com/mcp' },
+        { type: 'bearer', token: 'new-token' },
+      )
+
+      expect(await getMcpServerCredentialsFor(db, id, 'https://other.example.com/mcp')).toMatchObject({
+        token: 'new-token',
+      })
     })
   })
 

@@ -6,28 +6,30 @@ A meaningful part of each user's data is deliberately kept off the server. Read 
 
 ## What to back up
 
-| Item                       | Where it lives                           | Back it up?                                                                        |
-| -------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
-| The application database   | PostgreSQL, database `postgres`          | **Yes.** This is the critical piece.                                               |
-| `BETTER_AUTH_SECRET`       | Your configuration or secret store       | **Yes.** Losing it signs every user out; they can sign back in.                    |
-| `POWERSYNC_JWT_SECRET`     | Your configuration or secret store       | **Yes.** The API and the sync service must keep sharing one value.                 |
-| Model provider keys        | Your configuration or secret store       | Yes, or reissue them at the provider.                                              |
-| Identity provider data     | Your own identity provider               | Yes, on its own schedule. See [the identity provider](#the-identity-provider).     |
-| Sync service storage       | PostgreSQL, database `powersync_storage` | No. It is derived from the application database and rebuilds itself.               |
-| Each user's on-device data | The browser, desktop app, or phone       | Not possible from the server. See [below](#what-a-server-backup-does-not-recover). |
+| Item                       | Where it lives                           | Back it up?                                                                                                                                                                           |
+| -------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The application database   | PostgreSQL, database `postgres`          | **Yes.** This is the critical piece.                                                                                                                                                  |
+| `BETTER_AUTH_SECRET`       | Your configuration or secret store       | **Yes.** Losing it signs every user out; they can sign back in.                                                                                                                       |
+| `POWERSYNC_JWT_SECRET`     | Your configuration or secret store       | **Yes.** The API and the sync service must keep sharing one value.                                                                                                                    |
+| `SECRETS_ENCRYPTION_KEY`   | Your configuration or secret store       | **Yes, with every database backup.** Without it the stored provider keys and SSO client secrets cannot be read, and the API will not start until they are cleared (see [Secrets at rest](./configuration.md#secrets-at-rest)). Keep any `SECRETS_DECRYPTION_KEYS` too. |
+| Model provider keys        | The application database, once imported  | Covered by the database backup, encrypted with `SECRETS_ENCRYPTION_KEY`.                                                                                                              |
+| Identity provider data     | Your own identity provider               | Yes, on its own schedule. See [the identity provider](#the-identity-provider).                                                                                                        |
+| Sync service storage       | PostgreSQL, database `powersync_storage` | No. It is derived from the application database and rebuilds itself.                                                                                                                  |
+| Each user's on-device data | The browser, desktop app, or phone       | Not possible from the server. See [below](#what-a-server-backup-does-not-recover).                                                                                                    |
 
 Don't restore into an older release than the dump came from; there is no downgrade path. Forwards is fine: the API applies any pending schema migrations when it starts, so a dump from an older release comes up to date on its own. (If you set `SKIP_MIGRATIONS=true` because you run migrations separately, run yours after the restore.)
 
 ## What the database holds
 
-| Contents                     | Notes                                                                                                                                         |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Accounts and sessions        | Including the link between a Thunderbolt account and the identity your provider authenticated.                                                |
-| The synced copy of user data | Chats, messages, settings, tasks, projects, prompts, skills, automations, model and agent configuration.                                      |
-| Registered devices           | Which devices are on each account and whether they are trusted or revoked.                                                                    |
-| Encryption metadata          | A copy of the account's content key locked separately for each approved device, plus the check value that confirms a recovery key is correct. |
-| Personal access tokens       | Only if you issue them: the tokens used for command-line and programmatic access.                                                             |
-| Token usage and cost records | Only when the server supplies model access: what each user spent, for the per-user spending caps.                                             |
+| Contents                     | Notes                                                                                                                                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accounts and sessions        | Including the link between a Thunderbolt account and the identity your provider authenticated.                                                                                                                               |
+| The synced copy of user data | Chats, messages, settings, tasks, projects, prompts, skills, automations, model and agent configuration.                                                                                                                     |
+| Registered devices           | Which devices are on each account and whether they are trusted or revoked.                                                                                                                                                   |
+| Encryption metadata          | A copy of the account's content key locked separately for each approved device, plus the check value that confirms a recovery key is correct.                                                                                |
+| Personal access tokens       | Only if you issue them: the tokens used for command-line and programmatic access.                                                                                                                                            |
+| Token usage and cost records | Only when the server supplies model access: what each user spent, for the per-user spending caps.                                                                                                                            |
+| Organization resources       | The connections, models, MCP servers, skills, agents, group grants and policies an admin set up, and the provider and MCP server keys, stored sealed under `SECRETS_ENCRYPTION_KEY`; restoring them needs that key. See [Organization resources](../admin/organization-resources.md). |
 
 Content reaches the database only for users who turn sync on. With sync off, a backup still holds their account, any personal access tokens they issued and their usage records, but none of their content.
 
@@ -99,22 +101,22 @@ A dump carries the database, not the cluster. The `powersync_role` login and the
 
 ```bash
 cd thunderbolt/deploy
-docker compose stop backend powersync
+docker compose stop backend admin-backend powersync
 docker compose exec -T postgres pg_restore -U postgres -d postgres --clean --if-exists \
   < thunderbolt-2026-09-23.dump
-docker compose start backend powersync
+docker compose start backend admin-backend powersync
 ```
 
 ### Kubernetes
 
 ```bash
-kubectl scale -n thunderbolt deploy/backend deploy/powersync --replicas=0
+kubectl scale -n thunderbolt deploy/backend deploy/admin deploy/powersync --replicas=0
 kubectl exec -i -n thunderbolt postgres-0 -- \
   pg_restore -U postgres -d postgres --clean --if-exists < thunderbolt-2026-09-23.dump
-kubectl scale -n thunderbolt deploy/backend deploy/powersync --replicas=<your replica count>
+kubectl scale -n thunderbolt deploy/backend deploy/admin deploy/powersync --replicas=<your replica count>
 ```
 
-Both the API and the sync service stop before the restore because the sync service streams changes out of the database continuously, and restoring underneath it produces a mix of old and new rows on user devices.
+The API and the admin server stop because both write to the database, and the sync service because it streams changes out of the database continuously, and restoring underneath it produces a mix of old and new rows on user devices.
 
 `pg_restore` prints warnings for objects it cannot drop. Those are expected on a database that was created empty and do not mean the restore failed.
 
@@ -167,19 +169,19 @@ For anything beyond an evaluation we recommend pointing Thunderbolt at your own 
 
 ## What users can back up themselves
 
-The only way to capture what never reaches the server is from the device that holds it. Under **Settings → Preferences → Data**, **Export My Data** writes out chats and messages, settings, tasks, projects, prompts, skills, automations, model and agent configuration, and the provider keys, tool server credentials and agent credentials the user typed. **Import Data** reads such an export back in; anything in the file that shares an ID with existing data replaces it.
+The only way to capture what never reaches the server is from the device that holds it. Under **Settings → Preferences → Data**, **Export My Data** writes out chats and messages, settings, tasks, projects, prompts, skills, automations, model and agent configuration, and the provider keys, tool server credentials and agent credentials the user typed. It also includes the attached files the chats refer to, all in one ZIP file, unless the user turns off **Include attachments** before exporting; the dialog shows the expected size either way. Older JSON exports, which hold no attachments, still import. **Import Data** reads such an export back in; anything in the file that shares an ID with existing data replaces it. Both run in a dialog that shows their progress and keep running if you close them, and end on a summary of what was saved or restored.
 
-The export leaves out attached files, the account's encryption keys, its device trust records, and Google and Microsoft connections.
+The export leaves out the account's encryption keys, its device trust records, and Google and Microsoft connections.
 
 An import lands locally straight away, but sync carries none of it anywhere until the device has finished encryption setup.
 
-> The export is plaintext JSON, API keys included. Tell users to treat the file like a password.
+> The export is not encrypted, API keys included. Tell users to treat the file like a password.
 
-Importing on a device with sync on pushes the restored content to the user's other devices as well, so an old export can overwrite newer content everywhere. The provider keys, the whole tool server record, and the agent credentials in the file are the exception: they never leave the device that imported them. The app warns about this before it writes anything, and it warns again if the file was exported by a different account.
+Importing on a device with sync on pushes the restored content to the user's other devices as well, so an old export can overwrite newer content everywhere. A ZIP export, a full backup or a single chat, is restored in steps, and a step that has finished stays, and syncs, even if the import stops; importing the same file again finishes it. A ZIP export has no size limit beyond the device's free space, though a single file over 512 MiB is not restored (the app never creates one that big); an older JSON export is still read whole, and refused over 200 MB. The provider keys, the whole tool server record, and the agent credentials in the file are the exception: they never leave the device that imported them. The app warns about this before it writes anything, and it warns again if the file was exported by a different account.
 
 ## A workable routine
 
 1. Take a dump of the application database on a schedule that matches how much work you can afford to lose, and store it off the deployment machine.
-2. Keep `BETTER_AUTH_SECRET`, `POWERSYNC_JWT_SECRET`, and your model provider keys in a secret store, versioned alongside those dumps.
+2. Keep `BETTER_AUTH_SECRET`, `SECRETS_ENCRYPTION_KEY`, `POWERSYNC_JWT_SECRET`, and your model provider keys in a secret store, versioned alongside those dumps.
 3. Restore a dump into a scratch deployment at least once, so the first time you run the procedure is not during an incident.
 4. Tell users that attachments, their own API keys, and their encryption keys are theirs to back up, and point them at the export.

@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Filter, Plug } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -16,68 +16,112 @@ import {
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
-import { providerDefinitions } from '@/providers/registry'
+import { type ProviderDefinition, providerDefinitions } from '@/providers/registry'
 import type { Integration } from './types'
 import type { ProviderCapability, ProviderType } from '@/providers/types'
+import type { ConnectionProviderId } from '@/providers/catalog'
 import { ProviderConnectionIcon } from './provider-connection-icon'
+import { memoryMcpProviders, type MemoryMcpProviderId } from '@/memory/providers'
+import { MemoryProviderLogo } from '@/components/memory-provider-logo'
+import {
+  memoryProvidersUnavailableMessage,
+  useMemoryProvidersUnavailable,
+} from '@/settings/memory-connections/use-memory-providers-unavailable'
 
-/** One entry point for AI providers, search providers, and existing MCP setup. */
-export const NewConnectionPicker = ({
-  onProvider,
-  onMcp,
-  integrations = [],
-  onIntegration,
-  capability,
-  otariEnabled = false,
-}: {
-  onProvider: (provider: ProviderType) => void
+/** The connection types the Filter menu offers. */
+type ConnectionFilterType = 'models' | 'search' | 'productivity' | 'memory'
+
+const defaultFilterTypes: readonly ConnectionFilterType[] = ['models', 'search', 'productivity', 'memory']
+
+/** The providers offered: the device's registry by default, or the caller's, each picked as its own id type. */
+type ProviderChoices<Id extends ConnectionProviderId> =
+  | { definitions?: undefined; onProvider: (provider: ProviderType) => void }
+  | { definitions: readonly ProviderDefinition<Id>[]; onProvider: (provider: Id) => void }
+
+/** Each offered provider with the pick that hands its id to the caller. */
+const providerChoices = <Id extends ConnectionProviderId>(choices: ProviderChoices<Id>) =>
+  choices.definitions
+    ? choices.definitions.map((definition) => ({ definition, select: () => choices.onProvider(definition.id) }))
+    : providerDefinitions.map((definition) => ({ definition, select: () => choices.onProvider(definition.id) }))
+
+type NewConnectionPickerProps<Id extends ConnectionProviderId> = ProviderChoices<Id> & {
   onMcp?: () => void
   integrations?: Integration[]
   onIntegration?: (id: string) => void
+  onMemoryProvider?: (id: MemoryMcpProviderId) => void
+  memoryOnly?: boolean
   otariEnabled?: boolean
   capability?: ProviderCapability
-}) => {
+  /** The Filter menu's types; with fewer than two there is nothing to filter, so it is hidden. */
+  filterTypes?: readonly ConnectionFilterType[]
+}
+
+/** One entry point for AI providers, search providers, and existing MCP setup. */
+export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewConnectionPickerProps<Id>) => {
+  const {
+    onMcp,
+    integrations = [],
+    onIntegration,
+    onMemoryProvider,
+    memoryOnly = false,
+    capability,
+    otariEnabled = false,
+    filterTypes = defaultFilterTypes,
+  } = props
+  const choices = providerChoices(props)
   const { t, i18n } = useLingui()
+  const memoryUnavailable = useMemoryProvidersUnavailable()
+  const memoryNoteId = useId()
   const [search, setSearch] = useState('')
   const [types, setTypes] = useState<string[]>([])
   const matchesType = (categories: readonly string[]) =>
     types.length === 0 || categories.some((category) => types.includes(category))
-  const typeOptions = [
-    { id: 'models', label: t`Models` },
-    { id: 'search', label: t`Search` },
-    { id: 'productivity', label: t`Productivity` },
-  ]
+  const typeLabels: Record<ConnectionFilterType, string> = {
+    models: t`Models`,
+    search: t`Search`,
+    productivity: t`Productivity`,
+    memory: t`Memory`,
+  }
+  const typeOptions = filterTypes.map((id) => ({ id, label: typeLabels[id] }))
+  const custom = choices.find(({ definition }) => definition.id === 'custom')
   const query = search.trim().toLowerCase()
   /** Match the visible labels without making case or surrounding spaces significant. */
   const matchesSearch = (label: string) => label.toLowerCase().includes(query)
-  const genericOptions = capability
-    ? []
-    : [
-        {
-          id: 'mcp',
-          description: undefined as string | undefined,
-          label: t`MCP server`,
-          icon: <Plug className="size-5" />,
-          onSelect: onMcp,
-        },
-        {
-          id: 'custom',
-          description: undefined as string | undefined,
-          label: t`OpenAI-compatible model provider`,
-          icon: <ProviderConnectionIcon provider="custom" />,
-          onSelect: () => onProvider('custom'),
-        },
-      ].filter((option) => matchesSearch(option.label) && (option.id === 'mcp' || matchesType(['models'])))
-  const providers = providerDefinitions
+  const genericOptions =
+    capability || memoryOnly
+      ? []
+      : [
+          {
+            id: 'mcp',
+            description: undefined as string | undefined,
+            label: t`MCP server`,
+            icon: <Plug className="size-5" />,
+            onSelect: onMcp,
+          },
+          ...(custom
+            ? [
+                {
+                  id: 'custom',
+                  description: undefined as string | undefined,
+                  label: t`OpenAI-compatible model provider`,
+                  icon: <ProviderConnectionIcon provider="custom" />,
+                  onSelect: custom.select,
+                },
+              ]
+            : []),
+        ].filter((option) => matchesSearch(option.label) && (option.id === 'mcp' || matchesType(['models'])))
+  const providers = choices
     .filter(
-      (provider) =>
+      ({ definition: provider }) =>
         provider.id !== 'custom' &&
+        !memoryOnly &&
         (provider.id !== 'otari' || otariEnabled) &&
         (!capability || provider.capabilities.includes(capability)) &&
         matchesType(provider.capabilities),
     )
-    .map((provider) => ({
+    .map(({ definition: provider, select }) => ({
       ...provider,
+      select,
       description: provider.capabilities.includes('models')
         ? provider.capabilities.includes('search')
           ? t`Models and search`
@@ -91,12 +135,13 @@ export const NewConnectionPicker = ({
       label: provider.name,
       description: provider.description,
       icon: <ProviderConnectionIcon provider={provider.id} />,
-      onSelect: () => onProvider(provider.id),
+      onSelect: provider.select,
     })),
     ...integrations
       .filter((integration) => {
         const category = integration.provider === 'thunderbolt-pro' ? 'search' : 'productivity'
         return (
+          !memoryOnly &&
           matchesType([category]) &&
           matchesSearch(`${integration.name} ${category === 'productivity' ? t`Productivity` : t`Search`}`)
         )
@@ -108,7 +153,24 @@ export const NewConnectionPicker = ({
         icon: integration.icon,
         onSelect: () => onIntegration?.(integration.id),
       })),
+    ...memoryMcpProviders
+      .filter(
+        (provider) =>
+          !capability &&
+          filterTypes.includes('memory') &&
+          matchesType(['memory']) &&
+          matchesSearch(`${provider.name} ${t`Memory`}`),
+      )
+      .map((provider) => ({
+        id: `memory:${provider.id}`,
+        label: provider.name,
+        description: t`Memory`,
+        icon: <MemoryProviderLogo provider={provider.id} className="size-5" />,
+        onSelect: () => onMemoryProvider?.(provider.id),
+      })),
   ].sort((a, b) => a.label.localeCompare(b.label, i18n.locale, { sensitivity: 'base' }))
+  const isBlockedMemory = (id: string) => memoryUnavailable && id.startsWith('memory:')
+  const showMemoryNote = options.some((option) => isBlockedMemory(option.id))
 
   return (
     <div className="flex flex-col gap-2">
@@ -122,7 +184,7 @@ export const NewConnectionPicker = ({
           className="min-w-0 flex-1"
           autoFocus
         />
-        {!capability && (
+        {!capability && !memoryOnly && typeOptions.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -157,6 +219,11 @@ export const NewConnectionPicker = ({
           </DropdownMenu>
         )}
       </div>
+      {showMemoryNote && (
+        <p id={memoryNoteId} className="text-sm text-muted-foreground">
+          {i18n._(memoryProvidersUnavailableMessage)}
+        </p>
+      )}
       {[...genericOptions, ...options].map((option, index) => (
         <Fragment key={option.id}>
           {index > 0 && index === genericOptions.length && (
@@ -167,6 +234,8 @@ export const NewConnectionPicker = ({
             variant="outline"
             className="justify-start whitespace-normal text-left"
             onClick={option.onSelect}
+            disabled={isBlockedMemory(option.id)}
+            aria-describedby={isBlockedMemory(option.id) ? memoryNoteId : undefined}
           >
             <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
               {option.icon}

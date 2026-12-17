@@ -5,7 +5,8 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { ImageSupport, SharedModel } from '../../../shared/defaults/models.ts'
+import type { ImageSupport, SharedModel } from '../../../shared/models.ts'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import type { CliDeviceMetadata } from '../auth/account-client.ts'
 import { createCredentialedFetch, type CredentialResponseObserver } from '../agent/credentialed-fetch.ts'
 import { createByokBinding } from './byok.ts'
@@ -96,14 +97,21 @@ const binding = (
   piModel: { provider: providerId, id: modelId } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose: async () => {},
 })
 
-const observeHttpResponse = async (observer: CredentialResponseObserver, status: number): Promise<void> => {
+const observeHttpResponse = async (
+  observer: CredentialResponseObserver,
+  status: number,
+  body: string | null = null,
+): Promise<void> => {
   const baseUrl = 'http://127.0.0.1/v1'
-  await createCredentialedFetch(baseUrl, async () => new Response(null, { status }), observer)(`${baseUrl}/models`)
+  await createCredentialedFetch(baseUrl, async () => new Response(body, { status }), observer)(`${baseUrl}/models`)
 }
+
+/** What the backend's auth gate answers for a dead session. */
+const sessionRejectionBody = JSON.stringify({ code: sessionRejectedCode })
+const sessionRejection = (): Response => new Response(sessionRejectionBody, { status: 401 })
 
 type RuntimeHarnessOptions = {
   readonly initialConfig?: CliConfig | null
@@ -555,6 +563,79 @@ describe('ProviderRuntime state and selection', () => {
     expect(runtime.snapshot().providers[0]).toMatchObject({ defaultModel: 'stored-model' })
   })
 
+  test('keeps a --context-window override when the same profile and model is prepared again', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, saved, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+    // What /models sends when it re-selects the profile's model: no process flags.
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+    await runtime.prepare({ providerId: selected.id, model: 'other-model' })
+
+    expect(byokArguments.map(({ selection }) => selection.contextWindow)).toEqual([32_768, 32_768, undefined])
+    expect(saved).toEqual([])
+  })
+
+  test('a /providers repair that saves a context window replaces the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 16_384 })
+    await runtime.manage({
+      type: 'commit-persistence',
+      command: { type: 'commit-staged-byok', providerId: selected.id, activate: true },
+    })
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+
+    const rebuilt = byokArguments.at(-1)
+    expect(rebuilt?.selection.contextWindow).toBeUndefined()
+    expect(rebuilt?.profile).toMatchObject({ contextWindow: 16_384 })
+    // The repair prompt offers the saved URL; the key never leaves the runtime.
+    expect(runtime.snapshot().providers[0]).toMatchObject({ baseUrl: 'https://stored.example/v1' })
+    expect(JSON.stringify(runtime.snapshot())).not.toContain('stored-key')
+  })
+
+  test('the binding a staged repair prepares uses the repaired window, not the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 131_072 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 32_768 })
+    // A repair of the active profile prepares its replacement before saving it.
+    await runtime.prepare({ providerId: selected.id })
+
+    const replacement = byokArguments.at(-1)
+    expect(replacement?.selection.contextWindow).toBeUndefined()
+    expect(replacement?.profile).toMatchObject({ contextWindow: 32_768 })
+  })
+
   test('rejects a remote cleartext compatible endpoint before handing any credential to a producer', async () => {
     const selected = profile({
       id: 'custom',
@@ -720,6 +801,18 @@ describe('ProviderRuntime state and selection', () => {
 })
 
 describe('ProviderRuntime one-producer managed dispatch', () => {
+  test('rejects --context-window for managed models, which carry their own window', async () => {
+    const harness = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt' }),
+      credential: sessionCredential,
+    })
+
+    await expect(
+      harness.runtime.prepare({ providerId: 'thunderbolt', model: directModel.model, contextWindow: 8_192 }),
+    ).rejects.toMatchObject({ code: 'config-invalid' })
+    expect(harness.calls).toMatchObject({ byok: 0, direct: 0, tinfoil: 0 })
+  })
+
   test('dispatches BYOK, managed direct, confidential, and future direct to exactly one producer each', async () => {
     const byokHarness = await createRuntimeHarness()
     await byokHarness.runtime.prepare({ providerId: 'work-openai' })
@@ -840,6 +933,17 @@ describe('ProviderRuntime one-producer managed dispatch', () => {
       code: 'model-not-found',
     })
     expect(calls).toMatchObject({ byok: 0, direct: 0, tinfoil: 0 })
+  })
+  test("falls back to the catalog's default when the saved default left the catalog", async () => {
+    const { runtime, directArguments } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: { defaultModelId: 'retired-model' } }),
+      credential: sessionCredential,
+      catalog: { ...bundledManagedCatalog, defaultModelId: directModel.id },
+    })
+
+    await runtime.prepare({})
+
+    expect(directArguments.map(({ model }) => model.id)).toEqual([directModel.id])
   })
 })
 
@@ -982,6 +1086,31 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     expect(calls).toMatchObject({ direct: 0, tinfoil: 0 })
   })
 
+  test('keeps the session and retries registration after a refusal that did not clear it', async () => {
+    const { dependencies } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt' }),
+      credential: sessionCredential,
+      auth: registeredAuth,
+    })
+    let registrations = 0
+    const { runtime } = await createTestProviderRuntime({
+      ...dependencies,
+      ensureRegisteredSession: async (credential) => {
+        registrations += 1
+        if (registrations === 1) throw runtimeError('authentication-rejected', 'registration failed (401 Unauthorized)')
+        return credential
+      },
+    })
+
+    await expect(runtime.prepare({ model: directModel.id })).rejects.toMatchObject({
+      code: 'authentication-rejected',
+    })
+    expect(runtime.snapshot().thunderbolt.status).toBe('authenticated')
+
+    await runtime.prepare({ model: directModel.id })
+    expect(registrations).toBe(2)
+  })
+
   test('lets PAT direct skip registration', async () => {
     const directHarness = await createRuntimeHarness({
       initialConfig: config({ activeProviderId: 'thunderbolt' }),
@@ -1030,7 +1159,9 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       credential: sessionCredential,
     })
     await session.runtime.prepare({ model: directModel.id })
-    if (session.directArguments[0]) await observeHttpResponse(session.directArguments[0].observeResponse, 401)
+    if (session.directArguments[0]) {
+      await observeHttpResponse(session.directArguments[0].observeResponse, 401, sessionRejectionBody)
+    }
     expect(session.calls.markSessionAuthenticationRequired).toBe(1)
     expect(session.markedCredentials).toEqual([sessionCredential])
     expect(session.runtime.snapshot().thunderbolt.status).toBe('authentication required')
@@ -1040,9 +1171,33 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       credential: patCredential,
     })
     await pat.runtime.prepare({ model: directModel.id })
-    if (pat.directArguments[0]) await observeHttpResponse(pat.directArguments[0].observeResponse, 401)
+    if (pat.directArguments[0]) {
+      await observeHttpResponse(pat.directArguments[0].observeResponse, 401, sessionRejectionBody)
+    }
     expect(pat.calls.markSessionAuthenticationRequired).toBe(0)
     expect(pat.runtime.snapshot().thunderbolt.status).toBe('authentication required')
+  })
+
+  test.each([
+    ['a provider 401 the backend relays', 401, JSON.stringify({ success: false, data: null, error: 'Unauthorized' })],
+    ['a bodyless 401', 401, null],
+    ['the origin check', 403, JSON.stringify({ code: 'ORIGIN_NOT_ALLOWED' })],
+    ['an edge proxy 403', 403, '<html>Forbidden</html>'],
+  ] as const)('keeps the stored session and PAT status after %s', async (_case, status, body) => {
+    for (const credential of [sessionCredential, patCredential]) {
+      const harness = await createRuntimeHarness({
+        initialConfig: config({ activeProviderId: 'thunderbolt' }),
+        credential,
+        auth: registeredAuth,
+      })
+      await harness.runtime.prepare({ model: directModel.id })
+      const observer = harness.directArguments[0]!.observeResponse
+      await observeHttpResponse(observer, 200)
+      await observeHttpResponse(observer, status, body)
+
+      expect(harness.calls.markSessionAuthenticationRequired).toBe(0)
+      expect(harness.runtime.snapshot().thunderbolt.status).toBe('authenticated')
+    }
   })
 
   test('keeps PAT status process-local and changes it only after a real direct response', async () => {
@@ -1061,6 +1216,10 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     if (pat.directArguments[0]) await observeHttpResponse(pat.directArguments[0].observeResponse, 429)
     expect(pat.runtime.snapshot().thunderbolt.status).toBe('authenticated')
     if (pat.directArguments[0]) await observeHttpResponse(pat.directArguments[0].observeResponse, 403)
+    expect(pat.runtime.snapshot().thunderbolt.status).toBe('authenticated')
+    if (pat.directArguments[0]) {
+      await observeHttpResponse(pat.directArguments[0].observeResponse, 401, sessionRejectionBody)
+    }
     expect(pat.runtime.snapshot().thunderbolt.status).toBe('authentication required')
     expect(pat.calls.markSessionAuthenticationRequired).toBe(0)
   })
@@ -1108,7 +1267,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       })
       if (status !== undefined) {
         await runtime.prepare({ providerId: 'thunderbolt', model: directModel.id })
-        if (responses[0]) await observeHttpResponse(responses[0].observeResponse, status)
+        if (responses[0]) await observeHttpResponse(responses[0].observeResponse, status, sessionRejectionBody)
       }
       await runtime.manage({
         type: 'logout',
@@ -1238,7 +1397,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       presentation: { showVerification: () => {}, showStatus: () => {} },
     })
 
-    if (directArguments[0]) await observeHttpResponse(directArguments[0].observeResponse, 401)
+    if (directArguments[0]) await observeHttpResponse(directArguments[0].observeResponse, 401, sessionRejectionBody)
 
     expect(calls.markSessionAuthenticationRequired).toBe(0)
     expect(runtime.snapshot().thunderbolt.status).toBe('authenticated')
@@ -1344,7 +1503,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       await loginStarted.promise
       const staleRejection =
         transport === 'direct'
-          ? directArguments[0]!.observeResponse(new Response(null, { status: 401 }))
+          ? directArguments[0]!.observeResponse(sessionRejection())
           : tinfoilArguments[0]!.onStoredSessionRejected()
       releaseLogin.resolve()
       await Promise.all([relogin, staleRejection])
@@ -1384,7 +1543,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
       await runtime.prepare({ model: model.id })
       const rejectSession = () =>
         transport === 'direct'
-          ? directArguments[0]!.observeResponse(new Response(null, { status: 401 }))
+          ? directArguments[0]!.observeResponse(sessionRejection())
           : tinfoilArguments[0]!.onStoredSessionRejected()
 
       await expect(rejectSession()).rejects.toThrow('temporary auth store failure')
@@ -1437,7 +1596,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     const rejected = await createRuntime()
     await rejected.prepare({ model: directModel.id })
     const rejectionObserver = responses.at(-1)?.observeResponse
-    if (rejectionObserver) await observeHttpResponse(rejectionObserver, 401)
+    if (rejectionObserver) await observeHttpResponse(rejectionObserver, 401, sessionRejectionBody)
     expect((await createRuntime()).snapshot().thunderbolt.status).toBe('authentication required')
 
     authState = registeredAuth

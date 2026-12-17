@@ -13,7 +13,11 @@
 declare module '@tauri-apps/api/core' {
   // Minimal surface we actually use. Extend as needed.
   export function isTauri(): boolean
-  export function invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>
+  export function invoke<T = unknown>(
+    cmd: string,
+    args?: Record<string, unknown> | Uint8Array,
+    options?: { headers: Record<string, string> },
+  ): Promise<T>
 }
 
 // ---------------------------------------------------------------------------

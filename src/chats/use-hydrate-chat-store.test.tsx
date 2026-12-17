@@ -13,7 +13,14 @@ import { createProject, setChatThreadProject, softDeleteProject } from '@/dal/pr
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
-import { agentsSystemTable, chatThreadsTable, modelsTable, projectsTable } from '@/db/tables'
+import {
+  agentsSystemTable,
+  chatThreadsTable,
+  modelsTable,
+  orgAgentsTable,
+  orgPoliciesTable,
+  projectsTable,
+} from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
 import { v7 as uuidv7 } from 'uuid'
 import { eq } from 'drizzle-orm'
@@ -154,6 +161,16 @@ const TestWrapper = ({ children }: { children: ReactNode }) => {
     null,
     createElement(queryWrapper, null, createElement(MCPProvider, null, children)),
   )
+}
+
+/** An org agent the member may use, as the org resources refresh writes it. */
+const orgAgentRow = {
+  id: 'org-agent',
+  name: 'Org Agent',
+  url: 'wss://org.example.test/acp',
+  category: 'sealed' as const,
+  type: 'remote-acp' as const,
+  origin: 'admin' as const,
 }
 
 /** The hosted agent's row as discovery writes it, named as the default. */
@@ -561,6 +578,38 @@ describe('useHydrateChatStore', () => {
       expect(getCurrentSession()?.selectedAgent.id).toBe('custom-last-used')
     })
 
+    it('opens a new chat on the last-used org agent', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await updateSettings(getDb(), { selected_agent: orgAgentRow.id })
+
+      await hydrateNewChat()
+
+      expect(getCurrentSession()?.selectedAgent).toMatchObject({ id: orgAgentRow.id, orgCategory: 'sealed' })
+    })
+
+    it('leaves the built-in agent out when the org turns it off', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(builtInAgent.id)
+
+      cleanup()
+      resetStore()
+      await getDb().insert(orgPoliciesTable).values({ id: 'builtin_agent_allowed', value: 'false' })
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(orgAgentRow.id)
+    })
+
+    it('keeps the built-in agent out of a new chat when discovery listed it before the org turned it off', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await getDb().insert(orgPoliciesTable).values({ id: 'builtin_agent_allowed', value: 'false' })
+      await updateSettings(getDb(), { selected_agent: builtInAgent.id })
+      useChatStore.getState().applyDiscoveredDefaultAgent(builtInAgent, [builtInAgent], {})
+
+      await hydrateNewChat()
+
+      expect(getCurrentSession()?.selectedAgent.id).toBe(orgAgentRow.id)
+    })
+
     it('opens on the discovered default when discovery lands while hydration is reading', async () => {
       // Discovery reports its default as hydration reads `agents_system`: too late
       // for the rows (none are written yet), too early to move a session (none exists).
@@ -729,30 +778,25 @@ describe('useHydrateChatStore', () => {
       expect(getCurrentSession()?.retriesExhausted).toBe(true)
     })
 
-    it('leaves a chat alone once it no longer matches the start of the saved messages', async () => {
+    it('keeps a message written before the history landed after the synced ones', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
       // The user wrote in the empty-looking chat before its history landed.
       const typed = createTestMessage()
       getCurrentSession()!.chatInstance.messages = [typed]
 
-      await saveMessagesWithContextUpdate(getDb(), threadId, [
-        createTestMessage(),
-        createTestMessage({ role: 'assistant' }),
-      ])
+      const synced = [createTestMessage(), createTestMessage({ role: 'assistant' })]
+      await saveMessagesWithContextUpdate(getDb(), threadId, synced)
       await finishDownload()
 
-      expect(messageIds()).toEqual([typed.id])
+      expect(messageIds()).toEqual([...synced.map((message) => message.id), typed.id])
       expect(getCurrentSession()?.awaitingSyncedMessages).toBe(false)
     })
 
-    it.each([
-      ['the user is stopping a reply', { stopping: true }],
-      ['its context is being compacted', { compactionStatus: 'compacting' as const }],
-    ])('leaves a chat alone while %s', async (_, busy) => {
+    it('leaves a chat alone while its context is being compacted', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
-      useChatStore.getState().updateSession(threadId, busy)
+      useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
 
       await saveMessagesWithContextUpdate(getDb(), threadId, [createTestMessage()])
       await finishDownload()
@@ -785,11 +829,17 @@ describe('useHydrateChatStore', () => {
       const confidentialModelId = await createConfidentialModel()
       await updateSettings(getDb(), { selected_model: confidentialModelId })
       const threadId = uuidv7()
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'Synced', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0, ...thread },
-        (await getModel(getDb(), confidentialModelId))!,
-      )
+      // createChatThread always stores isEncrypted 0, so insert the row directly to seed a legacy one.
+      await getDb()
+        .insert(chatThreadsTable)
+        .values({
+          id: threadId,
+          title: 'Synced',
+          contextSize: null,
+          triggeredBy: null,
+          wasTriggeredByAutomation: 0,
+          ...thread,
+        })
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
       })
@@ -799,15 +849,15 @@ describe('useHydrateChatStore', () => {
       return getCurrentSession()
     }
 
-    it('swaps in a non-confidential model when a hosted thread opens before discovery seeds its agent', async () => {
+    it('keeps the confidential default model when a hosted thread opens before discovery seeds its agent', async () => {
       // Fresh device: the thread synced, `agents_system` has no hosted row yet.
       const session = await hydrateThread({ agentId: 'hosted-agent', isEncrypted: 0 })
 
       expect(session?.selectedAgent.id).toBe(builtInAgent.id)
-      expect(session?.selectedModel).toMatchObject({ name: 'System Model', isConfidential: 0 })
+      expect(session?.selectedModel).toMatchObject({ name: 'Confidential Model', isConfidential: 1 })
     })
 
-    it('keeps the model of a thread whose confidentiality already matches it', async () => {
+    it('keeps the confidential model of a thread stored as encrypted', async () => {
       const session = await hydrateThread({ isEncrypted: 1 })
 
       expect(session?.selectedModel).toMatchObject({ name: 'Confidential Model', isConfidential: 1 })
@@ -1016,8 +1066,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it.each([
-      ['the hosted agent, never private, since its content reaches the backend', true, 0],
-      ['the built-in agent, private on a confidential model', false, 1],
+      ['the hosted agent', true, 0],
+      ['the built-in agent on a confidential connection', false, 0],
     ])('creates a new thread on %s', async (_label, onHostedAgent, isEncrypted) => {
       const confidentialModelId = uuidv7()
       await getDb().insert(modelsTable).values({

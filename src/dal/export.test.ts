@@ -15,12 +15,17 @@ import {
   mcpServersTable,
   modelsSecretsTable,
   modelsTable,
+  orgPoliciesTable,
+  orgSkillsTable,
   settingsTable,
   tasksTable,
 } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { exportFormat, exportSchemaVersion, exportUserData, exportedTableNames } from './export'
+import { exportFormat, exportSchemaVersion, exportUserData } from './export'
+import { exportedTableNames } from './table-specs'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
+import { saveGoogleMcpConnection } from './google-mcp'
+import { googleMcpServices } from '@/integrations/google-mcp/services'
 
 beforeAll(async () => {
   await setupTestDatabase()
@@ -141,6 +146,30 @@ describe('Export DAL', () => {
     expect(tableKeys).not.toContain('devices')
     expect(tableKeys).not.toContain('integrations_secrets')
     expect(tableKeys).not.toContain('agents_system')
+  })
+
+  it('leaves out the Google connection, whose grant needs a new sign-in like the other OAuth grants', async () => {
+    const db = getDb()
+    await saveGoogleMcpConnection(db, [googleMcpServices.gmail], { type: 'oauth', access_token: 'google-token' })
+    await db.insert(mcpServersTable).values({ id: 'mcp-mine', name: 'Mine', type: 'http', url: 'https://mcp.test' })
+    await db.insert(mcpSecretsTable).values({ id: 'mcp-mine', credentials: '{"type":"bearer","token":"mine"}' })
+
+    const exported = await exportUserData(db, { id: 'user-1', email: null })
+
+    expect(exported.tables.mcp_servers.map((row) => (row as { id: string }).id)).toEqual(['mcp-mine'])
+    expect(exported.tables.mcp_secrets.map((row) => (row as { id: string }).id)).toEqual(['mcp-mine'])
+  })
+
+  it('omits every org resource table, which the backend fills', async () => {
+    const db = getDb()
+    await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
+
+    const exported = await exportUserData(db, { id: 'user-1', email: null })
+    expect(Object.keys(exported.tables).filter((name) => name.startsWith('org_'))).toEqual([])
+    for (const name of ['org_policies', 'org_mcp_servers', 'org_skills', 'org_agents']) {
+      expect(exportedTableNames as readonly string[]).not.toContain(name)
+    }
   })
 
   it('preserves chat message JSON columns (parts / metadata / cache) as parsed objects', async () => {

@@ -7,9 +7,16 @@ import { m } from 'framer-motion'
 
 import { SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Switch } from '@/components/ui/switch'
-import { isWidgetSkillId } from '@/defaults/skills'
+import { isContractSkillId } from '@/defaults/skills'
 import type { Skill } from '@/types'
 import { skillDisplayName } from './display'
+import { OrganizationBadge } from './organization-badge'
+
+/**
+ * What a skills list row shows: a member's own skill, an org skill read-only
+ * beside them, or an org skill on the admin screen.
+ */
+export type SkillListItem = Pick<Skill, 'id' | 'name' | 'label' | 'description'>
 
 /**
  * Shared spring transition for the row's own layout shift AND for the
@@ -40,34 +47,42 @@ export const LibraryRow = ({
   onToggleEnabled,
   onEdit,
   onDelete,
+  readOnly = false,
 }: {
-  skill: Skill
+  skill: SkillListItem
   enabled: boolean
   isActive: boolean
   onSelect: (id: string) => void
   onToggleEnabled: (id: string, next: boolean) => void
   onEdit: (id: string) => void
   onDelete: (id: string) => void
+  /** An organization's skill: no switch and no Edit/Remove, only a badge saying where it comes from. */
+  readOnly?: boolean
 }) => {
   const { t } = useLingui()
   const skillName = skillDisplayName(skill)
+  // A contract skill keeps the menu with Edit and Remove greyed out; an org skill has none.
+  const contextMenu = isContractSkillId(skill.id)
+    ? {}
+    : { onEdit: () => onEdit(skill.id), onRemove: () => onDelete(skill.id) }
   const row = (
     <SettingsSelectableRow
-      contextMenu={
-        isWidgetSkillId(skill.id) ? {} : { onEdit: () => onEdit(skill.id), onRemove: () => onDelete(skill.id) }
-      }
+      contextMenu={readOnly ? undefined : contextMenu}
       title={skillDisplayName(skill)}
       subtitle={skill.description}
       isSelected={isActive}
       isDimmed={!enabled}
       onSelect={() => onSelect(skill.id)}
       ariaLabel={t`Open ${skillName}`}
+      trailingIcon={readOnly && <OrganizationBadge />}
       trailing={
-        <Switch
-          checked={enabled}
-          onCheckedChange={(next) => onToggleEnabled(skill.id, next)}
-          aria-label={enabled ? t`Disable ${skillName}` : t`Enable ${skillName}`}
-        />
+        !readOnly && (
+          <Switch
+            checked={enabled}
+            onCheckedChange={(next) => onToggleEnabled(skill.id, next)}
+            aria-label={enabled ? t`Disable ${skillName}` : t`Enable ${skillName}`}
+          />
+        )
       }
     />
   )

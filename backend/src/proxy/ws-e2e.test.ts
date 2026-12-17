@@ -6,14 +6,17 @@ import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:tes
 import { createApp } from '@/index'
 import { wsCloseAuthUnavailable, wsCloseUnauthorized } from '@/auth/ws-bearer-auth'
 import { user as userTable, session as sessionTable } from '@/db/auth-schema'
+import { auditEvent, orgAgent } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestApp, pingRoundTrip, type TestAppHandle } from '@/test-utils/e2e'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { createGatedAuth } from '@/test-utils/mock-auth'
 import { encodeWsBearer } from '@shared/ws-bearer'
 import { createHmac } from 'crypto'
 import { Elysia } from 'elysia'
+import { eq } from 'drizzle-orm'
 import { createObservabilityRecorder, type ObservabilityRecorder } from './observability'
-import { createUniversalProxyWsRoutes, wsCloseCodes } from './ws'
+import { createUniversalProxyWsRoutes, type RelayTargetGuard, wsCloseCodes } from './ws'
 
 const betterAuthSecret = 'better-auth-secret-12345678901234567890'
 
@@ -87,7 +90,10 @@ const buildProtocols = (target: string, bearer: string | null, callerProtocols: 
 /** Spin up an authenticated test app on a real port and return both the proxy
  *  and the test handle. */
 const startProxy = async (
-  options: { upstreamWsFactory?: (url: string, protocols?: string[]) => WebSocket } = {},
+  options: {
+    upstreamWsFactory?: (url: string, protocols?: string[]) => WebSocket
+    database?: IsolatedTestDb['db']
+  } = {},
 ): Promise<{ handle: TestAppHandle; proxyPort: number }> => {
   const handle = await createTestApp(options)
   // Bind to ephemeral port — Elysia's listen() resolves once the server is up.
@@ -128,16 +134,16 @@ type WaitForOptions = { timeoutMs?: number; intervalMs?: number; label?: string 
  *  for conditions with no awaitable event (e.g. an upstream-side close code set
  *  by a hooked `onclose`, or an observability log array filling). The poll
  *  interval is the latency floor — keep it small. */
-const waitFor = async (predicate: () => boolean, options: WaitForOptions = {}): Promise<void> => {
+const waitFor = async (predicate: () => boolean | Promise<boolean>, options: WaitForOptions = {}): Promise<void> => {
   const { timeoutMs = 10_000, intervalMs = 5, label = 'condition' } = options
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (predicate()) {
+    if (await predicate()) {
       return
     }
     await new Promise((r) => setTimeout(r, intervalMs))
   }
-  if (predicate()) {
+  if (await predicate()) {
     return
   }
   throw new Error(`waitFor timed out after ${timeoutMs}ms waiting for ${label}`)
@@ -219,6 +225,56 @@ describe('Universal proxy WebSocket relay /v1/proxy/ws — e2e', () => {
     client.close()
   }, 15_000)
 
+  it('closes an active relay within five seconds of session revocation', async () => {
+    const upstream = await startUpstreamServer({ message: (ws, msg) => ws.send(`echo: ${msg}`) })
+    upstreams.push(upstream)
+    const { handle, proxyPort } = await startProxy({
+      upstreamWsFactory: localUpstreamWsFactory(upstream.port),
+      database: iso.db,
+    })
+    handles.push(handle)
+
+    const client = new WebSocket(
+      `ws://127.0.0.1:${proxyPort}/v1/proxy/ws`,
+      buildProtocols('wss://upstream.test/', handle.bearerToken),
+    )
+    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+    const echo = nextMessageEvent(client)
+    client.send('before')
+    expect((await echo).data).toBe('echo: before')
+
+    await handle.db.delete(sessionTable).where(eq(sessionTable.token, handle.bearerToken.split('.')[0]))
+    const closed = waitForClose(client)
+    client.send('after')
+    expect((await closed).code).toBe(wsCloseUnauthorized)
+  }, 15_000)
+
+  it('closes an idle relay within five seconds of revocation', async () => {
+    const upstreamSocket = Promise.withResolvers<{ send: (...args: unknown[]) => unknown }>()
+    const upstream = await startUpstreamServer({ open: (ws) => upstreamSocket.resolve(ws) })
+    upstreams.push(upstream)
+    const { handle, proxyPort } = await startProxy({
+      upstreamWsFactory: localUpstreamWsFactory(upstream.port),
+      database: iso.db,
+    })
+    handles.push(handle)
+
+    const client = new WebSocket(
+      `ws://127.0.0.1:${proxyPort}/v1/proxy/ws`,
+      buildProtocols('wss://upstream.test/', handle.bearerToken),
+    )
+    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+    const sender = await upstreamSocket.promise
+    await handle.db.delete(sessionTable).where(eq(sessionTable.token, handle.bearerToken.split('.')[0]))
+    const closed = waitForClose(client)
+    const startedAt = Date.now()
+    const output = nextMessageEvent(client)
+    sender.send('output during cutoff window')
+    expect((await output).data).toBe('output during cutoff window')
+    expect((await closed).code).toBe(wsCloseUnauthorized)
+    expect(Date.now() - startedAt).toBeLessThan(5_500)
+  }, 15_000)
+
   it('upstream close code propagates through the relay (server-side observation)', async () => {
     // Verify the close `status` through the proxy's observability recorder (its
     // `proxy_ws_relay` event) — the same stable, server-side shape the sibling
@@ -282,7 +338,7 @@ describe('Universal proxy WebSocket relay /v1/proxy/ws — e2e', () => {
     expect(client.readyState).toBe(WebSocket.CLOSED)
   })
 
-  it('closes downstream with 4003 when target uses ws:// (plaintext)', async () => {
+  it('refuses the upgrade when the target uses ws:// (plaintext)', async () => {
     const upstream = await startUpstreamServer()
     upstreams.push(upstream)
 
@@ -300,7 +356,7 @@ describe('Universal proxy WebSocket relay /v1/proxy/ws — e2e', () => {
     // beforeHandle returns 400 → upgrade refused → browser sees the WS handshake fail.
     // Bun's WebSocket reports this as 1002 (protocol error) or 1006 (abnormal closure)
     // depending on the exact failure point; either signals the upgrade was rejected.
-    expect([wsCloseCodes.schemeRejected, 1002, 1006]).toContain(closeEvent.code)
+    expect([1002, 1006]).toContain(closeEvent.code)
     expect(client.readyState).toBe(WebSocket.CLOSED)
   })
 
@@ -717,6 +773,41 @@ describe('Universal proxy WS relay — frames during auth and unsendable close c
     }
   })
 
+  it.each([false, true])(
+    'bounds JSON before serialization (upstream ready: %s)',
+    async (ready) => {
+      const upstream = await startUpstreamServer({ open: (ws) => ws.send('ready') })
+      const relay = await startRelay(upstream.port)
+      servers.push(relay, upstream)
+      const client = new WebSocket(relay.url, relayProtocols)
+      await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+      if (ready) {
+        const opened = nextMessageEvent(client)
+        relay.releaseAuth()
+        await opened
+      }
+      const stringify = spyOn(JSON, 'stringify')
+      const flat = '{"pad":"' + 'x'.repeat(503) + '"}'
+      client.send(flat)
+      await pingRoundTrip(client)
+      expect(stringify.mock.calls.some(([value]) => typeof value === 'object' && value?.pad)).toBe(true)
+      stringify.mockClear()
+
+      const closed = waitForClose(client)
+      client.send('['.repeat(256) + '0' + ']'.repeat(256))
+      await waitFor(
+        () => client.readyState === WebSocket.CLOSED || stringify.mock.calls.some(([v]) => Array.isArray(v)),
+        {
+          label: 'bounded JSON rejection or serialization',
+        },
+      )
+      expect(stringify.mock.calls.some(([value]) => Array.isArray(value))).toBe(false)
+      expect((await closed).code).toBe(ready ? 1009 : wsCloseCodes.queueOverflow)
+      relay.releaseAuth()
+    },
+    15000,
+  )
+
   it('forwards a frame the client sends before the bearer check finishes', async () => {
     const received: string[] = []
     const upstream = await startUpstreamServer({ message: (_ws, msg) => received.push(msg.toString()) })
@@ -731,6 +822,25 @@ describe('Universal proxy WS relay — frames during auth and unsendable close c
 
     await waitFor(() => received.includes('early'), { label: 'early frame at upstream' })
     client.close()
+  }, 15_000)
+
+  it('enforces the pre-connect queue cap while the bearer check is still pending', async () => {
+    const upstream = await startUpstreamServer({})
+    const relay = await startRelay(upstream.port)
+    servers.push(relay, upstream)
+
+    const client = new WebSocket(relay.url, relayProtocols)
+    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+    const closeCodes: number[] = []
+    client.addEventListener('close', (event: CloseEvent) => closeCodes.push(event.code))
+    const frame = new Uint8Array(16 * 1024)
+    for (let i = 0; i < 100; i++) {
+      client.send(frame)
+    }
+
+    await waitFor(() => closeCodes.length > 0, { timeoutMs: 3_000, label: 'overflow close during the bearer check' })
+    expect(closeCodes).toEqual([wsCloseCodes.queueOverflow])
+    relay.releaseAuth()
   }, 15_000)
 
   it('opens no upstream when the client closes before the bearer check finishes', async () => {
@@ -872,5 +982,150 @@ describe('Universal proxy WS relay — frames during auth and unsendable close c
     client.drop()
 
     await waitFor(() => upstreamCloses.length > 0, { label: 'upstream close' })
+  }, 15_000)
+})
+
+describe('Universal proxy WS relay — target guard', () => {
+  const servers: Array<{ stop: () => Promise<void> }> = []
+  const handles: TestAppHandle[] = []
+
+  afterEach(async () => {
+    mock.restore()
+    for (const handle of handles.splice(0)) {
+      await closeProxy(handle)
+    }
+    for (const server of servers.splice(0)) {
+      await server.stop()
+    }
+  })
+
+  /** An upstream factory that records each dial and connects nowhere useful. */
+  const countingFactory = () => {
+    const dials: string[] = []
+    const factory = (url: string, protocols?: string[]) => {
+      dials.push(url)
+      return new WebSocket('ws://127.0.0.1:1', protocols)
+    }
+    return { dials, factory }
+  }
+
+  const startGuardedRelay = async (
+    guard: RelayTargetGuard,
+    wsFactory: (url: string) => WebSocket,
+    observability?: ObservabilityRecorder,
+  ) => {
+    const app = new Elysia().use(
+      createUniversalProxyWsRoutes({
+        auth: createGatedAuth('relay-user', Promise.resolve()),
+        wsFactory,
+        targetGuard: guard,
+        observability,
+      }),
+    )
+    await new Promise<void>((resolve) => {
+      app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve())
+    })
+    const relay = {
+      url: `ws://127.0.0.1:${app.server?.port}/proxy/ws`,
+      stop: async () => {
+        await Promise.race([app.stop(true), new Promise((r) => setTimeout(r, 500))])
+      },
+    }
+    servers.push(relay)
+    return relay
+  }
+
+  const denials = (handle: TestAppHandle) =>
+    handle.db.select().from(auditEvent).where(eq(auditEvent.action, 'org_resource.access_denied'))
+
+  it('refuses a live admin agent without a grant through the real wiring, records it, and dials nothing', async () => {
+    const { dials, factory } = countingFactory()
+    const { handle, proxyPort } = await startProxy({ upstreamWsFactory: factory })
+    handles.push(handle)
+    await handle.db.insert(orgAgent).values({
+      id: 'relay-agent',
+      orgId: getCurrentOrganizationId(),
+      name: 'Agent',
+      url: 'wss://agent.relay.test/acp',
+    })
+
+    const dial = async () => {
+      const client = new WebSocket(
+        `ws://127.0.0.1:${proxyPort}/v1/proxy/ws`,
+        buildProtocols('wss://agent.relay.test/acp?session=1', handle.bearerToken),
+      )
+      return (await waitForClose(client)).code
+    }
+
+    expect(await dial()).toBe(wsCloseCodes.forbidden)
+    await waitFor(async () => (await denials(handle)).length > 0, { label: 'the denial row' })
+    expect(await denials(handle)).toMatchObject([
+      { outcome: 'denied', reason: 'NOT_GRANTED', targetType: 'org_agent', targetId: 'relay-agent' },
+    ])
+
+    // Past the per-caller budget the refusal still goes out, with no row.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      expect(await dial()).toBe(wsCloseCodes.forbidden)
+    }
+    // Each row lands after its close, so wait for the tenth before counting.
+    await waitFor(async () => (await denials(handle)).length >= 10, { label: 'ten denial rows' })
+    expect(await denials(handle)).toHaveLength(10)
+    expect(dials).toEqual([])
+  }, 30_000)
+
+  it('closes with 1011 and dials nothing when the guard throws', async () => {
+    spyOn(console, 'error').mockImplementation(() => {})
+    const { dials, factory } = countingFactory()
+    const relay = await startGuardedRelay(() => Promise.reject(new Error('database down')), factory)
+    const client = new WebSocket(relay.url, relayProtocols)
+    expect((await waitForClose(client)).code).toBe(wsCloseCodes.internalError)
+    expect(dials).toEqual([])
+  }, 15_000)
+
+  it('dials nothing when the client closes during the lookup', async () => {
+    const { dials, factory } = countingFactory()
+    const lookup = Promise.withResolvers<{ allowed: true }>()
+    const asked = Promise.withResolvers<void>()
+    const { recorder, logs } = captureWsRecorder()
+    const relay = await startGuardedRelay(
+      () => {
+        asked.resolve()
+        return lookup.promise
+      },
+      factory,
+      recorder,
+    )
+    const client = new WebSocket(relay.url, relayProtocols)
+    await asked.promise
+    client.close()
+    // The relay logs a close once its own close handler has run.
+    await waitFor(() => logs.length > 0, { label: 'relay close' })
+    lookup.resolve({ allowed: true })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(dials).toEqual([])
+  }, 15_000)
+
+  it('still closes the socket when recording the refusal fails', async () => {
+    spyOn(console, 'error').mockImplementation(() => {})
+    const { dials, factory } = countingFactory()
+    const relay = await startGuardedRelay(
+      async () => ({ allowed: false, onRefused: () => Promise.reject(new Error('audit down')) }),
+      factory,
+    )
+    const client = new WebSocket(relay.url, relayProtocols)
+    expect((await waitForClose(client)).code).toBe(wsCloseCodes.forbidden)
+    expect(dials).toEqual([])
+  }, 15_000)
+
+  it('dials an allowed target', async () => {
+    const received: string[] = []
+    const upstream = await startUpstreamServer({ message: (_ws, msg) => received.push(msg.toString()) })
+    servers.push(upstream)
+    const relay = await startGuardedRelay(async () => ({ allowed: true }), localUpstreamWsFactory(upstream.port))
+    const client = new WebSocket(relay.url, relayProtocols)
+    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
+    client.send('hello')
+    await waitFor(() => received.includes('hello'), { label: 'frame at upstream' })
+    client.close()
   }, 15_000)
 })

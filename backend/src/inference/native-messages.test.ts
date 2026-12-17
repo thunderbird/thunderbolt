@@ -2,9 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { clearSettingsCache, getSettings } from '@/config/settings'
+import { clearSettingsCache } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferenceUsage } from '@/db/inference-usage-schema'
+import { orgProviderConnection } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { mockAuth } from '@/test-utils/mock-auth'
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
@@ -12,8 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import type OpenAI from 'openai'
-import { clearInferenceClientCache, getAnthropicMessagesClient, getInferenceClient } from './client'
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
+import { getAnthropicMessagesClient, getInferenceClient } from './client'
+import { maxTextTokens } from './managed-request'
 import { createInferenceRoutes } from './routes'
+import { calculateMaxInferenceCost, loadInferencePrice } from './usage-ledger'
+
+// The bundled Opus window and output limit.
+const opusContextWindow = 1_000_000
+const opusMaxOutputTokens = 128_000
 
 type TestDatabase = Awaited<ReturnType<typeof createTestDb>>['db']
 
@@ -57,6 +65,7 @@ describe('POST /chat/v1/messages', () => {
       emailVerified: true,
       isAnonymous: false,
     })
+    await seedManagedModels(database)
   })
 
   afterEach(async () => {
@@ -92,19 +101,22 @@ describe('POST /chat/v1/messages', () => {
 
     expect(response.status).toBe(200)
     expect(await response.text()).toBe(nativeSse)
-    expect(create).toHaveBeenCalledWith({
-      model: 'claude-opus-5-5',
-      max_tokens: 4096,
-      messages: requestBody.messages,
-      stream: true,
-      cache_control: { type: 'ephemeral' },
-      system: requestBody.system,
-      tools: requestBody.tools,
-      thinking: undefined,
-      output_config: undefined,
-      tool_choice: undefined,
-      stop_sequences: undefined,
-    })
+    expect(create).toHaveBeenCalledWith(
+      {
+        model: 'claude-opus-5-5',
+        max_tokens: 4096,
+        messages: requestBody.messages,
+        stream: true,
+        cache_control: { type: 'ephemeral' },
+        system: requestBody.system,
+        tools: requestBody.tools,
+        thinking: undefined,
+        output_config: undefined,
+        tool_choice: undefined,
+        stop_sequences: undefined,
+      },
+      { signal: expect.any(AbortSignal) },
+    )
 
     const rows = await database.select().from(inferenceUsage).where(eq(inferenceUsage.userId, 'test-user'))
     expect(rows).toHaveLength(1)
@@ -213,6 +225,223 @@ describe('POST /chat/v1/messages', () => {
         errorKind: 'rate_limit',
       }),
     )
+    // The provider refused the request, so its hold is released.
+    expect(await database.select().from(inferenceUsage)).toEqual([])
+  })
+
+  it('holds a request carrying a URL document at the model context window', async () => {
+    const upstreamReached = Promise.withResolvers<void>()
+    const upstreamHeld = Promise.withResolvers<void>()
+    const app = new Elysia().use(
+      createInferenceRoutes({
+        auth: mockAuth,
+        database,
+        getMessagesClient: () =>
+          ({
+            messages: {
+              create: async () => {
+                upstreamReached.resolve()
+                await upstreamHeld.promise
+                return createNativeStream()
+              },
+            },
+          }) as never,
+      }),
+    )
+
+    const pending = app.handle(
+      new Request('http://localhost/chat/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'opus-5-5',
+          max_tokens: 1,
+          messages: [
+            { role: 'user', content: [{ type: 'document', source: { type: 'url', url: 'https://x.test/a.pdf' } }] },
+          ],
+          stream: true,
+        }),
+      }),
+    )
+    // Admission commits the hold before the provider is called.
+    await upstreamReached.promise
+
+    // The PDF's pages are not in the body, so its characters cannot bound the prompt.
+    const price = await loadInferencePrice(database, { provider: 'anthropic', model: 'claude-opus-5-5' })
+    expect(await database.select().from(inferenceUsage)).toEqual([
+      expect.objectContaining({
+        settled: false,
+        costNanoUsd: calculateMaxInferenceCost(price!, opusContextWindow, 1),
+      }),
+    ])
+    upstreamHeld.resolve()
+    await (await pending).text()
+  })
+
+  it("holds no more output than the model's output limit when max_tokens asks for more", async () => {
+    const upstreamReached = Promise.withResolvers<void>()
+    const upstreamHeld = Promise.withResolvers<void>()
+    const app = new Elysia().use(
+      createInferenceRoutes({
+        auth: mockAuth,
+        database,
+        getMessagesClient: () =>
+          ({
+            messages: {
+              create: async () => {
+                upstreamReached.resolve()
+                await upstreamHeld.promise
+                return createNativeStream()
+              },
+            },
+          }) as never,
+      }),
+    )
+    const body = JSON.stringify({
+      model: 'opus-5-5',
+      max_tokens: 10_000_000,
+      messages: [{ role: 'user', content: 'Hi' }],
+      stream: true,
+    })
+
+    const pending = app.handle(
+      new Request('http://localhost/chat/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      }),
+    )
+    await upstreamReached.promise
+
+    const price = await loadInferencePrice(database, { provider: 'anthropic', model: 'claude-opus-5-5' })
+    expect(await database.select().from(inferenceUsage)).toEqual([
+      expect.objectContaining({
+        settled: false,
+        costNanoUsd: calculateMaxInferenceCost(price!, maxTextTokens(body), opusMaxOutputTokens),
+      }),
+    ])
+    upstreamHeld.resolve()
+    await (await pending).text()
+  })
+
+  it('keeps the hold when an attempt went unanswered before the provider refused the request', async () => {
+    const attempts = { count: 0 }
+    const fetchFn: typeof fetch = Object.assign(
+      async () => {
+        attempts.count += 1
+        if (attempts.count === 1) {
+          throw new TypeError('fetch failed')
+        }
+        return Response.json(
+          { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
+          { status: 429, headers: { 'retry-after-ms': '0' } },
+        )
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    )
+    const app = new Elysia().use(
+      createInferenceRoutes({
+        auth: mockAuth,
+        database,
+        captureInferenceErrorFn: () => {},
+        getMessagesClient: () =>
+          getAnthropicMessagesClient(connectionsFrom({ anthropic: { key: 'test-key' } }), { fetchFn }),
+      }),
+    )
+
+    const response = await app.handle(
+      new Request('http://localhost/chat/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'opus-5-5',
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Hello' }],
+          stream: true,
+        }),
+      }),
+    )
+
+    expect(response.status).toBe(429)
+    expect(attempts.count).toBe(3)
+    // The first attempt may have reached the provider, so the request's hold stays charged.
+    expect(await database.select().from(inferenceUsage)).toEqual([expect.objectContaining({ settled: true })])
+  })
+
+  it.each(['completions', 'v1/messages'])(
+    'answers unavailable and never falls back to the env key when the stored connection is off (%s)',
+    async (route) => {
+      const savedKey = process.env.ANTHROPIC_API_KEY
+      process.env.ANTHROPIC_API_KEY = 'env-key-must-not-be-sent'
+      clearSettingsCache()
+      await database
+        .update(orgProviderConnection)
+        .set({ enabled: false })
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
+      const upstream: Request[] = []
+      const fetchFn: typeof fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          upstream.push(new Request(input, init))
+          return Response.json({})
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      )
+      try {
+        const app = new Elysia().use(
+          createInferenceRoutes({ auth: mockAuth, database, fetchFn, captureInferenceErrorFn: () => {} }),
+        )
+        const response = await app.handle(
+          new Request(`http://localhost/chat/${route}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'opus-5-5',
+              max_tokens: 16,
+              messages: [{ role: 'user', content: 'Hello' }],
+              stream: true,
+            }),
+          }),
+        )
+        expect(response.status).toBe(404)
+        expect(upstream).toEqual([])
+        expect(await database.select().from(inferenceUsage)).toEqual([])
+      } finally {
+        if (savedKey === undefined) {
+          delete process.env.ANTHROPIC_API_KEY
+        } else {
+          process.env.ANTHROPIC_API_KEY = savedKey
+        }
+        clearSettingsCache()
+      }
+    },
+  )
+
+  it('releases the hold when the client cannot be built, before any provider call', async () => {
+    const app = new Elysia().use(
+      createInferenceRoutes({
+        auth: mockAuth,
+        database,
+        getMessagesClient: () => {
+          throw new Error('Anthropic API key not configured')
+        },
+      }),
+    )
+
+    const response = await app.handle(
+      new Request('http://localhost/chat/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'opus-5-5',
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Hello' }],
+          stream: true,
+        }),
+      }),
+    )
+
+    expect(response.status).toBe(500)
+    expect(await database.select().from(inferenceUsage)).toEqual([])
   })
 
   it('keeps structured error telemetry for failures raised mid-stream', async () => {
@@ -240,21 +469,30 @@ describe('POST /chat/v1/messages', () => {
       }),
     )
 
+    const body = JSON.stringify({
+      model: 'opus-5-5',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: 'Hello' }],
+      stream: true,
+    })
     const response = await app.handle(
       new Request('http://localhost/chat/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'opus-5-5',
-          max_tokens: 4096,
-          messages: [{ role: 'user', content: 'Hello' }],
-          stream: true,
-        }),
+        body,
       }),
     )
 
     expect(response.status).toBe(200)
     await expect(response.text()).rejects.toBe(error)
+    // The stream broke before its usage arrived, so the hold stays charged. The request's own max_tokens sized it.
+    const price = await loadInferencePrice(database, { provider: 'anthropic', model: 'claude-opus-5-5' })
+    expect(await database.select().from(inferenceUsage)).toEqual([
+      expect.objectContaining({
+        settled: true,
+        costNanoUsd: calculateMaxInferenceCost(price!, maxTextTokens(body), 4096),
+      }),
+    ])
     expect(captureInferenceErrorFn).toHaveBeenCalledWith(
       expect.objectContaining({
         phase: 'stream',
@@ -266,32 +504,10 @@ describe('POST /chat/v1/messages', () => {
 })
 
 describe('Anthropic client API roots', () => {
-  const savedEnv = {
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-    ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
-  }
-
-  afterEach(() => {
-    for (const [key, value] of Object.entries(savedEnv)) {
-      if (value === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = value
-      }
-    }
-    clearSettingsCache()
-    clearInferenceClientCache()
-  })
-
   it.each(['https://anthropic.test', 'https://anthropic.test/'])(
-    'uses settings root %s for both protocols',
+    'uses the stored root %s for both protocols',
     async (root) => {
-      process.env.ANTHROPIC_API_KEY = 'test-key'
-      process.env.ANTHROPIC_BASE_URL = root
-      clearSettingsCache()
-      getSettings()
-      // The SDK must use the resolved settings, even if the environment later changes.
-      process.env.ANTHROPIC_BASE_URL = 'https://wrong.test'
+      const connections = connectionsFrom({ anthropic: { url: root, key: 'test-key' } })
       const urls: string[] = []
       const fetchFn: typeof fetch = Object.assign(
         async (input: RequestInfo | URL) => {
@@ -300,13 +516,13 @@ describe('Anthropic client API roots', () => {
         },
         { preconnect: globalThis.fetch.preconnect },
       )
-      const messages = getAnthropicMessagesClient({ fetchFn })
+      const messages = await getAnthropicMessagesClient(connections, { fetchFn })
       await messages.messages.create({
         model: 'claude-opus-5-5',
         max_tokens: 16,
         messages: [{ role: 'user', content: 'Hello' }],
       })
-      const { client } = getInferenceClient('anthropic', { fetchFn })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn })
       await (client as OpenAI).chat.completions.create({
         model: 'claude-opus-5-5',
         messages: [{ role: 'user', content: 'Hello' }],

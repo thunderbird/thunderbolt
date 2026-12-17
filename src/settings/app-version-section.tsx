@@ -15,6 +15,7 @@ import {
   type UpdateErrorPhase,
   type UpdateStatus,
 } from '@/hooks/use-desktop-update'
+import { getAppVersion } from '@/lib/app-version'
 import { downloadLinks } from '@/lib/download-links'
 import { getPlatform, isMobile, isTauri } from '@/lib/platform'
 
@@ -66,7 +67,7 @@ const desktopStatusText = (
 
 export const AppVersionSection = () => {
   const { t } = useLingui()
-  const appVersion = import.meta.env.VITE_APP_VERSION ?? 'unknown'
+  const appVersion = getAppVersion() ?? 'unknown'
   const desktop = desktopUpdatesEnabled()
   const mobile = isMobile()
   const { enabled, status, update, error, errorPhase, downloadProgress, primaryAction, checkForUpdates } =

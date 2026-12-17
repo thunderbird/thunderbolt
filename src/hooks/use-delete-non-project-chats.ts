@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useDatabase } from '@/contexts'
-import { deleteNonProjectChatThreads } from '@/dal'
+import { deleteNonProjectChats } from '@/chats/delete-chats'
 import { trackEvent } from '@/lib/posthog'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
@@ -18,7 +18,7 @@ export const useDeleteNonProjectChats = () => {
   const navigate = useNavigate()
 
   return useCallback(async () => {
-    await deleteNonProjectChatThreads(db)
+    await deleteNonProjectChats(db)
     trackEvent('chat_clear_all')
     navigate('/chats/new')
   }, [db, navigate])

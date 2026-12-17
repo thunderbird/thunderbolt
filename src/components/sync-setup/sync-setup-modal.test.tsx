@@ -3,12 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { e2eeProvisioningSettledEvent } from '@/hooks/use-e2ee-ready'
 import { dispatchMigrationRecoveryKey } from '@/hooks/use-migration-recovery-key'
 import { clearAllKeys, generateKeyPair, generateMlKemKeyPair, storeKeyPair } from '@/crypto'
 import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { createSpyHttpClient } from '@/test-utils/http-client-spy'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import 'fake-indexeddb/auto'
@@ -18,7 +20,7 @@ import * as setupHook from '@/hooks/use-sync-setup'
 import * as encryption from '@/services/encryption'
 import { SyncSetupModal } from './sync-setup-modal'
 
-const fireMigration = () => act(() => dispatchMigrationRecoveryKey('word '.repeat(24).trim()))
+const fireMigration = () => act(async () => dispatchMigrationRecoveryKey('word '.repeat(24).trim()))
 
 describe('SyncSetupModal', () => {
   beforeAll(async () => {
@@ -40,7 +42,7 @@ describe('SyncSetupModal', () => {
   const renderModal = (open = true) => {
     const onOpenChange = mock(() => {})
     const onComplete = mock(() => {})
-    const TestProvider = createTestProvider()
+    const TestProvider = createTestProvider({ httpClient: createMockHttpClient(null) })
     render(<SyncSetupModal open={open} onOpenChange={onOpenChange} onComplete={onComplete} />, {
       wrapper: TestProvider,
     })
@@ -101,9 +103,6 @@ describe('SyncSetupModal', () => {
     const view = render(<SyncSetupModal open onOpenChange={onOpenChange} onComplete={onComplete} />, {
       wrapper: createTestProvider({ httpClient }),
     })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    })
     // Registration and checks include native crypto/IndexedDB work, so fake-time
     // progress alone cannot bound how long they take to finish under load.
     expect(await waitForElement(() => screen.queryByText('Approve this device'))).toBeVisible()
@@ -119,7 +118,7 @@ describe('SyncSetupModal', () => {
     const pollsBeforeClose = requests.filter((path) => path.endsWith('/envelope')).length
     expect(pollsBeforeClose).toBeGreaterThan(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })))
     expect(onOpenChange).toHaveBeenCalledWith(false)
     view.rerender(<SyncSetupModal open={false} onOpenChange={onOpenChange} onComplete={onComplete} />)
     await act(async () => {
@@ -130,41 +129,121 @@ describe('SyncSetupModal', () => {
     expect(onComplete).not.toHaveBeenCalled()
 
     view.rerender(<SyncSetupModal open onOpenChange={onOpenChange} onComplete={onComplete} />)
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
-    expect(screen.queryByText('Approve this device')).toBeNull()
+    await act(async () => getClock().tickAsync(0))
+    const reopened = await waitForElement(() => screen.queryByText('Approve this device'))
+    expect(reopened).toBeVisible()
     await act(async () => {
       await getClock().tickAsync(3001)
     })
-    expect(requests.filter((path) => path.endsWith('/envelope'))).toHaveLength(pollsBeforeClose)
+    expect(requests.filter((path) => path.endsWith('/envelope')).length).toBeGreaterThan(pollsBeforeClose)
+  })
+
+  it.each([true, false])('warns before a legacy recovery only when flagged (%p)', (legacyRecoveryPhrase) => {
+    const wrapper = createTestProvider()
+    const hook = renderHook(() => setupHook.useSyncSetup(), { wrapper })
+    const setup = { ...hook.result.current, step: 'recovery-key-entry' as const, legacyRecoveryPhrase, reset: () => {} }
+    hook.unmount()
+    const useSetup = spyOn(setupHook, 'useSyncSetup').mockReturnValue(setup)
+    try {
+      render(<SyncSetupModal open onOpenChange={mock()} onComplete={mock()} />, { wrapper })
+      const warning = screen.queryByText(
+        "This recovery phrase was created before a security update, so Thunderbolt can't confirm that the encryption keys it unlocks are yours. Continue only if you have no approved device left.",
+      )
+      expect(warning !== null).toBe(legacyRecoveryPhrase)
+    } finally {
+      useSetup.mockRestore()
+    }
+  })
+
+  describe('recovering with a v1 phrase', () => {
+    let useSetup: ReturnType<typeof spyOn> | undefined
+    afterEach(() => {
+      useSetup?.mockRestore()
+      useSetup = undefined
+    })
+
+    const renderWithSetup = (overrides: Partial<ReturnType<typeof setupHook.useSyncSetup>>) => {
+      const wrapper = createTestProvider()
+      const hook = renderHook(() => setupHook.useSyncSetup(), { wrapper })
+      const setup = { ...hook.result.current, reset: () => {}, ...overrides }
+      hook.unmount()
+      useSetup = spyOn(setupHook, 'useSyncSetup').mockReturnValue(setup)
+      render(<SyncSetupModal open onOpenChange={mock()} onComplete={mock()} />, { wrapper })
+    }
+
+    it('asks for the emailed code over the phrase step', async () => {
+      const submitRecoveryStepUp = mock(async () => 'failed' as const)
+      renderWithSetup({ step: 'recovery-step-up', stepUpOtp: '12345678', submitRecoveryStepUp })
+
+      expect(screen.getByText('Enter your verification code')).toBeTruthy()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Generate new phrase' })))
+      expect(submitRecoveryStepUp).toHaveBeenCalledTimes(1)
+    })
+
+    it('says the new phrase replaces the old one', () => {
+      renderWithSetup({
+        step: 'recovery-key-display',
+        recoveryKey: Array(24).fill('word').join(' '),
+        migratedRecoveryKey: true,
+      })
+
+      expect(screen.getByText('Save your new recovery phrase')).toBeTruthy()
+    })
   })
 
   describe('yielding to the seamless v1→v2 migration', () => {
-    it('completes setup rather than just closing', () => {
+    it('completes setup rather than just closing', async () => {
       // The migration provisioned this device's keys — the wizard's whole success
       // condition. Closing without completing drops the user's request to enable
       // sync, so the toggle they just flipped snaps back off.
       const { onOpenChange, onComplete } = renderModal()
 
-      fireMigration()
+      await fireMigration()
 
       expect(onComplete).toHaveBeenCalledTimes(1)
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
 
-    it('ignores the migration while closed', () => {
+    it('ignores the migration while closed', async () => {
       const { onOpenChange, onComplete } = renderModal(false)
 
-      fireMigration()
+      await fireMigration()
 
       expect(onComplete).not.toHaveBeenCalled()
       expect(onOpenChange).not.toHaveBeenCalled()
     })
 
-    it('completes only once when the migration event fires twice', () => {
+    it('asks every key-trust reader to re-read once setup completes', async () => {
+      // Preferences stays mounted under the wizard; without this its guards
+      // keep the trust they read before the keys changed.
+      const settled = mock(() => {})
+      window.addEventListener(e2eeProvisioningSettledEvent, settled)
+      renderModal()
+
+      await fireMigration()
+
+      window.removeEventListener(e2eeProvisioningSettledEvent, settled)
+      expect(settled).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks key-trust readers to re-read when the wizard is dismissed', async () => {
+      // A recovery can leave the unverified marker behind even when it fails.
+      const settled = mock(() => {})
+      window.addEventListener(e2eeProvisioningSettledEvent, settled)
+      renderModal()
+      await act(async () => getClock().runAllAsync())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+      window.removeEventListener(e2eeProvisioningSettledEvent, settled)
+      expect(settled).toHaveBeenCalledTimes(1)
+    })
+
+    it('completes only once when the migration event fires twice', async () => {
       const { onComplete } = renderModal()
 
-      fireMigration()
-      fireMigration()
+      await fireMigration()
+      await fireMigration()
 
       expect(onComplete).toHaveBeenCalledTimes(1)
     })

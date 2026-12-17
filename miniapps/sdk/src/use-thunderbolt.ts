@@ -120,10 +120,7 @@ export const useThunderbolt = (
    * registration (`assertValidTool`), so the fallback is for the window before
    * that, not a way to ship one.
    */
-  const resolved = typeof tools === 'function' ? tools() : tools
-  const toolSignature = resolved
-    .map((tool) => descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`)
-    .join('\u0000')
+  const signatureRef = useRef<string | null>(null)
 
   /**
    * Keep the host's tool list in step with the app's.
@@ -137,9 +134,20 @@ export const useThunderbolt = (
    * Keyed on the signature, so this is a no-op on an ordinary re-render, and
    * `syncTools` is itself idempotent if one slips through.
    */
+  const lastConnectedRef = useRef(connected)
   useEffect(() => {
-    void connectionRef.current?.syncTools()
-  }, [connected, toolSignature])
+    // Resolved here, after render, so a getter may close over values declared
+    // below this hook call (`useThunderbolt('App', () => tools)`); calling it
+    // during render would hit the temporal dead zone.
+    const current = typeof toolsRef.current === 'function' ? toolsRef.current() : toolsRef.current
+    const signature = current.map((tool) => descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`).join('\u0000')
+    const changed = signature !== signatureRef.current || connected !== lastConnectedRef.current
+    signatureRef.current = signature
+    lastConnectedRef.current = connected
+    if (changed) {
+      void connectionRef.current?.syncTools()
+    }
+  })
 
   useEffect(() => {
     let cancelled = false

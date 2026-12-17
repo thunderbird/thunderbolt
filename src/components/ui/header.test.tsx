@@ -2,6 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import {
+  RecoveryContinuityContext,
+  type RecoveryContinuityContextValue,
+} from '@/components/recovery-continuity/recovery-continuity-provider'
 import { useConfigStore } from '@/api/config-store'
 import { useChatStore } from '@/chats/chat-store'
 import { createAgent } from '@/dal'
@@ -137,6 +141,18 @@ const flushAgentsQuery = async () => {
   })
 }
 
+const attentionContext: RecoveryContinuityContextValue = {
+  status: 'warning',
+  phraseUpdateRequired: true,
+  passkey: 'none',
+  notice: 'none',
+  deviceTrusted: true,
+  passkeyMigration: { busy: false, errorMessage: null },
+  start: async () => {},
+  startPasskeyMigration: async () => {},
+  dismissNotice: () => {},
+}
+
 describe('Header', () => {
   beforeAll(async () => {
     await setupTestDatabase()
@@ -194,7 +210,7 @@ describe('Header', () => {
     expect(screen.queryByText(builtInAgent.name)).toBeNull()
   })
 
-  it('offers only agents that honor the fixed project environment without changing the persisted selection', async () => {
+  it('offers every agent in a project chat, remote ones included, and keeps the persisted selection', async () => {
     await createAgent(getDb(), {
       id: customAgent.id,
       name: customAgent.name,
@@ -211,9 +227,19 @@ describe('Header', () => {
     fireEvent.click(screen.getByTestId('agent-selector-trigger'))
     await flushAgentsQuery()
     expect(screen.getByText(builtInAgent.name)).toBeInTheDocument()
-    expect(screen.getAllByText(customAgent.name)).toHaveLength(1)
-    expect(screen.queryByText('Add Agent')).toBeNull()
+    expect(screen.getAllByText(customAgent.name)).toHaveLength(2)
     expect(useChatStore.getState().sessions.get('thread-1')?.selectedAgent.id).toBe(customAgent.id)
+  })
+
+  it('marks the mobile sidebar toggle while continuity needs attention', () => {
+    setupWithAgent(builtInAgent)
+    render(
+      <RecoveryContinuityContext.Provider value={attentionContext}>
+        <Header />
+      </RecoveryContinuityContext.Provider>,
+      { wrapper: TestWrapper },
+    )
+    expect(screen.getByRole('button', { name: 'Toggle Sidebar Action needed' })).toBeInTheDocument()
   })
 
   it('falls back to the built-in agent when the session has no agent', () => {
@@ -308,6 +334,20 @@ describe('Header', () => {
       useConfigStore.setState({ config: {}, configLoaded: true })
     })
     expect(screen.getByTestId('agent-selector-trigger')).toBeInTheDocument()
+  })
+
+  it('leaves a disabled custom agent out of the picker', async () => {
+    const custom = { type: 'remote-acp', transport: 'websocket', url: 'wss://example.com', userId: 'user-1' } as const
+    await createAgent(getDb(), { ...custom, id: 'on-agent', name: 'Enabled Agent' })
+    await createAgent(getDb(), { ...custom, id: 'off-agent', name: 'Disabled Agent', enabled: 0 })
+    setupWithAgent(builtInAgent)
+    render(<Header />, { wrapper: TestWrapper })
+    await flushAgentsQuery()
+
+    fireEvent.click(screen.getByTestId('agent-selector-trigger'))
+
+    expect(await screen.findByText('Enabled Agent')).toBeInTheDocument()
+    expect(screen.queryByText('Disabled Agent')).toBeNull()
   })
 
   it('opens agent creation over the current chat route', async () => {
@@ -434,7 +474,7 @@ describe('Header', () => {
     })
   })
 
-  describe('switching a private chat off the built-in agent', () => {
+  describe('switching a chat off the built-in agent', () => {
     const seedHostedAgent = () =>
       getDb().insert(agentsSystemTable).values({
         id: hostedAgent.id,
@@ -454,61 +494,16 @@ describe('Header', () => {
 
     const currentAgentId = () => useChatStore.getState().sessions.get('thread-1')?.selectedAgent.id
 
-    it('asks first, and Cancel keeps the built-in agent', async () => {
+    it('switches a chat stored as encrypted immediately without a privacy dialog', async () => {
       await seedHostedAgent()
       setupWithAgent(builtInAgent, { isEncrypted: 1 })
       await pickHostedAgent()
-
-      expect(await screen.findByText('Send this private chat to Assistant?')).toBeInTheDocument()
-      expect(currentAgentId()).toBe(builtInAgent.id)
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
       await flushAgentsQuery()
-
-      expect(currentAgentId()).toBe(builtInAgent.id)
-    })
-
-    it('switches once the user confirms', async () => {
-      await seedHostedAgent()
-      setupWithAgent(builtInAgent, { isEncrypted: 1 })
-      await pickHostedAgent()
-
-      fireEvent.click(await screen.findByRole('button', { name: 'Switch Agent' }))
-      await flushAgentsQuery()
-
+      expect(screen.queryByText('Send this private chat to Assistant?')).toBeNull()
       expect(currentAgentId()).toBe(hostedAgent.id)
     })
 
-    it('closes a pending prompt when the user moves to another chat, so it cannot switch that one', async () => {
-      await seedHostedAgent()
-      setupWithAgent(builtInAgent, { isEncrypted: 1 })
-      await pickHostedAgent()
-      expect(await screen.findByText('Send this private chat to Assistant?')).toBeInTheDocument()
-
-      act(() => {
-        hydrateStore({
-          chatInstance: new Chat<ThunderboltUIMessage>({ id: 'thread-2' }),
-          chatThread: createMockChatThread({ id: 'thread-2' }),
-          id: 'thread-2',
-          selectedModel: createMockModel(),
-          triggerData: null,
-        })
-      })
-      await flushAgentsQuery()
-
-      expect(screen.queryByRole('button', { name: 'Switch Agent' })).toBeNull()
-      expect(useChatStore.getState().sessions.get('thread-2')?.selectedAgent.id).toBe(builtInAgent.id)
-
-      act(() => {
-        useChatStore.getState().setCurrentSessionId('thread-1')
-      })
-      await flushAgentsQuery()
-
-      expect(screen.queryByRole('button', { name: 'Switch Agent' })).toBeNull()
-      expect(currentAgentId()).toBe(builtInAgent.id)
-    })
-
-    it('switches a chat that is not private without asking', async () => {
+    it('switches a chat stored unencrypted without asking', async () => {
       await seedHostedAgent()
       setupWithAgent(builtInAgent)
       await pickHostedAgent()

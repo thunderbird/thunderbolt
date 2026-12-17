@@ -1,40 +1,42 @@
 # Kubernetes
 
-One `helm install` brings up the whole stack: the app, the API, PostgreSQL, the sync service, Keycloak, and an Ingress that routes between them. Nothing outside the cluster is required except registry egress for the images, an AI provider if you configure one, and, if [branding](./configuration.md#branding) sets fonts or a logo, egress to Google Fonts and the logo host. Keycloak is the default identity provider, and you can [point the chart at your own](#your-own-identity-provider) instead.
+One `helm install` brings up the whole stack: the app, the API, the admin server, PostgreSQL, the sync service, Keycloak, and an Ingress that routes between them. Nothing outside the cluster is required except registry egress for the images, an AI provider if you configure one, and, if [branding](./configuration.md#branding) sets fonts or a logo, egress to Google Fonts and the logo host. Keycloak is the default identity provider, and you can [point the chart at your own](#your-own-identity-provider) instead.
 
 If you only want to see Thunderbolt working, we recommend [Docker Compose](./docker-compose.md) or the [local cluster walkthrough](#try-it-on-a-local-cluster) below.
 
 ## What the chart deploys
 
-| Workload   | Runs as     | Notes                                                                                                     |
-| ---------- | ----------- | --------------------------------------------------------------------------------------------------------- |
-| Frontend   | Deployment  | The chat app, served as static files.                                                                     |
-| Backend    | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
-| PostgreSQL | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
-| PowerSync  | Deployment  | The sync service that keeps devices in agreement.                                                         |
-| Keycloak   | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
-| Marketing  | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
-| Ingress    | Ingress     | Routes every path to the right service.                                                                   |
+| Workload     | Runs as     | Notes                                                                                                     |
+| ------------ | ----------- | --------------------------------------------------------------------------------------------------------- |
+| Frontend     | Deployment  | The chat app, served as static files.                                                                     |
+| Backend      | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
+| Admin server | Deployment  | The admin API, run from the backend image. Cluster-internal only, see [Admin server](#admin-server).      |
+| PostgreSQL   | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
+| PowerSync    | Deployment  | The sync service that keeps devices in agreement.                                                         |
+| Keycloak     | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
+| Marketing    | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
+| Ingress      | Ingress     | Routes every path to the right service.                                                                   |
 
 Replica counts are configurable for `frontend`, `backend` and `marketing`. PostgreSQL is fixed at one instance and the chart has no high-availability database option. Keycloak and PowerSync expose a `replicas` value but must stay at one: the bundled Keycloak keeps its database inside the pod, so each replica would hold a different one, and PowerSync runs the `unified` role with a single replicator.
 
 ## Prerequisites
 
-| You need               | Detail                                                                                    |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| A cluster              | Any conformant cluster serving `networking.k8s.io/v1` Ingress (Kubernetes 1.19 or newer). |
-| Helm and kubectl       | Helm 3.8 or newer, which is where installing a chart straight from OCI became stable.     |
-| An ingress controller  | The chart requests ingress class `nginx`. Change it with `ingress.className`.             |
-| A default StorageClass | PostgreSQL claims a 5 GiB volume on install.                                              |
+| You need               | Detail                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| A cluster              | Any conformant cluster serving `networking.k8s.io/v1` Ingress (Kubernetes 1.19 or newer).                                   |
+| Helm and kubectl       | Helm 3.8 or newer, which is where installing a chart straight from OCI became stable.                                       |
+| An ingress controller  | Use a maintained controller that supports the PowerSync path rewrite. The examples use Traefik on Kubernetes 1.30 or newer. |
+| A default StorageClass | PostgreSQL claims a 5 GiB volume on install.                                                                                |
 
 No CPU or memory requests are set by default, so the scheduler treats every pod as best-effort. Set `resources` per component before you run this anywhere real.
 
 ## Generate the secrets
 
-Two values need generating. The first has no default and the chart refuses to render without it.
+Three values need generating. `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY` have no default and the chart refuses to render without them.
 
 ```bash
 BETTER_AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n' | base64)
+SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n' | base64)
 POWERSYNC_JWT_SECRET=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 ```
 
@@ -48,20 +50,31 @@ The chart ships a working default for the sync secret, the two database password
 
 ```bash
 git clone https://github.com/thunderbird/thunderbolt.git
-cd thunderbolt/deploy/k8s
+cd thunderbolt
 
-helm install thunderbolt . \
+helm upgrade --install traefik traefik \
+  --repo https://traefik.github.io/charts --version 42.4.1 \
+  --namespace traefik --create-namespace --skip-crds \
+  -f deploy/config/traefik-values.yaml
+
+helm install thunderbolt deploy/k8s \
   -n thunderbolt --create-namespace \
   --set appUrl="https://thunderbolt.example.com" \
+  --set ingress.className=traefik-nginx \
   --set ingress.host="thunderbolt.example.com" \
   --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
+  --set backend.secretsEncryptionKeyBase64="$SECRETS_ENCRYPTION_KEY" \
   --set powersync.jwt.secretBase64="$POWERSYNC_JWT_SECRET" \
   --set keycloak.demoUserEnabled=false
 ```
 
 Each release also publishes the chart to `oci://ghcr.io/thunderbird/charts/thunderbolt`, so you can install without cloning. Every image the chart pulls is public and no pull secret is needed: the app, the API and the landing page come from `ghcr.io/thunderbird/thunderbolt/`, while PostgreSQL, Keycloak and the sync service come from their projects' own registries. Don't depend on a deployment running `latest`: the tag is rebuilt continuously. Pin `<component>.image.tag` to a published version instead. See [Upgrading](./upgrading.md).
 
+The supplied Traefik configuration watches the `thunderbolt` namespace. If you install Thunderbolt in another namespace, set `providers.kubernetesIngressNGINX.watchNamespace` to that namespace when installing Traefik.
+
 Past a handful of flags we recommend copying the chart's `values.yaml`, which documents every option, and passing it with `-f`.
+
+For an existing community `ingress-nginx` installation, follow the [Traefik migration guide](https://doc.traefik.io/traefik/migrate/nginx-to-traefik/). The values above create the separate `traefik-nginx` class. Switch Thunderbolt to that class and retire the old controller once the new endpoint is serving traffic. While the old controller is reachable, set `use-http2: "false"` in its ConfigMap to mitigate the two HTTP/2 CVEs.
 
 ## Verify the deployment
 
@@ -108,6 +121,17 @@ ingress:
 
 Host rules win for the hostnames you list, and the path rules always render as a fallback for everything else, so you can move one service onto its own hostname without rewriting the rest.
 
+## Admin server
+
+The admin screens call a second API, the admin server, which the chart runs from the backend image with the backend's full environment and secrets, deliberately: it reads the same settings. It gets a ClusterIP Service, `thunderbolt-admin` on port `8001`, and no route on the chart's Ingress, so nothing outside the cluster reaches it by default.
+
+Give admins a private way in, then set `admin.publicUrl` to the address their browsers use:
+
+- **Internal Ingress or load balancer.** Set `admin.ingress.enabled=true` with `admin.ingress.host` and `admin.ingress.className`, which must name an internal ingress class: the chart refuses to fall back to the public `ingress.className`. Terminate TLS there, and set `admin.trustedProxy` to that proxy, for example `"1"` for a single ingress hop. Or expose `thunderbolt-admin` some other way on a network only admins reach.
+- **Port-forward.** `kubectl port-forward svc/thunderbolt-admin 8001` with `admin.publicUrl=http://localhost:8001/v1` works for one admin at a time.
+
+`admin.publicUrl` must be `https://` unless it is on `localhost` or `appUrl` itself is plain HTTP; otherwise the servers refuse to start. [Admin server](./configuration.md#admin-server) has the rules and the browser's one-time prompt for a private address.
+
 ## TLS
 
 The chart does not render a TLS section on the Ingress. Terminate TLS in front of it:
@@ -122,36 +146,43 @@ Whichever you choose, set `appUrl` to the `https://` URL. It decides which brows
 
 ## Values that matter
 
-| Value                                 | Default                 | What it controls                                                                                                                                                 |
-| ------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend.betterAuthSecretBase64`      | none, **required**      | Base64 of the secret that signs sessions.                                                                                                                        |
-| `appUrl`                              | `http://localhost`      | Public base URL. CORS, auth callbacks, Keycloak redirect URIs.                                                                                                   |
-| `ingress.enabled`                     | `true`                  | Whether the chart creates an Ingress at all.                                                                                                                     |
-| `ingress.host`                        | empty                   | Hostname for the path-based rules. Empty means any host.                                                                                                         |
-| `ingress.className`                   | `nginx`                 | Which ingress controller claims the resource.                                                                                                                    |
-| `ingress.hostnames`                   | empty                   | Per-service hostnames. See [Routing](#routing).                                                                                                                  |
-| `powersync.jwt.secretBase64`          | a published dev secret  | Base64url of the sync signing secret. Replace it.                                                                                                                |
-| `postgres.storage`                    | `5Gi`                   | Size of the database volume. Set it before install, not after.                                                                                                   |
-| `postgres.credentials.passwordBase64` | base64 of `postgres`    | Database password. Replace it.                                                                                                                                   |
-| `postgres.sslmode`                    | `disable`               | `require` or stricter when the database terminates TLS.                                                                                                          |
-| `keycloak.admin.password`             | `admin`                 | Keycloak admin password. Replace it.                                                                                                                             |
-| `keycloak.oidc.clientSecretBase64`    | a published dev secret  | Base64 of the sign-in client secret. Replace it.                                                                                                                 |
-| `powersync.db.passwordBase64`         | a published dev secret  | Base64 of the sync service's database password. Replace it.                                                                                                      |
-| `keycloak.demoUserEnabled`            | `true`                  | Whether `demo@thunderbolt.io` exists. Set `false` for real deployments.                                                                                          |
-| `keycloak.enabled`                    | `true`                  | Whether the chart deploys Keycloak. `false` requires `oidc.issuer`.                                                                                              |
-| `oidc.issuer`                         | empty                   | Issuer URL of [your own identity provider](#your-own-identity-provider).                                                                                         |
-| `backend.aiSecrets.*`                 | empty                   | Base64 provider keys: `anthropicApiKeyBase64`, `fireworksApiKeyBase64`, `exaApiKeyBase64`, `thunderboltInferenceApiKeyBase64`. Empty means that provider is off. |
-| `backend.env.rateLimitEnabled`        | `"false"`               | Per-client rate limiting on the API.                                                                                                                             |
-| `backend.env.minAppVersion`           | empty                   | Reject clients older than this version. Empty disables the check.                                                                                                |
-| `backend.env.branding`                | empty                   | [Branding](./configuration.md#branding) as a JSON string. Pass it with `--set-file`, see below.                                                                  |
-| `<component>.image.repository`        | public GHCR / upstream  | Point at a mirror. Pair with `imagePullSecrets` if it is private.                                                                                                |
-| `<component>.image.tag`               | `latest` for our images | Pin this. See [Install](#install).                                                                                                                               |
-| `<component>.replicas`                | `1`                     | Copies of that workload. Not available for PostgreSQL.                                                                                                           |
-| `<component>.resources`               | empty                   | Requests and limits for that container.                                                                                                                          |
-| `<component>.podAnnotations`          | empty                   | Merged over the chart-wide `podAnnotations`.                                                                                                                     |
-| `imagePullSecrets`                    | empty                   | Only needed if you mirror the images to a private registry.                                                                                                      |
+| Value                                 | Default                 | What it controls                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend.betterAuthSecretBase64`      | none, **required**      | Base64 of the secret that signs sessions.                                                                                                                                                                                                                                                                          |
+| `backend.secretsEncryptionKeyBase64`  | none, **required**      | Base64 of the key that seals stored provider keys and SSO client secrets (itself base64 of 32 random bytes). Back it up with the database. `backend.secretsDecryptionKeysBase64` holds retired keys while rotating; see [Secrets at rest](./configuration.md#secrets-at-rest).                                     |
+| `appUrl`                              | `http://localhost`      | Public base URL. CORS, auth callbacks, Keycloak redirect URIs.                                                                                                                                                                                                                                                     |
+| `ingress.enabled`                     | `true`                  | Whether the chart creates an Ingress at all.                                                                                                                                                                                                                                                                       |
+| `ingress.host`                        | empty                   | Hostname for the path-based rules. Empty means any host.                                                                                                                                                                                                                                                           |
+| `ingress.className`                   | `nginx`                 | Defaults to `nginx` for existing installations. Set `traefik-nginx` when using the supplied Traefik configuration.                                                                                                                                                                                                 |
+| `ingress.hostnames`                   | empty                   | Per-service hostnames. See [Routing](#routing).                                                                                                                                                                                                                                                                    |
+| `powersync.jwt.secretBase64`          | a published dev secret  | Base64url of the sync signing secret. Replace it.                                                                                                                                                                                                                                                                  |
+| `postgres.storage`                    | `5Gi`                   | Size of the database volume. Set it before install, not after.                                                                                                                                                                                                                                                     |
+| `postgres.credentials.passwordBase64` | base64 of `postgres`    | Database password. Replace it.                                                                                                                                                                                                                                                                                     |
+| `postgres.sslmode`                    | `disable`               | `require` or stricter when the database terminates TLS.                                                                                                                                                                                                                                                            |
+| `keycloak.admin.password`             | `admin`                 | Keycloak admin password. Replace it.                                                                                                                                                                                                                                                                               |
+| `keycloak.oidc.clientSecretBase64`    | a published dev secret  | Base64 of the sign-in client secret. Replace it.                                                                                                                                                                                                                                                                   |
+| `powersync.db.passwordBase64`         | a published dev secret  | Base64 of the sync service's database password. Replace it.                                                                                                                                                                                                                                                        |
+| `keycloak.demoUserEnabled`            | `true`                  | Whether `demo@thunderbolt.io` exists. Set `false` for real deployments.                                                                                                                                                                                                                                            |
+| `keycloak.enabled`                    | `true`                  | Whether the chart deploys Keycloak. `false` requires `oidc.issuer`.                                                                                                                                                                                                                                                |
+| `oidc.issuer`                         | empty                   | Issuer URL of [your own identity provider](#your-own-identity-provider).                                                                                                                                                                                                                                           |
+| `backend.aiSecrets.*`                 | empty                   | Base64 provider keys: `anthropicApiKeyBase64`, `fireworksApiKeyBase64`, `exaApiKeyBase64`, `thunderboltInferenceApiKeyBase64`. Read once: the first start that sees a key imports it, and from then on it is turned off or changed under **Admin → Connections**. Emptying it later doesn't turn the provider off. |
+| `backend.env.rateLimitEnabled`        | `"false"`               | Per-client rate limiting on the API.                                                                                                                                                                                                                                                                               |
+| `backend.env.minAppVersion`           | empty                   | Reject clients older than this version. Empty disables the check.                                                                                                                                                                                                                                                  |
+| `backend.env.bootstrapAdminEmails`    | empty                   | Comma-separated [first admins](./configuration.md#first-admin). `--set` splits on commas, even quoted ones: escape each (`--set 'backend.env.bootstrapAdminEmails=a@x.com\,b@x.com'`) or use a values file                                                                                                         |
+| `backend.env.openSignupEnabled`       | `"false"`               | `"true"` lets any address that verifies its email in, without the waitlist.                                                                                                                                                                                                                                        |
+| `backend.env.branding`                | empty                   | [Branding](./configuration.md#branding) as a JSON string. Pass it with `--set-file`, see below.                                                                                                                                                                                                                    |
+| `admin.enabled`                       | `true`                  | Whether the chart deploys the [admin server](#admin-server).                                                                                                                                                                                                                                                       |
+| `admin.publicUrl`                     | empty                   | The admin server's URL as admins' browsers reach it, ending in `/v1`. Empty leaves the admin screens unconfigured.                                                                                                                                                                                                 |
+| `admin.ingress.enabled`               | `false`                 | An Ingress for the admin server alone. Needs `admin.ingress.host` and an internal `admin.ingress.className`.                                                                                                                                                                                                       |
+| `admin.trustedProxy`                  | empty                   | Proxy trust for the admin server's own proxy, never the backend's. Empty trusts only the socket address.                                                                                                                                                                                                           |
+| `<component>.image.repository`        | public GHCR / upstream  | Point at a mirror. Pair with `imagePullSecrets` if it is private.                                                                                                                                                                                                                                                  |
+| `<component>.image.tag`               | `latest` for our images | Pin this. See [Install](#install).                                                                                                                                                                                                                                                                                 |
+| `<component>.replicas`                | `1`                     | Copies of that workload. Not available for PostgreSQL.                                                                                                                                                                                                                                                             |
+| `<component>.resources`               | empty                   | Requests and limits for that container.                                                                                                                                                                                                                                                                            |
+| `<component>.podAnnotations`          | empty                   | Merged over the chart-wide `podAnnotations`.                                                                                                                                                                                                                                                                       |
+| `imagePullSecrets`                    | empty                   | Only needed if you mirror the images to a private registry.                                                                                                                                                                                                                                                        |
 
-`<component>` is one of `frontend`, `marketing`, `backend`, `postgres`, `powersync`, `keycloak`.
+`<component>` is one of `frontend`, `marketing`, `backend`, `postgres`, `powersync`, `keycloak`. `admin` takes `replicas`, `resources` and `podAnnotations` too, and runs the backend's image.
 
 Secret values ending in `Base64` are base64 of the raw value, not the raw value: `echo -n "your-key" | base64`.
 
@@ -163,65 +194,29 @@ Provider keys set here are held by the API, so the browser never holds them and 
 
 ## Try it on a local cluster
 
-Roughly five minutes to Thunderbolt at `http://localhost`, using [kind](https://kind.sigs.k8s.io/).
-
-A bare `kind create cluster` will not work. The port mappings and the node label below are what make the ingress controller reachable from your machine.
+Use [kind](https://kind.sigs.k8s.io/) and Helm to run Thunderbolt locally at `http://localhost:8080`.
 
 ```bash
-brew install kind helm
+kind create cluster --name thunderbolt
+git clone https://github.com/thunderbird/thunderbolt.git
+cd thunderbolt
 
-cat > /tmp/kind-thunderbolt.yaml <<'EOF'
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-nodes:
-  - role: control-plane
-    kubeadmConfigPatches:
-      - |
-        kind: InitConfiguration
-        nodeRegistration:
-          kubeletExtraArgs:
-            node-labels: "ingress-ready=true"
-    extraPortMappings:
-      - containerPort: 80
-        hostPort: 80
-        protocol: TCP
-      - containerPort: 443
-        hostPort: 443
-        protocol: TCP
-EOF
+helm upgrade --install traefik traefik \
+  --repo https://traefik.github.io/charts --version 42.4.1 \
+  --namespace traefik --create-namespace --skip-crds \
+  -f deploy/config/traefik-values.yaml
 
-kind create cluster --name thunderbolt --config /tmp/kind-thunderbolt.yaml
-```
-
-Install the kind-flavored ingress controller, which binds to the node you just labeled:
-
-```bash
-kubectl apply -f https://kind.sigs.k8s.io/examples/ingress/deploy-ingress-nginx.yaml
-
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=120s
-```
-
-On Docker Desktop or minikube, install the standard controller instead:
-
-```bash
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
-helm install ingress-nginx ingress-nginx/ingress-nginx \
-  --create-namespace -n ingress-nginx \
-  --set controller.service.type=LoadBalancer
-```
-
-Install the chart with defaults and only the required secret, pulled straight from the registry so there is nothing to clone:
-
-```bash
-helm install thunderbolt oci://ghcr.io/thunderbird/charts/thunderbolt \
+helm install thunderbolt deploy/k8s \
   -n thunderbolt --create-namespace \
-  --set backend.betterAuthSecretBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)"
+  --set ingress.className=traefik-nginx \
+  --set appUrl=http://localhost:8080 \
+  --set backend.betterAuthSecretBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)" \
+  --set backend.secretsEncryptionKeyBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)"
+
+kubectl port-forward -n traefik svc/traefik 8080:80
 ```
 
-Open `http://localhost` in a private window. Sign-in redirects to Keycloak; the demo credentials are `demo@thunderbolt.io` / `demo`. Add an AI provider key in settings to start chatting.
+Open `http://localhost:8080` in a private window. Sign-in redirects to Keycloak. The demo credentials are `demo@thunderbolt.io` / `demo`. Add an AI provider key in settings to start chatting.
 
 Tear it down with:
 
@@ -263,7 +258,7 @@ Encode the secret with `printf %s '<secret>' | base64 | tr -d '\n'`, because GNU
 ## Upgrades and rollbacks
 
 ```bash
-helm upgrade thunderbolt . -n thunderbolt -f my-values.yaml
+helm upgrade thunderbolt deploy/k8s -n thunderbolt -f my-values.yaml
 helm rollback thunderbolt -n thunderbolt
 ```
 

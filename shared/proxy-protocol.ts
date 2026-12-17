@@ -16,8 +16,19 @@ export const targetUrlHeader = 'X-Proxy-Target-Url'
 /** Caller header opting in/out of redirect following (`true` | `false`). */
 export const followRedirectsHeader = 'X-Proxy-Follow-Redirects'
 
+/** Caller header naming an org MCP server by id. The backend then sends the request to that server's
+ *  stored URL, with its key, and never follows a redirect. An outer-hop header: never sent upstream. */
+export const orgMcpServerHeader = 'X-Proxy-Org-Mcp-Server'
+
 /** Response header echoing the final hop URL after redirect following. */
 export const finalUrlHeader = 'X-Proxy-Final-Url'
+
+/**
+ * Response header on a proxy error the target caused rather than the proxy: its host does not exist, it is
+ * a blocked address, or its redirects run past the hop limit. Callers can tell these from the proxy's own
+ * errors (a rate limit, an expired session), which carry neither this nor `X-Proxy-Final-Url`.
+ */
+export const targetErrorHeader = 'X-Proxy-Target-Error'
 
 /** Symmetric prefix wrapping caller and upstream headers across the proxy boundary.
  *  Stored lower-case for header comparisons; outbound writes use the canonical

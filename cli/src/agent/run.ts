@@ -21,11 +21,14 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionOutcome } from '../ui/render.ts'
+import { sanitizeTerminalText } from './terminal-text.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
+import { trackSessionProgress } from '../update/session-progress.ts'
+import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import { createHarnessRuntime } from './harness.ts'
 import { attachPermissionGate, choosePermissionMode, type PermissionMode } from './permissions.ts'
 import type { CommandSyntaxRunConfig } from './types.ts'
@@ -95,6 +98,11 @@ export const bootstrapBeforeHarness = async (
   if (!terminal.interactive) {
     throw new Error('Run thunderbolt in a terminal to choose a provider before starting inference.')
   }
+  // The profile chosen below doesn't exist yet, so the flag would have nothing to
+  // override; the setup asks for an OpenAI-compatible model's window instead.
+  if (config.selection.contextWindow !== undefined) {
+    throw new Error('--context-window needs a provider profile. Run thunderbolt without it to set one up first.')
+  }
 
   const outcome = await manager(io, runtime, 'first-run', terminal.signal)
   if (outcome.kind === 'switch') return commitBootstrapSwitch(config, outcome, runtime, terminal)
@@ -152,6 +160,12 @@ export const applyCommandOutcome = async (
   return null
 }
 
+/** Surfaces a backend version rejection that ended a turn without throwing (the SDK resolves it). */
+const throwIfAppVersionRejected = (): void => {
+  const rejection = appVersionRejection()
+  if (rejection) throw rejection
+}
+
 /** Formats an interactive error without retaining a failed prompt for replay. */
 const interactiveError = (error: Error): string => `Error: ${sanitizeTerminalText(error.message)}\n`
 
@@ -199,13 +213,22 @@ const runPlainRepl = async (
   manager: typeof runProviderManager,
 ): Promise<void> => {
   const { signal } = terminal
-  const router = createCommandRouter(
-    (mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId),
-    async () => {
+  const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
+    permissions: async () => {
       permissionState.mode = await choosePermissionMode(managerIO, permissionState.mode)
       return { kind: 'handled' }
     },
-  )
+    compact: async (instructions) => {
+      // A clean cancel resolves null, so a rejection is a real failure even
+      // when it raced Ctrl+C, and the loop's catch drops errors once cancelled.
+      try {
+        terminal.write(`${await formatCompactionOutcome(harness.compact(instructions))}\n`)
+      } catch (error) {
+        terminal.write(interactiveError(toError(error)))
+      }
+      return { kind: 'handled' }
+    },
+  })
   const cancellation = abortOnSignal(harness, signal)
   try {
     while (true) {
@@ -218,8 +241,11 @@ const runPlainRepl = async (
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
         if (outcome.kind === 'exit') return
         await applyCommandOutcome(outcome, runtime, harness, { signal })
+        throwIfAppVersionRejected()
       } catch (error) {
         if (signal.aborted) return
+        // Leave the REPL so the entrypoint can offer the update.
+        if (findAppVersionRejection(error)) throw error
         terminal.write(interactiveError(toError(error)))
       }
     }
@@ -247,6 +273,7 @@ const runTuiSession = async (
           dependencies.runProviderManager,
         )
         const connectedHarness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+        trackSessionProgress(connectedHarness)
         harness = connectedHarness
         return { harness: connectedHarness, model: bootstrapped.binding.wireModel }
       },
@@ -281,11 +308,12 @@ const runPlainSession = async (
     )
 
     harness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+    trackSessionProgress(harness)
     const permissionState: PermissionModeState = {
       mode: bootstrapped.config.yolo ? 'yolo' : 'ask',
     }
 
-    dependencies.attachRenderer(harness)
+    dependencies.attachRenderer(harness, () => runtime.snapshot().thunderbolt.status)
     dependencies.attachPermissionGate(harness, { getMode: () => permissionState.mode, ask: terminal.ask })
     if (bootstrapped.config.mode === 'oneshot') {
       const result = await promptOneShot(harness, bootstrapped.config.prompt, terminal.signal)
@@ -293,7 +321,10 @@ const runPlainSession = async (
         dependencies.setExitCode(130)
         return
       }
-      if (result.stopReason === 'error') dependencies.setExitCode(1)
+      if (result.stopReason === 'error') {
+        throwIfAppVersionRejected()
+        dependencies.setExitCode(1)
+      }
       terminal.write('\n')
       return
     }

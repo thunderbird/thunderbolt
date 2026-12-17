@@ -13,11 +13,23 @@ import { createOidcConfigRoutes } from '@/auth/oidc'
 import { createSsoDesktopCallbackRoutes } from '@/auth/sso-desktop-callback'
 import { createStandaloneLogger } from '@/config/logger'
 import { createCorsMiddleware } from '@/config/cors'
+import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
 import { runMigrations } from '@/db/client'
+import { reencryptStoredSecrets } from '@/db/reencrypt-secrets'
+import { createAdminPassRoutes } from '@/identity/admin-pass-routes'
+import { createClientAuditRoutes } from '@/identity/audit/client-routes'
+import { createAuditRequestContext } from '@/identity/audit/request-context'
+import { createInvitationRoutes } from '@/identity/invitations/routes'
+import { ensureImplicitOrganization } from '@/identity/organization'
+import { resumeScimRetirements } from '@/identity/scim/connections'
+import { createAuth } from '@/auth/auth'
+import { ensureEnvSsoConnection } from '@/identity/sso-connections'
+import { createSsoRoutes } from '@/identity/sso-routes'
+import { releaseOpenHolds } from '@/inference/managed-request'
 import { createInferenceRoutes } from '@/inference/routes'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
-import { deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
+import { deleteEnvelopesOfRevokedDevices, deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
 import { sweepIdleAnonymousUsers } from '@/auth/idle-anonymous-users'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
@@ -28,6 +40,12 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
+import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
+import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
+import { createDeploymentConnectionReader } from '@/org/deployment-connections'
+import { importDeploymentProviders } from '@/org/deployment-import'
+import { seedOrgModels } from '@/org/seed-models'
+import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
 import { createObservabilityRecorder } from '@/proxy/observability'
@@ -41,11 +59,12 @@ import { createWaitlistRoutes } from '@/waitlist/routes'
 import { createAccountRoutes } from '@/api/account'
 import { createAgentsRoutes } from '@/agents'
 import { createHaystackRoutes } from '@/haystack'
-import { createHostedAgentRoutes } from '@/hosted-agent/routes'
+import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
 import { createSafeFetch } from '@/utils/url-validation'
 import { createEncryptionRoutes } from '@/api/encryption'
+import { createDeviceApprovalSessionRoutes } from '@/api/device-approval-sessions'
 import { createMiniAppRoutes } from '@/api/mini-apps'
 import { createPowerSyncRoutes } from '@/api/powersync'
 import { createDebugTranscriptsIntakeRoutes, ensureSelfDebugTranscriptClient } from '@/api/debug-transcripts-intake'
@@ -69,7 +88,6 @@ export const createApp = async (deps?: AppDeps) => {
   }
 
   await ensureSelfDebugTranscriptClient(database, settings)
-
   const app = new Elysia({
     prefix: '/v1',
   })
@@ -95,12 +113,10 @@ export const createApp = async (deps?: AppDeps) => {
 
   const rateLimitSettings = { enabled: settings.rateLimitEnabled }
   const ipRateLimitSettings = { ...rateLimitSettings, trustedProxy: settings.trustedProxy }
-  // Public token relays always enforce their IP budget, even when optional API limits are disabled.
-  const integrationOAuthRateLimit = createIpTierRateLimit(
-    database,
-    { ...ipRateLimitSettings, enabled: true },
-    'integration-oauth',
-  )
+  // Public token relays always enforce their limits, even when
+  // optional API limits are disabled.
+  const alwaysOnIpRateLimitSettings = { ...ipRateLimitSettings, enabled: true }
+  const integrationOAuthRateLimit = createIpTierRateLimit(database, alwaysOnIpRateLimitSettings, 'integration-oauth')
   const proRateLimit = createUserTierRateLimit(database, rateLimitSettings, 'pro')
   const inferenceRateLimit = createUserTierRateLimit(database, rateLimitSettings, 'inference')
   // Sizes both the anonymous sign-in bucket and the captcha challenge bucket: every anonymous
@@ -118,6 +134,7 @@ export const createApp = async (deps?: AppDeps) => {
   const auth = deps?.auth ?? createdAuth
 
   const appLogger = createStandaloneLogger(settings)
+  const deploymentConnections = deps?.deploymentConnections ?? createDeploymentConnectionReader(database, appLogger)
 
   // Build the production observability recorder unless tests injected their own.
   // Proxy events go to Pino + OTel only — not PostHog (proxy traffic is infra
@@ -132,6 +149,7 @@ export const createApp = async (deps?: AppDeps) => {
     configuredApp
       .use(createCorsMiddleware(settings))
       .use(createHttpLoggingMiddleware(appLogger, settings.trustedProxy))
+      .use(createAuditRequestContext())
       .use(createAppVersionMiddleware(settings))
       .use(createErrorHandlingMiddleware())
       // Auth routes (mounted at /api/auth/*)
@@ -146,12 +164,13 @@ export const createApp = async (deps?: AppDeps) => {
       )
       // Mount route groups
       .use(createMainRoutes(auth, fetchFn))
-      .use(createHealthRoutes({ settings, database, fetchFn, logger: appLogger }))
+      .use(createHealthRoutes({ settings, database, deploymentConnections, fetchFn, logger: appLogger }))
       .use(createGoogleAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createMicrosoftAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createOidcConfigRoutes())
       .use(createSsoDesktopCallbackRoutes(settings, fetchFn))
-      .use(createProToolsRoutes(auth, proRateLimit))
+      .use(createSsoRoutes({ settings, database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
+      .use(createProToolsRoutes(auth, proRateLimit, deploymentConnections, appLogger))
       .use(
         createUniversalProxyRoutes({
           auth,
@@ -159,12 +178,14 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           observability: proxyObservability,
           dnsLookup: deps?.dnsLookup,
+          resolveOrgMcp: createOrgMcpProxyResolver(auth, database),
         }),
       )
       .use(
         createTinfoilRoutes({
           auth,
           database,
+          deploymentConnections,
           // Keep the route's own transport by default: it reads the HTTP trailers that Bun's `fetch` drops.
           fetchFn: deps?.fetchFn,
           logger: appLogger,
@@ -178,15 +199,32 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
+          targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
-      .use(createSearchRoutes(auth, proRateLimit, { exaClient: deps?.searchExaClient }))
-      .use(createPreviewRoutes({ auth, fetchFn, rateLimit: proRateLimit, dnsLookup: deps?.dnsLookup }))
+      .use(
+        createSearchRoutes(auth, proRateLimit, {
+          exaClient: deps?.searchExaClient,
+          deploymentConnections,
+          log: appLogger,
+        }),
+      )
+      .use(
+        createPreviewRoutes({
+          auth,
+          fetchFn,
+          rateLimit: proRateLimit,
+          dnsLookup: deps?.dnsLookup,
+          fetchTimeoutMs: deps?.previewFetchTimeoutMs,
+        }),
+      )
       .use(
         createInferenceRoutes({
           auth,
           database,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
+          dnsLookup: deps?.dnsLookup,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
@@ -196,12 +234,13 @@ export const createApp = async (deps?: AppDeps) => {
           auth,
           database,
           settings,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
       )
-      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets))
+      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets, database, auth))
       .use(
         createDebugTranscriptsRoutes({
           auth,
@@ -231,9 +270,23 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createPowerSyncRoutes(auth, settings, database))
       .use(createMiniAppRoutes(auth, settings))
       .use(createEncryptionRoutes(auth, database, settings))
+      .use(createDeviceApprovalSessionRoutes(auth, database))
       .use(createAccountRoutes(auth, settings, database))
+      .use(createClientAuditRoutes(auth, database))
+      // The admin API itself runs on the admin server (`admin-server.ts`); this only mints its pass.
+      .use(settings.adminApiUrl ? createAdminPassRoutes({ auth, database, settings }) : new Elysia())
+      .use(createOrgMemberRoutes(auth, database))
+      .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
-      .use(createHaystackRoutes(settings, auth, { fetchFn }))
+      .use(
+        createHaystackRoutes({
+          settings,
+          auth,
+          database,
+          deploymentConnections,
+          deps: { fetchFn, dnsLookup: deps?.dnsLookup },
+        }),
+      )
   )
 }
 
@@ -246,7 +299,6 @@ const brandingStartupWaitMs = 15_000
 const startServer = async () => {
   const settings = getSettings()
   const log = createStandaloneLogger(settings)
-  const tinfoilKeepWarm = createTinfoilKeepWarm(settings, { logger: log })
 
   // Set up logging
   log.info('Starting Thunderbolt Server...')
@@ -263,6 +315,17 @@ const startServer = async () => {
   try {
     // Run PGLite migrations before creating the app (no-op for Postgres)
     await runMigrations()
+    // The access check refuses users without a membership, so the implicit org and the
+    // existing users' memberships must exist before the first request.
+    const { db: bootDb } = await import('@/db/client')
+    await ensureImplicitOrganization(bootDb)
+    // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
+    await reencryptStoredSecrets(bootDb, log)
+    await ensureEnvSsoConnection(bootDb, settings)
+    await importDeploymentProviders(bootDb, settings, log)
+    await seedOrgModels(bootDb)
+    await assertHostedAgentProvider(bootDb, settings)
+    const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 
     // Downloads the operator's fonts and logos before the server takes traffic, so
     // a pod that joins a rolling deploy serves them from its first /config: a
@@ -283,12 +346,14 @@ const startServer = async () => {
     const app = await createApp({ brandingAssets })
 
     // Periodically purge expired/consumed E2EE challenge nonces (plan Track A A7), expired
-    // solved captcha challenges and idle anonymous users. There is no cron infra, so a startup
+    // solved captcha challenges and idle anonymous users, and resume SCIM connection retirements
+    // a restart interrupted. There is no cron infra, so a startup
     // sweep plus an hourly interval keeps these tables bounded (nonces have a ~5-minute TTL,
     // captcha challenges ALTCHA_TTL_SECS, anonymous users ANONYMOUS_USER_IDLE_DAYS). The db is
     // lazily imported to preserve the "no db init at module load" invariant that keeps tests/CI
     // clean.
     const { db: sweepDb } = await import('@/db/client')
+    const scimRetirementAuth = createAuth(sweepDb)
     const sweepExpiredRows = async () => {
       try {
         await deleteExpiredOrConsumedNonces(sweepDb)
@@ -301,24 +366,34 @@ const startServer = async () => {
         log.error({ err }, 'Failed to sweep expired captcha challenges')
       }
       await sweepIdleAnonymousUsers(sweepDb, settings, log)
+      try {
+        await deleteEnvelopesOfRevokedDevices(sweepDb)
+      } catch (err) {
+        log.error({ err }, 'Failed to sweep envelopes of revoked devices')
+      }
+      try {
+        await resumeScimRetirements(scimRetirementAuth)
+      } catch (err) {
+        log.error({ err }, 'Failed to resume SCIM connection retirements')
+      }
+      try {
+        // Seals plaintext that an instance of the previous release wrote during a rolling deploy.
+        await reencryptStoredSecrets(sweepDb, log)
+      } catch (err) {
+        log.error({ err }, 'Failed to re-encrypt stored secrets')
+      }
     }
     void sweepExpiredRows()
     const sweepTimer = setInterval(() => void sweepExpiredRows(), 60 * 60 * 1000)
 
-    const hostname = process.env.HOST
-      ? process.env.HOST
-      : process.env.NODE_ENV === 'production'
-        ? '0.0.0.0'
-        : 'localhost'
+    const hostname = listenHostname()
 
     app.listen(
       {
         hostname,
         port: settings.port,
         reusePort: process.env.NODE_ENV === 'production',
-        // Must stay strictly above the ALB idle timeout (60s) — see deploy/pulumi; Bun cap is 255.
-        // If the server closes first, the ALB reuses a dead connection and returns 502.
-        idleTimeout: 120,
+        idleTimeout: serverIdleTimeoutSecs,
       },
       () => {
         log.info(
@@ -329,7 +404,7 @@ const startServer = async () => {
           },
           '🦊 Elysia server started',
         )
-        tinfoilKeepWarm.start()
+        void tinfoilKeepWarm.start()
 
         if (settings.swaggerEnabled) {
           log.info(
@@ -343,19 +418,20 @@ const startServer = async () => {
     )
 
     // Graceful shutdown
-    process.on('SIGINT', async () => {
+    const shutDown = async (signal: 'SIGINT' | 'SIGTERM') => {
       tinfoilKeepWarm.stop()
       clearInterval(sweepTimer)
-      log.info('Received SIGINT, shutting down gracefully...')
+      log.info(`Received ${signal}, shutting down gracefully...`)
+      // The managed requests still running die with the process before their usage arrives.
+      try {
+        await releaseOpenHolds(sweepDb)
+      } catch (err) {
+        log.error({ err }, 'Failed to release open inference holds')
+      }
       process.exit(0)
-    })
-
-    process.on('SIGTERM', async () => {
-      tinfoilKeepWarm.stop()
-      clearInterval(sweepTimer)
-      log.info('Received SIGTERM, shutting down gracefully...')
-      process.exit(0)
-    })
+    }
+    process.on('SIGINT', () => shutDown('SIGINT'))
+    process.on('SIGTERM', () => shutDown('SIGTERM'))
   } catch (error) {
     log.error({ err: error }, 'Failed to start server')
     process.exit(1)

@@ -286,6 +286,29 @@ describe('buildDebugTranscriptPayload', () => {
     ])
   })
 
+  it('keeps an ask widget’s hidden answer turn, flagged', () => {
+    const payload = buildDebugTranscriptPayload({
+      threadId: 'thread-1',
+      messages: [
+        { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Quiz me' }] },
+        { id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: 'Question' }] },
+        { id: 'answers', role: 'user', parts: [{ type: 'text', text: 'SMTP' }], metadata: { askAnswers: true } },
+        { id: 'feedback', role: 'assistant', parts: [{ type: 'text', text: 'Right' }] },
+      ],
+      authSession: null,
+      appVersion: '1.2.3',
+      platform: 'web',
+      capturedAt: '2026-08-18T12:00:00.000Z',
+    })
+
+    expect(
+      payload.turns.map(({ userMessageId, userPrompt, askAnswers }) => ({ userMessageId, userPrompt, askAnswers })),
+    ).toEqual([
+      { userMessageId: 'user-1', userPrompt: { text: 'Quiz me', timestamp: null }, askAnswers: undefined },
+      { userMessageId: 'answers', userPrompt: { text: 'SMTP', timestamp: null }, askAnswers: true },
+    ])
+  })
+
   it('sanitizes the assembled payload before returning it', () => {
     const payload = buildDebugTranscriptPayload({
       threadId: 'thread-1',
@@ -336,5 +359,68 @@ describe('buildDebugTranscriptPayload', () => {
       authSession: { user: { id: 'anon-id', email: 'anon@example.com', isAnonymous: true } },
     })
     expect(payload.identity).toEqual({ userId: null, email: null })
+  })
+})
+
+it('redacts credentials in captured system prompts and failures before upload', () => {
+  clearDebugTranscriptRecorder()
+  setDebugTranscriptCaptureEnabled(true)
+  try {
+    const secret = crypto.randomUUID()
+    const text = `Ordinary context {"client_secret":"${secret}"}`
+    beginDebugTranscriptTurn({
+      threadId: 'captured-thread',
+      traceId: 'captured-trace',
+      engine: 'pi',
+      model: { id: 'model-1', name: 'Model', provider: 'test' },
+      agentId: 'built-in',
+      userMessageId: 'm1',
+    })
+    recordDebugTranscriptSystemPrompts('captured-thread', 'captured-trace', [text])
+    recordDebugTranscriptFailure('captured-thread', 'captured-trace', { errorClass: 'ProviderError', message: text })
+    const payload = buildDebugTranscriptPayload({
+      threadId: 'captured-thread',
+      authSession: null,
+      appVersion: '1',
+      platform: 'web',
+      messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Ordinary question' }] }],
+    })
+    expect(JSON.stringify(payload).includes(secret)).toBe(false)
+    expect(payload.turns[0]?.systemPrompts[0]?.text).toBe('Ordinary context {"client_secret":"[redacted]"}')
+    expect(payload.turns[0]?.failures[0]?.message).toBe('Ordinary context {"client_secret":"[redacted]"}')
+  } finally {
+    clearDebugTranscriptRecorder()
+    setDebugTranscriptCaptureEnabled(false)
+  }
+})
+
+describe('buildDebugTranscriptPayload default appVersion', () => {
+  const env = import.meta.env as Record<string, unknown>
+  let savedVersion: unknown
+
+  beforeEach(() => {
+    savedVersion = env.VITE_APP_VERSION
+  })
+
+  afterEach(() => {
+    // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+    if (savedVersion === undefined) {
+      delete env.VITE_APP_VERSION
+      return
+    }
+    env.VITE_APP_VERSION = savedVersion
+  })
+
+  const capturedVersion = () =>
+    buildDebugTranscriptPayload({ threadId: 't', messages: [], authSession: null }).capture.appVersion
+
+  it('records the build version', () => {
+    env.VITE_APP_VERSION = '4.5.6'
+    expect(capturedVersion()).toBe('4.5.6')
+  })
+
+  it('records unknown rather than a stringified undefined', () => {
+    env.VITE_APP_VERSION = 'undefined'
+    expect(capturedVersion()).toBe('unknown')
   })
 })

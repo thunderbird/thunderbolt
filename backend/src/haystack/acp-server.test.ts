@@ -20,20 +20,23 @@
  *  - Cancellation aborts both the upstream stream and the prompt response.
  */
 
-import type { Settings } from '@/config/settings'
 import { AGENT_METHODS, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'bun:test'
-import { HaystackAcpServer } from './acp-server'
+import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
+import type { HaystackSearchSession } from './types'
 
-const buildSettings = (overrides: Partial<Settings> = {}): Settings =>
-  ({
-    haystackBaseUrl: 'https://haystack.test',
-    haystackApiKey: 'test-key',
-    haystackWorkspace: 'ws-test',
-    haystackPipelines: '',
-    logLevel: 'INFO',
-    ...overrides,
-  }) as Settings
+const buildUpstream = (overrides: Partial<HaystackUpstream> = {}): HaystackUpstream => ({
+  baseUrl: 'https://haystack.test/',
+  apiKey: 'test-key',
+  workspace: 'ws-test',
+  ...overrides,
+})
+
+const testWorkspaceUrl = 'https://haystack.test/api/v1/workspaces/ws-test'
+
+/** The SSRF guard pins each dial to the resolved address; the harness maps it back to the host for assertions. */
+const stubAddress = '93.184.216.34'
+const stubDnsLookup = async () => [{ address: stubAddress, family: 4 }]
 
 /** Encode events as Deepset SSE frames and wrap them in a Response body. */
 const sseResponse = (frames: Array<Record<string, unknown> | '[DONE]'>): Response => {
@@ -70,8 +73,9 @@ const buildServer = (opts: {
   pipelineId?: string
   pipelineName?: string
   supportsFiles?: boolean
-  settings?: Partial<Settings>
-  persistentSearchSessions?: Map<string, string>
+  upstreamConnection?: Partial<HaystackUpstream>
+  loadUpstream?: () => Promise<HaystackUpstream>
+  persistentSearchSessions?: Map<string, HaystackSearchSession>
 }) => {
   const sent: string[] = []
   const captures: Captured[] = []
@@ -93,7 +97,7 @@ const buildServer = (opts: {
     }
     captures.push({
       method: init?.method,
-      url: input.toString(),
+      url: input.toString().replace(stubAddress, 'haystack.test'),
       // JSON bodies are parsed for easy assertions; multipart (FormData)
       // uploads are kept as-is so the harness doesn't choke on a non-JSON body.
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
@@ -110,12 +114,13 @@ const buildServer = (opts: {
     pipelineId: opts.pipelineId ?? 'pipe-uuid-1',
     pipelineName: opts.pipelineName ?? 'pipe-slug-1',
     supportsFiles: opts.supportsFiles,
-    settings: buildSettings(opts.settings),
+    loadUpstream: opts.loadUpstream ?? (async () => buildUpstream(opts.upstreamConnection)),
     deps: {
       fetchFn: wrappedFetch,
+      dnsLookup: stubDnsLookup,
       generateSessionId: idQueue.length > 0 ? () => idQueue.shift() ?? crypto.randomUUID() : undefined,
       retryBaseDelayMs: 0,
-      persistentSearchSessions: opts.persistentSearchSessions ?? new Map<string, string>(),
+      persistentSearchSessions: opts.persistentSearchSessions ?? new Map<string, HaystackSearchSession>(),
     },
   })
   return { server, sent, captures }
@@ -136,6 +141,15 @@ const sessionUpdates = (sent: string[]): CapturedSessionUpdate[] =>
 const findResponse = (sent: string[], id: string | number) => sent.map((s) => JSON.parse(s)).find((m) => m.id === id)
 
 /** Build a happy-path upstream: first call is search_sessions, then chat-stream. */
+/** Answers each workspace's `search_sessions` with `sess-<workspace>` and every chat with an empty stream. */
+const workspaceSessionUpstream: Upstream = async (input) => {
+  const url = input.toString()
+  if (url.endsWith('/search_sessions')) {
+    return jsonResponse(200, { search_session_id: `sess-${url.split('/')[6]}` })
+  }
+  return sseResponse(['[DONE]'])
+}
+
 const happyUpstream = (chatFrames: Array<Record<string, unknown> | '[DONE]'>): Upstream => {
   let call = 0
   return (input) => {
@@ -151,6 +165,15 @@ const happyUpstream = (chatFrames: Array<Record<string, unknown> | '[DONE]'>): U
 }
 
 describe('HaystackAcpServer', () => {
+  it('rejects deep JSON reparsed from text before echoing an attacker-controlled id', async () => {
+    const { server, sent } = buildServer({ upstream: async () => jsonResponse(200, {}) })
+    const id = '['.repeat(256) + '0' + ']'.repeat(256)
+    await server.handleMessage(' {"jsonrpc":"2.0","method":"initialize","id":' + id + '}')
+    const reply = JSON.parse(sent[0])
+    expect(reply.error?.code).toBe(-32600)
+    expect(reply.id).toBeNull()
+  })
+
   it('replies to initialize advertising loadSession + plaintext-only prompt capabilities', async () => {
     const { server, sent } = buildServer({ upstream: () => Promise.resolve(sseResponse(['[DONE]'])) })
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.initialize }))
@@ -207,6 +230,76 @@ describe('HaystackAcpServer', () => {
     const updates = sessionUpdates(sent)
     expect(updates.map((u) => u.update.content.text)).toEqual(['Hello ', 'world'])
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
+  })
+
+  it("reads the connection once per turn, so a turn never pairs one connection's URL with another's key", async () => {
+    const connections = [
+      buildUpstream({ workspace: 'ws-a', apiKey: 'key-a' }),
+      buildUpstream({ workspace: 'ws-b', apiKey: 'key-b' }),
+    ]
+    let reads = 0
+    const { server, captures } = buildServer({
+      upstream: workspaceSessionUpstream,
+      sessionIds: ['ses-switch'],
+      loadUpstream: async () => connections[Math.min(reads++, 1)],
+    })
+    const prompt = (id: number) =>
+      server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-switch', prompt: [{ type: 'text', text: 'Hi' }] },
+        }),
+      )
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await prompt(2)
+    await prompt(3)
+
+    expect(captures.map(({ url, headers }) => [url?.split('/')[6], headers?.authorization])).toEqual([
+      ['ws-a', 'Bearer key-a'],
+      ['ws-a', 'Bearer key-a'],
+      ['ws-b', 'Bearer key-b'],
+      ['ws-b', 'Bearer key-b'],
+    ])
+  })
+
+  it('starts a new search session when the connection moves to another workspace URL', async () => {
+    const persistentSearchSessions = new Map<string, HaystackSearchSession>()
+    const connections = [buildUpstream({ workspace: 'ws-a' }), buildUpstream({ workspace: 'ws-b' })]
+    let reads = 0
+    const { server, captures } = buildServer({
+      upstream: workspaceSessionUpstream,
+      sessionIds: ['ses-move'],
+      loadUpstream: async () => connections[Math.min(reads++, 1)],
+      persistentSearchSessions,
+    })
+    const prompt = (id: number) =>
+      server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-move', prompt: [{ type: 'text', text: 'Hi' }] },
+        }),
+      )
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await prompt(2)
+    await prompt(3)
+    await prompt(4)
+
+    const chats = captures.filter(({ url }) => url?.endsWith('/chat-stream'))
+    expect(chats.map(({ body }) => (body as { search_session_id: string }).search_session_id)).toEqual([
+      'sess-ws-a',
+      'sess-ws-b',
+      'sess-ws-b',
+    ])
+    expect(persistentSearchSessions.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-move']))).toEqual({
+      id: 'sess-ws-b',
+      workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-b',
+    })
   })
 
   it('retries a transient 503 (cold pipeline) on chat-stream until it warms up', async () => {
@@ -523,7 +616,7 @@ describe('HaystackAcpServer', () => {
   })
 
   it('resumes a session on a new server instance via session/load using the persistent map', async () => {
-    const persistentMap = new Map<string, string>()
+    const persistentMap = new Map<string, HaystackSearchSession>()
     const upstream: Upstream = (input, init) => {
       const url = input.toString()
       if (url.endsWith('/search_sessions')) {
@@ -552,7 +645,10 @@ describe('HaystackAcpServer', () => {
       }),
     )
     first.server.dispose()
-    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-persist']))).toBe('sess-persisted')
+    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-persist']))).toEqual({
+      id: 'sess-persisted',
+      workspaceUrl: testWorkspaceUrl,
+    })
 
     // Second socket: a brand-new server with the same persistent map.
     // session/load restores the session and the next prompt skips the
@@ -587,7 +683,10 @@ describe('HaystackAcpServer', () => {
   for (const mismatch of [{ userId: 'user-2' }, { pipelineId: 'other-pipeline' }]) {
     it(`refuses a persisted session owned by another ${'userId' in mismatch ? 'user' : 'pipeline'}`, async () => {
       const persistentSearchSessions = new Map([
-        [JSON.stringify(['user-1', 'pipe-uuid-1', 'private-session']), 'private-upstream-session'],
+        [
+          JSON.stringify(['user-1', 'pipe-uuid-1', 'private-session']),
+          { id: 'private-upstream-session', workspaceUrl: testWorkspaceUrl },
+        ],
       ])
       const { server, sent, captures } = buildServer({
         ...mismatch,
@@ -658,7 +757,7 @@ describe('HaystackAcpServer', () => {
   it('returns resourceNotFound when session/load is called with an unknown id', async () => {
     const { server, sent } = buildServer({
       upstream: () => Promise.reject(new Error('upstream should not be called')),
-      persistentSearchSessions: new Map<string, string>(),
+      persistentSearchSessions: new Map<string, HaystackSearchSession>(),
     })
 
     await server.handleMessage(
@@ -689,7 +788,7 @@ describe('HaystackAcpServer', () => {
       upstream,
       supportsFiles: true,
       pipelineName: 'map-pipeline',
-      persistentSearchSessions: new Map<string, string>(),
+      persistentSearchSessions: new Map<string, HaystackSearchSession>(),
     })
 
     await server.handleMessage(
@@ -720,9 +819,9 @@ describe('HaystackAcpServer', () => {
     // cheap and the assertion focused on eviction order rather than absolute
     // size — we just need to prove inserting a new id removes the oldest.
     const cap = 1000
-    const persistentMap = new Map<string, string>()
+    const persistentMap = new Map<string, HaystackSearchSession>()
     for (let i = 0; i < cap; i++) {
-      persistentMap.set(`stale-${i}`, `search-${i}`)
+      persistentMap.set(`stale-${i}`, { id: `search-${i}`, workspaceUrl: testWorkspaceUrl })
     }
 
     const upstream: Upstream = (input) => {
@@ -750,7 +849,10 @@ describe('HaystackAcpServer', () => {
 
     expect(persistentMap.size).toBe(cap)
     expect(persistentMap.has('stale-0')).toBe(false)
-    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-fresh']))).toBe('sess-fresh')
+    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-fresh']))).toEqual({
+      id: 'sess-fresh',
+      workspaceUrl: testWorkspaceUrl,
+    })
   })
 
   it('advertises embeddedContext on initialize when the pipeline supports files', async () => {

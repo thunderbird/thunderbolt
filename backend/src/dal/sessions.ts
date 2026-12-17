@@ -34,6 +34,16 @@ export const getActivePersistedSession = async (database: QueryableDatabase, raw
   return rows[0] ?? null
 }
 
+/** The owner of an unexpired persisted session, by its id, or null. */
+export const getActiveSessionOwner = async (database: QueryableDatabase, sessionId: string) => {
+  const rows = await database
+    .select({ userId: session.userId })
+    .from(session)
+    .where(and(eq(session.id, sessionId), gt(session.expiresAt, new Date())))
+    .limit(1)
+  return rows[0]?.userId ?? null
+}
+
 /** Bind a session, optionally replacing the marker reserved for CLI account registration. */
 const bindSessionToDevice = async (
   database: QueryableDatabase,

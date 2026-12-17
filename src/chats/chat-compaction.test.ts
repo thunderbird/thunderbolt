@@ -18,6 +18,7 @@ import type { AgentAdapter } from '@/types/acp'
 import type { CompactionCheckpoint } from '@shared/agent-core'
 import { createChatInstance } from './chat-instance'
 import { useChatStore } from './chat-store'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { stoppedReplyMarker } from '@shared/agent-core/stopped-reply'
 import type { ChatInit } from 'ai'
 import { getClock } from '@/testing-library'
@@ -246,7 +247,7 @@ describe('chat compaction control', () => {
     expect(f.instance.messages.slice(-2)).toEqual(pending)
     expect(f.saved.mock.calls[0][0].messages[0].id).toBe('assistant')
     f.instance.messages = pending
-    await expect(f.instance.compactContext()).rejects.toThrow('Nothing to compact')
+    await expect(f.instance.compactContext()).rejects.toThrow(NothingToCompactError)
     expect(f.adapterCompact).toHaveBeenCalledTimes(1)
   })
 
@@ -351,7 +352,7 @@ describe('chat compaction control', () => {
     expect(useChatStore.getState().sessions.get('chat')?.compactionStatus).toBe('idle')
   })
 
-  it('rejects compaction while generating and refuses an incompatible confidentiality model', async () => {
+  it('rejects compaction while generating and allows any available model regardless of legacy privacy', async () => {
     const f = fixture()
     Object.assign(f.instance, { status: 'streaming' })
     await expect(f.instance.compactContext()).rejects.toThrow('current response')
@@ -360,7 +361,7 @@ describe('chat compaction control', () => {
       chatThread: createMockChatThread({ isEncrypted: 1 }),
       selectedModel: createMockModel({ isConfidential: 0 }),
     })
-    await expect(f.instance.compactContext()).rejects.toThrow('confidentiality')
-    expect(f.adapterCompact).not.toHaveBeenCalled()
+    await f.instance.compactContext()
+    expect(f.adapterCompact).toHaveBeenCalledTimes(1)
   })
 })

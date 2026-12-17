@@ -6,10 +6,12 @@ import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { createModels } from '@earendil-works/pi-ai'
 import { AttestationError } from '@tinfoilsh/verifier'
 import { SecureClient } from 'tinfoil'
-import { defaultModelGlm53, defaultModelDeepSeekV41Flash, type SharedModel } from '../../../shared/defaults/models.ts'
+import { defaultModelGlm53, defaultModelDeepSeekV41Flash } from '../../../shared/defaults/models.ts'
+import { type SharedModel } from '../../../shared/models.ts'
 import { inferenceModelHeader } from '../../../shared/inference-usage.ts'
 import { noReasoningEffort, type ReasoningCapabilities } from '../../../shared/reasoning-effort.ts'
 import { parseTinfoilReasoningCatalog } from '../../../shared/reasoning-effort-catalog.ts'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { ThinkingLevel } from '../agent/types.ts'
 import { cliVersion } from '../version.ts'
@@ -143,6 +145,24 @@ const createRuntime = (binding: PreparedPiBinding, thinking: ThinkingLevel = 'hi
   )
 
 describe('createTinfoilBinding', () => {
+  test('uses the catalog context window and falls back to the shared 128K when it lists none', async () => {
+    const secureClient = secureClientFactory(async () => successfulCompletion())
+    const sized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: 200_000 },
+      createSecureClient: secureClient,
+    })
+    const unsized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: null },
+      createSecureClient: secureClient,
+    })
+
+    expect(sized.piModel.contextWindow).toBe(200_000)
+    expect(unsized.piModel.contextWindow).toBe(128_000)
+    await Promise.all([sized.dispose(), unsized.dispose()])
+  })
+
   test('cancels hanging discovery and disposes the binding created after caller cancellation', async () => {
     const controller = new AbortController()
     const discoveryStarted = Promise.withResolvers<void>()
@@ -361,6 +381,16 @@ describe('createTinfoilBinding', () => {
       code: 'config-invalid',
       message: 'Managed model "unknown-model" has no Pi compatibility metadata.',
     })
+  })
+
+  test('builds a model with no vendor as a generic chat model', async () => {
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, model: 'admin-added-model', vendor: null },
+      createSecureClient: secureClientFactory(() => successfulCompletion()),
+    })
+
+    expect(binding.piModel).toMatchObject({ id: 'admin-added-model', compat: undefined, thinkingLevelMap: undefined })
   })
 
   test('preserves a real Tinfoil stream attestation failure instead of Pi Connection error', async () => {
@@ -621,35 +651,88 @@ describe('createTinfoilBinding', () => {
     }
   })
 
-  test.each([401, 403] as const)(
-    'marks the stored session rejected once after confidential inference %i',
-    async (status) => {
-      const rejected: string[] = []
-      let inferenceRequests = 0
-      const ready = secureClientFactory(() => {
-        inferenceRequests += 1
-        return Response.json({ error: { message: 'session expired' } }, { status })
-      })
-      const binding = await createTinfoilBinding({
-        ...bindingOptions(),
-        createSecureClient: ready,
-        onStoredSessionRejected: async () => {
-          rejected.push('session')
-        },
-      })
-      const runtime = await createRuntime(binding)
-      try {
-        const message = await runtime.prompt('private request')
-        await binding.observePromptError(message)
+  test('marks the stored session rejected once, and finishes before the turn ends, when the backend rejects it', async () => {
+    const events: string[] = []
+    let inferenceRequests = 0
+    const ready = secureClientFactory(() => {
+      inferenceRequests += 1
+      return Response.json({ code: sessionRejectedCode }, { status: 401 })
+    })
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        // A fetch that did not wait for this callback would let the turn end during this macrotask.
+        await new Promise((resolve) => setImmediate(resolve))
+        events.push('session rejected')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    runtime.subscribe((event) => {
+      if (event.type === 'turn_end') events.push('turn end')
+    })
+    try {
+      const message = await runtime.prompt('private request')
 
-        expect(message.stopReason).toBe('error')
-        expect(rejected).toEqual(['session'])
-        expect(inferenceRequests).toBe(1)
-      } finally {
-        await runtime.dispose()
-      }
-    },
-  )
+      expect(message.stopReason).toBe('error')
+      expect(events).toEqual(['session rejected', 'turn end'])
+      expect(inferenceRequests).toBe(1)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test.each([
+    ['a provider 401 the backend relays', 401, { error: { message: 'invalid api key' } }],
+    ['the origin check', 403, { code: 'ORIGIN_NOT_ALLOWED' }],
+  ] as const)('keeps the stored session after %s', async (_case, status, body) => {
+    const rejected: string[] = []
+    const ready = secureClientFactory(() => Response.json(body, { status }))
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        rejected.push('session')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    try {
+      const message = await runtime.prompt('private request')
+
+      expect(message.stopReason).toBe('error')
+      expect(rejected).toEqual([])
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test('a failing rejection callback is logged without retrying the request', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {})
+    let inferenceRequests = 0
+    const ready = secureClientFactory(() => {
+      inferenceRequests += 1
+      return Response.json({ code: sessionRejectedCode }, { status: 401 })
+    })
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        throw new Error('auth store unavailable')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    try {
+      const message = await runtime.prompt('private request')
+
+      expect(message.stopReason).toBe('error')
+      expect(message.errorMessage).toContain('401')
+      expect(inferenceRequests).toBe(1)
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+      await runtime.dispose()
+    }
+  })
 
   test.each([429, 503] as const)('does not reject the stored session for confidential inference %i', async (status) => {
     const rejected: string[] = []

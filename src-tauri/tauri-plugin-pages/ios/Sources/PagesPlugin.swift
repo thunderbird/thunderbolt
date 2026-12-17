@@ -192,7 +192,7 @@ class PagesPlugin: Plugin {
     private weak var host: WKWebView?
     private var pages: [String: Page] = [:]
     private var minimumEpoch: UInt64 = 0
-    private let dataStore = WKWebsiteDataStore.nonPersistent()
+    private var dataStore = WKWebsiteDataStore.nonPersistent()
     private var artifactRuleList: WKContentRuleList?
 
     @objc public override func load(webview: WKWebView) {
@@ -345,6 +345,16 @@ class PagesPlugin: Plugin {
                 guard self.pages[args.label ?? ""] === page else { invoke.reject("Page closed during observation"); return }
                 invoke.resolve(value)
             }
+        }
+    }
+
+    /// Drops every page and swaps in a fresh in-memory store, so cookies and storage never reach the next account.
+    @objc public func clearData(_ invoke: Invoke) {
+        DispatchQueue.main.async {
+            self.pages.values.forEach { $0.close() }
+            self.pages.removeAll()
+            self.dataStore = WKWebsiteDataStore.nonPersistent()
+            invoke.resolve()
         }
     }
 

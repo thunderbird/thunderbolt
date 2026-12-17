@@ -8,14 +8,20 @@ import {
   powersyncDbNameToSchemaKey,
   powersyncPkColumn,
   powersyncTablesByName,
+  modelsTable,
 } from '@/db/powersync-schema'
 import { type PowerSyncTableName, legacyPowerSyncTableNames, powersyncTableNames } from '@shared/powersync-tables'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNull, ne, or } from 'drizzle-orm'
 import type { AnyPgTable } from 'drizzle-orm/pg-core'
 import { bridgeDeviceIdPrefix, cliDeviceIdPrefix } from './devices'
 
 const validTables = new Set<string>(powersyncTableNames)
 const legacyTables = new Set<string>(legacyPowerSyncTableNames)
+const migrationProviders = ['openai', 'custom', 'openrouter', 'anthropic', 'tinfoil', 'otari'] as const
+
+/** Match only providers supported by legacy device-credential migrations. */
+const isMigrationProvider = (provider: string): provider is (typeof migrationProviders)[number] =>
+  migrationProviders.some((candidate) => candidate === provider)
 
 /** DB column names that clients cannot set via PowerSync upload (server-managed fields). */
 const uploadDenyColumns: Partial<Record<PowerSyncTableName, string[]>> = {
@@ -27,8 +33,8 @@ const uploadDenyColumns: Partial<Record<PowerSyncTableName, string[]>> = {
     'approval_pending',
     'app_version',
     // device_type discriminates a bridge from a normal device and drives the account allowlist
-    // (bridges auto-trust same-account peers). Only the bridge-registration route may set it, so a
-    // client can't relabel its own device a 'bridge' via a raw PowerSync upload.
+    // (bridge rows are listed apart and never admitted as peers). Only the bridge-registration
+    // route may set it, so a client can't relabel its own device a 'bridge' via a raw PowerSync upload.
     'device_type',
     // node_id binds a device to a P2P identity — trust-sensitive. Writers are the canary-gated
     // POST /devices/:id/node-id route for trusted-device administration and the session-pinned
@@ -66,6 +72,8 @@ type PowerSyncOperation = {
    * docs/internals/architecture/powersync-account-devices.md — "Create-only writes".
    */
   ifAbsent?: boolean
+  /** Migration-only model link: preserve a remote link, deletion, or provider change. */
+  ifProviderConnectionUnset?: { provider: string }
 }
 
 /** DB column names that use Drizzle timestamp(); JSON sends them as ISO strings, so we convert to Date. */
@@ -79,7 +87,7 @@ const toSchemaRecord = (
   dbRecord: Record<string, unknown>,
   validDbNames: Set<string>,
   dbNameToKey: Record<string, string>,
-): Record<string, unknown> => {
+) => {
   const out: Record<string, unknown> = {}
   for (const [dbName, value] of Object.entries(dbRecord)) {
     if (!validDbNames.has(dbName)) {
@@ -130,6 +138,35 @@ export const applyOperation = async (
   op: PowerSyncOperation,
   userId: string,
 ): Promise<boolean> => {
+  if (op.ifProviderConnectionUnset) {
+    const provider = op.ifProviderConnectionUnset.provider
+    if (
+      op.op !== 'PATCH' ||
+      op.type !== 'models' ||
+      !op.data ||
+      Object.keys(op.data).length !== 1 ||
+      typeof op.data.provider_connection_id !== 'string' ||
+      !op.data.provider_connection_id.trim() ||
+      !isMigrationProvider(provider)
+    ) {
+      return false
+    }
+    await database
+      .update(modelsTable)
+      .set({ providerConnectionId: op.data.provider_connection_id })
+      .where(
+        and(
+          eq(modelsTable.id, op.id),
+          eq(modelsTable.userId, userId),
+          eq(modelsTable.provider, provider),
+          isNull(modelsTable.providerConnectionId),
+          isNull(modelsTable.deletedAt),
+          provider === 'tinfoil' ? or(isNull(modelsTable.isSystem), ne(modelsTable.isSystem, 1)) : undefined,
+        ),
+      )
+    // Losing a migration race is an accepted no-op so PowerSync can apply the remote winner.
+    return true
+  }
   // A table dropped from the synced schema: nothing to apply. Accept so an old
   // client's queued legacy op drains instead of looping on a 400 — same reason
   // as the empty-patch no-op below.
@@ -159,13 +196,13 @@ export const applyOperation = async (
 
   switch (op.op) {
     case 'PUT': {
-      const payload = { ...(op.data ?? {}) } as Record<string, unknown>
+      const payload = { ...(op.data ?? {}) }
       delete payload.id
       delete payload.user_id
       for (const col of uploadDenyColumns[tableName] ?? []) {
         delete payload[col]
       }
-      const rawData: Record<string, unknown> = { ...payload, id: op.id, user_id: userId }
+      const rawData = { ...payload, id: op.id, user_id: userId }
       const schemaValues = toSchemaRecord(rawData, validDbNames, dbNameToKey)
       if (Object.keys(schemaValues).length === 0) {
         return false
@@ -192,7 +229,7 @@ export const applyOperation = async (
       if (!op.data || Object.keys(op.data).length === 0) {
         return true
       }
-      const patchPayload = { ...op.data } as Record<string, unknown>
+      const patchPayload = { ...op.data }
       delete patchPayload.id
       delete patchPayload.user_id
       for (const col of uploadDenyColumns[tableName] ?? []) {

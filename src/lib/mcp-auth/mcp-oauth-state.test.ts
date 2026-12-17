@@ -8,6 +8,7 @@ import {
   abandonedFlowMs,
   clearMcpOAuthState,
   getMcpOAuthState,
+  isIntegrationMcpOAuthCallback,
   isMcpOAuthCallback,
   setMcpOAuthState,
 } from './mcp-oauth-state'
@@ -144,6 +145,28 @@ describe('MCP OAuth state', () => {
     it('does not claim a callback with neither code nor error', () => {
       pendingHandshake()
       expect(isMcpOAuthCallback({ code: null, state: null, error: null })).toBe(false)
+    })
+  })
+
+  describe('handshakes started by a built-in integration', () => {
+    beforeEach(() =>
+      setMcpOAuthState({ serverId: 'google', integration: 'google', stateNonce: 'nonce-xyz', startedAt: Date.now() }),
+    )
+
+    it('leaves their callbacks to the integration routing', () => {
+      expect(isMcpOAuthCallback({ code: 'auth-code', state: 'nonce-xyz', error: null })).toBe(false)
+      expect(isMcpOAuthCallback({ code: null, state: null, error: 'access_denied' })).toBe(false)
+    })
+
+    it('claims them for the integration under the same nonce and error rules', () => {
+      expect(isIntegrationMcpOAuthCallback({ code: 'auth-code', state: 'nonce-xyz', error: null })).toBe(true)
+      expect(isIntegrationMcpOAuthCallback({ code: null, state: null, error: 'access_denied' })).toBe(true)
+      expect(isIntegrationMcpOAuthCallback({ code: 'auth-code', state: 'other', error: null })).toBe(false)
+    })
+
+    it('never claims a user-added server handshake for an integration', () => {
+      setMcpOAuthState({ serverId: 'server-1', integration: null, stateNonce: 'nonce-xyz', startedAt: Date.now() })
+      expect(isIntegrationMcpOAuthCallback({ code: 'auth-code', state: 'nonce-xyz', error: null })).toBe(false)
     })
   })
 })

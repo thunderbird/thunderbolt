@@ -2,20 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { Trans, useLingui } from '@lingui/react/macro'
-import { X } from 'lucide-react'
+import { Trans } from '@lingui/react/macro'
 import { Link } from 'react-router'
 
-import { Button } from '@/components/ui/button'
-import { Combobox } from '@/components/ui/combobox'
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
-import { FormFooter } from '@/components/ui/form-footer'
-import { Input } from '@/components/ui/input'
-import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
-import { StatusCard } from '@/components/ui/status-card'
 import type { Model } from '@/types'
-import { ConnectionTestSection } from './connection-test-section'
-import { SupportsToolsSwitch } from './supports-tools-switch'
+import { EditModelFormView } from './edit-model-form-view'
+import { providerRequiresUrl } from './model-policy'
 import { useEditModelFormState, type EditModelSubmission } from './use-edit-model-form-state'
 
 export type { EditModelSubmission } from './use-edit-model-form-state'
@@ -28,62 +20,30 @@ type EditModelFormProps = {
   submitError: string | null
 }
 
-/** Presentational model edit form driven by useEditModelFormState. */
+/** The member's model edit form: the shared view driven by useEditModelFormState. */
 export const EditModelForm = ({ model, onCancel, onSubmit, isPending, submitError }: EditModelFormProps) => {
-  const { t } = useLingui()
   const state = useEditModelFormState(model)
 
   return (
-    <Form {...state.form}>
-      <form
-        onSubmit={state.form.handleSubmit((values) => onSubmit(state.submissionFor(values)))}
-        className="flex flex-1 flex-col gap-4 pb-2 pt-4"
-      >
-        <FormField
-          control={state.form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                <Trans>Name</Trans>
-              </FormLabel>
-              <FormControl>
-                <Input {...field} className="rounded-lg" />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={state.form.control}
-          name="model"
-          render={({ field }) => (
-            <FormItem className="flex flex-col">
-              <FormLabel>
-                <Trans>Model</Trans>
-              </FormLabel>
-              <FormControl>
-                {state.isCustomModel ? (
-                  <Input {...field} placeholder={t`e.g., gpt-4-turbo-preview`} className="rounded-lg" />
-                ) : (
-                  <Combobox
-                    items={state.modelItems}
-                    value={state.watchedModel}
-                    onValueChange={state.selectModel}
-                    onOpenChange={(open) => open && state.loadCatalog()}
-                    placeholder={t`Select model…`}
-                    searchPlaceholder={t`Search models…`}
-                    emptyMessage={t`No models found.`}
-                    loading={state.isLoadingCatalog}
-                  />
-                )}
-              </FormControl>
-              {state.catalogError && <p className="text-sm text-destructive">{state.catalogError}</p>}
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {model.providerConnectionId && (
+    <EditModelFormView
+      state={state}
+      test={{
+        provider: model.provider,
+        apiKey: state.effectiveApiKey,
+        hasOAuth: Boolean(model.providerConnectionId || model.oauthProvider),
+      }}
+      credentials={{
+        showUrl: !model.providerConnectionId && providerRequiresUrl(model.provider),
+        showApiKey: !model.providerConnectionId && model.provider !== 'thunderbolt' && !model.oauthProvider,
+        hasStoredApiKey: state.hasStoredApiKey,
+        isStoredApiKeyLeftBehind: state.isStoredApiKeyLeftBehind,
+        apiKeyEdit: state.apiKeyEdit,
+        changeUrl: state.changeUrl,
+        changeApiKey: state.changeApiKey,
+        toggleClearApiKey: state.toggleClearApiKey,
+      }}
+      connectionLink={
+        model.providerConnectionId && (
           <Link
             to="/settings/connections"
             state={{ providerConnectionId: model.providerConnectionId }}
@@ -91,44 +51,13 @@ export const EditModelForm = ({ model, onCancel, onSubmit, isPending, submitErro
           >
             <Trans>Manage provider connection</Trans>
           </Link>
-        )}
-        <ConnectionTestSection
-          provider={model.provider}
-          model={state.watchedModel}
-          apiKey={undefined}
-          hasOAuth={Boolean(model.providerConnectionId || model.oauthProvider)}
-          isTesting={state.connection.isTesting}
-          onTest={state.testConnection}
-          status={state.connection.status}
-          error={state.connection.error}
-          toolSupport={state.connection.toolSupport}
-        />
-        {model.provider !== 'thunderbolt' && (
-          <SupportsToolsSwitch
-            checked={state.form.watch('supportsTools')}
-            onCheckedChange={state.changeSupportsTools}
-            disabled={state.connection.isTesting}
-          />
-        )}
-        {submitError && (
-          <StatusCard
-            icon={<X className="h-4 w-4 text-destructive" />}
-            title={t`Something went wrong`}
-            description={submitError}
-          />
-        )}
-        <FormFooter>
-          <ResponsiveModalCancel onClick={onCancel} />
-          <Button
-            type="submit"
-            isLoading={isPending}
-            loadingLabel={t`Saving…`}
-            disabled={isPending || state.isSaveDisabled}
-          >
-            <Trans>Save</Trans>
-          </Button>
-        </FormFooter>
-      </form>
-    </Form>
+        )
+      }
+      showToolsSwitch={model.provider !== 'thunderbolt'}
+      onCancel={onCancel}
+      onSubmit={(values) => onSubmit(state.submissionFor(values))}
+      isPending={isPending}
+      submitError={submitError}
+    />
   )
 }

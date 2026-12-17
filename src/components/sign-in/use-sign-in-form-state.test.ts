@@ -7,7 +7,7 @@ import { getDb } from '@/db/database'
 import { settingsTable } from '@/db/tables'
 import { reconcileDefaults } from '@/lib/reconcile-defaults'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as passkeys from '@/lib/passkey'
 import * as onboarding from '@/lib/returning-user-onboarding'
 import * as promotionAnalytics from '@/lib/analytics/use-anonymous-promotion-analytics'
@@ -16,6 +16,7 @@ import type { FormEvent } from 'react'
 import type { HttpClient } from '@/lib/http'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createSpyHttpClient, jsonResponse } from '@/test-utils/http-client-spy'
+import { closeTestLocalData, openTestLocalData } from '@/test-utils/local-data'
 import { useSignInFormState } from './use-sign-in-form-state'
 
 const challengeToken = 'test-challenge-token'
@@ -45,6 +46,22 @@ describe('sign-in operation outcomes', () => {
     }
   })
 
+  it('tells a member whose organization requires SSO to use it instead of a passkey', async () => {
+    const refusal = {
+      status: 403,
+      code: 'ACCESS_SSO_REQUIRED',
+      message: 'Access to this organization is not available',
+    }
+    const signIn = spyOn(passkeys, 'signInWithPasskey').mockRejectedValueOnce(refusal)
+    try {
+      const { result } = mount()
+      await act(async () => result.current.actions.handlePasskeySignIn())
+      expect(result.current.state.errorMessage).toBe('Your organization requires you to sign in with single sign-on.')
+    } finally {
+      signIn.mockRestore()
+    }
+  })
+
   it('announces a successful passkey sign-in', async () => {
     const signIn = spyOn(passkeys, 'signInWithPasskey').mockResolvedValueOnce({ userId: 'user' })
     try {
@@ -52,6 +69,30 @@ describe('sign-in operation outcomes', () => {
       await act(async () => result.current.actions.handlePasskeySignIn())
       expect(result.current.state.status).toBe('success')
       expect(result.current.state.passkeyPending).toBe(false)
+    } finally {
+      signIn.mockRestore()
+    }
+  })
+
+  it('calls onSignedIn once a passkey or code sign-in succeeds, and not when the code is refused', async () => {
+    const signIn = spyOn(passkeys, 'signInWithPasskey').mockResolvedValueOnce({ userId: 'user' })
+    const onSignedIn = mock()
+    let codeResult: { error: { message: string } | null } = { error: { message: 'Invalid code' } }
+    const authClient = createMockAuthClient({ signInEmailOtp: async () => codeResult })
+    const { httpClient } = createSpyHttpClient(undefined, waitlistResponse)
+    try {
+      const { result } = renderHook(() =>
+        useSignInFormState({ authClient, httpClient, onSignedIn, initialEmail: 'test@example.com' }),
+      )
+      await act(async () => result.current.actions.handlePasskeySignIn())
+      expect(onSignedIn).toHaveBeenCalledTimes(1)
+
+      await act(async () => result.current.actions.handleOtpComplete('12345678'))
+      expect(onSignedIn).toHaveBeenCalledTimes(1)
+
+      codeResult = { error: null }
+      await act(async () => result.current.actions.handleOtpComplete('12345678'))
+      expect(onSignedIn).toHaveBeenCalledTimes(2)
     } finally {
       signIn.mockRestore()
     }
@@ -359,7 +400,10 @@ describe('useSignInFormState', () => {
       // Seeds `user_has_completed_onboarding = 'false'`, as a fresh device does
       // at boot before it has ever seen the account.
       await reconcileDefaults(getDb())
+      await openTestLocalData()
     })
+
+    afterEach(closeTestLocalData)
 
     it('marks onboarding complete for an account that already existed', async () => {
       await verifyAs({ id: 'u1', isNew: false })

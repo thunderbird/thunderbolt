@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Settings } from '@/config/settings'
+import { createOrgUpstreamFetch } from '@/org/upstream'
+import type { DnsLookup } from '@/utils/url-validation'
+import { isBoundedWsJson } from '@/utils/ws-message'
 import {
   AGENT_METHODS,
   PROTOCOL_VERSION,
@@ -17,7 +19,13 @@ import {
 } from '@agentclientprotocol/sdk'
 import { z } from 'zod'
 import { extractDocuments, extractReferences, parseHaystackSseStream } from './sse-parser'
-import type { HaystackDocumentMeta, HaystackEvent, HaystackReferenceMeta, HaystackSessionContext } from './types'
+import type {
+  HaystackDocumentMeta,
+  HaystackEvent,
+  HaystackReferenceMeta,
+  HaystackSearchSession,
+  HaystackSessionContext,
+} from './types'
 
 /**
  * Minimal JSON-RPC 2.0 envelope. We don't pull the SDK's `AnyMessage` type
@@ -109,12 +117,12 @@ const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
 const persistentSearchSessionsCap = 1_000
 
 /**
- * Module-level mapping of `[userId, pipelineId, sessionId]` → Deepset `search_session_id`. This
+ * Module-level mapping of `[userId, pipelineId, sessionId]` → Deepset search session. This
  * survives individual WebSocket connections so `session/load` can restore the
  * upstream history after a transport-level reconnect. Tests get a fresh map
  * via `HaystackAcpDeps.persistentSearchSessions` (DI).
  */
-const defaultPersistentSearchSessions = new Map<string, string>()
+const defaultPersistentSearchSessions = new Map<string, HaystackSearchSession>()
 
 /** Zod schema for the Deepset `search_sessions` response. */
 const searchSessionResponseSchema = z.object({
@@ -136,6 +144,8 @@ type PromptResource = {
 export type HaystackAcpDeps = {
   /** Injected so tests can mock the Deepset upstream. */
   fetchFn?: typeof fetch
+  /** Resolves the admin-set upstream host for the SSRF guard; tests stub it. */
+  dnsLookup?: DnsLookup
   /** UUID generator override for deterministic session ids in tests. */
   generateSessionId?: () => string
   /**
@@ -148,7 +158,7 @@ export type HaystackAcpDeps = {
    * production resume works across WebSocket reconnects on the same process;
    * tests inject a fresh map for isolation.
    */
-  persistentSearchSessions?: Map<string, string>
+  persistentSearchSessions?: Map<string, HaystackSearchSession>
 }
 
 export type HaystackAcpServerOptions = {
@@ -166,9 +176,29 @@ export type HaystackAcpServerOptions = {
    * of `search_sessions` + `chat-stream`. Defaults to false.
    */
   supportsFiles?: boolean
-  settings: Settings
+  /**
+   * Reads the Haystack connection once per turn, so a URL or key an admin changed applies to a socket already open,
+   * and every request of a turn pairs one connection's URL with its own key.
+   */
+  loadUpstream: () => Promise<HaystackUpstream>
   deps?: HaystackAcpDeps
 }
+
+/** Where the deployment's Haystack lives: its stored URL, workspace and optional key. */
+export type HaystackUpstream = { baseUrl: string; workspace: string; apiKey: string | null }
+
+/** The workspace's API root on the upstream, from its stored base URL. */
+export const haystackWorkspaceUrl = ({ baseUrl, workspace }: Pick<HaystackUpstream, 'baseUrl' | 'workspace'>) =>
+  `${baseUrl.replace(/\/+$/, '')}/api/v1/workspaces/${workspace}`
+
+const authHeaders = ({ apiKey }: HaystackUpstream): Record<string, string> =>
+  apiKey ? { authorization: `Bearer ${apiKey}` } : {}
+
+const jsonHeaders = (upstream: HaystackUpstream): Record<string, string> => ({
+  'content-type': 'application/json',
+  accept: 'application/json',
+  ...authHeaders(upstream),
+})
 
 /**
  * Per-connection ACP server. The Elysia ws handler creates one of these on
@@ -203,11 +233,11 @@ export class HaystackAcpServer {
   private readonly pipelineId: string
   private readonly pipelineName: string
   private readonly supportsFiles: boolean
-  private readonly settings: Settings
+  private readonly loadUpstream: () => Promise<HaystackUpstream>
   private readonly fetchFn: typeof fetch
   private readonly generateSessionId: () => string
   private readonly retryBaseDelayMs: number
-  private readonly persistentSearchSessions: Map<string, string>
+  private readonly persistentSearchSessions: Map<string, HaystackSearchSession>
 
   constructor(opts: HaystackAcpServerOptions) {
     this.send = opts.send
@@ -215,8 +245,8 @@ export class HaystackAcpServer {
     this.pipelineId = opts.pipelineId
     this.pipelineName = opts.pipelineName
     this.supportsFiles = opts.supportsFiles ?? false
-    this.settings = opts.settings
-    this.fetchFn = opts.deps?.fetchFn ?? globalThis.fetch
+    this.loadUpstream = opts.loadUpstream
+    this.fetchFn = createOrgUpstreamFetch({ fetchFn: opts.deps?.fetchFn, dnsLookup: opts.deps?.dnsLookup })
     this.generateSessionId = opts.deps?.generateSessionId ?? (() => crypto.randomUUID())
     this.retryBaseDelayMs = opts.deps?.retryBaseDelayMs ?? defaultRetryBaseDelayMs
     this.persistentSearchSessions = opts.deps?.persistentSearchSessions ?? defaultPersistentSearchSessions
@@ -229,6 +259,11 @@ export class HaystackAcpServer {
       message = JSON.parse(raw)
     } catch {
       this.sendError(null, rpcErrors.parseError, 'invalid JSON')
+      return
+    }
+    // Elysia leaves whitespace-prefixed JSON as text; validate again at this parse boundary.
+    if (!isBoundedWsJson(message)) {
+      this.sendError(null, rpcErrors.invalidRequest, 'JSON message limit exceeded')
       return
     }
     if (!isJsonRpcMessage(message)) {
@@ -351,23 +386,23 @@ export class HaystackAcpServer {
       this.sendResult(req.id, {} satisfies LoadSessionResponse)
       return
     }
-    const searchSessionId = this.persistentSearchSessions.get(this.persistentSessionKey(params.sessionId))
-    if (!searchSessionId) {
+    const searchSession = this.persistentSearchSessions.get(this.persistentSessionKey(params.sessionId))
+    if (!searchSession) {
       this.sendError(req.id, rpcErrors.resourceNotFound, `unknown session: ${params.sessionId}`)
       return
     }
-    this.registerSession(params.sessionId, searchSessionId)
+    this.registerSession(params.sessionId, searchSession)
     const response: LoadSessionResponse = {}
     this.sendResult(req.id, response)
   }
 
   /** Install a fresh idle session context into the per-connection map. */
-  private registerSession(sessionId: string, searchSessionId: string | null): void {
+  private registerSession(sessionId: string, searchSession: HaystackSearchSession | null): void {
     this.sessions.set(sessionId, {
       sessionId,
       pipelineId: this.pipelineId,
       pipelineName: this.pipelineName,
-      searchSessionId,
+      searchSession,
       currentTurnAbort: null,
     })
   }
@@ -377,7 +412,7 @@ export class HaystackAcpServer {
    * future `session/load` requests on a different WebSocket can resume this
    * session. Evicts the oldest entry once the soft cap is reached.
    */
-  private rememberSearchSession(acpSessionId: string, searchSessionId: string): void {
+  private rememberSearchSession(acpSessionId: string, searchSession: HaystackSearchSession): void {
     const key = this.persistentSessionKey(acpSessionId)
     if (!this.persistentSearchSessions.has(key) && this.persistentSearchSessions.size >= persistentSearchSessionsCap) {
       const oldest = this.persistentSearchSessions.keys().next().value
@@ -385,7 +420,7 @@ export class HaystackAcpServer {
         this.persistentSearchSessions.delete(oldest)
       }
     }
-    this.persistentSearchSessions.set(key, searchSessionId)
+    this.persistentSearchSessions.set(key, searchSession)
   }
 
   /** Scope the resume capability to its authenticated owner and upstream pipeline. */
@@ -471,29 +506,32 @@ export class HaystackAcpServer {
    * `search_session`, since generative pipelines don't carry chat history.
    * Chat pipelines keep the lazy `search_session` bootstrap + `chat-stream`.
    */
-  private openStream(
+  private async openStream(
     ctx: HaystackSessionContext,
     params: PromptRequest,
     query: string,
     signal: AbortSignal,
   ): Promise<Response> {
+    const upstream = await this.loadUpstream()
     if (this.supportsFiles) {
-      return this.openSearchStream(ctx, query, extractResources(params), signal)
+      return this.openSearchStream(upstream, ctx, query, extractResources(params), signal)
     }
-    return this.openChatStreamWithSession(ctx, query, signal)
+    return this.openChatStreamWithSession(upstream, ctx, query, signal)
   }
 
-  /** Bootstrap (if needed) the search session, then open the chat stream. */
+  /** Bootstrap the search session if there is none on this workspace URL, then open the chat stream. */
   private async openChatStreamWithSession(
+    upstream: HaystackUpstream,
     ctx: HaystackSessionContext,
     query: string,
     signal: AbortSignal,
   ): Promise<Response> {
-    if (ctx.searchSessionId === null) {
-      ctx.searchSessionId = await this.createSearchSession(ctx, signal)
-      this.rememberSearchSession(ctx.sessionId, ctx.searchSessionId)
+    const workspaceUrl = haystackWorkspaceUrl(upstream)
+    if (ctx.searchSession?.workspaceUrl !== workspaceUrl) {
+      ctx.searchSession = { id: await this.createSearchSession(upstream, ctx, signal), workspaceUrl }
+      this.rememberSearchSession(ctx.sessionId, ctx.searchSession)
     }
-    return this.openChatStream(ctx, query, signal)
+    return this.openChatStream(upstream, ctx, ctx.searchSession.id, query, signal)
   }
 
   /**
@@ -503,24 +541,29 @@ export class HaystackAcpServer {
    * persisted in a workspace.
    */
   private async openSearchStream(
+    upstream: HaystackUpstream,
     ctx: HaystackSessionContext,
     query: string,
     resources: PromptResource[],
     signal: AbortSignal,
   ): Promise<Response> {
-    const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(resource, signal)))
-    const url = `${this.workspaceBaseUrl()}/pipelines/${ctx.pipelineName}/search-stream`
+    const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(upstream, resource, signal)))
+    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/search-stream`
     return this.fetchWithPipelineRetry(url, {
       method: 'POST',
-      headers: { ...this.jsonHeaders(), accept: 'text/event-stream' },
+      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
       body: JSON.stringify({ query, files, include_result: true }),
       signal,
     })
   }
 
   /** Upload one resource as an ephemeral Deepset temporary file, return its id. */
-  private async uploadTemporaryFile(resource: PromptResource, signal: AbortSignal): Promise<string> {
-    const url = `${this.workspaceBaseUrl()}/temporary_files`
+  private async uploadTemporaryFile(
+    upstream: HaystackUpstream,
+    resource: PromptResource,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const url = `${haystackWorkspaceUrl(upstream)}/temporary_files`
     // A FormData body is single-use, so build a fresh one per attempt — a cold-
     // pipeline retry on a consumed multipart stream would otherwise upload nothing.
     const response = await this.fetchWithPipelineRetry(url, () => {
@@ -529,7 +572,7 @@ export class HaystackAcpServer {
       return {
         method: 'POST',
         // No content-type: fetch sets the multipart boundary from the FormData.
-        headers: this.authHeaders(),
+        headers: authHeaders(upstream),
         body: form,
         signal,
       }
@@ -539,11 +582,15 @@ export class HaystackAcpServer {
   }
 
   /** Bootstrap a Deepset `search_session_id` for this ACP session. */
-  private async createSearchSession(ctx: HaystackSessionContext, signal: AbortSignal): Promise<string> {
-    const url = `${this.workspaceBaseUrl()}/search_sessions`
+  private async createSearchSession(
+    upstream: HaystackUpstream,
+    ctx: HaystackSessionContext,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const url = `${haystackWorkspaceUrl(upstream)}/search_sessions`
     const response = await this.fetchWithPipelineRetry(url, {
       method: 'POST',
-      headers: this.jsonHeaders(),
+      headers: jsonHeaders(upstream),
       body: JSON.stringify({ pipeline_id: ctx.pipelineId }),
       signal,
     })
@@ -553,14 +600,20 @@ export class HaystackAcpServer {
   }
 
   /** Open the SSE chat stream for a single prompt turn. */
-  private openChatStream(ctx: HaystackSessionContext, query: string, signal: AbortSignal): Promise<Response> {
-    const url = `${this.workspaceBaseUrl()}/pipelines/${ctx.pipelineName}/chat-stream`
+  private openChatStream(
+    upstream: HaystackUpstream,
+    ctx: HaystackSessionContext,
+    searchSessionId: string,
+    query: string,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/chat-stream`
     return this.fetchWithPipelineRetry(url, {
       method: 'POST',
-      headers: { ...this.jsonHeaders(), accept: 'text/event-stream' },
+      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
       body: JSON.stringify({
         query,
-        search_session_id: ctx.searchSessionId,
+        search_session_id: searchSessionId,
         include_result: true,
       }),
       signal,
@@ -710,23 +763,6 @@ export class HaystackAcpServer {
       ...(meta ? { _meta: meta } : {}),
     }
     this.sendNotification('session/update', notification)
-  }
-
-  private workspaceBaseUrl(): string {
-    const base = this.settings.haystackBaseUrl.replace(/\/$/, '')
-    return `${base}/api/v1/workspaces/${this.settings.haystackWorkspace}`
-  }
-
-  private authHeaders(): Record<string, string> {
-    return this.settings.haystackApiKey ? { authorization: `Bearer ${this.settings.haystackApiKey}` } : {}
-  }
-
-  private jsonHeaders(): Record<string, string> {
-    return {
-      'content-type': 'application/json',
-      accept: 'application/json',
-      ...this.authHeaders(),
-    }
   }
 
   private sendResult(id: JsonRpcRequest['id'], result: unknown): void {

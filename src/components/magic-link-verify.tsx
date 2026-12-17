@@ -4,18 +4,17 @@
 
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Navigate, useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { useAuth } from '@/contexts'
 import { i18n } from '@/i18n'
 import { msg } from '@lingui/core/macro'
 import { Trans } from '@lingui/react/macro'
 import { getOtpErrorMessage } from '@/lib/otp-error-messages'
-import { useSettings } from '@/hooks/use-settings'
 import { signInWithOtp } from '@/lib/sign-in-with-otp'
+import { getLocalDataStatus } from '@/lib/local-data-owner'
 
 type VerifyState = { status: 'verifying' } | { status: 'success' } | { status: 'error'; message: string }
 
@@ -32,9 +31,6 @@ export const MagicLinkVerify = () => {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const [state, setState] = useState<VerifyState>({ status: 'verifying' })
-
-  const { preferredName } = useSettings({ preferred_name: '' })
-  const displayName = preferredName.value as string
 
   // Get refetch function to update session cache after verification
   const { refetch: refetchSession } = authClient.useSession()
@@ -70,6 +66,13 @@ export const MagicLinkVerify = () => {
           email,
           otp,
           challengeToken: challengeToken || undefined,
+          onSyncSignIn: () => {},
+          onAuthenticated: () => {
+            if (getLocalDataStatus() === 'switching') {
+              // The switch reloads the page after unmounting this route; never redeem the same link again.
+              window.history.replaceState(window.history.state, '', '/')
+            }
+          },
         })
 
         if (result.error) {
@@ -90,8 +93,8 @@ export const MagicLinkVerify = () => {
     verify()
   }, [email, otp, challengeToken, authClient, refetchSession])
 
-  const handleContinue = () => {
-    navigate('/', { replace: true })
+  if (state.status === 'success') {
+    return <Navigate to="/" replace />
   }
 
   const handleClose = () => {
@@ -137,25 +140,6 @@ export const MagicLinkVerify = () => {
                 <Trans>Please wait while we verify your link.</Trans>
               </DialogDescription>
             </DialogHeader>
-          </>
-        )}
-
-        {state.status === 'success' && (
-          <>
-            <DialogHeader>
-              <GradientCircleCheck className="mx-auto mb-4 h-12 w-12" />
-              <DialogTitle className="text-center text-xl">
-                {displayName ? <Trans>Welcome, {displayName}</Trans> : <Trans>Welcome!</Trans>}
-              </DialogTitle>
-              <DialogDescription className="text-center">
-                <Trans>You're now signed in.</Trans>
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-col items-center py-4">
-              <Button onClick={handleContinue} className="w-full">
-                <Trans>Continue</Trans>
-              </Button>
-            </div>
           </>
         )}
 

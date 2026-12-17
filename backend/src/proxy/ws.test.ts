@@ -103,14 +103,16 @@ describe('classifyWsCloseCode', () => {
     expect(classifyWsCloseCode(wsCloseCodes.invalidSubprotocol)).toBe('invalid_target')
   })
 
-  it('maps schemeRejected (4003) to invalid_target', () => {
-    // Pre-upgrade rejection: included so future code paths that close with 4003
-    // post-upgrade categorise consistently with the 4002 sibling.
-    expect(classifyWsCloseCode(wsCloseCodes.schemeRejected)).toBe('invalid_target')
+  it('maps forbidden (4003), a target guard refusal, to auth_reject', () => {
+    expect(classifyWsCloseCode(wsCloseCodes.forbidden)).toBe('auth_reject')
   })
 
   it('maps queueOverflow (4008) to cap_exceeded', () => {
     expect(classifyWsCloseCode(wsCloseCodes.queueOverflow)).toBe('cap_exceeded')
+  })
+
+  it('maps an established connection JSON limit (1009) to cap_exceeded', () => {
+    expect(classifyWsCloseCode(wsCloseCodes.messageTooLarge)).toBe('cap_exceeded')
   })
 
   it('maps internalError (1011) to upstream_5xx', () => {

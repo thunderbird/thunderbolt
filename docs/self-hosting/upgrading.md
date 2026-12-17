@@ -52,6 +52,10 @@ Version numbers are not frozen, either. The images are rebuilt and republished u
 >
 > The Helm chart ships `latest` as its default image tag with a pull policy of `IfNotPresent`. On a node that already holds an image tagged `latest`, an upgrade will reuse the old one and appear to do nothing. This is the most common cause of "the upgrade ran but nothing changed".
 
+## Bundled Keycloak registration
+
+New bundled Keycloak realms have self-registration turned off. An existing realm keeps the setting it was created with, because Keycloak skips its startup import for a realm that already exists, so upgrading does not close it. Turn off **User registration** by hand and block any accounts you did not create, as described in [Existing bundled realms](./authentication.md#existing-bundled-realms).
+
 ## Single sign-on changes
 
 If you run SAML or OIDC and upgrade to a release after 0.1.144, four things change. The [rate limiting changes](#rate-limiting-changes) below apply to you as well.
@@ -120,7 +124,57 @@ These apply to every sign-in mode, email codes included, when you upgrade to a r
 
 The built-in authentication limiter keys each request on the client address it reads from a header: the one `TRUSTED_PROXY` names, or `X-Forwarded-For` when it is empty. Before, a request without that header skipped the limit, and an `X-Forwarded-For` holding several addresses counted against the first one. Now both share one bucket per route with every other request the limiter cannot place. The header is missing when nothing in front of the API adds it. It holds several addresses when the request crossed two or more proxies.
 
-A shared bucket fills fast. Entering an emailed sign-in code (`/sign-in/email-otp`) allows 3 requests per 60 seconds, so behind such a proxy only three people a minute can finish signing in with a code. Requesting the code itself (`/email-otp/send-verification-otp`) has the same limit when a client calls it directly. Many users then get `429` at the same time. Set `TRUSTED_PROXY` to `cloudflare` or `akamai` if one of them sits in front of the API. See [Configuration](./configuration.md#rate-limiting) for the other buckets.
+A shared bucket fills fast. Entering an emailed sign-in code (`/sign-in/email-otp`) allows 3 requests per 60 seconds, so behind such a proxy only three people a minute can finish signing in with a code. Requesting the code itself (`/email-otp/send-verification-otp`) has the same limit when a client calls it directly. Many users then get `429` at the same time. Set `TRUSTED_PROXY` to `cloudflare` or `akamai` if one of them sits in front of the API, or to the hop count of a fixed reverse-proxy chain. See [Configuration](./configuration.md#rate-limiting) for the other buckets.
+
+## Organizations and provisioning
+
+The release that adds organizations, SSO connections and SCIM provisioning needs no configuration change. On its first start the API:
+
+1. creates the deployment's organization and makes every existing account a member of it, recording how each most likely got in (through your SSO provider, an approved waitlist row, or neither, for accounts older than the waitlist). Anonymous users are not members.
+2. saves the provider in your `OIDC_*` or `SAML_*` settings as the SSO connection `sso`. The environment stays its source: change a value and restart to apply it.
+
+Existing sessions, personal access tokens and sync keep working, and SSO users sign in to the same accounts as before. New email-code sign-ups are still gated by the waitlist unless you set `OPEN_SIGNUP_ENABLED=true`.
+
+Two things to know:
+
+- **Someone who signs up on an old instance during a rolling upgrade is signed out once.** Their account is created after the organization, by code that doesn't know about memberships, so their session reads as signed out. Their next sign-in makes them a member.
+- **Nobody is an admin yet.** List your admins' addresses in `BOOTSTRAP_ADMIN_EMAILS`: each gets the admin role at its first verified sign-in. Include a break-glass admin your identity provider doesn't manage; see [Authentication](./authentication.md#what-single-sign-on-looks-like-to-the-user).
+
+Then add further providers and provisioning as [Provisioning](./provisioning.md) describes.
+
+## The admin server
+
+The release that adds the admin server moves the organization admin API (`/v1/admin/*`) off the public API onto a second service you run where the internet can't reach it. See [Admin server](./configuration.md#admin-server).
+
+1. Start the admin server with the same environment as the API, plus `ADMIN_PORT`, reachable only from your private network.
+2. Set `ADMIN_API_URL` on the API to the admin server's address, ending in `/v1`, and restart the API. Until then the admin screens say no admin server is configured.
+3. Scripts that called `/v1/admin/*` with a personal access token move to the admin server with an admin API key. Personal tokens are no longer accepted there.
+
+The admin API stays public until the API itself runs this release: an old API still serves `/v1/admin/*` to anyone who reaches it. Upgrade the API, not only add the admin server.
+
+## Provider keys move into the database
+
+The release that adds admin-managed connections reads the provider variables once. On its first start, the API imports each one that is set (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`, `FIREWORKS_API_KEY`, `EXA_API_KEY`, the `HAYSTACK_*` settings and each `HAYSTACK_PIPELINES` entry) into a deployment connection, and serves from the database from then on. Nothing changes for users, and a deployment that sets none of them changes nothing at all.
+
+What changes for you:
+
+- **Rotating a key through the environment stops working.** A new value in Helm values, a Pulumi secret, Compose's `.env` or `backend/.env` is ignored. Change the key under **Admin → Connections** instead. That needs an admin, so set `BOOTSTRAP_ADMIN_EMAILS` before you upgrade if nobody holds the role (see [Organizations and provisioning](#organizations-and-provisioning)).
+- **Removing a variable doesn't turn the provider off.** Turn its connection off, or remove it, under **Admin → Connections**; a removed connection is never imported again, and an admin can add it back with a key.
+- **Watch the startup log** for `deployment_env_ignored` (a variable differs from the stored connection), `deployment_env_outside_org_rules` (an imported value an admin couldn't have saved, such as a plain `http` URL; it keeps working) and `deployment_env_invalid` (a value that couldn't be imported). They name the variable, never its value. See [Configuration](./configuration.md#models-and-inference).
+- **Haystack pipelines leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A pipeline keeps its id, so open chats keep their agent.
+- **The built-in models become rows in Admin → Models.** The first start seeds the four, visible to everyone, and from then on that list is the lineup: the defaults in a later release are read only for a slug that has no row. Every model, the built-ins included, is now priced and counted against the spend limits, and company models are no longer exempt. A model an admin never touches behaves as before.
+- **The hosted agent's boot check changes.** The API refuses to start only when the agent's provider has no deployment connection at all. One that is turned off lets the API start, and each reply gets `503 AGENT_PROVIDER_UNAVAILABLE`.
+
+Rolling back to an earlier release reads the environment again, so keep the variables set until you no longer need that option.
+
+## Stored secrets are encrypted
+
+The release that encrypts stored secrets needs `SECRETS_ENCRYPTION_KEY`, and the API refuses to start without it. **Set it before you upgrade**: generate one with `openssl rand -base64 32`, put it in `deploy/.env`, the Helm value `backend.secretsEncryptionKeyBase64` or the Pulumi stack, and keep a copy beside your database backups. See [Secrets at rest](./configuration.md#secrets-at-rest).
+
+- On its first start the API seals every organization provider key and OIDC provider configuration that an older release stored in plain text. Nothing changes for users.
+- **Stop the old API and admin server before the new ones start.** An older instance still serving during a rolling upgrade reads a sealed value as if it were the key or client secret, so its provider calls and SSO sign-ins fail until it is replaced. Docker Compose already replaces containers rather than overlapping them. On Kubernetes, run `kubectl -n thunderbolt scale deployment backend admin --replicas=0` before `helm upgrade`, which scales them back up.
+- **Do not roll back past this release.** An earlier release reads a sealed value as if it were the key or client secret, so provider calls and SSO sign-in fail until you restore a database backup taken before the upgrade.
+- OAuth access and refresh tokens for linked accounts are now encrypted by Better Auth. Existing rows stay plain until the user next signs in.
 
 ## Order of upgrade
 
@@ -129,7 +183,8 @@ Within a single version, apply in this order:
 1. **Database:** if you run your own PostgreSQL, it must be reachable and accepting connections first. The API waits up to 90 seconds for it, then runs migrations, then serves; an unreachable database means the container retries for that long and exits.
 2. **Sync service:** if the release changes which data is synced, the sync service must be running the new rules before clients that expect them.
 3. **API:** applies database migrations on startup, then starts serving.
-4. **App and landing page:** static, so these can go last with no coordination.
+4. **Admin server:** never migrates. It waits, for up to five minutes, until the API has applied the release's migrations, then serves; past that it exits, and your orchestrator restarts it.
+5. **App and landing page:** static, so these can go last with no coordination.
 
 Helm and Pulumi apply everything in one command and give you no ordering control. That is fine for a normal version-to-version upgrade, because the API refuses to serve until the database answers. If a release note calls for a staged rollout, do it by upgrading one component's tag at a time.
 
@@ -267,6 +322,8 @@ helm rollback thunderbolt <revision> -n thunderbolt
 pulumi config set version 0.1.132 -s <stack-name>
 pulumi up -s <stack-name>
 ```
+
+> Don't roll back past the release that encrypts stored secrets (see [Stored secrets are encrypted](#stored-secrets-are-encrypted)) without also restoring a pre-upgrade database backup.
 
 > Check whether the release you are leaving included a migration. If it did, restore the database from your pre-upgrade backup at the same time, or the older API meets a schema it does not expect.
 

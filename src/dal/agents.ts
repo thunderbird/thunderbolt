@@ -2,14 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useConfigCapability } from '@/hooks/use-config-capability'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useDatabase } from '@/contexts'
-import { selectBuiltInAgentEnabled } from '@/api/config-store'
 import { useAppName } from '@/lib/branding-selectors'
 import { disposeAdapter } from '@/acp/adapter-cache'
+import { useBuiltInAgentIncluded } from '@/org/agent-policies'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { agentsSecretsTable, agentsSystemTable, agentsTable } from '../db/tables'
 import { builtInAgent } from '../defaults/agents'
@@ -17,6 +16,7 @@ import { nowIso } from '../lib/utils'
 import type { Agent } from '@/types/acp'
 import { customAgentTypes, type CustomAgentType } from '@shared/acp-types'
 import { clearAcpSessionIdsForAgent } from './chat-threads'
+import { getAllOrgAgents, getOrgAgentCategory, isOrgAgent, orgRowToAgent, useOrgAgents } from './org-agents'
 
 /** Shape persisted in the local-only `agents_secrets` table. */
 export type AgentSecrets = {
@@ -93,10 +93,10 @@ export const useSystemAgents = (): Agent[] => {
   return data.map(systemRowToAgent)
 }
 
-/** Visual-order composer: built-in first, then system (alpha), then customs (alpha).
- *  Extracted from `useAllAgents` so the ordering rule is unit-testable without
- *  spinning up PowerSync + React. The DB queries already return rows sorted
- *  alpha by name, so this just concatenates them in the canonical order.
+/** Visual-order composer: built-in first, then system (alpha), then the org's (alpha), then
+ *  customs (alpha). Extracted from `useAllAgents` so the ordering rule is unit-testable without
+ *  spinning up PowerSync + React. The DB queries already return rows sorted alpha by name, so this
+ *  just concatenates them in the canonical order.
  *
  *  `includeBuiltIn` defaults to true; deployments that ship only their own agents
  *  (server config `disableBuiltInAgent`) pass `false` to omit it entirely — it is
@@ -104,8 +104,13 @@ export const useSystemAgents = (): Agent[] => {
 export const composeAllAgents = (
   systemAgents: Agent[],
   customAgents: Agent[],
-  options: { includeBuiltIn?: boolean } = {},
-): Agent[] => [...(options.includeBuiltIn === false ? [] : [builtInAgent]), ...systemAgents, ...customAgents]
+  options: { includeBuiltIn?: boolean; orgAgents?: Agent[] } = {},
+): Agent[] => [
+  ...(options.includeBuiltIn === false ? [] : [builtInAgent]),
+  ...systemAgents,
+  ...(options.orgAgents ?? []),
+  ...customAgents,
+]
 
 /** Load the combined agent list once, in the same order as {@link useAllAgents},
  *  for code that cannot use the live hook, such as the discovery bootstrap effect
@@ -114,20 +119,57 @@ export const loadAllAgents = async (
   db: AnyDrizzleDatabase,
   options: { includeBuiltIn?: boolean } = {},
 ): Promise<Agent[]> => {
-  const [systemRows, customRows] = await Promise.all([getAllSystemAgents(db), getAllAgents(db)])
-  return composeAllAgents(systemRows.map(systemRowToAgent), customRows.map(customRowToAgent), options)
+  const [systemRows, orgRows, customRows] = await Promise.all([
+    getAllSystemAgents(db),
+    getAllOrgAgents(db),
+    getAllAgents(db),
+  ])
+  return composeAllAgents(systemRows.map(systemRowToAgent), customRows.map(customRowToAgent), {
+    ...options,
+    orgAgents: orgRows.map(orgRowToAgent),
+  })
 }
 
-/** Combined list hook: built-in first (unless disabled by deployment), then
- *  system (alpha), then customs (alpha). Matches the Settings/Agents visual order. */
+/** Combined list hook: built-in first (unless the deployment or the org leaves it out), then
+ *  system (alpha), then the org's (alpha), then customs (alpha). Matches the Settings/Agents visual order. */
 export const useAllAgents = (): Agent[] => {
-  const includeBuiltIn = useConfigCapability(selectBuiltInAgentEnabled)
+  const includeBuiltIn = useBuiltInAgentIncluded()
   // `builtInAgent.name` reads the app name live, so the same object stays current
   // wherever it is held (the chat store keeps the selected agent by reference;
   // a copy with the name baked in would go stale there). The value is unused:
   // subscribing re-renders every agent list when `/config` renames the app.
   useAppName()
-  return composeAllAgents(useSystemAgents(), useAgents(), { includeBuiltIn })
+  return composeAllAgents(useSystemAgents(), useAgents(), { includeBuiltIn, orgAgents: useOrgAgents() })
+}
+
+/**
+ * Whether the client may still connect to `agent` or send it a prompt. An open
+ * chat keeps the agent object it picked, so disabling or deleting the agent,
+ * here or on another device, never reaches that object: this rereads the row
+ * instead. A custom agent must be enabled and not soft-deleted, a system agent
+ * must still be listed by discovery, and an org agent by the org's last
+ * answer. The built-in agent has no row.
+ */
+export const isAgentActive = async (db: AnyDrizzleDatabase, agent: Agent): Promise<boolean> => {
+  if (agent.type === 'built-in') {
+    return true
+  }
+  if (isOrgAgent(agent)) {
+    return (await getOrgAgentCategory(db, agent.id)) !== null
+  }
+  const row =
+    agent.isSystem === 1
+      ? await db
+          .select({ id: agentsSystemTable.id })
+          .from(agentsSystemTable)
+          .where(eq(agentsSystemTable.id, agent.id))
+          .get()
+      : await db
+          .select({ id: agentsTable.id })
+          .from(agentsTable)
+          .where(and(eq(agentsTable.id, agent.id), eq(agentsTable.enabled, 1), isNull(agentsTable.deletedAt)))
+          .get()
+  return row !== undefined
 }
 
 /** Wire transports a user-creatable custom agent can use: a `ws(s)://` endpoint,
@@ -181,7 +223,8 @@ const connectionInvalidatingFields = ['url', 'transport', 'type'] as const satis
  *  `agents_system` table which `updateAgent` never touches.
  *
  *  Editing the wire identity (url/transport/type) disposes the agent's warm ACP
- *  connection so the next chat reconnects against the new endpoint.
+ *  connection so the next chat reconnects against the new endpoint. Disabling
+ *  the agent disposes it too, ending any reply still streaming from it.
  *
  *  Returns whether the persisted wire identity changed so callers can refresh
  *  any active in-memory chat sessions for the agent. */
@@ -198,6 +241,9 @@ export const updateAgent = async (db: AnyDrizzleDatabase, id: string, patch: Upd
       .update(agentsTable)
       .set(patch)
       .where(and(eq(agentsTable.id, id), isNull(agentsTable.deletedAt)))
+    if (patch.enabled === 0) {
+      await disposeAdapter(id)
+    }
     return false
   }
 
@@ -223,7 +269,7 @@ export const updateAgent = async (db: AnyDrizzleDatabase, id: string, patch: Upd
     return wireIdentityChanged
   })
 
-  if (invalidatesConnection) {
+  if (invalidatesConnection || patch.enabled === 0) {
     await disposeAdapter(id)
   }
 

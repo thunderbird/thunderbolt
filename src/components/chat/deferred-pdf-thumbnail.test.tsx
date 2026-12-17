@@ -3,55 +3,28 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import * as attachmentStorage from '@/lib/file-blob-storage'
+import { stubAppServer } from '@/test-utils/app-server'
+import { controlIntersectionObserver } from '@/test-utils/mock-intersection-observer'
 import { getClock } from '@/testing-library'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn, type Mock } from 'bun:test'
 import { FileCard } from './file-card'
 
-const observers: VisibilityObserver[] = []
-
-class VisibilityObserver {
-  readonly disconnect = mock()
-  readonly rootMargin: string
-  private readonly callback: IntersectionObserverCallback
-  private target?: Element
-
-  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-    this.callback = callback
-    this.rootMargin = options?.rootMargin ?? ''
-    observers.push(this)
-  }
-
-  observe(target: Element) {
-    this.target = target
-    this.emit(false)
-  }
-
-  emit(isIntersecting: boolean) {
-    this.callback(
-      [{ isIntersecting, target: this.target } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    )
-  }
-}
-
 const flush = () => act(async () => void (await getClock().runAllAsync()))
 
 describe('deferred PDF thumbnails', () => {
-  let originalObserver: typeof IntersectionObserver
+  let visibility: ReturnType<typeof controlIntersectionObserver>
   let attachment: Mock<typeof attachmentStorage.getAttachment>
 
   beforeEach(() => {
-    originalObserver = globalThis.IntersectionObserver
-    globalThis.IntersectionObserver = VisibilityObserver as unknown as typeof IntersectionObserver
+    visibility = controlIntersectionObserver()
     attachment = spyOn(attachmentStorage, 'getAttachment').mockResolvedValue(null)
   })
 
   afterEach(() => {
     cleanup()
-    globalThis.IntersectionObserver = originalObserver
-    observers.length = 0
-    attachment.mockRestore()
+    visibility.restore()
+    mock.restore()
   })
 
   it('keeps offscreen file actions usable without reading or decoding the PDF', async () => {
@@ -71,8 +44,8 @@ describe('deferred PDF thumbnails', () => {
     )
     await flush()
 
-    expect(observers).toHaveLength(1)
-    expect(observers[0].rootMargin).toBe('300px 0px')
+    expect(visibility.observers).toHaveLength(1)
+    expect(visibility.observers[0].rootMargin).toBe('300px 0px')
     expect(attachment).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTitle('report.pdf'))
     fireEvent.click(screen.getByRole('button', { name: 'Remove report.pdf' }))
@@ -83,24 +56,26 @@ describe('deferred PDF thumbnails', () => {
   })
 
   it('loads once near the viewport and retains the preview after scrolling away', async () => {
+    stubAppServer()
     const card = <FileCard localFileId="visible-pdf" filename="report.pdf" mimeType="application/pdf" />
     const { rerender, unmount } = render(card)
     await flush()
     expect(attachment).not.toHaveBeenCalled()
 
-    await act(async () => observers[0].emit(true))
+    const [observer] = visibility.observers
+    await act(async () => observer.emit(true))
     await act(async () => void (await import('./pdf-thumbnail')))
     await flush()
     expect(attachment).toHaveBeenCalledTimes(1)
     expect(attachment).toHaveBeenCalledWith('visible-pdf')
-    expect(observers[0].disconnect).toHaveBeenCalledTimes(1)
+    expect(observer.disconnect).toHaveBeenCalledTimes(1)
 
-    await act(async () => observers[0].emit(false))
+    await act(async () => observer.emit(false))
     rerender(card)
     await flush()
     expect(attachment).toHaveBeenCalledTimes(1)
 
     unmount()
-    expect(observers[0].disconnect).toHaveBeenCalledTimes(2)
+    expect(observer.disconnect).toHaveBeenCalledTimes(2)
   })
 })

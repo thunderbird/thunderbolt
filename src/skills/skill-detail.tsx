@@ -4,10 +4,17 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Info } from 'lucide-react'
+import { Suspense, use } from 'react'
 
 import { DetailDivider, DetailPanel, DetailSectionTitle } from '@/components/detail-panel'
 import { DetailActionsMenu, DetailEditDeleteMenuItems } from '@/components/settings/detail-actions-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ViewerErrorBoundary } from '@/content-view/viewer-error-boundary'
+
+/** The skill's text, or its shipped manual once that chunk loads; until then the nearest Suspense shows. */
+const InstructionText = ({ instruction, manual }: { instruction: string; manual?: Promise<string> }) =>
+  manual ? use(manual) : instruction
 
 /**
  * Detail panel for a single skill. Pinning is managed from the chat composer
@@ -18,6 +25,7 @@ export const SkillDetail = ({
   name,
   description,
   instruction,
+  manual,
   readOnly,
   onEdit,
   onDelete,
@@ -27,13 +35,20 @@ export const SkillDetail = ({
   name: string
   description: string
   instruction: string
-  readOnly: boolean
+  /** A shipped manual (see `skillManual`), shown in place of its row's stub. */
+  manual?: Promise<string>
+  /** Why the skill can't be changed here, if it can't: it ships with the app, or the organization provides it. */
+  readOnly: false | 'built-in' | 'organization'
   onEdit: () => void
   onDelete: () => void
   /** Close (X) — dismisses the desktop slide-in panel or the mobile overlay. */
   onClose: () => void
 }) => {
   const { t } = useLingui()
+  const readOnlySubtitles = {
+    'built-in': t`Built-in skill · Read-only`,
+    organization: t`Managed by your organization`,
+  }
   const actionsMenu = !readOnly && (
     <DetailActionsMenu>
       <DetailEditDeleteMenuItems onEdit={onEdit} onDelete={onDelete} />
@@ -43,7 +58,7 @@ export const SkillDetail = ({
   return (
     <DetailPanel
       title={name}
-      subtitle={readOnly ? t`Built-in skill · Read-only` : undefined}
+      subtitle={readOnly ? readOnlySubtitles[readOnly] : undefined}
       actions={actionsMenu}
       onClose={onClose}
     >
@@ -74,7 +89,14 @@ export const SkillDetail = ({
         <DetailSectionTitle>
           <Trans>Instructions</Trans>
         </DetailSectionTitle>
-        <div className="whitespace-pre-wrap break-words pb-1 text-base leading-snug text-foreground">{instruction}</div>
+        <div className="whitespace-pre-wrap break-words pb-1 text-base leading-snug text-foreground">
+          {/* A manual that did not load leaves the stub; opening the skill again retries. */}
+          <ViewerErrorBoundary key={name} fallback={instruction}>
+            <Suspense fallback={<Skeleton className="h-5 w-2/3" />}>
+              <InstructionText instruction={instruction} manual={manual} />
+            </Suspense>
+          </ViewerErrorBoundary>
+        </div>
       </div>
     </DetailPanel>
   )

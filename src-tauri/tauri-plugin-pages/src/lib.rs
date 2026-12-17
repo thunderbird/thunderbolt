@@ -424,6 +424,16 @@ async fn poll_picker<R: Runtime>(
         .await
 }
 
+/// Erases cookies and storage shared by every mobile page so the next account starts signed out.
+#[tauri::command]
+async fn clear_data<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+) -> Result<Value, String> {
+    authorize(&webview)?;
+    pages.call("clear_data", json!({})).await
+}
+
 /// Registers mobile page commands while keeping untrusted page views bridge-free.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("pages")
@@ -439,7 +449,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             close,
             snapshot,
             set_picker,
-            poll_picker
+            poll_picker,
+            clear_data
         ])
         .setup(|app, _api| {
             #[cfg(target_os = "ios")]

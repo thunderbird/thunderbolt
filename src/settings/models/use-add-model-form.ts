@@ -3,9 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createModelInTransaction } from '@/dal/models'
-import { withTinfoilSessionLock } from '@/lib/tinfoil-session'
+import { revokeReplacedTinfoilAuthorization, withTinfoilSessionLock } from '@/lib/tinfoil-session'
 import { type ProviderAuthorization } from '@/lib/provider-connection-attempt'
-import { saveProviderConnectionInTransaction } from '@/dal/provider-connections'
+import {
+  prepareProviderConnectionSave,
+  saveProviderConnectionInTransaction,
+  getProviderConnectionRevision,
+  type SaveProviderConnection,
+} from '@/dal/provider-connections'
 import { getProviderDefinition } from '@/providers/registry'
 import type { I18n } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
@@ -22,11 +27,13 @@ import type { ComboboxItem } from '@/components/ui/combobox'
 import { useDatabase } from '@/contexts'
 import { getAllModels, getAvailableModels, updateSettings } from '@/dal'
 import { useLocalProviders } from '@/hooks/use-local-providers'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useModelConnectionTest } from '@/hooks/use-model-connection-test'
 import type { Model } from '@/types'
 import type { CatalogRequest } from './model-catalog'
-import { catalogToComboboxItems, customModelItem, useAutoCatalogFetch, useModelCatalog } from './use-model-catalog'
+import { catalogToComboboxItems, customModelItem } from './model-form-rules'
+import { useAutoCatalogFetch, useModelCatalog } from './use-model-catalog'
 import { providerRequiresUrl } from './model-policy'
 import { getModelDisplayName } from './model-display-name'
 
@@ -108,6 +115,7 @@ export const useAddModelForm = ({ isOpen, onClose, onSaved, onMutationStart }: U
   const { i18n } = useLingui()
   const db = useDatabase()
   const queryClient = useQueryClient()
+  const reportConnectionEvent = useReportConnectionEvent()
   const isStandalone = useLocalProviders()
   const [state, dispatch] = useReducer(addModelReducer, initialState)
   const { selectedModelId, submitError } = state
@@ -166,23 +174,25 @@ export const useAddModelForm = ({ isOpen, onClose, onSaved, onMutationStart }: U
         > & { providerAuthorization?: ProviderAuthorization; signal?: AbortSignal },
     ) => {
       const { providerAuthorization, signal, supportsTools = true, ...modelValues } = values
-      const save = () =>
+      const providerInput: SaveProviderConnection | null =
+        values.provider === 'thunderbolt'
+          ? null
+          : {
+              provider: values.provider,
+              name: getProviderDefinition(values.provider).name,
+              url: values.url,
+              authMethod: providerAuthorization ? 'oauth' : 'api_key',
+              credentials:
+                providerAuthorization?.tinfoilCredentials ??
+                (providerAuthorization ? { access_token: values.apiKey } : { apiKey: values.apiKey ?? '' }),
+              attempt: providerAuthorization?.attempt,
+              signal,
+            }
+      const save = (input = providerInput) =>
         db.transaction(async (tx) => {
-          // Authorization can be cancelled while this save waits for the session lock or database.
           signal?.throwIfAborted()
-          const providerConnectionId =
-            values.provider === 'thunderbolt'
-              ? null
-              : await saveProviderConnectionInTransaction(tx, {
-                  provider: values.provider,
-                  name: getProviderDefinition(values.provider).name,
-                  url: values.url,
-                  authMethod: providerAuthorization ? 'oauth' : 'api_key',
-                  credentials:
-                    providerAuthorization?.tinfoilCredentials ??
-                    (providerAuthorization ? { access_token: values.apiKey } : { apiKey: values.apiKey ?? '' }),
-                  attempt: providerAuthorization?.attempt,
-                })
+          const replaced = input ? Boolean((await prepareProviderConnectionSave(tx, input)).existing) : false
+          const providerConnectionId = input ? await saveProviderConnectionInTransaction(tx, input) : null
           const previous = providerConnectionId
             ? (await getAllModels(tx)).find(
                 (model) => model.providerConnectionId === providerConnectionId && model.model === values.model,
@@ -203,10 +213,32 @@ export const useAddModelForm = ({ isOpen, onClose, onSaved, onMutationStart }: U
             })
           }
           signal?.throwIfAborted()
-          return { id, created: !previous }
+          return {
+            id,
+            created: !previous,
+            connection: providerConnectionId ? { id: providerConnectionId, replaced } : null,
+          }
         })
-      const { id, created } =
-        providerAuthorization?.attempt.provider === 'tinfoil' ? await withTinfoilSessionLock(save) : await save()
+      const { id, created, connection } =
+        providerInput?.provider === 'tinfoil' && providerInput.authMethod === 'oauth'
+          ? await withTinfoilSessionLock(async () => {
+              const guarded = {
+                ...providerInput,
+                expectedRevision: await getProviderConnectionRevision(db, 'oauth:tinfoil'),
+              }
+              await prepareProviderConnectionSave(db, guarded)
+              await revokeReplacedTinfoilAuthorization(db, providerInput.credentials, signal)
+              return save(guarded)
+            })
+          : await save()
+      if (connection && providerInput) {
+        reportConnectionEvent({
+          action: connection.replaced ? 'user_connection.credential_replaced' : 'user_connection.added',
+          target: { type: 'provider_connection', id: connection.id },
+          provider: providerInput.provider,
+          authMethod: providerInput.authMethod,
+        })
+      }
       if (isStandalone && created) {
         await updateSettings(db, { selected_model: id })
       }
@@ -326,10 +358,7 @@ export const useAddModelForm = ({ isOpen, onClose, onSaved, onMutationStart }: U
     isLoadingCatalog: catalog.isLoading,
     catalogError: catalog.error,
     isPending: addMutation.isPending,
-    isTesting: connection.isTesting,
-    connectionStatus: connection.status,
-    connectionError: connection.error,
-    toolSupport: connection.toolSupport,
+    connection,
     submitError,
     onSubmit: submit,
     saveModel: addMutation.mutateAsync,

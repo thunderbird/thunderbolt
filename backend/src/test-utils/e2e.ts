@@ -10,6 +10,7 @@ import { session as sessionTable, user, waitlist } from '@/db/schema'
 import { createApp } from '@/index'
 import { eq } from 'drizzle-orm'
 import type { db as DbType } from '@/db/client'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { createTestChallenge } from './otp-challenge'
 import { createTestDb } from './db'
@@ -33,6 +34,8 @@ export type TestAppHandle = {
     listen: (port: number | { port: number; hostname?: string }, callback?: () => void) => unknown
     stop: () => Promise<void> | void
     server: { port: number; hostname: string } | null
+    /** The routes it serves, as Elysia lists them. */
+    routes: { method: string; path: string }[]
   }
   db: typeof DbType
   bearerToken: string
@@ -57,6 +60,7 @@ export const createTestApp = async (
     proxyObservability?: import('@/proxy/observability').ObservabilityRecorder
     dnsLookup?: DnsLookup
     searchExaClient?: SearchExaClient | null
+    previewFetchTimeoutMs?: number
     /** Inject an ISOLATED PGlite DB (own connection, committed rows) for tests
      *  that bind a real `.listen()` server. Without this, the server-side
      *  getSession read runs through the shared BEGIN/ROLLBACK singleton and can
@@ -64,6 +68,7 @@ export const createTestApp = async (
      *  provided, the caller owns the instance lifecycle (close in afterAll) and
      *  `cleanup` here is a no-op. */
     database?: typeof DbType
+    deploymentConnections?: DeploymentConnectionReader
   } = {},
 ): Promise<TestAppHandle> => {
   const { db, cleanup: cleanupDb } = options.database
@@ -91,6 +96,8 @@ export const createTestApp = async (
     proxyObservability: options.proxyObservability,
     dnsLookup: options.dnsLookup ?? e2eDnsLookup,
     searchExaClient: options.searchExaClient,
+    previewFetchTimeoutMs: options.previewFetchTimeoutMs,
+    deploymentConnections: options.deploymentConnections,
   })
 
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })

@@ -8,13 +8,14 @@ import { useMutation } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import type { PageChrome, PageNavigation } from '@shared/page-protocol'
 import { pageController } from './page-controller'
-import { isChatArtifact, openUrlPage, usePageStore, type PageSession } from './page-store'
+import { isChatArtifact, openUrlPage, returnChatArtifactsInline, usePageStore, type PageSession } from './page-store'
 import { useSavePage, useSavedPages } from './use-saved-pages'
 import { pageDefinitionForPin } from './page-display'
 import { pagePath } from './page-path'
 import type { SavedPage } from './saved-page'
 import { usePagePicker } from './use-page-picker'
 
+/** Page panel state and handlers: tab selection, navigation, address entry, pinning and the element picker. */
 export const usePagePanelState = ({
   sessionId,
   mode = 'sidebar',
@@ -130,6 +131,11 @@ export const usePagePanelState = ({
       /* Mutation exposes the save error below. */
     }
   }
+  /** Closing the panel sends its chat artifacts back to their thread; expanding keeps the raw close so it moves only the expanded page. */
+  const closePanel = () => {
+    returnChatArtifactsInline()
+    onClose()
+  }
   const expand = () => {
     if (session) {
       onClose()
@@ -189,6 +195,7 @@ export const usePagePanelState = ({
     newTab,
     closeTab,
     closeAllTabs,
+    closePanel,
     pinPage,
     unpin,
     runNavigation,

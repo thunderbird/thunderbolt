@@ -3,41 +3,65 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * The harness speaks JSON-RPC 2.0 over a document-owned MessageChannel port.
+ * The artifact surface of the Embedded Surface Protocol (ESP): the guest half
+ * (the injected script) and the vocabulary the artifact extension adds to the
+ * core in `shared/embedded-surface-protocol.ts`.
  *
- * - Host to guest: requests `{ jsonrpc, id, method, params }`.
- * - Guest to host: replies `{ jsonrpc, id, result }` or `{ jsonrpc, id, error }`, and
- *   id-less notifications (`esp/ready`, `esp/height`, `esp/error`,
- *   `esp/disconnect`).
+ * The guest sends `ui/initialize` as its first request, declaring surface
+ * `'artifact'`, over a document-owned MessageChannel port. Everything after
+ * that is ESP: the host's `createSurfaceConnection`
+ * answers the handshake, and then
  *
- * The render nonce is checked once, on the `artifact-connect` handshake that transfers
- * the port. After that the port itself is the credential: it belongs to the document
- * that created it, so a replacement document can neither receive requests nor forge replies.
+ * - host to guest: page-driver requests (`page/*`), answered from `window.__artifactHandlers`;
+ * - guest to host: `ui/notifications/error` (core) and `ui/notifications/size-changed`
+ *   (artifact extension: the content height, so the host can size the frame).
+ *
+ * The render nonce is checked once, on the `artifact-connect` handshake that transfers the port. After
+ * that the port itself is the credential: it belongs to the document that created it, so a replacement
+ * document can neither receive requests nor forge replies. The session id is the second guard: a message
+ * naming any other session is ignored, so a previous document's traffic never reaches this one.
+ *
+ * Transport-level control messages (`artifact-connect`, `artifact-disconnect`) are not ESP. They carry
+ * the bootstrap and the "this document is going away" signal the MessagePort cannot report itself.
  */
 import { z } from 'zod'
 
-import { type JsonRpcError, espNotifications } from '@shared/embedded-surface-protocol'
-import { clampedString } from '@shared/lib/clamped-string'
+import {
+  espCoreMethods,
+  espErrorCodes,
+  espGuestNotifications,
+  espLimits,
+  espProtocolMarker,
+  espProtocolVersion,
+  espRuntimeErrorParamsSchema,
+} from '@shared/embedded-surface-protocol'
+
+/** Control messages between the guest script and {@link createArtifactTransport}. Not ESP traffic. */
+export const artifactTransportMessages = {
+  /** Posted to the parent window with the transferred port and the render nonce. */
+  connect: 'artifact-connect',
+  /** Posted on the port as the document unloads. */
+  disconnect: 'artifact-disconnect',
+} as const
+
+/** Methods the artifact surface adds to ESP. The page-driver `page/*` requests are the host-to-guest half. */
+export const artifactNotifications = {
+  /** Guest to host: the content height changed. Params: `{ height }`. */
+  sizeChanged: 'ui/notifications/size-changed',
+} as const
 
 export type HarnessErrorReason = 'exception' | 'unhandled-rejection' | 'handler'
 
-/** A guest-to-host message, normalized from its JSON-RPC wire form by {@link parseHarnessMessage}. */
-export type HarnessMessage =
-  | { type: 'ready' }
-  | { type: 'disconnect' }
-  | { type: 'height'; height: number }
-  | { type: 'error'; reason: HarnessErrorReason; detail: string }
-  /** Success reply to a {@link HarnessRequest}, correlated by `id`. */
-  | { type: 'reply'; id: number; result: unknown }
-  /** Error reply to a {@link HarnessRequest}, correlated by `id`. */
-  | { type: 'reply-error'; id: number; error: JsonRpcError }
+/** A runtime error the guest reported, after validation. */
+export type HarnessError = { reason: HarnessErrorReason; message: string }
 
-export type HarnessRequest = {
-  jsonrpc: '2.0'
-  id: number
-  method: string
-  params: unknown
-}
+/** Core `ui/notifications/error` params plus the artifact's `reason`. A bad reason costs the label, not the error. */
+export const artifactRuntimeErrorParamsSchema = espRuntimeErrorParamsSchema.extend({
+  reason: z.enum(['exception', 'unhandled-rejection', 'handler']).catch('exception'),
+})
+
+/** `ui/notifications/size-changed` params. Non-finite heights are rejected; the frame clamps the rest. */
+export const artifactSizeParamsSchema = z.object({ height: z.number().finite() })
 
 /**
  * Content-Security-Policy applied to every rendered artifact via an injected
@@ -58,11 +82,9 @@ export const artifactCsp =
 
 const cspMetaTag = (): string => `<meta http-equiv="Content-Security-Policy" content="${artifactCsp}">`
 
-/** Turn a harness error message into a single human-readable line. */
-export const formatHarnessError = (message: Extract<HarnessMessage, { type: 'error' }>): string => {
-  const label = harnessErrorLabels[message.reason]
-  return `${label}: ${message.detail}`
-}
+/** Turn a harness error into a single human-readable line. */
+export const formatHarnessError = (error: HarnessError): string =>
+  `${harnessErrorLabels[error.reason]}: ${error.message}`
 
 /**
  * What each failure reads as to the user.
@@ -78,55 +100,15 @@ const harnessErrorLabels: Record<HarnessErrorReason, string> = {
   handler: 'Error answering a host request',
 }
 
-const jsonrpc = z.literal('2.0')
-const replyId = z.number().int()
-
-/** Page scripts can overwrite their harness, so the host bounds all reported diagnostic text. */
-const harnessMessageSchema = z.union([
-  z
-    .object({ jsonrpc, id: replyId, error: z.object({ code: z.number().int(), message: clampedString(2_000) }) })
-    .transform((m): HarnessMessage => ({ type: 'reply-error', id: m.id, error: m.error })),
-  z
-    .object({ jsonrpc, id: replyId, result: z.unknown() })
-    .refine((m) => 'result' in m)
-    .transform((m): HarnessMessage => ({ type: 'reply', id: m.id, result: m.result })),
-  z.object({ jsonrpc, method: z.literal(espNotifications.ready) }).transform((): HarnessMessage => ({ type: 'ready' })),
-  z
-    .object({ jsonrpc, method: z.literal(espNotifications.disconnect) })
-    .transform((): HarnessMessage => ({ type: 'disconnect' })),
-  z
-    .object({
-      jsonrpc,
-      method: z.literal(espNotifications.height),
-      params: z.object({ height: z.number().finite() }),
-    })
-    .transform((m): HarnessMessage => ({ type: 'height', height: m.params.height })),
-  z
-    .object({
-      jsonrpc,
-      method: z.literal(espNotifications.error),
-      params: z.object({
-        reason: z.enum(['exception', 'unhandled-rejection', 'handler']),
-        detail: clampedString(2_000),
-      }),
-    })
-    .transform((m): HarnessMessage => ({ type: 'error', reason: m.params.reason, detail: m.params.detail })),
-])
-
 /**
- * Validate a message received through the bound document port; callers validate each method's result.
- * Returns null for anything that is not a well-formed guest message. A host cannot answer a malformed
- * guest message (the guest never sends requests), so it is dropped.
- */
-export const parseHarnessMessage = (data: unknown): HarnessMessage | null => {
-  const parsed = harnessMessageSchema.safeParse(data)
-  return parsed.success ? parsed.data : null
-}
-
-/**
- * The error/ready-reporting script, injected as the FIRST script in the
- * artifact document so it wins the race to install listeners before any
- * agent-authored script can throw or overwrite `window.onerror`.
+ * The ESP guest script, injected as the FIRST script in the artifact document
+ * so it wins the race to install listeners before any agent-authored script can
+ * throw or overwrite `window.onerror`.
+ *
+ * It sends `ui/initialize` at once, before the page runs, so the handshake is
+ * the first thing on the port and every later error notification queues behind
+ * it in order. Height reporting waits for `load`: the first `size-changed` is
+ * also what verification reads as "the page finished loading".
  *
  * A capture-phase `error` listener is used so real script exceptions are caught
  * before any agent handler. Failed subresource loads (a 404 or CSP-blocked
@@ -134,40 +116,46 @@ export const parseHarnessMessage = (data: unknown): HarnessMessage | null => {
  * an otherwise-working page. Inline-JS syntax errors are caught earlier by the
  * static check, and external scripts (which the offline CSP blocks) are rejected
  * there too — so ignoring subresource errors here loses no real coverage.
- *
  */
-const harnessScript = (nonce: string): string => `<script>
+const harnessScript = (nonce: string, sessionId: string): string => `<script>
 (function () {
   var NONCE = ${JSON.stringify(nonce)};
+  var SESSION_ID = ${JSON.stringify(sessionId)};
+  var PROTOCOL = ${JSON.stringify(espProtocolMarker)};
   var channel = new MessageChannel();
   // Bound diagnostics both here and in the host-side schema.
-  var MAX_DETAIL = 2000;
+  var MAX_MESSAGE = ${espLimits.runtimeError};
   function post(msg) {
     msg.jsonrpc = '2.0';
+    msg.protocol = PROTOCOL;
+    msg.sessionId = SESSION_ID;
     try { channel.port1.postMessage(msg); } catch (e) {}
   }
   function notify(method, params) { post({ method: method, params: params }); }
+  function reportError(reason, message) {
+    notify(${JSON.stringify(espGuestNotifications.runtimeError)}, { reason: reason, message: String(message || 'Error').slice(0, MAX_MESSAGE) });
+  }
   window.addEventListener('error', function (e) {
     var t = e.target;
     // Ignore failed subresource loads (img/script/link 404s); only report real exceptions.
     if (t && t !== window && t.tagName) {
       return;
     }
-    notify('esp/error', { reason: 'exception', detail: ((e.message || 'Error') + (e.filename ? ' @ ' + e.filename : '') + (e.lineno ? ':' + e.lineno : '')).slice(0, MAX_DETAIL) });
+    reportError('exception', (e.message || 'Error') + (e.filename ? ' @ ' + e.filename : '') + (e.lineno ? ':' + e.lineno : ''));
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
     var r = e.reason;
     var message = r && typeof r.message === 'string' ? r.message : '';
     var stack = r && typeof r.stack === 'string' ? r.stack : '';
     var detail = message && stack && stack.split('\\n', 1)[0].indexOf(message) === -1 ? message + '\\n' + stack : stack || message || String(r);
-    notify('esp/error', { reason: 'unhandled-rejection', detail: detail });
+    reportError('unhandled-rejection', detail);
   });
   function measureAndSend() {
     // body.scrollHeight (not documentElement) so the frame can also SHRINK — the root's
     // scrollHeight is floored at the viewport height the parent just set, which would make
     // the reported height monotonic and leave dead space under short/collapsing artifacts.
     var h = document.body ? document.body.scrollHeight : (document.documentElement ? document.documentElement.scrollHeight : 0);
-    notify('esp/height', { height: h });
+    notify(${JSON.stringify(artifactNotifications.sizeChanged)}, { height: h });
   }
   var rafPending = false;
   function reportHeight() {
@@ -178,32 +166,37 @@ const harnessScript = (nonce: string): string => `<script>
     requestAnimationFrame(function () { rafPending = false; measureAndSend(); });
   }
   window.__artifactHandlers = window.__artifactHandlers || {};
-  // Host-to-guest JSON-RPC requests. Handlers are registered by the artifact channel
-  // module on window.__artifactHandlers. Every request gets an answer, so the host
-  // resolves instead of waiting out its timeout: -32600 for a malformed request,
-  // -32601 for an unknown method, -32603 for a handler that threw.
+  // Host-to-guest requests. Handlers are registered by the page drivers on
+  // window.__artifactHandlers. Every request gets an answer, so the host
+  // resolves instead of waiting out its deadline: invalidRequest for a malformed
+  // request, methodNotFound for an unknown method, internalError for a handler
+  // that threw. Anything outside this session or without the ESP marker is
+  // not ours and is ignored without an answer.
   var hasOwn = Object.prototype.hasOwnProperty;
   var isId = function (id) { return typeof id === 'number' && isFinite(id) && Math.floor(id) === id; };
   var replyError = function (id, code, message) { post({ id: id, error: { code: code, message: message } }); };
   channel.port1.onmessage = function (e) {
     var d = e.data;
     var isObject = !!d && typeof d === 'object' && !Array.isArray(d);
-    if (!isObject || d.jsonrpc !== '2.0' || typeof d.method !== 'string' || (d.id !== undefined && !isId(d.id))) {
-      replyError(isObject && isId(d.id) ? d.id : null, -32600, 'Invalid Request');
+    if (!isObject || d.protocol !== PROTOCOL || d.sessionId !== SESSION_ID) { return; }
+    // Replies (the answer to ui/initialize) need no action here.
+    if (d.method === undefined && ('result' in d || 'error' in d)) { return; }
+    if (d.jsonrpc !== '2.0' || typeof d.method !== 'string' || (d.id !== undefined && !isId(d.id))) {
+      if (isId(d.id)) { replyError(d.id, ${espErrorCodes.invalidRequest}, 'Invalid Request'); }
       return;
     }
     // A request without an id is a notification: nothing to answer.
     if (d.id === undefined) { return; }
     var handlers = window.__artifactHandlers || {};
-    if (!hasOwn.call(handlers, d.method)) { replyError(d.id, -32601, 'Method not found'); return; }
+    if (!hasOwn.call(handlers, d.method)) { replyError(d.id, ${espErrorCodes.methodNotFound}, 'Method not found'); return; }
     var handler = handlers[d.method];
     var reply = function (result) { post({ id: d.id, result: result === undefined ? null : result }); };
-    // A thrown handler answers -32603 and also reports the throw to the host as a
+    // A thrown handler answers internalError and also reports the throw to the host as a
     // runtime error, so a broken artifact is visible rather than looking empty.
     var replyFailed = function (err) {
-      var message = String((err && err.message) || err).slice(0, MAX_DETAIL);
-      notify('esp/error', { reason: 'handler', detail: message });
-      replyError(d.id, -32603, message);
+      var message = String((err && err.message) || err).slice(0, MAX_MESSAGE);
+      reportError('handler', message);
+      replyError(d.id, ${espErrorCodes.internalError}, message);
     };
     try {
       Promise.resolve(handler(d.params)).then(reply, replyFailed);
@@ -213,17 +206,29 @@ const harnessScript = (nonce: string): string => `<script>
   // A port belongs to this document, unlike WindowProxy. Close on pagehide too:
   // a BFCache restoration must never replay input queued before navigation.
   window.addEventListener('pagehide', function () {
-    notify('esp/disconnect');
+    try { channel.port1.postMessage({ type: ${JSON.stringify(artifactTransportMessages.disconnect)} }); } catch (e) {}
     channel.port1.close();
   }, { once: true });
 
   // Bootstrap before any artifact script runs. No host request is ever sent via
   // WindowProxy, so a replacement document cannot receive input or a new port.
-  parent.postMessage({ artifactNonce: NONCE, type: 'artifact-connect' }, '*', [channel.port2]);
+  parent.postMessage({ artifactNonce: NONCE, type: ${JSON.stringify(artifactTransportMessages.connect)} }, '*', [channel.port2]);
+
+  // The handshake: ESP's first request. Queued on the port until the host starts it.
+  post({
+    id: 1,
+    method: ${JSON.stringify(espCoreMethods.initialize)},
+    params: {
+      protocolVersion: ${espProtocolVersion},
+      surface: 'artifact',
+      name: 'HTML artifact',
+      runtime: { name: 'thunderbolt-artifact-harness', version: '1' },
+      capabilities: { errors: true }
+    }
+  });
 
   window.addEventListener('load', function () {
     setTimeout(function () {
-      notify('esp/ready');
       measureAndSend();
       if (typeof ResizeObserver !== 'undefined' && document.documentElement) {
         new ResizeObserver(reportHeight).observe(document.documentElement);
@@ -232,19 +237,6 @@ const harnessScript = (nonce: string): string => `<script>
   });
 })();
 </script>`
-
-/**
- * Build a host-to-guest JSON-RPC request.
- *
- * Sent only through the channel established by the original document. Never
- * send requests to the frame's WindowProxy, which survives navigation.
- */
-export const artifactRequest = (id: number, method: string, params: unknown): HarnessRequest => ({
-  jsonrpc: '2.0',
-  id,
-  method,
-  params,
-})
 
 /** Splice `injected` markup into the document `<head>` (creating one if absent), before any agent content. */
 const injectIntoHead = (html: string, injected: string): string => {
@@ -279,11 +271,11 @@ const injectIntoHead = (html: string, injected: string): string => {
  * SECURITY INVARIANT: a visible render only happens after verification passes,
  * and both use this exact wrapping — so if the injection ever lands somewhere
  * inert (e.g. a page that hides `<head>` inside a comment), verification simply
- * never sends `esp/ready` and the artifact is rejected rather than shown
+ * never completes the handshake and the artifact is rejected rather than shown
  * without its CSP. Do not add a render path that skips verification.
  */
-export const wrapArtifactHtml = (html: string, nonce: string, driverSource = ''): string =>
-  injectIntoHead(html, `${cspMetaTag()}${harnessScript(nonce)}<script>${driverSource}</script>`)
+export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string, driverSource = ''): string =>
+  injectIntoHead(html, `${cspMetaTag()}${harnessScript(nonce, sessionId)}<script>${driverSource}</script>`)
 
 /**
  * Wrap the (partial) HTML for the scripts-off streaming preview: inject ONLY the

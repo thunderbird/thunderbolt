@@ -4,6 +4,7 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import { getClock } from '@/testing-library'
+import { espProtocolMarker } from '@shared/embedded-surface-protocol'
 import { runIframeVerification, verifyArtifactHtml } from './verify-html'
 
 const validHtml = '<!doctype html><html><head></head><body><h1>ok</h1></body></html>'
@@ -42,7 +43,7 @@ describe('runIframeVerification', () => {
   // happy-dom does not faithfully run scripts inside a sandboxed srcdoc iframe.
   // Here we deterministically cover the hard-timeout + cleanup branch (the one
   // that guards against a hung/never-rendering page) using fake timers.
-  it('fails with a timeout error and removes its iframe when the page never signals ready', async () => {
+  it('fails with a timeout error and removes its iframe when the page never completes the handshake', async () => {
     const before = document.querySelectorAll('iframe').length
     const promise = runIframeVerification(validHtml, { timeoutMs: 100 })
     // Grace window (250ms) exceeds the timeout, so the hard timeout wins even if
@@ -54,14 +55,16 @@ describe('runIframeVerification', () => {
     expect(document.querySelectorAll('iframe').length).toBe(before)
   })
 
-  it.each(['before ready', 'during ready grace'] as const)(
+  it.each(['before the handshake', 'during the grace window'] as const)(
     'rejects navigation %s instead of verifying its replacement',
     async (timing) => {
       const promise = runIframeVerification(validHtml)
       const iframe = document.querySelector('iframe')!
       Object.defineProperty(iframe, 'contentWindow', { value: {} as Window })
       const nonce = /var NONCE = "([^"]+)"/.exec(iframe.srcdoc)?.[1]
+      const sessionId = /var SESSION_ID = "([^"]+)"/.exec(iframe.srcdoc)?.[1]
       const ports = new MessageChannel()
+      const deliver = (data: unknown) => ports.port1.onmessage?.(new MessageEvent('message', { data }))
       window.dispatchEvent(
         new MessageEvent('message', {
           source: iframe.contentWindow,
@@ -69,10 +72,17 @@ describe('runIframeVerification', () => {
           ports: [ports.port1],
         }),
       )
-      if (timing === 'during ready grace') {
-        ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/ready' } }))
+      if (timing === 'during the grace window') {
+        const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId }
+        deliver({
+          ...envelope,
+          id: 1,
+          method: 'ui/initialize',
+          params: { protocolVersion: 1, surface: 'artifact', name: 'HTML artifact', capabilities: {} },
+        })
+        deliver({ ...envelope, method: 'ui/notifications/size-changed', params: { height: 100 } })
       }
-      ports.port1.onmessage?.(new MessageEvent('message', { data: { jsonrpc: '2.0', method: 'esp/disconnect' } }))
+      deliver({ type: 'artifact-disconnect' })
       expect(await promise).toEqual({ ok: false, errors: ['The page navigated away during verification.'] })
       expect(iframe.isConnected).toBe(false)
       expect(ports.port1.onmessage).toBeNull()

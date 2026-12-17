@@ -3,11 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
+import { espErrorCodes, espLimits, espProtocolMarker } from '@shared/embedded-surface-protocol'
 import {
   artifactCsp,
-  artifactRequest,
+  artifactRuntimeErrorParamsSchema,
+  artifactSizeParamsSchema,
   formatHarnessError,
-  parseHarnessMessage,
   wrapArtifactHtml,
   wrapArtifactPreviewHtml,
 } from './harness'
@@ -15,7 +16,7 @@ import {
 describe('wrapArtifactHtml', () => {
   it('injects the harness at the start of an existing <head>, before agent content', () => {
     const html = '<!doctype html><html><head><title>T</title></head><body>x</body></html>'
-    const wrapped = wrapArtifactHtml(html, 'nonce-1')
+    const wrapped = wrapArtifactHtml(html, 'nonce-1', 'session-1')
     expect(wrapped).toContain('"nonce-1"')
     expect(wrapped).toContain('postMessage')
     // Harness must precede the agent's own head content so it wins the listener race.
@@ -24,32 +25,32 @@ describe('wrapArtifactHtml', () => {
   })
 
   it('creates a <head> when the document has none', () => {
-    const wrapped = wrapArtifactHtml('<!doctype html><html><body>x</body></html>', 'n')
+    const wrapped = wrapArtifactHtml('<!doctype html><html><body>x</body></html>', 'n', 'session-1')
     expect(wrapped).toContain('<head>')
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<body>'))
   })
 
   it('does not mistake <header> for <head> (word-boundary match)', () => {
-    const wrapped = wrapArtifactHtml('<!doctype html><html><body><header>hi</header></body></html>', 'n')
+    const wrapped = wrapArtifactHtml('<!doctype html><html><body><header>hi</header></body></html>', 'n', 'session-1')
     expect(wrapped).toContain('<head>')
     // Harness lands in the created <head> before <body>, not spliced inside <header>.
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<body>'))
   })
 
   it('injects after the doctype when there is no <html>/<head>', () => {
-    const wrapped = wrapArtifactHtml('<!doctype html><p>hi</p>', 'n')
+    const wrapped = wrapArtifactHtml('<!doctype html><p>hi</p>', 'n', 'session-1')
     expect(wrapped.toLowerCase().indexOf('<!doctype')).toBe(0)
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<p>'))
   })
 
   it('prepends the harness for a bare fragment', () => {
-    const wrapped = wrapArtifactHtml('<div>hi</div>', 'n')
+    const wrapped = wrapArtifactHtml('<div>hi</div>', 'n', 'session-1')
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<div>'))
   })
 
   it('injects the offline CSP meta tag into every artifact', () => {
     expect(artifactCsp).toContain("default-src 'none'")
-    const wrapped = wrapArtifactHtml('<div>hi</div>', 'n')
+    const wrapped = wrapArtifactHtml('<div>hi</div>', 'n', 'session-1')
     expect(wrapped).toContain('http-equiv="Content-Security-Policy"')
     expect(wrapped).toContain(artifactCsp)
   })
@@ -67,101 +68,51 @@ describe('formatHarnessError', () => {
     ['unhandled-rejection', 'Unhandled promise rejection'],
     ['handler', 'Error answering a host request'],
   ] as const)('labels %s', (reason, label) => {
-    expect(formatHarnessError({ type: 'error', reason, detail: 'boom' })).toBe(`${label}: boom`)
+    expect(formatHarnessError({ reason, message: 'boom' })).toBe(`${label}: boom`)
   })
 })
 
-describe('parseHarnessMessage', () => {
-  it('normalizes each notification', () => {
-    expect(parseHarnessMessage({ jsonrpc: '2.0', method: 'esp/ready' })).toEqual({ type: 'ready' })
-    expect(parseHarnessMessage({ jsonrpc: '2.0', method: 'esp/disconnect' })).toEqual({ type: 'disconnect' })
-    expect(parseHarnessMessage({ jsonrpc: '2.0', method: 'esp/height', params: { height: 120 } })).toEqual({
-      type: 'height',
-      height: 120,
+describe('artifactRuntimeErrorParamsSchema', () => {
+  it('extends the core error params with a reason', () => {
+    expect(artifactRuntimeErrorParamsSchema.parse({ reason: 'handler', message: 'boom' })).toEqual({
+      reason: 'handler',
+      message: 'boom',
     })
-    expect(
-      parseHarnessMessage({
-        jsonrpc: '2.0',
-        method: 'esp/error',
-        params: { reason: 'exception', detail: 'boom' },
-      }),
-    ).toEqual({ type: 'error', reason: 'exception', detail: 'boom' })
   })
 
-  it('rejects anything that is not JSON-RPC 2.0', () => {
-    for (const data of [
-      undefined,
-      null,
-      'esp/ready',
-      { method: 'esp/ready' },
-      { jsonrpc: '1.0', method: 'esp/ready' },
-      { artifactNonce: 'n', type: 'ready' },
-    ]) {
-      expect(parseHarnessMessage(data)).toBeNull()
-    }
-  })
-
-  it('clamps oversized diagnostics while preserving the error', () => {
-    const data = {
-      jsonrpc: '2.0',
-      method: 'esp/error',
-      params: { reason: 'exception', detail: 'x'.repeat(2_001) },
-    }
-    const parsed = parseHarnessMessage(data)
-    expect(parsed?.type).toBe('error')
-    expect(parsed?.type === 'error' && parsed.detail).toHaveLength(2_000)
-  })
-
-  it('rejects non-finite heights and non-integer reply ids', () => {
-    for (const data of [
-      { jsonrpc: '2.0', method: 'esp/height', params: { height: Infinity } },
-      { jsonrpc: '2.0', id: 1.5, result: null },
-      { jsonrpc: '2.0', id: 1.5, error: { code: -32601, message: 'x' } },
-    ]) {
-      expect(parseHarnessMessage(data)).toBeNull()
-    }
-  })
-
-  it('accepts a correlated reply without assuming its method-specific result shape', () => {
-    const result = { documentId: 'document', elements: [] }
-    expect(parseHarnessMessage({ jsonrpc: '2.0', id: 4, result })).toEqual({ type: 'reply', id: 4, result })
-  })
-
-  it('accepts an error reply and requires either a result or an error', () => {
-    expect(parseHarnessMessage({ jsonrpc: '2.0', id: 4, error: { code: -32601, message: 'nope' } })).toEqual({
-      type: 'reply-error',
-      id: 4,
-      error: { code: -32601, message: 'nope' },
+  it('clamps an oversized message while preserving the error', () => {
+    const parsed = artifactRuntimeErrorParamsSchema.parse({
+      reason: 'exception',
+      message: 'x'.repeat(espLimits.runtimeError + 1),
     })
-    expect(parseHarnessMessage({ jsonrpc: '2.0', id: 4 })).toBeNull()
+    expect(parsed.message).toHaveLength(espLimits.runtimeError)
   })
 
-  it('rejects an unknown notification rather than passing it through', () => {
-    expect(parseHarnessMessage({ jsonrpc: '2.0', method: 'artifact/something-else' })).toBeNull()
+  it('reads an unknown reason as an exception rather than dropping the error', () => {
+    expect(artifactRuntimeErrorParamsSchema.parse({ reason: 'weird', message: 'boom' }).reason).toBe('exception')
+  })
+
+  it('rejects an empty message', () => {
+    expect(artifactRuntimeErrorParamsSchema.safeParse({ reason: 'exception', message: '' }).success).toBe(false)
   })
 })
 
-/**
- * Correlation, timeouts and always-settling live in the shared request
- * registry and are tested there — what stays here is the envelope this surface
- * puts on the wire.
- */
-describe('artifactRequest', () => {
-  it('builds a JSON-RPC 2.0 request', () => {
-    expect(artifactRequest(7, 'page/action', { type: 'click', x: 1, y: 2 })).toEqual({
-      jsonrpc: '2.0',
-      id: 7,
-      method: 'page/action',
-      params: { type: 'click', x: 1, y: 2 },
-    })
+describe('artifactSizeParamsSchema', () => {
+  it('accepts a finite height and rejects the rest', () => {
+    expect(artifactSizeParamsSchema.parse({ height: 120 })).toEqual({ height: 120 })
+    for (const params of [{ height: Infinity }, { height: NaN }, { height: '120' }, {}]) {
+      expect(artifactSizeParamsSchema.safeParse(params).success).toBe(false)
+    }
   })
 })
 
 type FakePort = { onmessage: ((event: { data: unknown }) => void) | null; sent: unknown[]; closed: boolean }
 
+const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId: 'session-1' } as const
+
 /** Run the injected guest script against fake browser globals and return its port. */
 const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) => {
-  const wrapped = wrapArtifactHtml('<p>x</p>', 'nonce-1')
+  const wrapped = wrapArtifactHtml('<p>x</p>', 'nonce-1', 'session-1')
   const source = /<script>([\s\S]*?)<\/script>/.exec(wrapped)![1]
   const port1: FakePort = { onmessage: null, sent: [], closed: false }
   const port1Api = {
@@ -180,14 +131,18 @@ const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) 
     port1 = port1Api
     port2 = {}
   }
+  const parentPosts: unknown[] = []
+  const listeners: Record<string, (event: unknown) => void> = {}
   const fakeWindow = {
     __artifactHandlers: handlers,
-    addEventListener: () => {},
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      listeners[type] = listener
+    },
   }
   new Function('window', 'document', 'parent', 'MessageChannel', 'requestAnimationFrame', source)(
     fakeWindow,
     { body: null, documentElement: null },
-    { postMessage: () => {} },
+    { postMessage: (...args: unknown[]) => parentPosts.push(args) },
     FakeChannel,
     () => {},
   )
@@ -198,58 +153,107 @@ const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) 
       await Promise.resolve()
     }
   }
-  return { port1, send }
+  /** Skips the handshake request every document sends first. */
+  const afterHandshake = () => port1.sent.slice(1)
+  return { port1, send, parentPosts, listeners, afterHandshake }
 }
 
-describe('guest JSON-RPC dispatch', () => {
-  it('answers a known method with a result', async () => {
-    const { port1, send } = runGuestScript({ 'page/snapshot': (params) => ({ echoed: params }) })
-    await send({ jsonrpc: '2.0', id: 1, method: 'page/snapshot', params: { a: 1 } })
-    expect(port1.sent).toEqual([{ jsonrpc: '2.0', id: 1, result: { echoed: { a: 1 } } }])
-  })
-
-  it('answers an unknown method with -32601, including inherited object keys', async () => {
-    const { port1, send } = runGuestScript({})
-    await send({ jsonrpc: '2.0', id: 2, method: 'page/nope' })
-    await send({ jsonrpc: '2.0', id: 3, method: 'constructor' })
+describe('guest handshake', () => {
+  it('transfers its port with the render nonce, then sends ui/initialize as its first request', () => {
+    const { port1, parentPosts } = runGuestScript({})
+    expect(parentPosts).toEqual([[{ artifactNonce: 'nonce-1', type: 'artifact-connect' }, '*', [{}]]])
     expect(port1.sent).toEqual([
-      { jsonrpc: '2.0', id: 2, error: { code: -32601, message: 'Method not found' } },
-      { jsonrpc: '2.0', id: 3, error: { code: -32601, message: 'Method not found' } },
+      {
+        ...envelope,
+        id: 1,
+        method: 'ui/initialize',
+        params: {
+          protocolVersion: 1,
+          surface: 'artifact',
+          name: 'HTML artifact',
+          runtime: { name: 'thunderbolt-artifact-harness', version: '1' },
+          capabilities: { errors: true },
+        },
+      },
     ])
   })
 
-  it('answers a malformed message with -32600, echoing the id only when it is valid', async () => {
-    const { port1, send } = runGuestScript({})
-    await send('not an object')
-    await send({ jsonrpc: '1.0', id: 4, method: 'page/snapshot' })
-    await send({ jsonrpc: '2.0', id: 5 })
-    await send({ jsonrpc: '2.0', id: 'x', method: 'page/snapshot' })
-    const invalid = (id: number | null) => ({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request' } })
-    expect(port1.sent).toEqual([invalid(null), invalid(4), invalid(5), invalid(null)])
+  it('signals disconnect on pagehide with a transport control message, not an ESP notification', () => {
+    const { port1, listeners } = runGuestScript({})
+    listeners.pagehide({})
+    expect(port1.sent.at(-1)).toEqual({ type: 'artifact-disconnect' })
+    expect(port1.closed).toBe(true)
   })
 
-  it('answers a throwing handler with -32603 and reports it as a handler error', async () => {
-    const { port1, send } = runGuestScript({
+  it('sends no render nonce over the port', () => {
+    const { port1 } = runGuestScript({})
+    expect(JSON.stringify(port1.sent)).not.toContain('nonce-1')
+  })
+})
+
+describe('guest request dispatch', () => {
+  const invalidRequest = (id: number) => ({
+    ...envelope,
+    id,
+    error: { code: espErrorCodes.invalidRequest, message: 'Invalid Request' },
+  })
+
+  it('answers a known method with a result', async () => {
+    const { send, afterHandshake } = runGuestScript({ 'page/snapshot': (params) => ({ echoed: params }) })
+    await send({ ...envelope, id: 1, method: 'page/snapshot', params: { a: 1 } })
+    expect(afterHandshake()).toEqual([{ ...envelope, id: 1, result: { echoed: { a: 1 } } }])
+  })
+
+  it('answers an unknown method with methodNotFound, including inherited object keys', async () => {
+    const { send, afterHandshake } = runGuestScript({})
+    await send({ ...envelope, id: 2, method: 'page/nope' })
+    await send({ ...envelope, id: 3, method: 'constructor' })
+    const notFound = { code: espErrorCodes.methodNotFound, message: 'Method not found' }
+    expect(afterHandshake()).toEqual([
+      { ...envelope, id: 2, error: notFound },
+      { ...envelope, id: 3, error: notFound },
+    ])
+  })
+
+  it('answers a malformed request with invalidRequest only when it carries a usable id', async () => {
+    const { send, afterHandshake } = runGuestScript({})
+    await send({ ...envelope, jsonrpc: '1.0', id: 4, method: 'page/snapshot' })
+    await send({ ...envelope, id: 5 })
+    await send({ ...envelope, id: 'x', method: 'page/snapshot' })
+    expect(afterHandshake()).toEqual([invalidRequest(4), invalidRequest(5)])
+  })
+
+  it('ignores anything outside the ESP envelope or this session', async () => {
+    const { send, afterHandshake } = runGuestScript({ 'page/snapshot': () => 1 })
+    await send('not an object')
+    await send({ jsonrpc: '2.0', id: 1, method: 'page/snapshot' })
+    await send({ ...envelope, sessionId: 'previous-document', id: 2, method: 'page/snapshot' })
+    await send({ ...envelope, sessionId: undefined, id: 3, method: 'page/snapshot' })
+    expect(afterHandshake()).toEqual([])
+  })
+
+  it('does not answer a reply, such as the result of ui/initialize', async () => {
+    const { send, afterHandshake } = runGuestScript({})
+    await send({ ...envelope, id: 1, result: { sessionId: 'session-1' } })
+    expect(afterHandshake()).toEqual([])
+  })
+
+  it('answers a throwing handler with internalError and reports it as a handler error', async () => {
+    const { send, afterHandshake } = runGuestScript({
       'page/action': () => {
         throw new Error('boom')
       },
     })
-    await send({ jsonrpc: '2.0', id: 6, method: 'page/action', params: {} })
-    expect(port1.sent).toEqual([
-      { jsonrpc: '2.0', method: 'esp/error', params: { reason: 'handler', detail: 'boom' } },
-      { jsonrpc: '2.0', id: 6, error: { code: -32603, message: 'boom' } },
+    await send({ ...envelope, id: 6, method: 'page/action', params: {} })
+    expect(afterHandshake()).toEqual([
+      { ...envelope, method: 'ui/notifications/error', params: { reason: 'handler', message: 'boom' } },
+      { ...envelope, id: 6, error: { code: espErrorCodes.internalError, message: 'boom' } },
     ])
   })
 
   it('does not answer a notification', async () => {
-    const { port1, send } = runGuestScript({ 'page/snapshot': () => 1 })
-    await send({ jsonrpc: '2.0', method: 'page/snapshot' })
-    expect(port1.sent).toEqual([])
-  })
-
-  it('sends no render nonce over the port', async () => {
-    const { port1, send } = runGuestScript({ 'page/snapshot': () => 1 })
-    await send({ jsonrpc: '2.0', id: 1, method: 'page/snapshot' })
-    expect(JSON.stringify(port1.sent)).not.toContain('nonce')
+    const { send, afterHandshake } = runGuestScript({ 'page/snapshot': () => 1 })
+    await send({ ...envelope, method: 'page/snapshot' })
+    expect(afterHandshake()).toEqual([])
   })
 })

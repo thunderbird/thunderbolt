@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { formatHarnessError, wrapArtifactHtml } from './harness'
-import { bindArtifactChannel } from './channel'
+import { createArtifactConnection } from './connection'
+import { getArtifactHostContext } from './host-context'
 import { type StaticIssue, staticCheckHtml } from './static-check'
 import { i18n } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
@@ -38,7 +39,7 @@ const formatStaticIssue = (issue: StaticIssue): string => {
 
 /**
  * Runtime-verify by mounting the wrapped HTML in a hidden, sandboxed iframe and
- * listening for the harness's `ready`/`error` channel notifications. Resolves `ok: false`
+ * listening for the harness's handshake and runtime-error notifications. Resolves `ok: false`
  * on the first reported error, on a failed load, or on a hard timeout (a hang or
  * a page that never finishes loading). Browser-only — requires a real `document`.
  */
@@ -46,6 +47,7 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
   new Promise((resolve) => {
     const timeoutMs = opts?.timeoutMs ?? defaultTimeoutMs
     const nonce = crypto.randomUUID()
+    const sessionId = crypto.randomUUID()
 
     const iframe = document.createElement('iframe')
     iframe.setAttribute('sandbox', 'allow-scripts') // never combine with allow-same-origin
@@ -56,7 +58,7 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
     let graceTimer: ReturnType<typeof setTimeout> | undefined
 
     const cleanup = () => {
-      channel.close()
+      connection.close()
       clearTimeout(hardTimer)
       clearTimeout(graceTimer)
       iframe.remove()
@@ -70,28 +72,31 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
       resolve(result)
     }
 
-    const channel = bindArtifactChannel({
+    // The first size report is sent only after the page's `load`, and only counts once the handshake
+    // completed (the connection drops notifications before `ui/initialize`). It is the "page rendered"
+    // signal: a page whose harness never ran, or never loaded, never produces one.
+    const onFirstSize = () => {
+      // Handle only the FIRST report: cancel the hard timeout and open a short grace window
+      // for a late async error. Ignoring later reports avoids stacking grace timers
+      // and — since the hard timer is now gone — stops a page deferring completion forever by
+      // reporting again.
+      if (graceTimer === undefined) {
+        clearTimeout(hardTimer)
+        graceTimer = setTimeout(() => finish({ ok: true, errors: [] }), readyGraceMs)
+      }
+    }
+
+    const connection = createArtifactConnection({
       getFrameWindow: () => iframe.contentWindow,
       nonce,
-      onClose: () => finish({ ok: false, errors: [i18n._(msg`The page navigated away during verification.`)] }),
-      onMessage: (data) => {
-        if (data.type === 'error') {
-          finish({ ok: false, errors: [formatHarnessError(data)] })
-          return
-        }
-        if (data.type === 'ready') {
-          // Handle only the FIRST ready: cancel the hard timeout and open a short grace window
-          // for a late async error. Ignoring repeat 'ready' messages avoids stacking grace timers
-          // and — since the hard timer is now gone — stops a page deferring completion forever by
-          // re-sending 'ready'.
-          if (graceTimer === undefined) {
-            clearTimeout(hardTimer)
-            graceTimer = setTimeout(() => finish({ ok: true, errors: [] }), readyGraceMs)
-          }
-        }
-        // height notifications are ignored — verification only cares about ready/error.
-      },
+      sessionId,
+      hostContext: getArtifactHostContext(),
+      onRuntimeError: (error) => finish({ ok: false, errors: [formatHarnessError(error)] }),
+      onSizeChanged: onFirstSize,
     })
+    connection.closed.addEventListener('abort', () =>
+      finish({ ok: false, errors: [i18n._(msg`The page navigated away during verification.`)] }),
+    )
 
     // NOTE: this only guards ASYNC hangs / never-renders. A sandboxed srcdoc iframe shares the
     // parent's main thread, so a SYNCHRONOUS infinite loop (`while (true) {}`) blocks the event
@@ -106,7 +111,7 @@ export const runIframeVerification: RuntimeVerifier = (html, opts) =>
       timeoutMs,
     )
 
-    iframe.srcdoc = wrapArtifactHtml(html, nonce)
+    iframe.srcdoc = wrapArtifactHtml(html, nonce, sessionId)
     document.body.appendChild(iframe)
   })
 

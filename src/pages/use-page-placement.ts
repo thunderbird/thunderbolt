@@ -7,6 +7,70 @@ import { pageSlots } from './page-slot'
 import type { PageSession } from './page-store'
 
 type Placement = { x: number; y: number; width: number; height: number; clip: string; visible: boolean }
+const coverProbeStepPx = 4
+
+/**
+ * Trim the visible span of a slot where page chrome floats over it: a sticky header or the composer paints over
+ * the scroll area, which no ancestor clip describes, and a native view would draw on top of both.
+ * Probes the centre column, so only chrome that spans it counts.
+ */
+/** A floating wrapper can be shorter than the controls it positions, so measure what it contains too. */
+const chromeExtent = (chrome: HTMLElement) => {
+  const rect = chrome.getBoundingClientRect()
+  let bottom = rect.bottom
+  for (const child of chrome.querySelectorAll('*')) {
+    bottom = Math.max(bottom, child.getBoundingClientRect().bottom)
+  }
+  return { left: rect.left, right: rect.right, top: rect.top, bottom, width: rect.width }
+}
+
+const trimFloatingChrome = (slot: HTMLElement, left: number, right: number, top: number, bottom: number) => {
+  if (getComputedStyle(slot).pointerEvents === 'none' || right <= left) {
+    return { top, bottom }
+  }
+  const x = (left + right) / 2
+  // Walk the stack from the top: anything above the slot that is not a page host (the permanent overlay that
+  // mirrors this very placement) is chrome painted over it.
+  const covered = (y: number) => {
+    for (const element of document.elementsFromPoint(x, y)) {
+      if (slot.contains(element)) {
+        return false
+      }
+      if (!element.closest('[data-page-host]')) {
+        return true
+      }
+    }
+    return false
+  }
+  // Chrome that paints translucent or ignores pointer events (the floating header and its scrim) cannot be found
+  // by probing, so it marks itself.
+  let trimmedTop = top
+  let trimmedBottom = bottom
+  for (const chrome of document.querySelectorAll<HTMLElement>('[data-native-clip]')) {
+    const rect = chromeExtent(chrome)
+    if (
+      rect.width === 0 ||
+      rect.right <= left ||
+      rect.left >= right ||
+      rect.bottom <= trimmedTop ||
+      rect.top >= trimmedBottom
+    ) {
+      continue
+    }
+    if (rect.top <= trimmedTop) {
+      trimmedTop = Math.min(rect.bottom, trimmedBottom)
+    } else if (rect.bottom >= trimmedBottom) {
+      trimmedBottom = Math.max(rect.top, trimmedTop)
+    }
+  }
+  while (trimmedTop < bottom && covered(trimmedTop + 0.5)) {
+    trimmedTop += coverProbeStepPx
+  }
+  while (trimmedBottom > trimmedTop && covered(trimmedBottom - 0.5)) {
+    trimmedBottom -= coverProbeStepPx
+  }
+  return { top: Math.min(trimmedTop, bottom), bottom: Math.max(trimmedBottom, Math.min(trimmedTop, bottom)) }
+}
 const hidden: Placement = { x: 0, y: 0, width: 1, height: 1, clip: 'inset(0)', visible: false }
 /** Mirror the chosen DOM slot's geometry and scroll clipping without moving the renderer. */
 export const usePagePlacement = (session: PageSession, active: boolean) => {
@@ -40,6 +104,9 @@ export const usePagePlacement = (session: PageSession, active: boolean) => {
           top = Math.max(top, bounds.top)
           bottom = Math.min(bottom, bounds.bottom)
         }
+      }
+      if (right > left && bottom > top) {
+        ;({ top, bottom } = trimFloatingChrome(slot, left, right, top, bottom))
       }
       // Native children cannot be covered by DOM dialogs. Hide a page when a modal crosses its viewport.
       const covered = [

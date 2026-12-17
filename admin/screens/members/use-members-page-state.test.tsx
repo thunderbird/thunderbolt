@@ -28,7 +28,7 @@ const waitlistRequests = (harness: { requests: FakeRequest[] }) =>
 /** Two pages of members, or the one that matches `q`. */
 const backend = ({ method, path, search }: FakeRequest) => {
   if (method === 'DELETE') {
-    return { status: 204 }
+    return path.startsWith('admin/members/') ? { body: {} } : { status: 204 }
   }
   if (path === 'admin/waitlist') {
     return { body: { items: [asking], nextCursor: null } }
@@ -109,6 +109,48 @@ describe('useMembersPageState', () => {
     expect(harness.requests.filter((request) => request.path === 'admin/members')).toHaveLength(2)
   })
 
+  it('flags when the purge left no admin who can sign in without the identity provider', async () => {
+    const harness = createAdminTestHarness((request) =>
+      request.method === 'DELETE' ? { body: { warning: 'NO_LOCAL_ADMIN' } } : backend(request),
+    )
+    const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+    await flush()
+    expect(result.current.noLocalAdmin).toBe(false)
+
+    await act(() => result.current.purge('user-1'))
+
+    expect(result.current.noLocalAdmin).toBe(true)
+  })
+
+  it('refetches the waitlist when removing a request fails', async () => {
+    const harness = createAdminTestHarness((request) =>
+      request.method === 'DELETE' ? { status: 409, body: { code: 'WAITLIST_REQUEST_NOT_PENDING' } } : backend(request),
+    )
+    const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+    await flush()
+    act(() => result.current.toggleKind('waitlist', true))
+    await flush()
+
+    await act(() => result.current.removeWaitlistRequest('w1').catch(() => {}))
+    await flush()
+
+    expect(waitlistRequests(harness)).toHaveLength(2)
+  })
+
+  it('removes a waitlist request and refetches the waitlist', async () => {
+    const harness = createAdminTestHarness(backend)
+    const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+    await flush()
+    act(() => result.current.toggleKind('waitlist', true))
+    await flush()
+
+    await act(() => result.current.removeWaitlistRequest('w1'))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/waitlist/w1')
+    expect(waitlistRequests(harness)).toHaveLength(2)
+  })
+
   describe('the kind filter', () => {
     it('shows members, invitations and link reviews by default, and not the waitlist', async () => {
       const harness = createAdminTestHarness(backend)
@@ -166,6 +208,55 @@ describe('useMembersPageState', () => {
 
       expect(result.current.kinds.member).toBe(true)
       expect(result.current.page.pendingSelection).toEqual({ id: null, editing: false })
+    })
+
+    it('asks before admins only hides the panel of a kind it drops, and not one it keeps', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => result.current.toggleKind('waitlist', true))
+      await flush()
+
+      act(() => result.current.page.select('waitlist:w1'))
+      await flush()
+      act(() => result.current.page.patch({ dirty: true }))
+      act(() => result.current.setAdminsOnly(true))
+
+      expect(result.current.adminsOnly).toBe(false)
+      expect(result.current.page.pendingSelection).toEqual({ id: null, editing: false })
+
+      act(() => result.current.page.select('user-1'))
+      await flush()
+      act(() => result.current.page.patch({ dirty: true }))
+      act(() => result.current.setAdminsOnly(true))
+
+      expect(result.current.adminsOnly).toBe(true)
+    })
+
+    it('asks the server for admins and fetches no other kind while admins only is on', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => result.current.toggleKind('waitlist', true))
+      await flush()
+      const invitationCalls = harness.requests.filter((request) => request.path === 'admin/invitations').length
+
+      act(() => result.current.setAdminsOnly(true))
+      await flush()
+
+      expect(
+        harness.requests
+          .filter((request) => request.path === 'admin/members')
+          .at(-1)
+          ?.search.get('role'),
+      ).toBe('admin')
+      expect(result.current.kinds).toEqual({ review: false, invitation: false, member: true, waitlist: false })
+      expect(result.current.rows.rows.map((row) => row.kind)).toEqual(['member'])
+      expect(result.current.activeFilterCount).toBe(2)
+      expect(harness.requests.filter((request) => request.path === 'admin/invitations')).toHaveLength(invitationCalls)
+
+      act(() => result.current.setAdminsOnly(false))
+      await flush()
+      expect(result.current.kinds).toEqual({ review: true, invitation: true, member: true, waitlist: true })
+      expect(result.current.activeFilterCount).toBe(1)
     })
 
     it('sends the search to the waitlist list too', async () => {

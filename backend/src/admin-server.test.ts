@@ -471,6 +471,54 @@ describe('the admin server', () => {
       expect(await harness.db.$count(memberRoleGrant, eq(memberRoleGrant.source, 'local'))).toBe(1)
     })
 
+    it('refuses a caller who holds only a key an email change, but lets it rename a member', async () => {
+      const { key } = await createAdminApiKey(harness, 'Deploy bot')
+      const other = crypto.randomUUID()
+      await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })
+      const patch = (body: unknown) =>
+        call({ 'x-api-key': key }, `/v1/admin/members/${other}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+
+      const refused = await patch({ email: 'evil@example.com' })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual({ code: 'PASS_REQUIRED' })
+      expect((await patch({ name: 'Renamed' })).status).toBe(200)
+      const [row] = await harness.db.select().from(user).where(eq(user.id, other))
+      expect(row).toMatchObject({ name: 'Renamed', email: `${other}@example.com` })
+    })
+
+    it('refuses a caller who holds only a key a member purge, but lets a pass purge one', async () => {
+      const { key } = await createAdminApiKey(harness, 'Deploy bot')
+      const other = crypto.randomUUID()
+      await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })
+      const purge = (headers: Record<string, string>) =>
+        call(headers, `/v1/admin/members/${other}`, { method: 'DELETE' })
+
+      const refused = await purge({ 'x-api-key': key })
+      expect(refused.status).toBe(403)
+      expect(await refused.json()).toEqual({ code: 'PASS_REQUIRED' })
+      expect(await harness.db.$count(user, eq(user.id, other))).toBe(1)
+
+      expect((await purge(await passHeaders())).status).toBe(200)
+      expect(await harness.db.$count(user, eq(user.id, other))).toBe(0)
+    })
+
+    it('lets a caller who holds a pass change a member email', async () => {
+      const other = crypto.randomUUID()
+      await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })
+
+      const response = await call(await passHeaders(), `/v1/admin/members/${other}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'new@example.com' }),
+      })
+
+      expect(response.status).toBe(200)
+    })
+
     it('still grants a role to a caller who holds a pass', async () => {
       const other = crypto.randomUUID()
       await insertTestUsers(harness.db, { id: other, name: 'Other', email: `${other}@example.com` })

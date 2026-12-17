@@ -14,6 +14,8 @@
 | `preview-deploy.yml`      | PR against `main` touching a preview input (+ `workflow_dispatch`) | No preview comment       | n/a                             |
 | `preview-destroy.yml`     | PR closed (+ `workflow_dispatch`)                                  | Cleanup cron picks it up | n/a                             |
 
+Every workflow that runs on `pull_request`, apart from `lint-pr-title.yml` and the close-time cleanup, skips while the PR is a draft: its jobs carry `if: github.event_name != 'pull_request' || !github.event.pull_request.draft`, and its trigger lists `ready_for_review` so marking the PR ready starts the run. Push, schedule and manual runs are unaffected. A new PR workflow needs both. Greptile is a GitHub app, not a workflow, so this does not cover it.
+
 Also part of the same machinery:
 
 | Workflow                      | Trigger                                                           |

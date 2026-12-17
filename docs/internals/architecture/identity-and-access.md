@@ -230,13 +230,17 @@ answers `ADMIN_REQUIRED`.
 ## Permanent purge
 
 `purgeMember` ([purge.ts](../../../backend/src/identity/purge.ts)), for the admin routes, hard-deletes a
-member who has lost access: the user row cascades to their data, devices, `org_envelopes` and SCIM
-records, the tombstone included. It is allowed for a member an IdP removed with `DELETE`, one an admin
-blocked, or a local member with no live source. It is refused while the member has access, while an
-IdP has only suspended them (`active:false` can be reversed), and for the admin themselves. Access is
-checked under `lockAccessState`, as account deletion does, so a concurrent SCIM restore or link is
-either seen or finds the member gone. The `member.purged` event has no foreign key, so it outlives the
-user.
+member, with or without access: the user row cascades to their data, devices, sessions, `org_envelopes`
+and SCIM records, the tombstone included. It takes the admin-set lock and refuses the last admin
+(`LAST_ADMIN`), as a block does, so two admins deleting each other can't both commit. It is refused
+for the admin themselves, for a member an active SCIM connection still vouches for, blocked or not
+(`MEMBER_IDP_MANAGED`: the IdP would recreate them), and while an IdP has only suspended them
+(`active:false` can be reversed). A member an IdP removed with `DELETE`, one an admin blocked, or a
+local member is allowed. Access is checked under `lockAccessState`, as account deletion does, so a
+concurrent SCIM restore or link is either seen or finds the member gone. The `member.purged` event
+records `{ hadAccess: true }` for a member with access, or the `reason` they lost it, and has no
+foreign key, so it outlives the user. Like a block, a purge that leaves no admin who can sign in
+without the IdP succeeds and answers `warning: 'NO_LOCAL_ADMIN'`.
 
 ## Bootstrap admin
 
@@ -270,9 +274,17 @@ screens do.
   the action it attempted, unless its service records it itself. Input conflicts such as a taken
   name are not.
 - **What an IdP manages.** A member `isIdpManaged` has their email, name, SCIM groups and SCIM
-  status owned by the IdP; the member view lists them under `idpManaged.fields`. Renaming such a
-  member is refused with `FIELD_MANAGED_BY_IDP`. No admin can change anyone's email: the address is
-  how a member signs in. The admin grant and the local block stay editable on every member.
+  status owned by the IdP; the member view lists them under `idpManaged.fields`. Changing the name or
+  email of such a member is refused with `FIELD_MANAGED_BY_IDP`. An admin can change a local member's
+  email with `PATCH /v1/admin/members/:userId` (`{ name?, email? }`): it is stored normalized with
+  `emailVerified=false`, so the member proves the new address at their next email-code sign-in (a
+  passkey sign-in does not count as verified until then), and an address in use answers 409
+  `MEMBER_EMAIL_TAKEN`, an input conflict that is not audited as denied. An email change needs an admin pass (an admin API key
+  gets `403 PASS_REQUIRED`; a name change does not). Sessions stay; a linked SSO
+  member still signs in through their account, and `member.updated` records `metadata.changes.email`
+  from and to. The risk: an admin can point a member at an address they control and sign in as that
+  member by email code, with server-side access only (E2EE content still needs device approval or
+  recovery); the audit row is the only record, and the old address is not notified. The admin grant and the local block stay editable on every member.
 - **Blocking** sets `org_membership.blocked_at`, which the access check reads first. The member's
   sessions are deleted (one `auth.session_revoked` each, the admin as actor, the member as target,
   `metadata.reason: 'member_blocked'`); devices and API keys stay, refused while
@@ -283,7 +295,7 @@ screens do.
   (audited as denied) when they are the only admin with access. The check runs in the change's
   transaction under an org advisory lock, so two admins can't demote each other at once.
 - **No local admin warning.** A change that leaves no admin who can sign in without the IdP still
-  succeeds, and its response carries `warning: 'NO_LOCAL_ADMIN'`. Group changes never carry it,
+  succeeds, and its response carries `warning: 'NO_LOCAL_ADMIN'`: a block, a role revoke or a purge. Group changes never carry it,
   because groups grant no role. An admin managed only through a SCIM-only connection still counts:
   email-code sign-in stays open to anyone no IdP requires SSO of. `GET /v1/admin/break-glass` reports
   the same state as `allAdminsIdpManaged`, with the admin counts.
@@ -318,6 +330,8 @@ screens do.
   that already belongs to a member; `POST …/:requestId/approve` approves one, writes a
   `waitlist.approved` event and emails the person a sign-in code in the admin's language. Approving an
   approved request changes nothing and sends nothing; an unknown id is `WAITLIST_REQUEST_NOT_FOUND`.
+  `DELETE …/:requestId` removes a pending one (soft: its status becomes `removed`, with a
+  `waitlist.removed` event); it never comes back to the list, and an invitation or auto-approved domain still admits the person. Removing or approving a request that is no longer pending is refused with 409 `WAITLIST_REQUEST_NOT_PENDING` (approving an approved one stays a no-op).
 - **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
   and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),
@@ -331,9 +345,9 @@ screens do.
   expiry (`API_KEY_DEFAULT_EXPIRES_IN`), which nothing can change. Only the admin server's Better
   Auth instance declares that configuration, so on the public server an admin key is no session and
   its `/api-key/*` routes can't list, read, update or delete it, by the key or by its owner's
-  session. Issuing needs a pass, as do granting a role and creating a SCIM connection or credential (a key
-  gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins or SCIM tokens that would
-  outlive its own revocation. Issuing and revoking each commit with their event, `admin_api_key.issued` and
+  session. Issuing needs a pass, as do granting a role, changing a member's email, permanently deleting a member and creating a SCIM connection or credential (a key
+  gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins, mailboxes that sign in as a member or SCIM tokens that would
+  outlive its own revocation, or delete members for good. Issuing and revoking each commit with their event, `admin_api_key.issued` and
   `admin_api_key.revoked`. There is no screen for them yet.
 
 ### The admin server and the admin pass
@@ -414,7 +428,7 @@ What this protects, stated honestly:
   nothing, mints no personal key and can't extend its own life. It can still do what the other admin
   routes allow, such as blocking a member or creating an SSO connection, so a responder revokes the
   key and then reviews the audit log for what it did. Revoking it ends the key's own access and nothing it could not create: it can't grant a role,
-  issue a key or create SCIM credentials.
+  change a member's email, issue a key or create SCIM credentials.
 - **Secrets at rest.** An SSO client secret is stored in `sso_provider.oidc_config` in plain text,
   where the SSO plugin reads it: the env OIDC client secret once `ensureEnvSsoConnection` has
   written it at boot, and every secret an admin adds. Anyone who can read the database can read them.
@@ -535,7 +549,9 @@ by the `auth` IP tier instead, which a distributed attempt can spread across add
 Audit events are kept indefinitely for now: nothing purges them. `audit_event` has no foreign key to
 `user`, so an event outlives the account it names. After an account is deleted, by the user or by an
 admin purge, its events keep `actor_id`, `target_id`, `ip_address` and `user_agent`. Removing them
-takes direct database access outside the app, which is not itself audited.
+takes direct database access outside the app, which is not itself audited. `member.updated` events
+store the raw old and new email in `metadata.changes.email`, so those addresses outlive an admin purge
+and an account deletion too.
 
 ## SCIM
 

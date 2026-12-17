@@ -15,6 +15,7 @@ import { AdminPage } from '../../components/admin-page'
 import { BreakGlassBanner } from '../../components/break-glass-banner'
 import { InlineError } from '../../components/inline-error'
 import { itemContextMenuItems } from '../../components/item-actions'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
@@ -32,7 +33,7 @@ import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { MembersFiltersButton } from './members-filters'
 import { useMembersPageState } from './use-members-page-state'
-import { waitlistEditId } from './waitlist-rules'
+import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
 
 /** What an invitation's row says under the address: when it expires, or when it was sent once revoked. */
@@ -62,13 +63,49 @@ export const MembersPage = () => {
 
   // The confirm names what it removes: an invitation's address, or the member.
   const removingInvitationId = parseInvitationEditId(page.removeId)
+  const removingWaitlistId = parseWaitlistEditId(page.removeId)
+  const removingWaitlistEmail = state.waitlistEmail(removingWaitlistId)
   const removingMember = page.removeId ? state.findMember(page.removeId) : undefined
-  const removingName =
-    removingInvitationId !== null
-      ? (invitations.find((item) => item.id === removingInvitationId)?.email ?? '')
-      : removingMember
-        ? removingMember.name || removingMember.email
-        : ''
+  const removingLabel = () => {
+    if (removingInvitationId !== null) {
+      return invitations.find((item) => item.id === removingInvitationId)?.email ?? ''
+    }
+    if (removingWaitlistId !== null) {
+      return removingWaitlistEmail
+    }
+    return removingMember ? removingMember.name || removingMember.email : ''
+  }
+  const removingName = removingLabel()
+
+  /**
+   * The one remove confirm, worded for what it removes: revoking an invitation, removing a waitlist
+   * request, or deleting a member. A revoked invitation stays listed, dimmed, at the end.
+   */
+  const removeConfirm = () => {
+    if (removingInvitationId !== null) {
+      return {
+        title: t`Revoke the invitation to ${removingName}?`,
+        description: t`Its link stops working.`,
+        confirmLabel: t`Revoke invitation`,
+        closesPanel: false,
+        onConfirm: state.revokeInvitation,
+      }
+    }
+    if (removingWaitlistId !== null) {
+      return {
+        title: t`Remove ${removingName} from the waitlist?`,
+        description: t`They can join the waitlist again by requesting to sign in. An invitation still lets them in.`,
+        confirmLabel: t`Remove`,
+        onConfirm: () => state.removeWaitlistRequest(removingWaitlistId),
+      }
+    }
+    return {
+      title: t`Delete ${removingName} permanently?`,
+      description: t`Their account and all their data are deleted. This can't be undone.`,
+      confirmLabel: t`Delete member`,
+      onConfirm: state.purge,
+    }
+  }
 
   /** A member's actions, the same in their row's right-click menu and their panel's ⋯ menu. */
   const actionsOf = (member: AdminMember) =>
@@ -82,7 +119,8 @@ export const MembersPage = () => {
   const reviewActionsOf = (review: LinkReview) =>
     linkReviewActions(review, { selfId: state.selfId, onDecide: (choice) => state.decide(review, choice) })
 
-  const waitlistActionsOf = (request: WaitlistRequest) => waitlistActions(request, { onApprove: state.startApproving })
+  const waitlistActionsOf = (request: WaitlistRequest) =>
+    waitlistActions(request, { page, onApprove: state.startApproving })
 
   const panel = () => {
     if (page.selectedId === 'new') {
@@ -217,10 +255,17 @@ export const MembersPage = () => {
   }
 
   const isNarrowed = state.isSearching || state.isFiltered
+  // Nothing to show and the segment's list failed: the error state replaces the list.
+  const loadError = rows.rows.length === 0 ? state.segmentError : undefined
+  // A failed empty list shows as the list's error state, so only the unblock error stays inline.
+  const inlineError = loadError ? state.unblock.error : (state.listError ?? state.unblock.error)
 
   const body = () => {
     if (state.isLoading) {
       return <ListSkeleton />
+    }
+    if (loadError) {
+      return <ListErrorState error={loadError} onRetry={state.refetchLists} />
     }
     if (rows.rows.length === 0) {
       return isNarrowed ? (
@@ -257,11 +302,13 @@ export const MembersPage = () => {
       <AdminPage
         title={t`Members`}
         search={{ placeholder: t`Search members`, onSearch: state.setSearch }}
-        isEmpty={!state.isLoading && !isNarrowed && rows.rows.length === 0}
+        isEmpty={!state.isLoading && !isNarrowed && !loadError && rows.rows.length === 0}
         action={
           <>
             <MembersFiltersButton
               kinds={state.kinds}
+              adminsOnly={state.adminsOnly}
+              onAdminsOnlyChange={state.setAdminsOnly}
               activeCount={state.activeFilterCount}
               onToggle={state.toggleKind}
             />
@@ -272,7 +319,7 @@ export const MembersPage = () => {
         panel={panel()}
       >
         {state.noLocalAdmin && <BreakGlassBanner />}
-        <InlineError error={state.listError ?? state.unblock.error} />
+        <InlineError error={inlineError} />
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}
@@ -295,27 +342,7 @@ export const MembersPage = () => {
           onCancel={state.cancelApproving}
         />
       )}
-      <ResourcePageDialogs
-        page={page}
-        // The one confirm serves both kinds of removal: revoking an invitation, or deleting a member.
-        remove={
-          removingInvitationId !== null
-            ? {
-                title: t`Revoke the invitation to ${removingName}?`,
-                description: t`Its link stops working.`,
-                confirmLabel: t`Revoke invitation`,
-                // A revoked invitation stays listed, dimmed, at the end.
-                closesPanel: false,
-                onConfirm: state.revokeInvitation,
-              }
-            : {
-                title: t`Delete ${removingName} permanently?`,
-                description: t`Their account and all their data are deleted. This can't be undone.`,
-                confirmLabel: t`Delete member`,
-                onConfirm: state.purge,
-              }
-        }
-      />
+      <ResourcePageDialogs page={page} remove={removeConfirm()} />
     </>
   )
 }

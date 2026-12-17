@@ -10,6 +10,7 @@ import {
   deletePersistedSignInOtp,
   getUserByEmail,
   getWaitlistByEmail,
+  reopenWaitlistEntry,
   passkeyHoldsSyncSlot,
   userHasPasskey,
   markUserNotNew,
@@ -548,7 +549,12 @@ export const createAuth = (
                 await approveWaitlistEntry(database, waitlistEntry.id)
               } else {
                 console.info('Handling sign-in for non-approved email (sending waitlist email)')
-                await sendWaitlistNotReadyEmail({ email: normalizedEmail, locale })
+                if (waitlistEntry.status === 'removed') {
+                  await reopenWaitlistEntry(database, waitlistEntry.id)
+                  await sendWaitlistJoinedEmail({ email: normalizedEmail, locale })
+                } else {
+                  await sendWaitlistNotReadyEmail({ email: normalizedEmail, locale })
+                }
                 await deletePersistedSignInOtp(database, normalizedEmail)
                 return
               }

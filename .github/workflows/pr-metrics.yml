@@ -2,7 +2,7 @@ name: PR Metrics
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   actions: read # find this head's Preview Deploy run
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   metrics:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # 20min cap matches ci.yml `main-metrics` job — bounds the whole run (coverage
     # test, size-limit build, app preview wait, Lighthouse) so a hang can't

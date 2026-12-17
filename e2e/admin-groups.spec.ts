@@ -5,6 +5,7 @@
 import { expect } from '@playwright/test'
 import {
   adminRouteStatus,
+  adminServerApiUrl,
   adminTest as test,
   choosePanelAction,
   openAdminRow,
@@ -91,4 +92,25 @@ test('taking a member out of a group from their form asks first, and a cancel ke
 
   await expect(page.getByRole('heading', { name: 'Edit Member' })).toHaveCount(0)
   await expect.poll(async () => (await adminApi.findMember(member.email)).groups).toEqual([])
+})
+
+test('an unreachable admin server shows an error state, and Try again loads the list once it is back', async ({
+  page,
+  adminApi,
+}) => {
+  const group = await adminApi.seedGroup()
+  const adminRequests = `${adminServerApiUrl}/admin/**`
+  await page.route(adminRequests, (route) => route.abort('connectionrefused'))
+
+  await page.goto('/admin/groups')
+  // The app also keeps an empty sr-only live region with role=alert, so match on the text.
+  const alert = page.getByRole('alert').filter({ hasText: "Couldn't load this list" })
+  await expect(alert).toContainText("Couldn't load this list")
+  await expect(alert).toContainText("Can't reach the admin server")
+  await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toHaveCount(0)
+
+  await page.unroute(adminRequests)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toBeVisible()
+  await expect(alert).toHaveCount(0)
 })

@@ -9,6 +9,7 @@ import {
   getOrCreateOtpChallenge,
   createWaitlistEntry,
   getUserByEmail,
+  reopenWaitlistEntry,
   getWaitlistByEmail,
 } from '@/dal'
 import type { db } from '@/db/client'
@@ -61,7 +62,7 @@ export const sendApprovedMagicLinkEmail = async (auth: Auth, email: string, loca
 /**
  * Resolve whether an email is approved to receive an OTP.
  * Handles side effects (creating waitlist entries, sending emails) along the way.
- * Returns true for existing users, addresses `admitsWithoutWaitlist` lets in, approved waitlist
+ * A removed entry goes back to pending and gets the joined email. Returns true for existing users, addresses `admitsWithoutWaitlist` lets in, approved waitlist
  * entries, and auto-approved domains.
  * This decision stays on the server; all callers receive the same response shape.
  */
@@ -86,6 +87,12 @@ const resolveApproval = async (
     if (isAutoApprovedDomain(email)) {
       await approveWaitlistEntry(database, existing.id)
       return true
+    }
+
+    if (existing.status === 'removed') {
+      await reopenWaitlistEntry(database, existing.id)
+      await emailService.sendJoinedEmail({ email, locale })
+      return false
     }
 
     await emailService.sendReminderEmail({ email, locale })

@@ -4,14 +4,15 @@
 
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { connectionEditId, domainEditId } from '../sign-in-methods/sign-in-method-ids'
+import { adminPaths } from '../../admin-paths'
 
 const itemLinks: Record<string, (id: string) => ReturnType<typeof adminItemLink>> = {
-  user: (id) => adminItemLink('/admin/members', id),
-  local_group: (id) => adminItemLink('/admin/groups', id),
-  identity_connection: (id) => adminItemLink('/admin/sign-in-methods', connectionEditId(id)),
+  user: (id) => adminItemLink(adminPaths.members, id),
+  local_group: (id) => adminItemLink(adminPaths.groups, id),
+  identity_connection: (id) => adminItemLink(adminPaths.signInMethods, connectionEditId(id)),
   // SCIM events name the identity connection as their actor.
-  scim_connection: (id) => adminItemLink('/admin/sign-in-methods', connectionEditId(id)),
-  org_domain: (id) => adminItemLink('/admin/sign-in-methods', domainEditId(id)),
+  scim_connection: (id) => adminItemLink(adminPaths.signInMethods, connectionEditId(id)),
+  org_domain: (id) => adminItemLink(adminPaths.signInMethods, domainEditId(id)),
 }
 
 /**

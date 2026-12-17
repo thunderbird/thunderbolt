@@ -313,9 +313,10 @@ const createBrandingClient = () =>
  * @returns Unsubscribes from config updates.
  */
 export const installBranding = (): (() => void) => {
+  // An active admin preview wins over the saved branding, including across /config refetches.
   const apply = (config: AppConfig) => {
     const branding = selectBranding(config)
-    applyBranding(branding)
+    applyBranding(useConfigStore.getState().brandingPreview?.branding ?? branding)
     const client = createBrandingClient()
     void syncBrandingFonts(branding?.fonts, client)
     void syncBrandingLogos(branding?.logo, client)
@@ -325,6 +326,11 @@ export const installBranding = (): (() => void) => {
   const unsubscribe = useConfigStore.subscribe((state, previous) => {
     if (state.config.branding !== previous.config.branding) {
       apply(state.config)
+      return
+    }
+    // The preview keeps the saved fonts and logo, so only the stylesheet and title follow it.
+    if (state.brandingPreview !== previous.brandingPreview) {
+      applyBranding(state.brandingPreview?.branding ?? selectBranding(state.config))
     }
   })
   return () => {

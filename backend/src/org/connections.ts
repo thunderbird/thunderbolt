@@ -201,6 +201,14 @@ export const getOrgProviderConnection = async (
 const validateConnectionUrl = (url: string) => validateOrgUrl(url, { allowPlainHttp: true })
 
 /**
+ * The URL rules for a connection's `provider`: a model provider may sit on the organization's network over plain
+ * http (see `orgProviderPinOptions`), while Haystack, which calls through the strict guard, keeps https and
+ * public addresses only.
+ */
+const urlRulesFor = (provider: OrgProviderType) =>
+  provider === 'haystack' ? { format: {}, pin: {} } : { format: { allowPlainHttp: true }, pin: orgProviderPinOptions }
+
+/**
  * The URL a connection of `provider` is looked up or stored with: the admin's for `custom`, the provider's own for
  * the other creatable ones unless the admin sends one, and none for the rest unless sent.
  */
@@ -461,13 +469,15 @@ export const updateOrgProviderConnection = (
       refuseUnsupportedFields(current, { name, url, apiKey })
       // A deployment URL sent unchanged is never checked: it may be an imported one the rules refuse.
       const sentUrlChanges = url !== undefined && !isStoredOrgUrl(url, current.url)
+      // Haystack's pipeline calls go through the strict guard, so its URL keeps the strict rules.
+      const urlRules = urlRulesFor(current.provider)
       const typedUrl =
         url === undefined || (current.origin === 'deployment' && !sentUrlChanges)
           ? undefined
-          : validateConnectionUrl(url)
+          : validateOrgUrl(url, urlRules.format)
       // DNS can be slow, so the blocked-host check runs before the transaction, on the URL as last read.
       if (typedUrl !== undefined && !isSameOrgUrl(typedUrl, current.url)) {
-        await refuseBlockedOrgUrl(typedUrl, deps, orgProviderPinOptions)
+        await refuseBlockedOrgUrl(typedUrl, deps, urlRules.pin)
       }
       const secretChange: OrgSecretChange =
         apiKey === undefined ? { kind: 'keep' } : apiKey === null ? { kind: 'clear' } : { kind: 'set', value: apiKey }

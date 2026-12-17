@@ -492,6 +492,24 @@ describe('org provider connections', () => {
       expect((await update(haystack, { apiKey: null })).credential).toEqual({ set: false })
     })
 
+    it('keeps Haystack on the strict URL rules, since its pipeline calls go through the strict guard', async () => {
+      const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
+      expect(await thrown(() => update(haystack, { url: 'http://10.0.0.7:8080' }))).toMatchObject({
+        statusCode: 400,
+        body: { code: 'ORG_URL_INVALID' },
+      })
+      const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
+      expect(
+        await thrown(() =>
+          updateOrgProviderConnection(
+            db,
+            { id: haystack, actorId, url: 'https://pipelines.example.com' },
+            { dnsLookup: privateDns },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    })
+
     it('removes a deployment connection like any other: key deleted, audited, never imported again', async () => {
       const id = await seedDeploymentConnection(db, { provider: 'anthropic', key })
       await deleteOrgProviderConnection(db, { id, actorId })

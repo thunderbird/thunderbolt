@@ -24,6 +24,7 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
 import type { OrgAgentCategory } from '@shared/org-agents'
+import { maxProjectInstructionsLength } from '@/dal/projects'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -714,6 +715,73 @@ describe('createAgentRoutingFetch', () => {
     const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
     expect(ctx.projectSection).toContain('Cabin build')
     expect(ctx.projectSection).toContain('Prefer metric units.')
+  })
+
+  it('cuts project instructions to the form limit before sending them to a remote agent', async () => {
+    resetStore()
+    const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)
+    hydrateSessionWith('t-long-project', remoteAgent, null, 'p1')
+    const customFetch = createAgentRoutingFetch('t-long-project', saveMessages, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
+      connectToAgent: mock(async () => adapter) as never,
+      getAllSkills: (async () => []) as never,
+      getDb: (() => ({})) as never,
+      loadProjectContext: (async () => ({
+        id: 'p1',
+        siblingThreadIds: [],
+        titleByThreadId: new Map<string, string>(),
+        prompt: { name: 'Long', instructions: 'x'.repeat(maxProjectInstructionsLength + 500) },
+      })) as never,
+    })
+    const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] })
+    await customFetch('/chat', { method: 'POST', body })
+    const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+    expect(ctx.projectSection?.match(/x/g)?.length).toBe(maxProjectInstructionsLength)
+  })
+
+  it.each([
+    ['sealed', false],
+    ['extensible', true],
+  ] as [OrgAgentCategory, boolean][])('sends project instructions to a %s org agent: %p', async (category, sent) => {
+    await setupTestDatabase()
+    try {
+      resetStore()
+      const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, orgCategory: category }
+      await getDb().insert(orgAgentsTable).values({
+        id: orgAgent.id,
+        name: 'Org',
+        url: orgAgent.url!,
+        category,
+        type: 'remote-acp',
+        origin: 'admin',
+      })
+      const { adapter, fetch: adapterFetch } = buildFakeAdapter(orgAgent)
+      const loadProjectContext = mock(async () => ({
+        id: 'p1',
+        siblingThreadIds: [],
+        titleByThreadId: new Map<string, string>(),
+        prompt: { name: 'Cabin build', instructions: 'Prefer metric units.' },
+      }))
+      hydrateSessionWith('t-org-project', orgAgent, null, 'p1')
+      const customFetch = createAgentRoutingFetch('t-org-project', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+        getAllSkills: (async () => []) as never,
+        getDb,
+        loadProjectContext: loadProjectContext as never,
+      })
+      const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] })
+      await customFetch('/chat', { method: 'POST', body })
+      const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+      expect(ctx.projectSection?.includes('Prefer metric units.') ?? false).toBe(sent)
+      expect(loadProjectContext.mock.calls.length > 0).toBe(sent)
+    } finally {
+      await teardownTestDatabase()
+    }
   })
 
   it('waits for an in-flight project move, then sends the new project’s context to the agent', async () => {

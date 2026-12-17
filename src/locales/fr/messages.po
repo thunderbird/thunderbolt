@@ -2131,6 +2131,10 @@ msgstr "Conversations"
 msgid "Chats in a project inherit its instructions."
 msgstr "Les conversations d'un projet héritent de ses instructions."
 
+#: src/projects/project-execution-field.tsx
+msgid "Chats in this project that use the built-in agent run in this environment, which cannot be changed after creation. Other agents run in their own environment."
+msgstr ""
+
 #: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Check again"
@@ -4915,8 +4919,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/projects/project-execution-field.tsx
-msgid "Every chat in this project uses this environment. It cannot be changed after creation."
-msgstr ""
+#~ msgid "Every chat in this project uses this environment. It cannot be changed after creation."
+#~ msgstr ""
 
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "Every member is an admin"

@@ -458,7 +458,9 @@ test('project creation fixes its environment while standalone chats keep the env
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Fixed environment')
   await expect(dialog.getByRole('button', { name: 'Project environment', exact: true })).toHaveText('Local sandbox')
   await expect(
-    dialog.getByText('Every chat in this project uses this environment. It cannot be changed after creation.'),
+    dialog.getByText(
+      'Chats in this project that use the built-in agent run in this environment, which cannot be changed after creation. Other agents run in their own environment.',
+    ),
   ).toBeVisible()
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page).toHaveURL(/\/chats\/new\?projectId=/)

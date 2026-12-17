@@ -30,6 +30,7 @@ import { agentTakesMemberSkills } from '@/dal/org-agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
 import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
+import { maxProjectInstructionsLength } from '@/dal/projects'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
@@ -402,13 +403,23 @@ export const createAgentRoutingFetch = (
    * `search_project_chats` is deliberately not advertised: it is an AI-SDK tool
    * registered on the built-in toolset, and an ACP agent runs its own — promising
    * it here would invite the agent to call something that does not exist.
+   *
+   * The instructions are cut to the length the project form allows. An ACP
+   * agent gets this block on every prompt and we cannot see its context window,
+   * so a value that bypassed the form (a synced or imported edit) must not
+   * grow the prompt without bound.
    */
   const resolveAcpProjectSection = async (threadId: string): Promise<string | undefined> => {
     const projectContext = await loadProjectContext(getDb(), threadId)
     if (!projectContext) {
       return undefined
     }
-    return buildProjectPromptSection(projectContext.prompt, { hasSearchableChats: false }) ?? undefined
+    const { instructions } = projectContext.prompt
+    const prompt = {
+      ...projectContext.prompt,
+      instructions: instructions?.slice(0, maxProjectInstructionsLength) ?? null,
+    }
+    return buildProjectPromptSection(prompt, { hasSearchableChats: false }) ?? undefined
   }
 
   const resolve = async (init: RequestInit | undefined, operation: 'prompt' | 'compact') => {
@@ -521,17 +532,21 @@ export const createAgentRoutingFetch = (
     // Built-in re-resolves skill instructions itself (ai/fetch.ts); for ACP
     // agents we resolve here and fold them into the prompt via the adapter.
     // A sealed org agent takes no member skill, a forced `/slug` included.
+    const takesMemberContent = isBuiltInAgent(selectedAgent) || (await agentTakesMemberSkills(getDb(), selectedAgent))
     const skillInstructions =
-      isBuiltInAgent(selectedAgent) || !(await agentTakesMemberSkills(getDb(), selectedAgent))
+      isBuiltInAgent(selectedAgent) || !takesMemberContent
         ? undefined
         : await resolveAcpSkillInstructions(requestMessages)
     // Same split for project context: built-in builds it in `ai/fetch.ts`, so
     // without this a chat in a project silently lost its instructions and
     // knowledge the moment it was answered by a remote or managed agent.
     // Gated on the session's own `projectId` so a chat outside a project — the
-    // common case — never pays for the lookup.
+    // common case — never pays for the lookup. A sealed org agent gets no
+    // member content, so it gets no project instructions either.
     const projectSection =
-      isBuiltInAgent(selectedAgent) || !session.projectId ? undefined : await resolveAcpProjectSection(id)
+      isBuiltInAgent(selectedAgent) || !takesMemberContent || !session.projectId
+        ? undefined
+        : await resolveAcpProjectSection(id)
     const requestPermission = (request: RequestPermissionRequest, signal?: AbortSignal) =>
       requestPermissionViaStore(id, selectedAgent.id, request, signal ?? init.signal, !isBuiltInAgent(selectedAgent))
 

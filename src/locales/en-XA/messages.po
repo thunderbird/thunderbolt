@@ -6837,8 +6837,8 @@ msgid "Off"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
-msgstr ""
+#~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
@@ -8160,6 +8160,10 @@ msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
 msgid "Roles"
+msgstr ""
+
+#: src/settings/preferences.tsx
+msgid "Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations."
 msgstr ""
 
 #. placeholder {0}: formatters.number(maxRows)

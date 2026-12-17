@@ -16,7 +16,7 @@ type MemoryConnectionStatusProps = {
   enabled: boolean
   status: StatusState
   oauthState: OAuthCardState | { phase: 'authorized' } | null
-  connectionError: Error | null
+  connectionError: { reason: string | null } | null
   actionError: string | null
   isRetrying: boolean
   onRetry: () => void
@@ -43,7 +43,10 @@ export const MemoryConnectionStatus = ({
   const connected = enabled && status === 'connected' && !connectionError
   const authorizing = oauthState?.phase === 'authorizing'
   const processing = authorizing || isRetrying || (enabled && status === 'connecting')
-  const error = actionError ?? (oauthState?.phase === 'error' ? oauthState.message : connectionError?.message)
+  const connectionErrorMessage = connectionError
+    ? (connectionError.reason ?? t`Could not connect to this server. Check the URL and that the server is reachable.`)
+    : null
+  const error = actionError ?? (oauthState?.phase === 'error' ? oauthState.message : connectionErrorMessage)
   return (
     <div className="flex flex-col items-center gap-6 px-4 py-8 text-center">
       <div className="relative">

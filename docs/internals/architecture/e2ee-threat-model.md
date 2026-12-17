@@ -10,18 +10,18 @@ A-ids stable — findings, tests, and Linear issues cite them.
 
 ## Adversaries
 
-| # | Adversary | Capabilities |
-| --- | --- | --- |
-| A1 | Honest-but-curious server | Reads every table, request, response, ciphertext, envelope, and metadata row. Passive only. |
-| A2 | Malicious / compelled / breached server | A1, plus arbitrary responses: lies about metadata (`scheme_version`, `kdf_salt`, `key_version`, org-escrow public key), reorders, replays, withholds, forges or drops envelopes, restores an older DB snapshot. **The adversary the headline claim is about.** |
-| A3 | Network attacker | MITM under TLS-stripping / compromised-CA assumptions; replay and reorder. |
-| A4 | Revoked device | Held full trust once; still holds whatever it cached locally. Assume worst case: a still-valid stolen session. |
-| A5 | Stolen live session | Valid auth token, no AK, no DEK, no device private keys. Can call every endpoint. |
-| A6 | Same-origin script | XSS or hostile extension running in the app origin. Reaches IndexedDB, `BroadcastChannel`, the SharedWorker, and the API. |
-| A7 | Another tenant | Own valid account. Tries to touch another user's rows, envelopes, nonces, keyring, or escrow row. |
-| A8 | Malicious operator | Holds the org-escrow private key. Since THU-866 substituting the *public* key needs control of the client **release** — the wrap target is the build's own pin — not just `ORG_ESCROW_ENABLED` and the server env. |
-| A9 | Harvest-now-decrypt-later | Records everything today, gets a cryptographically-relevant quantum computer later. |
-| A10 | Stale / offline / downgraded client | Old app version, or offline across a migration, rotation, or revocation — including a client an attacker *forces* into that state. |
+| #   | Adversary                               | Capabilities                                                                                                                                                                                                                                                   |
+| --- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Honest-but-curious server               | Reads every table, request, response, ciphertext, envelope, and metadata row. Passive only.                                                                                                                                                                    |
+| A2  | Malicious / compelled / breached server | A1, plus arbitrary responses: lies about metadata (`scheme_version`, `kdf_salt`, `key_version`, org-escrow public key), reorders, replays, withholds, forges or drops envelopes, restores an older DB snapshot. **The adversary the headline claim is about.** |
+| A3  | Network attacker                        | MITM under TLS-stripping / compromised-CA assumptions; replay and reorder.                                                                                                                                                                                     |
+| A4  | Revoked device                          | Held full trust once; still holds whatever it cached locally. Assume worst case: a still-valid stolen session.                                                                                                                                                 |
+| A5  | Stolen live session                     | Valid auth token, no AK, no DEK, no device private keys. Can call every endpoint.                                                                                                                                                                              |
+| A6  | Same-origin script                      | XSS or hostile extension running in the app origin. Reaches IndexedDB, `BroadcastChannel`, the SharedWorker, and the API.                                                                                                                                      |
+| A7  | Another tenant                          | Own valid account. Tries to touch another user's rows, envelopes, nonces, keyring, or escrow row.                                                                                                                                                              |
+| A8  | Malicious operator                      | Holds the org-escrow private key. Since THU-866 substituting the _public_ key needs control of the client **release** — the wrap target is the build's own pin — not just `ORG_ESCROW_ENABLED` and the server env.                                             |
+| A9  | Harvest-now-decrypt-later               | Records everything today, gets a cryptographically-relevant quantum computer later.                                                                                                                                                                            |
+| A10 | Stale / offline / downgraded client     | Old app version, or offline across a migration, rotation, or revocation — including a client an attacker _forces_ into that state.                                                                                                                             |
 
 ## Claims
 
@@ -36,7 +36,7 @@ falsify, not a fact.
   how THU-870 shipped — `agents` was synced from `backend/drizzle/0018_colorful_lorna_dane.sql`
   onward while absent from the map, so every custom agent's `name`/`url`/`description` sat in
   Postgres in cleartext with no adversary action. Closed by adding `agents:
-  ['name','url','description']`; `agents` was already synced, so no sync-rule change was needed. Two
+['name','url','description']`; `agents` was already synced, so no sync-rule change was needed. Two
   residuals. (1) **The fix was forward-only until THU-874's companion migration.** No general
   re-encryption pass exists, but the one real back catalogue — `agents` rows written while the
   table was synced and unmapped — is now re-saved through the encrypting upload path by the
@@ -83,6 +83,7 @@ falsify, not a fact.
   `encryptedColumnsMap` while plaintext rows for it already exist server-side requires a
   re-encryption migration in the same change (the `reencrypt-agents` shape), or established
   accounts' history is quarantined on every device enrolled afterwards.
+
 - **C2 — Server cannot induce key disclosure.** No server-controlled input (metadata, keyring rows,
   `kdf_salt`, `key_version`, `scheme_version`, challenge nonces) steers a client into wrapping,
   sending, or deriving a key the server can open. The org-escrow public key left this list in
@@ -100,7 +101,7 @@ falsify, not a fact.
 
   The guard that existed was not one. `keyringUnwrapsUnderLocalAK` is a **currency** probe — it
   cannot authenticate anything, because on the `refreshAK` path the stored AK had already been
-  replaced before it ran, and on the staging path *failing* it is what triggers the adoption. Its
+  replaced before it ran, and on the staging path _failing_ it is what triggers the adoption. Its
   outcome was attacker-chosen either way.
 
   Now enforced by a **device-local witness to DEK `"0"`'s key material** (`keyring-anchor.ts`): a
@@ -137,7 +138,7 @@ falsify, not a fact.
   **Residuals.** (1) A device's FIRST account-key adoption remains trust-on-first-use:
   it has no previous witness to the account's key material. Fingerprint verification
   binds the recipient, not an anonymous AK supplied by the server. At phrase recovery
-  the AK is wrapped *to* the recovery slot's public halves, which the server stores,
+  the AK is wrapped _to_ the recovery slot's public halves, which the server stores,
   so it can wrap its own AK to them. A server-supplied AK/canary can also produce a
   self-consistent recipient attestation. Authenticating the account key itself needs
   an additional independent trust root. For phrase recovery the phrase is now that
@@ -185,17 +186,18 @@ falsify, not a fact.
   re-key must each delete the witness in the same change or every established device on the account
   refuses every future AK. Gated by `attacks/inbound-envelope-adoption.spec.ts` (green, untagged);
   the no-wedge property is gated by `rotation.spec.ts`'s surviving-third-device case.
+
 - **C3 — Ciphertext integrity and placement.** AAD (`table ‖ column ‖ row_id ‖ key_id`) prevents a
   malicious server from moving, swapping, or replaying ciphertext into a different cell. Covers
   cross-cell, cross-table, cross-row, and same-cell rollback to an older ciphertext (note: the AAD
   carries no version or timestamp). **Cross-account is NOT covered by the AAD** — this claim listed
   it until 2026-09-12, and that was an overclaim. `encodeAAD` (`shared/e2ee-types.ts:204`) has no
   account component, the reconciled defaults ship hardcoded row ids (`tasks`, `skills`, `models`,
-  `prompts` and `model_profiles` are each fixed-id *and* in `encryptedColumnsMap`), and every synced
+  `prompts` and `model_profiles` are each fixed-id _and_ in `encryptedColumnsMap`), and every synced
   table is keyed `(id, user_id)` so the same id exists once per account — so on those rows the AAD
   is byte-identical across accounts. Cross-account separation is therefore **cryptographic**
   (per-account DEK material), not contextual: relocation discloses only where the destination
-  resolves the *same* key material, and across accounts it never does — `decrypt` fails on the auth
+  resolves the _same_ key material, and across accounts it never does — `decrypt` fails on the auth
   tag before the AAD is ever consulted. The precondition this now rests on is that **no DEK material
   is ever shared between two accounts**, and it holds structurally rather than by convention. (1)
   Shared/workspace DEKs are foreclosed by the mint grammar (`keyIdPattern`,
@@ -206,9 +208,9 @@ falsify, not a fact.
   under a live account — `onLinkAccount` (`backend/src/auth/auth.ts:641`) deletes the anonymous user
   outright, so no ciphertext survives an id change. Any change to (1) or (2) invalidates this claim
   and must revisit the AAD. **Adding the account id to the AAD was considered and rejected**
-  (THU-891, cancelled): it closes nothing reachable, and against the one path that *is* reachable —
+  (THU-891, cancelled): it closes nothing reachable, and against the one path that _is_ reachable —
   the residual below — it is either inert or harmful. `codec.decode` runs in the SharedWorker, which
-  has no localStorage, so the id would have to come from state staged *with the keys*, and in that
+  has no localStorage, so the id would have to come from state staged _with the keys_, and in that
   scenario the staged id is the stale account's and matches the relocated ciphertext anyway;
   sourcing it from the session instead auth-tag-fails every row at once whenever the session cache
   is cleared (401) while the keys are deliberately kept, and `codec.decode` fails **open** to the
@@ -233,7 +235,7 @@ falsify, not a fact.
   pointer is refused where a server response enters (`applyKeyring` keeps the primary already in
   force; the upload path defers the batch), refused where it would become durable
   (`storePrimaryKeyId`), and refused at the point of use (`codec.encode` fails closed). The last is
-  what makes a *transient* in-origin compromise (A6) non-persistent: the pointer lives in IndexedDB,
+  what makes a _transient_ in-origin compromise (A6) non-persistent: the pointer lives in IndexedDB,
   so one write around the API would otherwise steer every future write for the life of the device.
 
   The grammar constrains the LABEL, not the key behind it, and that gap was its own attack
@@ -272,14 +274,15 @@ falsify, not a fact.
   residual 2). That closes the rollback to a lower pointer on an established device. Two gaps
   remain: the freshly enrolled device's blind spot, and a holder of an older AK sealing an equal
   or higher pointer (C2 residual 2).
+
 - **C5 — Revocation is cryptographic.** After `revokeDeviceAndRotate`, the removed device cannot
   read new data, cannot obtain the new AK or primary DEK, **and cannot authorize any further trust
   operation.** Note the coupling: the ECDSA signing keypair is derived from the canary, which since
   THU-872 is sealed under the **AK** rather than under DEK `"0"` — so the removed device loses the
   signing identity the moment the AK rotation lands, and not a step before it. The third clause
   nonetheless rests on device–session binding rather than on the proof (THU-873), for two reasons the
-  re-anchor does not touch. First, a proof shows *account* key possession, so only `session.deviceId`
-  establishes *which* device is calling. Second, revoke and AK rotation are separate steps: between
+  re-anchor does not touch. First, a proof shows _account_ key possession, so only `session.deviceId`
+  establishes _which_ device is calling. Second, revoke and AK rotation are separate steps: between
   them the removed device still holds the current AK and canary, which is exactly the state
   `LockoutIncompleteError` reports and the finish-lockout path exists to close. A revoked device can
   rebind only as itself, and that row is revoked. Revocation also has to SURVIVE a hostile keyring:
@@ -304,8 +307,8 @@ falsify, not a fact.
   so a self-consistent forged pair passed and sealed every pre-migration row under a key nobody
   holds. The offered CK is now verified against material A2 does not author, and the migration
   **fails closed** rather than absorbing an unverifiable key: first against a real legacy row
-  already on the device (a CK that decrypts it *is* the CK), and when none has synced, against the
-  CK this device kept from v1. That retained copy can only ever be a *comparator* — v1 stored it
+  already on the device (a CK that decrypts it _is_ the CK), and when none has synced, against the
+  CK this device kept from v1. That retained copy can only ever be a _comparator_ — v1 stored it
   non-extractable, so `crypto.subtle.wrapKey` cannot put it in the keyring — which is why the secure
   outcome is a refused migration rather than a repaired one: the account stays on v1 with its
   ciphertext intact and retries once the server serves the genuine envelope. **Residual:** a device
@@ -328,7 +331,7 @@ falsify, not a fact.
   device recovering with the v1 phrase may migrate too, under the step-up gate in C8; then its
   regular siblings end untrusted and not pending, so it is never prompted to approve the lost one.
 - **C8 — Possession proof binds only a caller who never saw the secret.** `hash(canarySecret) ==
-  canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw the v1 canary
+canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw the v1 canary
   secret — a stolen session (A5) with no v1-era traffic or device to draw on. It is not proof of
   the CK (see below). It does **not** bind against A2, who
   authors `canary_secret_hash` and can forge a self-consistent `(secret, hash, canary)` triple. That
@@ -370,7 +373,7 @@ falsify, not a fact.
   learn the seed the signing key derives from — and a missing or bad attestation fails closed, so a
   substituted anchor aborts the rotation instead of escrowing the next AK. Gated by
   `attacks/recovery-slot-substitution.spec.ts` (green, untagged).
-  **Four residuals, one since closed.** (1) A2 can *withhold* the attestation and thereby block AK
+  **Four residuals, one since closed.** (1) A2 can _withhold_ the attestation and thereby block AK
   rotation — degradation, not takeover, same shape as THU-871. (2) **CLOSED (THU-872).** The signing
   key derives from the canary, which used to be anchored to DEK `"0"` — retained forever and still
   held by a revoked device, so that device re-derived every future signing key and A2 colluding with
@@ -444,6 +447,7 @@ falsify, not a fact.
   OTP, defeatable by an attacker who also reads the victim's inbox in the same browser; upgrading it
   to a passkey/PRF assertion is a follow-up, and the notification remains the net beneath the gate
   either way.
+
 - **C10 — Key material at rest.** Non-extractable where it must be; the ML-KEM secret is encrypted at
   rest and its wrapping key is itself non-extractable; `rewrapKeyring`'s temporary extractability is
   never persisted; sign-out leaves no orphaned key.
@@ -455,7 +459,7 @@ falsify, not a fact.
   none captures nothing; a pin means that key alone, so escrow can be neither redirected nor
   suppressed. That is also what settles "enabling escrow must not silently capture accounts that
   never consented" — escrow now takes a deliberate build artifact, not a server flag. TOFU was never
-  an option here: the first fetch *is* the escrow event, so it would pin the attacker's key. Gated by
+  an option here: the first fetch _is_ the escrow event, so it would pin the attacker's key. Gated by
   `attacks/org-key-substitution.spec.ts`. The documented post-quantum forfeiture is the only PQ
   regression.
   **Two residuals.** (1) A build-time pin is a full trust root only where the bundle ships out of
@@ -477,7 +481,7 @@ falsify, not a fact.
 - **C14 — Authorization on every endpoint.** Every encryption and device route scopes by
   authenticated user and device state (pending / trusted / denied / revoked). No IDOR, no keyring
   material served to untrusted devices, no missing advisory lock that strands a key under an old AK.
-  Since THU-873 the *caller* device is also authenticated rather than asserted: a session acts only
+  Since THU-873 the _caller_ device is also authenticated rather than asserted: a session acts only
   as the device it proved possession of via the sealed-nonce bind handshake. The sync routes
   (`GET /powersync/token`, `PUT /powersync/upload`) are pinned to the same binding, so a revoked
   device with a surviving unlinked session cannot name a trusted sibling to keep reading or writing
@@ -513,18 +517,18 @@ falsify, not a fact.
 
 v2 exists to close these. For each: closed, partially closed, moved, or reintroduced?
 
-| ID | v1 weakness | v2's claimed fix |
-| --- | --- | --- |
-| THU-429 | `codec.encode()` returned any `__enc:`-prefixed input unencrypted → plaintext to server | encode always encrypts; no prefix bypass; fails **closed** |
-| THU-426 | AES-GCM with no AAD → ciphertext substitution | AAD = `table ‖ column ‖ row_id ‖ key_id` on v2 writes |
-| THU-414 | Recovery mnemonic *was* the raw CK, no KDF | mnemonic → seed → PBKDF2-SHA512 600k + per-account salt |
-| THU-427 | ML-KEM secret stored as extractable raw bytes | encrypted at rest (self-ECDH → HKDF) |
-| THU-434 | No master-key rotation; static replayable canary proof | AK + DEK rotation (0 rows re-encrypted); ECDSA challenge-response |
-| THU-430 | Revocation without CK-possession proof → E2EE state reset | signature-gated revoke + rotation |
+| ID      | v1 weakness                                                                             | v2's claimed fix                                                  |
+| ------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| THU-429 | `codec.encode()` returned any `__enc:`-prefixed input unencrypted → plaintext to server | encode always encrypts; no prefix bypass; fails **closed**        |
+| THU-426 | AES-GCM with no AAD → ciphertext substitution                                           | AAD = `table ‖ column ‖ row_id ‖ key_id` on v2 writes             |
+| THU-414 | Recovery mnemonic _was_ the raw CK, no KDF                                              | mnemonic → seed → PBKDF2-SHA512 600k + per-account salt           |
+| THU-427 | ML-KEM secret stored as extractable raw bytes                                           | encrypted at rest (self-ECDH → HKDF)                              |
+| THU-434 | No master-key rotation; static replayable canary proof                                  | AK + DEK rotation (0 rows re-encrypted); ECDSA challenge-response |
+| THU-430 | Revocation without CK-possession proof → E2EE state reset                               | signature-gated revoke + rotation                                 |
 
 **Partial fixes deserve the most attention.** THU-426 is fixed for v2 rows, but the `"v1"` slot is
 deliberately AAD-free forever — quantify what that leaves exposed. THU-434's canary is now
-load-bearing for *identity*, not just key verification — price that new coupling (see C5).
+load-bearing for _identity_, not just key verification — price that new coupling (see C5).
 
 ## Known and accepted
 
@@ -533,7 +537,7 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
 - **Local SQLite is plaintext at rest.** Deferred by design (v2 planning gap G4). In scope to
   quantify under A6 and device theft; out of scope to fix here.
 - **The `"v1"` DEK slot is AAD-free, permanently.** Legacy rows carry no AAD and are read in place
-  forever; there is no bulk re-upload. Only *new* exposure through that slot is a finding.
+  forever; there is no bulk re-upload. Only _new_ exposure through that slot is a finding.
 - **Escrow is classical P-256, not hybrid.** An account with escrow enabled forfeits post-quantum
   protection for its AK — accepted POC trade-off, documented in `e2e-encryption.md`.
 - **Escrow POC non-goals:** no end-user disclosure UI, no backfill for pre-escrow accounts, no
@@ -579,11 +583,26 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
   passkey (from a device with sync on) rotates the slot away and mints a new primary DEK, which
   stops future unlocks; any device that already unlocked through the slot must still be revoked.
   A step-up gate is a follow-up.
+- **The deployment reads chats on company models.** An org model (one an admin added on a connection, see
+  [org-resources.md](org-resources.md)) is called by the backend with the connection's stored key,
+  so every turn on one crosses the server in plaintext, request and stream, as on the direct managed
+  tier. C1 is about stored rows; a member who picks a company model hands that chat to A1. The org's
+  provider keys, skills, models and agents are plaintext server rows outside `encryptedColumnsMap`
+  by design, keys included (`org_secret.value`).
+- **Sealed org agents still get the chat's project context.** "Sealed" withholds the member's skills
+  and MCP servers, not the project: `resolveAcpProjectSection` (`src/chats/chat-instance.ts`) sends
+  a project chat's instructions and knowledge to any non-built-in agent. That is context the member
+  chose for the chat, not a skill. Only a finding if it reaches an agent outside the chat's project.
+- **The relay's org-agent check is bypassable.** The `/v1/proxy/ws` target guard refuses a member
+  without a grant only when the target URL matches the agent's spelling; another spelling, a direct
+  dial, or another ACP client reaches the agent
+  ([acp-agents.md](acp-agents.md#limits)). A grant is UI scoping, not access control; only the
+  agent's own auth can refuse.
 
 ## Consumers
 
-| Surface | How it uses this document |
-| --- | --- |
-| Red-team passes | the `thunder-red-team` skill cites the A-ids and C-ids |
+| Surface               | How it uses this document                                |
+| --------------------- | -------------------------------------------------------- |
+| Red-team passes       | the `thunder-red-team` skill cites the A-ids and C-ids   |
 | `thunder-deep-review` | security dimension loads this file for crypto-path diffs |
-| `e2e/e2ee/attacks/*` | each spec names the claim it defends |
+| `e2e/e2ee/attacks/*`  | each spec names the claim it defends                     |

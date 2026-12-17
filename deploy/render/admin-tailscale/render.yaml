@@ -46,7 +46,7 @@ services:
       - key: TRUSTED_PROXY
         value: "1"
       # Everything else comes from the env group the public API also uses, so
-      # the two can't drift: DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
+      # the two can't drift: DATABASE_URL, BETTER_AUTH_SECRET, SECRETS_ENCRYPTION_KEY, BETTER_AUTH_URL,
       # APP_URL, CORS_ORIGINS, AUTH_MODE and the identity provider settings,
       # MIN_APP_VERSION, email. Create the group and attach it to the public API
       # first (README.md).

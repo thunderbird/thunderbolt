@@ -1033,4 +1033,17 @@ describe('HarnessRuntime compaction', () => {
     await expect(runtime.compact()).rejects.toThrow('provider down')
     expect(statuses).toEqual(['manual:compacting', 'manual:failed'])
   })
+
+  test('context usage reports the estimated next request against the model window', async () => {
+    const active = createTestBinding('usage', 'model', { contextWindow: 8_000 })
+    const runtime = await createRuntime(active.binding)
+
+    const empty = await runtime.contextUsage()
+    await runtime.prompt('first task')
+    const after = await runtime.contextUsage()
+
+    expect(empty.size).toBe(8_000)
+    expect(after.used).toBeGreaterThan(0)
+    expect(after.size).toBe(8_000)
+  })
 })

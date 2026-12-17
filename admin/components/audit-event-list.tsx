@@ -21,6 +21,7 @@ import {
   readableClient,
   targetIsActor,
 } from './audit-event-labels'
+import { ListErrorState } from './list-error-state'
 import { ListSkeleton } from './list-skeleton'
 import { LoadMoreFooter } from './load-more-footer'
 import { StatusBadge } from './status-badge'
@@ -165,7 +166,8 @@ export const AuditEventList = ({ filters, renderDetails, empty, selection }: Aud
     return <ListSkeleton variant={selection ? 'card' : 'flat'} />
   }
   if (list.error && list.items.length === 0) {
-    return <InlineError error={list.error} />
+    // The embedded list (no selection) sits in a detail panel, which keeps the inline line.
+    return selection ? <ListErrorState error={list.error} onRetry={list.refetch} /> : <InlineError error={list.error} />
   }
   if (list.isEmpty) {
     return (

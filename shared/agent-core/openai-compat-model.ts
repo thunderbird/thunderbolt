@@ -72,7 +72,7 @@ export const defaultContextWindow = 128_000
  *  clamped to the room left in the context window, and reasoning counts against
  *  it. Kept modest because user endpoints reject a budget above the model's own
  *  output cap (gpt-4o caps at 16,384). */
-const defaultMaxTokens = 8_192
+export const defaultMaxTokens = 8_192
 
 /** Inputs for {@link buildOpenAiCompatModel}. */
 export type BuildOpenAiCompatModelOptions = {

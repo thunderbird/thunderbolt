@@ -35,6 +35,23 @@ describe('Combobox', () => {
     })
   })
 
+  describe('multi-select', () => {
+    it('toggles items without closing and marks the ticked ones', () => {
+      const onToggleItem = mock()
+      const { container } = render(
+        <Combobox items={mockItems} values={['apple']} onToggleItem={onToggleItem} displayValue="1 selected" />,
+      )
+      const trigger = container.querySelector('[data-slot="combobox-trigger"]')!
+      fireEvent.click(trigger)
+      fireEvent.click(screen.getByRole('option', { name: /Banana/ }))
+      fireEvent.click(screen.getByRole('option', { name: /Apple/ }))
+      expect(onToggleItem.mock.calls).toEqual([['banana'], ['apple']])
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('option', { name: /Apple/ }).querySelector('svg')).not.toBeNull()
+      expect(screen.getByRole('option', { name: /Banana/ }).querySelector('svg')).toBeNull()
+    })
+  })
+
   describe('open/close', () => {
     it('supports controlled open state', () => {
       const handleOpenChange = mock()

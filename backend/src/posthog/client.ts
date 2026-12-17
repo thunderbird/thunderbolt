@@ -3,16 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getSettings } from '@/config/settings'
+import { opusModelId } from '@/inference/managed-models'
 import type { InferenceErrorKind } from '@/inference/error-kind'
-import { managedDirectRuntimes } from '@/inference/managed-models'
 import { PostHog } from 'posthog-node'
 
 let phClient: PostHog | null = null
 
-const analyticsModels = new Set<string>([
-  ...Object.keys(managedDirectRuntimes),
-  ...Object.values(managedDirectRuntimes).map(({ internalName }) => internalName),
-])
+const analyticsModels = new Set<string>(['opus-5-5', opusModelId])
 
 // Keep metrics and fixed provider metadata, never account, request, trace, or conversation identifiers.
 const analyticsPropertyKeys = new Set([

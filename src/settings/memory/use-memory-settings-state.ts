@@ -14,6 +14,7 @@ import { useSettings } from '@/hooks/use-settings'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { savedMemoriesDefault } from '@/defaults/settings'
 import { getAvailableModels, getModel, getModelProfile, updateSettings } from '@/dal'
+import { useConfigStore } from '@/api/config-store'
 import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
 import { compactMemories, MemoryCompactionError, type MemoryCompactionFailure } from '@/memory/compact'
 import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
@@ -21,7 +22,6 @@ import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { createIdentityController, getIdentitySignal } from '@/lib/identity-lifetime'
 import { i18n } from '@/i18n'
 import { isModelReady } from '@/settings/models/model-policy'
-import { defaultModelId } from '@shared/defaults/models'
 
 /** Guidance for each way an action can fail, resolved when the failure is shown. */
 const errorMessages = {
@@ -72,11 +72,12 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     queryKey: ['models'],
     query: toCompilableQuery(getAvailableModels(db)),
   })
+  const configDefaultModelId = useConfigStore((state) => state.config.defaults?.models?.defaultModelId)
   const models = availableModels.filter((model) => isModelReady(model))
   const model = selectedModel.isLoading
     ? undefined
     : (models.find(({ id }) => id === selectedModel.value) ??
-      models.find(({ id }) => id === defaultModelId) ??
+      models.find(({ id }) => id === configDefaultModelId) ??
       models[0])
   const text = state.edit?.draft ?? memoryContent.value
   const usage = getMemoryUsage(text)

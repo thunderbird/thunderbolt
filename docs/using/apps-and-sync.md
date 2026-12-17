@@ -2,7 +2,7 @@
 
 Each install keeps its own copy of your data and works on its own. Sync is optional, and you control it per device.
 
-> **Preview.** Cross-device sync is in preview, and the end-to-end encryption that protects synced data has not yet had a cryptography audit.
+> **Preview.** Cross-device sync is in preview.
 
 ## Where Thunderbolt runs
 

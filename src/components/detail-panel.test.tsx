@@ -5,6 +5,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 
+import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { floatingFormFooterClass, FormFooter, stickyFormFooterClass } from './ui/form-footer'
 import { DetailPanel, DetailPanelSurface } from './detail-panel'
@@ -71,10 +72,46 @@ describe('DetailPanelSurface', () => {
     )
 
     const surface = container.querySelector('[data-slot="slide-in-panel"]')
-    expect(surface).toHaveClass('relative', 'shrink-0', 'overflow-hidden', 'transition-[width]', 'duration-300')
+    expect(surface).toHaveClass('relative', 'shrink-0', 'overflow-hidden', 'transition-[width]', 'duration-200')
     expect(surface).not.toHaveClass('absolute')
     expect(surface?.firstElementChild?.firstElementChild).toHaveClass('pt-12', 'pb-12')
     expect(screen.getByText('Current screen')).toBeInTheDocument()
+  })
+
+  it('keeps its content while sliding out, then drops it so a reopen starts fresh', () => {
+    const { rerender } = render(
+      <DetailPanelSurface open onClose={() => {}}>
+        <p>Details</p>
+      </DetailPanelSurface>,
+    )
+
+    // A caller that has no panel left to show passes nothing (or `false`) as it closes.
+    rerender(
+      <DetailPanelSurface open={false} onClose={() => {}}>
+        {false}
+      </DetailPanelSurface>,
+    )
+    expect(screen.getByText('Details')).toBeInTheDocument()
+
+    finishDetailPanelClose()
+    expect(screen.queryByText('Details')).not.toBeInTheDocument()
+  })
+
+  it('still reports the close to the caller', () => {
+    const onCloseComplete = mock()
+    const { rerender } = render(
+      <DetailPanelSurface open onClose={() => {}} onCloseComplete={onCloseComplete}>
+        <p>Details</p>
+      </DetailPanelSurface>,
+    )
+    rerender(
+      <DetailPanelSurface open={false} onClose={() => {}} onCloseComplete={onCloseComplete}>
+        {null}
+      </DetailPanelSurface>,
+    )
+
+    finishDetailPanelClose()
+    expect(onCloseComplete).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the desktop title block pinned above the scroller', () => {

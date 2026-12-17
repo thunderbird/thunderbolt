@@ -31,11 +31,11 @@ remain. They arrive as the text typed after the skill name.
 
 Three actions differ by harness; every "ask" in the stages means the first row.
 
-| Action | Claude Code | Any other harness |
-| --- | --- | --- |
-| Ask the developer | AskUserQuestion. | Print the options as a numbered list in chat, after the stage's table if it has one, then wait for the developer's reply before continuing. Keep the question text as written. |
-| Enter the worktree | `EnterWorktree({ path })`, loaded with ToolSearch (`select:EnterWorktree`). | Prefix every later shell command with `cd <absolute worktree path> &&` and use absolute paths. |
-| Delegate the implementation | Agent tool. Pick the model and the effort for this swap from what the stages revealed: how much the catalog, the backend and the compatibility layer change, and how much of it the tests cover. Any model the harness offers is eligible, from the cheapest to the strongest, and effort moves on the same judgement. State the choice and the reason in one line before delegating. No `isolation: "worktree"`. | The same judgement, with the models that harness offers: a subagent where one exists, otherwise implement it yourself through the checklist. |
+| Action                      | Claude Code                                                                                                                                                                                                                                                                                                                                                                                                       | Any other harness                                                                                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ask the developer           | AskUserQuestion.                                                                                                                                                                                                                                                                                                                                                                                                  | Print the options as a numbered list in chat, after the stage's table if it has one, then wait for the developer's reply before continuing. Keep the question text as written. |
+| Enter the worktree          | `EnterWorktree({ path })`, loaded with ToolSearch (`select:EnterWorktree`).                                                                                                                                                                                                                                                                                                                                       | Prefix every later shell command with `cd <absolute worktree path> &&` and use absolute paths.                                                                                 |
+| Delegate the implementation | Agent tool. Pick the model and the effort for this swap from what the stages revealed: how much the catalog, the backend and the compatibility layer change, and how much of it the tests cover. Any model the harness offers is eligible, from the cheapest to the strongest, and effort moves on the same judgement. State the choice and the reason in one line before delegating. No `isolation: "worktree"`. | The same judgement, with the models that harness offers: a subagent where one exists, otherwise implement it yourself through the checklist.                                   |
 
 When only one candidate remains, ask a yes/no confirmation of it instead of a list.
 
@@ -81,12 +81,11 @@ its id).
 The options are the managed routes the backend implements today, read from code:
 
 - confidential route: `provider: 'tinfoil'`, `isConfidential: 1`, served through `/v1/tinfoil/*`;
-  the allowlist is derived from `defaultModels` in `backend/src/inference/managed-models.ts`.
-- direct route: `provider: 'thunderbolt'`, `isConfidential: 0`, served through `/v1/chat/*`; the
-  upstream vendor is the `provider` of the model's `managedDirectRuntimes` entry in that file.
-  Vendors with a client in `getInferenceClient` (`backend/src/inference/client.ts`) can take the
-  direct route; checklist item 13 covers a vendor that `ManagedDirectRuntime.provider` does not
-  admit yet.
+  its org model row is seeded on the deployment Tinfoil connection and its upstream id is the slug.
+- direct route: `provider: 'thunderbolt'`, `isConfidential: 0`, served through `/v1/chat/*`; its row
+  is seeded on the deployment Anthropic connection, with the upstream id and output limit in
+  `opusSeed` in `backend/src/org/seed-models.ts`. Another vendor needs `connectionProviderOf` and
+  `upstreamModelOf` there to learn it (checklist item 13).
 
 Ask, header `Provider`: "Which provider serves the replacement?" with one option per route, each
 described in one line (transport, `provider` value, `isConfidential`), and the leaving model's own
@@ -130,13 +129,23 @@ context, multimodal, tool-calling and reasoning-parameter facts where available.
 
 `frozenFields` in `src/lib/reconcile-defaults.ts` decides which answer is legal:
 
-- keep the id: `provider` and `isConfidential` are unchanged. The row keeps its uuid; `name`,
-  `model`, `vendor`, `description` and `contextWindow` change; a lineage entry carries user-edited
-  rows over. Threads, profiles and `selected_model` keep working, and the backend can ship the row
-  OTA through `/config`. Recommended whenever legal.
-- new id: either frozen field flips. Mint a new UUIDv7; the old row leaves `defaultModels` and
-  `cleanupRemovedDefaults` soft-deletes it; threads bound to it fall back to the selected model.
-  Needs a client build.
+- keep the id: `provider` and `isConfidential` are unchanged and so are the slug (`model`) and the
+  upstream id. The row keeps its uuid; only `name`, `vendor`, `description` and `contextWindow`
+  change; a lineage entry carries user-edited rows over. Threads, profiles and `selected_model`
+  keep working. Legal only for those fields: `seedOrgModels` seeds each slug once and never
+  re-reads an existing row, so a changed slug or upstream id would not reach a deployment that
+  already has the row, and the model would stop resolving there. The slug is the seed key, so never
+  change a bundled `model`. A same-id edit reaches new deployments only: a running one keeps its
+  row, and changing it there is an Admin → Models action or a backend data migration.
+- new id: a changed slug or upstream id always ships as a new bundled id and slug, which seeds a
+  new row at the next boot, never as an in-place change. The bundle entry needs the
+  `defaultModelsVersion` bump, or devices on an untouched deployment never insert it.
+- new id also when either frozen field flips. Mint a new UUIDv7. Dropping the old row from
+  `defaultModels` retires nothing on a running deployment, because the table is the lineup and
+  `/config` keeps shipping its row. Retiring it there is an Admin → Models removal or a backend
+  data migration, which a device then applies like any retired default (`cleanupRemovedDefaults`
+  soft-deletes it; threads bound to it fall back to the selected model). A new profile needs a
+  client build.
 
 Ask in one turn. First question, header `Model id`: "Keep the existing model id or create a new
 one?", the legal recommendation first. Add a second question, header `Context`, only when the

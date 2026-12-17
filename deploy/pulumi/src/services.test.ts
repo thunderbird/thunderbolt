@@ -88,6 +88,7 @@ test('the admin service runs privately in admin mode, with no load balancer', as
       oidcClientSecret: secret,
       powersyncJwtSecret: secret,
       betterAuthSecret: secret,
+      secretsEncryptionKey: secret,
       powersyncDbPassword: secret,
       anthropicApiKey: secret,
       fireworksApiKey: secret,
@@ -136,5 +137,8 @@ test('the admin service runs privately in admin mode, with no load balancer', as
   // Its own proxy setting, not the backend's ALB hop.
   expect(admin?.environment).toContainEqual({ name: 'TRUSTED_PROXY', value: '2' })
   expect(backend?.environment).toContainEqual({ name: 'TRUSTED_PROXY', value: '1' })
+  const keySecretNames = (c: unknown) => (c as { secrets: { name: string }[] }).secrets.map((x) => x.name)
+  expect(keySecretNames(backend)).toContain('SECRETS_ENCRYPTION_KEY')
+  expect(keySecretNames(admin)).toContain('SECRETS_ENCRYPTION_KEY')
   expect(backend?.environment).toContainEqual({ name: 'ADMIN_API_URL', value: 'https://admin.internal.example.com/v1' })
 })

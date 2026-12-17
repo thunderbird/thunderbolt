@@ -7,7 +7,7 @@ import { createTestSettings } from '@/test-utils/settings'
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Elysia } from 'elysia'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { account, session as sessionTable, user } from '@/db/auth-schema'
@@ -34,6 +34,7 @@ import { linkSessionToDevice } from '@/dal/sessions'
 import { createScimClient, keycloakUser, type ScimClient } from '@/test-utils/scim'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { approveLinkReview } from '@/identity/link-reviews'
+import { isSealed, openSecret } from '@/lib/secret-box'
 
 const oidcIssuerUrl = 'https://oidc.test'
 
@@ -533,6 +534,52 @@ describe('OIDC Integration', () => {
       expect(sessionUserId).toBe(mover.id)
       expect(location).toBe(callbackURL)
       expect(await ssoAccountCount(other.id)).toBe(0)
+    })
+
+    describe('with the provider config sealed or plaintext', () => {
+      const rawOidcConfig = async () => {
+        const [row] = await db
+          .select({ value: sql<string>`${ssoProvider.oidcConfig}` })
+          .from(ssoProvider)
+          .where(eq(ssoProvider.id, envSsoConnectionId))
+        return row.value
+      }
+
+      const rawAccessToken = async (userId: string) => {
+        const [row] = await db
+          .select({ token: account.accessToken })
+          .from(account)
+          .where(and(eq(account.userId, userId), eq(account.providerId, 'sso')))
+        return row.token
+      }
+
+      it('signs in against a sealed config, and stores the access token encrypted', async () => {
+        const raw = await rawOidcConfig()
+        expect(isSealed(raw)).toBe(true)
+        expect(raw).not.toContain(baseSettings.oidcClientSecret!)
+
+        const { createAuth } = await import('./auth')
+        const { user: existing } = await signInByEmailCode(createAuth(db))
+        await claimEmailDomain(existing.email)
+
+        expect((await signInThroughIdp(existing.email)).sessionUserId).toBe(existing.id)
+        const token = await rawAccessToken(existing.id)
+        expect(token).toBeTruthy()
+        expect(token).not.toBe('idp-access-token')
+      })
+
+      it('signs in against a plaintext config written by the previous release', async () => {
+        const sealed = await rawOidcConfig()
+        const plaintext = openSecret(sealed)
+        await db.execute(sql`update sso_provider set oidc_config = ${plaintext} where id = ${envSsoConnectionId}`)
+        expect(isSealed(await rawOidcConfig())).toBe(false)
+
+        const { createAuth } = await import('./auth')
+        const { user: existing } = await signInByEmailCode(createAuth(db))
+        await claimEmailDomain(existing.email)
+
+        expect((await signInThroughIdp(existing.email)).sessionUserId).toBe(existing.id)
+      })
     })
 
     describe('through a provider row stored in the database', () => {

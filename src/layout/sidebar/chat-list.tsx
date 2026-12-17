@@ -120,7 +120,8 @@ export const ChatList = ({
         <div hidden={isCollapsed} id="sidebar-recent-chats" data-slot="chat-list">
           {isMobile &&
             (hasListContent ? (
-              sectionToggle
+              // The mobile group drops its top padding, so space Recents from Projects here, as desktop does.
+              <div className="mt-5">{sectionToggle}</div>
             ) : (
               <p className="px-2 py-2 text-xs text-muted-foreground">
                 <Trans>No chats yet</Trans>

@@ -3,15 +3,36 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Plural, Trans } from '@lingui/react/macro'
+import { DetailField } from '@/components/settings/detail-field'
+import type { ConnectionOrgAgentGrant } from '@shared/org-agents'
+import { AgentAccessSummary, grantToAccessItem, type AgentAccessItem } from '../../components/agent-access-summary'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
-import { useScimGroups } from './use-connection-queries'
+import { useScimGroupAgents, useScimGroups } from './use-connection-queries'
 import { InlineError } from '../../components/inline-error'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 
-/** The groups the identity provider pushed over SCIM, read-only. */
-export const ScimGroupsSection = ({ connectionId }: { connectionId: string }) => {
+/** A connection's agent grants as each SCIM group's agent list, keyed by the group's id. */
+const agentsByScimGroup = (grants: ConnectionOrgAgentGrant[]) => {
+  const byGroup = new Map<string, AgentAccessItem[]>()
+  for (const grant of grants) {
+    const items = byGroup.get(grant.scimGroupId) ?? []
+    items.push(grantToAccessItem(grant))
+    byGroup.set(grant.scimGroupId, items)
+  }
+  return byGroup
+}
+
+/**
+ * The groups the identity provider pushed over SCIM, read-only. Each lists the agents it is granted,
+ * from one read for the whole connection.
+ */
+export const ScimGroupsSection = ({ connectionId, scimActive }: { connectionId: string; scimActive: boolean }) => {
   const groups = useScimGroups(connectionId)
+  const agents = useScimGroupAgents(connectionId)
+  const agentsByGroup = agentsByScimGroup(agents.data ?? [])
+  // Rows wait on the read while it loads, and leave the agents out once it fails with nothing to show.
+  const showsAgents = agents.data !== undefined || !agents.error
 
   const list = () => {
     if (groups.isLoading) {
@@ -38,14 +59,33 @@ export const ScimGroupsSection = ({ connectionId }: { connectionId: string }) =>
                 <Plural value={group.memberCount} one="# member" other="# members" />
               </span>
             </span>
+            {showsAgents && (
+              <DetailField label={<Trans>Agents shared with this group</Trans>}>
+                <AgentAccessSummary
+                  items={agents.data && (agentsByGroup.get(group.id) ?? [])}
+                  error={null}
+                  empty={<Trans>No agents shared with this group.</Trans>}
+                />
+              </DetailField>
+            )}
           </li>
         ))}
       </ul>
     )
   }
 
+  // Grants on groups the provider has since deleted reach no row, so they don't count.
+  const listsAgents = groups.items.some((group) => agentsByGroup.has(group.id))
+
   return (
     <div className="flex flex-col gap-4">
+      {/* With no groups to list, the list's own error is the one to show. */}
+      {groups.items.length > 0 && <InlineError error={agents.error} />}
+      {!scimActive && listsAgents && (
+        <p role="status" className="text-[length:var(--font-size-sm)] text-muted-foreground">
+          <Trans>SCIM provisioning is off, so no one gets the agents shared with these groups.</Trans>
+        </p>
+      )}
       {list()}
       <LoadMoreFooter hasMore={groups.hasMore} isLoading={groups.isLoadingMore} onLoadMore={groups.loadMore} />
     </div>

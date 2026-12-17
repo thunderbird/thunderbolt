@@ -6,14 +6,20 @@ import { describe, expect, it, mock } from 'bun:test'
 import { reconcileMcpServers } from './use-mcp-sync'
 
 type ReconcileArgs = Parameters<typeof reconcileMcpServers>
-type DbServer = ReconcileArgs[0][number]
+type DesiredServer = ReconcileArgs[0][number]
 type Target = ReconcileArgs[1]
 
-const dbServer = (id: string, overrides: Partial<DbServer> = {}) =>
-  ({ id, name: id, url: `https://${id}.test/mcp`, type: 'http', enabled: 1, ...overrides }) as DbServer
+const desiredServer = (id: string, overrides: Partial<DesiredServer> = {}): DesiredServer => ({
+  id,
+  name: id,
+  url: `https://${id}.test/mcp`,
+  type: 'http',
+  enabled: true,
+  ...overrides,
+})
 
 const target = (overrides: Partial<Target> = {}): Target => ({
-  servers: [],
+  getServers: () => [],
   addServer: mock(async () => {}),
   removeServer: mock(() => {}),
   updateServer: mock(async () => {}),
@@ -30,22 +36,22 @@ describe('reconcileMcpServers', () => {
         await slow.promise
       }
     })
-    const reconciling = reconcileMcpServers([dbServer('slow'), dbServer('gmail')], target({ addServer }))
+    const reconciling = reconcileMcpServers([desiredServer('slow'), desiredServer('gmail')], target({ addServer }))
 
     expect(added).toEqual(['slow', 'gmail'])
     slow.resolve()
     await reconciling
   })
 
-  it('removes servers the database no longer has and patches the ones that changed', async () => {
+  it('removes servers no longer desired and patches the ones that changed', async () => {
     const current = { id: 'a', name: 'a', url: 'https://a.test/mcp', type: 'http' as const, enabled: true }
     const gone = { ...current, id: 'gone', name: 'gone' }
-    const mcp = target({ servers: [current, gone] as Target['servers'] })
+    const mcp = target({ getServers: () => [current, gone] as ReturnType<Target['getServers']> })
 
-    await reconcileMcpServers([dbServer('a', { enabled: 0 })], mcp)
+    await reconcileMcpServers([desiredServer('a', { enabled: false })], mcp)
 
     expect(mcp.removeServer).toHaveBeenCalledWith('gone')
-    expect(mcp.updateServer).toHaveBeenCalledWith({ ...current, enabled: false })
+    expect(mcp.updateServer).toHaveBeenCalledWith({ ...current, enabled: false }, { forceRedial: false })
     expect(mcp.addServer).not.toHaveBeenCalled()
   })
 })

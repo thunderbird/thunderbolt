@@ -96,7 +96,7 @@ export const ConnectionEditor = ({ connectionId, name, page, onRetireScim }: Con
         <PanelSections sections={sections} value={section} onChange={requestSection} label={t`Connection sections`} />
         {section === 'sign-in' && <SsoSettingsSection detail={detail} onDirty={onDirty} />}
         {section === 'provisioning' && <ScimSection detail={detail} onDirty={onDirty} />}
-        {section === 'groups' && <ScimGroupsSection connectionId={detail.id} />}
+        {section === 'groups' && <ScimGroupsSection connectionId={detail.id} scimActive={summary.scim === 'active'} />}
         {section === 'sync-errors' && <SyncErrorsSection connectionId={detail.id} />}
       </div>
       <DiscardCreateDialog

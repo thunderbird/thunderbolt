@@ -155,6 +155,7 @@ test('the first email submission from a standalone sign-in link survives connect
 
 test('retries session loading after the server goes offline during standalone sign-in', async ({ page }) => {
   await openStandalone(page, '/chats/new')
+  await openSidebarOnMobile(page)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByPlaceholder('Email', { exact: true }).fill('offline-' + crypto.randomUUID() + '@thunderbolt.test')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()

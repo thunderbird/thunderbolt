@@ -149,7 +149,7 @@ const snapshotOf = (values: Record<string, string>) =>
     .map(([name, value]) => `\nexports[\`${name}\`] = \`${JSON.stringify(value)}\`;\n`)
     .join('')
 
-/** A second OS user this one may sudo to without a password, which CI's qa job creates. */
+/** A second OS user this one may sudo to without a password, which CI's qa-tests job creates. */
 const testUser = Bun.env.QA_TEST_USER
 
 /** Runs a command with its output thrown away and returns its exit code. */

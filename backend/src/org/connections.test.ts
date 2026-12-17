@@ -459,31 +459,34 @@ describe('org provider connections', () => {
       expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
     })
 
-    it('is not reachable by testing a typed URL: plain http fails the form check, https the address check', async () => {
+    it('can be tested before it is saved', async () => {
       const { seen, upstream } = dialled()
       expect(
-        await thrown(() =>
-          testOrgProviderConnection(db, { provider: 'custom', url: ollamaUrl, apiKey: key }, upstream),
-        ),
-      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+        await testOrgProviderConnection(db, { provider: 'custom', url: ollamaUrl, apiKey: key }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
+    })
+
+    it('still refuses a typed loopback or metadata address', async () => {
+      const { seen, upstream } = dialled()
+      const metadata = { ...upstream, dnsLookup: async () => [{ address: '169.254.169.254', family: 4 as const }] }
       expect(
         await testOrgProviderConnection(
           db,
-          { provider: 'custom', url: 'https://llm.internal:11434/v1', apiKey: key },
-          upstream,
+          { provider: 'custom', url: 'http://llm.internal:11434/v1', apiKey: key },
+          metadata,
         ),
       ).toEqual({ ok: false, reason: 'blocked' })
       expect(seen).toEqual([])
     })
 
-    it('is not reachable by testing another URL against a saved connection', async () => {
+    it('tests another URL against a saved connection that has no key', async () => {
       const { id } = await createCustom()
       const { seen, upstream } = dialled()
-      const error = await thrown(() =>
-        testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
-      )
-      expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
-      expect(seen).toEqual([])
+      expect(
+        await testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
     })
   })
 

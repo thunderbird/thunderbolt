@@ -229,15 +229,15 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
 
 /**
  * The URL a draft test of a creatable provider runs against: the admin's for `custom`, the provider's own otherwise.
- * A typed URL is held to the strict rules: only a saved URL may reach a private network, so Test connection can't
- * probe an address nothing was saved for.
+ * A `custom` URL follows the same rules as a saved one (see `orgProviderUrlRules`), so the form can test a model
+ * server on the organization's network before it is saved.
  */
 const connectionUrl = (provider: OrgCreatableProviderType, url: string | undefined) => {
   if (provider === 'custom') {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
-    return validateOrgUrl(url)
+    return validateConnectionUrl(url)
   }
   if (url !== undefined) {
     throw orgInvalidRequest()
@@ -624,21 +624,17 @@ export const testOrgProviderConnection = async (
     if (!isOrgCreatableProvider(provider)) {
       throw orgInvalidRequest()
     }
-    // The saved URL, sent back unchanged, keeps its private-network allowance; any other URL is the strict one.
     const isSavedUrl = saved && url !== undefined && isStoredOrgUrl(url, saved.url)
     const target = isSavedUrl ? saved.url : connectionUrl(provider, url)
-    return testOrgProviderUpstream(
-      { provider, url: target, key: apiKey ?? null },
-      deps,
-      isSavedUrl ? orgProviderUrlRules().pin : {},
-    )
+    return testOrgProviderUpstream({ provider, url: target, key: apiKey ?? null }, deps, urlRulesFor(provider).pin)
   }
   if (!isOrgCreatableProvider(saved.provider)) {
     throw orgInvalidRequest()
   }
   const isSavedUrl = url === undefined || isStoredOrgUrl(url, saved.url)
-  const target = isSavedUrl ? saved.url : validateOrgUrl(url)
-  const pinOptions = isSavedUrl ? orgProviderUrlRules().pin : {}
+  const rules = urlRulesFor(saved.provider)
+  const target = isSavedUrl ? saved.url : validateOrgUrl(url, rules.format)
+  const pinOptions = rules.pin
   if (!saved.secretId) {
     return testOrgProviderUpstream({ provider: saved.provider, url: target, key: null }, deps, pinOptions)
   }

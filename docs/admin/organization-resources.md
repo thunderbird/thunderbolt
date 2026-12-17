@@ -17,8 +17,29 @@ Open the **Admin** section in the app's sidebar. Organization resources sit in t
 | Agents            | Agents | External ACP agents for chosen groups, the built-in agent, and the agent policies |
 | Thunderbolt agent | Skills | Skills the built-in agent loads for every member                                  |
 
-Skills are open to every member. Agents are the one resource granted to groups. Every change is
-recorded in the **Audit Log**.
+Skills, connections and MCP servers are open to every member. Agents are the one resource
+granted to groups. Every change is recorded in the **Audit Log**.
+
+## Connections
+
+**Connections** → **New Connection** (on an empty list, **Add connection**) offers OpenAI, Anthropic, OpenRouter, Fireworks, an
+OpenAI-compatible model provider, and an MCP server.
+
+- **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
+  connection** checks the key before you save.
+- **MCP servers.** Give it a name, an HTTPS URL and, optionally, a key. With a key, members reach the
+  server only through your Thunderbolt server, which adds the key to each request, so the key never
+  reaches a device. Without one, members connect to it directly. An SSE server can't take a key.
+- **Keys.** A key is stored on your server and sent only to the URL it was saved with. The screen
+  shows only whether one is set and its last 4. A key is at least 16 characters. Changing the URL
+  needs the key entered again.
+- **Addresses.** URLs must be `https` (`wss` for agents), with no username, password, query or
+  fragment. An address that resolves to a private or internal network is refused, so a model server
+  or agent on your internal network can't be added. Only a development or test server accepts plain
+  `http` or `ws` on `localhost`.
+
+Removing a connection deletes its key, and members lose it at their next
+refresh. Removing an MCP server with a key stops it from the next request.
 
 ## Skills
 

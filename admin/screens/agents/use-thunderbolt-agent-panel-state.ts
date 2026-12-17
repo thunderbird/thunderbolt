@@ -4,17 +4,20 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useAdminApi } from '../../api/use-admin-api'
+import { useAdminOrgMcpServers } from '../org-connections/use-admin-org-mcp-servers'
 import { orgSkillsListQuery } from '../org-skills/use-org-skills-page-state'
 
 /**
- * What the built-in agent gets from the org: the enabled skills members receive. The count is
- * `undefined` until the list has loaded, so the panel falls back to its link text.
+ * What the built-in agent gets from the org: the enabled skills and MCP servers members receive.
+ * Each count is `undefined` until its list has loaded, so the panel falls back to its link text.
  */
 export const useThunderboltAgentPanelState = () => {
   const api = useAdminApi()
   const skills = useQuery(orgSkillsListQuery(api))
+  const mcpServers = useAdminOrgMcpServers().list
 
   const skillCount = skills.data?.filter((skill) => skill.enabled).length
+  const mcpServerCount = mcpServers.data?.filter((server) => server.enabled).length
 
-  return { skillCount }
+  return { skillCount, mcpServerCount }
 }

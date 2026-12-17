@@ -25,6 +25,7 @@ const excludedFromExport = [
   'integrations_secrets',
   'agents_system',
   'org_policies',
+  'org_mcp_servers',
   'org_skills',
   'org_agents',
 ] as const satisfies readonly AllTableName[]

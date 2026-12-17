@@ -17,6 +17,7 @@ import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
 import { createOrgAdminRoutes } from '@/org/routes'
+import type { OrgUpstreamDeps } from '@/org/upstream'
 import { sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { readFile } from 'node:fs/promises'
@@ -28,6 +29,8 @@ type AdminAppDeps = {
   logger: Pick<Logger, 'info'>
   /** CORS, the access log and the app-version gate read these; the admin check reads `getSettings()`. */
   settings?: Settings
+  /** The org admin routes' upstream calls (connection tests) go through these. */
+  upstream?: OrgUpstreamDeps
 }
 
 /**
@@ -48,7 +51,7 @@ const adminCorsSettings = (settings: Settings) => ({
  * Better Auth handler: the `auth` instance serves the admin services' server-only calls (SCIM
  * connections, API keys) and the sign-in email sent when a waitlist request is approved, and nothing else.
  */
-export const createAdminApp = async ({ database, logger, settings = getSettings() }: AdminAppDeps) => {
+export const createAdminApp = async ({ database, logger, settings = getSettings(), upstream }: AdminAppDeps) => {
   const auth = createAuth(database, {}, { adminApiKeys: true })
   // Traces, when OTEL is configured, go out without bodies or credential headers (`trace-redaction.ts`).
   const { instrumentation } = await import('@/config/instrumentation')
@@ -62,7 +65,7 @@ export const createAdminApp = async ({ database, logger, settings = getSettings(
     .get('/health', () => ({ status: 'ok' }))
     .use(createAuditRoutes(auth, database))
     .use(createIdentityAdminRoutes(auth, database))
-    .use(createOrgAdminRoutes(auth, database))
+    .use(createOrgAdminRoutes(auth, database, upstream))
 }
 
 /** When the newest migration this build ships was generated: Drizzle records it as `created_at`. */

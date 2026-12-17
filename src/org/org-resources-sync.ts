@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { orgAgentsTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
+import { orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { disposeAdapter } from '@/acp/adapter-cache'
 import { clearAcpSessionIdsForAgent } from '@/dal/chat-threads'
 import { orgRowToAgent } from '@/dal/org-agents'
@@ -13,7 +13,7 @@ import { orgPolicyKeys, serializeOrgPolicy } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 
 /** Every local-only table filled from `GET /v1/org/resources`. */
-const orgResourceTables = [orgPoliciesTable, orgSkillsTable, orgAgentsTable]
+const orgResourceTables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
 
 /**
  * What a refresh did: wrote the reply (`stored`), emptied the tables on a 401 (`cleared`), kept
@@ -138,6 +138,8 @@ const fetchOrgResources = async (http: HttpClient, signal: AbortSignal): Promise
   }
 }
 
+const toBit = (value: boolean) => (value ? 1 : 0)
+
 /**
  * Copy what the org gives the signed-in member into the local-only org tables, replacing their
  * contents in one transaction. A 401 empties them; a failed request (network or HTTP status) keeps
@@ -162,13 +164,14 @@ export const fetchAndStoreOrgResources = async (
   if (reply.kind === 'error') {
     return withoutAgentChanges('kept')
   }
-  // An older backend sends no `skills` or `agents`.
-  const { policies, skills = [], agents = [] } = reply.data
+  // An older backend sends no `mcpServers`, `skills` or `agents`.
+  const { policies, mcpServers = [], skills = [], agents = [] } = reply.data
   const rows = {
     // An older backend may not send a newer client's policy; its row stays absent and reads as the default.
     policies: orgPolicyKeys
       .filter((key) => policies[key] !== undefined)
       .map((key) => ({ id: key, value: serializeOrgPolicy(key, policies[key]) })),
+    mcpServers: mcpServers.map(({ viaProxy, ...server }) => ({ ...server, viaProxy: toBit(viaProxy) })),
     skills,
     agents,
   }
@@ -178,6 +181,7 @@ export const fetchAndStoreOrgResources = async (
       // Drizzle refuses an insert with no rows, so each table is written only when it has some.
       const writes = [
         [orgPoliciesTable, rows.policies],
+        [orgMcpServersTable, rows.mcpServers],
         [orgSkillsTable, rows.skills],
         [orgAgentsTable, rows.agents],
       ] as const

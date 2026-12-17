@@ -114,6 +114,9 @@ backend:
     # -- CLI rollout order: docs/self-hosting/configuration.md#command-line-client-rollout.
     # -- Minimum compatible app semver.
     minAppVersion: ""
+    # -- Let an org admin point a model provider connection at a private-network address (RFC 1918, tailnet,
+    # IPv6 unique-local), over plain http there. Set "false" when admins are tenants, not operators.
+    orgPrivateModelUrlsEnabled: "true"
     # -- Server-owned CLI device registration gate.
     cliDeviceRegistrationEnabled: "false"
     # -- Thunderbolt inference gateway URL (plaintext; empty disables the provider)

@@ -4,14 +4,16 @@
 
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn, type Mock } from 'bun:test'
 
 import { useConfigStore } from '@/api/config-store'
+import * as posthog from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
 import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
-import { ThemeToggleGroup } from './theme-toggle-group'
 
-// Rendered under the REAL ThemeProvider (no module mocks): the provider only
+import { ThemeModeToggleGroup, ThemeToggleGroup } from './theme-toggle-group'
+
+// Rendered under the REAL ThemeProvider: the provider only
 // touches the DOM root class and matchMedia on web, both available here.
 const renderGroup = () =>
   render(
@@ -21,12 +23,16 @@ const renderGroup = () =>
   )
 
 describe('ThemeToggleGroup', () => {
+  let trackEvent: Mock<typeof posthog.trackEvent>
+
   beforeEach(() => {
+    trackEvent = spyOn(posthog, 'trackEvent').mockImplementation(() => {})
     useLocalSettingsStore.getState().setLocalSetting('theme', 'system')
   })
 
   afterEach(() => {
     cleanup()
+    trackEvent.mockRestore()
     // Don't leak a chosen theme into other suites; unset is what lets the branding default apply.
     useLocalSettingsStore.getState().setLocalSetting('theme', initialLocalSettings.theme)
     document.documentElement.classList.remove('light', 'dark')
@@ -48,6 +54,7 @@ describe('ThemeToggleGroup', () => {
     expect(useLocalSettingsStore.getState().theme).toBe('dark')
     expect(screen.getByRole('radio', { name: 'Dark mode' })).toHaveAttribute('data-state', 'on')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(trackEvent).toHaveBeenCalledWith('settings_theme_set', { theme: 'dark' })
   })
 
   describe('operator default theme', () => {
@@ -84,5 +91,30 @@ describe('ThemeToggleGroup', () => {
 
     expect(useLocalSettingsStore.getState().theme).toBe('system')
     expect(screen.getByRole('radio', { name: 'System theme' })).toHaveAttribute('data-state', 'on')
+  })
+})
+
+describe('ThemeModeToggleGroup', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('offers only the modes it is given', () => {
+    render(<ThemeModeToggleGroup modes={['light', 'dark']} value="light" />)
+
+    expect(screen.getByRole('radio', { name: 'Light mode' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Dark mode' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'System theme' })).not.toBeInTheDocument()
+  })
+
+  it('shows the controlled value and reports a pick without holding a theme', () => {
+    const onValueChange = mock((_: string) => {})
+    render(<ThemeModeToggleGroup value="dark" onValueChange={onValueChange} />)
+
+    expect(screen.getByRole('radio', { name: 'Dark mode' })).toHaveAttribute('data-state', 'on')
+    fireEvent.click(screen.getByRole('radio', { name: 'Light mode' }))
+
+    expect(onValueChange).toHaveBeenCalledWith('light')
+    expect(screen.getByRole('radio', { name: 'Dark mode' })).toHaveAttribute('data-state', 'on')
   })
 })

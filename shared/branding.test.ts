@@ -18,6 +18,7 @@ import {
   resolveDebugTranscriptRecipient,
   toHexColor,
   toPublicBranding,
+  toRgba,
   resolveBrandFill,
   type Branding,
   type BrandingFontFace,
@@ -496,5 +497,31 @@ describe('resolveBrandFill', () => {
   it('starts the gradient from brand-gradient-start, and is undefined with neither color', () => {
     expect(resolveBrandFill({ brand: '#7c3aed', 'brand-gradient-start': '#2563eb' })?.gradientStart).toBe('#2563eb')
     expect(resolveBrandFill({})).toBeUndefined()
+  })
+})
+
+describe('toRgba', () => {
+  const close = (actual: number[] | undefined, expected: number[]) => {
+    expect(actual).toBeDefined()
+    expected.forEach((value, i) => expect(actual![i]).toBeCloseTo(value, 2))
+  }
+
+  it('evaluates hex, rgb, hsl and oklch to channels 0..1 plus alpha', () => {
+    close(toRgba('#ff0000'), [1, 0, 0, 1])
+    close(toRgba('rgb(0 255 0)'), [0, 1, 0, 1])
+    close(toRgba('hsl(240 100% 50%)'), [0, 0, 1, 1])
+    close(toRgba('oklch(1 0 0)'), [1, 1, 1, 1])
+  })
+
+  it('reads alpha from each notation', () => {
+    close(toRgba('#ff000080'), [1, 0, 0, 128 / 255])
+    close(toRgba('#f008'), [1, 0, 0, 136 / 255])
+    close(toRgba('rgb(0 0 0 / 0.5)'), [0, 0, 0, 0.5])
+    close(toRgba('rgba(0, 0, 0, 25%)'), [0, 0, 0, 0.25])
+    close(toRgba('hsl(0 0% 0% / 0.4)'), [0, 0, 0, 0.4])
+  })
+
+  it('is undefined when the color cannot be evaluated', () => {
+    expect(toRgba('rgb(none 0 0)')).toBeUndefined()
   })
 })

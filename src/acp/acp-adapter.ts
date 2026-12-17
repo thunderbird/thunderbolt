@@ -47,6 +47,7 @@ import type {
   SessionConfigOption,
 } from '@agentclientprotocol/sdk'
 import { ClientSideConnection as ClientSideConnectionImpl } from '@agentclientprotocol/sdk'
+import { acpHandshakeTimeoutMs, acpProtocolVersion } from '@shared/acp-types'
 import type { Agent, AgentAdapter, AgentAdapterContext, AgentCapabilities, EnsureSessionContext } from '@/types/acp'
 import type { ThunderboltUIMessage } from '@/types'
 import {
@@ -77,12 +78,6 @@ import { configSelectOptions, sessionConfigKey, useSessionConfigStore } from './
 import { useAcpSessionStore, type AcpSessionState } from './session-state-store'
 import { acpCompactionKey, applyAcpCompactionUpdate, type AcpCompaction, type AcpSessionEvent } from './compaction'
 
-const protocolVersion = 1
-/** Connect-phase budget. Generous on purpose: a cold-starting upstream (e.g. a
- *  Railway container) may take a while to answer `initialize`. This bounds ONLY
- *  the handshake — never the prompt/streaming phase, which is legitimately long
- *  and is torn down via the transport instead. */
-const defaultHandshakeTimeoutMs = 30_000
 /** ACP requires `cwd` on session/new + session/load. Browser clients cannot
  *  know a remote agent's absolute path, so use its launch-relative directory. */
 const sessionCwd = '.'
@@ -598,7 +593,7 @@ export const connectAcpAdapter = async (
     transport.stream,
   )
 
-  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? defaultHandshakeTimeoutMs
+  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? acpHandshakeTimeoutMs
 
   // A timed-out or terminally-closed `initialize` must tear the transport down
   // before rethrowing — otherwise the open WebSocket and its reconnect
@@ -609,7 +604,7 @@ export const connectAcpAdapter = async (
       await throwIfAgentInactive()
       const initializeResponse = await withHandshakeGuard(
         connection.initialize({
-          protocolVersion: protocolVersion,
+          protocolVersion: acpProtocolVersion,
           clientInfo: getClientInfo(),
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },

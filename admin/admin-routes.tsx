@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Navigate, Route, Routes } from 'react-router'
+import { AgentsPage } from './screens/agents/agents-page'
 import { AuditLogPage } from './screens/audit-log/audit-log-page'
 import { GroupsPage } from './screens/groups/groups-page'
 import { MembersPage } from './screens/members/members-page'
@@ -16,6 +17,7 @@ const AdminRoutes = () => (
     <Route index element={<Navigate to="members" replace />} />
     <Route path="members" element={<MembersPage />} />
     <Route path="groups" element={<GroupsPage />} />
+    <Route path="agents" element={<AgentsPage />} />
     <Route path="thunderbolt/skills" element={<OrgSkillsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
     <Route path="audit-log" element={<AuditLogPage />} />

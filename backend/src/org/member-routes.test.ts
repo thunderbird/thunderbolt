@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import * as skillsModule from './skills'
 
-const responseKeys: (keyof OrgResourcesResponse)[] = ['policies', 'skills']
+const responseKeys: (keyof OrgResourcesResponse)[] = ['policies', 'skills', 'agents']
 
 describe('GET /v1/org/resources', () => {
   let harness: TestAppHandle
@@ -92,6 +92,7 @@ describe('GET /v1/org/resources', () => {
     expect(body).toEqual({
       policies: orgPolicyDefaults,
       skills: [],
+      agents: [],
     })
     expect(Object.keys(body).sort()).toEqual([...responseKeys].sort())
   })
@@ -112,6 +113,7 @@ describe('GET /v1/org/resources', () => {
       expect(body).toEqual({
         policies: orgPolicyDefaults,
         skills: [],
+        agents: [],
       })
       expect(skills).not.toHaveBeenCalled()
     } finally {

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { MemberOrgAgent } from './org-agents'
 import type { OrgPolicyValues } from './org-policies'
 import type { MemberOrgSkill } from './org-skills'
 
@@ -27,4 +28,5 @@ export type OrgResourceTargetType = (typeof orgResourceTargetTypes)[number]
 export type OrgResourcesResponse = {
   policies: OrgPolicyValues
   skills: MemberOrgSkill[]
+  agents: MemberOrgAgent[]
 }

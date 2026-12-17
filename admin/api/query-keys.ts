@@ -38,6 +38,8 @@ export const adminQueryKeys = {
     list: () => ['admin', 'connections', 'list'] as const,
     detail: (connectionId: string) => ['admin', 'connections', 'detail', connectionId] as const,
     scimGroups: (connectionId: string) => ['admin', 'connections', 'scim-groups', connectionId] as const,
+    /** Every SCIM group of a connection in one array, for a picker; under `scimGroups` so refreshing it refreshes this. */
+    scimGroupsAll: (connectionId: string) => ['admin', 'connections', 'scim-groups', connectionId, 'all'] as const,
   },
   domains: {
     all: ['admin', 'domains'] as const,
@@ -74,6 +76,7 @@ export const adminQueryKeys = {
     all: ['admin', 'org-agents'] as const,
     list: () => ['admin', 'org-agents', 'list'] as const,
   },
+  /** Group grants, read per group. An agent's own grants come with `orgAgents.list`. */
   orgGrants: {
     all: ['admin', 'org-grants'] as const,
     forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,

@@ -29,6 +29,7 @@ import type { SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
 import type { RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import type { ChatInit, ChatOnFinishCallback } from 'ai'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
 import { useChatStore } from './chat-store'
@@ -225,10 +226,12 @@ const exhaustTurnBudget = (budget: TurnBudget) => {
 }
 
 describe('createAgentRoutingFetch — connection status', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await setupTestDatabase()
     resetStore()
     hydrate()
   })
+  afterEach(teardownTestDatabase)
 
   afterEach(() => {
     resetStore()

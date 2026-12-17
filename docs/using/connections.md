@@ -110,7 +110,7 @@ An external agent brings its own model, so the model picker is hidden while one 
 
 ### Where agents come from
 
-The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The two headings only appear when you have both kinds.
+The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**, and the agents your organization's admin shares with you appear under **Organization agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The headings only appear when you have more than one kind.
 
 ### Adding your own
 
@@ -159,6 +159,10 @@ Whoever runs the backend decides which agents are available at all.
 | `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the New Agent action in Settings and in the chat's agent menu                                                       |
 | `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in assistant from the list entirely                                                                      |
 
+An organization's admin can also turn off personal agents, which hides **New Agent** the same way,
+and turn off the built-in assistant. Agents the organization gives your groups appear under
+**Organization agents** and can't be edited.
+
 If the list cannot be fetched while you are offline, the agents you already had stay in place.
 
 ## Account integrations
@@ -201,4 +205,4 @@ Peer-to-peer connections are encrypted end to end between the app and the bridge
 | Bridge URL stopped working after a restart                  | The loopback bridge mints a new token each run. Copy the new URL                            |
 | Bridge refuses the app                                      | Run the `thunderbolt iroh allow` command shown in the add form                              |
 | Paired bridge stopped connecting after a device was removed | The bridge's own identity was revoked. Remove it in **Settings → Devices**, then pair again |
-| No **New Agent** button                                     | Your deployment set `ALLOW_CUSTOM_AGENTS` to `false`                                        |
+| No **New Agent** button                                     | `ALLOW_CUSTOM_AGENTS` is `false`, or your organization turned off personal agents           |

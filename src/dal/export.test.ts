@@ -167,7 +167,7 @@ describe('Export DAL', () => {
 
     const exported = await exportUserData(db, { id: 'user-1', email: null })
     expect(Object.keys(exported.tables).filter((name) => name.startsWith('org_'))).toEqual([])
-    for (const name of ['org_policies', 'org_skills']) {
+    for (const name of ['org_policies', 'org_skills', 'org_agents']) {
       expect(exportedTableNames as readonly string[]).not.toContain(name)
     }
   })

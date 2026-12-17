@@ -26,8 +26,6 @@ Onboarding connects a provider and chooses an initial/default model. Otari/Tinfo
 
 Search onboarding uses one choice per provider, reusing an available connection after authorization rather than adding a duplicate choice. Exa and Tavily offer OAuth or an API key; Brave uses an API key. Browser and native OAuth returns resume the originating wizard or aside.
 
-Otari is available to everyone alongside OpenRouter and Tinfoil in onboarding, connections, model selection and search. It was previously gated behind the `experimental_feature_otari` preview setting; existing rows for that key are left in place, unmanaged.
-
 ## Migration, backup and rollout
 
 Runtime migrations preserve model IDs, profiles, enabled settings and history. See [standalone mode](standalone-mode.md) for the cross-device legacy credential migration and search-selection behavior. Legacy tables remain readable while older devices and backups can still supply their rows; new authoring flows write connection-owned credentials.

@@ -4,9 +4,15 @@
 
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
+import { maxPostgresInteger } from '@/db/limits'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import { imageSupportValues } from '@shared/models'
-import { maxOrgModelPriceUsdPerMTok, orgModelVisibilities } from '@shared/org-models'
+import {
+  maxOrgModelNameLength,
+  maxOrgModelPriceUsdPerMTok,
+  minOrgModelContextWindow,
+  orgModelVisibilities,
+} from '@shared/org-models'
 import { t } from 'elysia'
 import {
   createOrgModels,
@@ -20,11 +26,13 @@ import {
 import type { OrgUpstreamDeps } from './upstream'
 
 const id = t.String({ maxLength: 255 })
-const name = t.String({ minLength: 1, maxLength: 100 })
+const name = t.String({ minLength: 1, maxLength: maxOrgModelNameLength })
 /** An upstream model id: at least one character that isn't a space. */
 const model = t.String({ minLength: 1, maxLength: 255, pattern: '\\S' })
 const imageSupport = t.Union([...imageSupportValues.map((value) => t.Literal(value)), t.Null()])
 
+/** Tokens; the column is a Postgres `integer`. */
+const contextWindow = t.Integer({ minimum: minOrgModelContextWindow, maximum: maxPostgresInteger })
 const visibility = t.Union(orgModelVisibilities.map((value) => t.Literal(value)))
 const price = t.Number({ minimum: 0, maximum: maxOrgModelPriceUsdPerMTok })
 /** USD per 1M tokens; an omitted `cacheRead` keeps the stored one and null clears it. */
@@ -43,6 +51,7 @@ export const createOrgModelsBodySchema = t.Object(
           name,
           toolUsage: t.Optional(t.Boolean()),
           imageSupport: t.Optional(imageSupport),
+          contextWindow: t.Optional(contextWindow),
           visibility: t.Optional(visibility),
           prices: t.Optional(prices),
         },

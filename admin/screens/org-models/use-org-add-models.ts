@@ -68,8 +68,9 @@ const extrasReducer = (state: ExtrasState, action: ExtrasAction): ExtrasState =>
  * The add-models panel's state for the org: the member's picker, over the org's live, enabled
  * connections that can hold a model. The catalog is read on the server with the connection's stored
  * key, and the models the connection already has show as added. Each model picked carries its prices,
- * prefilled from the provider's price rows, and one visibility covers the batch. Prices go with a
- * model only when it has no price row or a field changed; visibility only when it is not the default.
+ * prefilled from the provider's price rows, else from the prices its catalog lists, and the context window
+ * the catalog lists. One visibility covers the batch. Prices go with a model only when it has no price row or
+ * a field changed; visibility only when it is not the default.
  */
 export const useOrgAddModels = ({ models, onClose, onDirty, onAdded }: Options) => {
   const { i18n } = useLingui()
@@ -82,15 +83,19 @@ export const useOrgAddModels = ({ models, onClose, onDirty, onAdded }: Options) 
   const selectedConnection = connections.find(({ id }) => id === state.connectionId)
   const canLoad = Boolean(selectedConnection)
   const catalog = useQuery({ ...orgModelCatalogQuery(api, state.connectionId), enabled: canLoad })
-  const catalogModels: AvailableModel[] = catalog.data?.ok
-    ? catalog.data.items.map(({ id, name, supportsImages }) => ({ id, name, supports_images: supportsImages }))
-    : []
+  const catalogItems = catalog.data?.ok ? catalog.data.items : []
+  const catalogModels: AvailableModel[] = catalogItems.map(({ id, name, supportsImages }) => ({
+    id,
+    name,
+    supports_images: supportsImages,
+  }))
   const priceRows = useQuery({
     queryKey: adminQueryKeys.orgModels.prices(state.connectionId),
     queryFn: async () => (await api.orgModels.prices(state.connectionId)).items,
     enabled: canLoad,
   })
   const storedPrices = new Map(priceRows.data?.map(({ model, ...prices }) => [model, priceFieldsOf(prices)]))
+  const listed = new Map(catalogItems.map((item) => [item.id, item]))
   const existingIds = existingModelIdsOn(models, state.connectionId)
   const search = useDeferredValue(state.search.trim().toLocaleLowerCase())
   const { visibleModels, selectedModels } = pickProviderModels({
@@ -101,7 +106,9 @@ export const useOrgAddModels = ({ models, onClose, onDirty, onAdded }: Options) 
   })
   const pricing = selectedModels.map((model) => {
     const stored = storedPrices.get(model.id) ?? null
-    const fields = { ...(stored ?? emptyPriceFields), ...extras.edits[model.id] }
+    const listedPrices = listed.get(model.id)?.prices
+    const prefill = stored ?? (listedPrices ? priceFieldsOf(listedPrices) : emptyPriceFields)
+    const fields = { ...prefill, ...extras.edits[model.id] }
     return { id: model.id, name: getModelDisplayName(model), fields, ...priceChange(fields, stored) }
   })
   const create = useMutation({
@@ -112,6 +119,7 @@ export const useOrgAddModels = ({ models, onClose, onDirty, onAdded }: Options) 
           model: model.id,
           name: getModelDisplayName(model),
           imageSupport: imageSupportFromCatalogRow(model.supports_images) ?? null,
+          contextWindow: listed.get(model.id)?.contextWindow,
           ...(pricing[index].prices && { prices: pricing[index].prices }),
           ...(extras.visibility !== defaultOrgModelVisibility && { visibility: extras.visibility }),
         })),

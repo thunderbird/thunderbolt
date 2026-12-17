@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { usdPerMTokToNano, nanoToUsdPerMTok } from '@shared/org-models'
 import { and, eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
+import { fetchConfidentialModelCatalog } from './model-upstream'
 import {
   createOrgModels,
   deleteOrgModel,
@@ -28,6 +29,10 @@ const member = { id: actorId, isAnonymous: false }
 const opusId = '019af08a-c27b-7074-8aac-95315d1ef3fd'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const deps = { dnsLookup: publicDns }
+
+/** A `fetch` stand-in, with the `preconnect` Bun's type wants. */
+const fakeFetch = (impl: (input: Parameters<typeof fetch>[0], init?: RequestInit) => Promise<Response>) =>
+  Object.assign(impl, { preconnect: () => {} }) as unknown as typeof fetch
 
 /** What a call threw, or null. */
 const thrown = async (call: () => Promise<unknown>) => {
@@ -63,7 +68,7 @@ describe('org models', () => {
   const createConnection = (name = 'OpenAI') =>
     createOrgProviderConnection(db, { provider: 'openai', name, apiKey: key, actorId }, deps)
 
-  const add = (providerConnectionId: string, models: { model: string; name: string }[]) =>
+  const add = (providerConnectionId: string, models: Parameters<typeof createOrgModels>[1]['models']) =>
     createOrgModels(db, { providerConnectionId, models, actorId })
 
   /** A stored price for an OpenAI model id, so a model can move onto it without sending prices. */
@@ -105,25 +110,15 @@ describe('org models', () => {
       name: 'B',
       model: 'gpt-b',
       providerConnectionId: connection.id,
+      contextWindow: null,
     })
   })
 
-  it('refuses a turned-off connection with a 409, a removed one with a 404 and one with no wire with a 422', async () => {
+  it('refuses a turned-off connection with a 409 and a removed one with a 404', async () => {
     const off = await createConnection('Off')
     await updateOrgProviderConnection(db, { id: off.id, enabled: false, actorId }, deps)
     const removed = await createConnection('Removed')
     await deleteOrgProviderConnection(db, { id: removed.id, actorId })
-    const [tinfoil] = await db
-      .insert(orgProviderConnection)
-      .values({
-        id: 'tinfoil-connection',
-        orgId: getCurrentOrganizationId(),
-        provider: 'tinfoil',
-        name: 'Tinfoil',
-        url: 'https://tinfoil.example.com/v1',
-        origin: 'deployment',
-      })
-      .returning()
     const models = [{ model: 'm', name: 'M' }]
     expect(await thrown(() => add(off.id, models))).toMatchObject({
       statusCode: 409,
@@ -135,10 +130,6 @@ describe('org models', () => {
         body: { code: 'ORG_CONNECTION_NOT_FOUND' },
       })
     }
-    expect(await thrown(() => add(tinfoil.id, models))).toMatchObject({
-      statusCode: 422,
-      body: { code: 'ORG_INVALID_REQUEST' },
-    })
     expect(await listOrgModels(db)).toEqual([])
     expect(await events('org_model.created')).toEqual([])
   })
@@ -251,7 +242,12 @@ describe('org models', () => {
     expect(added).toMatchObject({ providerConnectionId: connectionId, provider: 'anthropic', prices: null })
     expect((await listOrgModels(db)).map(({ id }) => id)).toEqual([added.id])
     expect(
-      await resolveModelForCall(db, { rowId: added.id, wire: 'claude-x' }, member, async () => true),
+      await resolveModelForCall(
+        db,
+        { rowId: added.id, wire: 'claude-x', confidential: false },
+        member,
+        async () => true,
+      ),
     ).toMatchObject({
       state: 'ready',
       identity: { provider: 'anthropic', model: 'claude-x' },
@@ -390,19 +386,111 @@ describe('org models', () => {
   })
 
   describe('Tinfoil', () => {
-    it('lists its own rows, live and removed, as the catalog, and refuses any other model id', async () => {
+    /** A sealed transport whose enclave serves `body` at `/models`. */
+    const enclaveListing = (body: unknown, status = 200) => {
+      const seen: string[] = []
+      const fetchFn = fakeFetch(async (input) => {
+        seen.push(new Request(input).url)
+        return Response.json(body, { status })
+      })
+      return { seen, transport: { fetch: fetchFn, baseURL: 'https://enclave.invalid/v1/' } }
+    }
+
+    it("lists the enclave's chat models with their list prices, context windows and image support", async () => {
       await seedManagedModels(db)
       const tinfoil = await tinfoilConnection()
-      const rows = await db.select().from(orgModel).where(eq(orgModel.providerConnectionId, tinfoil.id))
-      await deleteOrgModel(db, { id: rows[0].id, actorId })
-      const catalog = await listOrgModelCatalog(db, tinfoil.id)
-      expect(catalog.ok && catalog.items.map(({ id }) => id).sort()).toEqual(
-        rows.map(({ model }) => model ?? '').sort(),
-      )
-      expect(await thrown(() => add(tinfoil.id, [{ model: 'not-a-tinfoil-model', name: 'X' }]))).toMatchObject({
-        statusCode: 422,
-        body: { code: 'ORG_INVALID_REQUEST' },
+      const { seen, transport } = enclaveListing({
+        data: [
+          {
+            id: 'qwen-vl',
+            name: 'Qwen VL',
+            type: 'chat',
+            multimodal: true,
+            context_window: 128_000,
+            pricing: { inputTokenPricePer1M: 1.5, outputTokenPricePer1M: 4, cachedInputTokenPricePer1M: 0.2 },
+          },
+          {
+            id: 'llama-free',
+            type: 'chat',
+            pricing: { inputTokenPricePer1M: 0, outputTokenPricePer1M: 0 },
+          },
+          { id: 'whisper', type: 'audio' },
+          { id: 'llama-guard', type: 'safety' },
+          { id: 'old-chat', type: 'chat', deprecated: true },
+          { id: 'no-type' },
+          { id: 'tiny-window', type: 'chat', context_window: 1 },
+          { id: 'long-name', type: 'chat', name: 'N'.repeat(101) },
+          { id: 'pricey', type: 'chat', pricing: { inputTokenPricePer1M: 2_000_000, outputTokenPricePer1M: 1 } },
+          { name: 'no id', type: 'chat' },
+        ],
       })
+      expect(await listOrgModelCatalog(db, tinfoil.id, { confidentialTransport: transport })).toEqual({
+        ok: true,
+        items: [
+          { id: 'llama-free', prices: { input: 0, output: 0, cacheRead: null } },
+          {
+            id: 'qwen-vl',
+            name: 'Qwen VL',
+            supportsImages: true,
+            contextWindow: 128_000,
+            prices: { input: 1.5, output: 4, cacheRead: 0.2 },
+          },
+        ],
+      })
+      expect(seen).toEqual(['https://enclave.invalid/v1/models'])
+    })
+
+    it('reads a failed or malformed enclave listing as a failure reason', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const list = (transport: { fetch: typeof fetch; baseURL: string }) =>
+        listOrgModelCatalog(db, tinfoil.id, { confidentialTransport: transport })
+      expect(await list(enclaveListing({}, 401).transport)).toEqual({ ok: false, reason: 'auth' })
+      expect(await list(enclaveListing({ data: 'nope' }).transport)).toEqual({
+        ok: false,
+        reason: 'upstream_error',
+      })
+      const failing = fakeFetch(async () => {
+        throw new Error('attestation failed')
+      })
+      expect(await list({ fetch: failing, baseURL: 'https://enclave.invalid/v1' })).toEqual({
+        ok: false,
+        reason: 'connection',
+      })
+    })
+
+    it('reads a transport that never attests as a connection failure at the deadline', async () => {
+      const hung = () => new Promise<{ fetch: typeof fetch; baseURL: string }>(() => {})
+      const started = performance.now()
+      const result = await fetchConfidentialModelCatalog(hung, 50)
+      expect(result).toEqual({ ok: false, reason: 'connection' })
+      expect(performance.now() - started).toBeLessThan(2000)
+    })
+
+    it('takes the listed context window when it restores a removed row', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const [first] = await add(tinfoil.id, [{ model: 'qwen-vl', name: 'Qwen VL', contextWindow: 32_000 }])
+      await deleteOrgModel(db, { id: first.id, actorId })
+      await add(tinfoil.id, [{ model: 'qwen-vl', name: 'Qwen VL', contextWindow: 64_000 }])
+      const [row] = await db.select().from(orgModel).where(eq(orgModel.id, first.id))
+      expect(row.contextWindow).toBe(64_000)
+      const [, restored] = await events('org_model.created')
+      expect(restored.metadata).toMatchObject({ restored: true, contextWindow: 64_000 })
+    })
+
+    it('adds any model id as a confidential row, with the context window sent', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const [added] = await createOrgModels(db, {
+        providerConnectionId: tinfoil.id,
+        models: [{ model: 'qwen-vl', name: 'Qwen VL', contextWindow: 128_000 }],
+        actorId,
+      })
+      const [row] = await db.select().from(orgModel).where(eq(orgModel.id, added.id))
+      expect(row).toMatchObject({ model: 'qwen-vl', isConfidential: true, contextWindow: 128_000, origin: 'admin' })
+      const [event] = await events('org_model.created')
+      expect(event.metadata).toMatchObject({ model: 'qwen-vl', contextWindow: 128_000 })
     })
 
     describe('Test model', () => {
@@ -412,14 +500,11 @@ describe('org models', () => {
         })
       const sealedTransport = (respond: (request: Request) => Response) => {
         const seen: Request[] = []
-        const fetchFn = Object.assign(
-          async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-            const request = new Request(input, init)
-            seen.push(request)
-            return respond(request)
-          },
-          { preconnect: () => {} },
-        ) as unknown as typeof fetch
+        const fetchFn = fakeFetch(async (input, init) => {
+          const request = new Request(input, init)
+          seen.push(request)
+          return respond(request)
+        })
         return { seen, transport: { fetch: fetchFn, baseURL: 'https://enclave.invalid/v1' } }
       }
 
@@ -666,8 +751,13 @@ describe('org models', () => {
   })
 
   describe('resolveModelForCall', () => {
-    const resolve = (wire: string, isMember = true, isAnonymous = false, rowId: string | null = null) =>
-      resolveModelForCall(db, { rowId, wire }, { id: 'caller', isAnonymous }, async () => isMember)
+    const resolve = (
+      wire: string,
+      isMember = true,
+      isAnonymous = false,
+      rowId: string | null = null,
+      confidential = false,
+    ) => resolveModelForCall(db, { rowId, wire, confidential }, { id: 'caller', isAnonymous }, async () => isMember)
 
     it('resolves a seeded slug with the bundled window and the model identity', async () => {
       await seedManagedModels(db)
@@ -677,7 +767,7 @@ describe('org models', () => {
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
       })
-      expect(await resolve('glm-5-3')).toMatchObject({
+      expect(await resolve('glm-5-3', true, false, null, true)).toMatchObject({
         state: 'ready',
         identity: { provider: 'tinfoil', model: 'glm-5-3' },
         contextWindow: 131072,
@@ -735,6 +825,50 @@ describe('org models', () => {
       expect(await resolve('gpt-x')).toMatchObject({ row: { id: older.id } })
     })
 
+    it('scopes a call to the provider it names, so a same-id row on another connection is not picked', async () => {
+      await seedManagedModels(db)
+      const openai = await createConnection('OpenAI')
+      const [openaiRow] = await add(openai.id, [
+        { model: 'gpt-oss-120b', name: 'GPT OSS (OpenAI)', prices: { input: 1, output: 1 } },
+      ])
+      await db
+        .update(orgModel)
+        .set({ createdAt: new Date('2020-01-01T00:00:00Z') })
+        .where(eq(orgModel.id, openaiRow.id))
+      const [tinfoilRow] = await add((await tinfoilConnection()).id, [
+        { model: 'gpt-oss-120b', name: 'GPT OSS (Tinfoil)', prices: { input: 1, output: 1 } },
+      ])
+      const call = { rowId: null, wire: 'gpt-oss-120b', confidential: false }
+      const user = { id: 'caller', isAnonymous: false }
+      expect(await resolveModelForCall(db, call, user, async () => true)).toMatchObject({
+        identity: { provider: 'openai' },
+      })
+      expect(await resolveModelForCall(db, { ...call, confidential: true }, user, async () => true)).toMatchObject({
+        row: { id: tinfoilRow.id },
+        identity: { provider: 'tinfoil' },
+      })
+    })
+
+    it('does not let an older Tinfoil row shadow a same-id row on another connection', async () => {
+      await seedManagedModels(db)
+      const [tinfoilRow] = await add((await tinfoilConnection()).id, [{ model: 'gpt-oss-120b', name: 'Tinfoil' }])
+      await db
+        .update(orgModel)
+        .set({ createdAt: new Date('2020-01-01T00:00:00Z') })
+        .where(eq(orgModel.id, tinfoilRow.id))
+      const openai = await createConnection('OpenAI')
+      const [openaiRow] = await add(openai.id, [{ model: 'gpt-oss-120b', name: 'OpenAI' }])
+      const call = { rowId: null, wire: 'gpt-oss-120b' }
+      const user = { id: 'caller', isAnonymous: false }
+      expect(await resolveModelForCall(db, { ...call, confidential: false }, user, async () => true)).toMatchObject({
+        row: { id: openaiRow.id },
+        identity: { provider: 'openai' },
+      })
+      expect(await resolveModelForCall(db, { ...call, confidential: true }, user, async () => true)).toMatchObject({
+        row: { id: tinfoilRow.id },
+      })
+    })
+
     it('prefers a seeded row to an admin one on the same upstream id', async () => {
       await seedManagedModels(db)
       const connection = await createOrgProviderConnection(
@@ -769,7 +903,7 @@ describe('org models', () => {
         .update(orgProviderConnection)
         .set({ enabled: false })
         .where(eq(orgProviderConnection.provider, 'anthropic'))
-      expect(await resolve('glm-5-3')).toEqual({ state: 'unavailable' })
+      expect(await resolve('glm-5-3', true, false, null, true)).toEqual({ state: 'unavailable' })
       expect(await resolve('opus-5-5')).toEqual({ state: 'unavailable' })
     })
 
@@ -779,7 +913,7 @@ describe('org models', () => {
       expect(await resolve('opus-5-5', true)).toMatchObject({ state: 'ready' })
       expect(await resolve('opus-5-5', false)).toEqual({ state: 'unavailable' })
       expect(await resolve('opus-5-5', true, true)).toEqual({ state: 'unavailable' })
-      expect(await resolve('glm-5-3', false, true)).toMatchObject({ state: 'ready' })
+      expect(await resolve('glm-5-3', false, true, null, true)).toMatchObject({ state: 'ready' })
     })
 
     it('falls back to the largest bundled window and the window as the output limit for an admin model', async () => {

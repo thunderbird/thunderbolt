@@ -4,6 +4,7 @@
 
 import { classifyInferenceError } from '@/inference/error-kind'
 import { withDeadline } from '@/utils/deadline'
+import { maxPostgresInteger } from '@/db/limits'
 import { readBoundedBytes } from '@/utils/request-body'
 import Anthropic, {
   APIConnectionError as AnthropicConnectionError,
@@ -12,6 +13,7 @@ import Anthropic, {
 } from '@anthropic-ai/sdk'
 import type { OrgConnectionTestFailure, OrgCreatableProviderType } from '@shared/org-connections'
 import { catalogRowSupportsImages } from '@shared/model-catalog'
+import { maxOrgModelNameLength, maxOrgModelPriceUsdPerMTok, minOrgModelContextWindow } from '@shared/org-models'
 import type { OrgModelCatalogResult, OrgModelTestResult, OrgModelWire } from '@shared/org-models'
 import OpenAI, { APIConnectionError, APIError, APIUserAbortError } from 'openai'
 import { z } from 'zod'
@@ -29,7 +31,8 @@ import {
 /*
  * Calls from the backend to an org model's provider, with the org's key: the catalog, "Test model"
  * and inference. Each goes through `createOrgUpstreamFetch` (no redirects, the SSRF guard), and every
- * request carries the headers its wire needs and exactly one credential, the org's.
+ * request carries the headers its wire needs and exactly one credential, the org's. The Tinfoil catalog
+ * is the exception: it goes through the attested transport and needs no key.
  */
 
 type Wire = OrgModelWire
@@ -291,14 +294,14 @@ const catalogSchema = z.object({
   ),
 })
 
-/** Read a catalog reply of at most 2 MB, or null when it is larger or not a model list. */
-const readCatalog = async (response: Response) => {
+/** Read a catalog reply of at most 2 MB, or null when it is larger or not a model list in `schema`'s shape. */
+const readCatalog = async <Row>(response: Response, schema: z.ZodType<{ data: Row[] }>): Promise<Row[] | null> => {
   const bytes = await readBoundedBytes(response, maxCatalogBytes)
   if (!bytes) {
     return null
   }
   try {
-    const parsed = catalogSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)))
+    const parsed = schema.safeParse(JSON.parse(new TextDecoder().decode(bytes)))
     return parsed.success ? parsed.data.data : null
   } catch {
     return null
@@ -322,7 +325,7 @@ export const fetchOrgModelCatalog = async (
           await response.body?.cancel()
           return orgUpstreamStatusFailure(response.status) ?? 'upstream_error'
         }
-        return (await readCatalog(response)) ?? 'upstream_error'
+        return (await readCatalog(response, catalogSchema)) ?? 'upstream_error'
       })
     } catch (error) {
       const reason = isOrgUpstreamBlocked(error) ? 'blocked' : 'connection'
@@ -336,6 +339,91 @@ export const fetchOrgModelCatalog = async (
   }
   const items = rows
     .map((row) => ({ id: row.id, name: row.name ?? row.display_name, supportsImages: catalogRowSupportsImages(row) }))
+    .sort((left, right) => left.id.localeCompare(right.id))
+  return { ok: true, items }
+}
+
+const confidentialCatalogRowSchema = z.object({
+  id: z.string().min(1).max(255),
+  name: z.string().min(1).max(maxOrgModelNameLength).optional(),
+  type: z.string().optional(),
+  deprecated: z.boolean().optional(),
+  multimodal: z.boolean().optional(),
+  context_window: z.number().int().min(minOrgModelContextWindow).max(maxPostgresInteger).optional(),
+  pricing: z
+    .object({
+      inputTokenPricePer1M: z.number().min(0).max(maxOrgModelPriceUsdPerMTok),
+      outputTokenPricePer1M: z.number().min(0).max(maxOrgModelPriceUsdPerMTok),
+      cachedInputTokenPricePer1M: z.number().min(0).max(maxOrgModelPriceUsdPerMTok).optional(),
+    })
+    .optional(),
+})
+
+/** Rows are parsed one by one, so a malformed or out-of-range one drops itself, not the list. */
+const confidentialCatalogSchema = z.object({ data: z.array(z.unknown()) })
+
+/** Reject as soon as `signal` aborts, which the attestation `work` awaits does not watch itself. */
+const untilAborted = <T>(signal: AbortSignal, work: Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    if (signal.aborted) {
+      return onAbort()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+
+/**
+ * The chat models a Tinfoil enclave serves, listed through its attested transport. Listing needs no key.
+ * Attestation runs inside the deadline, so a failed or slow one reads as a connection failure. A row that is
+ * not a current chat model, or whose values are malformed or out of range, is left out.
+ */
+export const fetchConfidentialModelCatalog = async (
+  getTransport: () => Promise<{ fetch: typeof fetch; baseURL: string }>,
+  timeoutMs = catalogTimeoutMs,
+): Promise<OrgModelCatalogResult> => {
+  const read = async () => {
+    try {
+      return await withDeadline(timeoutMs, async (signal) => {
+        const transport = await untilAborted(signal, getTransport())
+        const response = await transport.fetch(`${transport.baseURL.replace(/\/$/, '')}/models`, { signal })
+        if (!response.ok) {
+          await response.body?.cancel()
+          return orgUpstreamStatusFailure(response.status) ?? 'upstream_error'
+        }
+        return (await readCatalog(response, confidentialCatalogSchema)) ?? 'upstream_error'
+      })
+    } catch (error) {
+      logTestFailure('model-catalog', 'connection', failedError(error))
+      return 'connection'
+    }
+  }
+  const rows = await read()
+  if (typeof rows === 'string') {
+    if (rows !== 'connection') {
+      logTestFailure('model-catalog', rows, new Error(`The enclave's model list failed: ${rows}`))
+    }
+    return { ok: false, reason: rows }
+  }
+  const items = rows
+    .flatMap((raw) => {
+      const parsed = confidentialCatalogRowSchema.safeParse(raw)
+      return parsed.success ? [parsed.data] : []
+    })
+    .filter((row) => row.type === 'chat' && !row.deprecated)
+    .map((row) => ({
+      id: row.id,
+      ...(row.name && { name: row.name }),
+      ...(row.multimodal !== undefined && { supportsImages: row.multimodal }),
+      ...(row.context_window && { contextWindow: row.context_window }),
+      ...(row.pricing && {
+        prices: {
+          input: row.pricing.inputTokenPricePer1M,
+          output: row.pricing.outputTokenPricePer1M,
+          cacheRead: row.pricing.cachedInputTokenPricePer1M ?? null,
+        },
+      }),
+    }))
     .sort((left, right) => left.id.localeCompare(right.id))
   return { ok: true, items }
 }

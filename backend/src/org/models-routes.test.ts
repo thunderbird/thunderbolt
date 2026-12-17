@@ -164,6 +164,8 @@ describe('/v1/admin/org-models', () => {
       { providerConnectionId: connection.id, models: [{ model: '   ', name: 'M' }] },
       { providerConnectionId: connection.id, models: [{ model: 'm', name: '' }] },
       { providerConnectionId: connection.id, models: [] },
+      { providerConnectionId: connection.id, models: [{ model: 'm', name: 'M', contextWindow: 1 }] },
+      { providerConnectionId: connection.id, models: [{ model: 'm', name: 'M', contextWindow: 3_000_000_000 }] },
       { providerConnectionId: 'c'.repeat(256), models: [{ model: 'm', name: 'M' }] },
     ]) {
       expect((await call('POST', 'org-models', body)).status).toBe(422)

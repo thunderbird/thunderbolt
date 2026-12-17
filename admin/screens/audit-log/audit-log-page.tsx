@@ -4,6 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { ScrollText } from 'lucide-react'
+import { useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -32,7 +33,14 @@ export const AuditLogPage = () => {
   // The server knows action codes, not the labels this locale shows, so the search's matching codes go with it.
   const query = { ...filters, q: searched, qActions: searched ? matchAuditActions(i18n, searched) : undefined }
   const go = (next: AuditLogFilters) => navigate(auditLogPath(next), { replace: true })
-  const setFilters = (next: AuditLogFilters) => go({ ...next, q })
+  // The URL lags a render behind a pick, so a quick second pick composes onto the last filters written.
+  const latest = useRef(filters)
+  latest.current = filters
+  const setFilters = (next: AuditLogFilters | ((latest: AuditLogFilters) => AuditLogFilters)) => {
+    const resolved = typeof next === 'function' ? next(latest.current) : next
+    latest.current = resolved
+    go({ ...resolved, q })
+  }
   const setSearch = (value: string) => go({ ...filters, q: value.trim() || undefined })
   const isFiltered = Object.values(query).some(Boolean)
   const list = useAuditEventList(query)

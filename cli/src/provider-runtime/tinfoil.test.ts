@@ -383,6 +383,16 @@ describe('createTinfoilBinding', () => {
     })
   })
 
+  test('builds a model with no vendor as a generic chat model', async () => {
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, model: 'admin-added-model', vendor: null },
+      createSecureClient: secureClientFactory(() => successfulCompletion()),
+    })
+
+    expect(binding.piModel).toMatchObject({ id: 'admin-added-model', compat: undefined, thinkingLevelMap: undefined })
+  })
+
   test('preserves a real Tinfoil stream attestation failure instead of Pi Connection error', async () => {
     let readyCalls = 0
     const rejected: string[] = []

@@ -51,14 +51,14 @@ Beyond these four, an admin can add models on any connection, including the depl
 
 ### Managing the built-in models
 
-Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A device drops the model when it next reads the server's config, which is at launch, and until then sending to it shows the model as unavailable.
+Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A device drops the model when it next reads the server's config, which is at launch, when the app becomes visible, and every five minutes. Until then sending to it shows the model as unavailable.
 
 Every model is priced and counted against the spend limits below, so a model with no price is refused with a 503 until an admin sets one. A model also needs its provider's connection. A row on a connection that is off or removed does nothing, and the row says which connection it needs.
 
 Some limits:
 
 - Edits and removals stick. The release's defaults are not read again for a slug that has a row, deleted or not.
-- A confidential model's ID is fixed: the app seals each request to the enclave with the name it already holds. Adding a model on the Tinfoil connection lists only those models, and a different ID is refused.
+- Adding a model on the Tinfoil connection lists the chat models the enclave serves, with Tinfoil's list prices and context windows filled in. Every model on it is confidential. Its ID can't be changed afterwards: the app seals each request to the enclave with the name it already holds.
 - Older confidential model names that earlier app releases still send aren't rows; turn the Tinfoil connection off to stop them.
 - Voice follows only the Tinfoil connection, not the models.
 - The hosted agent's model (`AGENT_MODEL`) is not a row in this list. Turning its provider's connection off stops it.

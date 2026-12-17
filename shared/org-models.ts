@@ -49,6 +49,12 @@ export type OrgModelPricesInput = { input: number; output: number; cacheRead?: n
 /** The most any one price may be, in USD per 1M tokens; keeps the stored nano-USD per token well inside a bigint. */
 export const maxOrgModelPriceUsdPerMTok = 1_000_000
 
+/** The longest display name a model may have. */
+export const maxOrgModelNameLength = 100
+
+/** The shortest context window a model may state; the sealed Tinfoil route holds a request's cost at the whole window, so a tiny one would stop bounding concurrency. */
+export const minOrgModelContextWindow = 4096
+
 /** Stored nano-USD per token is USD per 1M tokens x 1000. */
 const nanoPerUsdPerMTok = 1000
 
@@ -97,6 +103,8 @@ export type CreateOrgModelsBody = {
     name: string
     toolUsage?: boolean
     imageSupport?: ImageSupport | null
+    /** Tokens, as the provider's catalog lists them; omitted, calls use the largest the bundle ships. */
+    contextWindow?: number
     visibility?: OrgModelVisibility
     prices?: OrgModelPricesInput
   }[]
@@ -112,8 +120,17 @@ export type UpdateOrgModelBody = {
   prices?: OrgModelPricesInput
 }
 
-/** A model a connection's provider lists. `supportsImages` is undefined when the provider doesn't say. */
-export type OrgModelCatalogItem = { id: string; name?: string; supportsImages?: boolean }
+/**
+ * A model a connection's provider lists. `supportsImages` is undefined when the provider doesn't say, and
+ * `contextWindow` and `prices` (USD per 1M tokens, the provider's list prices) only when its catalog publishes them.
+ */
+export type OrgModelCatalogItem = {
+  id: string
+  name?: string
+  supportsImages?: boolean
+  contextWindow?: number
+  prices?: OrgModelPrices
+}
 
 export type OrgModelCatalogResult =
   | { ok: true; items: OrgModelCatalogItem[] }

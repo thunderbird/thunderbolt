@@ -25,12 +25,12 @@ import {
 import { defaultModels } from '@shared/defaults/models'
 import { type ImageSupport } from '@shared/models'
 import { APIError } from 'better-auth'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL } from 'drizzle-orm'
 import { loadMemberGroups } from './access'
 import { findConnection } from './connections'
 import { deploymentConnectionRowWhere } from './deployment-providers'
 import { createConfidentialTransport } from '@/inference/model-probe'
-import { fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
+import { fetchConfidentialModelCatalog, fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
 import { orgInvalidRequest, readOrgSecretForUrlOrConflict } from './resource-secrets'
 import type { OrgUpstreamDeps } from './upstream'
 
@@ -250,39 +250,12 @@ const writePrices = async (tx: QueryableDatabase, target: PriceTarget, prices: O
 }
 
 /**
- * Refuse a model id a Tinfoil connection has no row for, live or removed: the device seals each request with
- * the slug it already holds, so a model the app doesn't know can't be served. A 422 `ORG_INVALID_REQUEST`.
- */
-const refuseUnlistedTinfoilModels = async (tx: QueryableDatabase, connectionId: string, models: string[]) => {
-  const listed = new Set((await tinfoilModelRows(tx, connectionId)).map((row) => row.model))
-  if (models.some((model) => !listed.has(model))) {
-    throw orgInvalidRequest()
-  }
-}
-
-/** The Tinfoil rows on a connection, live or removed: the model list its catalog shows. */
-const tinfoilModelRows = async (tx: QueryableDatabase, connectionId: string) => {
-  const rows = await tx
-    .select({ model: orgModel.model, name: orgModel.name, imageSupport: orgModel.imageSupport })
-    .from(orgModel)
-    .where(
-      and(
-        eq(orgModel.orgId, getCurrentOrganizationId()),
-        eq(orgModel.providerConnectionId, connectionId),
-        isNotNull(orgModel.model),
-      ),
-    )
-    .orderBy(asc(orgModel.name), asc(orgModel.id))
-  return rows.flatMap(({ model, ...row }) => (model === null ? [] : [{ ...row, model }]))
-}
-
-/**
  * Add models on a live, enabled connection, and answer with them by name, created or already there. A model
  * id the connection already has live is skipped, as the member's own add does; one it had removed is restored
  * as it was (the most recent removal: id, name and visibility are kept), and a new one is inserted with the
- * visibility sent. Prices are written only for a model that sends them. A Tinfoil connection holds only its own
- * rows, so any other model id on it is a 422. A turned-off connection is a 409 `ORG_CONNECTION_DISABLED`; the
- * rows and their audit events are written together.
+ * visibility sent. Prices are written only for a model that sends them. A model on a Tinfoil connection is
+ * confidential: the device seals its requests to the enclave. A turned-off connection is a 409
+ * `ORG_CONNECTION_DISABLED`; the rows and their audit events are written together.
  */
 export const createOrgModels = async (
   database: typeof DbType,
@@ -295,9 +268,6 @@ export const createOrgModels = async (
       throw connectionDisabled()
     }
     const modelIds = batch.map((entry) => entry.model)
-    if (connection.provider === 'tinfoil') {
-      await refuseUnlistedTinfoilModels(tx, connection.id, modelIds)
-    }
     const found = await tx
       .select()
       .from(orgModel)
@@ -310,7 +280,7 @@ export const createOrgModels = async (
       )
       .orderBy(desc(orgModel.deletedAt))
     const resultIds: string[] = []
-    for (const { model, name, toolUsage, imageSupport, visibility, prices } of batch) {
+    for (const { model, name, toolUsage, imageSupport, contextWindow, visibility, prices } of batch) {
       const rows = found.filter((row) => row.model === model)
       const live = rows.find((row) => row.deletedAt === null)
       // Descending by removal time, so the first removed match is the most recent.
@@ -318,11 +288,11 @@ export const createOrgModels = async (
       const id = live?.id ?? removed?.id ?? crypto.randomUUID()
       resultIds.push(id)
       if (!live) {
-        const restoredOrNew = removed ?? { id, name }
+        const restoredOrNew = removed ?? { id, name, contextWindow: contextWindow ?? null }
         if (removed) {
           await tx
             .update(orgModel)
-            .set({ deletedAt: null, enabled: true })
+            .set({ deletedAt: null, enabled: true, ...(contextWindow !== undefined && { contextWindow }) })
             .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
         } else {
           await tx.insert(orgModel).values({
@@ -334,7 +304,9 @@ export const createOrgModels = async (
             model,
             toolUsage: toolUsage ?? true,
             imageSupport: imageSupport ?? null,
+            contextWindow: contextWindow ?? null,
             ...(visibility && { visibility }),
+            ...(connection.provider === 'tinfoil' && { isConfidential: true }),
             createdBy: actorId,
           })
         }
@@ -347,6 +319,7 @@ export const createOrgModels = async (
             name: restoredOrNew.name,
             model,
             providerConnectionId: connection.id,
+            contextWindow: contextWindow ?? restoredOrNew.contextWindow,
             ...(removed && { restored: true }),
           },
         })
@@ -532,15 +505,9 @@ export const listOrgModelCatalog = async (
 ): Promise<OrgModelCatalogResult> => {
   const connection = await findModelConnection(database, providerConnectionId)
   if (connection.provider === 'tinfoil') {
-    const rows = await tinfoilModelRows(database, connection.id)
-    return {
-      ok: true,
-      items: rows.map(({ model, name, imageSupport }) => ({
-        id: model,
-        ...(name && { name }),
-        ...(imageSupport && { supportsImages: imageSupport === 'supported' }),
-      })),
-    }
+    return fetchConfidentialModelCatalog(
+      async () => deps.confidentialTransport ?? (await createConfidentialTransport()),
+    )
   }
   return fetchOrgModelCatalog(await connectionUpstream(database, providerConnectionId), deps)
 }
@@ -677,14 +644,28 @@ const legacyTinfoilCall = async (database: QueryableDatabase, slug: string): Pro
   }
 }
 
-/** The row a call names: the row id first, then a live row on that upstream id, then a seeded slug. */
-const findCalledRow = async (database: QueryableDatabase, { rowId, wire }: { rowId: string | null; wire: string }) => {
+/**
+ * The row a call names: the row id first, then a live row on that upstream id, then a seeded slug. With
+ * `confidential` picks the side: only Tinfoil rows when true, only other rows (or none yet connected) when false.
+ */
+const findCalledRow = async (
+  database: QueryableDatabase,
+  { rowId, wire, confidential }: { rowId: string | null; wire: string; confidential: boolean },
+) => {
   const select = (where: SQL | undefined) =>
     database
       .select({ model: orgModel, connection: callConnectionColumns })
       .from(orgModel)
       .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-      .where(and(eq(orgModel.orgId, getCurrentOrganizationId()), where))
+      .where(
+        and(
+          eq(orgModel.orgId, getCurrentOrganizationId()),
+          confidential
+            ? eq(orgProviderConnection.provider, 'tinfoil')
+            : or(isNull(orgProviderConnection.provider), ne(orgProviderConnection.provider, 'tinfoil')),
+          where,
+        ),
+      )
   if (rowId !== null && rowId.length <= maxModelIdLength) {
     const [byId] = await select(eq(orgModel.id, rowId))
     if (byId) {
@@ -712,7 +693,7 @@ const findCalledRow = async (database: QueryableDatabase, { rowId, wire }: { row
  */
 export const resolveModelForCall = async (
   database: QueryableDatabase,
-  call: { rowId: string | null; wire: string },
+  call: { rowId: string | null; wire: string; confidential: boolean },
   user: ModelCallUser,
   isMember: (userId: string) => Promise<boolean>,
 ): Promise<ResolvedModel> => {

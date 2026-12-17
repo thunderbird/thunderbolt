@@ -398,7 +398,7 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
     const resolved = isManagedChat
       ? await resolveModelForCall(
           database,
-          { rowId: null, wire: modelSlug },
+          { rowId: null, wire: modelSlug, confidential: true },
           user,
           createMembershipCheck(auth, database),
         )

@@ -248,6 +248,23 @@ describe('UsagePage', () => {
     expect(currentUrl().searchParams.get('from')).toBe(localStart(2026, 10, 1))
     expect(currentUrl().searchParams.get('to')).toBe(toUsageRangeEnd('2026-11-30'))
     expect(screen.queryByLabelText('From')).toBeNull()
+
+    // A preset without a bound clears the one the previous period set.
+    openPeriodMenu()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Month to date/ }))
+    await flush()
+
+    expect(currentUrl().searchParams.get('from')).toBe(localStart(2026, 11, 1))
+    expect(currentUrl().searchParams.get('to')).toBeNull()
+    expect(currentUrl().searchParams.get('tab')).toBe('members')
+
+    openPeriodMenu()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Last 30 days/ }))
+    await flush()
+
+    expect(currentUrl().searchParams.get('from')).toBeNull()
+    expect(currentUrl().searchParams.get('to')).toBeNull()
+    expect(currentUrl().searchParams.get('tab')).toBe('members')
   })
 
   it('puts the period menu in the page body on phones, where the header cannot hold it', async () => {

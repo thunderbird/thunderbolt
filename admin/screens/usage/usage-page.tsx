@@ -31,7 +31,8 @@ export const UsagePage = () => {
   const filters = parseUsageSearch(params)
   const tab = parseUsageTab(params)
   const go = (next: UsageSearch) => navigate(usagePath(next), { replace: true })
-  const setPeriod = (bounds: Pick<UsageQuery, 'from' | 'to'>) => go({ ...filters, ...bounds, tab })
+  const setPeriod = (bounds: Pick<UsageQuery, 'from' | 'to'>) =>
+    go({ ...filters, from: bounds.from, to: bounds.to, tab })
   const { isMobile } = useIsMobile()
   const showCustom = customPicked || usagePeriodOf(filters, new Date()) === 'custom'
   const sections: { id: UsageTab; label: string }[] = [

@@ -2,202 +2,126 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { fakeFetch, imageResponse, recordingLogger, routeFor, type FakeRoute } from '@/test-utils/branding'
-import type { Branding } from '@shared/branding'
-import { describe, expect, it } from 'bun:test'
+import { orgBranding } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { createTestDb } from '@/test-utils/db'
+import type { StoredBranding } from '@shared/admin-api'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { createBrandingAssets } from './assets'
-import type { BrandingFetch } from './download'
+import { currentBranding, setCurrentBranding } from './current'
 
-const css = `/* latin */
-@font-face {
-  font-family: 'DM Sans';
-  font-style: normal;
-  font-weight: 100 900;
-  src: url(https://fonts.gstatic.com/s/dmsans/latin.woff2) format('woff2');
-  unicode-range: U+0000-00FF;
+const face = {
+  family: 'DM Sans',
+  style: 'normal' as const,
+  weight: '100 900',
+  unicodeRange: 'U+0000-00FF',
+  file: '0123456789abcdef0123456789abcdef.woff2',
 }
-`
-const googleFonts: FakeRoute = (url) =>
-  url.hostname === 'fonts.googleapis.com'
-    ? new Response(css)
-    : url.hostname === 'fonts.gstatic.com'
-      ? new Response('WOFF2')
-      : undefined
+const lightFile = 'fedcba9876543210fedcba9876543210.png'
+const darkFile = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg'
+const base64 = (text: string) => Buffer.from(text).toString('base64')
 
-const lightUrl = 'https://acme.test/light.png'
-const darkUrl = 'https://acme.test/dark.svg?signature=secret'
-
-const branding: Branding = {
-  cssVars: { theme: { 'font-sans': 'DM Sans' } },
-  logo: { light: lightUrl, dark: darkUrl },
+const stored: StoredBranding = {
+  appName: 'Acme',
+  logo: {
+    light: { file: lightFile, type: 'image/png', name: 'light.png', size: 3 },
+    dark: { file: darkFile, type: 'image/svg+xml', name: 'dark.svg', size: 6 },
+  },
 }
-
-/** A schedule that holds retries until the test runs them. */
-const heldRetries = () => {
-  const pending: { retry: () => Promise<void>; delayMs: number }[] = []
-  return { pending, schedule: (retry: () => Promise<void>, delayMs: number) => pending.push({ retry, delayMs }) }
+const files = {
+  [face.file]: { type: 'font/woff2', data: base64('WOFF') },
+  [lightFile]: { type: 'image/png', data: base64('PNG') },
+  [darkFile]: { type: 'image/svg+xml', data: base64('<svg/>') },
 }
 
 describe('createBrandingAssets', () => {
-  it('serves the fonts and logos it downloaded, each by content name', async () => {
-    const { fetchFn } = fakeFetch(
-      googleFonts,
-      routeFor(lightUrl, imageResponse('PNG', 'image/png')),
-      routeFor(darkUrl, imageResponse('<svg/>', 'image/svg+xml')),
-    )
-    const assets = createBrandingAssets(branding, { fetchFn, logger: recordingLogger() })
+  let db: Awaited<ReturnType<typeof createTestDb>>['db']
+  let cleanup: () => Promise<void>
+
+  beforeEach(async () => {
+    ;({ db, cleanup } = await createTestDb())
+  })
+
+  afterEach(async () => {
+    setCurrentBranding(undefined)
+    await cleanup()
+  })
+
+  const insert = () =>
+    db.insert(orgBranding).values({
+      orgId: getCurrentOrganizationId(),
+      value: stored,
+      fontFaces: [face],
+      files,
+    })
+
+  it('serves nothing while there is no row', async () => {
+    const assets = createBrandingAssets(db)
+    await assets.refresh()
+    expect(assets.branding()).toBeUndefined()
     expect(assets.fonts()).toBeUndefined()
     expect(assets.logo()).toBeUndefined()
-
-    await assets.load()
-
-    const [face] = assets.fonts() ?? []
-    expect(face).toMatchObject({ family: 'DM Sans', weight: '100 900' })
-    expect(assets.file(face.file)?.type).toBe('font/woff2')
-    const logo = assets.logo()
-    expect(logo?.light.type).toBe('image/png')
-    expect(logo?.dark?.type).toBe('image/svg+xml')
-    expect(new TextDecoder().decode(assets.file(logo?.light.file ?? '')?.bytes)).toBe('PNG')
-    expect(assets.file('00000000000000000000000000000000.png')).toBeUndefined()
+    expect(assets.file(lightFile)).toBeUndefined()
+    expect(currentBranding()).toBeUndefined()
   })
 
-  it('keeps the light logo when the dark one fails, and retries the dark one', async () => {
-    const darkResponses = [() => new Response('down', { status: 503 }), imageResponse('<svg/>', 'image/svg+xml')]
-    const { fetchFn } = fakeFetch(googleFonts, routeFor(lightUrl, imageResponse('PNG', 'image/png')), (url) =>
-      url.href === darkUrl ? darkResponses.shift()?.() : undefined,
-    )
-    const { pending, schedule } = heldRetries()
-    const assets = createBrandingAssets(branding, { fetchFn, logger: recordingLogger(), schedule })
+  it('loads the row, serving decoded bytes by content name and publishing the snapshot', async () => {
+    await insert()
+    const assets = createBrandingAssets(db)
+    await assets.refresh()
 
-    await assets.load()
-    expect(assets.logo()?.light.type).toBe('image/png')
-    expect(assets.logo()?.dark).toBeUndefined()
-    expect(pending.map(({ delayMs }) => delayMs)).toEqual([30_000])
-
-    await pending[0].retry()
-    expect(assets.logo()?.dark?.type).toBe('image/svg+xml')
+    expect(assets.branding()).toEqual(stored)
+    expect(currentBranding()).toEqual(stored)
+    expect(assets.fonts()).toEqual([face])
+    expect(assets.logo()).toEqual({
+      light: { file: lightFile, type: 'image/png' },
+      dark: { file: darkFile, type: 'image/svg+xml' },
+    })
+    const png = assets.file(lightFile)
+    expect(png?.type).toBe('image/png')
+    expect(new TextDecoder().decode(png?.bytes)).toBe('PNG')
+    expect(assets.file('ffffffffffffffffffffffffffffffff.png')).toBeUndefined()
   })
 
-  it('backs off between retries of a download that keeps failing', async () => {
-    const { fetchFn } = fakeFetch(() => new Response('down', { status: 503 }))
-    const { pending, schedule } = heldRetries()
-    const assets = createBrandingAssets(
-      { cssVars: { theme: { 'font-sans': 'DM Sans' } } },
-      { fetchFn, logger: recordingLogger(), schedule },
-    )
+  it('reloads only when updated_at changes', async () => {
+    await insert()
+    const assets = createBrandingAssets(db)
+    await assets.refresh()
 
-    await assets.load()
-    await pending[0].retry()
+    // A change that leaves updated_at alone is not noticed: nothing is reloaded.
+    await db
+      .update(orgBranding)
+      .set({ value: { ...stored, appName: 'Sneaky' }, updatedAt: (await db.select().from(orgBranding))[0].updatedAt })
+      .where(eq(orgBranding.orgId, getCurrentOrganizationId()))
+    await assets.refresh()
+    expect(assets.branding()?.appName).toBe('Acme')
 
-    expect(pending.map(({ delayMs }) => delayMs)).toEqual([30_000, 60_000])
+    await db
+      .update(orgBranding)
+      .set({ value: { ...stored, appName: 'Renamed' }, updatedAt: new Date(Date.now() + 5_000) })
+      .where(eq(orgBranding.orgId, getCurrentOrganizationId()))
+    await assets.refresh()
+    expect(assets.branding()?.appName).toBe('Renamed')
+    expect(currentBranding()?.appName).toBe('Renamed')
+  })
+
+  it('drops everything when the row disappears', async () => {
+    await insert()
+    const assets = createBrandingAssets(db)
+    await assets.refresh()
+    await db.delete(orgBranding)
+    await assets.refresh()
+    expect(assets.branding()).toBeUndefined()
+    expect(assets.file(lightFile)).toBeUndefined()
+    expect(currentBranding()).toBeUndefined()
+  })
+
+  it('has no logo manifest and no fonts until they are stored', async () => {
+    await db.insert(orgBranding).values({ orgId: getCurrentOrganizationId(), value: { appName: 'Acme' } })
+    const assets = createBrandingAssets(db)
+    await assets.refresh()
+    expect(assets.logo()).toBeUndefined()
     expect(assets.fonts()).toBeUndefined()
-  })
-
-  it('logs the logo host, never the full URL, which may be signed', async () => {
-    const logger = recordingLogger()
-    const { fetchFn } = fakeFetch(
-      routeFor(lightUrl, imageResponse('PNG', 'image/png')),
-      () => new Response('', { status: 503 }),
-    )
-    const assets = createBrandingAssets(
-      { logo: { light: lightUrl, dark: darkUrl } },
-      { fetchFn, logger, schedule: () => undefined },
-    )
-
-    await assets.load()
-
-    expect(JSON.stringify(logger.entries)).not.toContain('signature')
-    expect(logger.entries).toContainEqual(
-      expect.objectContaining({ level: 'warn', context: expect.objectContaining({ logo: 'dark', host: 'acme.test' }) }),
-    )
-  })
-
-  it('logs a failure no retry can fix once, as an error, and schedules nothing', async () => {
-    const logger = recordingLogger()
-    const { fetchFn } = fakeFetch(routeFor(lightUrl, () => new Response('gone', { status: 404 })))
-    const { pending, schedule } = heldRetries()
-    const assets = createBrandingAssets({ logo: { light: lightUrl } }, { fetchFn, logger, schedule })
-
-    await assets.load()
-
-    expect(pending).toEqual([])
-    expect(logger.entries).toEqual([
-      expect.objectContaining({ level: 'error', context: expect.objectContaining({ logo: 'light', attempt: 1 }) }),
-    ])
-  })
-
-  it('caps the backoff at 15 minutes', async () => {
-    const { fetchFn } = fakeFetch(() => new Response('down', { status: 503 }))
-    const { pending, schedule } = heldRetries()
-    const assets = createBrandingAssets({ logo: { light: lightUrl } }, { fetchFn, logger: recordingLogger(), schedule })
-
-    await assets.load()
-    for (const index of [0, 1, 2, 3, 4, 5]) {
-      await pending[index].retry()
-    }
-
-    expect(pending.map(({ delayMs }) => delayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000])
-  })
-
-  it('leaves a family Google does not host to the device, without retrying', async () => {
-    const logger = recordingLogger()
-    const { fetchFn } = fakeFetch()
-    const { pending, schedule } = heldRetries()
-    const assets = createBrandingAssets(
-      { cssVars: { theme: { 'font-serif': 'Georgia' } } },
-      { fetchFn, logger, schedule },
-    )
-
-    await assets.load()
-
-    expect(pending).toEqual([])
-    expect(logger.entries).toEqual([expect.objectContaining({ level: 'info', context: { family: 'Georgia' } })])
-  })
-
-  it('reports whether the first attempts finished within the wait', async () => {
-    const { fetchFn } = fakeFetch(googleFonts)
-    const assets = createBrandingAssets(
-      { cssVars: { theme: { 'font-sans': 'DM Sans' } } },
-      { fetchFn, logger: recordingLogger() },
-    )
-
-    expect(await assets.loadWithin(1_000)).toBe(true)
-    expect(await createBrandingAssets(undefined, { fetchFn, logger: recordingLogger() }).loadWithin(0)).toBe(true)
-  })
-
-  it('gives up waiting on a download that hangs, leaving it to land later', async () => {
-    const hanging: BrandingFetch = () => new Promise<Response>(() => {})
-    const assets = createBrandingAssets(
-      { logo: { light: 'https://cdn.test/logo.svg' } },
-      { fetchFn: hanging, logger: recordingLogger() },
-    )
-
-    expect(await assets.loadWithin(0)).toBe(false)
-  })
-
-  it('downloads once however often it is loaded', async () => {
-    const { fetchFn, requests } = fakeFetch(googleFonts)
-    const assets = createBrandingAssets(
-      { cssVars: { theme: { 'font-sans': 'DM Sans' } } },
-      { fetchFn, logger: recordingLogger() },
-    )
-    await assets.load()
-    const firstRun = requests.length
-    const faces = assets.fonts()?.length
-
-    expect(await assets.loadWithin(1_000)).toBe(true)
-    await assets.load()
-
-    expect(requests).toHaveLength(firstRun)
-    expect(assets.fonts()?.length).toBe(faces)
-  })
-
-  it('requests nothing without branding fonts or logos', async () => {
-    const { fetchFn, requests } = fakeFetch()
-    const assets = createBrandingAssets({ appName: 'Acme' }, { fetchFn, logger: recordingLogger() })
-
-    await assets.load()
-
-    expect(requests).toEqual([])
   })
 })

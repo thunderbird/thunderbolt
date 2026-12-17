@@ -4,6 +4,7 @@
 
 import { configRoutesPrefix, emailLogoRoute } from '@/api/config-paths'
 import type { Settings } from '@/config/settings'
+import type { StoredBranding } from '@shared/admin-api'
 
 /**
  * The bundled mark emails show when there is no operator logo they can render.
@@ -18,9 +19,11 @@ export const bundledEmailLogoUrl = (appUrl: string): string => `${appUrl}/email-
  * otherwise redirects to the bundled mark: emails never point at the
  * operator's logo host, so opening one tells that host nothing.
  *
- * @param settings - The backend settings.
+ * @param settings - The stored branding (`currentBranding()`) and the backend's URLs.
  */
-export const emailLogoUrl = (settings: Pick<Settings, 'branding' | 'betterAuthUrl' | 'appUrl'>): string =>
+export const emailLogoUrl = (
+  settings: Pick<Settings, 'betterAuthUrl' | 'appUrl'> & { branding: StoredBranding | undefined },
+): string =>
   settings.branding?.logo
     ? `${new URL(settings.betterAuthUrl).origin}/v1${configRoutesPrefix}${emailLogoRoute}`
     : bundledEmailLogoUrl(settings.appUrl)

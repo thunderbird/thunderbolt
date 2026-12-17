@@ -5,6 +5,7 @@
 import type { I18n } from '@lingui/core'
 import { Body, Container, Head, Html, Img, Link, Preview, Section, Tailwind, Text, pixelBasedPreset } from 'react-email'
 import { emailFrom } from '@/lib/resend'
+import { currentBranding } from '@/branding/current'
 import { emailLogoUrl } from '@/branding/email-logo'
 import { getSettings } from '@/config/settings'
 import { resolveAppName, resolveBrandFill, toHexColor, type BrandingModeTokens } from '@shared/branding'
@@ -65,7 +66,7 @@ export const emailColorsFor = (light: BrandingModeTokens = {}): EmailColors => {
 }
 
 /** The deployment's app name for email copy: the operator's branding, else Thunderbolt. */
-export const emailAppName = (): string => resolveAppName(getSettings().branding)
+export const emailAppName = (): string => resolveAppName(currentBranding())
 
 type EmailLayoutProps = {
   i18n: I18n
@@ -75,6 +76,7 @@ type EmailLayoutProps = {
 
 export const EmailLayout = ({ i18n, preview, children }: EmailLayoutProps) => {
   const settings = getSettings()
+  const branding = currentBranding()
   const appName = emailAppName()
 
   return (
@@ -84,7 +86,7 @@ export const EmailLayout = ({ i18n, preview, children }: EmailLayoutProps) => {
           presets: [pixelBasedPreset],
           theme: {
             extend: {
-              colors: emailColorsFor(settings.branding?.cssVars?.light),
+              colors: emailColorsFor(branding?.cssVars?.light),
             },
           },
         }}
@@ -96,7 +98,7 @@ export const EmailLayout = ({ i18n, preview, children }: EmailLayoutProps) => {
             <Section className="text-center mb-6">
               <Link href={settings.appUrl} className="no-underline">
                 <Img
-                  src={emailLogoUrl(settings)}
+                  src={emailLogoUrl({ branding, betterAuthUrl: settings.betterAuthUrl, appUrl: settings.appUrl })}
                   width="20"
                   height="20"
                   alt={appName}

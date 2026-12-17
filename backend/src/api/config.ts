@@ -34,6 +34,8 @@ const serveBrandingFile = (file: BrandingFile, cacheControl: string) =>
 const emailLogoTypes = new Set(['image/png', 'image/jpeg'])
 
 // Content-addressed names never change meaning, so clients may cache them forever.
+// A branding file's served name (see `contentName`); anything else cannot exist, so skip the database.
+const contentNamePattern = /^[a-f0-9]{32}\.[a-z0-9]+$/
 const immutableCache = 'public, max-age=31536000, immutable'
 // The email logo's URL is fixed while what it serves isn't: a redirect sent
 // before the download landed must expire, so mail proxies re-check hourly.
@@ -51,13 +53,13 @@ const emailLogoCache = 'public, max-age=3600'
  * leaves the lineup a device already holds. See "Reconciled defaults and version
  * bumps" in AGENTS.md.
  *
- * `branding` is the operator's `BRANDING` with the logo URLs swapped for the
+ * `branding` is the stored branding (plus the env-only transcript recipient) with the logo swapped for the
  * files the backend downloaded and the font faces it resolved; the files are
  * served at `/config/branding/:file`, under `/config` because they are public
  * config too, and so share its app-version exemption.
  *
  * @param settings - The backend settings.
- * @param brandingAssets - The branding files downloaded so far.
+ * @param brandingAssets - The stored branding, its font faces and files, as this instance last loaded them.
  * @param database - Where the org models and the caller's membership are read from.
  * @param auth - Resolves the caller's session, which decides whether members-only models ship.
  */
@@ -85,10 +87,38 @@ export const createConfigRoutes = (
       return undefined
     }
   }
+  // A failed refresh keeps serving the last snapshot, so the public bootstrap endpoint never 500s on it.
+  // Concurrent requests share one read of the stored branding.
+  const refreshing: { current?: Promise<void> } = {}
+  const refreshBranding = () => {
+    refreshing.current ??= (async () => {
+      try {
+        await brandingAssets.refresh()
+      } catch (error) {
+        console.error('Config branding refresh failed, serving the last snapshot', getSafeLogMessage(error))
+      } finally {
+        refreshing.current = undefined
+      }
+    })()
+    return refreshing.current
+  }
+  const publicBranding = () => {
+    const storedBranding = brandingAssets.branding()
+    const { logo: _logo, ...stored } = storedBranding ?? {}
+    const debugTranscriptRecipient = settings.branding?.debugTranscriptRecipient
+    if (!storedBranding && !debugTranscriptRecipient) {
+      return undefined
+    }
+    return toPublicBranding(
+      { ...stored, debugTranscriptRecipient },
+      { fonts: brandingAssets.fonts(), logo: brandingAssets.logo() },
+    )
+  }
   return (
     new Elysia({ prefix: configRoutesPrefix })
       .onError(safeErrorHandler)
       .get('/', async ({ request, set }) => {
+        await refreshBranding()
         // The models differ by caller, so no cache may hold one caller's answer for another.
         set.headers['cache-control'] = 'private, no-store'
         return {
@@ -119,11 +149,10 @@ export const createConfigRoutes = (
           brandLogoUrl: settings.brandLogoUrl,
           brandLogoDarkUrl: settings.brandLogoDarkUrl,
           brandLogoAlt: settings.brandLogoAlt,
-          // Omitted when unset, so the client keeps its bundled theme. `fonts` and `logo`
-          // are omitted until their downloads land.
-          branding:
-            settings.branding &&
-            toPublicBranding(settings.branding, { fonts: brandingAssets.fonts(), logo: brandingAssets.logo() }),
+          // Omitted when there is none, so the client keeps its bundled theme. `fonts` lists only the
+          // faces that have landed; `logo` is omitted when none is stored. The transcript recipient
+          // stays in env.
+          branding: publicBranding(),
           // Omit when unset so the frontend treats it as "no enforcement" without parsing an empty string as semver.
           minAppVersion: settings.minAppVersion || undefined,
           // Where the admin screens send their requests: the admin server, which is not public. Null when
@@ -136,7 +165,11 @@ export const createConfigRoutes = (
       })
       // The light logo for emails: the operator's when email clients can show it,
       // else a redirect to the bundled mark.
-      .get(emailLogoRoute, () => {
+      .get(emailLogoRoute, async () => {
+        // A peer may have just stored the logo; the redirect below is cached for an hour.
+        if (!brandingAssets.logo()) {
+          await refreshBranding()
+        }
         const light = brandingAssets.logo()?.light
         const file = light && emailLogoTypes.has(light.type) ? brandingAssets.file(light.file) : undefined
         if (!file) {
@@ -147,7 +180,11 @@ export const createConfigRoutes = (
         }
         return serveBrandingFile(file, emailLogoCache)
       })
-      .get('/branding/:file', ({ params, status }) => {
+      .get('/branding/:file', async ({ params, status }) => {
+        // A peer instance may have served a /config naming a file this one hasn't loaded yet.
+        if (!brandingAssets.file(params.file) && contentNamePattern.test(params.file)) {
+          await refreshBranding()
+        }
         const file = brandingAssets.file(params.file)
         if (!file) {
           return status(404, 'Not found')

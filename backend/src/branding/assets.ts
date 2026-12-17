@@ -2,155 +2,105 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Branding, BrandingFontFace, BrandingLogoFile, BrandingLogoManifest } from '@shared/branding'
-import { isRetryable, type BrandingFetch, type BrandingFile, type BrandingLogger } from './download'
-import { errorMessage, retryDelayMs, scheduleRetry } from './font-downloads'
-import { downloadFontFamily, familiesToLoad } from './fonts'
-import { downloadLogo } from './logo'
+import type { db as DbType } from '@/db/client'
+import { orgBranding } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import type { StoredBranding } from '@shared/admin-api'
+import type { BrandingFontFace, BrandingLogoManifest } from '@shared/branding'
+import { eq } from 'drizzle-orm'
+import { setCurrentBranding } from './current'
+import type { BrandingFile } from './download'
 
-/** What `GET /config` reads: the files downloaded so far and what they make up. */
+type Database = typeof DbType
+
+/** What `GET /config` reads: the stored branding, its font faces and its files, as this instance last loaded them. */
 export type BrandingAssets = {
+  /** The stored branding; undefined while there is none. */
+  branding: () => StoredBranding | undefined
   /** Font faces resolved so far; undefined while none are. */
   fonts: () => BrandingFontFace[] | undefined
-  /** The downloaded logos; undefined until the light one is in. A missing dark one falls back to light. */
+  /** The stored logos; undefined until a light one is stored. A missing dark one falls back to light. */
   logo: () => BrandingLogoManifest | undefined
-  /** A downloaded file by its content-addressed name. */
+  /** A stored file by its content-addressed name. */
   file: (name: string) => BrandingFile | undefined
+  /** Reloads from the database when the row changed since the last load. Rejects if the database does. */
+  refresh: () => Promise<void>
 }
 
-/** Serves nothing: what an app gets when nothing downloads branding for it (tests, plain `createApp`). */
+/** Serves nothing: what an app gets when nothing loads branding for it (tests, plain `createApp`). */
 export const noBrandingAssets: BrandingAssets = {
+  branding: () => undefined,
   fonts: () => undefined,
   logo: () => undefined,
   file: () => undefined,
+  refresh: async () => {},
 }
 
-type Download = {
-  context: Record<string, unknown>
-  run: () => Promise<void>
+type Loaded = {
+  updatedAt: number
+  value: StoredBranding
+  fontFaces: BrandingFontFace[]
+  files: Map<string, BrandingFile>
 }
 
 /**
- * Downloads the operator's fonts (from Google Fonts) and logos (from their
- * URLs) and holds the files in memory for `GET /config/branding/:file`.
- * Users' browsers only ever talk to this backend, so neither Google nor the
- * logo host sees a user.
+ * Serves the branding the dashboard stores in `org_branding`. Every instance reads the same row,
+ * so they serve the same files; users' browsers only ever talk to this backend.
  *
- * Each font family and each logo is its own download: one that fails is
- * logged and retried with backoff without holding back the others, so a pod
- * that boots while a host is down brands itself once the host is back. A
- * failure no retry can fix (`isRetryable`) — a final 4xx, a wrong type, a
- * redirect loop, a URL the SSRF guard refuses — is logged once as an error and
- * not retried. Anything Google Fonts serves is the exception: it always retries.
+ * `refresh` reads only `updated_at` and reloads the row and its files when it moved. It also
+ * stores the process-wide snapshot (`currentBranding`) that emails and the SSO page read.
  *
- * Every process downloads on its own, so behind a load balancer two of them
- * can briefly disagree (one still retrying); a client that misses a file
- * falls back to the default and picks it up on its next launch.
- *
- * @param branding - The validated `BRANDING`.
- * @param options.fetchFn - The fetch to download with; `startServer` passes the SSRF-safe, https-only one.
- * @param options.logger - Where downloads and failures are logged.
- * @param options.schedule - How a failed download is retried later; tests run retries by hand.
+ * @param database - The database holding `org_branding`.
  */
-export const createBrandingAssets = (
-  branding: Branding | undefined,
-  options: {
-    fetchFn: BrandingFetch
-    logger: BrandingLogger
-    schedule?: (retry: () => Promise<void>, delayMs: number) => void
-  },
-): BrandingAssets & {
-  /**
-   * Runs each download once, scheduling retries for failures; resolves when
-   * every first attempt has finished, never rejects. Later calls share the first run.
-   */
-  load: () => Promise<void>
-  /** `load`, waiting at most `waitMs`; true when every first attempt finished in time. */
-  loadWithin: (waitMs: number) => Promise<boolean>
-} => {
-  const { fetchFn, logger, schedule = scheduleRetry } = options
-  const files = new Map<string, BrandingFile>()
-  const fonts: BrandingFontFace[] = []
-  const logos: { light?: BrandingLogoFile; dark?: BrandingLogoFile } = {}
+export const createBrandingAssets = (database: Database): BrandingAssets => {
+  const state: { loaded?: Loaded } = {}
 
-  const fontDownloads = familiesToLoad(branding).map(
-    (family): Download => ({
-      context: { family },
-      run: async () => {
-        const downloaded = await downloadFontFamily(family, fetchFn)
-        if (!downloaded) {
-          logger.info({ family }, 'Branding font not on Google Fonts; assuming it is installed on devices')
-          return
-        }
-        downloaded.files.forEach((file) => files.set(file.name, file))
-        fonts.push(...downloaded.faces)
-        logger.info({ family, faces: downloaded.faces.length }, 'Branding font loaded from Google Fonts')
-      },
-    }),
-  )
-
-  const logoDownloads = (['light', 'dark'] as const).flatMap((mode): Download[] => {
-    const url = branding?.logo?.[mode]
-    if (!url) {
-      return []
-    }
-    return [
-      {
-        context: { logo: mode, host: new URL(url).host },
-        run: async () => {
-          const { logo, file } = await downloadLogo(url, fetchFn)
-          files.set(file.name, file)
-          logos[mode] = logo
-          logger.info({ logo: mode, type: logo.type }, 'Branding logo loaded')
-        },
-      },
-    ]
-  })
-
-  const attempt = async (download: Download, attemptNumber: number): Promise<void> => {
-    try {
-      await download.run()
-    } catch (error) {
-      const context = { ...download.context, error: errorMessage(error), attempt: attemptNumber + 1 }
-      if (!isRetryable(error)) {
-        logger.error(context, 'Branding download failed and will not be retried; fix BRANDING and restart')
-        return
-      }
-      const delayMs = retryDelayMs(attemptNumber)
-      logger.warn(
-        { ...context, retryInMs: delayMs },
-        'Branding download failed; the app shows its defaults until a retry succeeds',
-      )
-      schedule(() => attempt(download, attemptNumber + 1), delayMs)
-    }
+  const apply = (loaded: Loaded | undefined) => {
+    state.loaded = loaded
+    setCurrentBranding(loaded?.value)
   }
 
-  const attemptAll = async () => {
-    await Promise.all([...fontDownloads, ...logoDownloads].map((download) => attempt(download, 0)))
-  }
-  const firstLoad: { promise?: Promise<void> } = {}
-  const load = () => {
-    firstLoad.promise ??= attemptAll()
-    return firstLoad.promise
+  const refresh = async () => {
+    const orgId = getCurrentOrganizationId()
+    const [head] = await database
+      .select({ updatedAt: orgBranding.updatedAt })
+      .from(orgBranding)
+      .where(eq(orgBranding.orgId, orgId))
+    if (!head) {
+      apply(undefined)
+      return
+    }
+    if (state.loaded?.updatedAt === head.updatedAt.getTime()) {
+      return
+    }
+    const [row] = await database.select().from(orgBranding).where(eq(orgBranding.orgId, orgId))
+    if (!row) {
+      apply(undefined)
+      return
+    }
+    const files = new Map(
+      Object.entries(row.files).map(([name, { type, data }]): [string, BrandingFile] => [
+        name,
+        { name, type, bytes: new Uint8Array(Buffer.from(data, 'base64')) },
+      ]),
+    )
+    apply({ updatedAt: row.updatedAt.getTime(), value: row.value, fontFaces: row.fontFaces, files })
   }
 
   return {
-    fonts: () => (fonts.length > 0 ? fonts : undefined),
-    logo: () => (logos.light ? { light: logos.light, ...(logos.dark && { dark: logos.dark }) } : undefined),
-    file: (name) => files.get(name),
-    load,
-    loadWithin: async (waitMs) => {
-      const timeout = Promise.withResolvers<false>()
-      const timer = setTimeout(() => timeout.resolve(false), waitMs)
-      const finished = async () => {
-        await load()
-        return true
+    branding: () => state.loaded?.value,
+    fonts: () => (state.loaded?.fontFaces.length ? state.loaded.fontFaces : undefined),
+    logo: () => {
+      const logo = state.loaded?.value.logo
+      if (!logo) {
+        return undefined
       }
-      try {
-        return await Promise.race([finished(), timeout.promise])
-      } finally {
-        clearTimeout(timer)
+      return {
+        light: { file: logo.light.file, type: logo.light.type },
+        ...(logo.dark && { dark: { file: logo.dark.file, type: logo.dark.type } }),
       }
     },
+    file: (name) => state.loaded?.files.get(name),
+    refresh,
   }
 }

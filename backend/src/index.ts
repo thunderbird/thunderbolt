@@ -62,6 +62,7 @@ import { createHaystackRoutes } from '@/haystack'
 import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
+import { seedOrgBranding } from '@/branding/seed'
 import { createSafeFetch } from '@/utils/url-validation'
 import { createEncryptionRoutes } from '@/api/encryption'
 import { createDeviceApprovalSessionRoutes } from '@/api/device-approval-sessions'
@@ -319,6 +320,10 @@ const startServer = async () => {
     // existing users' memberships must exist before the first request.
     const { db: bootDb } = await import('@/db/client')
     await ensureImplicitOrganization(bootDb)
+    await seedOrgBranding(bootDb, settings, {
+      fetchFn: createSafeFetch(globalThis.fetch, undefined, { httpsOnly: true }),
+      logger: log,
+    })
     // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
     await reencryptStoredSecrets(bootDb, log)
     await ensureEnvSsoConnection(bootDb, settings)

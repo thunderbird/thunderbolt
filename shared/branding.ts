@@ -5,8 +5,9 @@
 /**
  * Operator branding, declared and validated once for both ends.
  *
- * The operator writes {@link Branding} in the `BRANDING` env var; the backend
- * validates it strictly at boot and serves {@link PublicBranding} as `branding`
+ * The org's {@link Branding} lives in the database, edited from Admin → Branding;
+ * the `BRANDING` env var only seeds it once, on a first boot with no row. The
+ * backend validates it strictly and serves {@link PublicBranding} as `branding`
  * in `GET /config` — the same value with the logo URLs swapped for the files
  * the backend downloaded, plus the font faces it resolved. The client
  * re-validates that leniently (see {@link parsePublicBranding}).
@@ -138,7 +139,7 @@ type BrandingLogoUrls = {
   dark?: string
 }
 
-/** Branding as the operator writes it in `BRANDING`. */
+/** Branding as the one-time `BRANDING` seed writes it; the stored shape swaps logo URLs for files. */
 export type Branding = {
   appName?: string
   /**
@@ -156,7 +157,7 @@ export type Branding = {
 
 /**
  * One downloadable font face. The backend fetches the faces from Google Fonts
- * at startup and serves the files itself at `config/branding/<file>`, so
+ * after a save (or the seed) and serves the files itself at `config/branding/<file>`, so
  * users' browsers never contact a third party.
  */
 export type BrandingFontFace = {
@@ -196,7 +197,7 @@ export type PublicBranding = Pick<Branding, (typeof publicFields)[number]> & {
 }
 
 /**
- * The public projection of the operator's branding, with the files the backend
+ * The public projection of the org's branding, with the files the backend
  * downloaded in place of the logo URLs.
  *
  * @param branding - The validated `BRANDING`.

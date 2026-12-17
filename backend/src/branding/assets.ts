@@ -4,6 +4,7 @@
 
 import type { Branding, BrandingFontFace, BrandingLogoFile, BrandingLogoManifest } from '@shared/branding'
 import { isRetryable, type BrandingFetch, type BrandingFile, type BrandingLogger } from './download'
+import { errorMessage, retryDelayMs, scheduleRetry } from './font-downloads'
 import { downloadFontFamily, familiesToLoad } from './fonts'
 import { downloadLogo } from './logo'
 
@@ -27,16 +28,6 @@ export const noBrandingAssets: BrandingAssets = {
 type Download = {
   context: Record<string, unknown>
   run: () => Promise<void>
-}
-
-// 30s, 1m, 2m, … capped at 15 minutes: a host that is down at boot gets picked
-// up soon after it recovers, and one that never answers costs a log line a quarter-hour.
-const retryDelayMs = (attemptNumber: number) => Math.min(30_000 * 2 ** attemptNumber, 15 * 60_000)
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
-const scheduleRetry = (retry: () => Promise<void>, delayMs: number) => {
-  setTimeout(() => void retry(), delayMs).unref()
 }
 
 /**

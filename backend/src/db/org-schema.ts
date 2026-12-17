@@ -2,6 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { StoredFiles } from '@/branding/stored-files'
+import type { FontDownloadStatus, StoredBranding } from '@shared/admin-api'
+import type { BrandingFontFace } from '@shared/branding'
 import { orgAgentCategories, type OrgAgentCapabilities, orgGrantableResourceTypes } from '@shared/org-agents'
 import { imageSupportValues } from '@shared/models'
 import {
@@ -317,3 +320,23 @@ export const orgPolicy = pgTable(
   },
   (table) => [primaryKey({ name: 'org_policy_pk', columns: [table.orgId, table.key] })],
 )
+
+/**
+ * The org's branding, one row. `files` holds the logo and font bytes as base64, keyed by content
+ * name and only those `value.logo` or `fontFaces` reference. `updatedAt` is the epoch readers
+ * poll; font-download writes bump it too.
+ */
+export const orgBranding = pgTable('org_branding', {
+  orgId: text('org_id')
+    .primaryKey()
+    .references(() => organization.id, { onDelete: 'cascade' }),
+  value: jsonb('value').$type<StoredBranding>().notNull(),
+  fontFaces: jsonb('font_faces').$type<BrandingFontFace[]>().notNull().default([]),
+  fontStatus: jsonb('font_status').$type<Record<string, FontDownloadStatus>>().notNull().default({}),
+  files: jsonb('files').$type<StoredFiles>().notNull().default({}),
+  updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at')
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+})

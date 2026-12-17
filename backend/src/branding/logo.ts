@@ -14,7 +14,8 @@ import {
 
 // The client inlines the logo as a base64 `data:` URL (and the favicon), so it
 // stays small; real logos are a few KB.
-const maxLogoBytes = 512 * 1024
+/** The largest logo, in bytes. */
+export const maxLogoBytes = 512 * 1024
 
 /**
  * Download one operator logo. Only SVG, PNG, WebP and JPEG are kept, capped in

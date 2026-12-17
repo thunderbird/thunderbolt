@@ -6,8 +6,9 @@ import { msg } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import type { FontDownloadStatus } from '@shared/admin-api'
 
-export type FontDownloadStatus = 'pending' | 'failed' | 'retrying'
+export type { FontDownloadStatus }
 
 const statuses = {
   pending: {

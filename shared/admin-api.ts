@@ -8,6 +8,7 @@
  * (`backend/src/identity/admin/api-contract.test.ts`) and the admin screens build on them.
  */
 
+import type { Branding, BrandingLogoFile } from './branding'
 import type { IdentityProviderVendor } from './identity-provider-vendor'
 
 /** An ISO 8601 timestamp, as JSON carries a `Date`. */
@@ -655,4 +656,15 @@ export type AuditEventQuery = PageQuery & {
    * search finds events that match `q` or have one of these actions. The server ignores a code it doesn't record.
    */
   qActions?: AuditAction[]
+}
+
+/** Where a font's Google Fonts download stands; a family with no status is done or not on Google. */
+export type FontDownloadStatus = 'pending' | 'failed' | 'retrying'
+
+/** A stored logo: the served file plus the name and size the upload showed. */
+export type StoredLogo = BrandingLogoFile & { name: string; size: number }
+
+/** Branding as the dashboard stores it: `Branding` with the env-only recipient out and the logo as stored files. */
+export type StoredBranding = Omit<Branding, 'debugTranscriptRecipient' | 'logo'> & {
+  logo?: { light: StoredLogo; dark?: StoredLogo }
 }

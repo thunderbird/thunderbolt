@@ -28,6 +28,14 @@ export const GroupsPage = () => {
   const { page, list, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
   const { limits, error: limitsError, retry: retryLimits } = useUsageLimits()
+  const listFailed = list.items.length === 0 && Boolean(list.error)
+  // One failure, one Try again: the list's error state also re-reads the limits when they failed too.
+  const retryList = () => {
+    list.refetch()
+    if (limitsError) {
+      retryLimits()
+    }
+  }
 
   return (
     <>
@@ -45,12 +53,8 @@ export const GroupsPage = () => {
         }
       >
         {list.isLoading && <ListSkeleton />}
-        {list.error && list.items.length === 0 ? (
-          <ListErrorState error={list.error} onRetry={list.refetch} />
-        ) : (
-          <InlineError error={list.error} />
-        )}
-        {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
+        {listFailed ? <ListErrorState error={list.error} onRetry={retryList} /> : <InlineError error={list.error} />}
+        {limitsError && !listFailed && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {list.items.length > 0 && (
           <ul className="flex flex-col gap-4">
             {list.items.map((group) => (

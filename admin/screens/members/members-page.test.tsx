@@ -310,13 +310,14 @@ describe('MembersPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows an error state with Try again when the members cannot load', async () => {
+  it('shows one error state with Try again when the admin server is unreachable, then recovers the members and their limits', async () => {
+    let reachable = false
     const harness = createAdminTestHarness(
-      ({ path }) => {
-        if (path === 'admin/usage-limits') {
-          return { body: { limits: [] } }
+      (request) => {
+        if (!reachable) {
+          throw new TypeError('Failed to fetch')
         }
-        throw new TypeError('Failed to fetch')
+        return backend(request)
       },
       { initialEntries: ['/admin/members'] },
     )
@@ -324,8 +325,16 @@ describe('MembersPage', () => {
     await flush()
 
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByText('No members yet')).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }),
+    ).toBeInTheDocument()
   })
 
   it('pages through the pending reviews before the members, with one Load more', async () => {

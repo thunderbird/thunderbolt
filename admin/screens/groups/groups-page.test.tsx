@@ -49,11 +49,11 @@ describe('GroupsPage', () => {
     expect(harness.requests.find((request) => request.path === 'admin/groups')?.search.get('limit')).toBe('50')
   })
 
-  it('shows an error state with Try again when the first page cannot load, then recovers', async () => {
+  it('shows one error state with Try again when the admin server is unreachable, then recovers the list and its limits', async () => {
     const respond = groupBackend()
     let reachable = false
     const harness = createAdminTestHarness((request) => {
-      if (!reachable && request.path === 'admin/groups') {
+      if (!reachable) {
         throw new TypeError('Failed to fetch')
       }
       return respond(request)
@@ -69,6 +69,7 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await flush()
     expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Usage limit for Ops: $200.00 / month' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 

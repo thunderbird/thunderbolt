@@ -305,13 +305,20 @@ export const MembersPage = () => {
   const loadError = rows.rows.length === 0 ? state.segmentError : undefined
   // A failed empty list shows as the list's error state, so only the unblock error stays inline.
   const inlineError = loadError ? state.unblock.error : (state.listError ?? state.unblock.error)
+  // One failure, one Try again: the list's error state also re-reads the limits when they failed too.
+  const retryLists = () => {
+    state.refetchLists()
+    if (limitsError) {
+      retryLimits()
+    }
+  }
 
   const body = () => {
     if (state.isLoading) {
       return <ListSkeleton />
     }
     if (loadError) {
-      return <ListErrorState error={loadError} onRetry={state.refetchLists} />
+      return <ListErrorState error={loadError} onRetry={retryLists} />
     }
     if (rows.rows.length === 0) {
       return isNarrowed ? (
@@ -366,7 +373,7 @@ export const MembersPage = () => {
       >
         {state.noLocalAdmin && <BreakGlassBanner />}
         <InlineError error={inlineError} />
-        {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
+        {limitsError && !loadError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}

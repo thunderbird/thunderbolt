@@ -12,4 +12,5 @@ export const adminPaths = {
   models: '/admin/thunderbolt/models',
   signInMethods: '/admin/sign-in-methods',
   auditLog: '/admin/audit-log',
+  branding: '/admin/branding',
 } as const

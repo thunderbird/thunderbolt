@@ -7,14 +7,19 @@ import { Card, CardContent } from './card'
 
 type SectionCardProps = {
   title: string
+  /** A control on the title's row, such as a section's reset button. */
+  action?: ReactNode
   children: ReactNode
   className?: string
 }
 
-export const SectionCard = ({ title, children, className }: SectionCardProps) => {
+export const SectionCard = ({ title, action, children, className }: SectionCardProps) => {
   return (
     <>
-      <h3 className="text-lg font-semibold -mb-2">{title}</h3>
+      <div className="-mb-2 flex items-center justify-between gap-4">
+        <h3 className="text-lg font-semibold">{title}</h3>
+        {action}
+      </div>
       <Card className={className}>
         <CardContent>{children}</CardContent>
       </Card>

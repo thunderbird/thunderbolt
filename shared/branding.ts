@@ -822,6 +822,30 @@ export const toHexColor = (color: string): string | undefined => {
     : undefined
 }
 
+/** A color's alpha from its 4/8-digit hex or the argument after `/` or a fourth comma; NaN for `none`. */
+const parseAlpha = (color: string): number => {
+  if (color.startsWith('#')) {
+    const digits = color.slice(1)
+    const alpha = digits.length === 4 ? digits[3].repeat(2) : digits.slice(6)
+    return alpha ? parseInt(alpha, 16) / 255 : 1
+  }
+  const inner = color.slice(color.indexOf('(') + 1, -1)
+  const alpha = inner.includes('/') ? inner.split('/')[1] : inner.split(',')[3]
+  return alpha?.trim() ? clamp01(fraction(alpha.trim(), 1)) : 1
+}
+
+/**
+ * A validated branding color as sRGB channels plus alpha, each 0..1, for the
+ * color picker; undefined when it can't be evaluated.
+ *
+ * @param color - A color that passed {@link isCssColor}.
+ */
+export const toRgba = (color: string): [number, number, number, number] | undefined => {
+  const rgb = toRgb(color)
+  const alpha = parseAlpha(color)
+  return rgb && Number.isFinite(alpha) ? [...rgb, alpha] : undefined
+}
+
 // The default theme's off-white and ink (`--color-brand-foreground` and
 // `--color-destructive-foreground` in src/index.css); src/lib/branding.test.ts
 // fails when they drift.

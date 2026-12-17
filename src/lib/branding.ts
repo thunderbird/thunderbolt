@@ -43,7 +43,7 @@ const fg = 'var(--color-foreground)'
  * and toward the foreground in dark mode, as the default palette does.
  * Detail panels use the same mix as cards in both modes.
  */
-const derivedSurfaces = (mode: Mode): Partial<Record<SurfaceColorToken, string>> => {
+export const derivedSurfaces = (mode: Mode): Partial<Record<SurfaceColorToken, string>> => {
   const lifted = mode === 'light' ? mix(bg, '#fff', 45) : mix(bg, fg, 7)
   return {
     card: lifted,
@@ -81,7 +81,7 @@ const desaturate = (color: string) => `color-mix(in oklch, ${color} 90%, gray)`
  * the gradient is used — including the bg-clip-text call sites, which
  * `--gradient-brand: none` would leave invisible.
  */
-const brandTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColorToken, string>> => {
+export const brandTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColorToken, string>> => {
   const brandFill = resolveBrandFill(tokens)
   if (!brandFill) {
     return {}
@@ -90,7 +90,7 @@ const brandTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColorTo
   return { brand: fill, 'brand-gradient-start': gradientStart, ...(foreground && { 'brand-foreground': foreground }) }
 }
 
-const primaryTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColorToken, string>> => {
+export const primaryTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColorToken, string>> => {
   if (!tokens.primary) {
     return {}
   }
@@ -101,7 +101,8 @@ const primaryTokens = (tokens: BrandingModeTokens): Partial<Record<BrandingColor
   }
 }
 
-const shadowDefaults = {
+/** What each shadow parameter falls back to once a mode sets any of them. */
+export const shadowDefaults = {
   'shadow-color': 'hsl(0 0% 0%)',
   'shadow-opacity': '0.1',
   'shadow-blur': '3px',

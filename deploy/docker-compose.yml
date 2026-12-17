@@ -39,6 +39,7 @@ services:
       OIDC_CLIENT_SECRET: thunderbolt-enterprise-secret
       BETTER_AUTH_URL: http://localhost:${FRONTEND_PORT:-3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
+      SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set SECRETS_ENCRYPTION_KEY in .env}
       APP_URL: http://localhost:${FRONTEND_PORT:-3000}
       # Includes both the browser-facing IdP origin (issuer host) and the internal
       # discovery host — Better Auth's SSO plugin validates both against trustedOrigins.

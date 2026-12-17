@@ -6,13 +6,47 @@ The provider keys are the exception: they are imported once into the database, a
 
 ## Start here: the minimum
 
-| Variable               | What it is                                                                                                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BETTER_AUTH_SECRET`   | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                                                                     |
-| `DATABASE_URL`         | PostgreSQL connection string.                                                                                                                                                  |
-| One model provider key | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`, imported at the first start that sees it. Without one the deployment-provided models fail on send, and users must add their own key. |
+| Variable                 | What it is                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BETTER_AUTH_SECRET`     | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                                                                     |
+| `SECRETS_ENCRYPTION_KEY` | Seals stored provider keys and SSO client secrets. Base64 of 32 random bytes: `openssl rand -base64 32`. See [Secrets at rest](#secrets-at-rest).                              |
+| `DATABASE_URL`           | PostgreSQL connection string.                                                                                                                                                  |
+| One model provider key   | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`, imported at the first start that sees it. Without one the deployment-provided models fail on send, and users must add their own key. |
 
 Add `POWERSYNC_URL` and `POWERSYNC_JWT_SECRET` if you want conversations to sync between a user's devices. Everything else below has a working default.
+
+## Secrets at rest
+
+Organization provider keys (`org_secret.value`) and each OIDC provider's configuration, client secret included (`sso_provider.oidc_config`), are sealed before they reach the database. Each value gets its own ML-KEM-768 key encapsulation, and the shared secret becomes an AES-256-GCM key. The key pair is derived from `SECRETS_ENCRYPTION_KEY`, so the secrecy of that variable is what protects the values. SAML provider configuration (`saml_config`) holds an issuer, an entry point and a certificate, none of them secret, and is not sealed.
+
+| Variable                  | What it does                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `SECRETS_ENCRYPTION_KEY`  | Required. Seals new values and opens them. Base64 of exactly 32 random bytes: `openssl rand -base64 32`. |
+| `SECRETS_DECRYPTION_KEYS` | Optional, comma-separated, same format. Retired keys that can still open values until they are resealed. |
+
+**What it protects.** A database dump, a backup or a read-only SQL leak shows envelopes, not keys. **What it does not.** Anyone with the variable or with a shell in the running API can read every secret, because the API has to. Back the key up with your database ([Backup and restore](./backup-and-restore.md)). A lost key cannot be recovered and the sealed values cannot be read without it: the API refuses to start until you [clear them](#lost-key).
+
+**Rotate the key.**
+
+1. Add the new key to `SECRETS_DECRYPTION_KEYS`, on both the API and the admin server, and restart every instance. Each one can now open values sealed under either key.
+2. Swap them: the new key in `SECRETS_ENCRYPTION_KEY`, the old one in `SECRETS_DECRYPTION_KEYS`, then restart again. Skipping step 1 leaves instances that still run the old key unable to read what the restarted ones reseal.
+3. At boot, and hourly, the API reseals every value under the new key. Look for `secrets_reencrypted` in the log.
+4. Once a later restart finds nothing left to reseal, remove the old key from `SECRETS_DECRYPTION_KEYS`.
+
+The API refuses to start, naming the column, the row id and the key id, when a stored value is sealed under a key that is in neither variable. If you still have that key, add it to `SECRETS_DECRYPTION_KEYS`. The Pulumi stacks generate the key and have no input for retired keys, so they cannot rotate it yet.
+
+<a id="lost-key"></a>
+
+**If the key is lost.** The sealed values cannot be recovered, and the API will not start while a row sealed under the lost key remains, so the admin screens are unreachable. The error names the key id (`<kid>`). With database access, remove what that key sealed, then start the API with the key you now have:
+
+```sql
+DELETE FROM org_secret WHERE starts_with(value, '$tbs1$<kid>$');
+UPDATE sso_provider SET oidc_config = NULL WHERE starts_with(oidc_config, '$tbs1$<kid>$');
+```
+
+Connections and MCP servers keep their rows and show no key, so an admin enters each key again. A sign-in provider defined by environment variables is rewritten from them at the next start. One an admin created lost its client secret and can't be edited back, so retire it under **Admin → Sign In** and create another; [Removing access](../admin/users-and-access.md#removing-access) says what retiring does to the members it admitted.
+
+**Sign-in tokens are separate.** OAuth access and refresh tokens that Better Auth stores for linked accounts are encrypted with a key derived from `BETTER_AUTH_SECRET`; rotating that secret leaves old ones unreadable, which is harmless. The ID token is stored as issued: a signed JWT with the user's identity claims. Token rows written before this release stay plain until the user next signs in. To upgrade, see [Stored secrets are encrypted](./upgrading.md#stored-secrets-are-encrypted).
 
 ## Core URLs and server
 
@@ -30,7 +64,7 @@ Get `APP_URL` and `BETTER_AUTH_URL` wrong and sign-in redirects land on the wron
 
 ## Admin server
 
-The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
+The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SECRETS_ENCRYPTION_KEY`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
 
 | Variable        | Default | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -201,7 +235,7 @@ Lets users sign in with a passkey, and unlock sync on a new device with it inste
 
 Set a key for each provider you want to fund. The shipped models are listed either way: without the matching key they look selectable and fail when a message is sent. See [Models](./models.md).
 
-These variables seed the deployment's connections and are read only until then. On the first start that sees a provider's key, the API imports the key and URL into a deployment connection, once, and every API worker and replica agrees on one copy. After that the connection is the source of truth and the variable is ignored: change the key, change the URL, or turn the provider off under **Admin → Connections**. A deployment connection can also be removed, and a removed one is never imported again from the variables; add it back under **Admin → Connections** with a key, and it returns with its models. A provider whose variable was never set is imported the first time it is. The keys are stored unencrypted in the database for now, so a database backup holds them (see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys)).
+These variables seed the deployment's connections and are read only until then. On the first start that sees a provider's key, the API imports the key and URL into a deployment connection, once, and every API worker and replica agrees on one copy. After that the connection is the source of truth and the variable is ignored: change the key, change the URL, or turn the provider off under **Admin → Connections**. A deployment connection can also be removed, and a removed one is never imported again from the variables; add it back under **Admin → Connections** with a key, and it returns with its models. A provider whose variable was never set is imported the first time it is. The keys are sealed with `SECRETS_ENCRYPTION_KEY` before they reach the database (see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys)).
 
 Each start compares the variables with what is stored and logs, by name only, never the value:
 
@@ -629,14 +663,16 @@ Several further settings are read when the app is built but are not offered as b
 
 ## Common startup errors
 
-| What it reports                                       | Fix                                                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `BETTER_AUTH_SECRET` is empty                         | Set it. `openssl rand -hex 32`.                                                            |
-| The sync signing secret is shorter than 32 characters | Generate a longer `POWERSYNC_JWT_SECRET`, and update the sync service to match.            |
-| `AUTH_MODE` is not a recognised value                 | Must be `consumer`, `oidc`, or `saml`.                                                     |
-| `MIN_APP_VERSION` is not a version number             | Use a semver string, for example `0.2.0`, or clear it.                                     |
-| `DATABASE_URL` is required with the `postgres` driver | Set a connection string, or set `DATABASE_DRIVER=pglite` for evaluation.                   |
-| The debug transcript URL and key must be set together | Set both `DEBUG_TRANSCRIPT_UPSTREAM_URL` and `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, or neither.  |
-| `ALTCHA_SECRET` must be at least 32 characters        | Generate one with `openssl rand -hex 32`, or leave `CAPTCHA_PROVIDER` unset.               |
-| `BRANDING` must be valid JSON                         | In a `.env` file, wrap the whole value in single quotes; an unquoted `#` starts a comment. |
-| `BRANDING` is invalid, followed by keys               | Correct each listed key; [Branding](#branding) gives what each one accepts.                |
+| What it reports                                               | Fix                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET` is empty                                 | Set it. `openssl rand -hex 32`.                                                                   |
+| `SECRETS_ENCRYPTION_KEY` is missing or not base64 of 32 bytes | Set it. `openssl rand -base64 32`.                                                                |
+| A stored secret is sealed under key `<id>`                    | Put the key that sealed it in `SECRETS_DECRYPTION_KEYS`; see [Secrets at rest](#secrets-at-rest). |
+| The sync signing secret is shorter than 32 characters         | Generate a longer `POWERSYNC_JWT_SECRET`, and update the sync service to match.                   |
+| `AUTH_MODE` is not a recognised value                         | Must be `consumer`, `oidc`, or `saml`.                                                            |
+| `MIN_APP_VERSION` is not a version number                     | Use a semver string, for example `0.2.0`, or clear it.                                            |
+| `DATABASE_URL` is required with the `postgres` driver         | Set a connection string, or set `DATABASE_DRIVER=pglite` for evaluation.                          |
+| The debug transcript URL and key must be set together         | Set both `DEBUG_TRANSCRIPT_UPSTREAM_URL` and `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, or neither.         |
+| `ALTCHA_SECRET` must be at least 32 characters                | Generate one with `openssl rand -hex 32`, or leave `CAPTCHA_PROVIDER` unset.                      |
+| `BRANDING` must be valid JSON                                 | In a `.env` file, wrap the whole value in single quotes; an unquoted `#` starts a comment.        |
+| `BRANDING` is invalid, followed by keys                       | Correct each listed key; [Branding](#branding) gives what each one accepts.                       |

@@ -14,7 +14,7 @@ import type { ErrorHandler } from 'elysia'
 import { isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
- * Write-only org keys. A key is stored in plaintext (no encryption yet), shown only as "set" and its
+ * Write-only org keys. A key is sealed at rest (the `encryptedText` column), shown only as "set" and its
  * last 4, and read only for the URL it was saved for. Nothing here logs, and no error carries the
  * value or the URL.
  */
@@ -87,9 +87,14 @@ export const lastFour = (value: string) => {
  */
 export const importOrgSecret = async (tx: SecretWriter, { value, url }: { value: string; url: string }) => {
   const id = crypto.randomUUID()
-  await tx
-    .insert(orgSecret)
-    .values({ id, orgId: getCurrentOrganizationId(), value, last4: lastFour(value), boundUrl: url, createdBy: null })
+  await tx.insert(orgSecret).values({
+    id,
+    orgId: getCurrentOrganizationId(),
+    value,
+    last4: lastFour(value),
+    boundUrl: url,
+    createdBy: null,
+  })
   return id
 }
 

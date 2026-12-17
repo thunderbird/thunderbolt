@@ -22,6 +22,7 @@ type Secrets = {
   oidcClientSecret: pulumi.Output<string>
   powersyncJwtSecret: pulumi.Output<string>
   betterAuthSecret: pulumi.Output<string>
+  secretsEncryptionKey: pulumi.Output<string>
   powersyncDbPassword: pulumi.Output<string>
   anthropicApiKey: pulumi.Output<string>
   fireworksApiKey: pulumi.Output<string>
@@ -406,6 +407,9 @@ export const createServices = (args: ServiceArgs) => {
     betterAuthSecret: new aws.secretsmanager.Secret(`${name}-better-auth-secret`, {
       tags: { Name: `${name}-better-auth-secret` },
     }),
+    secretsEncryptionKey: new aws.secretsmanager.Secret(`${name}-secrets-encryption-key`, {
+      tags: { Name: `${name}-secrets-encryption-key` },
+    }),
     powersyncJwtSecret: new aws.secretsmanager.Secret(`${name}-powersync-jwt-secret`, {
       tags: { Name: `${name}-powersync-jwt-secret` },
     }),
@@ -444,6 +448,10 @@ export const createServices = (args: ServiceArgs) => {
   new aws.secretsmanager.SecretVersion(`${name}-better-auth-secret-version`, {
     secretId: backendSecrets.betterAuthSecret.id,
     secretString: args.secrets.betterAuthSecret,
+  })
+  new aws.secretsmanager.SecretVersion(`${name}-secrets-encryption-key-version`, {
+    secretId: backendSecrets.secretsEncryptionKey.id,
+    secretString: args.secrets.secretsEncryptionKey,
   })
   new aws.secretsmanager.SecretVersion(`${name}-powersync-jwt-secret-version`, {
     secretId: backendSecrets.powersyncJwtSecret.id,
@@ -484,6 +492,7 @@ export const createServices = (args: ServiceArgs) => {
         Resource: [
           backendSecrets.oidcClientSecret.arn,
           backendSecrets.betterAuthSecret.arn,
+          backendSecrets.secretsEncryptionKey.arn,
           backendSecrets.powersyncJwtSecret.arn,
           backendSecrets.databaseUrl.arn,
           backendSecrets.postgresPassword.arn,
@@ -538,6 +547,7 @@ export const createServices = (args: ServiceArgs) => {
     { name: 'DATABASE_URL', valueFrom: backendSecrets.databaseUrl.arn },
     { name: 'OIDC_CLIENT_SECRET', valueFrom: backendSecrets.oidcClientSecret.arn },
     { name: 'BETTER_AUTH_SECRET', valueFrom: backendSecrets.betterAuthSecret.arn },
+    { name: 'SECRETS_ENCRYPTION_KEY', valueFrom: backendSecrets.secretsEncryptionKey.arn },
     { name: 'POWERSYNC_JWT_SECRET', valueFrom: backendSecrets.powersyncJwtSecret.arn },
     { name: 'ANTHROPIC_API_KEY', valueFrom: backendSecrets.anthropicApiKey.arn },
     { name: 'FIREWORKS_API_KEY', valueFrom: backendSecrets.fireworksApiKey.arn },

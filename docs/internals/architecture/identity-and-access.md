@@ -467,10 +467,18 @@ What this protects, stated honestly:
   routes allow, such as blocking a member or creating an SSO connection, so a responder revokes the
   key and then reviews the audit log for what it did. Revoking it ends the key's own access and nothing it could not create: it can't grant a role,
   change a member's email, issue a key or create SCIM credentials.
-- **Secrets at rest.** An SSO client secret is stored in `sso_provider.oidc_config` in plain text,
-  where the SSO plugin reads it: the env OIDC client secret once `ensureEnvSsoConnection` has
-  written it at boot, and every secret an admin adds. An `org_secret.value` (an org key) is stored in
-  plain text too, with `last4` for display. Anyone who can read the database can read them.
+- **Secrets at rest.** `sso_provider.oidc_config` is sealed whole (client id, client secret and
+  endpoints) by the `encryptedText` column codec, with the same ML-KEM-768 and AES-256-GCM envelope as
+  org keys ([org-resources.md](org-resources.md#secrets)), so the SSO plugin reads plaintext and the
+  database holds an envelope. That covers the env OIDC client secret once `ensureEnvSsoConnection` has
+  written it at boot, and every secret an admin adds. The boot and hourly sweep seals rows an older
+  release wrote. Anyone who holds `SECRETS_ENCRYPTION_KEY` or can run commands in the API's environment
+  can still read them; a database dump alone cannot.
+  Linked-account tokens are separate: Better Auth encrypts `account.access_token` and
+  `account.refresh_token` (`encryptOAuthTokens`) with a key derived from `BETTER_AUTH_SECRET`, and
+  rotating that secret leaves them unreadable, which is harmless because nothing reads them. The
+  `id_token` is stored as issued, a signed JWT with identity claims that Better Auth does not encrypt.
+  Rows written before the option existed stay plain until the user next signs in.
 
 ## Audit
 

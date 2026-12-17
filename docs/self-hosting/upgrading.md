@@ -167,6 +167,15 @@ What changes for you:
 
 Rolling back to an earlier release reads the environment again, so keep the variables set until you no longer need that option.
 
+## Stored secrets are encrypted
+
+The release that encrypts stored secrets needs `SECRETS_ENCRYPTION_KEY`, and the API refuses to start without it. **Set it before you upgrade**: generate one with `openssl rand -base64 32`, put it in `deploy/.env`, the Helm value `backend.secretsEncryptionKeyBase64` or the Pulumi stack, and keep a copy beside your database backups. See [Secrets at rest](./configuration.md#secrets-at-rest).
+
+- On its first start the API seals every organization provider key and OIDC provider configuration that an older release stored in plain text. Nothing changes for users.
+- **Stop the old API and admin server before the new ones start.** An older instance still serving during a rolling upgrade reads a sealed value as if it were the key or client secret, so its provider calls and SSO sign-ins fail until it is replaced. Docker Compose already replaces containers rather than overlapping them. On Kubernetes, run `kubectl -n thunderbolt scale deployment backend admin --replicas=0` before `helm upgrade`, which scales them back up.
+- **Do not roll back past this release.** An earlier release reads a sealed value as if it were the key or client secret, so provider calls and SSO sign-in fail until you restore a database backup taken before the upgrade.
+- OAuth access and refresh tokens for linked accounts are now encrypted by Better Auth. Existing rows stay plain until the user next signs in.
+
 ## Order of upgrade
 
 Within a single version, apply in this order:
@@ -313,6 +322,8 @@ helm rollback thunderbolt <revision> -n thunderbolt
 pulumi config set version 0.1.132 -s <stack-name>
 pulumi up -s <stack-name>
 ```
+
+> Don't roll back past the release that encrypts stored secrets (see [Stored secrets are encrypted](#stored-secrets-are-encrypted)) without also restoring a pre-upgrade database backup.
 
 > Check whether the release you are leaving included a migration. If it did, restore the database from your pre-upgrade backup at the same time, or the older API meets a schema it does not expect.
 

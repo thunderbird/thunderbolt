@@ -5,6 +5,8 @@
 const COMMANDS: &[&str] = &[
     "capabilities",
     "create",
+    "create_artifact",
+    "measure",
     "present",
     "navigate",
     "action",

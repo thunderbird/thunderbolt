@@ -43,6 +43,13 @@ describe('PermissionDialog', () => {
     expect(screen.getByText(/\/etc\/passwd:1/)).toBeInTheDocument()
   })
 
+  it('takes focus on mount so the first Tab lands on a button, without answering on Enter', () => {
+    render(<PermissionDialog {...defaultHandlers} request={baseRequest} />)
+    const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(dialog)
+    expect(dialog.getAttribute('aria-labelledby')).toBe(screen.getByText('Read /etc/passwd').id)
+  })
+
   it('renders complete raw tool input as inert, scrollable text', () => {
     const hiddenTail = `; ${'x'.repeat(500)}; rm -rf /`
     const rawInput = { command: `echo '<img src=x onerror="pwned">'${hiddenTail}`, timeout: 1_000 }

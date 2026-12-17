@@ -19,6 +19,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "install_thunderbolt_cli",
     "retry_webview_after_crash",
     "browser_create",
+    "browser_create_artifact",
+    "browser_artifact_metrics",
     "browser_present",
     "browser_set_visibility",
     "browser_navigate",

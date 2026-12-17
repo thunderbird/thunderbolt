@@ -26,11 +26,20 @@ struct BrowserMetadata {
     url: String,
     title: String,
     is_loading: bool,
+    /// An artifact is a fixed, offline document: it is never navigated and never shares the browser profile.
+    artifact: bool,
     control_lock: Arc<tokio::sync::Mutex<()>>,
     operations: Arc<crate::browser_operation::BrowserOperations>,
 }
 
 impl BrowserMetadata {
+    fn artifact_loaded(&mut self, event: PageLoadEvent) {
+        self.is_loading = matches!(event, PageLoadEvent::Started);
+        if self.is_loading {
+            self.operations.cancel_all();
+        }
+    }
+
     fn page_loaded(&mut self, url: &Url, event: PageLoadEvent) {
         self.url = url.to_string();
         self.is_loading = matches!(event, PageLoadEvent::Started);
@@ -84,6 +93,12 @@ pub enum BrowserAction {
     Reload,
     Stop,
 }
+
+/// What a page's address reads as while it is a fixed document rather than a site.
+const ARTIFACT_URL: &str = "about:srcdoc";
+/// Not exactly `about:blank`: WebKit sends no navigation callbacks for the initial empty document, and wry holds every
+/// `eval` until the first one, so the host could never read an artifact.
+const ARTIFACT_DOCUMENT_URL: &str = "about:blank?artifact";
 
 fn allowed_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
@@ -233,6 +248,59 @@ pub async fn browser_create(
 ) -> Result<(), String> {
     authorize(&webview, &label)?;
     let url = parse_initial_url(&url)?;
+    create_tab(webview, registry, label, url, bounds, hidden, None).await
+}
+
+/// Largest wrapped document the command accepts: the page schema's 2 MiB plus the harness and drivers.
+pub const MAX_ARTIFACT_HTML_BYTES: usize = 3_145_728;
+
+/// A `data:` URL needs Tauri's `webview-data-url` feature, which also rewrites the document under the app's CSP. App
+/// URI protocols are omitted from webviews without the native API. So the webview opens a blank page and this script
+/// writes the document into it once it commits, before any of the document's own scripts can run.
+fn artifact_script(html: &str) -> Result<String, String> {
+    if html.len() > MAX_ARTIFACT_HTML_BYTES {
+        return Err("This artifact is too large for a native page".into());
+    }
+    let document = serde_json::to_string(html).map_err(|error| error.to_string())?;
+    Ok(format!(
+        "document.open();document.write({document});document.close();"
+    ))
+}
+
+/// Opens model-authored HTML offline: no IPC, no navigation, no popups, no permissions, and its own private session.
+#[tauri::command]
+pub async fn browser_create_artifact(
+    webview: Webview,
+    registry: State<'_, BrowserRegistry>,
+    label: String,
+    html: String,
+    bounds: BrowserBounds,
+    hidden: bool,
+) -> Result<(), String> {
+    authorize(&webview, &label)?;
+    let script = artifact_script(&html)?;
+    create_tab(
+        webview,
+        registry,
+        label,
+        Url::parse(ARTIFACT_DOCUMENT_URL).map_err(|error| error.to_string())?,
+        bounds,
+        hidden,
+        Some(script),
+    )
+    .await
+}
+
+async fn create_tab(
+    webview: Webview,
+    registry: State<'_, BrowserRegistry>,
+    label: String,
+    url: Url,
+    bounds: BrowserBounds,
+    hidden: bool,
+    artifact_script: Option<String>,
+) -> Result<(), String> {
+    let artifact = artifact_script.is_some();
     if !bounds.is_valid() {
         return Err("Browser bounds must be finite with a positive size".into());
     }
@@ -244,9 +312,14 @@ pub async fn browser_create(
     }
     let metadata = Arc::new(Mutex::new(BrowserMetadata {
         document_generation: generation,
-        url: url.to_string(),
+        url: if artifact {
+            ARTIFACT_URL.into()
+        } else {
+            url.to_string()
+        },
         title: String::new(),
         is_loading: true,
+        artifact,
         ..Default::default()
     }));
     {
@@ -263,11 +336,31 @@ pub async fn browser_create(
         .disable_native_api()
         .incognito(true)
         .focused(false)
-        .on_navigation(allowed_navigation)
-        .on_permission_request(|_, _| PermissionResponse::Default)
+        // An artifact sits over the app's own surface like its iframe did, so a page with no background shows that
+        // surface instead of the engine's opaque white.
+        .transparent(artifact)
+        .on_navigation(move |target| {
+            if artifact {
+                // Links, redirects and `location =` can only leave the document for an empty page.
+                target.as_str() == ARTIFACT_DOCUMENT_URL
+            } else {
+                allowed_navigation(target)
+            }
+        })
+        .on_permission_request(move |_, _| {
+            if artifact {
+                PermissionResponse::Deny
+            } else {
+                PermissionResponse::Default
+            }
+        })
         .on_page_load(move |_, payload| {
             if let Ok(mut state) = load_metadata.lock() {
-                state.page_loaded(payload.url(), payload.event());
+                if artifact {
+                    state.artifact_loaded(payload.event());
+                } else {
+                    state.page_loaded(payload.url(), payload.event());
+                }
             }
         })
         .on_document_title_changed(move |_, title| {
@@ -277,7 +370,7 @@ pub async fn browser_create(
         })
         .on_new_window(move |url, _| {
             // The trusted app creates a managed tab; remote pages never receive new IPC access.
-            if allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
+            if !artifact && allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
                 let app = popup_app.clone();
                 let label = popup_label.clone();
                 // Allow WebKit to finish rejecting the unmanaged window before creating its tab.
@@ -299,17 +392,30 @@ pub async fn browser_create(
             }
             NewWindowResponse::Deny
         });
-    let existing = registry
-        .entries
-        .lock()
-        .map_err(|error| error.to_string())?
-        .keys()
-        .filter(|candidate| *candidate != &label)
-        .find_map(|label| webview.get_webview(label));
-    let result = create_browser(&webview, builder, existing, bounds).await;
+    // A browser tab adopts the browser's shared private session; an artifact never joins it.
+    let existing = if artifact {
+        None
+    } else {
+        registry
+            .entries
+            .lock()
+            .map_err(|error| error.to_string())?
+            .iter()
+            .filter(|(candidate, entry)| {
+                *candidate != &label && entry.lock().is_ok_and(|entry| !entry.artifact)
+            })
+            .find_map(|(label, _)| webview.get_webview(label))
+    };
+    let result = create_browser(&webview, builder, existing, bounds, artifact).await;
     match result {
         Ok(browser) => {
             let initialized: Result<(), String> = async {
+                if let Some(script) = &artifact_script {
+                    // Queued until the page commits: a document written any earlier is cleared when the load finishes.
+                    browser
+                        .eval(script.as_str())
+                        .map_err(|error| error.to_string())?;
+                }
                 #[cfg(target_os = "macos")]
                 crate::browser_focus_macos::protect_tab(&browser).await?;
                 if hidden {
@@ -344,20 +450,29 @@ pub async fn browser_create(
 }
 
 /// Shares one browser-only private session while keeping every tab's page and history independent.
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 async fn create_browser(
     caller: &Webview,
     builder: WebviewBuilder<tauri::Wry>,
     existing: Option<Webview>,
     bounds: BrowserBounds,
+    artifact: bool,
 ) -> Result<Webview, String> {
+    // `transparent` alone leaves the engine's own opaque canvas under the page, which flashes before first paint.
+    let builder = if artifact {
+        builder.background_color(tauri::window::Color(0, 0, 0, 0))
+    } else {
+        builder
+    };
     #[cfg(target_os = "windows")]
+    // Without its own directory an artifact would fall back to the main app's WebView2 profile.
     let builder = builder.data_directory(
         caller
             .app_handle()
             .path()
             .app_local_data_dir()
             .map_err(|error| error.to_string())?
-            .join("browser"),
+            .join(if artifact { "artifacts" } else { "browser" }),
     );
     let builder = match existing {
         Some(existing) => {
@@ -408,12 +523,40 @@ fn shared_session(
 }
 
 #[tauri::command]
-pub async fn browser_navigate(webview: Webview, label: String, url: String) -> Result<(), String> {
+pub async fn browser_navigate(
+    webview: Webview,
+    registry: State<'_, BrowserRegistry>,
+    label: String,
+    url: String,
+) -> Result<(), String> {
     let url = parse_url(&url)?;
     let browser = browser(&webview, &label)?;
+    reject_artifact(&registry, &label)?;
     #[cfg(target_os = "macos")]
     crate::browser_focus_macos::protect_tab(&browser).await?;
     with_native(&browser, move |native| native_navigate(native, url)).await
+}
+
+fn is_artifact(registry: &BrowserRegistry, label: &str) -> Result<bool, String> {
+    Ok(metadata(registry, label)?
+        .lock()
+        .map_err(|error| error.to_string())?
+        .artifact)
+}
+
+/// An artifact is one fixed document: there is nothing to navigate, reload or step back through.
+fn reject_artifact(registry: &BrowserRegistry, label: &str) -> Result<(), String> {
+    if is_artifact(registry, label)? {
+        return Err("An artifact cannot be navigated".into());
+    }
+    Ok(())
+}
+
+fn reject_unless_artifact(registry: &BrowserRegistry, label: &str) -> Result<(), String> {
+    if !is_artifact(registry, label)? {
+        return Err("Only artifacts report document metrics".into());
+    }
+    Ok(())
 }
 
 /// Execute platform operations on the native UI thread without blocking the async command.
@@ -438,6 +581,7 @@ pub async fn browser_action(
     action: BrowserAction,
 ) -> Result<(), String> {
     let browser = browser(&webview, &label)?;
+    reject_artifact(&registry, &label)?;
     #[cfg(target_os = "macos")]
     crate::browser_focus_macos::protect_tab(&browser).await?;
     with_native(&browser, move |native| native_action(native, action)).await?;
@@ -457,7 +601,13 @@ pub async fn browser_get_state(
     label: String,
 ) -> Result<BrowserState, String> {
     let browser = browser(&webview, &label)?;
-    let url = browser_url(&browser).await?;
+    let metadata = metadata(&registry, &label)?;
+    let artifact = metadata.lock().map_err(|error| error.to_string())?.artifact;
+    let url = if artifact {
+        None
+    } else {
+        browser_url(&browser).await?
+    };
     let (can_go_back, can_go_forward, native_loading) = with_native(&browser, native_state).await?;
     let favicon_urls = match url.as_deref() {
         Some(url) if url.starts_with("https://") || url.starts_with("http://") => {
@@ -465,7 +615,6 @@ pub async fn browser_get_state(
         }
         _ => Vec::new(),
     };
-    let metadata = metadata(&registry, &label)?;
     let metadata = metadata.lock().map_err(|error| error.to_string())?;
     Ok(BrowserState {
         url: url.unwrap_or_else(|| metadata.url.clone()),
@@ -475,6 +624,36 @@ pub async fn browser_get_state(
         can_go_back,
         can_go_forward,
     })
+}
+
+/// Reads what the iframe harness would have reported (laid-out height, first runtime error) from the document itself.
+/// The probe answers with a string, so nothing the page defines reaches the engine's result serializer.
+#[tauri::command]
+pub async fn browser_artifact_metrics(
+    webview: Webview,
+    registry: State<'_, BrowserRegistry>,
+    label: String,
+) -> Result<String, String> {
+    let browser = browser(&webview, &label)?;
+    reject_unless_artifact(&registry, &label)?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let send = Mutex::new(Some(send));
+    browser
+        .eval_with_callback(
+            include_str!("../../src/artifacts/native-metrics.js"),
+            move |result| {
+                if let Some(send) = send.lock().ok().and_then(|mut send| send.take()) {
+                    let _ = send.send(result);
+                }
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    let raw = tokio::time::timeout(std::time::Duration::from_millis(500), receive)
+        .await
+        .map_err(|_| "The artifact did not answer".to_string())?
+        .map_err(|error| error.to_string())?;
+    // The engine hands back the probe's string JSON-encoded.
+    serde_json::from_str::<String>(&raw).map_err(|error| error.to_string())
 }
 
 /// Read declared icons across all three engines without installing remote IPC or fetching page HTML again.
@@ -706,6 +885,14 @@ fn native_action(native: PlatformWebview, action: BrowserAction) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifacts_are_written_as_one_escaped_document_within_the_size_cap() {
+        let script = artifact_script("<p>\"</script></p>").unwrap();
+        assert!(script.starts_with("document.open();document.write(\"<p>"));
+        assert!(script.ends_with("document.close();"));
+        assert!(artifact_script(&"x".repeat(MAX_ARTIFACT_HTML_BYTES + 1)).is_err());
+    }
 
     #[test]
     fn document_navigation_revokes_prepared_input_but_load_completion_does_not() {

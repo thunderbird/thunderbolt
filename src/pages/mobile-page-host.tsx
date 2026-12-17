@@ -8,6 +8,7 @@ import { mobilePage, measureMobilePage } from './adapters/mobile-page'
 import { pageController } from './page-controller'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
+import { applyArtifactMetrics, artifactAddress, shouldReadArtifact, watchArtifactMetrics } from './native-artifact'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
 
 const capabilities = {
@@ -21,16 +22,39 @@ const capabilities = {
 } as const
 
 /** Own one mobile webview for a session, independent of its inline/sidebar/expanded placement. */
-export const MobilePageHost = ({ session, visible }: { session: PageSession; visible: boolean }) => {
+export const MobilePageHost = ({
+  session,
+  visible,
+  artifact,
+  onUnavailable,
+}: {
+  session: PageSession
+  visible: boolean
+  /** The wrapped document when this session is an artifact, else null. */
+  artifact: string | null
+  /** The native view could not be created, so the sandboxed iframe should render the page instead. */
+  onUnavailable: () => void
+}) => {
   const viewport = useRef<HTMLDivElement>(null)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const updatePresentation = useRef<(() => void) | null>(null)
+  // Moving between placements must never recreate the native view, so the effect reads this rather than depending on it.
+  const presentationRef = useRef(session.presentation)
+  presentationRef.current = session.presentation
   const source = session.page.source
   const initialUrl = source.kind === 'url' ? source.url : null
+  const onUnavailableRef = useRef(onUnavailable)
+  onUnavailableRef.current = onUnavailable
 
   useEffect(() => {
-    if (!initialUrl || !viewport.current) {
+    const opening =
+      artifact !== null
+        ? ({ kind: 'artifact', html: artifact } as const)
+        : initialUrl !== null
+          ? ({ kind: 'url', url: initialUrl } as const)
+          : null
+    if (!opening || !viewport.current) {
       usePageStore.getState().update(session.id, { error: 'Local apps are available on their owning desktop device.' })
       return
     }
@@ -43,6 +67,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
     let frame: number | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let unregister: (() => void) | undefined
+    let stopMetrics: (() => void) | undefined
     let unlisten: (() => void) | undefined
     let presentation = Promise.resolve()
     const report = (error: unknown) => {
@@ -131,14 +156,16 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
           return
         }
         unlisten = off
-        await mobilePage.create(label, initialUrl, measureMobilePage(element), true)
+        await (opening.kind === 'artifact'
+          ? mobilePage.createArtifact(label, opening.html, measureMobilePage(element), true)
+          : mobilePage.create(label, opening.url, measureMobilePage(element), true))
         created = true
         if (!active) {
           await mobilePage.close(label)
           return
         }
         unregister = pageController.register(session.id, {
-          capabilities,
+          capabilities: artifact === null ? capabilities : { ...capabilities, navigate: false },
           present: async (signal) => {
             await waitForPagePresentation(session.id, signal)
             signal?.throwIfAborted()
@@ -155,7 +182,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
             signal?.throwIfAborted()
             const result = await mobilePage.snapshot(label)
             signal?.throwIfAborted()
-            return result
+            return artifact === null ? result : { ...result, url: artifactAddress }
           },
           navigate: async (navigation, signal) => {
             signal?.throwIfAborted()
@@ -168,11 +195,34 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
             await refresh()
           },
           picker: (enabled, requestId) => mobilePage.setPicker(label, enabled, requestId),
-          pollPicker: (requestId) => mobilePage.pollPicker(label, requestId),
+          pollPicker: async (requestId) => {
+            const pick = await mobilePage.pollPicker(label, requestId)
+            return artifact !== null && pick && typeof pick === 'object' && 'url' in pick
+              ? { ...pick, url: artifactAddress }
+              : pick
+          },
         })
-        present()
+        // A new view is sized by its first present, and a page laid out before that (a `100vh` layout above all) reads
+        // as whatever the view happened to be. Reading starts once it has its real size.
+        await present()
+        if (!active) {
+          return
+        }
+        // The iframe harness reports its own height and errors; a native document is read while it is on screen.
+        if (artifact !== null) {
+          stopMetrics = watchArtifactMetrics(
+            () => mobilePage.measure(label),
+            (metrics) => applyArtifactMetrics(session.id, metrics, presentationRef.current === 'inline'),
+            () => shouldReadArtifact(session.id, visibleRef.current),
+          )
+        }
         await poll()
       } catch (error) {
+        // Before the view exists the iframe can still render the artifact, as it did before native views.
+        if (artifact !== null && !created) {
+          onUnavailableRef.current()
+          return
+        }
         report(error)
       }
     }
@@ -180,6 +230,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
     return () => {
       active = false
       unregister?.()
+      stopMetrics?.()
       unlisten?.()
       if (frame !== undefined) {
         cancelAnimationFrame(frame)
@@ -196,7 +247,7 @@ export const MobilePageHost = ({ session, visible }: { session: PageSession; vis
         void mobilePage.close(label).catch(console.error)
       }
     }
-  }, [session.id, initialUrl])
+  }, [session.id, initialUrl, artifact])
 
   useEffect(() => {
     updatePresentation.current?.()

@@ -88,6 +88,7 @@ test('a sign-in names its person once, with a readable client and the IP', async
   await page.goto('/admin/audit-log')
   await openFilters(page)
   await pick(page, 'Action', 'Signed in')
+  await expect(page).toHaveURL(/[?&]action=auth\.sign_in/)
   await page.getByRole('combobox', { name: 'Actor' }).click()
   await page.getByPlaceholder('Search by name or email').fill(member.email)
   await page.getByRole('option').filter({ hasText: member.email }).click()

@@ -71,7 +71,7 @@ const secretRequired = () =>
   new APIError('UNPROCESSABLE_ENTITY', { message: 'This provider needs a key', code: 'ORG_SECRET_REQUIRED' })
 
 /** A 404 `ORG_CONNECTION_NOT_FOUND`. */
-const connectionNotFound = () =>
+export const connectionNotFound = () =>
   new APIError('NOT_FOUND', { message: 'Connection not found', code: 'ORG_CONNECTION_NOT_FOUND' })
 
 const liveConnection = (id: string) =>
@@ -82,7 +82,7 @@ const liveConnection = (id: string) =>
   )
 
 /** A live connection, or a 404. In a transaction, `forUpdate` locks the row until it ends. */
-const findConnection = async (database: QueryableDatabase, id: string, { forUpdate = false } = {}) => {
+export const findConnection = async (database: QueryableDatabase, id: string, { forUpdate = false } = {}) => {
   const query = database.select().from(orgProviderConnection).where(liveConnection(id))
   const [row] = forUpdate ? await query.for('update') : await query
   if (!row) {
@@ -413,6 +413,34 @@ const isShownOrgUrl = (expectedUrl: string, storedUrl: string) =>
   isStoredOrgUrl(expectedUrl, storedUrl) || expectedUrl === maskOrgUrlCredentials(storedUrl)
 
 /**
+ * Turn off every live model on a connection that is being turned off, each audited like any model edit. Turning
+ * the connection back on leaves them off: the admin turns each model on again.
+ */
+const turnOffConnectionModels = async (tx: QueryableDatabase, connectionId: string, actorId: string) => {
+  const turnedOff = await tx
+    .update(orgModel)
+    .set({ enabled: false })
+    .where(
+      and(
+        eq(orgModel.orgId, getCurrentOrganizationId()),
+        eq(orgModel.providerConnectionId, connectionId),
+        eq(orgModel.enabled, true),
+        isNull(orgModel.deletedAt),
+      ),
+    )
+    .returning()
+  for (const { id } of turnedOff) {
+    await insertAuditEvent(tx, {
+      action: 'org_model.updated',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_model', id },
+      changes: { enabled: { from: true, to: false } },
+    })
+  }
+}
+
+/**
  * Rename, toggle, repoint or rekey a connection. Changing the URL without a new key (or, for
  * `custom`, clearing it) is a 409 `ORG_SECRET_URL_CHANGED`, recorded as a denied attempt. A change
  * that changes nothing writes nothing.
@@ -487,6 +515,9 @@ export const updateOrgProviderConnection = (
           target: { type: 'org_connection', id },
           changes,
         })
+        if (changes.enabled?.to === false) {
+          await turnOffConnectionModels(tx, id, actorId)
+        }
       })
       return getOrgProviderConnection(database, id)
     },

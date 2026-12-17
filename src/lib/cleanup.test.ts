@@ -62,6 +62,7 @@ const startOtari = async (exchange: typeof exchangeOtariCode = async () => 'toke
 }
 import { attestationStore } from '@/attestation/store'
 import { startTransferJob } from './transfer-job'
+import { useConfigStore } from '@/api/config-store'
 
 describe('clearLocalData', () => {
   const llava = { provider: 'custom', model: 'llava', url: 'http://localhost:11434/v1', vendor: null } as const
@@ -82,6 +83,14 @@ describe('clearLocalData', () => {
     clearImageSupportCache()
     // Bun shares one process across test files; don't leak these spies.
     mock.restore()
+  })
+
+  it('drops the cached config models payload, which belongs to the outgoing account', async () => {
+    useConfigStore.setState({
+      config: { defaults: { models: { version: 2, defaultModelId: 'a', data: [], imageSupport: {} } } },
+    })
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(useConfigStore.getState().config.defaults).toBeUndefined()
   })
 
   it('invalidates key operations before waiting for adapter disposal', async () => {

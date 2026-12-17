@@ -56,6 +56,7 @@ import { getLocalSetting } from '@/stores/local-settings-store'
 import { hydrateAttachmentsAsFileParts } from '@/lib/attachments'
 import { hydrateQuotesAsText } from '@/lib/quotes'
 import { appVersionHeader } from '@/lib/app-version'
+import { inferenceModelIdHeader } from '@shared/inference-usage'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { handleSessionRejected } from '@/lib/session-rejected'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -154,6 +155,23 @@ export const withAppVersionHeader = (base: typeof fetch): typeof fetch => {
     handleAppVersionUnsupported(response.status)
     await handleSessionRejected(response)
     return response
+  }
+  wrapped.preconnect = base.preconnect
+  return wrapped
+}
+
+/**
+ * Wrap a fetch so every request names the model row it is for, which the backend resolves before the
+ * body's `model`. Only for managed calls: it must never reach an external upstream.
+ */
+const withModelIdHeader = (base: typeof fetch, modelId: string | undefined): typeof fetch => {
+  if (!modelId) {
+    return base
+  }
+  const wrapped: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    headers.set(inferenceModelIdHeader, modelId)
+    return base(input, { ...init, headers })
   }
   wrapped.preconnect = base.preconnect
   return wrapped
@@ -422,7 +440,7 @@ export type OpenAiCompatConnection = {
  * @returns the connection, or `null` when unsupported/unconfigured
  */
 export const resolveOpenAiCompatConnection = (
-  modelConfig: Pick<Model, 'provider' | 'apiKey' | 'url'>,
+  modelConfig: Pick<Model, 'provider' | 'apiKey' | 'url'> & { id?: string },
   getProxyFetch: () => FetchFn,
   backendFetch: FetchFn = fetch,
 ): OpenAiCompatConnection | null => {
@@ -448,7 +466,10 @@ export const resolveOpenAiCompatConnection = (
         },
         { preconnect: backendFetch.preconnect },
       )
-      const providerFetch: FetchFn = withAppVersionHeader(sso ? ssoFetch : backendFetch)
+      const providerFetch: FetchFn = withModelIdHeader(
+        withAppVersionHeader(sso ? ssoFetch : backendFetch),
+        modelConfig.id,
+      )
       return { baseURL: cloudUrl, apiKey: token, fetch: providerFetch }
     }
     case 'openai':

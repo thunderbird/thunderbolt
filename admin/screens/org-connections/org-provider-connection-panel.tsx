@@ -114,6 +114,7 @@ const OrgProviderConnectionView = ({
     onSuccess: async () => {
       setIsRemovingKey(false)
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.catalogs })
     },
   })
   const outcome = providerTestMutationOutcome(i18n, test, connection.provider === 'custom')

@@ -5,7 +5,8 @@
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { OrgProviderConnection } from '@shared/org-connections'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
+import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, type FakeRequest, flush } from '../../test-utils'
 import { useOrgDeploymentConnectionForm } from './use-org-deployment-connection-form'
 
@@ -59,6 +60,15 @@ describe('useOrgDeploymentConnectionForm', () => {
       }),
     ])
     expect(onSaved).toHaveBeenCalledWith('conn-anthropic')
+  })
+
+  it('drops every cached model catalog when a connection is saved', async () => {
+    const { result, harness } = renderForm(anthropic)
+    const invalidate = spyOn(harness.queryClient, 'invalidateQueries')
+    type(result, 'apiKey', 'sk-ant-rotated-0000')
+    act(() => result.current.state.submit())
+    await flush()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: adminQueryKeys.orgModels.catalogs })
   })
 
   it('sends a changed URL with the key it needs', async () => {

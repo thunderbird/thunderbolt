@@ -43,6 +43,7 @@ import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
 import { createDeploymentConnectionReader } from '@/org/deployment-connections'
 import { importDeploymentProviders } from '@/org/deployment-import'
+import { seedOrgModels } from '@/org/seed-models'
 import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
@@ -57,7 +58,7 @@ import { createWaitlistRoutes } from '@/waitlist/routes'
 import { createAccountRoutes } from '@/api/account'
 import { createAgentsRoutes } from '@/agents'
 import { createHaystackRoutes } from '@/haystack'
-import { createHostedAgentRoutes } from '@/hosted-agent/routes'
+import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
 import { createSafeFetch } from '@/utils/url-validation'
@@ -132,7 +133,7 @@ export const createApp = async (deps?: AppDeps) => {
   const auth = deps?.auth ?? createdAuth
 
   const appLogger = createStandaloneLogger(settings)
-  const deploymentConnections = createDeploymentConnectionReader(database, appLogger)
+  const deploymentConnections = deps?.deploymentConnections ?? createDeploymentConnectionReader(database, appLogger)
 
   // Build the production observability recorder unless tests injected their own.
   // Proxy events go to Pino + OTel only — not PostHog (proxy traffic is infra
@@ -162,7 +163,7 @@ export const createApp = async (deps?: AppDeps) => {
       )
       // Mount route groups
       .use(createMainRoutes(auth, fetchFn))
-      .use(createHealthRoutes({ settings, database, fetchFn, logger: appLogger }))
+      .use(createHealthRoutes({ settings, database, deploymentConnections, fetchFn, logger: appLogger }))
       .use(createGoogleAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createMicrosoftAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createOidcConfigRoutes())
@@ -220,7 +221,9 @@ export const createApp = async (deps?: AppDeps) => {
         createInferenceRoutes({
           auth,
           database,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
+          dnsLookup: deps?.dnsLookup,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
@@ -230,12 +233,13 @@ export const createApp = async (deps?: AppDeps) => {
           auth,
           database,
           settings,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
       )
-      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets))
+      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets, database, auth))
       .use(
         createDebugTranscriptsRoutes({
           auth,
@@ -316,6 +320,8 @@ const startServer = async () => {
     await ensureImplicitOrganization(bootDb)
     await ensureEnvSsoConnection(bootDb, settings)
     await importDeploymentProviders(bootDb, settings, log)
+    await seedOrgModels(bootDb)
+    await assertHostedAgentProvider(bootDb, settings)
     const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 
     // Downloads the operator's fonts and logos before the server takes traffic, so

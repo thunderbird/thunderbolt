@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { msg } from '@lingui/core/macro'
-import { BookOpen, Bot, Boxes, KeyRound, Plug, ScrollText, Users } from 'lucide-react'
+import { BookOpen, Bot, Boxes, Cpu, KeyRound, Plug, ScrollText, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
@@ -33,6 +33,7 @@ export const adminNavGroups = (appName: string): SectionNavGroup[] => [
     items: [
       { path: adminPaths.skills, label: msg`Skills`, icon: BookOpen },
       { path: adminPaths.connections, label: msg`Connections`, icon: Plug },
+      { path: adminPaths.models, label: msg`Models`, icon: Cpu },
     ],
   },
   {

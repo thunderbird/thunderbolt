@@ -6,6 +6,7 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
+import { teamModel } from '../org-models/org-model-fixtures'
 import { useThunderboltAgentPanelState } from './use-thunderbolt-agent-panel-state'
 
 const skill = (slug: string, enabled: boolean) => ({ id: slug, name: slug, enabled })
@@ -17,6 +18,17 @@ const backend = (request: FakeRequest) => {
   if (request.path === 'admin/org-mcp-servers') {
     return { body: { items: [server('s1', true), server('s2', false)] } }
   }
+  if (request.path === 'admin/org-models') {
+    return {
+      body: {
+        items: [
+          teamModel,
+          { ...teamModel, id: 'm2', enabled: false },
+          { ...teamModel, id: 'm3', connectionEnabled: false },
+        ],
+      },
+    }
+  }
   return { body: { items: [] } }
 }
 
@@ -24,12 +36,12 @@ describe('useThunderboltAgentPanelState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
-  it('counts only what members receive: enabled skills and servers', async () => {
+  it('counts only what members receive: enabled skills, servers, and models whose connection is on, from the one list', async () => {
     const harness = createAdminTestHarness(backend)
     const { result } = renderHook(() => useThunderboltAgentPanelState(), { wrapper: harness.wrapper })
-    expect(result.current).toEqual({ skillCount: undefined, mcpServerCount: undefined })
+    expect(result.current).toEqual({ skillCount: undefined, mcpServerCount: undefined, modelCount: undefined })
     await flush()
 
-    expect(result.current).toEqual({ skillCount: 2, mcpServerCount: 1 })
+    expect(result.current).toEqual({ skillCount: 2, mcpServerCount: 1, modelCount: 1 })
   })
 })

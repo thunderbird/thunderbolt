@@ -172,6 +172,56 @@ describe('org provider connections', () => {
     expect(logged).not.toContain('wxyz')
   })
 
+  it('turning a connection off turns off its live models only, and turning it on leaves them off', async () => {
+    const { id } = await createOpenAi()
+    const other = await createOrgProviderConnection(
+      db,
+      { provider: 'anthropic', name: 'Anthropic', apiKey: key, actorId },
+      deps,
+    )
+    const orgId = getCurrentOrganizationId()
+    const past = new Date('2020-01-01')
+    await db.insert(orgModel).values([
+      { id: 'on-1', orgId, providerConnectionId: id, name: 'On 1', model: 'm1', updatedAt: past },
+      {
+        id: 'on-2',
+        orgId,
+        providerConnectionId: id,
+        origin: 'deployment',
+        catalogModel: 'cat-2',
+        name: 'On 2',
+        model: 'm2',
+        updatedAt: past,
+      },
+      { id: 'was-off', orgId, providerConnectionId: id, name: 'Off', model: 'm3', enabled: false, updatedAt: past },
+      { id: 'gone', orgId, providerConnectionId: id, name: 'Gone', model: 'm4', deletedAt: past, updatedAt: past },
+      { id: 'elsewhere', orgId, providerConnectionId: other.id, name: 'Else', model: 'm5', updatedAt: past },
+    ])
+    const state = async () =>
+      Object.fromEntries(
+        (await db.select().from(orgModel)).map((row) => [
+          row.id,
+          { enabled: row.enabled, moved: row.updatedAt > past },
+        ]),
+      )
+
+    await updateOrgProviderConnection(db, { id, enabled: false, actorId }, deps)
+    expect(await state()).toEqual({
+      'on-1': { enabled: false, moved: true },
+      'on-2': { enabled: false, moved: true },
+      'was-off': { enabled: false, moved: false },
+      gone: { enabled: true, moved: false },
+      elsewhere: { enabled: true, moved: false },
+    })
+    const audited = await db.select().from(auditEvent).where(eq(auditEvent.action, 'org_model.updated'))
+    expect(audited.map((event) => event.targetId).sort()).toEqual(['on-1', 'on-2'])
+    expect(audited[0].changes).toEqual({ enabled: { from: true, to: false } })
+
+    await updateOrgProviderConnection(db, { id, enabled: true, actorId }, deps)
+    expect((await state())['on-1']).toEqual({ enabled: false, moved: true })
+    expect((await state())['on-2']).toEqual({ enabled: false, moved: true })
+  })
+
   it('writes nothing for a change that changes nothing', async () => {
     const { id } = await createOpenAi()
     await updateOrgProviderConnection(db, { id, name: 'OpenAI', enabled: true, actorId }, deps)

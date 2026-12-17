@@ -71,6 +71,11 @@ export const adminQueryKeys = {
   orgModels: {
     all: ['admin', 'org-models'] as const,
     list: () => ['admin', 'org-models', 'list'] as const,
+    /** Every connection's catalog. Outside `all`, so a change to a model doesn't read the provider again. */
+    catalogs: ['admin', 'org-model-catalogs'] as const,
+    catalog: (providerConnectionId: string) => ['admin', 'org-model-catalogs', providerConnectionId] as const,
+    /** A connection's price rows. Inside `all`, so a saved price refetches them. */
+    prices: (providerConnectionId: string) => ['admin', 'org-models', 'prices', providerConnectionId] as const,
   },
   orgSkills: {
     list: () => ['admin', 'org-skills', 'list'] as const,

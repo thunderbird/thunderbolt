@@ -11,7 +11,7 @@ import { Elysia } from 'elysia'
  * callers that cannot attach an `X-App-Version` header: bootstrap/config,
  * health checks, browser-redirect SSO/SAML/desktop callbacks, headless CLI
  * device-grant polling, posthog-js capture, and the WebSocket upgrades of the
- * proxy, Haystack and org agents (browsers can't set headers on WebSocket handshakes).
+ * proxy, pipelines and org agents (browsers can't set headers on WebSocket handshakes).
  */
 export const appVersionExemptPrefixes = [
   '/v1/config',

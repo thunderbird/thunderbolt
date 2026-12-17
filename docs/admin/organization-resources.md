@@ -26,13 +26,13 @@ granted to groups. Every change is recorded in the **Audit Log**. What they cost
 ## Connections
 
 **Connections** → **New Connection** (on an empty list, **Add connection**) offers OpenAI, Anthropic, OpenRouter, Fireworks, an
-OpenAI-compatible model provider, a Haystack workspace, and an MCP server.
+OpenAI-compatible model provider, a pipeline workspace, and an MCP server.
 
 - **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
   connection** checks the key before you save. A connection on its own gives members nothing; add
   models on it under **Models**.
-- **Haystack workspaces.** Give it a name, the workspace URL and, optionally, an API key. See
-  [Haystack pipelines](#haystack-pipelines).
+- **Pipeline workspaces.** Give it a name, the workspace URL and, optionally, an API key. See
+  [Pipelines](#pipelines).
 - **MCP servers.** Give it a name, an HTTPS URL and, optionally, a key. With a key, members reach the
   server only through your Thunderbolt server, which adds the key to each request, so the key never
   reaches a device. Without one, members connect to it directly. An SSE server can't take a key.
@@ -121,11 +121,11 @@ Thunderbolt agent** is on. A member who can't sign in has none.
 > See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
 
-### Haystack pipelines
+### Pipelines
 
-A Haystack pipeline is an agent that answers from a Deepset workspace. Set it up in two steps.
+A pipeline is an agent that answers from a workspace on a connected pipeline service. Set it up in two steps.
 
-1. **Connections** → **New Connection** → **Haystack**. Enter a name, the workspace URL, `https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>`, and the API key if the workspace needs one. To add a second workspace, choose **Add another instance via API key** on the connection.
+1. **Connections** → **New Connection** → **Haystack**. Enter a name, the workspace URL, `https://<host>/api/v1/workspaces/<workspace>`, and the API key if the workspace needs one. To add a second workspace, choose **Add another instance via API key** on the connection.
 2. **Agents** → **Register Agent** → **Haystack pipeline**. Pick the connection, then enter the pipeline name, the pipeline ID and whether it accepts files, and choose the groups with access.
 
 Members open a pipeline like any other agent, and only through a group grant. Pipelines have no prices and no usage figures. Removing or turning off the connection hides its agents from members. They stay in your list until you remove them.
@@ -176,12 +176,12 @@ A usage limit caps what a member can spend in a month, in USD. You set it on a m
 with the limit button on each row of the Members and Groups lists, or in the member's or group's panel.
 
 - **What counts.** Every turn **Usage** counts: your agents and the managed models, at the prices you set.
-  Haystack pipelines have no price, so they add nothing, but a member at the limit can't use them either.
+  Pipelines have no price, so they add nothing, but a member at the limit can't use them either.
 - **The month.** The UTC calendar month. It resets on the 1st at 00:00 UTC.
 - **Member or group.** A limit on the member wins, even when it is lower than a group's. Without one, the
   highest limit among the member's groups applies, local and synced groups alike. Without either, there
   is no limit. There is no organization-wide default.
-- **At the limit.** A member at or above 100% can't start a new turn with an organization agent, a Haystack
+- **At the limit.** A member at or above 100% can't start a new turn with an organization agent, a
   pipeline or a managed model until the month resets or you raise the limit. A turn already running
   finishes, so spend can pass the limit by that turn's cost.
 - **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.

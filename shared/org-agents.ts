@@ -57,14 +57,14 @@ export type MemberOrgAgent = {
   origin: OrgResourceOrigin
 }
 
-/** What a Haystack pipeline agent stores in `org_agent.config`. */
+/** What a pipeline agent stores in `org_agent.config`. */
 export type OrgHaystackAgentConfig = {
   pipelineName: string
   pipelineId: string
   supportedContent: { text: boolean; files: boolean }
 }
 
-/** A pipeline's workspace connection and Deepset identifiers, as the admin API shows and takes them. */
+/** A pipeline's workspace connection and pipeline identifiers, as the admin API shows and takes them. */
 export type OrgHaystackEndpoint = {
   connectionId: string
   pipelineName: string

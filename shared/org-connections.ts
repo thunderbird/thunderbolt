@@ -89,7 +89,7 @@ const orgDeploymentUrlProviders = ['anthropic', 'tinfoil'] as const satisfies re
 export const isOrgDeploymentUrlProvider = (provider: OrgProviderType) =>
   (orgDeploymentUrlProviders as readonly OrgProviderType[]).includes(provider)
 
-/** Custom endpoints and Haystack workspaces may accept requests without a key. */
+/** Custom endpoints and pipeline-service workspaces may accept requests without a key. */
 export const orgConnectionTakesNoKey = ({ provider }: { provider: OrgProviderType }) =>
   provider === 'custom' || provider === 'haystack'
 
@@ -135,7 +135,7 @@ export type OrgProviderConnection = {
 /** A removed deployment connection, which an admin can add back. `url` is masked like a live one's. */
 export type RemovedOrgConnection = { id: string; provider: OrgProviderType; name: string; url: string }
 
-/** Custom and Haystack connections require a URL and accept an optional key. */
+/** Custom and pipeline-service connections require a URL and accept an optional key. */
 export type CreateOrgProviderConnectionBody = {
   provider: OrgProviderType
   name: string
@@ -146,7 +146,7 @@ export type CreateOrgProviderConnectionBody = {
 }
 
 /**
- * At least one field. `apiKey: null` clears the key, for `custom` and Haystack only; a URL change
+ * At least one field. `apiKey: null` clears the key, for `custom` and the pipeline service only; a URL change
  * needs a new key or the clear. A deployment connection takes no `name`, and a `url` only for the providers in
  * `orgDeploymentUrlProviders`.
  */

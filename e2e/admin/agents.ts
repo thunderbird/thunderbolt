@@ -24,7 +24,7 @@ export const uniqueAgentUrl = () => {
 export const seedOrgAgent = (adminApi: AdminApiRequest, grants: OrgAgentGrantTarget[]) =>
   adminApi.request<AdminOrgAgent>('POST', 'admin/org-agents', { url: uniqueAgentUrl().url, category: 'sealed', grants })
 
-/** A keyless Haystack workspace connection. Nothing serves it: a pipeline on it is listed but never chats. */
+/** A keyless pipeline-service workspace connection. Nothing serves it: a pipeline on it is listed but never chats. */
 export const seedHaystackConnection = (adminApi: AdminApiRequest) =>
   adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
     provider: 'haystack',

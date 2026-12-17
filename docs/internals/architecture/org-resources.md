@@ -19,7 +19,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 | `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                                            | Soft   |
 | `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`)              | Soft   |
 | `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                                | Soft   |
-| `org_agent`               | An admin's ACP agent (a URL) or Haystack pipeline (a connection), with its category and capabilities                                       | Soft   |
+| `org_agent`               | An admin's ACP agent (a URL) or pipeline (a connection), with its category and capabilities                                                | Soft   |
 | `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                                   | Hard   |
 | `org_policy`              | One policy override as text. A missing row reads as the default                                                                            | Never  |
 | `org_usage_limit`         | A monthly limit in cents on a member (`membership_id`), a local group, or a SCIM group by its stable id. See [Usage limits](#usage-limits) | Hard   |
@@ -130,7 +130,7 @@ use, whatever the device holds.
 | Model                   | `/v1/chat/*` and `/v1/tinfoil/*`, `resolveModelForCall` in [`org/models.ts`](../../../backend/src/org/models.ts) | The model and its connection on and not removed; `members` visibility needs a member; the wire matches the route; then admission |
 | Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                                         | A member with access; the server live and on; the target is its stored URL                                                       |
 | Org agent               | `/v1/org/agents/ws`, [`org/agent-ws.ts`](../../../backend/src/org/agent-ws.ts)                                   | A live admin agent of the org, on, and granted to one of the member's groups; checked at every connection                        |
-| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | A live admin agent on an admin `haystack` connection, both on, and `canUseOrgResource`; checked at open and before every turn    |
+| Pipeline                | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | A live admin agent on an admin `haystack` connection, both on, and `canUseOrgResource`; checked at open and before every turn    |
 
 - A member's refusal of an agent or MCP server is recorded as `org_resource.access_denied`, at most 10
   per user an hour ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
@@ -148,7 +148,7 @@ An admin can cap what a member spends in a UTC calendar month, in USD. `org_usag
 
 - **Which limit applies.** The member's own, else the highest among their groups, else none (`effectiveMonthlyLimitCents` in [`shared/usage-limits.ts`](../../../shared/usage-limits.ts)). Groups come from `loadMemberGroups`, so local and SCIM groups count alike, and a member without access has none. `loadMemberUsageLimit` and `memberMonthlyLimitCents` are in [`usage-ledger.ts`](../../../backend/src/inference/usage-ledger.ts). An org with no limit at all answers from one indexed query.
 - **What counts.** Every `inference_usage` row of the member since `date_trunc('month', now() at time zone 'utc')`, on the database clock: managed models and org agents alike. Enforcement counts unsettled holds; reports count settled rows only.
-- **Where it refuses.** At or above the limit, a new turn is refused and a turn already running finishes. Managed models: admission answers `429 { error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: 'month' } }` ([managed-inference.md](managed-inference.md#the-monthly-usage-limit)). Org agents and Haystack pipelines: each `session/prompt` is checked before it reaches the agent, and a refused one is answered on the socket with a JSON-RPC error, code `usageLimitRpcCode` (-32029), `data` equal to `usageLimitRefusal`. A lookup that throws answers that prompt with -32603 and leaves the socket open ([acp-agents.md](acp-agents.md#the-org-agent-route)).
+- **Where it refuses.** At or above the limit, a new turn is refused and a turn already running finishes. Managed models: admission answers `429 { error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: 'month' } }` ([managed-inference.md](managed-inference.md#the-monthly-usage-limit)). Org agents and pipelines: each `session/prompt` is checked before it reaches the agent, and a refused one is answered on the socket with a JSON-RPC error, code `usageLimitRpcCode` (-32029), `data` equal to `usageLimitRefusal`. A lookup that throws answers that prompt with -32603 and leaves the socket open ([acp-agents.md](acp-agents.md#the-org-agent-route)).
 - **Admin API.** `GET /v1/admin/usage-limits` lists the limits; `PUT` sets one (`monthlyLimitCents`) or removes it (`null`), by `{ kind: 'member', userId }` or `{ kind: 'group', groupId }` with the id the groups API uses. An unknown member or group is a 404, a change writes one `usage_limit.updated` event, and a change to nothing writes none. `GET /v1/admin/usage-members` gives each member's month to date and both their limits.
 - **Members.** `GET /v1/org/usage` answers the caller's own month: settled spend, turns, spend per agent or model, the effective limit and `resetsAt`. It answers `{ usage: null }` unless `member_usage_visible` is on and the caller is a member with access.
 
@@ -180,7 +180,7 @@ OpenTelemetry upgrade.
 - **Policies are UI only.** Nothing on the server refuses a personal model or agent.
 - **Older app builds lose the Haystack agents.** Pipelines left agent discovery for
   `GET /v1/org/resources`; `MIN_APP_VERSION` is the lever
-  ([upgrading.md](../../self-hosting/upgrading.md#haystack-pipelines-become-agents)).
+  ([upgrading.md](../../self-hosting/upgrading.md#pipelines-become-agents)).
 
 ## Files
 

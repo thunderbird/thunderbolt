@@ -66,7 +66,7 @@ const name = t.String({ maxLength: orgAgentNameMaxLength })
 // Named so a body with both endpoints fails each branch instead of being trimmed to fit one.
 const absent = t.Optional(t.Never())
 
-/** A server address or a Haystack pipeline. Only a remote server can supply a missing name. */
+/** A server address or a pipeline. Only a remote server can supply a missing name. */
 export const createOrgAgentSchema = t.Union([
   t.Object(
     {

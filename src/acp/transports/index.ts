@@ -6,7 +6,7 @@
  * Transport factory for WebSocket and relay-routed iroh ACP connections.
  *
  * Routing by agent type:
- *   - `managed-acp` (Haystack pipelines, the agents an org admin registered,
+ *   - `managed-acp` (pipelines, the agents an org admin registered,
  *     and other server-managed agents): native WebSocket direct to the URL
  *     with the bearer token attached as a `Sec-WebSocket-Protocol` entry. The
  *     endpoint is hosted on the cloud backend (`/v1/haystack/ws`,

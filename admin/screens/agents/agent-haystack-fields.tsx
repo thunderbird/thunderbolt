@@ -17,7 +17,7 @@ import { InlineError } from '../../components/inline-error'
 const pipelineFieldMaxLength = 255
 
 /**
- * A pipeline's Haystack workspace connection and its Deepset identifiers. A saved connection that was
+ * A pipeline's workspace connection and its pipeline identifiers. A saved connection that was
  * since removed or turned off stays selected as unavailable until the admin picks another.
  */
 export const AgentHaystackFields = ({

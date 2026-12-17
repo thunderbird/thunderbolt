@@ -20,7 +20,7 @@ import type { ResourcePageState } from '../../components/use-resource-page-state
 import { priceChange, type PriceFields, priceFieldsOf, samePrices } from '../org-models/org-model-pricing'
 import { grantBodyTarget, grantTargetKey } from './use-grantable-groups'
 
-/** Where the agent runs: its own ACP server, or a Haystack pipeline behind this backend. */
+/** Where the agent runs: its own ACP server, or a pipeline behind this backend. */
 export type AgentSource = 'url' | 'haystack'
 
 /** Config and grants, held together until Save, as one request saves them. */

@@ -93,7 +93,7 @@ const offeredSubprotocols = (request: Request) =>
     .map((entry) => entry.trim()) ?? []
 
 /**
- * The route's URL for an admin agent, built from the request like the Haystack socket's. `rev` is a
+ * The route's URL for an admin agent, built from the request like the pipeline socket's. `rev` is a
  * truncated HMAC of the stored URL, so the URL the member gets changes when the admin moves the agent,
  * and only then, which makes the app drop that agent's sessions. Keyed with `BETTER_AUTH_SECRET` so a
  * member can't confirm a guess of the agent's address. The route ignores it.
@@ -350,7 +350,7 @@ export const createOrgAgentWsRoutes = ({
 
   return new Elysia({ name: 'org-agent-ws-routes' }).ws('/org/agents/ws', {
     upgrade({ request, set }) {
-      // As in the Haystack route: echo only the carrier, never the bearer subprotocol. Idempotent.
+      // As in the pipeline route: echo only the carrier, never the bearer subprotocol. Idempotent.
       if (offeredSubprotocols(request).includes(wsCarrierSubprotocol)) {
         set.headers['sec-websocket-protocol'] = wsCarrierSubprotocol
       }

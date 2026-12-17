@@ -83,7 +83,7 @@ export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewC
     memory: t`Memory`,
   }
   const typeOptions = filterTypes.map((id) => ({ id, label: typeLabels[id] }))
-  // A provider with neither models nor search, such as Haystack, serves agents.
+  // A provider with neither models nor search, such as a pipeline service, serves agents.
   const describeCapabilities = (capabilities: readonly ProviderCapability[]) => {
     if (capabilities.includes('models')) {
       return capabilities.includes('search') ? t`Models and search` : t`Models`

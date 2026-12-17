@@ -286,7 +286,7 @@ export const createApp = async (deps?: AppDeps) => {
           deps: { fetchFn, dnsLookup: deps?.dnsLookup },
         }),
       )
-      // No rate limit, as for Haystack: the `pro` bucket can't see a WebSocket handshake (docs/internals/architecture/backend-api-surface.md).
+      // No rate limit, as for the pipeline socket: the `pro` bucket can't see a WebSocket handshake (docs/internals/architecture/backend-api-surface.md).
       .use(
         createOrgAgentWsRoutes({
           auth,

@@ -328,7 +328,7 @@ An agent is the assistant behind a conversation. Thunderbolt ships a built-in on
 | `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own.                                                              |
 | `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                                                                                           |
 
-Deepset (Haystack) pipelines have no settings here. An admin adds each workspace as a connection and each pipeline as an agent; see [Organization resources](../admin/organization-resources.md#haystack-pipelines).
+Pipelines from a connected pipeline service have no settings here. An admin adds each workspace as a connection and each pipeline as an agent; see [Organization resources](../admin/organization-resources.md#pipelines).
 
 `MINIMAL_MODE=true` hides the Settings section, the header's agent name (replaced by your logo when one is set, see below), the starter skill chips, Projects, the account control, the add menu's Connections action, the voice mode button and the palette's theme commands, and turns off slash-command skills, so `/` is ordinary text in the composer.
 

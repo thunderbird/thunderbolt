@@ -213,7 +213,7 @@ export const orgSkill = pgTable(
   ],
 )
 
-/** Registered agents use a server URL or a Haystack workspace connection. */
+/** Registered agents use a server URL or a pipeline-service workspace connection. */
 export const orgAgent = pgTable(
   'org_agent',
   {

@@ -200,7 +200,7 @@ export type PublicBranding = Pick<Branding, (typeof publicFields)[number]> & {
  * The public projection of the org's branding, with the files the backend
  * downloaded in place of the logo URLs.
  *
- * @param branding - The validated `BRANDING`.
+ * @param branding - The validated branding, from the database.
  * @param files - The font faces and logo manifest downloaded so far.
  */
 export const toPublicBranding = (
@@ -268,6 +268,9 @@ export const isCssColor = (value: string): boolean => hexColorPattern.test(value
  * @param value - Candidate length.
  */
 export const isCssLength = (value: string): boolean => lengthPattern.test(value) || unitlessZeroPattern.test(value)
+
+// Generous for a font stack, far below what a regex-friendly padded value could carry.
+const maxTokenLength = 256
 
 const fontNamePattern = /^[A-Za-z0-9 _-]+$/
 
@@ -448,7 +451,7 @@ const parseTokens = (
       continue
     }
     const value = tokenValue(raw)
-    if (value === undefined || !rule.accepts(value)) {
+    if (value === undefined || value.length > maxTokenLength || !rule.accepts(value)) {
       issues.push(`${path}.${key}: ${rule.message}`)
       continue
     }

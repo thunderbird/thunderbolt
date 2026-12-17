@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createAuth } from '@/auth/auth'
+import { createBrandingAssets } from '@/branding/assets'
+import { startBranding, type BrandingDeps } from '@/branding/start'
 import { createCorsMiddleware } from '@/config/cors'
 import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { createStandaloneLogger } from '@/config/logger'
@@ -18,6 +20,7 @@ import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
 import { createOrgAdminRoutes } from '@/org/routes'
 import type { OrgUpstreamDeps } from '@/org/upstream'
+import { createSafeFetch } from '@/utils/url-validation'
 import { sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { readFile } from 'node:fs/promises'
@@ -31,6 +34,8 @@ type AdminAppDeps = {
   settings?: Settings
   /** The org admin routes' upstream calls (connection tests) go through these. */
   upstream?: OrgUpstreamDeps
+  /** Where a branding save reloads the stored branding and downloads fonts from; defaults to this database and Google Fonts. */
+  branding?: BrandingDeps
 }
 
 /**
@@ -45,13 +50,28 @@ const adminCorsSettings = (settings: Settings) => ({
   corsAllowCredentials: false,
 })
 
+/** The branding deps of a real admin server: this database's assets, and fonts from Google through the SSRF-safe fetch. */
+const defaultBrandingDeps = (database: typeof DbType, settings: Settings): BrandingDeps => ({
+  assets: createBrandingAssets(database),
+  fontDownloads: {
+    fetchFn: createSafeFetch(globalThis.fetch, undefined, { httpsOnly: true }),
+    logger: createStandaloneLogger(settings),
+  },
+})
+
 /**
  * The admin server: the org admin API, on its own port and its own service, which is not public.
  * Its routes accept only an admin pass or an admin API key (`createAdminMacro`). It mounts no
  * Better Auth handler: the `auth` instance serves the admin services' server-only calls (SCIM
  * connections, API keys) and the sign-in email sent when a waitlist request is approved, and nothing else.
  */
-export const createAdminApp = async ({ database, logger, settings = getSettings(), upstream }: AdminAppDeps) => {
+export const createAdminApp = async ({
+  database,
+  logger,
+  settings = getSettings(),
+  upstream,
+  branding = defaultBrandingDeps(database, settings),
+}: AdminAppDeps) => {
   const auth = createAuth(database, {}, { adminApiKeys: true })
   // Traces, when OTEL is configured, go out without bodies or credential headers (`trace-redaction.ts`).
   const { instrumentation } = await import('@/config/instrumentation')
@@ -65,7 +85,7 @@ export const createAdminApp = async ({ database, logger, settings = getSettings(
     .get('/health', () => ({ status: 'ok' }))
     .use(createAuditRoutes(auth, database))
     .use(createIdentityAdminRoutes(auth, database))
-    .use(createOrgAdminRoutes(auth, database, upstream))
+    .use(createOrgAdminRoutes(auth, database, branding, upstream))
 }
 
 /** When the newest migration this build ships was generated: Drizzle records it as `created_at`. */
@@ -146,7 +166,10 @@ export const startAdminServer = async ({ database }: { database: typeof DbType }
   const settings = getSettings()
   const log = createStandaloneLogger(settings)
   await waitForSchema(database, log, { latestMigrationTime: await latestMigrationTime() })
-  const app = await createAdminApp({ database, logger: log })
+  // The invitation emails read the stored branding; downloads finish in the background.
+  const branding = defaultBrandingDeps(database, settings)
+  await startBranding(database, branding)
+  const app = await createAdminApp({ database, logger: log, branding })
   const hostname = listenHostname()
   app.listen({ hostname, port: settings.adminPort, idleTimeout: serverIdleTimeoutSecs }, () => {
     log.info({ hostname, port: settings.adminPort }, 'Admin server started')

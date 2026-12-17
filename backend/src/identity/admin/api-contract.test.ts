@@ -26,6 +26,7 @@ import type { createOrgConnectionBody, testOrgConnectionBody, updateOrgConnectio
 import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
 import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
+import type { saveBrandingBodySchema } from '@/org/branding-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
 import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
@@ -180,6 +181,8 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof getOrgPolicies>, OrgPolicyValues>>(),
       contract<Same<Resolved<typeof updateOrgPolicies>, OrgPolicyValues>>(),
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
+      // Org branding
+      contract<Same<Static<typeof saveBrandingBodySchema>['logo'], Api.SaveBrandingBody['logo']>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
       contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),

@@ -1894,8 +1894,13 @@ msgid "Brand text"
 msgstr ""
 
 #: admin/admin-sidebar.tsx
+#: admin/api/audit-action-labels.ts
 #: admin/screens/branding/branding-page.tsx
 msgid "Branding"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Branding updated"
 msgstr ""
 
 #: src/components/search-provider-setup/search-provider-setup.tsx
@@ -10421,6 +10426,10 @@ msgstr "Caras y personas"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Snow grains"
 msgstr "Granos de nieve"
+
+#: admin/api/error-messages.ts
+msgid "Some branding values aren't valid. Fix them and save again."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "Some of these values aren't valid. Check them and try again."

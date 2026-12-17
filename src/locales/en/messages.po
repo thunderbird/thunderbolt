@@ -1874,9 +1874,14 @@ msgid "Brand text"
 msgstr "Brand text"
 
 #: admin/admin-sidebar.tsx
+#: admin/api/audit-action-labels.ts
 #: admin/screens/branding/branding-page.tsx
 msgid "Branding"
 msgstr "Branding"
+
+#: admin/api/audit-action-labels.ts
+msgid "Branding updated"
+msgstr "Branding updated"
 
 #: src/components/search-provider-setup/search-provider-setup.tsx
 msgid "Brave provides search results. Choose Exa, Tavily, or Tinfoil to read full pages."
@@ -10413,6 +10418,10 @@ msgstr "Smileys & people"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Snow grains"
 msgstr "Snow grains"
+
+#: admin/api/error-messages.ts
+msgid "Some branding values aren't valid. Fix them and save again."
+msgstr "Some branding values aren't valid. Fix them and save again."
 
 #: admin/api/error-messages.ts
 msgid "Some of these values aren't valid. Check them and try again."

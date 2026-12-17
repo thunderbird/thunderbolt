@@ -16,6 +16,7 @@ import {
   orgMcpServer,
   orgMembership,
   orgModel,
+  orgBranding,
   orgPolicy,
   orgProviderConnection,
   orgResourceGrant,
@@ -103,6 +104,8 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'GET', path: '/v1/admin/waitlist' },
   { method: 'POST', path: '/v1/admin/waitlist/:requestId/approve' },
   { method: 'DELETE', path: '/v1/admin/waitlist/:requestId' },
+  { method: 'GET', path: '/v1/admin/branding' },
+  { method: 'PUT', path: '/v1/admin/branding', body: { branding: { appName: 'Nope' }, logo: {} } },
   { method: 'GET', path: '/v1/admin/policies' },
   { method: 'PATCH', path: '/v1/admin/policies', body: { personal_models_allowed: false } },
   { method: 'GET', path: '/v1/admin/org-skills' },
@@ -292,6 +295,7 @@ describe('admin API', () => {
             harness.db.$count(orgAgent),
             harness.db.$count(orgResourceGrant),
             harness.db.$count(orgPolicy),
+            harness.db.$count(orgBranding),
           ])
         // The row the waitlist approve route's filled path names: a refused approval leaves it pending.
         await harness.db.insert(waitlist).values({ id: 'requestId-1', email: 'pending@denied.test', status: 'pending' })

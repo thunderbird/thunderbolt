@@ -19,6 +19,7 @@ const itemLinks: Record<string, (id: string) => ReturnType<typeof adminItemLink>
   org_mcp_server: (id) => adminItemLink(adminPaths.connections, mcpServerItemId(id)),
   org_model: (id) => adminItemLink(adminPaths.models, id),
   org_skill: (id) => adminItemLink(adminPaths.skills, id),
+  org_branding: (id) => adminItemLink(adminPaths.branding, id),
 }
 
 /**

@@ -5,6 +5,8 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { Elysia } from 'elysia'
+import type { BrandingDeps } from '@/branding/start'
+import { createOrgBrandingAdminRoutes } from './branding-routes'
 import { createOrgAgentAdminRoutes } from './agents-routes'
 import { createOrgConnectionAdminRoutes } from './connections-routes'
 import { createOrgDeploymentAgentAdminRoutes } from './deployment-agents-routes'
@@ -16,12 +18,18 @@ import type { OrgUpstreamDeps } from './upstream'
 
 /**
  * The org resources admin API under `/v1/admin`, each group built on `createAdminRoutes`. Mounted on
- * the admin server, beside the identity admin routes. `deps` reach the upstream calls (connection
- * tests, the model catalog and model tests).
+ * the admin server, beside the identity admin routes. `branding` reloads and downloads after a branding
+ * save; `deps` reach the upstream calls (connection tests, the model catalog and model tests).
  */
-export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
+export const createOrgAdminRoutes = (
+  auth: Auth,
+  database: typeof DbType,
+  branding: BrandingDeps,
+  deps: OrgUpstreamDeps = {},
+) =>
   new Elysia({ name: 'org-admin-routes' })
     .use(createOrgPolicyAdminRoutes(auth, database))
+    .use(createOrgBrandingAdminRoutes(auth, database, branding))
     .use(createOrgConnectionAdminRoutes(auth, database, deps))
     .use(createOrgMcpServerAdminRoutes(auth, database, deps))
     .use(createOrgModelAdminRoutes(auth, database, deps))

@@ -259,6 +259,13 @@ export const setPinned = async (db: AnyDrizzleDatabase, id: string, order: numbe
   await db.update(skillsTable).set({ pinnedOrder: order }).where(eq(skillsTable.id, id))
 }
 
+/**
+ * The position for a new pin: one past the highest stored position, hidden built-ins included, so it never ties with
+ * an existing pin, even after unpins leave gaps.
+ */
+export const nextPinOrder = (storedPinned: readonly Pick<Skill, 'pinnedOrder'>[]): number =>
+  storedPinned.reduce((max, { pinnedOrder }) => Math.max(max, pinnedOrder ?? -1), -1) + 1
+
 /** Toggle `enabled`. SkillsView auto-unpins pinned skills on disable at the call site. */
 export const setEnabled = async (db: AnyDrizzleDatabase, id: string, next: boolean): Promise<void> => {
   await db

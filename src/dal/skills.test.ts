@@ -16,6 +16,7 @@ import {
   getSkillByName,
   getSkillsByIds,
   maxPinnedSkills,
+  nextPinOrder,
   PinLimitExceededError,
   reorderPins,
   setEnabled,
@@ -145,6 +146,14 @@ describe('slugifySkillName', () => {
     for (const input of ['Daily Brief', '  !!Weekly -- Review!!  ', 'café', 'a'.repeat(100)]) {
       expect(validateSkillName(slugifySkillName(input))).toBeNull()
     }
+  })
+})
+
+describe('nextPinOrder', () => {
+  it('goes one past the highest stored position, past gaps and hidden pins', () => {
+    expect(nextPinOrder([])).toBe(0)
+    expect(nextPinOrder([{ pinnedOrder: 1 }, { pinnedOrder: 2 }])).toBe(3)
+    expect(nextPinOrder([{ pinnedOrder: 5 }, { pinnedOrder: 0 }])).toBe(6)
   })
 })
 

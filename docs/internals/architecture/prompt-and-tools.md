@@ -75,8 +75,8 @@ body and the injected date (`sourceLocale`) stay English ([AGENTS.md](../../../A
 line comes from [`shared/i18n/current-date-time.ts`](../../../shared/i18n/current-date-time.ts), which
 the hosted agent also uses, writing the date in `AGENT_TIMEZONE` rather than the device's zone and to
 the hour rather than the minute. Its `system` precedes the conversation, so on a Fireworks model, whose
-prompt cache reuses the conversation per user, every change to it invalidates the cached history; on an
-Anthropic model nothing is cached, because the hosted agent sends no cache control.
+prompt cache reuses the conversation per user, every change to it invalidates the cached history; the same
+holds on an Anthropic model, which the hosted agent sends with request-level cache control.
 
 ## Conditional fragments
 

@@ -32,7 +32,7 @@ Releases are cut from `main` as a single unified `v{version}` tag covering deskt
 
 Two channels carry fixes sooner, without a stability guarantee:
 
-- **Daily app releases.** The daily pipeline runs E2E at 04:00 UTC and, only if it passes, publishes a patch release (`vX.Y.Z`) marked Latest that also ships to the desktop auto-updater, TestFlight and the Play internal track. Releases carry a "may be unstable" warning.
+- **Daily app releases.** The daily pipeline runs E2E at 04:00 UTC and, only if it passes, publishes a patch release (`vX.Y.Z`) marked Latest that also ships to the desktop auto-updater, TestFlight and the Play internal track.
 - **Container images.** `images-publish.yml` pushes to GHCR on every `main` push touching `deploy/**`, `backend/**`, `src/**`, `package.json` or the two `shared/` modules in its `paths` filter, and `nightly-images.yml` rebuilds daily at 05:00 UTC to pick up upstream base-image updates. A self-hosted deployment tracking `:latest` gets fixes without waiting for an app release.
 
 ## Out of Scope

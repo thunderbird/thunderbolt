@@ -3,10 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /* global window, crypto, getComputedStyle, innerHeight, innerWidth, document, clearTimeout, setTimeout,
-   CSS, Element, location, HTMLInputElement, HTMLTextAreaElement, scrollX, scrollY */
+   CSS, Element, location, HTMLInputElement, HTMLTextAreaElement, scrollX, scrollY,
+   Event, InputEvent, KeyboardEvent, MouseEvent, PointerEvent, getSelection */
 
 // Evaluated inside an untrusted page by the privileged native adapter. This
-// exposes observations only; it grants the page no IPC or native capabilities.
+// exposes observations and synthetic (isTrusted: false) input; it grants the page no IPC or native capabilities.
 ;(() => {
   if (window.__thunderboltBrowserDriver) return
   // getRandomValues also works on plain HTTP pages, where randomUUID is unavailable.
@@ -339,9 +340,181 @@
         : [],
     }
   }
+  const focusableSelector =
+    'a[href],button,input:not([type=hidden]),textarea,select,[tabindex]:not([tabindex="-1"]),[contenteditable=true]'
+  const mouseInit = (x, y, extra = {}) => ({
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    ...extra,
+  })
+  const pointerEvent = (type, x, y, extra = {}) =>
+    new (typeof PointerEvent === 'function' ? PointerEvent : MouseEvent)(
+      type,
+      mouseInit(x, y, { pointerId: 1, pointerType: 'mouse', isPrimary: true, ...extra }),
+    )
+  const deepActive = (activeElement) => {
+    let element = activeElement()
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement
+    return element
+  }
+  const nearestScrollable = (start) => {
+    for (let element = start; element && element !== document.documentElement; element = element.parentElement) {
+      const { overflowY, overflowX } = getComputedStyle(element)
+      const scrolls = (value, scroll, client) => /auto|scroll/.test(value) && scroll > client
+      if (
+        scrolls(overflowY, element.scrollHeight, element.clientHeight) ||
+        scrolls(overflowX, element.scrollWidth, element.clientWidth)
+      )
+        return element
+    }
+    return null
+  }
+  // Replace [start, end) with text the way typing would, using the prototype setter so a framework that
+  // tracks `value` on the instance (React) still sees the change on the input event.
+  const edit = (element, text, { clear = false, backward = false } = {}) => {
+    if (element.isContentEditable) {
+      const selection = getSelection()
+      if (clear) {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+      if (text) document.execCommand('insertText', false, text)
+      else document.execCommand(backward ? 'delete' : 'forwardDelete')
+      return
+    }
+    const proto = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
+    let start = clear ? 0 : (element.selectionStart ?? element.value.length)
+    let end = clear ? element.value.length : (element.selectionEnd ?? start)
+    if (!text && !clear && start === end) {
+      // A bare delete with a caret removes the neighboring character.
+      if (backward) start = Math.max(0, start - 1)
+      else end = Math.min(element.value.length, end + 1)
+      if (start === end) return
+    }
+    const inputType = text ? 'insertText' : backward ? 'deleteContentBackward' : 'deleteContentForward'
+    const before = new InputEvent('beforeinput', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      inputType,
+      data: text || null,
+    })
+    if (!element.dispatchEvent(before)) throw new Error('The page rejected the input.')
+    setter.call(element, element.value.slice(0, start) + text + element.value.slice(end))
+    try {
+      element.setSelectionRange(start + text.length, start + text.length)
+    } catch {
+      /* Numeric and email inputs have no selection API. */
+    }
+    element.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType, data: text || null }))
+  }
+  const focusables = () =>
+    Array.from(document.querySelectorAll(focusableSelector)).filter(
+      (element) => visible(element) && !element.matches(':disabled') && element.tabIndex >= 0,
+    )
+  const chord = (key) => {
+    const parts = key.split('+')
+    const name = parts.pop() || '+'
+    const flags = new Set(parts.map((part) => part.toLowerCase()))
+    return {
+      key: name,
+      ctrlKey: flags.has('control') || flags.has('ctrl'),
+      metaKey: flags.has('meta') || flags.has('command'),
+      altKey: flags.has('alt') || flags.has('option'),
+      shiftKey: flags.has('shift'),
+    }
+  }
+  // A synthetic key event never triggers the browser's own key behavior, so the common defaults are done here.
+  const keyDefault = (element, init) => {
+    const { key } = init
+    const editable =
+      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element.isContentEditable
+    if ((init.ctrlKey || init.metaKey) && key.toLowerCase() === 'a' && editable) {
+      if (element.select) element.select()
+      else getSelection().selectAllChildren(element)
+    } else if (key === 'Enter') {
+      const multiline = element instanceof HTMLTextAreaElement || element.isContentEditable
+      if (multiline) edit(element, '\n')
+      else if (
+        element instanceof HTMLInputElement &&
+        element.form &&
+        !['button', 'submit', 'checkbox', 'radio'].includes(element.type)
+      )
+        element.form.requestSubmit()
+      else element.closest('a[href],button,input,[role=button]')?.click()
+    } else if (key === ' ' && !editable) element.closest('button,input,[role=button]')?.click()
+    else if ((key === 'Backspace' || key === 'Delete') && editable) edit(element, '', { backward: key === 'Backspace' })
+    else if (key === 'Tab') {
+      const order = focusables()
+      const next = order[(order.indexOf(element) + (init.shiftKey ? -1 : 1) + order.length) % order.length]
+      next?.focus({ preventScroll: true })
+    }
+  }
+  const act = (action, focus, activeElement = () => document.activeElement) => {
+    const point = prepare(action, focus, activeElement)
+    cursor(point.x, point.y, action.type === 'click')
+    if (action.type === 'move') {
+      const target = elementAt(point.x, point.y)
+      target?.dispatchEvent(pointerEvent('pointermove', point.x, point.y))
+      target?.dispatchEvent(new MouseEvent('mousemove', mouseInit(point.x, point.y)))
+      return true
+    }
+    if (action.type === 'scroll') {
+      const target = nearestScrollable(elementAt(point.x, point.y)) || window
+      target.scrollBy({ left: action.deltaX || 0, top: action.deltaY, behavior: 'instant' })
+      return true
+    }
+    if (action.type === 'click') {
+      if (action.button === 'right') throw new Error('Context-menu input requires a native browser.')
+      const target = elementAt(point.x, point.y)
+      if (!target) throw new Error('No element at this position.')
+      if (target.matches(':disabled') || target.closest('[aria-disabled=true]')) throw new Error('Element is disabled.')
+      const press = { button: 0, buttons: 1 }
+      const release = { button: 0, buttons: 0 }
+      const down = target.dispatchEvent(pointerEvent('pointerdown', point.x, point.y, press))
+      target.dispatchEvent(new MouseEvent('mousedown', mouseInit(point.x, point.y, press)))
+      // Default of a mousedown is to focus the nearest focusable ancestor, or blur the current focus.
+      if (down) {
+        const focusable = target.closest(focusableSelector)
+        if (focusable) (focus || ((element) => element.focus({ preventScroll: true })))(focusable)
+        else deepActive(activeElement)?.blur?.()
+      }
+      target.dispatchEvent(pointerEvent('pointerup', point.x, point.y, release))
+      target.dispatchEvent(new MouseEvent('mouseup', mouseInit(point.x, point.y, release)))
+      target.dispatchEvent(new MouseEvent('click', mouseInit(point.x, point.y, { button: 0, detail: 1 })))
+      return true
+    }
+    const element = deepActive(activeElement) || document.body
+    if (action.type === 'type') {
+      if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element.isContentEditable))
+        throw new Error('Synthetic typing supports text fields, text areas and editable regions only.')
+      edit(element, action.text, { clear: Boolean(action.clear) })
+      element.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    }
+    if (action.type === 'key') {
+      const init = { bubbles: true, cancelable: true, composed: true, ...chord(action.key) }
+      const proceed = element.dispatchEvent(new KeyboardEvent('keydown', init))
+      if (proceed && init.key.length === 1 && !init.ctrlKey && !init.metaKey) {
+        element.dispatchEvent(new KeyboardEvent('keypress', init))
+      }
+      if (proceed) keyDefault(element, init)
+      element.dispatchEvent(new KeyboardEvent('keyup', init))
+      return true
+    }
+    throw new Error('Unsupported page action.')
+  }
   window.__thunderboltBrowserDriver = {
     snapshot,
     prepare,
+    act,
     cursor,
     setPicker: (enabled, requestId) => {
       if (enabled) {

@@ -23,9 +23,11 @@ const capabilities = {
   navigate: true,
   declaredTools: false,
   screenshot: false,
-  pointerInput: 'none',
-  keyboardInput: 'none',
+  pointerInput: 'synthetic',
+  keyboardInput: 'synthetic',
 } as const
+/** An artifact is a static document: it stays observable but takes no input. */
+const artifactCapabilities = { ...capabilities, navigate: false, pointerInput: 'none', keyboardInput: 'none' } as const
 
 /** Own one mobile webview for a session, independent of its inline/sidebar/expanded placement. */
 export const MobilePageHost = ({
@@ -213,7 +215,7 @@ export const MobilePageHost = ({
         })
         pageSession = page
         const unregisterAdapter = pageController.register(session.id, {
-          capabilities: artifact === null ? capabilities : { ...capabilities, navigate: false },
+          capabilities: artifact === null ? capabilities : artifactCapabilities,
           present: async (signal) => {
             await waitForPagePresentation(session.id, signal)
             signal?.throwIfAborted()
@@ -239,6 +241,14 @@ export const MobilePageHost = ({
             } else {
               await mobilePage.action(label, navigation.type)
             }
+            await refresh()
+          },
+          act: async (action, signal) => {
+            signal?.throwIfAborted()
+            // A page that navigates mid-gesture takes the new document's refs with it; the native call fails on a stale ref.
+            revision += 1
+            await page.request('page/action', action, signal)
+            signal?.throwIfAborted()
             await refresh()
           },
           picker: async (enabled, requestId) => {

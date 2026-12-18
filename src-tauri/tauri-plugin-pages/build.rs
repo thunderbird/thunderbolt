@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "present",
     "navigate",
     "action",
+    "act",
     "state",
     "close",
     "snapshot",

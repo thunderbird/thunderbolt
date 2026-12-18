@@ -116,9 +116,14 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [url, artifact, localPreview.generation],
   )
+  const pageSession = useRef<NativePageSession | null>(null)
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
-    onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
+    // Every state the webview reports reaches the tracker, so a load that React would batch away is still seen.
+    onStateChange: (browser) => {
+      pageSession.current?.observe(browser)
+      usePageStore.getState().update(session.id, { browser })
+    },
     onNewTab: (url) => openUrlPage(url),
   })
   const label = browser.webview?.label
@@ -128,7 +133,6 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   inlineRef.current = session.presentation === 'inline'
   const visibleRef = useRef(visible)
   visibleRef.current = visible
-  const pageSession = useRef<NativePageSession | null>(null)
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
@@ -142,6 +146,8 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       name: 'Browser page',
       relay: createDesktopRelay(label),
       hostContext: { theme: 'light', locale: 'en', platform: 'desktop' },
+      // A session created after the page loaded has no history of its own; the store holds the latest state.
+      initialState: usePageStore.getState().sessions.find((item) => item.id === session.id)?.browser,
     })
     pageSession.current = page
     const unregister = pageController.register(session.id, {
@@ -196,10 +202,6 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       pageSession.current = null
     }
   }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
-  const { url: documentUrl, isLoading: documentLoading } = browser
-  useEffect(() => {
-    pageSession.current?.observe({ url: documentUrl, isLoading: documentLoading })
-  }, [documentUrl, documentLoading])
   // The iframe harness reports its own height and errors; a native document is read while it is on screen.
   useEffect(() => {
     if (!isArtifact || !isInitialized || !label) {

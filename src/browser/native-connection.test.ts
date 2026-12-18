@@ -136,6 +136,42 @@ describe('page session', () => {
     expect(relays[1].aborted).toBe(true)
     session.close()
   })
+
+  it('judges the first observation against the state the session started with', async () => {
+    const relays: AbortSignal[] = []
+    const started = Promise.withResolvers<void>()
+    const session = createNativePageSession({
+      name: 'Page',
+      hostContext,
+      initialState: state('https://a.test/'),
+      relay: (_method, _params, signal) => {
+        relays.push(signal)
+        started.resolve()
+        return new Promise(() => {})
+      },
+    })
+    const pending = session.request('page/snapshot', {})
+    await started.promise
+    session.observe(state('https://a.test/', true))
+    await expect(pending).rejects.toThrow('document changed')
+    expect(relays[0].aborted).toBe(true)
+    session.close()
+  })
+
+  it('opens no new connection when a document change is observed after close', async () => {
+    const relay = mock<NativePageRelay>(async () => null)
+    const session = createNativePageSession({
+      name: 'Page',
+      hostContext,
+      initialState: state('https://a.test/'),
+      relay,
+    })
+    session.close()
+    session.observe(state('https://b.test/'))
+    // A connection opened after close would serve this request; the closed one rejects it.
+    await expect(session.request('page/snapshot', {})).rejects.toThrow('document changed')
+    expect(relay).not.toHaveBeenCalled()
+  })
 })
 
 describe('desktop relay', () => {

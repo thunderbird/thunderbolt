@@ -9,13 +9,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { EspTrafficRecord } from './surface-inspector'
 
 const extension = join(import.meta.dir, '../../../devtools-extension')
-const tabId = 7
 const envelope = { jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface' }
 
-type Listener = (message: unknown, sender: { tab?: { id: number } }) => void
-let listener: Listener
-let replay: EspTrafficRecord[]
-let finishReplay: () => void
+/** What the page holds in `window.__thunderboltEspTraffic`; the panel reads it with `inspectedWindow.eval`. */
+let buffer: EspTrafficRecord[]
+let tick: () => Promise<void>
+let exceptionInfo: unknown
 
 let seq = 0
 const record = (overrides: Partial<EspTrafficRecord> & { message: unknown }): EspTrafficRecord => ({
@@ -32,36 +31,46 @@ const request = (id: number, method: string, at = 1_000) =>
 const reply = (id: number, at: number) =>
   record({ direction: 'guest→host', at, message: { ...envelope, id, result: { ok: true } } })
 
-/** Loads the real panel page and script against a stubbed extension API, as devtools would. */
-const openPanel = (deferReplay = false) => {
+/**
+ * Loads the real panel page and script against a stubbed extension API, as devtools would. `eval` evaluates the
+ * panel's expression against a stand-in `window` holding `buffer`, so the cursor filter is the real one.
+ */
+const openPanel = async () => {
   const html = readFileSync(join(extension, 'panel.html'), 'utf8')
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))
+  let intervalCallback: () => unknown = () => {}
   Object.assign(globalThis, {
     requestAnimationFrame: (callback: () => void) => {
       callback()
       return 0
     },
+    setInterval: (callback: () => unknown) => {
+      intervalCallback = callback
+      return 0
+    },
     browser: {
       devtools: {
         inspectedWindow: {
-          tabId,
-          eval: (_expression: string, done: (result: string) => void) => {
-            if (deferReplay) {
-              finishReplay = () => done(JSON.stringify(replay))
-              return
-            }
-            done(JSON.stringify(replay))
+          eval: (expression: string, done: (result: unknown, exception?: unknown) => void) => {
+            const result = new Function('window', `return ${expression}`)({ __thunderboltEspTraffic: buffer })
+            done(result, exceptionInfo)
           },
         },
       },
-      runtime: { onMessage: { addListener: (next: Listener) => (listener = next) } },
     },
   })
   new Function(readFileSync(join(extension, 'panel.js'), 'utf8'))()
+  tick = async () => {
+    await intervalCallback()
+  }
+  await tick()
 }
 
-const live = (entry: EspTrafficRecord, from = tabId) =>
-  listener({ type: 'esp-traffic', record: entry }, { tab: { id: from } })
+/** The page publishes a message, and the panel's next poll picks it up. */
+const publish = async (entry: EspTrafficRecord) => {
+  buffer.push(entry)
+  await tick()
+}
 const rows = () => [...document.querySelectorAll('#rows tr')]
 const rowText = () => rows().map((row) => row.textContent)
 const click = (id: string) => (document.getElementById(id) as HTMLElement).click()
@@ -72,7 +81,8 @@ const type = (text: string) => {
 }
 
 beforeEach(() => {
-  replay = []
+  buffer = []
+  exceptionInfo = undefined
   seq = 0
 })
 afterEach(() => {
@@ -81,36 +91,53 @@ afterEach(() => {
 })
 
 describe('ESP devtools panel', () => {
-  it('lists traffic from before it opened, then live traffic, without repeating a message', () => {
-    const first = request(1, 'ui/initialize')
-    replay = [first]
-    openPanel()
+  it('lists what the page already holds, then each new message once', async () => {
+    buffer = [request(1, 'ui/initialize')]
+    await openPanel()
     expect(rows()).toHaveLength(1)
-    live(first)
-    live(request(2, 'page/snapshot'))
+    await tick()
+    expect(rows()).toHaveLength(1)
+    await publish(request(2, 'page/snapshot'))
     expect(rows()).toHaveLength(2)
     expect(rows()[1].textContent).toContain('page/snapshot')
   })
 
-  it('ignores traffic from another tab', () => {
-    openPanel()
-    live(request(1, 'page/snapshot'), tabId + 1)
-    expect(rows()).toHaveLength(0)
+  it('does not list a message twice when a poll is still running as the next tick fires', async () => {
+    buffer = [request(1, 'page/snapshot')]
+    await openPanel()
+    // The first poll was awaited, so start two at once to model an eval slower than the interval.
+    buffer.push(request(2, 'page/action'))
+    await Promise.all([tick(), tick()])
+    expect(rows()).toHaveLength(2)
   })
 
-  it('shows the messages of a reloaded app even though its sequence numbers start over', () => {
-    openPanel()
-    live(record({ seq: 1, pageLoad: 'load-a', message: { ...envelope, id: 1, method: 'page/snapshot' } }))
-    live(record({ seq: 1, pageLoad: 'load-b', message: { ...envelope, id: 1, method: 'page/action' } }))
+  it('treats a successful eval that carries an info object as success, and a flagged exception as no data', async () => {
+    buffer = [request(1, 'page/snapshot')]
+    exceptionInfo = {}
+    await openPanel()
+    expect(rows()).toHaveLength(1)
+    exceptionInfo = { isException: true }
+    await publish(request(2, 'page/action'))
+    expect(rows()).toHaveLength(1)
+    exceptionInfo = undefined
+    await tick()
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('shows the messages of a reloaded app even though its sequence numbers start over', async () => {
+    await openPanel()
+    await publish(record({ seq: 1, pageLoad: 'load-a', message: { ...envelope, id: 1, method: 'page/snapshot' } }))
+    buffer = [record({ seq: 1, pageLoad: 'load-b', message: { ...envelope, id: 1, method: 'page/action' } })]
+    await tick()
     expect(rowText().join('|')).toContain('page/snapshot')
     expect(rowText().join('|')).toContain('page/action')
   })
 
-  it('times a reply against its request and flags an error', () => {
-    openPanel()
-    live(request(3, 'page/snapshot', 5_000))
-    live(reply(3, 5_250))
-    live(
+  it('times a reply against its request and flags an error', async () => {
+    await openPanel()
+    await publish(request(3, 'page/snapshot', 5_000))
+    await publish(reply(3, 5_250))
+    await publish(
       record({
         direction: 'guest→host',
         at: 5_300,
@@ -122,21 +149,10 @@ describe('ESP devtools panel', () => {
     expect(rows()[2].textContent).toContain('boom')
   })
 
-  it('times a live reply whose request only arrives with the replay', () => {
-    const asked = request(9, 'page/snapshot', 2_000)
-    replay = [asked]
-    openPanel(true)
-    live(reply(9, 2_400))
-    expect(rows()[0].textContent).not.toContain('ms')
-    finishReplay()
-    expect(rows()).toHaveLength(2)
-    expect(rows()[1].textContent).toContain('400 ms')
-  })
-
-  it('filters, pauses, clears and shows the selected message', () => {
-    openPanel()
-    live(request(1, 'page/snapshot'))
-    live(request(2, 'page/action'))
+  it('filters, selects, pauses until resumed, and clears', async () => {
+    await openPanel()
+    await publish(request(1, 'page/snapshot'))
+    await publish(request(2, 'page/action'))
     type('action')
     expect(rows()).toHaveLength(1)
     type('')
@@ -144,34 +160,35 @@ describe('ESP devtools panel', () => {
     expect(document.getElementById('detail')?.textContent).toContain('"method": "page/snapshot"')
 
     click('pause')
-    live(request(3, 'page/picker'))
+    await publish(request(3, 'page/picker'))
     expect(rows()).toHaveLength(2)
     click('pause')
-    live(request(3, 'page/picker'))
+    await tick()
     expect(rows()).toHaveLength(3)
 
     click('clear')
     expect(rows()).toHaveLength(0)
     expect(document.getElementById('detail')?.textContent).toBe('Select a message.')
+    await tick()
+    expect(rows()).toHaveLength(0)
   })
 
-  it('holds a bounded history and renders a burst once', () => {
-    openPanel()
+  it('holds a bounded history and renders a burst once', async () => {
+    await openPanel()
     // Hold the frame callbacks, as a browser does during a burst, so the table is rebuilt once at the end.
     const frames: (() => void)[] = []
     globalThis.requestAnimationFrame = (callback: FrameRequestCallback) => frames.push(() => callback(0))
-    for (let id = 1; id <= 2_100; id += 1) {
-      live(request(id, 'page/snapshot'))
-    }
+    buffer = Array.from({ length: 2_100 }, (_, index) => request(index + 1, 'page/snapshot'))
+    await tick()
     expect(frames).toHaveLength(1)
     frames[0]()
     expect(rows()).toHaveLength(2_000)
     expect(document.getElementById('count')?.textContent).toBe('2000 / 2000')
   })
 
-  it('renders payload text as text, never as markup', () => {
-    openPanel()
-    live(request(1, '<img src=x onerror=alert(1)>'))
+  it('renders payload text as text, never as markup', async () => {
+    await openPanel()
+    await publish(request(1, '<img src=x onerror=alert(1)>'))
     expect(document.querySelector('#rows img')).toBeNull()
   })
 })

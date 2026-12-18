@@ -2,13 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/** The DOM event the ESP devtools extension (`devtools-extension/`) listens for. */
-export const espInspectorEvent = 'thunderbolt:esp-traffic'
-
 /** Strings longer than this are cut in the inspector's copy, so a screenshot cannot flood the panel. */
 export const inspectorStringLimit = 2_000
 
-/** The recent-traffic buffer a panel opened late reads with `inspectedWindow.eval`. */
+/** The recent-traffic buffer the ESP devtools panel (`devtools-extension/`) polls with `inspectedWindow.eval`. */
 export const inspectorBufferKey = '__thunderboltEspTraffic'
 const inspectorBufferSize = 500
 
@@ -49,11 +46,11 @@ const boundedCopy = (value: unknown): unknown => {
 }
 
 /**
- * Publishes one ESP message to the devtools extension, in dev builds only.
+ * Records one ESP message for the devtools panel, in dev builds only.
  *
- * The event detail is a JSON string, because a content script runs in an isolated world and cannot read
- * an object detail. Nothing listens in production, and `import.meta.env.DEV` is false there, so the
- * bundler drops the body: page content and model-bound payloads never leave the connection in a release.
+ * The panel reads `window.__thunderboltEspTraffic` itself, so nothing is pushed out of the page and no extension
+ * code runs in it. `import.meta.env.DEV` is false in a release, so the bundler drops the body: page content and
+ * model-bound payloads are never kept there.
  */
 export const inspectEspTraffic = (entry: EspTrafficEntry) => {
   if (!import.meta.env.DEV || typeof window === 'undefined') {
@@ -65,5 +62,4 @@ export const inspectEspTraffic = (entry: EspTrafficEntry) => {
   if (buffer.length > inspectorBufferSize) {
     buffer.shift()
   }
-  window.dispatchEvent(new CustomEvent(espInspectorEvent, { detail: JSON.stringify(record) }))
 }

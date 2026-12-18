@@ -3,15 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 const api = globalThis.browser ?? globalThis.chrome
-const tabId = api.devtools.inspectedWindow.tabId
 const bufferKey = '__thunderboltEspTraffic'
 const slowMs = 1000
 // The page keeps 500; the panel holds a few reloads' worth, so a long session cannot grow without bound.
 const maxRecords = 2000
+const pollMs = 500
 
 const records = []
-/** `pageLoad:seq` of every record held, so a replay and the live feed do not list a message twice. */
-const seen = new Set()
+/** The newest record read, so each poll asks the page only for what came after it. */
+let cursor = { pageLoad: null, seq: 0 }
 let paused = false
 let selected = null
 const rows = document.getElementById('rows')
@@ -112,18 +112,12 @@ const replyTime = (record) => {
   return kind === 'success' || kind === 'failure' ? takenMs(record) : null
 }
 
-const identity = (record) => `${record.pageLoad}:${record.seq}`
-
 const add = (record) => {
-  if (seen.has(identity(record))) {
-    return
-  }
-  seen.add(identity(record))
   // Measured here, not at render: rendering must not search the history for every reply.
   record.took = replyTime(record)
   records.push(record)
   if (records.length > maxRecords) {
-    seen.delete(identity(records.shift()))
+    records.shift()
   }
 }
 
@@ -140,17 +134,8 @@ const scheduleRender = () => {
   })
 }
 
-api.runtime.onMessage.addListener((message, sender) => {
-  if (message?.type !== 'esp-traffic' || sender.tab?.id !== tabId || paused) {
-    return
-  }
-  add(message.record)
-  scheduleRender()
-})
-
 document.getElementById('clear').addEventListener('click', () => {
   records.length = 0
-  seen.clear()
   selected = null
   detail.textContent = 'Select a message.'
   render()
@@ -161,16 +146,44 @@ document.getElementById('pause').addEventListener('click', (event) => {
 })
 filter.addEventListener('input', render)
 
-// Traffic from before the panel opened sits in the app's own ring buffer; the seq numbers merge it with the live feed.
-api.devtools.inspectedWindow.eval(`JSON.stringify(window.${bufferKey} ?? [])`, (result, error) => {
-  if (error || typeof result !== 'string') {
+/**
+ * Reads what the app published since `cursor` straight out of its own ring buffer, with `inspectedWindow.eval`.
+ * Nothing runs inside the page for this, so it needs no content script and no host permission, and it works on
+ * any address. A new load of the app has a new `pageLoad`, which returns that load's buffer from the start.
+ */
+const readNew = () =>
+  new Promise((resolve) => {
+    const expression = `JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== ${JSON.stringify(cursor.pageLoad)} || record.seq > ${cursor.seq}))`
+    api.devtools.inspectedWindow.eval(expression, (result, exception) => {
+      // Firefox may pass an object on success, so only a flagged exception counts as one.
+      if (exception?.isException || exception?.isError || typeof result !== 'string') {
+        resolve([])
+        return
+      }
+      resolve(JSON.parse(result))
+    })
+  })
+
+let polling = false
+const poll = async () => {
+  // A slow eval must not let the next tick read from the same cursor, which would list a message twice.
+  if (paused || polling) {
     return
   }
-  JSON.parse(result).forEach(add)
-  records.sort((a, b) => a.at - b.at || a.seq - b.seq)
-  // A reply that arrived live before this replay returned was timed without its request; time every reply again.
-  records.forEach((record) => {
-    record.took = replyTime(record)
-  })
-  render()
-})
+  polling = true
+  try {
+    const fresh = await readNew()
+    if (fresh.length === 0) {
+      return
+    }
+    fresh.forEach(add)
+    const newest = fresh[fresh.length - 1]
+    cursor = { pageLoad: newest.pageLoad, seq: newest.seq }
+    scheduleRender()
+  } finally {
+    polling = false
+  }
+}
+
+poll()
+setInterval(poll, pollMs)

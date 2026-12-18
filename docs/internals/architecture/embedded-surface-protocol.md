@@ -158,11 +158,11 @@ aborts every relay still running. A new document needs a new connection. The hos
 
 ## Inspecting traffic
 
-In a dev build the connection publishes every message of its session, in both directions, to
+In a dev build the connection records every message of its session, in both directions, in
 `src/components/embedded/surface-inspector.ts`. The tap is gated on `import.meta.env.DEV`, so a release build drops
-it. It dispatches a `thunderbolt:esp-traffic` event and keeps the last 500 messages in
-`window.__thunderboltEspTraffic`. The Firefox and Chrome panel in [`devtools-extension/`](../../../devtools-extension/README.md)
-reads both. Long strings are cut in the tap's copy, and only authenticated, own-session messages are published.
+it. The last 500 messages sit in `window.__thunderboltEspTraffic`, and the Firefox and Chrome panel in
+[`devtools-extension/`](../../../devtools-extension/README.md) polls that buffer with `inspectedWindow.eval`. Long
+strings are cut in the tap's copy, and only authenticated, own-session messages are recorded.
 
 ## Bounds
 

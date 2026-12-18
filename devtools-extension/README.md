@@ -5,14 +5,15 @@ messages a dev build exchanges with HTML artifacts and native browser pages: dir
 round-trip time of each reply, and the full JSON of any row.
 
 It reads a tap in `src/components/embedded/surface-inspector.ts`, which is compiled out of production builds
-(`import.meta.env.DEV`). The panel has no build step.
+(`import.meta.env.DEV`). The panel polls the page's own traffic buffer with `inspectedWindow.eval`, so nothing runs
+inside the page, the extension asks for no host permissions, and it works on any address. There is no build step.
 
 ## Install
 
 - **Chrome / Edge:** `chrome://extensions` → Developer mode → Load unpacked → pick this folder.
 - **Firefox:** `about:debugging#/runtime/this-firefox` → Load Temporary Add-on → pick `manifest.json`.
 
-Then run the app with `bun dev`, open it at `localhost` or `127.0.0.1`, open devtools, and choose **Thunderbolt ESP**.
+Then run the app with `bun dev`, open it in the tab, open devtools, and choose **Thunderbolt ESP**.
 
 ## Limits
 

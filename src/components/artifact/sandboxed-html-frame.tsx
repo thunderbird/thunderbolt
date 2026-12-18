@@ -139,7 +139,14 @@ export const SandboxedHtmlFrame = ({
       srcDoc={srcDoc}
       style={autoHeight ? { height: contentHeight ?? defaultAutoHeightPx } : undefined}
       // White like a browser page: the HTML assumes it, whatever the app theme.
-      className={cn('w-full border-0 bg-white', autoHeight ? '' : 'h-full', className)}
+      // A script-less frame is only a picture of the page (a streaming preview or a stand-in for the live view). It has no
+      // script to hand a clicked link to the host, so it would navigate itself away: it takes no clicks.
+      className={cn(
+        'w-full border-0 bg-white',
+        autoHeight ? '' : 'h-full',
+        !allowScripts && 'pointer-events-none',
+        className,
+      )}
     />
   )
 }

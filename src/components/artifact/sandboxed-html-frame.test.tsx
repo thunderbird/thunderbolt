@@ -61,6 +61,14 @@ describe('SandboxedHtmlFrame', () => {
     expect(srcdoc).not.toContain('postMessage') // but no harness — scripts are off
     expect(iframe?.getAttribute('sandbox')).toBe('')
   })
+  it('takes no clicks when scripts are off, so a link cannot navigate the picture away', () => {
+    const preview = render(
+      <SandboxedHtmlFrame html="<a href='https://example.com'>x</a>" title="t" allowScripts={false} />,
+    )
+    expect(preview.container.querySelector('iframe')?.className).toContain('pointer-events-none')
+    const live = render(<SandboxedHtmlFrame html="<p>x</p>" title="t" />)
+    expect(live.container.querySelector('iframe')?.className).not.toContain('pointer-events-none')
+  })
   it('registers requests once per ready document and revokes them across reloads', async () => {
     type Request = (method: string, params: unknown) => Promise<unknown>
     const requests: (Request | null)[] = []

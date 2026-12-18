@@ -9,11 +9,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { Route, Routes, useLocation } from 'react-router'
 import AdminRoutes from './admin-routes'
 import { adminNavGroups } from './admin-sidebar'
+import { orgPolicyDefaults } from '@shared/org-policies'
 import { createAdminTestHarness, type FakeRequest } from './test-utils'
 
 const screens = [
   ['/admin/members', 'Members'],
   ['/admin/groups', 'Groups'],
+  ['/admin/agents', 'Agents'],
+  ['/admin/thunderbolt/skills', 'Skills'],
+  ['/admin/thunderbolt/connections', 'Connections'],
+  ['/admin/thunderbolt/models', 'Models'],
   ['/admin/sign-in-methods', 'Sign In'],
   ['/admin/audit-log', 'Audit Log'],
 ]
@@ -25,6 +30,7 @@ const emptyReads: Record<string, unknown> = {
   'admin/link-reviews': { reviews: [], nextCursor: null },
   'admin/audit-events': { events: [], nextCursor: null },
   'admin/break-glass': { allAdminsIdpManaged: false, adminCount: 1, localAdminCount: 1 },
+  'admin/policies': orgPolicyDefaults,
 }
 
 const emptyBackend = ({ path }: FakeRequest) => ({ body: emptyReads[path] ?? { items: [], nextCursor: null } })
@@ -49,7 +55,7 @@ describe('AdminRoutes', () => {
   })
 
   it('has a route for every sidebar entry', () => {
-    expect(adminNavGroups.flatMap((group) => group.items.map((item) => item.path))).toEqual(
+    expect(adminNavGroups('Thunderbolt').flatMap((group) => group.items.map((item) => item.path))).toEqual(
       screens.map(([path]) => path),
     )
   })

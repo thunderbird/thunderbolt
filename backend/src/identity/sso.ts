@@ -9,8 +9,12 @@ import { sso, type SSOOptions } from '@better-auth/sso'
 import { type AuthAdapter, findMembership } from './access'
 import { createAuditEvent } from './audit/write'
 import { findApprovedLinkReview, markLinkReviewLinked } from './link-reviews'
-import { findOrgDomainForEmail } from './domains'
-import { findLinkCandidate, isDomainClaimedByConnection, type LinkTier } from './linking'
+import {
+  findLinkCandidate,
+  isDomainClaimedByAnotherConnection,
+  isDomainClaimedByConnection,
+  type LinkTier,
+} from './linking'
 import { recordIdpDeniedEmailVerified, recordSsoConnection } from './sign-in'
 import { requestSsoLinkReview, ssoLinking } from './sso-linking'
 import {
@@ -217,7 +221,7 @@ const resolveSsoUser: NonNullable<SSOOptions['resolveUser']> = async (input, { d
     return existing ? { action: 'continue' } : { action: 'reject', code: 'SSO_EMAIL_UNVERIFIED' }
   }
   if (!existing) {
-    return (await isEmailDomainClaimedElsewhere(adapter, input.providerUser.email, connection.id))
+    return (await isDomainClaimedByAnotherConnection(adapter, input.providerUser.email, connection.id))
       ? { action: 'reject', code: 'SSO_DOMAIN_CLAIMED_ELSEWHERE' }
       : { action: 'continue' }
   }
@@ -237,12 +241,6 @@ const resolveSsoUser: NonNullable<SSOOptions['resolveUser']> = async (input, { d
     candidateUserId: existing.id,
   })
   return { action: 'reject', code: 'LINK_REVIEW_PENDING' }
-}
-
-/** True when the email's verified domain is claimed by a connection other than this one. */
-const isEmailDomainClaimedElsewhere = async (adapter: AuthAdapter, email: string, connectionId: string) => {
-  const domain = await findOrgDomainForEmail(adapter, email)
-  return Boolean(domain?.verifiedAt && domain.claimedByConnectionId && domain.claimedByConnectionId !== connectionId)
 }
 
 /** Tier 3 on SSO: sign the subject into the user an admin approved linking it to. */

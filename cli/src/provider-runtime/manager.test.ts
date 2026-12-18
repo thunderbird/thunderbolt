@@ -302,7 +302,7 @@ describe('provider manager deferred outcomes', () => {
     }
     const { io } = scriptedIO({
       choices: ['byok-compatible', 'repair'],
-      texts: ['https://replacement.example/v1'],
+      texts: ['https://replacement.example/v1', ''],
       secrets: ['replacement-key'],
     })
     const { runtime } = runtimeHarness(compatibleSnapshot)

@@ -7,6 +7,7 @@ import { v7 as uuidv7 } from 'uuid'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { skillsTable } from '../db/tables'
 import { isContractSkillId } from '../defaults/skills'
+import { orgSkillNameMaxLength } from '@shared/org-skills'
 import type { DrizzleQueryWithPromise, Skill } from '../types'
 import { nowIso } from '../lib/utils'
 
@@ -37,7 +38,7 @@ export class PinLimitExceededError extends Error {
   }
 }
 
-const maxSkillNameLength = 64
+const maxSkillNameLength = orgSkillNameMaxLength
 
 /**
  * Validate a skill slug against the [AgentSkills spec](https://agentskills.io/specification#name-field):
@@ -208,7 +209,12 @@ export const updateSkill = async (db: AnyDrizzleDatabase, id: string, patch: Upd
     }
     await assertNameAvailable(db, patch.name, id)
   }
-  await db.update(skillsTable).set(patch).where(eq(skillsTable.id, id))
+  // Not a tombstone: writing into one would revive its content on every device, and a rename would claim a slug
+  // `assertNameAvailable` assumes only live rows hold.
+  await db
+    .update(skillsTable)
+    .set(patch)
+    .where(and(eq(skillsTable.id, id), isNull(skillsTable.deletedAt)))
 }
 
 /**

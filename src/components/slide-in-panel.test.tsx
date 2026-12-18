@@ -11,7 +11,7 @@ afterEach(() => {
   mock.restore()
 })
 
-const entrance = 'animate-[slide-in-panel-open_300ms]'
+const entrance = 'animate-[slide-in-panel-open_200ms]'
 const finishTransition = (element: Element, propertyName: string) =>
   fireEvent(element, Object.assign(new Event('transitionend', { bubbles: true }), { propertyName }))
 

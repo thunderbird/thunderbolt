@@ -24,7 +24,7 @@ Weather ships pinned, but as a display contract (see below) it cannot be pinned 
 
 ## Creating a skill
 
-**Settings → Skills → New Skill.** All four fields are required.
+**Settings → Skills → New Skill** (on an empty list, **Create your first skill**). All four fields are required.
 
 | Field        | What it is                                                                                                |
 | ------------ | --------------------------------------------------------------------------------------------------------- |
@@ -39,13 +39,25 @@ Skills can refer to each other by token, so a longer workflow can call out to `/
 
 ## Editing, disabling and deleting
 
-Toggling a skill off keeps it in your library but hides it from the assistant and from `/` tokens. An edit applies to your next message; past chats keep the answers they already produced. Deleting a skill removes it from your library on every device that syncs.
+Toggling a skill off keeps it in your library but hides it from `/` tokens and stops the assistant using it. The assistant can still see it when asked to list or edit your skills. An edit applies to your next message; past chats keep the answers they already produced. Deleting a skill removes it from your library on every device that syncs.
 
 Changing a slug does not rewrite tokens you have already typed into a draft, so update those by hand. If another skill mentions the one you are about to disable or delete, Thunderbolt names the skills that reference it before you confirm.
 
+## Letting the assistant manage your skills
+
+Ask the assistant to save a workflow as a skill or to change one, and it saves the change straight away, then opens the skill beside the chat so you can review it. The panel is the one Settings → Skills shows: read-only, with **Edit** and **Delete** in the ⋯ menu and the X to close it. Use **Edit** to fix the name, slug or wording, or **Delete** to remove it; these are your own edits, and the assistant is not told about them.
+
+The assistant can also rename a skill's slug without recreating it. It tells you which skills still mention the old slug; they are not rewritten.
+
+Ask the assistant to delete a skill and it asks first, with the same warning Settings shows, including any skills that still mention it. Nothing is deleted until you confirm. **Cancel**, or two minutes without an answer, keeps the skill.
+
+Ask the assistant to show you a skill and it opens in the same panel. You can also click the step where it read, saved or showed a skill to open it again.
+
+The assistant's edits are ordinary skill edits: they sync, follow the slug rules above, and a deletion removes the skill on every device. The assistant cannot touch the built-in display contracts and Office skills. This needs a model with tool support, and the built-in assistant; external agents manage skills in Settings.
+
 ## What ships by default
 
-Every account starts with thirteen skills.
+Every account starts with fourteen skills.
 
 | Skill                    | On by default | Pinned | You can edit it |
 | ------------------------ | ------------- | ------ | --------------- |
@@ -54,6 +66,7 @@ Every account starts with thirteen skills.
 | Weather                  | Yes           | 3rd    | No              |
 | Daily Brief              | Yes           | No     | Yes             |
 | Important Emails         | No            | No     | Yes             |
+| Manage Skills            | Yes           | No     | No              |
 | Link Preview             | Yes           | No     | No              |
 | Map                      | Yes           | No     | No              |
 | Ask                      | Yes           | No     | No              |
@@ -66,13 +79,14 @@ Every account starts with thirteen skills.
 - **Search** returns web results as a list of link previews rather than a written answer.
 - **Research** runs a multi-source investigation and reports findings with citations.
 - **Daily Brief** assembles forecast, headlines, inbox and calendar, skipping any section it has no data or connection for.
+- **Manage Skills** teaches the assistant how to add, change and delete your skills (see below).
 - **Important Emails** ships turned off. Turn it on in Settings → Skills; it needs a connected mail account to return anything.
 
 Search and Research also raise the number of web lookups allowed for the message that uses them.
 
 Editable defaults behave like your own skills once you change them: your edit is kept, and we don't overwrite it in a later release.
 
-The other five, Weather, Link Preview, Map, Ask and Connect Integration, are display contracts: wording that tells the assistant how to render a particular kind of answer such as a weather card or a map. You can turn them off, but not rename, edit or delete them, because that wording is what makes the matching card render correctly.
+Manage Skills is also built in, because the assistant's own rules for editing skills should not be editable by it. The other five, Weather, Link Preview, Map, Ask and Connect Integration, are display contracts: wording that tells the assistant how to render a particular kind of answer such as a weather card or a map. You can turn them off, but not rename, edit or delete them, because that wording is what makes the matching card render correctly.
 
 The three Office skills, Word documents, Excel workbooks and PowerPoint presentations, teach the built-in agent how to make and edit those files. You can turn them off, but not edit or delete them. With one turned off the assistant can still make that kind of file, but without the instructions it makes more mistakes. They are offered only to the built-in agent on a model with tool support.
 
@@ -82,9 +96,15 @@ About Thunderbolt holds the [FAQ](../faq.md), as shipped with your version of th
 
 When you connect an external agent, Thunderbolt hands it the full text of every enabled skill at session setup rather than a catalog it fetches from. An agent that does not support that is given the instructions directly in the session instead. The three Office skills are left out, because they teach a tool only the built-in agent has. About Thunderbolt reaches an external agent as a short summary with a link to the online FAQ, rather than the FAQ itself.
 
+## Skills from your organization
+
+If your organization's admin adds skills, they appear in Settings → Skills under **Organization**, and in the `/` menu with an **Organization** badge. You can read them and use them, but not edit, turn off, pin or delete them. Only the built-in agent gets them; external agents don't.
+
+If one of your own skills has the same slug or name, yours wins and the organization's is hidden for you. An admin's change reaches you the next time the app loads your organization's resources: at start, when the window regains focus, or within a few minutes. Organization skills aren't part of your account: your admin writes them on your organization's server, so they aren't end-to-end encrypted and aren't in your data export.
+
 ## Privacy and portability
 
-A skill's name, slug, description and instructions are end-to-end encrypted before leaving the device. Skill events sent to usage analytics carry an anonymized identifier, never the name or the text. **Settings → Preferences → Export My Data** includes every skill.
+The name, slug, description and instructions of your own skills are end-to-end encrypted before leaving the device. Skill events sent to usage analytics carry an anonymized identifier, never the name or the text. **Settings → Preferences → Export My Data** includes every skill of your own.
 
 Skills belong to one account. Sharing a skill directly with another user is not supported.
 

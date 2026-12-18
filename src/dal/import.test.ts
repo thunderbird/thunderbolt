@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { prepareConversationImport } from '@/lib/conversation-import'
 import { getDb } from '@/db/database'
 import { createModel as createAiModel } from '@/ai/fetch'
 import type { FetchFn } from '@/lib/proxy-fetch'
@@ -1090,6 +1091,53 @@ describe('Import DAL', () => {
           summarizeExportEnvelope(envelope({}), { id: null, email: 'someone-else@example.com' })?.accountMismatch,
         ).toBe(true)
       })
+    })
+  })
+})
+
+describe('external conversation imports', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+  it('persists normalized chats and linked messages under the current account', async () => {
+    const prepared = prepareConversationImport([
+      [
+        {
+          title: 'ChatGPT example',
+          create_time: 1700000000,
+          current_node: 'answer',
+          mapping: {
+            question: {
+              parent: null,
+              message: { author: { role: 'user' }, content: { content_type: 'text', parts: ['Hello'] } },
+            },
+            answer: {
+              parent: 'question',
+              message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['Welcome'] } },
+            },
+          },
+        },
+      ],
+    ])
+    expect(prepared).not.toBeNull()
+    await importUserData(getDb(), prepared!.payload, currentUser)
+    const threads = await getDb().select().from(chatThreadsTable)
+    const messages = await getDb().select().from(chatMessagesTable).orderBy(chatMessagesTable.id)
+    expect(threads).toHaveLength(1)
+    expect(threads[0]).toMatchObject({ title: 'ChatGPT example', userId: currentUser.id, deletedAt: null })
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toMatchObject({
+      role: 'user',
+      content: 'Hello',
+      userId: currentUser.id,
+      chatThreadId: threads[0]!.id,
+      parentId: null,
+    })
+    expect(messages[1]).toMatchObject({
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Welcome' }],
+      parentId: messages[0]!.id,
+      userId: currentUser.id,
     })
   })
 })

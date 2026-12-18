@@ -26,17 +26,17 @@ import NotFound from '@/components/not-found'
 import { WindowControls } from '@/components/window-controls'
 import ChatLayout from '@/layout/main-layout'
 import SettingsLayout from '@/settings/layout'
+import { AccountEntryLayout, AccountEntryPage } from '@/account-entry'
 import { SectionLayout } from '@/layout/section-layout'
 import { AdminRoute } from '@/layout/admin-route'
 import { loadAdminModule } from '@/lib/admin-module'
-import WaitlistLayout from '@/waitlist/layout'
-import WaitlistPage from '@/waitlist/waitlist-page'
 import { HapticsProvider } from '@/hooks/use-haptics'
 import { AuthProvider, DatabaseProvider, HttpClientProvider, SignInModalProvider } from '@/contexts'
 import { usePageTracking } from '@/hooks/use-analytics'
 import { useAnalyticsConsent } from '@/hooks/use-analytics-consent'
 import { useAppLanguage } from '@/hooks/use-app-language'
 import { useUnitDefaults } from '@/hooks/use-unit-defaults'
+import { useConfigSync } from '@/hooks/use-config-sync'
 import { useDeepLinkListener } from '@/hooks/use-deep-link-listener'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useViewportLock } from '@/hooks/use-viewport-lock'
@@ -44,6 +44,7 @@ import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
 import { useLegacyGoogleMigration } from '@/integrations/google-mcp/use-legacy-google-migration'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
+import { useOrgResourcesSync } from '@/org/use-org-resources-sync'
 import { PostHogProvider } from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
 import { AppErrorScreen } from './components/app-error-screen'
@@ -52,7 +53,6 @@ import { useConfigStore } from '@/api/config-store'
 import { getAppVersion, isVersionBelowMinimum } from '@/lib/app-version'
 import { AuthGate } from './components/auth-gate'
 import { OnboardingDialog } from './components/onboarding/onboarding-dialog'
-import { WelcomeDialog } from './components/welcome-dialog'
 import { MemoryDefaultNoticeProvider } from './components/memory-default-notice'
 import { PendingDeviceModal } from './components/pending-device-modal'
 import { UpdateNotification } from './components/update-notification'
@@ -73,7 +73,7 @@ import { ProxyFetchProvider } from './lib/proxy-fetch-context'
 import Loading from './loading'
 import type { InitData } from './types'
 import { useSettings } from './hooks/use-settings'
-import { isSsoMode, isWaitlistBypassed } from './lib/auth-mode'
+import { isSsoMode } from './lib/auth-mode'
 import { isTauri } from './lib/platform'
 import { getPowerSyncInstance } from './db/powersync/sync-state'
 import { type ComponentProps, Suspense, lazy, useEffect, useMemo, useState } from 'react'
@@ -168,6 +168,8 @@ const AppContent = ({ initData }: { initData: InitData }) => {
   useMcpSync()
   useLegacyGoogleMigration()
   useBootstrapSystemAgents()
+  useOrgResourcesSync()
+  useConfigSync()
   useAppLanguage()
   useAnalyticsConsent()
   useUnitDefaults()
@@ -217,7 +219,6 @@ const HomeShell = ({ sidebarOpen }: { sidebarOpen: boolean }) => {
     <MemoryDefaultNoticeProvider>
       <Layout initialSidebarOpen={sidebarOpen} />
       <OnboardingDialog />
-      <WelcomeDialog />
     </MemoryDefaultNoticeProvider>
   )
 }
@@ -232,7 +233,6 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
   })
 
   const ssoMode = isSsoMode()
-  const shouldBypassWaitlist = isWaitlistBypassed()
 
   return (
     <Suspense fallback={<Loading />}>
@@ -251,14 +251,16 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
         {ssoMode && <Route path="/sso-error" element={<SsoError />} />}
         {ssoMode && <Route path={ssoEmailCodePath} element={<SsoEmailCodePage />} />}
 
-        {/* Waitlist routes - unauthenticated only (skip when bypass or SSO mode) */}
-        {!ssoMode && !shouldBypassWaitlist && (
+        {/* Account entry remains available even when anonymous access bypasses the waitlist. */}
+        {!ssoMode && (
           <Route element={<AuthGate require="unauthenticated" />}>
-            <Route path="waitlist" element={<WaitlistLayout />}>
-              <Route index element={<WaitlistPage />} />
+            <Route path="sign-in" element={<AccountEntryLayout />}>
+              <Route index element={<AccountEntryPage />} />
             </Route>
           </Route>
         )}
+        {/* Preserve existing bookmarks without keeping a second sign-in surface. */}
+        <Route path="waitlist" element={<Navigate to={ssoMode ? '/sso-redirect' : '/sign-in'} replace />} />
 
         {/* Main app routes - authenticated only. The gate decides redirect
             targets internally from VITE_AUTH_MODE + VITE_AUTH_ENABLE_ANONYMOUS. */}
@@ -306,7 +308,7 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
         </Route>
 
         {/* Fallback routes - no guards */}
-        <Route path="/signed-out" element={<SignedOut />} />
+        <Route path="/signed-out" element={ssoMode ? <SignedOut /> : <Navigate to="/sign-in" replace />} />
         <Route path="/account-deleted" element={<AccountDeleted />} />
         <Route path="/device-revoked" element={<DeviceRevoked />} />
         <Route path="/not-found" element={<NotFound />} />

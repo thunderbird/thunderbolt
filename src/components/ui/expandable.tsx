@@ -70,16 +70,18 @@ export const Expandable = ({
           >
             <div className={cn('flex items-center overflow-hidden', icon ? 'gap-2' : '')}>
               {icon}
-              <span className="text-sm font-medium text-muted-foreground overflow-hidden">{title}</span>
+              <span className="text-[length:var(--font-size-chat-label)] font-medium text-muted-foreground overflow-hidden">
+                {title}
+              </span>
             </div>
             <ChevronRight
-              className={cn('h-4 w-4 text-muted-foreground transition-transform duration-200', isOpen && 'rotate-90')}
+              className={cn('h-4 w-4 text-muted-foreground transition-transform duration-150', isOpen && 'rotate-90')}
             />
           </AccordionPrimitive.Trigger>
         </AccordionPrimitive.Header>
         <AccordionPrimitive.Content
           className={cn(
-            'overflow-hidden text-sm transition-all',
+            'overflow-hidden text-[length:var(--font-size-chat)] transition-all',
             'data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down',
           )}
         >

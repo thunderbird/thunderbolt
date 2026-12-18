@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ContextWindowTooSmallError } from '@shared/agent-core/compaction-errors'
 import { maxRetries } from '@/chats/chat-instance'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
@@ -38,6 +39,11 @@ describe('ErrorMessage', () => {
         message: "This model doesn't support tools.",
       },
       {
+        kind: 'context-too-small',
+        message:
+          "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window.",
+      },
+      {
         kind: 'agent-unavailable',
         message: 'This agent was disabled or deleted. Choose another agent to continue.',
       },
@@ -56,6 +62,23 @@ describe('ErrorMessage', () => {
 
         expect(screen.getByText(message)).toBeTruthy()
         expect(screen.getByText('Retry')).toBeTruthy()
+      })
+    }
+  })
+
+  describe('org model refusals', () => {
+    for (const [code, message] of [
+      ['ORG_MODEL_UNAVAILABLE', 'This model is no longer available. Choose another model to continue.'],
+      [
+        'ORG_MODEL_UPSTREAM_AUTH',
+        "This organization model isn't working. Ask your administrator to check it, or choose another model.",
+      ],
+    ] as const) {
+      it(`names ${code} from the backend's code`, () => {
+        const status = code === 'ORG_MODEL_UNAVAILABLE' ? 404 : 502
+        const error = new Error(`${status} ${JSON.stringify({ error: { code } })}`)
+        render(<ErrorMessage retryCount={0} retriesExhausted={true} error={error} />)
+        expect(screen.getByText(message)).toBeTruthy()
       })
     }
   })
@@ -167,6 +190,19 @@ describe('ErrorMessage', () => {
       fireEvent.click(screen.getByText('Retry'))
       expect(onRetry).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('sends the member to an administrator when the hosted agent has no model provider', () => {
+    const unavailable = new Error(
+      JSON.stringify({ error: JSON.stringify({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } }), status: 503 }),
+    )
+    render(<ErrorMessage retryCount={0} retriesExhausted={true} error={unavailable} />)
+
+    expect(
+      screen.getByText(
+        "This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.",
+      ),
+    ).toBeTruthy()
   })
 
   it('names oversized project and skill instructions when the hosted agent refuses them', () => {
@@ -289,6 +325,23 @@ describe('ErrorMessage', () => {
 
       expect(screen.queryByText('Turn off tools and retry')).toBeNull()
       expect(screen.getByText('Retry')).toBeTruthy()
+    })
+
+    it('offers to turn tools off when the window is too small for them', () => {
+      const error = new Error(new ContextWindowTooSmallError(16_384, 6_500, 17_408).message)
+      render(
+        <ErrorMessage
+          retryCount={0}
+          retriesExhausted={true}
+          error={error}
+          onRetry={mock(() => {})}
+          onTurnOffTools={mock(() => {})}
+        />,
+      )
+
+      expect(screen.getByText(/context window is too small for the assistant's instructions and tools/)).toBeTruthy()
+      expect(screen.getByText('Turn off tools and retry')).toBeTruthy()
+      expect(screen.queryByText('Retry')).toBeNull()
     })
 
     it('shows no button for other errors', () => {

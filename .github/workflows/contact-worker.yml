@@ -2,6 +2,7 @@ name: Contact Worker
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - 'web/contact-worker/**'
       - '.github/workflows/contact-worker.yml'
@@ -21,6 +22,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

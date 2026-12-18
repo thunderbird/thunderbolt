@@ -37,7 +37,7 @@ describe('fetchManagedCatalog', () => {
       }),
     )
 
-    const result = await fetchManagedCatalog('https://api.test', fetchFn)
+    const result = await fetchManagedCatalog('https://api.test', null, fetchFn)
 
     expect(result).toEqual(reordered)
     expect(result.data.map(({ id }) => id)).toEqual(reordered.data.map(({ id }) => id))
@@ -51,6 +51,22 @@ describe('fetchManagedCatalog', () => {
   })
 
   it.each([
+    [
+      'a session as a bearer',
+      { type: 'session', backendUrl: 'https://api.test', bearer: 'bearer-1', deviceId: 'cli-1', userCacheSecret: new Uint8Array() },
+      'authorization',
+      'Bearer bearer-1',
+    ],
+    ['a token as an API key', { type: 'pat', backendUrl: 'https://api.test', token: 'pat-1' }, 'x-api-key', 'pat-1'],
+  ] as const)('sends %s so the catalog lists the account models', async (_label, credential, header, value) => {
+    const { fetchFn, calls } = createJsonFetch(JSON.stringify({ defaults: { models: bundledManagedCatalog } }))
+
+    await fetchManagedCatalog('https://api.test', credential, fetchFn)
+
+    expect(new Headers(calls[0]?.init?.headers).get(header)).toBe(value)
+  })
+
+  it.each([
     ['localhost', 'http://localhost:8000/v1', 'http://localhost:8000/v1/config'],
     ['IPv4 loopback', 'http://127.0.0.1:8000/v1/', 'http://127.0.0.1:8000/v1/config'],
     ['IPv6 loopback', 'http://[::1]:8000/v1', 'http://[::1]:8000/v1/config'],
@@ -59,7 +75,7 @@ describe('fetchManagedCatalog', () => {
   ] as const)('allows plain HTTP for %s', async (_label, backendUrl, expectedUrl) => {
     const { fetchFn, calls } = createJsonFetch(JSON.stringify({ defaults: { models: bundledManagedCatalog } }))
 
-    await expect(fetchManagedCatalog(backendUrl, fetchFn)).resolves.toEqual(bundledManagedCatalog)
+    await expect(fetchManagedCatalog(backendUrl, null, fetchFn)).resolves.toEqual(bundledManagedCatalog)
     expect(calls[0]?.url).toBe(expectedUrl)
   })
 
@@ -71,14 +87,14 @@ describe('fetchManagedCatalog', () => {
   ] as const)('rejects %s before issuing a request', async (_label, backendUrl) => {
     const { fetchFn, calls } = createJsonFetch(JSON.stringify({ defaults: { models: bundledManagedCatalog } }))
 
-    await expect(fetchManagedCatalog(backendUrl, fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
+    await expect(fetchManagedCatalog(backendUrl, null, fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
     expect(calls).toHaveLength(0)
   })
 
   it('accepts a fixture-only future direct model', async () => {
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: futureDirectCatalog } }))
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).resolves.toEqual(futureDirectCatalog)
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).resolves.toEqual(futureDirectCatalog)
   })
 
   it.each([
@@ -88,7 +104,7 @@ describe('fetchManagedCatalog', () => {
     const catalog = { ...bundledManagedCatalog, defaultModelId: firstModel.id, data: [{ ...firstModel, vendor: value, description: value }] }
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: catalog } }))
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).resolves.toEqual(catalog)
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).resolves.toEqual(catalog)
   })
 
   it.each([
@@ -110,14 +126,14 @@ describe('fetchManagedCatalog', () => {
   ] as const)('rejects invalid required field: %s', async (_label, catalog) => {
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: catalog } }))
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
   })
 
   it('falls back to the bundled image support when an older backend omits it', async () => {
     const { imageSupport: _omitted, ...legacyCatalog } = bundledManagedCatalog
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: legacyCatalog } }))
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).resolves.toEqual({
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).resolves.toEqual({
       ...legacyCatalog,
       imageSupport: defaultModelImageSupport,
     })
@@ -132,7 +148,7 @@ describe('fetchManagedCatalog', () => {
     }
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: catalog } }))
 
-    const result = await fetchManagedCatalog('https://api.test/v1', fetchFn)
+    const result = await fetchManagedCatalog('https://api.test/v1', null, fetchFn)
 
     expect(result.imageSupport[replaced.id]).toBeUndefined()
   })
@@ -141,7 +157,7 @@ describe('fetchManagedCatalog', () => {
     const catalog = { ...bundledManagedCatalog, defaultModelId: `${bundledManagedCatalog.defaultModelId}-missing` }
     const { fetchFn } = createJsonFetch(JSON.stringify({ defaults: { models: catalog } }))
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
   })
 
   it('normalizes Bun fetch failures without exposing the cause', async () => {
@@ -149,7 +165,7 @@ describe('fetchManagedCatalog', () => {
       throw Object.assign(new Error('socket failed with secret-token'), { code: 'ConnectionRefused' })
     }
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'network' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'network' })
   })
 
   it('aborts a stalled response and reports a network error', async () => {
@@ -161,7 +177,7 @@ describe('fetchManagedCatalog', () => {
       })
     }
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn, 1)).rejects.toMatchObject({ code: 'network' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn, 1)).rejects.toMatchObject({ code: 'network' })
     expect(request.signal?.aborted).toBeTrue()
   })
 
@@ -171,7 +187,7 @@ describe('fetchManagedCatalog', () => {
     })
     const fetchFn: AccountFetch = async () => new Response(body)
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'network' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'network' })
   })
 
   it('cancels a non-success response body without waiting for cancellation', async () => {
@@ -184,7 +200,7 @@ describe('fetchManagedCatalog', () => {
     })
     const fetchFn: AccountFetch = async () => new Response(body, { status: 503 })
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'network' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'network' })
     expect(cancelled).toBeTrue()
   })
 
@@ -194,6 +210,6 @@ describe('fetchManagedCatalog', () => {
   ] as const)('rejects %s with a config error', async (_label, body) => {
     const fetchFn: AccountFetch = async () => new Response(body)
 
-    await expect(fetchManagedCatalog('https://api.test/v1', fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
+    await expect(fetchManagedCatalog('https://api.test/v1', null, fetchFn)).rejects.toMatchObject({ code: 'config-invalid' })
   })
 })

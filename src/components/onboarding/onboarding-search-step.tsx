@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button'
 import { OnboardingStepHeader } from './onboarding-step-header'
 import { OnboardingChoiceCard } from './onboarding-choice-card'
 import { OnboardingActionButtons } from './onboarding-action-buttons'
-import { getProviderDefinition } from '@/providers/registry'
 import { canSupplySearch } from '@/integrations/standalone-search/eligibility'
 import { useOnboardingSearchState, type OnboardingSearchStepProps } from './use-onboarding-search-state'
 
@@ -46,15 +45,6 @@ export const OnboardingSearchStep = (props: OnboardingSearchStepProps) => {
                     value={choice.id}
                     label={choice.name}
                     accessibleLabel={choice.name}
-                    description={
-                      choice.connected && choice.provider !== 'exa' ? (
-                        <Trans>Use this connection.</Trans>
-                      ) : getProviderDefinition(choice.provider).oauth ? (
-                        <Trans>Sign in to connect your account.</Trans>
-                      ) : (
-                        <Trans>Connect with an API key.</Trans>
-                      )
-                    }
                     icon={
                       <span className="[&>svg]:size-6 [&>img]:size-6">
                         <ProviderConnectionIcon provider={choice.provider} />

@@ -8,8 +8,13 @@ import {
   identityConnection,
   localGroup,
   memberRoleGrant,
+  orgAgent,
+  orgMcpServer,
   orgMembership,
+  orgModel,
   organization,
+  orgProviderConnection,
+  orgSkill,
   user,
   waitlist,
 } from '@/db/schema'
@@ -255,6 +260,48 @@ describe('GET /v1/admin/audit-events', () => {
     // Written in the same millisecond, the events' order is not theirs to keep.
     const labels = page.events.map(({ actorLabel, targetLabel }) => `${actorLabel} → ${targetLabel}`).sort()
     expect(labels).toEqual(['Ada Admin → Ops', 'Ada Admin → null', 'Ada Admin → null', 'Okta → Okta', 'null → null'])
+  })
+
+  it('names org resource targets, a catalog switch by its catalog model, and finds them by name', async () => {
+    await makeAdmin()
+    const orgId = getCurrentOrganizationId()
+    await harness.db
+      .insert(orgProviderConnection)
+      .values({ id: 'conn-1', orgId, provider: 'openai', name: 'Team OpenAI', url: 'https://api.openai.com/v1' })
+    await harness.db.insert(orgMcpServer).values({ id: 'mcp-1', orgId, name: 'Docs MCP', url: 'https://mcp.test' })
+    await harness.db.insert(orgModel).values([
+      { id: 'model-1', orgId, providerConnectionId: 'conn-1', name: 'Team GPT', model: 'gpt-test' },
+      { id: 'model-2', orgId, origin: 'deployment', catalogModel: 'opus-5-5', enabled: false },
+    ])
+    await harness.db.insert(orgSkill).values({ id: 'skill-1', orgId, name: 'summarize', instruction: 'Summarize.' })
+    await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Coder', url: 'wss://agent.test' })
+    const targets = [
+      ['org_connection.updated', 'org_connection', 'conn-1'],
+      ['org_mcp_server.updated', 'org_mcp_server', 'mcp-1'],
+      ['org_model.updated', 'org_model', 'model-1'],
+      ['org_model.updated', 'org_model', 'model-2'],
+      ['org_skill.updated', 'org_skill', 'skill-1'],
+      ['org_agent.updated', 'org_agent', 'agent-1'],
+    ] as const
+    for (const [action, type, id] of targets) {
+      await insertAuditEvent(harness.db, {
+        action,
+        outcome: 'success',
+        actor: { type: 'user', id: userId },
+        target: { type, id },
+      })
+    }
+
+    const labelsOf = async (query: string) => {
+      const page = (await (await list(query)).json()) as AuditPage
+      return page.events
+        .filter((event) => event.action.startsWith('org_'))
+        .map((event) => event.targetLabel)
+        .sort()
+    }
+    expect(await labelsOf('')).toEqual(['Coder', 'Docs MCP', 'Team GPT', 'Team OpenAI', 'opus-5-5', 'summarize'])
+    expect(await labelsOf('?q=team')).toEqual(['Team GPT', 'Team OpenAI'])
+    expect(await labelsOf('?q=opus')).toEqual(['opus-5-5'])
   })
 
   describe('q', () => {

@@ -4,7 +4,7 @@
 
 import { getKnownImageSupport } from '@/ai/image-support'
 import { defaultDeliveryMode, getTransformer, hasTransformer } from '@/files/transformers'
-import type { ImageSupportModel } from '@shared/defaults/models'
+import type { ImageSupportModel } from '@shared/models'
 import { getAttachments, isAttachmentPart } from '@/lib/attachments'
 import { isContentRejectionError } from '@/lib/error-utils'
 import { getAttachment } from '@/lib/file-blob-storage'

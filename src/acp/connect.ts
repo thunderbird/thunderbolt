@@ -26,6 +26,7 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter } from '@/types/acp'
 import { getAllSkills } from '@/dal'
 import { isAgentActive } from '@/dal/agents'
+import { agentTakesMemberSkills } from '@/dal/org-agents'
 import { getDb } from '@/db/database'
 import { createAgentUnavailableError } from '@/lib/error-utils'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
@@ -55,6 +56,12 @@ const getEnabledSkills = async () =>
     description,
     instruction,
   }))
+
+/** The member's skills for `agent`'s sessions, read when each session starts: none for a sealed org agent. */
+const skillsForAgent =
+  (agent: Agent, getSkills: typeof getEnabledSkills): typeof getEnabledSkills =>
+  async () =>
+    (await agentTakesMemberSkills(getDb(), agent)) ? getSkills() : []
 
 /**
  * Build an `AgentAdapter` for the given agent. Exhaustive over `AgentType`, so a
@@ -101,7 +108,7 @@ export const connectToAgent = async (
           webSocketFactory: deps.webSocketFactory,
           textDeltaThrottleMs: deps.textDeltaThrottleMs,
           handshakeTimeoutMs: deps.handshakeTimeoutMs,
-          getEnabledSkills: deps.getEnabledSkills ?? getEnabledSkills,
+          getEnabledSkills: skillsForAgent(agent, deps.getEnabledSkills ?? getEnabledSkills),
           isAgentActive: isActive,
         },
       )

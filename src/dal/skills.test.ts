@@ -7,6 +7,7 @@ import { skillsTable } from '@/db/tables'
 import { defaultSkillDailyBrief, defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { orgSkillNameMaxLength, orgSkillNamePattern } from '@shared/org-skills'
 import {
   createSkill,
   getAllSkills,
@@ -92,6 +93,15 @@ describe('validateSkillName (AgentSkills spec)', () => {
   it('rejects consecutive hyphens', () => {
     expect(validateSkillName('meeting--notes')).toMatch(/consecutive hyphens/i)
     expect(validateSkillName('a--b')).toMatch(/consecutive hyphens/i)
+  })
+})
+
+describe('orgSkillNamePattern', () => {
+  it('accepts exactly the slugs validateSkillName accepts', () => {
+    const pattern = new RegExp(orgSkillNamePattern)
+    for (const slug of ['', '-', 'a-', '-a', 'a--b', 'A', 'a_b', 'a', 'skill-1', 'a'.repeat(64), 'a'.repeat(65)]) {
+      expect(pattern.test(slug) && slug.length <= orgSkillNameMaxLength).toBe(validateSkillName(slug) === null)
+    }
   })
 })
 
@@ -243,6 +253,21 @@ describe('skills DAL', () => {
       await updateSkill(getDb(), id, { enabled: 0 })
 
       expect(await getSkill(getDb(), id)).toEqual({ ...defaultSkillOfficeXlsx, enabled: 0 })
+    })
+  })
+
+  describe('updateSkill on a deleted skill', () => {
+    it('leaves the tombstone untouched instead of reviving it', async () => {
+      const skill = await seed({ name: 'gone' })
+      await softDeleteSkill(getDb(), skill.id)
+
+      await updateSkill(getDb(), skill.id, { name: 'revived', instruction: 'back' })
+
+      const row = await getDb().select().from(skillsTable).where(eq(skillsTable.id, skill.id)).get()
+      expect(row?.name).toBeNull()
+      expect(row?.instruction).toBeNull()
+      expect(row?.deletedAt).not.toBeNull()
+      expect(await getSkillByName(getDb(), 'revived')).toBeNull()
     })
   })
 

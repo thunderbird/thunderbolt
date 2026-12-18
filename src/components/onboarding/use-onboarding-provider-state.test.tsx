@@ -871,7 +871,10 @@ describe('useOnboardingProviderState', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByLabelText('URL')).toHaveValue('')
     expect(screen.getByLabelText('API Key (Optional)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Add Model' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Add a provider' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Supports tools' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add Model' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
   })
 
   it('starts native-mobile Tinfoil authorization while retaining OpenRouter code authorization and optional keys', async () => {

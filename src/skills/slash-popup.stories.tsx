@@ -52,6 +52,7 @@ const skillItem = (id: string, name: string, description: string): SlashItem => 
     defaultHash: null,
     userId: null,
   } as Skill,
+  fromOrganization: false,
 })
 
 const sampleItems: SlashItem[] = [

@@ -31,3 +31,20 @@ test('a changed setting survives a reload', async ({ page }) => {
   await expect(modifiedLanguage).toBeVisible()
   expect(errors).toEqual([])
 })
+
+/** Thinking text streams by default; turning it off is a local setting that must outlive a reload. */
+test('the Show Thinking switch survives a reload', async ({ page }) => {
+  const errors = collectPageErrors(page)
+  await loginViaEmailCode(page)
+  await page.goto('/settings/preferences')
+
+  const showThinking = page.getByRole('switch', { name: 'Show Thinking', exact: true })
+  await expect(showThinking).toBeChecked({ timeout: 30_000 })
+  await showThinking.click()
+  await expect(showThinking).not.toBeChecked()
+
+  await page.reload()
+
+  await expect(showThinking).not.toBeChecked({ timeout: 30_000 })
+  expect(errors).toEqual([])
+})

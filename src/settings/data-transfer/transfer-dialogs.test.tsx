@@ -8,7 +8,7 @@ import type { ImportPreview, TransferJob } from '@/lib/transfer-job'
 import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { ExportDialog } from './export-dialog'
 import { ImportDialog } from './import-dialog'
@@ -40,6 +40,31 @@ const archivePreview = (
     plan: { parts: [], totalRows: 0, fileTargets: [], copy: null },
   },
 })
+
+const conversationPreview: ImportPreview = {
+  source: 'conversations',
+  payload: {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: '',
+    user: { id: 'chatgpt-import', email: null },
+    tables: { chat_threads: [], chat_messages: [] },
+  },
+  summary: summary(),
+  conversations: {
+    source: 'ChatGPT',
+    stats: {
+      inputConversations: 1,
+      importedConversations: 1,
+      importedMessages: 2,
+      omittedMessages: 0,
+      omittedContentParts: 0,
+      unselectedNodes: 0,
+    },
+    files: { imported: 2, bytes: 2_048, omitted: 1 },
+  },
+  files: { archive: new File([], 'chatgpt.zip'), targets: [], bytes: 2_048 },
+}
 
 const running = (overrides: Partial<Extract<TransferJob, { status: 'running' }>>): TransferJob => ({
   status: 'running',
@@ -158,6 +183,25 @@ describe('ImportDialog', () => {
     expect(screen.queryByText(/wasn't in the backup|weren't in the backup/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(props.onDismiss).toHaveBeenCalled()
+  })
+
+  it('says what a conversation import stored, in the words of an export', () => {
+    renderImport(imported({ restored: 2, alreadyPresent: 0, missing: 1 }, conversationPreview))
+    expect(screen.getByTestId('import-data-success')).toHaveTextContent('Conversations imported')
+    expect(counts()).toMatchObject({ 'Files imported': '2' })
+    expect(screen.getByText("1 file couldn't be read from the export, so it wasn't imported.")).toBeInTheDocument()
+    expect(screen.queryByText(/backup/)).not.toBeInTheDocument()
+  })
+
+  it('previews the images and documents a conversation import brings, and the ones it skips', () => {
+    renderImport({ status: 'confirming', preview: conversationPreview })
+    const dialog = screen.getByRole('alertdialog', { name: 'Import 1 conversation from ChatGPT?' })
+    expect(within(dialog).getByText('Images and documents', { selector: 'dt' }).parentElement).toHaveTextContent(
+      /2 \(.+\)/,
+    )
+    expect(within(dialog).getByRole('region', { name: 'Not imported' })).toHaveTextContent(
+      "1 image or file that isn't in the export or can't be stored",
+    )
   })
 
   it('names files the backup lacked, in one sentence', () => {

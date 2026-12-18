@@ -123,6 +123,138 @@ describe('CLI config v3 persistence', () => {
     await expect(loadConfig(invalidPath)).rejects.toMatchObject({ code: 'config-invalid' })
   })
 
+  test('roundtrips a context window only on OpenAI-compatible profiles', async () => {
+    const path = await temporaryConfigPath()
+    const compatProfile = {
+      id: 'profile-local',
+      label: 'Local',
+      provider: 'openai-compat',
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'llama3.3',
+      apiKey: null,
+      credentialStatus: 'not-authenticated',
+    } as const
+    const withWindows: CliConfig = {
+      ...createConfig(),
+      activeProviderId: 'profile-local',
+      providers: [{ ...compatProfile, contextWindow: 32_768 }],
+    }
+
+    await saveConfig(withWindows, path)
+    expect(await loadConfig(path)).toEqual(withWindows)
+
+    const invalidProfiles = [
+      { ...createConfig().providers[0], contextWindow: 32_768 },
+      { ...compatProfile, contextWindow: 0 },
+      { ...compatProfile, contextWindow: 1.5 },
+      { ...compatProfile, contextWindow: '32768' },
+      { ...compatProfile, contextWindow: null },
+    ]
+    for (const profile of invalidProfiles) {
+      const invalidPath = await temporaryConfigPath()
+      await writeRawConfig(invalidPath, JSON.stringify({ ...createConfig(), providers: [profile] }))
+      await expect(loadConfig(invalidPath)).rejects.toMatchObject({ code: 'config-invalid' })
+    }
+  })
+
+  test('loads an OpenAI-compatible profile saved before context windows existed', async () => {
+    const path = await temporaryConfigPath()
+    const legacyShape: CliConfig = {
+      ...createConfig(),
+      activeProviderId: 'profile-local',
+      providers: [
+        {
+          id: 'profile-local',
+          label: 'Local',
+          provider: 'openai-compat',
+          baseUrl: 'http://localhost:11434/v1',
+          defaultModel: 'llama3.3',
+          apiKey: null,
+          credentialStatus: 'not-authenticated',
+        },
+      ],
+    }
+
+    await writeRawConfig(path, JSON.stringify(legacyShape))
+    expect(await loadConfig(path)).toEqual(legacyShape)
+  })
+
+  describe('keys a newer CLI added', () => {
+    /** A v3 file as a newer CLI might write it: unknown keys at every level, on two profiles. */
+    const newerFile = () => ({
+      ...createConfig(),
+      telemetryOptIn: true,
+      thunderbolt: { defaultModelId, preferredRegion: 'eu' },
+      providers: [
+        { ...createConfig().providers[0], reasoningDefault: 'high' },
+        {
+          id: 'profile-local',
+          label: 'Local',
+          provider: 'openai-compat',
+          baseUrl: 'http://localhost:11434/v1',
+          defaultModel: 'llama3.3',
+          apiKey: null,
+          credentialStatus: 'not-authenticated',
+          keepAlive: '5m',
+        },
+      ],
+    })
+
+    test('loads the file, ignoring the keys this CLI does not know', async () => {
+      const path = await temporaryConfigPath()
+      await writeRawConfig(path, JSON.stringify(newerFile()))
+
+      expect(await loadConfig(path)).toEqual({
+        ...createConfig(),
+        providers: [
+          createConfig().providers[0],
+          {
+            id: 'profile-local',
+            label: 'Local',
+            provider: 'openai-compat',
+            baseUrl: 'http://localhost:11434/v1',
+            defaultModel: 'llama3.3',
+            apiKey: null,
+            credentialStatus: 'not-authenticated',
+          },
+        ],
+      })
+    })
+
+    test('writes them back unchanged when saving, so the newer CLI keeps its settings', async () => {
+      const path = await temporaryConfigPath()
+      await writeRawConfig(path, JSON.stringify(newerFile()))
+      const loaded = await loadConfig(path)
+      if (loaded === null) throw new Error('missing config')
+
+      await saveConfig({ ...loaded, activeProviderId: 'profile-local' }, path)
+
+      expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ ...newerFile(), activeProviderId: 'profile-local' })
+    })
+
+    test('drops a removed profile together with its unknown keys', async () => {
+      const path = await temporaryConfigPath()
+      await writeRawConfig(path, JSON.stringify(newerFile()))
+      const loaded = await loadConfig(path)
+      if (loaded === null) throw new Error('missing config')
+
+      await saveConfig({ ...loaded, providers: loaded.providers.filter(({ id }) => id !== 'profile-local') }, path)
+
+      const saved = JSON.parse(await readFile(path, 'utf8'))
+      expect(saved.providers).toEqual([newerFile().providers[0]])
+      expect(saved.telemetryOptIn).toBe(true)
+    })
+
+    test('still rejects a key it knows in a place it does not belong', async () => {
+      const path = await temporaryConfigPath()
+      const original = JSON.stringify({ ...newerFile(), providers: [{ ...createConfig().providers[0], baseUrl: 'x' }] })
+      await writeRawConfig(path, original)
+
+      await expect(loadConfig(path)).rejects.toMatchObject({ code: 'config-invalid' })
+      expect(await readFile(path, 'utf8')).toBe(original)
+    })
+  })
+
   test('writes config owner-only with mode 0600', async () => {
     const path = await temporaryConfigPath()
 

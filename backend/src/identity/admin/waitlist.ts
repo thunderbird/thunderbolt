@@ -57,9 +57,12 @@ export const listWaitlistRequests = async (
   return { items: page.items.map((row) => toWaitlistRequestView(row.entry)), nextCursor: page.nextCursor }
 }
 
+const notPending = () =>
+  new APIError('CONFLICT', { message: 'The request is no longer pending', code: 'WAITLIST_REQUEST_NOT_PENDING' })
+
 /**
  * Approve a pending request and email the person a sign-in code. Approving an approved request
- * changes nothing and sends nothing. The email goes out after the commit, since the code's sender
+ * changes nothing and sends nothing; a removed one is refused with 409 `WAITLIST_REQUEST_NOT_PENDING`. The email goes out after the commit, since the code's sender
  * re-reads the status on its own connection. A failed send leaves the approval in place and throws
  * `WAITLIST_APPROVAL_EMAIL_FAILED`, so the admin knows to tell the person to sign in themselves.
  */
@@ -95,6 +98,9 @@ export const approveWaitlistRequest = async (
         code: 'WAITLIST_REQUEST_NOT_FOUND',
       })
     }
+    if (existing.status === 'removed') {
+      throw notPending()
+    }
     return toWaitlistRequestView(existing)
   }
 
@@ -105,4 +111,39 @@ export const approveWaitlistRequest = async (
     })
   }
   return toWaitlistRequestView(approved)
+}
+
+/**
+ * Take a pending request off the list. The row stays, marked removed, so the audit trail keeps its
+ * target. A request that is no longer pending is refused with 409 `WAITLIST_REQUEST_NOT_PENDING`.
+ */
+export const removeWaitlistRequest = async (
+  database: typeof DbType,
+  { id, actorId }: { id: string; actorId: string },
+): Promise<void> => {
+  await database.transaction(async (tx) => {
+    const [row] = await tx
+      .update(waitlist)
+      .set({ status: 'removed' })
+      .where(and(eq(waitlist.id, id), eq(waitlist.status, 'pending')))
+      .returning()
+    if (row) {
+      await insertAuditEvent(tx, {
+        action: 'waitlist.removed',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'waitlist_request', id },
+        changes: { status: { from: 'pending', to: 'removed' } },
+      })
+      return
+    }
+    const [existing] = await tx.select({ id: waitlist.id }).from(waitlist).where(eq(waitlist.id, id))
+    if (!existing) {
+      throw new APIError('NOT_FOUND', {
+        message: 'Waitlist request not found',
+        code: 'WAITLIST_REQUEST_NOT_FOUND',
+      })
+    }
+    throw notPending()
+  })
 }

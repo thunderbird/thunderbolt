@@ -6,6 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
 import { Link } from 'react-router'
+import { AgentAccessSummary, grantToAccessItem } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { ListSkeleton } from '../../components/list-skeleton'
@@ -20,7 +21,10 @@ type GroupViewPanelProps = {
   onClose: () => void
 }
 
-/** A group, read-only: its description and who is in it, and for a synced group the IdP that owns it. */
+/**
+ * A group, read-only: its description and who is in it, for a synced group the IdP that owns it,
+ * and for a local group the agents it is granted.
+ */
 export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps) => {
   const { t } = useLingui()
   const group = panel.group.data
@@ -84,6 +88,18 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
         )}
         <LoadMoreFooter hasMore={members.hasMore} isLoading={members.isLoadingMore} onLoadMore={members.loadMore} />
       </DetailField>
+      {group.source.kind === 'local' && (
+        <>
+          <DetailDivider />
+          <DetailField label={<Trans>Agents shared with this group</Trans>}>
+            <AgentAccessSummary
+              items={panel.agents.data?.map(grantToAccessItem)}
+              error={panel.agents.error}
+              empty={<Trans>No agents shared with this group.</Trans>}
+            />
+          </DetailField>
+        </>
+      )}
     </DetailPanel>
   )
 }

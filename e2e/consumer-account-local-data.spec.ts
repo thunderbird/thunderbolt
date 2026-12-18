@@ -72,7 +72,7 @@ test.afterEach(async () => {
 /** Import one inert MCP server carrying a synthetic bearer through Connections → Advanced (JSON). */
 const importMcpBearer = async (page: Page, token: string) => {
   await page.goto('/settings/connections')
-  await page.getByRole('button', { name: 'New Connection' }).click()
+  await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
   await page.getByRole('button', { name: 'MCP server' }).click()
   await page.getByText('Advanced (JSON)', { exact: true }).click()
   await page.getByLabel('Servers JSON').fill(
@@ -97,6 +97,7 @@ const logOut = async (page: Page, option: 'keep' | 'delete') => {
   }
   await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByPlaceholder('Email', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/\/sign-in$/)
 }
 
 /** Runs "Export My Data" and parses the file. The file holds the bearer, so it is read here and not kept. */
@@ -144,7 +145,7 @@ const expectNothingOfA = async (page: Page, emailB: string, token: string, { nav
   if (navigate) {
     await page.goto('/settings/connections')
   }
-  await expect(page.getByRole('button', { name: 'New Connection' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: /^(New Connection|Add connection)$/ })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(serverName, { exact: true })).toBeHidden()
   const { payload, raw } = await exportData(page)
   expect(payload.user.email).toBe(emailB)
@@ -401,6 +402,7 @@ test('a tab still showing A’s data leaves it when another tab signs B in', asy
   // Without being navigated, the first tab drops A's connections and exports only B's data.
   await expect(page.getByText(serverName, { exact: true })).toBeHidden({ timeout: 30_000 })
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
 })
 
 test('a tab reloading while another removes A’s keys opens nothing until B’s data is ready', async ({
@@ -453,5 +455,6 @@ test('a tab reloading while another removes A’s keys opens nothing until B’s
 
   await releaseKeyStore.evaluate((release) => release())
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
   expect(usesOfA).toEqual([])
 })

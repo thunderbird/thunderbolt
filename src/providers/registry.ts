@@ -3,10 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { defaultOtariOrigin, getOtariEndpoints } from '@/lib/otari-auth'
-import type { ProviderCapability, ProviderType } from './types'
+import { providerCatalog } from './catalog'
+import { providerTypes, type ProviderCapability, type ProviderType } from './types'
 
-export type ProviderDefinition = {
-  id: ProviderType
+/** A provider a connection form or picker offers. `Id` widens for lists the device's registry doesn't hold (the org's). */
+export type ProviderDefinition<Id extends string = ProviderType> = {
+  id: Id
   name: string
   capabilities: readonly ProviderCapability[]
   oauth: boolean
@@ -14,25 +16,18 @@ export type ProviderDefinition = {
   defaultUrl?: string
 }
 
-export const providerDefinitions: readonly ProviderDefinition[] = [
-  { id: 'tinfoil', name: 'Tinfoil', capabilities: ['models', 'search'], oauth: true, requiresUrl: false },
-  {
-    id: 'otari',
-    name: 'Otari',
-    capabilities: ['models', 'search'],
-    oauth: true,
-    requiresUrl: true,
-    defaultUrl: getOtariEndpoints(defaultOtariOrigin).inference,
-  },
-  { id: 'openrouter', name: 'OpenRouter', capabilities: ['models'], oauth: true, requiresUrl: false },
-  { id: 'openai', name: 'OpenAI', capabilities: ['models'], oauth: true, requiresUrl: false },
-  { id: 'anthropic', name: 'Anthropic', capabilities: ['models'], oauth: false, requiresUrl: false },
-  { id: 'custom', name: 'OpenAI-compatible', capabilities: ['models'], oauth: false, requiresUrl: true },
-  { id: 'exa', name: 'Exa', capabilities: ['search'], oauth: true, requiresUrl: false },
-  { id: 'brave', name: 'Brave', capabilities: ['search'], oauth: false, requiresUrl: false },
-  { id: 'tavily', name: 'Tavily', capabilities: ['search'], oauth: true, requiresUrl: false },
-  { id: 'kagi', name: 'Kagi', capabilities: ['search'], oauth: false, requiresUrl: false },
-]
+const isProviderType = (id: string): id is ProviderType => (providerTypes as readonly string[]).includes(id)
+
+const memberDefinition = (id: ProviderType): ProviderDefinition => ({
+  id,
+  ...providerCatalog[id],
+  ...(id === 'otari' && { defaultUrl: getOtariEndpoints(defaultOtariOrigin).inference }),
+})
+
+/** The member's providers, in the picker's order. */
+export const providerDefinitions: readonly ProviderDefinition[] = Object.keys(providerCatalog)
+  .filter(isProviderType)
+  .map(memberDefinition)
 
 /** Capability metadata describes adapters available in this app, not account entitlements. */
 export const getProviderDefinition = (provider: ProviderType): ProviderDefinition => {

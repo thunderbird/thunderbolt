@@ -91,7 +91,7 @@ import {
   isTinfoilAttestationFailure,
 } from '@/ai/tinfoil-client'
 import { prepareBuiltInConversation, prepareBuiltInHistory } from './built-in-conversation'
-import { isPiModelCandidate } from './built-in-model-support'
+import { isOrgAnthropicModel, isPiModelCandidate } from './built-in-model-support'
 import { managedAnthropicCatalog } from '@/ai/managed-model-id'
 
 /** The type of the lazily-imported Pi engine module. A pure type reference — it
@@ -208,6 +208,8 @@ export type ResolvedPiModel = {
   readonly descriptor: PiModelDescriptor
   readonly thinkingLevel: ThinkingLevel
   readonly providerBinding?: ModelProviderBinding
+  /** The selected model row's id. Managed calls route on it, so a harness built for another row is stale. */
+  readonly modelRowId?: string
   /** Attested transport identity used only to invalidate the local harness cache. */
   readonly tinfoilClient?: AttestedTinfoilClient
 }
@@ -242,11 +244,19 @@ const fetchTinfoil = async (
   }
 }
 
+/** {@link resolvePiModelDescriptor} tagged with the selected model row's id. */
+export const resolvePiModel = async (
+  ...args: Parameters<typeof resolvePiModelDescriptor>
+): Promise<ResolvedPiModel | null> => {
+  const resolved = await resolvePiModelDescriptor(...args)
+  return resolved && { ...resolved, modelRowId: args[1].selectedModel.id }
+}
+
 /** Resolve the selected model to a Pi descriptor + thinking level, or null to
  *  fall back to legacy. Anthropic ids must exist in Pi's built-in catalog;
  *  OpenAI-wire providers must resolve a connection (api key / url present). The
  *  thinking level is derived from the model's profile for both families. */
-export const resolvePiModel = async (
+const resolvePiModelDescriptor = async (
   agentCore: AgentCoreModule,
   context: Pick<AgentAdapterContext, 'selectedModel' | 'getProxyFetch' | 'telemetry'>,
   profile: ModelProfile | null,
@@ -372,6 +382,23 @@ export const resolvePiModel = async (
       providerBinding,
     }
   }
+  // A managed Anthropic-wire model the catalog doesn't know: Pi gets its own facts.
+  if (isOrgAnthropicModel(model)) {
+    const connection = resolveManagedAnthropicConnection(model, context.getProxyFetch)
+    return {
+      descriptor: {
+        kind: 'anthropic',
+        modelId: model.model,
+        baseURL: connection.baseURL,
+        contextWindow: model.contextWindow ?? undefined,
+        apiKey: connection.apiKey,
+        fetch: connection.fetch,
+        synthetic: { supportsImages },
+      },
+      thinkingLevel,
+      providerBinding,
+    }
+  }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
     const { catalogModelId, thinkingLevelMap } = managedAnthropicCatalog(model.model)
     if (!agentCore.isKnownAnthropicModel(catalogModelId)) {
@@ -463,10 +490,11 @@ export const harnessSignature = (
   const clientId = resolved.tinfoilClient ? tinfoilClientId(resolved.tinfoilClient) : ''
   const model =
     d.kind === 'anthropic'
-      ? `anthropic|${d.modelId}|${d.catalogModelId ?? ''}|${d.baseURL ?? ''}|${d.contextWindow ?? ''}|${hashSecret(d.apiKey)}`
+      ? `anthropic|${d.modelId}|${d.catalogModelId ?? ''}|${d.baseURL ?? ''}|${d.contextWindow ?? ''}|${hashSecret(d.apiKey)}|${d.synthetic?.supportsImages ?? ''}`
       : `${d.kind}|${d.providerId}|${d.modelId}|${vendor}|${d.baseURL}|${hashSecret(d.apiKey)}|${d.reasoning}|${d.contextWindow ?? ''}|${d.supportsImages}|${clientId}`
   return JSON.stringify([
     model,
+    resolved.modelRowId ?? '',
     resolved.providerBinding,
     resolved.thinkingLevel,
     stableSystemPrompt,
@@ -563,12 +591,8 @@ const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlyS
 }
 
 /** Estimate prompt/schema overhead when restored history has no provider usage yet. */
-const estimateHarnessOverhead = (record: HarnessRecord): number => {
-  const tools = record.harness
-    .getActiveTools()
-    .map(({ name, description, parameters }) => ({ name, description, parameters }))
-  return Math.ceil((record.systemPrompt.current.length + JSON.stringify(tools).length) / 3)
-}
+const estimateHarnessOverhead = (agentCore: AgentCoreModule, record: HarnessRecord): number =>
+  agentCore.estimatePromptOverhead(record.systemPrompt.current, record.harness.getActiveTools())
 
 /**
  * Supersede earlier Mini App `get_app_context` results in what the model sees
@@ -859,24 +883,24 @@ const fetchViaHarness = async (
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
         const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
-        const removeContext = harness.on('context', async ({ messages }) => {
-          const prepared = await harness.compaction.prepareRequest(messages, {
-            signal: init.signal ?? undefined,
-            overheadTokens: estimateHarnessOverhead(record),
-            onStatus: (status) => {
-              // Stop may close the UI stream before the checkpoint is published.
-              // Rebuild from saved history next time, including after failed saves.
-              if (status === 'compacted') {
-                cached.signature = null
-              }
-              context.onCompactionStatus?.(status)
-            },
-            transformMessage,
-          })
-          return {
-            messages: prepared.map(transformMessage),
-          }
-        })
+        const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
+          signal: init.signal ?? undefined,
+          overheadTokens: estimateHarnessOverhead(agentCore, record),
+          onStatus: (event) => {
+            // Stop may close the UI stream before the checkpoint is published.
+            // Rebuild from saved history next time, including after failed saves.
+            if (event.status === 'compacted') {
+              cached.signature = null
+            }
+            // A summary outage lets a prompt that still fits carry on, so this log is
+            // its only trace. A rethrown failure is reported by the turn's own error.
+            if (event.status === 'failed' && !event.rethrown) {
+              console.warn('Automatic context compaction failed', event.error)
+            }
+            context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
+          },
+          transformMessage,
+        }))
         const removeCheckpoint = harness.subscribe(async (event) => {
           if (
             (event.type === 'turn_end' || event.type === 'agent_end') &&
@@ -1088,8 +1112,8 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     return record.harness.compaction.compact({
       instructions,
       signal: init.signal ?? undefined,
-      onStatus: context.onCompactionStatus,
-      overheadTokens: estimateHarnessOverhead(record),
+      onStatus: (event) => context.onCompactionStatus?.(agentCore.toCompactionStatus(event)),
+      overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })
   }

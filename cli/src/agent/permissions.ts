@@ -4,21 +4,22 @@
 
 import { isReadOnlyAgentTool } from '../../../shared/agent-tool-permissions.ts'
 import type { HarnessRuntime, ProviderManagerIO, ProviderManagerItem } from '../provider-runtime/types.ts'
-import { sanitizePermissionText } from '../ui/render.ts'
+import { sanitizePermissionText } from './terminal-text.ts'
 import type { PermissionPrompt, PermissionRequest } from './types.ts'
+import { summarizeWebUrl } from './webfetch.ts'
 
 export const permissionModeCycle = ['ask', 'accept-edits', 'read-only', 'yolo'] as const
 
 export type PermissionMode = (typeof permissionModeCycle)[number]
 
 export const permissionModeItems = [
-  { id: 'ask', label: 'Ask', description: 'Prompt before bash, write, and edit' },
-  { id: 'accept-edits', label: 'Accept edits', description: 'Allow write and edit; ask before bash' },
-  { id: 'read-only', label: 'Read only', description: 'Block bash, write, and edit' },
+  { id: 'ask', label: 'Ask', description: 'Prompt before bash, webfetch, and edits' },
+  { id: 'accept-edits', label: 'Accept edits', description: 'Allow edits; ask before bash and webfetch' },
+  { id: 'read-only', label: 'Read only', description: 'Block bash, webfetch, and edits' },
   { id: 'yolo', label: 'Yolo', description: 'Allow every tool call' },
 ] as const satisfies readonly (ProviderManagerItem & { readonly id: PermissionMode })[]
 
-export const readOnlyBlockReason = 'blocked: read-only mode — propose the change instead of applying it'
+export const readOnlyBlockReason = 'blocked: read-only mode — describe the action instead of running it'
 
 /** Advances to the next permission mode. */
 export const cyclePermissionMode = (mode: PermissionMode): PermissionMode =>
@@ -35,8 +36,8 @@ export const choosePermissionMode = async (
 
 /**
  * Builds the one-line summary shown to the user for a gated tool call. `bash`
- * summarizes to its command; `write`/`edit` to their target path (both tools
- * use an `input.path` field).
+ * summarizes to its command; `webfetch` to its URL; `write`/`edit` to their
+ * target path (both tools use an `input.path` field).
  *
  * @param toolName - the tool being invoked
  * @param input - the tool's validated arguments
@@ -44,6 +45,7 @@ export const choosePermissionMode = async (
  */
 const summarize = (toolName: string, input: Record<string, unknown>): string => {
   if (toolName === 'bash' && typeof input.command === 'string') return sanitizePermissionText(input.command)
+  if (toolName === 'webfetch') return sanitizePermissionText(summarizeWebUrl(String(input.url ?? '')))
   if (typeof input.path === 'string') return sanitizePermissionText(input.path)
   return sanitizePermissionText(JSON.stringify(input))
 }
@@ -52,10 +54,10 @@ const summarize = (toolName: string, input: Record<string, unknown>): string => 
  * Registers the interactive tool-permission gate on the harness.
  *
  * The current mode is read for every tool call so interactive changes apply
- * immediately. In `ask`, write/edit/bash calls use {@link PermissionPrompt}:
- * `allow-once` runs it, `allow-session` runs it and allows that tool for the
- * rest of the session, and `deny` blocks it with an error tool result. Read-only
- * tools are always allowed.
+ * immediately. In `ask`, write/edit/bash/webfetch calls use
+ * {@link PermissionPrompt}: `allow-once` runs it, `allow-session` runs it
+ * and allows that tool for the rest of the session, and `deny` blocks it with
+ * an error tool result. Read-only tools are always allowed.
  *
  * @param target - the narrow runtime gate registration surface
  * @param opts.getMode - returns the live permission mode
@@ -68,7 +70,7 @@ export const attachPermissionGate = (
   const sessionAllowed = new Set<string>()
 
   target.registerToolCallGate(async ({ toolName, input }) => {
-    if (isReadOnlyAgentTool(toolName) || toolName === 'webfetch') return undefined
+    if (isReadOnlyAgentTool(toolName)) return undefined
 
     const mode = opts.getMode()
     if (mode === 'yolo') return undefined

@@ -162,16 +162,6 @@ it('does not publish a late OAuth result after returning to provider choices', a
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it.each([
-  ['Exa', 'Sign in to connect your account.'],
-  ['Tavily', 'Sign in to connect your account.'],
-  ['Brave', 'Connect with an API key.'],
-  ['Kagi', 'Connect with an API key.'],
-])('describes how %s connects', (name, description) => {
-  renderStep()
-  expect(screen.getByRole('radio', { name })).toHaveAccessibleDescription(description)
-})
-
 it.each(['Exa', 'Brave', 'Tavily', 'Kagi'])(
   'saves %s via API key and shows one selected provider after Back',
   async (name) => {

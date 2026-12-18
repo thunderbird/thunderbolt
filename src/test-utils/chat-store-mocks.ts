@@ -188,6 +188,7 @@ export const hydrateStore = (state: {
       id: state.id,
       pendingPermission: null,
       miniAppApprovalQueue: [],
+      skillDeleteQueue: [],
       retryCount: 0,
       retriesExhausted: false,
       // Mirrors hydration, which records the prompt a chat opens on.

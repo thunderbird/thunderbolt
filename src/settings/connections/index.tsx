@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useDatabase, useHttpClient } from '@/contexts'
 import { useAddServerForm } from '@/hooks/use-add-server-form'
+import { toTransportType } from '@/hooks/use-mcp-sync'
 import { useMcpServerOAuth, type OAuthCardState } from '@/hooks/use-mcp-server-oauth'
 import { getAuthToken } from '@/lib/auth-token'
 import { deriveOAuthCardDecision } from '@/lib/mcp-auth/auth-decision'
@@ -54,8 +55,11 @@ import { getProviderDefinition } from '@/providers/registry'
 import { ProviderConnectionDetail } from './provider-connection-detail'
 import { ProviderConnectionForm } from './provider-connection-form'
 import { NewConnectionPicker } from './new-connection-picker'
-import { ConnectionsList } from './connections-list'
+import { ConnectionsList, type ConnectionsListServer } from './connections-list'
 import { IntegrationDetail } from './integration-detail'
+import { providerDisplayName } from './display'
+import { mcpConnectionErrorMessage } from './mcp-connection-error-copy'
+import { getIntegrationOAuthErrorMessage } from '@/lib/integration-oauth-client'
 import { McpServerDetail } from './mcp-server-detail'
 import { McpServerForm } from './mcp-server-form'
 import { getConnectionsOAuthCallback } from './oauth-callback'
@@ -69,6 +73,7 @@ import { useConnectionsOAuthCallback } from './use-connections-oauth-callback'
 import { useIntegrationsController } from './use-integrations-controller'
 import { useMcpServersData } from './use-mcp-servers-data'
 import { useMcpServerFormController } from './use-mcp-server-form-controller'
+import { useOrgMcpServers } from './use-org-mcp-servers'
 
 /** Reads the integration provider associated with the pending OAuth handshake. */
 const getPendingIntegrationProvider = () => getOAuthState().provider
@@ -109,7 +114,7 @@ const ConnectionsPage = ({
   deps = {},
   surface,
 }: { deps?: ConnectionsPageDeps; surface?: ConnectionSurfaceProps } = {}) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
   const probeTools = deps.probeMcpServerTools ?? probeMcpServerTools
   const classifyAuth = deps.classifyMcpServerAuth ?? classifyMcpServerAuth
   const db = useDatabase()
@@ -226,9 +231,16 @@ const ConnectionsPage = ({
     formErrorSources.find((source): source is { title: string; body: string } => source.body != null) ?? null
 
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
+  const { servers: orgServers, isReady: areOrgServersReady } = useOrgMcpServers()
+  const isOrgServer = (serverId: string) => orgServers.some((server) => server.id === serverId)
+  const isProxiedOrgServer = (serverId: string) =>
+    orgServers.some((server) => server.id === serverId && server.viaProxy)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
-  const providerConnections = useAiProviderConnections()
+  // A provider panel for a connection this device isn't signed in to shows the reconnect form.
+  const providerConnections = useAiProviderConnections({
+    onReconnect: (id) => selectConnection({ kind: 'provider', id }),
+  })
   const aiProviders = providerConnections.providers
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })
@@ -258,7 +270,7 @@ const ConnectionsPage = ({
   /** The live provider connection for a stored server row, when one exists. */
   const connectionFor = (serverId: string) => mcpServers.find((s) => s.id === serverId)
 
-  const getConnectionStatus = (server: McpServer): 'connected' | 'connecting' | 'disconnected' => {
+  const getConnectionStatus = (server: ConnectionsListServer): 'connected' | 'connecting' | 'disconnected' => {
     if (server.enabled !== 1) {
       return 'disconnected'
     }
@@ -304,7 +316,7 @@ const ConnectionsPage = ({
         id: enabled.id,
         name: enabled.name ?? '',
         url: enabled.url ?? '',
-        type: enabled.type === 'sse' ? 'sse' : enabled.type === 'iroh' ? 'iroh' : 'http',
+        type: toTransportType(enabled.type),
         enabled: true,
       })
       return attempt.isCurrent() && !signal.aborted
@@ -332,7 +344,11 @@ const ConnectionsPage = ({
    * server, `needs-auth` for an oauth/no-cred 401 or a failed refresh, and `null`
    * (generic connection error) for a rejected bearer token.
    */
-  const getOAuthCardState = (server: McpServer): OAuthCardState | { phase: 'authorized' } | null => {
+  const getOAuthCardState = (server: ConnectionsListServer): OAuthCardState | { phase: 'authorized' } | null => {
+    // The org holds an org server's key, so a 401 is a connection error with Retry, never an Authorize.
+    if (isOrgServer(server.id)) {
+      return null
+    }
     const explicit = cardStateFor(server.id)
     if (explicit) {
       return explicit
@@ -355,13 +371,25 @@ const ConnectionsPage = ({
 
   /** A genuine connection failure: enabled, not connected, has an error, and
    *  not an OAuth needs-auth case (those get the Authorize affordance instead). */
-  const getConnectionError = (server: McpServer): Error | null => {
+  const getConnectionError = (server: ConnectionsListServer): Error | null => {
     const conn = connectionFor(server.id)
     const oauthState = getOAuthCardState(server)
     return server.enabled === 1 && !conn?.isConnected && conn?.error && oauthState === null ? conn.error : null
   }
 
-  const rowStatus = (server: McpServer): StatusState =>
+  /** The detail's view of a connection failure: its translated reason, when the error carries one. */
+  const detailConnectionError = (server: ConnectionsListServer) => {
+    const error = getConnectionError(server)
+    if (!error) {
+      return null
+    }
+    // A token refresh through the backend OAuth relay (pre-registered clients) fails for reasons the URL can't fix.
+    const reason =
+      getIntegrationOAuthErrorMessage(error) ?? mcpConnectionErrorMessage(error, isProxiedOrgServer(server.id))
+    return { reason: reason ? i18n._(reason) : null }
+  }
+
+  const rowStatus = (server: ConnectionsListServer): StatusState =>
     getConnectionError(server) ? 'error' : getConnectionStatus(server)
 
   // Completes OAuth when navigated back from `/oauth/callback` with the code,
@@ -393,6 +421,28 @@ const ConnectionsPage = ({
   const activeIntegration =
     selected?.kind === 'integration' ? integrationsController.integrations.find((i) => i.id === selected.id) : undefined
   const activeServer = selected?.kind === 'server' ? servers.find((s) => s.id === selected.id) : undefined
+  const activeOrgServer =
+    selected?.kind === 'server' && !activeServer ? orgServers.find((s) => s.id === selected.id) : undefined
+
+  /** What a server's detail panel shows of its live connection. */
+  const serverDetailState = (server: ConnectionsListServer) => {
+    // Tools render only for the LIVE connection — after a drop the panel
+    // shows its error state, never the previous connection's cached list.
+    // (During an in-place reconnect, e.g. re-authorize, isConnected stays
+    // true so the list doesn't blink.)
+    const tools = connectionFor(server.id)?.isConnected ? (serverTools[server.id] ?? []) : []
+    return {
+      server,
+      status: getConnectionStatus(server),
+      connectionError: detailConnectionError(server),
+      actionError: serverError?.serverId === server.id ? serverError.message : null,
+      oauthState: getOAuthCardState(server),
+      tools,
+      isRetrying: retryingServerId === server.id,
+      onRetry: () => handleRetryConnection(server.id),
+      onClose: closePanel,
+    }
+  }
 
   const renderPanel = () => {
     if (selected?.kind === 'add-memory-provider') {
@@ -531,7 +581,7 @@ const ConnectionsPage = ({
     }
     if (selected?.kind === 'add-provider' && isProviderVisible(selected.id)) {
       return (
-        <DetailPanel title={getProviderDefinition(selected.id).name} onClose={closePanel}>
+        <DetailPanel title={providerDisplayName(i18n, getProviderDefinition(selected.id))} onClose={closePanel}>
           <ProviderConnectionForm
             key={`${selected.id}:${selected.authMethod ?? 'oauth'}`}
             initialAuthMethod={selected.authMethod}
@@ -565,22 +615,9 @@ const ConnectionsPage = ({
       )
     }
     if (activeServer) {
-      const conn = connectionFor(activeServer.id)
-      // Tools render only for the LIVE connection — after a drop the panel
-      // shows its error state, never the previous connection's cached list.
-      // (During an in-place reconnect, e.g. re-authorize, isConnected stays
-      // true so the list doesn't blink.)
-      const tools = conn?.isConnected ? (serverTools[activeServer.id] ?? []) : []
       return (
         <McpServerDetail
-          server={activeServer}
-          status={getConnectionStatus(activeServer)}
-          connectionError={getConnectionError(activeServer)}
-          actionError={serverError?.serverId === activeServer.id ? serverError.message : null}
-          oauthState={getOAuthCardState(activeServer)}
-          tools={tools}
-          isRetrying={retryingServerId === activeServer.id}
-          onRetry={() => handleRetryConnection(activeServer.id)}
+          {...serverDetailState(activeServer)}
           onAuthorize={() => startAuthorize(activeServer)}
           onCancelAuthorize={cancelMemoryAuthorization}
           onEnable={() => {
@@ -588,8 +625,12 @@ const ConnectionsPage = ({
           }}
           onEdit={() => formController.edit(activeServer)}
           onDelete={() => dispatch({ type: 'DELETE_REQUESTED', server: activeServer })}
-          onClose={closePanel}
         />
+      )
+    }
+    if (activeOrgServer) {
+      return (
+        <McpServerDetail {...serverDetailState(activeOrgServer)} notice={<Trans>Managed by your organization</Trans>} />
       )
     }
     return null
@@ -658,8 +699,8 @@ const ConnectionsPage = ({
   const panel = renderPanel()
   const panelOpen = panel !== null
 
-  return (
-    <div className={surface ? 'contents' : 'relative flex h-full'}>
+  const content = (
+    <>
       {!surface && (
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <ConnectionsList
@@ -675,6 +716,8 @@ const ConnectionsPage = ({
             integrations={integrationsController.integrations.filter((integration) => integration.isConnected)}
             areIntegrationsReady={integrationsController.areIntegrationsReady}
             servers={servers}
+            orgServers={orgServers}
+            areOrgServersReady={areOrgServersReady}
             areServersReady={areServersReady}
             serverStatus={rowStatus}
             activeKey={panelOpen && selected && !form.isAddFormOpen ? `${selected.kind}:${selected.id}` : null}
@@ -749,8 +792,10 @@ const ConnectionsPage = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
+
+  return surface ? content : <div className="relative flex h-full">{content}</div>
 }
 
 export default ConnectionsPage

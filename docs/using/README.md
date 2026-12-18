@@ -54,6 +54,11 @@ When the composer is empty, the send button becomes a voice button. Thunderbolt 
 
 Search runs against an index on the device, so it works offline and no query leaves the machine. It matches words, not meaning: a question phrased differently from the text you are looking for will miss. See [Search](./search.md).
 
+## Import conversations
+
+Bring your ChatGPT chats into Thunderbolt from Settings → Preferences → Import Your Data.
+See [Import ChatGPT conversations](./import-chatgpt.md) for supported files and limitations.
+
 ## Where settings live
 
 | Page        | What you set there                                                                        |
@@ -75,4 +80,4 @@ Attached files stay on the device that added them too: the message syncs, the fi
 
 Tasks is a to-do list the assistant can also read and write. It is off by default and is enabled under Preferences → Preview Features, which adds a Tasks entry to the sidebar. Where a deployment has usage analytics configured, Tasks also requires anonymous usage data to be on, and turning that off turns Tasks off.
 
-The custom voice provider and cross-device sync are in preview as well, and the end-to-end encryption that protects synced data has not had a cryptography audit. Everything else described here is on by default.
+The custom voice provider and cross-device sync are in preview as well. Everything else described here is on by default.

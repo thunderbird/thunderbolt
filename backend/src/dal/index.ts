@@ -44,7 +44,7 @@ export { getUserById, getUserByEmail, deleteUser, deleteIdleAnonymousUsers, mark
 export { getActivePersistedSession, linkSessionToDevice, revokeDeviceSessions } from './sessions'
 
 // Waitlist
-export { getWaitlistByEmail, createWaitlistEntry, approveWaitlistEntry } from './waitlist'
+export { getWaitlistByEmail, createWaitlistEntry, approveWaitlistEntry, reopenWaitlistEntry } from './waitlist'
 
 // PowerSync
 export { applyOperation } from './powersync'

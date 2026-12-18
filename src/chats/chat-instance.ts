@@ -25,6 +25,7 @@ import { resolveWebToolIntent, webBudgetExhaustedMessage } from '@/ai/turn-web-b
 import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
 import { isAgentActive as defaultIsAgentActive } from '@/dal/agents'
+import { agentTakesMemberSkills } from '@/dal/org-agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
 import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
@@ -56,6 +57,7 @@ import {
   isContentRejectionError,
   isContextOverflowError,
   isRateLimitError,
+  isContextWindowTooSmallError,
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
 import type { HttpClient } from '@/lib/http'
@@ -66,6 +68,7 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import type { ChatMessage, Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
 import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { Chat } from '@ai-sdk/react'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
@@ -493,9 +496,11 @@ export const createAgentRoutingFetch = (
 
     // Built-in re-resolves skill instructions itself (ai/fetch.ts); for ACP
     // agents we resolve here and fold them into the prompt via the adapter.
-    const skillInstructions = isBuiltInAgent(selectedAgent)
-      ? undefined
-      : await resolveAcpSkillInstructions(requestMessages)
+    // A sealed org agent takes no member skill, a forced `/slug` included.
+    const skillInstructions =
+      isBuiltInAgent(selectedAgent) || !(await agentTakesMemberSkills(getDb(), selectedAgent))
+        ? undefined
+        : await resolveAcpSkillInstructions(requestMessages)
     // Same split for project context: built-in builds it in `ai/fetch.ts`, so
     // without this a chat in a project silently lost its instructions and
     // knowledge the moment it was answered by a remote or managed agent.
@@ -1203,6 +1208,14 @@ export const createChatInstance = (
         return
       }
 
+      // An admin turned the org model off or removed it, or it needs an admin to fix it: the same
+      // request fails again.
+      const errorKind = getChatErrorKind(lastError)
+      if (errorKind === 'model-unavailable' || errorKind === 'model-setup') {
+        markRetriesExhausted(finishedTurn)
+        return
+      }
+
       // A transport loss may have interrupted the turn after the agent performed
       // side effects. Only the user may choose to submit it again.
       if (getChatErrorKind(lastError) === 'connection-lost') {
@@ -1210,8 +1223,9 @@ export const createChatInstance = (
         return
       }
 
-      // A model that rejects tools rejects the identical retry too.
-      if (isToolSupportRejectionError(lastError)) {
+      // A model that rejects tools rejects the identical retry too, and so does a
+      // window too small for the instructions and tools.
+      if (isToolSupportRejectionError(lastError) || isContextWindowTooSmallError(lastError)) {
         markRetriesExhausted(finishedTurn)
         return
       }
@@ -1435,7 +1449,7 @@ export const createChatInstance = (
     const messagesToCompact = sourceMessages.slice(0, boundaryIndex + 1)
     const lastMessage = messagesToCompact.at(-1)
     if (!lastMessage) {
-      throw new Error('Nothing to compact')
+      throw new NothingToCompactError()
     }
     const controller = new AbortController()
     compaction.controller = controller
@@ -1548,6 +1562,8 @@ export const createChatInstance = (
     // dialog on screen awaiting an answer the cancelled turn will never use.
     // No-ops when nothing is pending.
     useChatStore.getState().resolvePendingPermission(id, { outcome: { outcome: 'cancelled' } })
+    // Likewise a skill deletion the agent asked for: confirming it after Stop would change the library behind a finished reply.
+    useChatStore.getState().cancelSkillDeletes(id)
     if (inFlight) {
       // Tearing the turn down is asynchronous — an ACP `session/cancel` is a
       // round-trip, and the in-browser harness has to unwind its loop — so the

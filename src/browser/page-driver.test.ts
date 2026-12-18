@@ -57,6 +57,27 @@ describe('native browser page driver', () => {
     expect(window.document.querySelectorAll('[data-thunderbolt-browser-overlay]')).toHaveLength(1)
   })
 
+  it('draws the cursor without assigning markup strings, which Trusted Types pages reject', () => {
+    const window = new Window({ url: 'https://example.com/', width: 800, height: 600 })
+    windows.push(window)
+    const proto = window.Element.prototype
+    const original = Object.getOwnPropertyDescriptor(proto, 'innerHTML')!
+    Object.defineProperty(proto, 'innerHTML', {
+      ...original,
+      set: () => {
+        throw new TypeError('This assignment requires a TrustedHTML')
+      },
+    })
+    try {
+      window.eval(source)
+      const driver = Reflect.get(window, '__thunderboltBrowserDriver') as Driver
+      expect(() => driver.cursor(20, 30)).not.toThrow()
+      expect(window.document.querySelectorAll('[data-thunderbolt-browser-overlay]')).toHaveLength(1)
+    } finally {
+      Object.defineProperty(proto, 'innerHTML', original)
+    }
+  })
+
   it('rejects detached and previous-document refs rather than retargeting their replacement', () => {
     const first = page()
     const original = first.driver.snapshot().elements[0]

@@ -28,11 +28,10 @@ Two areas are worth naming, because they take attacker-influenced input by desig
 
 ## Supported Versions
 
-Releases are cut from `main` as a single unified `v{version}` tag covering desktop, iOS, Android and the CLI (`.github/workflows/release.yml`). There are no maintenance branches, so a security fix lands on `main` and ships in the next release rather than being backported to an older tag. **Only the most recent release is supported.**
+Releases are cut from `main` by hand (`.github/workflows/release.yml`) as a single unified `v{version}` tag covering desktop, iOS, Android and the CLI, and the desktop auto-updater, TestFlight and the Play internal track receive them. There are no maintenance branches, so a security fix lands on `main` and ships in the next release rather than being backported to an older tag. A fix doesn't have to wait for a scheduled release: an extra release can go out as soon as it lands. **Only the most recent release is supported.**
 
-Two channels carry fixes sooner, without a stability guarantee:
+One channel carries fixes sooner, without a stability guarantee:
 
-- **Daily app releases.** The daily pipeline runs E2E at 04:00 UTC and, only if it passes, publishes a patch release (`vX.Y.Z`) marked Latest that also ships to the desktop auto-updater, TestFlight and the Play internal track.
 - **Container images.** `images-publish.yml` pushes to GHCR on every `main` push touching `deploy/**`, `backend/**`, `src/**`, `package.json` or the two `shared/` modules in its `paths` filter, and `nightly-images.yml` rebuilds daily at 05:00 UTC to pick up upstream base-image updates. A self-hosted deployment tracking `:latest` gets fixes without waiting for an app release.
 
 ## Out of Scope

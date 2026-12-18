@@ -1,0 +1,223 @@
+# Render demo of SCIM provisioning, an org agent and usage limits. See deploy/render/demo/README.md for deploy order.
+envVarGroups:
+  - name: haystack-full-oidc-client
+    envVars:
+      - key: OIDC_CLIENT_ID
+        value: thunderbolt-operator
+      - key: OIDC_CLIENT_SECRET
+        generateValue: true
+
+  - name: haystack-full-backend
+    envVars:
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: SECRETS_ENCRYPTION_KEY
+        generateValue: true
+      - key: AUTH_MODE
+        value: oidc
+      - key: NODE_ENV
+        value: production
+      - key: TRUSTED_PROXY
+        value: cloudflare
+
+databases:
+  - name: haystack-full-db
+    databaseName: thunderbolt
+    plan: free
+    region: ohio
+    postgresMajorVersion: '18'
+
+services:
+  - type: web
+    name: haystack-full-api
+    runtime: node
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: ital0/chore-render-demo-usage-limits
+    autoDeployTrigger: 'off'
+    region: ohio
+    plan: 0.5c-512mb
+    rootDir: backend
+    buildCommand: bun install; bun run build
+    startCommand: bun run start
+    healthCheckPath: /v1/health
+    envVars:
+      - fromGroup: haystack-full-backend
+      - fromGroup: haystack-full-oidc-client
+      - key: BUN_VERSION
+        value: '1.4.4'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: haystack-full-db
+          property: connectionString
+      - key: APP_URL
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TRUSTED_ORIGINS
+        sync: false
+      - key: ADMIN_API_URL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_EMAILS
+        sync: false
+      - key: WEB_CONCURRENCY
+        value: '1'
+      - key: DISABLE_BUILT_IN_AGENT
+        value: 'true'
+
+  - type: web
+    name: haystack-full-admin
+    runtime: node
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: ital0/chore-render-demo-usage-limits
+    autoDeployTrigger: 'off'
+    region: ohio
+    plan: free
+    rootDir: backend
+    buildCommand: bun install
+    startCommand: bun run src/admin-server.ts
+    healthCheckPath: /v1/health
+    envVars:
+      - fromGroup: haystack-full-backend
+      - fromGroup: haystack-full-oidc-client
+      - key: BUN_VERSION
+        value: '1.4.4'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: haystack-full-db
+          property: connectionString
+      - key: APP_URL
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TRUSTED_ORIGINS
+        sync: false
+      - key: ADMIN_API_URL
+        sync: false
+      - key: ADMIN_PORT
+        value: '10000'
+
+  - type: web
+    name: haystack-full-agent
+    runtime: node
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: ital0/chore-render-demo-usage-limits
+    autoDeployTrigger: 'off'
+    region: ohio
+    plan: free
+    buildCommand: bun install --frozen-lockfile --ignore-scripts && cd cli && bun install --frozen-lockfile
+    startCommand: bun deploy/render/demo/agent/bridge.ts
+    healthCheckPath: /health
+    envVars:
+      - key: BUN_VERSION
+        value: '1.4.4'
+      - key: THUNDERBOLT_HOME
+        value: /tmp/tbhome
+      - key: AGENT_MODEL
+        value: claude-sonnet-5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AGENT_PATH_SECRET
+        sync: false
+
+  - type: web
+    name: haystack-full-idp
+    runtime: docker
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: ital0/chore-render-demo-usage-limits
+    autoDeployTrigger: 'off'
+    region: ohio
+    plan: 1c-2g
+    dockerfilePath: ./deploy/render/demo/keycloak/Dockerfile
+    dockerContext: .
+    healthCheckPath: /realms/master
+    envVars:
+      - fromGroup: haystack-full-oidc-client
+      - key: KC_DB
+        value: postgres
+      - key: KC_DB_URL_HOST
+        fromDatabase:
+          name: haystack-full-db
+          property: host
+      - key: KC_DB_URL_DATABASE
+        fromDatabase:
+          name: haystack-full-db
+          property: database
+      - key: KC_DB_USERNAME
+        fromDatabase:
+          name: haystack-full-db
+          property: user
+      - key: KC_DB_PASSWORD
+        fromDatabase:
+          name: haystack-full-db
+          property: password
+      - key: KC_DB_SCHEMA
+        value: keycloak
+      - key: KC_DB_POOL_MAX_SIZE
+        value: '10'
+      - key: KC_HTTP_ENABLED
+        value: 'true'
+      - key: KC_HTTP_PORT
+        value: '10000'
+      - key: KC_PROXY_HEADERS
+        value: xforwarded
+      - key: KC_BOOTSTRAP_ADMIN_USERNAME
+        value: admin
+      - key: TBDEMO_ACME_CLIENT_SECRET
+        generateValue: true
+      - key: KC_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: TBDEMO_OPS_PASSWORD
+        sync: false
+      - key: TBDEMO_USER_PASSWORD
+        sync: false
+      - key: TBDEMO_API_URL
+        sync: false
+      - key: TBDEMO_APP_URL
+        sync: false
+
+  - type: web
+    name: haystack-full-web
+    runtime: static
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: ital0/chore-render-demo-usage-limits
+    autoDeployTrigger: 'off'
+    buildCommand: bun install; NODE_OPTIONS="--max-old-space-size=4096" bun run build
+    staticPublishPath: dist
+    envVars:
+      - key: BUN_VERSION
+        value: '1.4.4'
+      - key: VITE_THUNDERBOLT_CLOUD_URL
+        sync: false
+      - key: VITE_THUNDERBOLT_CLOUD_SERVICE_URL
+        sync: false
+      - key: VITE_AUTH_MODE
+        value: sso
+      - key: VITE_SKIP_ONBOARDING
+        value: 'true'
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Cross-Origin-Embedder-Policy
+        value: require-corp
+      - path: /*
+        name: Cross-Origin-Opener-Policy
+        value: same-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Content-Security-Policy
+        value: frame-ancestors 'none'
+      - path: /index.html
+        name: Cache-Control
+        value: max-age=0, must-revalidate, public
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

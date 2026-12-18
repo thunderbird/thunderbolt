@@ -1,0 +1,123 @@
+{
+  "realm": "acme",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "eventsListeners": ["jboss-logging", "keycloak-scim-outbound"],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "groups": [
+    {
+      "name": "Engineering"
+    },
+    {
+      "name": "Legal"
+    },
+    {
+      "name": "Sales"
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "thunderbolt-acme",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${TBDEMO_ACME_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["${TBDEMO_API_URL}/v1/api/auth/sso/callback/*"],
+      "webOrigins": ["${TBDEMO_APP_URL}"],
+      "defaultClientScopes": ["profile", "email"]
+    }
+  ],
+  "users": [
+    {
+      "username": "maya.chen",
+      "email": "maya.chen@acme.example",
+      "firstName": "Maya",
+      "lastName": "Chen",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-acme"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": ["/Engineering"]
+    },
+    {
+      "username": "diego.alvarez",
+      "email": "diego.alvarez@acme.example",
+      "firstName": "Diego",
+      "lastName": "Alvarez",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-acme"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": ["/Engineering"]
+    },
+    {
+      "username": "aisha.okafor",
+      "email": "aisha.okafor@acme.example",
+      "firstName": "Aisha",
+      "lastName": "Okafor",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-acme"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": ["/Engineering", "/Sales"]
+    },
+    {
+      "username": "priya.raman",
+      "email": "priya.raman@acme.example",
+      "firstName": "Priya",
+      "lastName": "Raman",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-acme"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": ["/Legal"]
+    },
+    {
+      "username": "tom.becker",
+      "email": "tom.becker@acme.example",
+      "firstName": "Tom",
+      "lastName": "Becker",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-acme"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "groups": ["/Sales"]
+    }
+  ]
+}

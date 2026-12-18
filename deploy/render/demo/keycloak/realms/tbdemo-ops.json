@@ -1,0 +1,41 @@
+{
+  "realm": "tbdemo-ops",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "eventsListeners": ["jboss-logging"],
+  "clients": [
+    {
+      "clientId": "${OIDC_CLIENT_ID}",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["${TBDEMO_API_URL}/v1/api/auth/sso/callback/sso"],
+      "webOrigins": ["${TBDEMO_APP_URL}"],
+      "defaultClientScopes": ["profile", "email"]
+    }
+  ],
+  "users": [
+    {
+      "username": "ops",
+      "email": "ops@tbdemo.example",
+      "firstName": "Demo",
+      "lastName": "Operator",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["default-roles-tbdemo-ops"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${TBDEMO_OPS_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

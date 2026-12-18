@@ -65,6 +65,7 @@ const fixture = (
     connectionToolNames: new Set<string>(),
     skills: [],
     stableSystemPrompt: 'Help finish the task.',
+    compactStableSystemPrompt: 'Help finish the task.',
     volatileSystemPrompt: 'Today.',
     embeddedSurface: options.embeddedSurface ?? null,
     toolset: {
@@ -664,7 +665,7 @@ describe('built-in compaction integration', () => {
   })
 
   it('compacts between tool steps without orphaning a tool result or losing the final checkpoint', async () => {
-    const f = fixture({ toolSteps: 1, toolOutput: 'Tool evidence. '.repeat(100) })
+    const f = fixture({ toolSteps: 1, toolTokens: 18_000, toolOutput: 'Tool evidence. '.repeat(100) })
     const adapter = f.adapter()
     const result = await metadata(
       await adapter.fetch(

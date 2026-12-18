@@ -11,7 +11,7 @@ import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
 import { useAgentControl } from '@/browser/use-agent-control'
-import { isFramelessControlsPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { isFramelessControlsPlatform, isIosPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
 import { MobileBrowserChrome, MobileBrowserViewport, usesMobileBrowserChrome } from './mobile-browser'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
@@ -44,6 +44,8 @@ export const PagePanel = ({
   const session = state.session
   const agent = useAgentControl(session?.id ?? '')
   const latestDownload = session?.browser.downloads?.at(-1)
+  // What a download reports belongs to the page it ended on: the note goes once the tab navigates.
+  const downloadIsCurrent = latestDownload?.navigation === session?.browser.navigation
   if (hidden || !session) {
     return null
   }
@@ -195,7 +197,7 @@ export const PagePanel = ({
         </div>
       )}
       {!mobileChrome && <BrowserAgentStatus tabId={session.id} />}
-      {latestDownload?.saved && session.presentation !== 'inline' && !state.picker.error && (
+      {latestDownload?.saved && downloadIsCurrent && session.presentation !== 'inline' && !state.picker.error && (
         <SavedDownloadNote name={latestDownload.name} />
       )}
       {(session.browser.downloadBlocked || latestDownload?.saved === false) && !state.picker.error && (
@@ -251,6 +253,6 @@ export const PagePanel = ({
 /** Where a download from this tab went. The browser view covers the app's notice card, so the panel says it itself. */
 const SavedDownloadNote = ({ name }: { name: string }) => (
   <p role="status" className="shrink-0 truncate border-b px-3 py-2 text-sm text-muted-foreground">
-    <Trans>Saved {name} to Downloads.</Trans>
+    {isIosPlatform() ? <Trans>Saved {name} to the Files app.</Trans> : <Trans>Saved {name} to Downloads.</Trans>}
   </p>
 )

@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "snapshot",
     "set_picker",
     "poll_picker",
+    "set_inline_links",
     "clear_data",
 ];
 

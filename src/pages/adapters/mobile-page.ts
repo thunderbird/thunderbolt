@@ -17,6 +17,20 @@ const stateSchema = z.object({
   canGoForward: z.boolean(),
   faviconUrls: z.array(z.string()).max(32),
   downloadBlocked: z.boolean().optional(),
+  navigation: z.number().optional(),
+  downloads: z
+    .array(
+      z.object({
+        id: z.number(),
+        url: z.string().max(8192),
+        name: z.string().max(500),
+        saved: z.boolean(),
+        fromLoad: z.boolean(),
+        navigation: z.number(),
+      }),
+    )
+    .max(8)
+    .optional(),
   error: z.string().nullable().optional(),
 })
 
@@ -41,6 +55,8 @@ export const mobilePage = {
   snapshot: async (label: string) => pageObservationSchema.parse(await invoke('plugin:pages|snapshot', { label })),
   setPicker: (label: string, enabled: boolean, requestId: string) =>
     invoke<void>('plugin:pages|set_picker', { label, enabled, requestId }),
+  setInlineLinks: (label: string, enabled: boolean) =>
+    invoke<void>('plugin:pages|set_inline_links', { label, enabled }),
   clearData: () => invoke<void>('plugin:pages|clear_data'),
   pollPicker: (label: string, requestId: string) => invoke<unknown>('plugin:pages|poll_picker', { label, requestId }),
 }

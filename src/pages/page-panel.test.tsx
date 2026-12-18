@@ -156,12 +156,54 @@ it('says where a download from the panel was saved', () => {
     usePageStore.getState().update(id, {
       browser: {
         ...browser,
-        downloads: [{ id: 1, url: 'https://example.com/report.pdf', name: 'report.pdf', saved: true, fromLoad: false }],
+        navigation: 3,
+        downloads: [
+          {
+            id: 1,
+            url: 'https://example.com/report.pdf',
+            name: 'report.pdf',
+            saved: true,
+            fromLoad: false,
+            navigation: 3,
+          },
+        ],
       },
     }),
   )
   mount()
   expect(screen.getByText('Saved report.pdf to Downloads.')).toBeInTheDocument()
+  // Once the tab navigates, the note belongs to a page it has left.
+  act(() =>
+    usePageStore.getState().update(id, { browser: { ...usePageStore.getState().sessions[0].browser, navigation: 4 } }),
+  )
+  expect(screen.queryByText('Saved report.pdf to Downloads.')).toBeNull()
+})
+
+it('says a download from an iPhone went to the Files app', () => {
+  const ios = spyOn(platform, 'isTauri').mockReturnValue(true)
+  const iosPlatform = spyOn(platform, 'getPlatform').mockReturnValue('ios')
+  try {
+    const id = usePageStore
+      .getState()
+      .ensure({ id: 'phone', title: 'Site', source: { kind: 'url', url: 'https://example.com' } })
+    const { browser } = usePageStore.getState().sessions[0]
+    act(() =>
+      usePageStore.getState().update(id, {
+        browser: {
+          ...browser,
+          navigation: 1,
+          downloads: [
+            { id: 1, url: 'https://example.com/a.pdf', name: 'a.pdf', saved: true, fromLoad: false, navigation: 1 },
+          ],
+        },
+      }),
+    )
+    mount()
+    expect(screen.getByText('Saved a.pdf to the Files app.')).toBeInTheDocument()
+  } finally {
+    ios.mockRestore()
+    iosPlatform.mockRestore()
+  }
 })
 
 it('opens desktop download tabs from the plus button and empty tab-strip double-click', () => {

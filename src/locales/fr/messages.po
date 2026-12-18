@@ -9369,6 +9369,7 @@ msgid "Saved {name} to Downloads."
 msgstr "{name} a été enregistré dans Téléchargements."
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} a été enregistré dans l'application Fichiers."
 

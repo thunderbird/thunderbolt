@@ -9329,6 +9329,7 @@ msgid "Saved {name} to Downloads."
 msgstr "{name} を「ダウンロード」に保存しました。"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} をファイルアプリに保存しました。"
 

@@ -19,6 +19,7 @@
   let picker = null
   let picked = null
   let cursorTimer
+  let highlightTimer
   const compact = (value, limit = 500) =>
     String(value || '')
       .replace(/\s+/g, ' ')
@@ -140,8 +141,14 @@
     element.id
       ? `#${CSS.escape(element.id)}`
       : `${element.localName}${element.getAttribute('name') ? `[name=${JSON.stringify(element.getAttribute('name'))}]` : ''}`
-  const stopPicker = () => {
+  const stopPicker = (confirmed = false) => {
     picker = null
+    clearTimeout(highlightTimer)
+    // A tap commits the pick the moment the finger lifts, so keep the box up long enough to see what was taken.
+    if (confirmed) {
+      highlightTimer = setTimeout(() => (highlight.style.display = 'none'), 600)
+      return
+    }
     highlight.style.display = 'none'
   }
   const targetOf = (event) => event.composedPath().find((entry) => entry instanceof Element && entry !== overlay)
@@ -187,9 +194,11 @@
         },
       },
     }
-    stopPicker()
+    stopPicker(true)
   }
   document.addEventListener('pointermove', pointerMove, true)
+  // A finger has no hover, so its touch-down is the only moment before the pick that can show the target.
+  document.addEventListener('pointerdown', pointerMove, true)
   for (const event of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'dblclick', 'contextmenu']) {
     document.addEventListener(event, preventPickAction, true)
   }

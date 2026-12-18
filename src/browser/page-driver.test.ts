@@ -57,6 +57,32 @@ describe('native browser page driver', () => {
     expect(window.document.querySelectorAll('[data-thunderbolt-browser-overlay]')).toHaveLength(1)
   })
 
+  it('shows the picker highlight on touch-down and keeps it briefly after the pick', async () => {
+    const window = new Window({ url: 'https://example.com/', width: 800, height: 600 })
+    windows.push(window)
+    // The overlay's shadow root is closed; open it so the test can read the highlight box.
+    const attachShadow = window.Element.prototype.attachShadow
+    window.Element.prototype.attachShadow = function (init) {
+      return attachShadow.call(this, { ...init, mode: 'open' })
+    }
+    window.document.body.innerHTML = '<a id="next" href="/next">Next page</a>'
+    const link = window.document.getElementById('next')!
+    link.getBoundingClientRect = () => new window.DOMRect(20, 30, 120, 40)
+    window.eval(source)
+    const driver = Reflect.get(window, '__thunderboltBrowserDriver') as Driver
+    driver.setPicker(true, 'touch')
+    const highlight = () =>
+      window.document.querySelector('[data-thunderbolt-browser-overlay]')!.shadowRoot!
+        .firstElementChild as unknown as HTMLElement
+    link.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }))
+    expect(highlight().style.display).toBe('block')
+    link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
+    expect(driver.takePick('touch')).toMatchObject({ requestId: 'touch' })
+    expect(highlight().style.display).toBe('block')
+    await new Promise((resolve) => window.setTimeout(resolve, 700))
+    expect(highlight().style.display).toBe('none')
+  })
+
   it('rejects detached and previous-document refs rather than retargeting their replacement', () => {
     const first = page()
     const original = first.driver.snapshot().elements[0]

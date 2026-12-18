@@ -15,7 +15,10 @@ export const BrowserToolbarButton = ({
   <Button
     variant="ghost"
     size="icon"
-    className={cn('size-8 shrink-0 cursor-pointer rounded-xl', className)}
+    className={cn(
+      'size-8 shrink-0 cursor-pointer rounded-xl aria-pressed:bg-accent aria-pressed:text-accent-foreground',
+      className,
+    )}
     title={label}
     aria-label={label}
     {...props}

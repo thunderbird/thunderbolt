@@ -328,6 +328,31 @@ a fork's build never feeds another build. Production builds (those that publish 
 push to `main`, nightly, plain dispatch) never use the cache, so every one of them picks up
 base-image and package upgrades.
 
+#### After changing the Keycloak realm file
+
+Keycloak reads `deploy/config/keycloak-realm.json` only when it first creates the realm, so a
+change to the file never reaches the shared preview realm, and redeploying `previews-shared`
+does not help. Apply the same change by hand in the admin console at
+`auth.shared.preview.thunderbolt.io/admin/` (master realm, user `admin`) once the PR that
+changes the file is ready to merge, then rerun its preview smoke and merge. A same-repo PR's
+automatic smoke runs that PR's own spec, so until the change is applied only the PR that adds an
+assertion on the new setting fails. A preview dispatched by hand, a fork preview included, runs
+the dispatched revision's spec instead, so its pass says nothing about the PR's new assertions.
+Every PR shares this realm, though, so other open PRs see the new setting straight
+away while still running `main`'s spec, which may assert the old one (for example the
+"Registration not allowed" check in `e2e/preview-smoke.spec.ts`). Their smoke can fail until
+they pick up the new `main`; rerun it after rebasing.
+
+The password is the `keycloakAdminPassword` output of the `previews-shared` stack and needs
+Pulumi Cloud access. Run this from `deploy/pulumi`. On macOS, this copies it without the
+trailing newline the output ends with:
+
+```sh
+printf '%s' "$(pulumi stack output keycloakAdminPassword --show-secrets --stack previews-shared)" | pbcopy
+```
+
+Elsewhere, run the `pulumi stack output` part on its own and copy the value from the terminal.
+
 ## Preview lifecycle
 
 ### The shared stack must exist first

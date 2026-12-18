@@ -22,8 +22,11 @@ import {
 export type NativePageRelay = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>
 
 export type NativeTransport = SurfaceTransport & {
-  /** Aborts every relayed request still running. Stop and document replacement use this to revoke queued input. */
-  cancelInFlight: (reason: unknown) => void
+  /**
+   * Runs `send`, tying the request it relays to `signal`: aborting `signal` aborts that one request and no other.
+   * `send` must issue exactly one request synchronously, which `connection.request` does.
+   */
+  withSignal: <T>(signal: AbortSignal | undefined, send: () => T) => T
 }
 
 const pageMethodPrefix = 'page/'
@@ -53,6 +56,8 @@ export const createNativeTransport = ({
   relay: NativePageRelay
 }): NativeTransport => {
   const inFlight = new Set<AbortController>()
+  /** Set only while `withSignal` runs, so it can only belong to the request sent inside it. */
+  let callerSignal: AbortSignal | undefined
   let listener: Parameters<SurfaceTransport['subscribe']>[0] | undefined
 
   const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId } as const
@@ -71,6 +76,9 @@ export const createNativeTransport = ({
   const relayRequest = async (id: EspRequestId, method: string, params: unknown) => {
     const controller = new AbortController()
     inFlight.add(controller)
+    // Read before the first await: `callerSignal` is only set for the synchronous `send` that started this.
+    const caller = callerSignal
+    caller?.addEventListener('abort', () => controller.abort(caller.reason), { once: true })
     try {
       reply(id, { result: await relay(method, params, controller.signal) })
     } catch (error) {
@@ -114,6 +122,13 @@ export const createNativeTransport = ({
         inFlight.clear()
       }
     },
-    cancelInFlight: (reason) => inFlight.forEach((controller) => controller.abort(reason)),
+    withSignal: (signal, send) => {
+      callerSignal = signal
+      try {
+        return send()
+      } finally {
+        callerSignal = undefined
+      }
+    },
   }
 }

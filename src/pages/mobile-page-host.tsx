@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'react'
 import { listen } from '@tauri-apps/api/event'
-import { createNativePageConnection } from '@/browser/native-connection'
+import { createNativePageSession, type NativePageSession } from '@/browser/native-connection'
 import { mobilePage, measureMobilePage } from './adapters/mobile-page'
 import { createMobileRelay } from './adapters/mobile-relay'
 import { pageController } from './page-controller'
@@ -71,6 +71,7 @@ export const MobilePageHost = ({
     let frame: number | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let unregister: (() => void) | undefined
+    let pageSession: NativePageSession | undefined
     let stopMetrics: (() => void) | undefined
     let unlisten: (() => void) | undefined
     let presentation = Promise.resolve()
@@ -113,6 +114,7 @@ export const MobilePageHost = ({
       }
       const wasBlank = blank
       blank = browser.url === 'about:blank'
+      pageSession?.observe(browser)
       usePageStore.getState().update(session.id, { browser, error: error ?? null })
       if (wasBlank !== blank) {
         await present()
@@ -168,11 +170,12 @@ export const MobilePageHost = ({
           await mobilePage.close(label)
           return
         }
-        const page = createNativePageConnection({
+        const page = createNativePageSession({
           name: 'Browser page',
           relay: createMobileRelay(label),
           hostContext: { theme: 'light', locale: 'en', platform: isIosPlatform() ? 'ios' : 'android' },
         })
+        pageSession = page
         const unregisterAdapter = pageController.register(session.id, {
           capabilities: artifact === null ? capabilities : { ...capabilities, navigate: false },
           present: async (signal) => {

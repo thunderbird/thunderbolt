@@ -4,7 +4,7 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import type { invoke } from '@tauri-apps/api/core'
-import { createNativePageConnection } from './native-connection'
+import { createNativePageConnection, createNativePageSession } from './native-connection'
 import { createDesktopRelay } from './native-relay'
 import type { NativePageRelay } from './native-transport'
 
@@ -75,6 +75,59 @@ describe('native page connection', () => {
     await expect(pending).rejects.toThrow('document changed')
     expect(relaySignal?.aborted).toBe(true)
     await expect(page.request('page/snapshot', {})).rejects.toThrow('document changed')
+  })
+})
+
+describe('concurrent requests', () => {
+  it('cancels only the request that was stopped', async () => {
+    const signals: AbortSignal[] = []
+    const started = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const page = open((_method, _params, signal) => {
+      signals.push(signal)
+      started[signals.length - 1].resolve()
+      return new Promise(() => {})
+    })
+    const firstStop = new AbortController()
+    const first = page.request('page/picker', {}, firstStop.signal)
+    const second = page.request('page/action', {}, new AbortController().signal)
+    await Promise.all(started.map((entry) => entry.promise))
+    firstStop.abort(new Error('Stopped'))
+    await expect(first).rejects.toThrow('Stopped')
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+    page.close()
+    expect(signals[1].aborted).toBe(true)
+    await expect(second).rejects.toThrow('document changed')
+  })
+})
+
+describe('page session', () => {
+  const state = (url: string, isLoading = false) => ({ url, isLoading })
+
+  it('replaces the connection when the address changes or a load begins, and rejects work pending on the old one', async () => {
+    const relays: AbortSignal[] = []
+    const started = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const session = createNativePageSession({
+      name: 'Page',
+      hostContext,
+      relay: (_method, _params, signal) => {
+        relays.push(signal)
+        started[relays.length - 1].resolve()
+        return new Promise(() => {})
+      },
+    })
+    session.observe(state('https://a.test/'))
+    const pending = session.request('page/snapshot', {})
+    await started[0].promise
+    session.observe(state('https://a.test/'))
+    expect(relays[0].aborted).toBe(false)
+    session.observe(state('https://a.test/', true))
+    await expect(pending).rejects.toThrow('document changed')
+    expect(relays[0].aborted).toBe(true)
+    const next = session.request('page/snapshot', {})
+    await started[1].promise
+    expect(relays[1].aborted).toBe(false)
+    session.close()
+    await expect(next).rejects.toThrow('document changed')
   })
 })
 

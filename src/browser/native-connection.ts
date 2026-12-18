@@ -70,17 +70,20 @@ export const createNativePageConnection = ({
         throw new Error(documentChangedMessage)
       }
       signal?.throwIfAborted()
-      const cancel = () => transport.cancelInFlight(signal?.reason)
-      signal?.addEventListener('abort', cancel, { once: true })
+      // Stop must not wait on native code: the relay revokes its input in the background while the
+      // caller hears about the stop at once. Only this request's relay is aborted, never another's.
+      const stopped = signal ? rejectOnAbort(signal) : null
+      // Aborted by the caller's Stop or by this request's own timeout, and by nothing else.
+      const call = new AbortController()
+      const forward = () => call.abort(signal?.reason)
+      signal?.addEventListener('abort', forward, { once: true })
       try {
-        // Stop must not wait on native code: the relay revokes its input in the background while the
-        // caller hears about the stop at once.
-        const stopped = signal ? rejectOnAbort(signal) : null
         const outcome = await Promise.race([
-          connection.request(method, params, { deadlineMs: nativePageDeadlineMs, resultSchema: z.unknown() }),
+          transport.withSignal(call.signal, () =>
+            connection.request(method, params, { deadlineMs: nativePageDeadlineMs, resultSchema: z.unknown() }),
+          ),
           ...(stopped ? [stopped.promise] : []),
         ])
-        stopped?.dispose()
         signal?.throwIfAborted()
         switch (outcome.status) {
           case 'ok':
@@ -88,8 +91,8 @@ export const createNativePageConnection = ({
           case 'error':
             throw new Error(outcome.error.message)
           case 'timeout':
-            // The relay may still be holding input, so revoke it rather than leave it to finish late.
-            transport.cancelInFlight(new Error('Browser operation timed out'))
+            // The relay may still hold input, so revoke it rather than let it finish late.
+            call.abort(new Error('Browser operation timed out'))
             throw new Error('Browser operation timed out')
           case 'invalid':
             throw new Error('Browser returned an invalid response')
@@ -97,7 +100,51 @@ export const createNativePageConnection = ({
             throw new Error(documentChangedMessage)
         }
       } finally {
-        signal?.removeEventListener('abort', cancel)
+        stopped?.dispose()
+        signal?.removeEventListener('abort', forward)
+      }
+    },
+  }
+}
+
+/** A page's address and load state, as the host reads them. */
+export type NativeDocumentState = { url: string; isLoading: boolean }
+
+/**
+ * Reads a stream of page states and says when the document was replaced: the address changed, or a new load
+ * began. The first state only sets the baseline. A reload that finishes between two reads is not seen, because
+ * the engine exposes no document id to compare.
+ */
+const createDocumentTracker = () => {
+  let last: NativeDocumentState | undefined
+  return ({ url, isLoading }: NativeDocumentState) => {
+    const previous = last
+    last = { url, isLoading }
+    return previous !== undefined && (previous.url !== url || (isLoading && !previous.isLoading))
+  }
+}
+
+export type NativePageSession = NativePageConnection & {
+  /** Feed every page state read. A replaced document revokes the old connection's work and opens a new one. */
+  observe: (state: NativeDocumentState) => void
+}
+
+/**
+ * A page's requests across its documents: one connection per document, replaced when the page navigates or
+ * reloads, so a request pending on the old document rejects instead of succeeding against the new one.
+ */
+export const createNativePageSession = (
+  options: Parameters<typeof createNativePageConnection>[0],
+): NativePageSession => {
+  let current = createNativePageConnection(options)
+  const replaced = createDocumentTracker()
+  return {
+    request: (method, params, signal) => current.request(method, params, signal),
+    close: () => current.close(),
+    observe: (state) => {
+      if (replaced(state)) {
+        current.close()
+        current = createNativePageConnection(options)
       }
     },
   }

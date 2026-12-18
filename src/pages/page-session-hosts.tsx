@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
-import { createNativePageConnection } from '@/browser/native-connection'
+import { createNativePageSession, type NativePageSession } from '@/browser/native-connection'
 import { createDesktopRelay } from '@/browser/native-relay'
 import { isMobile, isTauri, isTauriDesktop } from '@/lib/platform'
 import { pageController } from './page-controller'
@@ -128,6 +128,7 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   inlineRef.current = session.presentation === 'inline'
   const visibleRef = useRef(visible)
   visibleRef.current = visible
+  const pageSession = useRef<NativePageSession | null>(null)
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
@@ -135,12 +136,14 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     if (!label || !isInitialized) {
       return
     }
-    // One connection per document: closing it revokes whatever native input the document still has queued.
-    const page = createNativePageConnection({
+    // One connection per document, replaced when the page navigates: closing it revokes whatever native input
+    // the document still has queued.
+    const page = createNativePageSession({
       name: 'Browser page',
       relay: createDesktopRelay(label),
       hostContext: { theme: 'light', locale: 'en', platform: 'desktop' },
     })
+    pageSession.current = page
     const unregister = pageController.register(session.id, {
       capabilities: isArtifact ? { ...desktopCapabilities, navigate: false } : desktopCapabilities,
       present: async (signal) => {
@@ -190,8 +193,13 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     return () => {
       unregister()
       page.close()
+      pageSession.current = null
     }
   }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
+  const { url: documentUrl, isLoading: documentLoading } = browser
+  useEffect(() => {
+    pageSession.current?.observe({ url: documentUrl, isLoading: documentLoading })
+  }, [documentUrl, documentLoading])
   // The iframe harness reports its own height and errors; a native document is read while it is on screen.
   useEffect(() => {
     if (!isArtifact || !isInitialized || !label) {

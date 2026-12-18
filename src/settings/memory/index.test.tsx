@@ -7,6 +7,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Link, Route, Routes } from 'react-router'
 import { defaultModelId, defaultModels } from '@shared/defaults/models'
+import { useConfigStore } from '@/api/config-store'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { eq } from 'drizzle-orm'
@@ -540,6 +541,36 @@ describe('Memory settings document', () => {
       expect((await rewrite.mock.calls[0][0].loadModel()).model.id).toBe(defaultModelId)
     } finally {
       rewrite.mockRestore()
+    }
+  })
+
+  it('follows a change of the config default model without a remount', async () => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    for (const id of ['first', 'second']) {
+      await createModel(getDb(), { id, name: id, model: id, provider: 'openai', apiKey: 'test-key', enabled: 1 })
+    }
+    const setDefault = (id: string) =>
+      act(() =>
+        useConfigStore.setState({
+          config: { defaults: { models: { version: 1, defaultModelId: id, data: [], imageSupport: {} } } },
+        }),
+      )
+    const previous = useConfigStore.getState().config
+    const rewrite = spyOn(compaction, 'compactMemories').mockResolvedValue('Prefers short answers.')
+    try {
+      await setDefault('first')
+      mount()
+      await flush()
+      await enableMemory()
+      await viewMemory()
+      await setDefault('second')
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      expect((await rewrite.mock.calls[0][0].loadModel()).model.id).toBe('second')
+    } finally {
+      rewrite.mockRestore()
+      useConfigStore.setState({ config: previous })
     }
   })
 

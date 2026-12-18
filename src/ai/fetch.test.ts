@@ -36,13 +36,18 @@ import { officeXlsxSkill } from '@/office/skills/xlsx'
 import * as officeSkills from '@/office/skills'
 import * as officeWorker from '@/office/run-in-worker'
 import * as attachments from '@/lib/attachments'
-import { skillsTable } from '@/db/tables'
+import { orgSkillsTable, skillsTable } from '@/db/tables'
+import { createSkill } from '@/dal/skills'
 import { eq } from 'drizzle-orm'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { fetch as baseFetch } from '@/lib/fetch'
 import type { MCPClient, NamedMCPClient } from '@/lib/mcp-provider'
 import { bindMcpClientEndpoint } from '@/lib/mcp-client-identity'
-import { appVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
+import {
+  appVersionUnsupported,
+  isAppVersionBlocked,
+  resetAppVersionBlockedForTesting,
+} from '@/lib/app-version-unsupported'
 import { createProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
@@ -1151,6 +1156,38 @@ describe('withAppVersionHeader', () => {
     resetAppVersionBlockedForTesting()
   })
 
+  it('neither raises the blocker nor ends the session on an org model refusal', async () => {
+    const versionEvents: Event[] = []
+    const sessionEvents: Event[] = []
+    const onVersion = (event: Event) => versionEvents.push(event)
+    const onSession = (event: Event) => sessionEvents.push(event)
+    window.addEventListener(appVersionUnsupported, onVersion)
+    window.addEventListener('powersync_credentials_invalid', onSession)
+    setAuthToken('session-token')
+    try {
+      for (const [status, code] of [
+        [502, 'ORG_MODEL_UPSTREAM_AUTH'],
+        [422, 'ORG_MODEL_UPSTREAM_REJECTED'],
+        [404, 'ORG_MODEL_UNAVAILABLE'],
+        [429, 'ORG_MODEL_RATE_LIMITED'],
+      ] as const) {
+        const refused: FetchFn = Object.assign(
+          async () => new Response(JSON.stringify({ error: { code } }), { status }),
+          { preconnect: () => Promise.resolve(false) },
+        )
+        const response = await withAppVersionHeader(refused)('https://cloud.example.com/v1/chat/completions')
+        expect(response.status).toBe(status)
+      }
+      expect(isAppVersionBlocked()).toBe(false)
+      expect(versionEvents).toEqual([])
+      expect(sessionEvents).toEqual([])
+    } finally {
+      clearAuthToken()
+      window.removeEventListener(appVersionUnsupported, onVersion)
+      window.removeEventListener('powersync_credentials_invalid', onSession)
+    }
+  })
+
   it('does not raise the blocker on a successful response', async () => {
     const events: CustomEvent[] = []
     const listener = (event: Event) => events.push(event as CustomEvent)
@@ -1261,6 +1298,67 @@ describe('prepareAiRequestConfig — Office skills', () => {
     for (const text of [...officeNames, ...headings]) {
       expect(prompt).not.toContain(text)
     }
+  })
+})
+
+describe('prepareAiRequestConfig — org skills', () => {
+  const modelId = 'org-skills-model'
+  const httpClient = createClient({ prefixUrl: 'https://backend.test' })
+  const orgSkill = {
+    id: 'org-skill-1',
+    name: 'release-notes',
+    label: 'Release notes',
+    description: 'Drafts release notes from a change list.',
+    instruction: 'Group the changes by area.',
+  }
+
+  beforeEach(async () => {
+    await setupTestDatabase()
+    await insertModel(getDb(), { id: modelId, provider: 'openai', model: 'gpt-test', name: 'Test', toolUsage: 1 })
+    await getDb().insert(orgSkillsTable).values(orgSkill)
+  })
+
+  afterEach(async () => {
+    useConfigStore.setState({ config: {} })
+    await teardownTestDatabase()
+  })
+
+  it('offers an org skill through the skill list, the prompt and a /slug', async () => {
+    const config = await prepareAiRequestConfig({ modelId, httpClient })
+
+    expect(config.skills).toContainEqual({
+      id: orgSkill.id,
+      name: orgSkill.name,
+      description: orgSkill.description,
+      instruction: orgSkill.instruction,
+    })
+    expect(config.stableSystemPrompt).toContain(`- ${orgSkill.name}: ${orgSkill.description}`)
+    expect(await loadSkillTokenInstructions(`/${orgSkill.name} for v2`, config.skills)).toEqual([orgSkill.instruction])
+  })
+
+  it("keeps the member's own skill when it has the org skill's slug", async () => {
+    await createSkill(getDb(), {
+      name: orgSkill.name,
+      label: 'Mine',
+      description: 'My notes.',
+      instruction: 'My own instruction.',
+    })
+
+    const config = await prepareAiRequestConfig({ modelId, httpClient })
+
+    expect(config.skills.filter(({ name }) => name === orgSkill.name).map(({ instruction }) => instruction)).toEqual([
+      'My own instruction.',
+    ])
+    expect(config.stableSystemPrompt).not.toContain(orgSkill.description)
+  })
+
+  it('withholds it in minimal mode', async () => {
+    useConfigStore.setState({ config: { minimalMode: true } })
+
+    const config = await prepareAiRequestConfig({ modelId, httpClient })
+
+    expect(config.skills.map(({ id }) => id)).not.toContain(orgSkill.id)
+    expect(config.stableSystemPrompt).not.toContain(orgSkill.name)
   })
 })
 

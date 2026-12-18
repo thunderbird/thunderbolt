@@ -11,7 +11,9 @@ unless you run organizational key escrow. Own-key model and HTTP/SSE MCP traffic
 your Thunderbolt server in the web app and in desktop/mobile with **Use Cloud Proxy** on for
 non-loopback targets. With it off (the default) in desktop and mobile, those requests go directly
 from the device. Provider API keys are stored only on the device that entered them; a relayed request
-forwards the key without storing it. Uploaded files stay on the device too, and are sent only inside
+forwards the key without storing it. Keys an admin enters for org connections and org MCP servers
+are the exception: your server stores them, each bound to one URL. It adds an org MCP server's key to
+that server's relayed requests, and uses a connection's key only to test it. Uploaded files stay on the device too, and are sent only inside
 the request that answers that turn.
 
 A prompt goes to whichever model provider answers it, and to a web search provider if the model
@@ -40,8 +42,8 @@ Every device keeps a full local database and reads and writes there first, so th
 once the user is signed in. Sync is per device and off by default. Signing in through the in-app sign-in modal opens the
 device-setup wizard, and sync turns on once the wizard finishes. With `POWERSYNC_URL`
 unset there is no sync at all and your server never receives conversation data. Even with sync on,
-uploaded file contents, provider API keys, and tool server and external agent credentials never
-leave the device: a file attached on a laptop is not readable from the same account's phone, and a
+uploaded file contents, a user's own provider API keys, and tool server and external agent
+credentials never leave the device (keys an admin enters for the org are stored on your server instead): a file attached on a laptop is not readable from the same account's phone, and a
 tool server has to be added again on each device.
 
 ## End-to-end encryption
@@ -92,25 +94,27 @@ request.
 
 ## What leaves your deployment
 
-| Destination                                                | What it receives                                                                                                                                                                                                                                                        | How to stop it                                                                                                                                  |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model providers the user adds                              | The prompt, conversation history, and attachments, plus the user's own API key. With Use Cloud Proxy off (the desktop/mobile default), providers get requests directly from the device and see its IP address                                                           | Point users at a local model server instead                                                                                                     |
-| Tool servers and external agents the user adds             | An MCP server gets the arguments of each tool call; an external agent gets the conversation it answers. Both get the user's own credential. With Use Cloud Proxy off (the desktop/mobile default), servers get requests directly from the device and see its IP address | `ALLOW_CUSTOM_AGENTS=false` hides the add-agent control; it is not enforced server-side. MCP servers have no equivalent switch                  |
-| Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                          | Leave the provider keys unset                                                                                                                   |
-| Google (when users connect it)                             | Each Google tool call's arguments and results, with the user's token. In the web app they pass through your server (`/v1/proxy`); with Use Cloud Proxy off (the desktop/mobile default), the device calls Google directly                                               | Leave `GOOGLE_CLIENT_ID` unset. An empty `GOOGLE_MCP_SERVICES` only stops new connections                                                       |
-| Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                               | Leave `EXA_API_KEY` unset and neither tool can call out. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
-| Open-Meteo                                                 | A place name or coordinates, for location search and weather                                                                                                                                                                                                            | Not separately configurable today                                                                                                               |
-| Resend                                                     | The recipient address for sign-in codes                                                                                                                                                                                                                                 | Leave `RESEND_API_KEY` unset, which also disables email sign-in                                                                                 |
-| PostHog                                                    | Product analytics, never prompt or response content                                                                                                                                                                                                                     | Leave `POSTHOG_API_KEY` unset                                                                                                                   |
-| Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) | Requests from your server, at startup and on retry, for the fonts `BRANDING` names. No user data; users' browsers never contact Google                                                                                                                                  | Leave the font tokens out of `BRANDING`                                                                                                         |
-| Your logo host                                             | Requests from your server, at startup and on retry, for the logo URLs in `BRANDING`. No user data; users' browsers and emails never contact it                                                                                                                          | Leave `logo` out of `BRANDING`                                                                                                                  |
-| The Thunderbolt team                                       | Nothing beyond the desktop update check, unless you configure debug transcript forwarding                                                                                                                                                                               | Leave `DEBUG_TRANSCRIPT_UPSTREAM_URL` unset, which is the default                                                                               |
-| The update feed (desktop only)                             | App version, OS, architecture and IP, shortly after each launch                                                                                                                                                                                                         | Rebuild the app with `updater.endpoints` removed                                                                                                |
+| Destination                                                | What it receives                                                                                                                                                                                                                                                                      | How to stop it                                                                                                                                                                |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model providers the user adds                              | The prompt, conversation history, and attachments, plus the user's own API key. With Use Cloud Proxy off (the desktop/mobile default), providers get requests directly from the device and see its IP address                                                                         | Point users at a local model server instead                                                                                                                                   |
+| Tool servers and external agents the user adds             | An MCP server gets the arguments of each tool call; an external agent gets the conversation it answers. Both get the user's own credential. With Use Cloud Proxy off (the desktop/mobile default), servers get requests directly from the device and see its IP address               | `ALLOW_CUSTOM_AGENTS=false` hides the add-agent control; it is not enforced server-side. MCP servers have no equivalent switch                                                |
+| Company models and organization tools and agents           | A company model's provider gets the prompt, conversation history and attachments, through your server. An organization MCP server gets the arguments of each tool call; an organization agent gets the conversation it answers. See [Organization resources](#organization-resources) | Remove or turn them off under **Admin**. Agent access is granted per group                                                                                                    |
+| Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                                        | Turn the connection off under **Admin → Connections**, or never set the key. Once a key was imported, unsetting it changes nothing                                            |
+| Google (when users connect it)                             | Each Google tool call's arguments and results, with the user's token. In the web app they pass through your server (`/v1/proxy`); with Use Cloud Proxy off (the desktop/mobile default), the device calls Google directly                                                             | Leave `GOOGLE_CLIENT_ID` unset. An empty `GOOGLE_MCP_SERVICES` only stops new connections                                                                                     |
+| Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                                             | Turn the Exa connection off under **Admin → Connections**, or never set `EXA_API_KEY`. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
+| Open-Meteo                                                 | A place name or coordinates, for location search and weather                                                                                                                                                                                                                          | Not separately configurable today                                                                                                                                             |
+| Resend                                                     | The recipient address for sign-in codes                                                                                                                                                                                                                                               | Leave `RESEND_API_KEY` unset, which also disables email sign-in                                                                                                               |
+| PostHog                                                    | Product analytics, never prompt or response content                                                                                                                                                                                                                                   | Leave `POSTHOG_API_KEY` unset                                                                                                                                                 |
+| Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) | Requests from your server, at startup and on retry, for the fonts `BRANDING` names. No user data; users' browsers never contact Google                                                                                                                                                | Leave the font tokens out of `BRANDING`                                                                                                                                       |
+| Your logo host                                             | Requests from your server, at startup and on retry, for the logo URLs in `BRANDING`. No user data; users' browsers and emails never contact it                                                                                                                                        | Leave `logo` out of `BRANDING`                                                                                                                                                |
+| The Thunderbolt team                                       | Nothing beyond the desktop update check, unless you configure debug transcript forwarding                                                                                                                                                                                             | Leave `DEBUG_TRANSCRIPT_UPSTREAM_URL` unset, which is the default                                                                                                             |
+| The update feed (desktop only)                             | App version, OS, architecture and IP, shortly after each launch                                                                                                                                                                                                                       | Rebuild the app with `updater.endpoints` removed                                                                                                                              |
 
 Own-key model and HTTP/SSE MCP requests pass through your Thunderbolt server in the web app
 and in desktop/mobile with **Use Cloud Proxy** on for non-loopback targets. With it off (the default)
 in desktop and mobile, they go directly from the device. When relaying, your server forwards the
-bytes and the user's credential untouched and stores neither. Access logs record the upstream
+bytes and the user's credential untouched and stores neither; for an org MCP server with a key, it
+drops any credential the user sends and adds the org's stored key instead. Access logs record the upstream
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
@@ -155,10 +159,10 @@ out by newer ones or their local data is deleted.
 "Managed" means your deployment holds the provider key and any signed-in user can chat without
 configuring anything. There are two tiers.
 
-| Tier         | Enabled by          | What your server sees                                                                            |
-| ------------ | ------------------- | ------------------------------------------------------------------------------------------------ |
-| Direct       | `ANTHROPIC_API_KEY` | The full request and the response stream                                                         |
-| Confidential | `TINFOIL_API_KEY`   | Neither. The device encrypts the request for a verified enclave and your server relays the bytes |
+| Tier         | Enabled by                                     | What your server sees                                                                            |
+| ------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Direct       | The Anthropic connection (`ANTHROPIC_API_KEY`) | The full request and the response stream                                                         |
+| Confidential | The Tinfoil connection (`TINFOIL_API_KEY`)     | Neither. The device encrypts the request for a verified enclave and your server relays the bytes |
 
 An **enclave** is a hardware-isolated environment the model runs inside. Before sending anything,
 the device checks the enclave's attestation, a signed statement of exactly which software is running
@@ -166,7 +170,10 @@ there, and encrypts the request so that only that enclave can open it. Your serv
 can open the payload.
 
 The default shipped model is a confidential one, so a deployment that sets only `TINFOIL_API_KEY`
-runs entirely on that tier. On the confidential tier your server still records the account, the
+runs entirely on that tier. An admin can turn either connection off under **Admin → Connections**, and
+each built-in model off under **Admin → Models**.
+
+On the confidential tier your server still records the account, the
 model, timing, HTTP status, and token counts. Those counts come back from the device, because only
 the device can read the response, so a modified client can under-report its own usage. It cannot
 charge another account or invent a price, because your server fixes the account, the model, and the
@@ -176,6 +183,57 @@ Chat turns on both tiers are metered against rolling per-user spend caps, and a 
 configured price is refused rather than served for free. Voice transcription and speech run over the
 same confidential route but are not metered or charged against those caps. See
 [spending limits](../self-hosting/configuration.md#spending-limits).
+
+### Stored provider keys
+
+The provider keys in the environment are imported once into the database at startup, and from then
+on they live there, beside any key an admin enters for an organization connection or MCP server.
+
+- **Encrypted at rest.** Keys in the `org_secret` table, and the OIDC provider configuration
+  including client secrets, are sealed with `SECRETS_ENCRYPTION_KEY` (ML-KEM-768 and AES-256-GCM), so a
+  database dump or backup does not expose them. This does not protect against someone who holds the key
+  or can run commands in the API's environment. Keep the key with your backups: a lost key cannot be recovered, and
+  the API will not start until the values sealed under it are cleared and entered again. SAML provider
+  configuration holds no secret and is not sealed. See
+  [Secrets at rest](../self-hosting/configuration.md#secrets-at-rest).
+- **Sign-in tokens.** OAuth access and refresh tokens stored for linked Google and Microsoft accounts
+  are encrypted by Better Auth with a key derived from `BETTER_AUTH_SECRET`. The ID token is stored as
+  issued: a signed token carrying the user's identity claims. Rows written before this release stay
+  plain until the user next signs in.
+- **Shown as "set".** The admin API never returns a key. It shows whether one is set and, from 12
+  characters, its last 4; a shorter key shows only that it is set. Audit events record only whether a
+  key changed, never its value or last 4.
+- **Sent only to its URL.** Each key is bound to the URL it was saved with and is sent nowhere else. A
+  URL change needs the key entered again.
+- **The Tinfoil exception.** The Tinfoil key is bound to the stored enclave URL, but the confidential
+  route also sends it to the enclave Tinfoil's router assigns a request, on a `tinfoil.sh` host over
+  HTTPS, as the keep-warm probe and the health check do. That is how the attested enclave is reached.
+- **Admin only.** Changing an imported key needs the admin role. Without `BOOTSTRAP_ADMIN_EMAILS` the
+  keys can't be changed until someone is an admin.
+
+## Organization resources
+
+The connections, models, MCP servers, skills and agents an admin sets up for the organization (see
+[Organization resources](./organization-resources.md)) live on your server, outside end-to-end
+encryption.
+
+- **Your server can read chats on company models.** Every request to a company model goes through
+  your server, which adds the connection's key, so the prompt, the conversation history, the
+  attachments and the reply pass through it in plain text, as on the direct managed tier. The
+  provider you connected receives them too. End-to-end encryption protects stored rows, not these
+  requests.
+- **Organization MCP servers with a key** are reached only through your server, which adds the key.
+  It sees each tool call and its result.
+- **Organization agents get the conversation they answer.** A sealed agent gets none of the member's
+  skills and no MCP servers, but it does get the instructions and knowledge of the member's project
+  when the chat is in one: the member chose that project for the chat.
+- **Agent access is not a security boundary.** A group grant decides what members see and what your
+  server relays for them, but a member who knows an agent's URL can reach it another way. See
+  [ACP agents](../internals/architecture/acp-agents.md#limits).
+- **Skills and settings are stored in plain text.** Organization skills, models, connections and
+  policies are server rows readable from your database, and their keys are encrypted at rest (see
+  [Stored provider keys](#stored-provider-keys)). Members' devices hold a copy of what they may use,
+  never a key.
 
 ## Telemetry
 
@@ -210,9 +268,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
-product shows one user another user's conversations. What follows is about direct access to your
-own database and logs.
+The admin app manages members, groups, sign-in methods, the organization's resources and the audit
+log, and no screen in the product shows one user another user's conversations. What follows is about
+direct access to your own database and logs.
 
 **You can see**
 
@@ -227,10 +285,13 @@ own database and logs.
   own-key models in the web app or non-loopback models with Use Cloud Proxy on in desktop/mobile,
   and managed models except confidential inference. Direct device requests bypass the relay.
   Encryption covers stored rows.
+- Plaintext prompts, replies and attachments of every chat on a company model, and every provider
+  and MCP server key stored for the organization, imported or entered by an admin, to anyone who holds
+  `SECRETS_ENCRYPTION_KEY` or can run commands in the API's environment. They are encrypted in the database.
 
 **You cannot see**
 
-- Stored provider API keys, tool server credentials, or external agent credentials. They are excluded
+- Users' own stored provider API keys, tool server credentials, or external agent credentials. They are excluded
   from sync, but own-key model and HTTP/SSE MCP credentials pass through your server in relayed requests.
 - Uploaded file contents, which never reach your server for storage.
 - Prompts or responses on the confidential inference tier.
@@ -262,6 +323,7 @@ An export includes the attached files.
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Replace every credential in the evaluation Compose file               | It ships a fixed PowerSync secret, OIDC client secret and Postgres password so the stack starts unattended                                                   |
 | Generate `BETTER_AUTH_SECRET` with `openssl rand -hex 32`             | It signs sessions and is the one value with no default                                                                                                       |
+| Generate `SECRETS_ENCRYPTION_KEY` with `openssl rand -base64 32`      | It seals stored provider keys and SSO client secrets; the API will not start without it. Back it up with the database                                        |
 | Set `CORS_ORIGINS` to your exact origins                              | Wildcards are not accepted, and the default only covers local evaluation                                                                                     |
 | Leave `RATE_LIMIT_ENABLED` at `true`                                  | Sign-in and inference limits protect spend and accounts                                                                                                      |
 | Set `TRUSTED_PROXY` only if you know what fronts the server           | The wrong value lets a client claim any IP and walk past those limits. Empty behind a CDN puts every client in one bucket, and many users get `429` together |

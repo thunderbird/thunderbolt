@@ -13,7 +13,8 @@ const createPowerSyncTables = (sqlite: Database) => {
     const columns = table.columns.map(
       ({ name, type }) => `CAST(json_extract(data, '$.${name}') AS ${type}) AS "${name}"`,
     )
-    sqlite.run(`CREATE VIEW "${table.name}" AS SELECT id, ${columns.join(', ')} FROM "${backingTable}"`)
+    // A table can have no column but its id.
+    sqlite.run(`CREATE VIEW "${table.name}" AS SELECT ${['id', ...columns].join(', ')} FROM "${backingTable}"`)
     for (const index of table.indexes) {
       const expressions = index
         .toJSON(table)

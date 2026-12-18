@@ -3,6 +3,7 @@ templates:
   - templates/keycloak.yaml
 set:
   backend.betterAuthSecretBase64: dGVzdA==
+  backend.secretsEncryptionKeyBase64: bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=
 tests:
   - it: sets the default JVM option
     documentSelector: { path: kind, value: Deployment }

@@ -52,6 +52,7 @@ Each user's device keeps its own local database and reads and writes there first
 - TLS certificates, because anything other than `localhost` must be served over HTTPS. Issue them with cert-manager on Kubernetes, AWS Certificate Manager on AWS, or your own certificate authority.
 - Access to at least one model, whether a provider key set on the server, a key each user adds in the app, or a local endpoint such as Ollama or llama.cpp.
 - `BETTER_AUTH_SECRET` to sign sessions, generated with `openssl rand -hex 32`. Compose and Kubernetes refuse to start without it. The AWS path does not: leave `betterAuthSecret` unset and it falls back to a fixed value published in this repository.
+- `SECRETS_ENCRYPTION_KEY` to encrypt stored provider keys and SSO client secrets, generated with `openssl rand -base64 32`. The API refuses to start without it, and Pulumi generates one per stack. Back it up with your database.
 - `POWERSYNC_JWT_SECRET`, 32 characters or more, required once sync is turned on. The API and the sync service must be given the same value.
 
 [Requirements](./requirements.md) has the detail behind each of these: sizing per service, database prerequisites, ports, and the outbound addresses to allow through a firewall.

@@ -14,11 +14,17 @@
 
 import '@/testing-library'
 
-import { describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
 import { builtInAgent } from '@/defaults/agents'
 import { defaultSkillOfficeXlsx } from '@/defaults/skills'
+import { createSkill } from '@/dal/skills'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
+import type { OrgAgentCategory } from '@shared/org-agents'
+import { maxProjectInstructionsLength } from '@/dal/projects'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -122,6 +128,9 @@ const hydrateSessionWith = (
 }
 
 describe('createAgentRoutingFetch', () => {
+  beforeEach(setupTestDatabase)
+  afterEach(teardownTestDatabase)
+
   it.each([
     ['managed-http', 'hosted'],
     ['remote-acp', 'acp'],
@@ -550,6 +559,50 @@ describe('createAgentRoutingFetch', () => {
     expect(ctx.skillInstructions).toEqual(['Tell a cat joke.'])
   })
 
+  it.each([
+    ['sealed', undefined],
+    ['extensible', ['Tell a cat joke.']],
+  ] as [OrgAgentCategory, string[] | undefined][])(
+    'gives a %s org agent the forced skill instructions: %p',
+    async (category, expected) => {
+      await setupTestDatabase()
+      try {
+        resetStore()
+        const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, orgCategory: 'extensible' }
+        await getDb().insert(orgAgentsTable).values({
+          id: orgAgent.id,
+          name: 'Org',
+          url: orgAgent.url!,
+          category,
+          type: 'remote-acp',
+          origin: 'admin',
+        })
+        const { adapter, fetch: adapterFetch } = buildFakeAdapter(orgAgent)
+        const getAllSkills = mock(async () => [
+          { id: 's1', name: 'tell-a-joke', description: 'd', instruction: 'Tell a cat joke.', enabled: 1 },
+        ])
+        hydrateSessionWith('t-org-skill', orgAgent)
+
+        const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+          getAvailableModels: async () => useChatStore.getState().models,
+          getChatReasoningEffort: async () => undefined,
+          isAgentActive,
+          connectToAgent: mock(async () => adapter) as never,
+          getAllSkills: getAllSkills as never,
+          getDb,
+        })
+
+        const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: '/tell-a-joke' }] }] })
+        await customFetch('/chat', { method: 'POST', body })
+
+        const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { skillInstructions?: string[] }]
+        expect(ctx.skillInstructions).toEqual(expected)
+      } finally {
+        await teardownTestDatabase()
+      }
+    },
+  )
+
   it.each(['remote-acp', 'managed-http'] as const)(
     'keeps an Office skill token from a %s agent, which has no Office tool',
     async (type) => {
@@ -588,38 +641,150 @@ describe('createAgentRoutingFetch', () => {
     },
   )
 
-  it.each(['remote-acp', 'managed-acp', 'managed-http'] as const)(
-    'rejects %s inside a project before connecting without rewriting its selection',
-    async (type) => {
+  // Org skills reach the built-in agent only: an ACP or hosted agent resolves `/slug` from the member's own skills.
+  it.each(['remote-acp', 'managed-http'] as const)('keeps an org skill token from a %s agent', async (type) => {
+    await setupTestDatabase()
+    try {
       resetStore()
-      const agent: Agent = { ...remoteAgent, type }
-      const { adapter, fetch: adapterFetch } = buildFakeAdapter(agent)
-      const connectToAgent = mock(async () => adapter)
-      hydrateSessionWith('t-project', agent, null, 'p1')
-      const customFetch = createAgentRoutingFetch('t-project', saveMessages, httpClient, getProxyFetch, {
+      await getDb()
+        .insert(orgSkillsTable)
+        .values({ id: 'org-1', name: 'team-joke', label: null, description: null, instruction: 'Org secret.' })
+      await createSkill(getDb(), {
+        name: 'tell-a-joke',
+        label: 'Joke',
+        description: 'd',
+        instruction: 'Tell a cat joke.',
+      })
+      const agent: Agent = { ...remoteAgent, type, isSystem: type === 'managed-http' ? 1 : 0 }
+      const sent: Array<string[] | undefined> = []
+      const adapter: AgentAdapter = {
+        ...buildFakeAdapter(agent).adapter,
+        fetch: async (_init, { skillInstructions }) => {
+          sent.push(skillInstructions)
+          return new Response('streamed')
+        },
+      }
+      hydrateSessionWith('t-org-skill', agent)
+
+      const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
         isAgentActive,
-        connectToAgent: connectToAgent as never,
-        getDb: (() => ({})) as never,
+        connectToAgent: mock(async () => adapter) as never,
+      })
+
+      const text = '/team-joke /tell-a-joke'
+      await customFetch('/chat', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text }] }] }),
+      })
+
+      expect(sent).toEqual([['Tell a cat joke.']])
+    } finally {
+      await teardownTestDatabase()
+    }
+  })
+
+  it('forwards the chat’s project context to a remote-acp agent', async () => {
+    // Project context was prepared only in the built-in pipeline, so switching a
+    // project's chat to a remote agent silently dropped its instructions and
+    // knowledge. ACP has no system channel; the adapter folds this into the prompt.
+    resetStore()
+    const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)
+    const connectToAgent = mock(async () => adapter)
+    hydrateSessionWith('t-project', remoteAgent, null, 'p1')
+
+    const customFetch = createAgentRoutingFetch('t-project', saveMessages, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
+      connectToAgent: connectToAgent as never,
+      getAllSkills: (async () => []) as never,
+      getDb: (() => ({})) as never,
+      loadProjectContext: (async () => ({
+        id: 'p1',
+        siblingThreadIds: [],
+        titleByThreadId: {},
+        prompt: { name: 'Cabin build', instructions: 'Prefer metric units.', knowledge: [] },
+      })) as never,
+    })
+
+    const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] })
+    await customFetch('/chat', { method: 'POST', body })
+
+    const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+    expect(ctx.projectSection).toContain('Cabin build')
+    expect(ctx.projectSection).toContain('Prefer metric units.')
+  })
+
+  it('cuts project instructions to the form limit before sending them to a remote agent', async () => {
+    resetStore()
+    const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)
+    hydrateSessionWith('t-long-project', remoteAgent, null, 'p1')
+    const customFetch = createAgentRoutingFetch('t-long-project', saveMessages, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
+      connectToAgent: mock(async () => adapter) as never,
+      getAllSkills: (async () => []) as never,
+      getDb: (() => ({})) as never,
+      loadProjectContext: (async () => ({
+        id: 'p1',
+        siblingThreadIds: [],
+        titleByThreadId: new Map<string, string>(),
+        prompt: { name: 'Long', instructions: 'x'.repeat(maxProjectInstructionsLength + 500) },
+      })) as never,
+    })
+    const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] })
+    await customFetch('/chat', { method: 'POST', body })
+    const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+    expect(ctx.projectSection?.match(/x/g)?.length).toBe(maxProjectInstructionsLength)
+  })
+
+  it.each([
+    ['sealed', false],
+    ['extensible', true],
+  ] as [OrgAgentCategory, boolean][])('sends project instructions to a %s org agent: %p', async (category, sent) => {
+    await setupTestDatabase()
+    try {
+      resetStore()
+      const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, orgCategory: category }
+      await getDb().insert(orgAgentsTable).values({
+        id: orgAgent.id,
+        name: 'Org',
+        url: orgAgent.url!,
+        category,
+        type: 'remote-acp',
+        origin: 'admin',
+      })
+      const { adapter, fetch: adapterFetch } = buildFakeAdapter(orgAgent)
+      const loadProjectContext = mock(async () => ({
+        id: 'p1',
+        siblingThreadIds: [],
+        titleByThreadId: new Map<string, string>(),
+        prompt: { name: 'Cabin build', instructions: 'Prefer metric units.' },
+      }))
+      hydrateSessionWith('t-org-project', orgAgent, null, 'p1')
+      const customFetch = createAgentRoutingFetch('t-org-project', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+        getAllSkills: (async () => []) as never,
+        getDb,
+        loadProjectContext: loadProjectContext as never,
       })
       const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] })
-      await expect(customFetch('/chat', { method: 'POST', body })).rejects.toThrow(
-        "cannot use the project's environment",
-      )
-      await expect(customFetch.compact([], undefined, new AbortController().signal)).rejects.toThrow(
-        "cannot use the project's environment",
-      )
-      expect(connectToAgent).not.toHaveBeenCalled()
-      expect(adapterFetch).not.toHaveBeenCalled()
-      expect(useChatStore.getState().sessions.get('t-project')?.selectedAgent).toBe(agent)
-      expect(useChatStore.getState().sessions.get('t-project')?.projectId).toBe('p1')
-      // Moving the same chat out explicitly restores the existing external agent path.
-      useChatStore.getState().updateSession('t-project', { projectId: null })
       await customFetch('/chat', { method: 'POST', body })
-      expect(adapterFetch).toHaveBeenCalledTimes(1)
-    },
-  )
+      const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+      expect(ctx.projectSection?.includes('Prefer metric units.') ?? false).toBe(sent)
+      expect(loadProjectContext.mock.calls.length > 0).toBe(sent)
+    } finally {
+      await teardownTestDatabase()
+    }
+  })
 
-  it('waits for an in-flight project move before choosing the runtime', async () => {
+  it('waits for an in-flight project move, then sends the new project’s context to the agent', async () => {
     resetStore()
     const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)
     const connectToAgent = mock(async () => adapter)
@@ -629,16 +794,29 @@ describe('createAgentRoutingFetch', () => {
       await committed.promise
       useChatStore.getState().updateSession('t-moving', { projectId: 'new-project' })
     })
+    const loadProjectContext = mock(async () => ({
+      id: 'new-project',
+      siblingThreadIds: [],
+      titleByThreadId: new Map<string, string>(),
+      prompt: { name: 'New project', instructions: 'Use the new project.' },
+    }))
     const fetch = createAgentRoutingFetch('t-moving', saveMessages, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getChatReasoningEffort: async () => undefined,
+      isAgentActive,
       connectToAgent: connectToAgent as never,
+      getAllSkills: (async () => []) as never,
+      getDb: (() => ({})) as never,
+      loadProjectContext: loadProjectContext as never,
     })
     const pending = fetch('/chat', { method: 'POST', body: JSON.stringify({ messages: [] }) })
     await Promise.resolve()
     expect(connectToAgent).not.toHaveBeenCalled()
     committed.resolve()
     await move
-    await expect(pending).rejects.toThrow("cannot use the project's environment")
-    expect(adapterFetch).not.toHaveBeenCalled()
+    await pending
+    const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { projectSection?: string }]
+    expect(ctx.projectSection).toContain('Use the new project.')
   })
 
   it('skips the project lookup for a chat that is not in a project', async () => {

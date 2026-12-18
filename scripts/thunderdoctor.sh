@@ -145,7 +145,7 @@ else
   echo -e "  ${FAIL} backend/.env missing — copy from backend/.env.example: cp backend/.env.example backend/.env"
 fi
 
-# Validate env files: detect duplicate keys, fill in missing BETTER_AUTH_SECRET.
+# Validate env files: detect duplicate keys, fill in missing BETTER_AUTH_SECRET and SECRETS_ENCRYPTION_KEY.
 # Duplicate keys silently win first-wins under dotenv, masking edits — surface them as warnings.
 validate_env_file() {
   local env_path="$1"
@@ -200,6 +200,36 @@ if [ -f "$PROJECT_ROOT/backend/.env" ]; then
     fi
   elif [ "$QUIET" = false ]; then
     echo -e "  ${PASS} BETTER_AUTH_SECRET is set"
+  fi
+
+  # SECRETS_ENCRYPTION_KEY: required, base64 of exactly 32 bytes. Only a missing key is generated; a
+  # set key may already seal stored secrets, so it is never overwritten. Same opt-in rules as above.
+  current_key=$(grep -E '^SECRETS_ENCRYPTION_KEY=' "$PROJECT_ROOT/backend/.env" | head -1 | sed -E "s/^SECRETS_ENCRYPTION_KEY=//; s/[[:space:]]+#.*\$//; s/[[:space:]]+\$//; s/^\"(.*)\"\$/\\1/; s/^'(.*)'\$/\\1/" || true)
+  key_bytes=$(printf %s "$current_key" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ' || true)
+  if [ -n "$current_key" ] && command -v openssl >/dev/null 2>&1 && [ "$key_bytes" != "32" ]; then
+    has_critical_failure=true
+    echo -e "  ${FAIL} SECRETS_ENCRYPTION_KEY in backend/.env is not base64 of 32 bytes — fix it by hand; it is not replaced, since stored secrets may be sealed under it"
+  elif [ -z "$current_key" ]; then
+    if [ ! -t 1 ] && [ "${THUNDERDOCTOR_AUTOFIX:-}" != "true" ]; then
+      has_critical_failure=true
+      echo -e "  ${FAIL} SECRETS_ENCRYPTION_KEY is empty — won't auto-fix from a non-interactive shell. Run \`make doctor\` from a terminal, or set THUNDERDOCTOR_AUTOFIX=true to opt in."
+    elif command -v openssl >/dev/null 2>&1; then
+      new_key=$(openssl rand -base64 32)
+      echo -e "  ${YELLOW}→${NC} Writing a fresh SECRETS_ENCRYPTION_KEY to backend/.env..."
+      tmp=$(mktemp)
+      NEW_KEY="$new_key" awk '
+        BEGIN { val = ENVIRON["NEW_KEY"]; replaced = 0 }
+        /^SECRETS_ENCRYPTION_KEY=/ { print "SECRETS_ENCRYPTION_KEY=" val; replaced = 1; next }
+        { print }
+        END { if (!replaced) print "SECRETS_ENCRYPTION_KEY=" val }
+      ' "$PROJECT_ROOT/backend/.env" > "$tmp" && mv "$tmp" "$PROJECT_ROOT/backend/.env"
+      echo -e "  ${PASS} SECRETS_ENCRYPTION_KEY generated and written to backend/.env"
+    else
+      has_critical_failure=true
+      echo -e "  ${FAIL} SECRETS_ENCRYPTION_KEY is empty and openssl is not installed — set it manually (base64 of 32 random bytes)"
+    fi
+  elif [ "$QUIET" = false ]; then
+    echo -e "  ${PASS} SECRETS_ENCRYPTION_KEY is set"
   fi
 
   # POWERSYNC_URL is required when DATABASE_DRIVER=postgres; the backend silently 503s without it.

@@ -16,6 +16,7 @@ import { createCorsMiddleware } from '@/config/cors'
 import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
 import { runMigrations } from '@/db/client'
+import { reencryptStoredSecrets } from '@/db/reencrypt-secrets'
 import { createAdminPassRoutes } from '@/identity/admin-pass-routes'
 import { createClientAuditRoutes } from '@/identity/audit/client-routes'
 import { createAuditRequestContext } from '@/identity/audit/request-context'
@@ -39,6 +40,12 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
+import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
+import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
+import { createDeploymentConnectionReader } from '@/org/deployment-connections'
+import { importDeploymentProviders } from '@/org/deployment-import'
+import { seedOrgModels } from '@/org/seed-models'
+import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
 import { createObservabilityRecorder } from '@/proxy/observability'
@@ -52,7 +59,7 @@ import { createWaitlistRoutes } from '@/waitlist/routes'
 import { createAccountRoutes } from '@/api/account'
 import { createAgentsRoutes } from '@/agents'
 import { createHaystackRoutes } from '@/haystack'
-import { createHostedAgentRoutes } from '@/hosted-agent/routes'
+import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
 import { createSafeFetch } from '@/utils/url-validation'
@@ -81,7 +88,6 @@ export const createApp = async (deps?: AppDeps) => {
   }
 
   await ensureSelfDebugTranscriptClient(database, settings)
-
   const app = new Elysia({
     prefix: '/v1',
   })
@@ -128,6 +134,7 @@ export const createApp = async (deps?: AppDeps) => {
   const auth = deps?.auth ?? createdAuth
 
   const appLogger = createStandaloneLogger(settings)
+  const deploymentConnections = deps?.deploymentConnections ?? createDeploymentConnectionReader(database, appLogger)
 
   // Build the production observability recorder unless tests injected their own.
   // Proxy events go to Pino + OTel only — not PostHog (proxy traffic is infra
@@ -157,13 +164,13 @@ export const createApp = async (deps?: AppDeps) => {
       )
       // Mount route groups
       .use(createMainRoutes(auth, fetchFn))
-      .use(createHealthRoutes({ settings, database, fetchFn, logger: appLogger }))
+      .use(createHealthRoutes({ settings, database, deploymentConnections, fetchFn, logger: appLogger }))
       .use(createGoogleAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createMicrosoftAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createOidcConfigRoutes())
       .use(createSsoDesktopCallbackRoutes(settings, fetchFn))
       .use(createSsoRoutes({ settings, database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
-      .use(createProToolsRoutes(auth, proRateLimit))
+      .use(createProToolsRoutes(auth, proRateLimit, deploymentConnections, appLogger))
       .use(
         createUniversalProxyRoutes({
           auth,
@@ -171,12 +178,14 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           observability: proxyObservability,
           dnsLookup: deps?.dnsLookup,
+          resolveOrgMcp: createOrgMcpProxyResolver(auth, database),
         }),
       )
       .use(
         createTinfoilRoutes({
           auth,
           database,
+          deploymentConnections,
           // Keep the route's own transport by default: it reads the HTTP trailers that Bun's `fetch` drops.
           fetchFn: deps?.fetchFn,
           logger: appLogger,
@@ -190,9 +199,16 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
+          targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
-      .use(createSearchRoutes(auth, proRateLimit, { exaClient: deps?.searchExaClient }))
+      .use(
+        createSearchRoutes(auth, proRateLimit, {
+          exaClient: deps?.searchExaClient,
+          deploymentConnections,
+          log: appLogger,
+        }),
+      )
       .use(
         createPreviewRoutes({
           auth,
@@ -206,7 +222,9 @@ export const createApp = async (deps?: AppDeps) => {
         createInferenceRoutes({
           auth,
           database,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
+          dnsLookup: deps?.dnsLookup,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
@@ -216,12 +234,13 @@ export const createApp = async (deps?: AppDeps) => {
           auth,
           database,
           settings,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),
       )
-      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets))
+      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets, database, auth))
       .use(
         createDebugTranscriptsRoutes({
           auth,
@@ -256,9 +275,18 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createClientAuditRoutes(auth, database))
       // The admin API itself runs on the admin server (`admin-server.ts`); this only mints its pass.
       .use(settings.adminApiUrl ? createAdminPassRoutes({ auth, database, settings }) : new Elysia())
+      .use(createOrgMemberRoutes(auth, database))
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
-      .use(createHaystackRoutes(settings, auth, { fetchFn }))
+      .use(
+        createHaystackRoutes({
+          settings,
+          auth,
+          database,
+          deploymentConnections,
+          deps: { fetchFn, dnsLookup: deps?.dnsLookup },
+        }),
+      )
   )
 }
 
@@ -271,7 +299,6 @@ const brandingStartupWaitMs = 15_000
 const startServer = async () => {
   const settings = getSettings()
   const log = createStandaloneLogger(settings)
-  const tinfoilKeepWarm = createTinfoilKeepWarm(settings, { logger: log })
 
   // Set up logging
   log.info('Starting Thunderbolt Server...')
@@ -292,7 +319,13 @@ const startServer = async () => {
     // existing users' memberships must exist before the first request.
     const { db: bootDb } = await import('@/db/client')
     await ensureImplicitOrganization(bootDb)
+    // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
+    await reencryptStoredSecrets(bootDb, log)
     await ensureEnvSsoConnection(bootDb, settings)
+    await importDeploymentProviders(bootDb, settings, log)
+    await seedOrgModels(bootDb)
+    await assertHostedAgentProvider(bootDb, settings)
+    const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 
     // Downloads the operator's fonts and logos before the server takes traffic, so
     // a pod that joins a rolling deploy serves them from its first /config: a
@@ -343,6 +376,12 @@ const startServer = async () => {
       } catch (err) {
         log.error({ err }, 'Failed to resume SCIM connection retirements')
       }
+      try {
+        // Seals plaintext that an instance of the previous release wrote during a rolling deploy.
+        await reencryptStoredSecrets(sweepDb, log)
+      } catch (err) {
+        log.error({ err }, 'Failed to re-encrypt stored secrets')
+      }
     }
     void sweepExpiredRows()
     const sweepTimer = setInterval(() => void sweepExpiredRows(), 60 * 60 * 1000)
@@ -365,7 +404,7 @@ const startServer = async () => {
           },
           '🦊 Elysia server started',
         )
-        tinfoilKeepWarm.start()
+        void tinfoilKeepWarm.start()
 
         if (settings.swaggerEnabled) {
           log.info(

@@ -15,6 +15,10 @@ export type PageSession = {
   height: number
   error: string | null
   nativeLabel?: string
+  /** Whether the live renderer has loaded its document, so a placeholder showing the same page can step aside. */
+  painted: boolean
+  /** Keep the live view hidden even where it would be drawn: it loads and measures, but the page shows a stand-in. */
+  concealed: boolean
   chatThreadId: string | null
 }
 type PageStore = {
@@ -28,9 +32,15 @@ type PageStore = {
   close: (id: string) => void
   update: (
     id: string,
-    patch: Partial<Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel'>>,
+    patch: Partial<
+      Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted' | 'concealed'>
+    >,
   ) => void
 }
+
+/** An artifact produced in a chat has a home in that thread's transcript to return to. */
+export const isChatArtifact = (session: PageSession) =>
+  session.page.source.kind === 'html' && session.page.source.artifact != null
 
 /** Live documents outlive routes and display slots; only closing a page destroys its session. */
 export const usePageStore = create<PageStore>((set, get) => ({
@@ -56,6 +66,8 @@ export const usePageStore = create<PageStore>((set, get) => ({
       },
       height: 400,
       error: null,
+      painted: false,
+      concealed: false,
       chatThreadId: options.chatThreadId ?? null,
     }
     set((state) => ({
@@ -87,6 +99,16 @@ export const usePageStore = create<PageStore>((set, get) => ({
       sessions: state.sessions.map((session) => (session.id === id ? { ...session, ...patch } : session)),
     })),
 }))
+
+/** Send chat artifacts open in the side panel back to their thread, moving the live document rather than closing it. */
+export const returnChatArtifactsInline = () => {
+  const { sessions, present } = usePageStore.getState()
+  for (const session of sessions) {
+    if (session.presentation === 'sidebar' && isChatArtifact(session)) {
+      present(session.id, 'inline')
+    }
+  }
+}
 
 /** New user-created tabs are independent; the panel toggle may reuse an existing blank page. */
 export const openUrlPage = (url = 'about:blank', reuseBlank = false) => {

@@ -210,7 +210,7 @@ describe('Header', () => {
     expect(screen.queryByText(builtInAgent.name)).toBeNull()
   })
 
-  it('offers only agents that honor the fixed project environment without changing the persisted selection', async () => {
+  it('offers every agent in a project chat, remote ones included, and keeps the persisted selection', async () => {
     await createAgent(getDb(), {
       id: customAgent.id,
       name: customAgent.name,
@@ -227,8 +227,7 @@ describe('Header', () => {
     fireEvent.click(screen.getByTestId('agent-selector-trigger'))
     await flushAgentsQuery()
     expect(screen.getByText(builtInAgent.name)).toBeInTheDocument()
-    expect(screen.getAllByText(customAgent.name)).toHaveLength(1)
-    expect(screen.queryByText('Add Agent')).toBeNull()
+    expect(screen.getAllByText(customAgent.name)).toHaveLength(2)
     expect(useChatStore.getState().sessions.get('thread-1')?.selectedAgent.id).toBe(customAgent.id)
   })
 

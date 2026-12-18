@@ -6,6 +6,8 @@ Manage isolated mobile page surfaces from the trusted main webview.
 
 - `allow-capabilities`
 - `allow-create`
+- `allow-create-artifact`
+- `allow-measure`
 - `allow-present`
 - `allow-navigate`
 - `allow-action`
@@ -14,6 +16,7 @@ Manage isolated mobile page surfaces from the trusted main webview.
 - `allow-snapshot`
 - `allow-set-picker`
 - `allow-poll-picker`
+- `allow-clear-data`
 
 ## Permission Table
 
@@ -79,6 +82,32 @@ Denies the capabilities command without any pre-configured scope.
 <tr>
 <td>
 
+`pages:allow-clear-data`
+
+</td>
+<td>
+
+Enables the clear_data command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-clear-data`
+
+</td>
+<td>
+
+Denies the clear_data command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `pages:allow-close`
 
 </td>
@@ -124,6 +153,58 @@ Enables the create command without any pre-configured scope.
 <td>
 
 Denies the create command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:allow-create-artifact`
+
+</td>
+<td>
+
+Enables the create_artifact command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-create-artifact`
+
+</td>
+<td>
+
+Denies the create_artifact command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:allow-measure`
+
+</td>
+<td>
+
+Enables the measure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-measure`
+
+</td>
+<td>
+
+Denies the measure command without any pre-configured scope.
 
 </td>
 </tr>

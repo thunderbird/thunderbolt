@@ -556,6 +556,74 @@ describe('createProxyFetch — Standalone (Tauri) mode', () => {
   })
 })
 
+describe('createProxyFetch — alwaysProxy and outerHeaders', () => {
+  const outerHeaders = { 'X-Proxy-Org-Mcp-Server': 'server-1' }
+
+  it('proxies on Tauri with the toggle off, and for a loopback target', async () => {
+    const native = mock(async () => new Response('direct'))
+    const hosted = mock(async () => new Response('proxied'))
+    const proxyFetch = createSelectedProxyFetch({
+      cloudUrl: 'http://localhost:8000/v1',
+      isStandalone: () => true,
+      getProxyEnabled: () => false,
+      tauriFetch: native as unknown as typeof fetch,
+      fetchImpl: hosted as unknown as typeof fetch,
+      alwaysProxy: true,
+      outerHeaders,
+    })
+    await proxyFetch('https://mcp.example.com/mcp')
+    await proxyFetch('http://127.0.0.1:9886/mcp')
+    expect(native).not.toHaveBeenCalled()
+    expect(hosted).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays direct and adds nothing in local-provider mode, where no backend is selected', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://server.example/v1', localMode: true })
+    const native = mock(async () => new Response('direct'))
+    const hosted = mock(async () => new Response('proxied'))
+    const proxyFetch = createSelectedProxyFetch({
+      cloudUrl: 'https://server.example/v1',
+      isStandalone: () => true,
+      tauriFetch: native as unknown as typeof fetch,
+      fetchImpl: hosted as unknown as typeof fetch,
+      alwaysProxy: true,
+      outerHeaders,
+    })
+    await proxyFetch('https://mcp.example.com/mcp', { headers: { Accept: 'application/json' } })
+    expect(hosted).not.toHaveBeenCalled()
+    expect(native).toHaveBeenCalledTimes(1)
+    const [, init] = native.mock.calls[0] as unknown as [string, RequestInit]
+    expect(new Headers(init.headers).get('x-proxy-org-mcp-server')).toBeNull()
+    expect(new Headers(init.headers).get('authorization')).toBeNull()
+  })
+
+  it('sets outerHeaders on the outer hop only, never as a passthrough header', async () => {
+    const sent: Request[] = []
+    const hosted = (async (input: RequestInfo | URL) => {
+      sent.push(input as Request)
+      return new Response('ok')
+    }) as typeof fetch
+    const proxyFetch = createSelectedProxyFetch({
+      cloudUrl: 'http://localhost:8000/v1',
+      isStandalone: () => false,
+      fetchImpl: hosted,
+      alwaysProxy: true,
+      outerHeaders,
+    })
+    await proxyFetch('https://mcp.example.com/mcp', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: '{}',
+    })
+    const headers = sent[0].headers
+    expect(headers.get('x-proxy-org-mcp-server')).toBe('server-1')
+    const names: string[] = []
+    headers.forEach((_, name) => names.push(name.toLowerCase()))
+    expect(names.filter((name) => name.includes('org-mcp-server'))).toEqual(['x-proxy-org-mcp-server'])
+    expect(headers.get('x-proxy-passthrough-authorization')).toBeNull()
+  })
+})
+
 describe('createProxyFetch — native request boundaries', () => {
   afterEach(() => {
     resetAppVersionBlockedForTesting()

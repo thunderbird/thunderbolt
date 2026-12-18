@@ -13,26 +13,40 @@ import {
 } from './harness'
 
 describe('wrapArtifactHtml', () => {
-  it('injects the harness at the start of an existing <head>, before agent content', () => {
+  it('injects the policy and harness before the agent content, after the doctype', () => {
     const html = '<!doctype html><html><head><title>T</title></head><body>x</body></html>'
     const wrapped = wrapArtifactHtml(html, 'nonce-1')
     expect(wrapped).toContain('"nonce-1"')
-    expect(wrapped).toContain('postMessage')
-    // Harness must precede the agent's own head content so it wins the listener race.
+    expect(wrapped.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true)
+    // The harness must precede the agent's own content so it wins the listener race.
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<title>'))
-    expect(wrapped.indexOf('<head>')).toBeLessThan(wrapped.indexOf('postMessage'))
+    expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<html>'))
   })
 
-  it('creates a <head> when the document has none', () => {
-    const wrapped = wrapArtifactHtml('<!doctype html><html><body>x</body></html>', 'n')
-    expect(wrapped).toContain('<head>')
-    expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<body>'))
+  it('keeps a leading comment ahead of the doctype so the document does not fall into quirks mode', () => {
+    const wrapped = wrapArtifactHtml('<!-- made by a model -->\n<!DOCTYPE html><p>x</p>', 'n')
+    expect(wrapped.startsWith('<!-- made by a model -->\n<!DOCTYPE html><meta')).toBe(true)
   })
 
-  it('does not mistake <header> for <head> (word-boundary match)', () => {
+  it.each([
+    [
+      'a script ahead of <head>',
+      '<html><script>window.ran = 1</script><head></head><body></body></html>',
+      '<script>window.ran',
+    ],
+    ['a <head> hidden in a comment', '<!--<head>--><script>window.ran = 1</script>', '<script>window.ran'],
+    ['a <head> hidden in a textarea', '<textarea hidden><head></textarea><script>window.ran = 1</script>', '<textarea'],
+    ['an abruptly closed comment', '<!--><script>window.ran = 1</script>-->', '<script>window.ran'],
+    ['a comment closed with --!>', '<!-- x --!><script>window.ran = 1</script>', '<script>window.ran'],
+  ])('puts the policy before %s', (_name, html, agentContent) => {
+    const wrapped = wrapArtifactHtml(html, 'n')
+    expect(wrapped.indexOf(artifactCsp)).toBeGreaterThanOrEqual(0)
+    expect(wrapped.indexOf(artifactCsp)).toBeLessThan(wrapped.indexOf(agentContent))
+    expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf(agentContent))
+  })
+
+  it('does not treat a header element as the start of the document', () => {
     const wrapped = wrapArtifactHtml('<!doctype html><html><body><header>hi</header></body></html>', 'n')
-    expect(wrapped).toContain('<head>')
-    // Harness lands in the created <head> before <body>, not spliced inside <header>.
     expect(wrapped.indexOf('postMessage')).toBeLessThan(wrapped.indexOf('<body>'))
   })
 

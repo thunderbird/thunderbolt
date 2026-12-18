@@ -60,6 +60,29 @@ describe('AgentDetail — system agents', () => {
     expect(screen.getByText("Your deployment's server")).toBeInTheDocument()
     expect(screen.queryByText('/v1/agent/chat')).not.toBeInTheDocument()
   })
+
+  it('says an organization agent is managed by the organization, not the deployment', () => {
+    renderDetail(customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed' }))
+
+    expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
+    expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
+  })
+
+  it('says a pipeline the deployment serves is managed by the deployment, never that it is always available', () => {
+    renderDetail(
+      customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', orgOrigin: 'deployment', type: 'managed-acp' }),
+    )
+
+    expect(screen.getByText('Managed by your deployment')).toBeInTheDocument()
+    expect(screen.queryByText(/always available/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Managed by your organization')).not.toBeInTheDocument()
+  })
+
+  it("calls the deployment's own agents always available", () => {
+    renderDetail(customAgent({ isSystem: 1, userId: null, type: 'managed-acp' }))
+
+    expect(screen.getByText('Managed by your deployment — always available, no setup needed.')).toBeInTheDocument()
+  })
 })
 
 describe('AgentDetail — custom agents', () => {
@@ -173,6 +196,22 @@ describe('AgentDetail — custom agents', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
     expect(onRemoved).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps the confirm dialog open with an error when the delete fails', async () => {
+    const onDelete = mock(async () => {
+      throw new Error('offline')
+    })
+    const onRemoved = mock(() => {})
+    renderDetail(customAgent(), { onDelete, onRemoved, initialAction: 'remove' })
+
+    const confirmButton = await waitForElement(() => screen.queryByRole('button', { name: 'Delete agent' }))
+    await act(async () => {
+      fireEvent.click(confirmButton)
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't delete the agent. Please try again.")
+    expect(onRemoved).not.toHaveBeenCalled()
+  })
 })
 
 describe('AgentDetail — connection test', () => {
@@ -189,8 +228,8 @@ describe('AgentDetail — connection test', () => {
     expect(screen.getByText(/^Reachable/)).toBeInTheDocument()
   })
 
-  it('reports an unreachable endpoint with the probe error', async () => {
-    const probe = mock(async () => ({ success: false as const, error: 'Connection timed out' }))
+  it('reports an unreachable endpoint with the copy for the failure reason', async () => {
+    const probe = mock(async () => ({ success: false as const, reason: 'timeout' as const }))
     renderDetail(customAgent(), { testAcpConnection: probe })
 
     await act(async () => {
@@ -198,7 +237,7 @@ describe('AgentDetail — connection test', () => {
     })
 
     expect(screen.getByText(/^Unreachable/)).toBeInTheDocument()
-    expect(screen.getByText('Connection timed out')).toBeInTheDocument()
+    expect(screen.getByText("The agent didn't answer in time. Try again.")).toBeInTheDocument()
   })
 
   it('skips the probe UI for iroh agents (verified on first chat)', () => {

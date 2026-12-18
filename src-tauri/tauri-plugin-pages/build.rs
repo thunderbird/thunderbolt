@@ -5,6 +5,8 @@
 const COMMANDS: &[&str] = &[
     "capabilities",
     "create",
+    "create_artifact",
+    "measure",
     "present",
     "navigate",
     "action",
@@ -13,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "snapshot",
     "set_picker",
     "poll_picker",
+    "clear_data",
 ];
 
 fn main() {

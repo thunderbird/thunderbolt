@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { eq } from 'drizzle-orm'
-import { modelsTable } from '@/db/tables'
+import { modelsTable, orgPoliciesTable } from '@/db/tables'
 import { i18n } from '@/i18n'
 import { createModel, getModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -88,7 +88,7 @@ describe('ModelsPage reactivity', () => {
       await getClock().tickAsync(100)
     })
     expect(screen.getByText('No matching models.')).toBeVisible()
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
     expect(screen.getByRole('button', { name: 'Open Work assistant' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Open Other assistant' })).toBeVisible()
@@ -249,28 +249,36 @@ describe('add model form', () => {
       fireEvent.click(screen.getByRole('button', { name: 'New Model' }))
       fireEvent.click(await waitForElement(() => screen.queryByRole('combobox', { name: 'Connection' })))
       fireEvent.click(await waitForElement(() => screen.queryByRole('option', { name: /Catalog account/ })))
-      await waitForElement(() => screen.queryByRole('checkbox', { name: 'First model' }))
+      await waitForElement(() => screen.queryByRole('combobox', { name: 'Models' }))
       await act(async () => {
         await getClock().runAllAsync()
       })
+      fireEvent.click(screen.getByRole('combobox', { name: 'Models' }))
+      await waitForElement(() => screen.queryByRole('option', { name: /First model/ }))
       list.mockClear()
-      fireEvent.change(screen.getByRole('textbox', { name: 'Search models' }), { target: { value: 'two' } })
+      fireEvent.change(screen.getByPlaceholderText('Search models…'), { target: { value: 'two' } })
       await act(async () => {
         await getClock().runAllAsync()
       })
-      expect(screen.queryByRole('checkbox', { name: 'First model' })).toBeNull()
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Second model' }))
-      expect(screen.getByRole('checkbox', { name: 'Second model' })).toBeChecked()
+      expect(screen.queryByRole('option', { name: /First model/ })).toBeNull()
+      fireEvent.click(screen.getByRole('option', { name: /Second model/ }))
+      expect(screen.getByRole('option', { name: /Second model/ }).querySelector('svg')).not.toBeNull()
       expect(list).not.toHaveBeenCalled()
       expect(fetch).toHaveBeenCalledTimes(1)
       expect(screen.getByRole('button', { name: 'Open Saved model' })).toBeVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Open Saved model' }))
-      expect(screen.queryByRole('textbox', { name: 'Search models' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Models' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'New Model' }))
       fireEvent.click(await waitForElement(() => screen.queryByRole('combobox', { name: 'Connection' })))
       fireEvent.click(await waitForElement(() => screen.queryByRole('option', { name: /Catalog account/ })))
-      expect(await waitForElement(() => screen.queryByRole('checkbox', { name: 'Second model' }))).not.toBeChecked()
-      expect(screen.getByRole('textbox', { name: 'Search models' })).toHaveValue('')
+      await waitForElement(() => screen.queryByRole('combobox', { name: 'Models' }))
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+      fireEvent.click(screen.getByRole('combobox', { name: 'Models' }))
+      expect(await waitForElement(() => screen.queryByRole('option', { name: /Second model/ }))).toBeTruthy()
+      expect(screen.getByRole('option', { name: /Second model/ }).querySelector('svg')).toBeNull()
+      expect(screen.getByPlaceholderText('Search models…')).toHaveValue('')
       expect(fetch).toHaveBeenCalledTimes(2)
     } finally {
       list.mockRestore()
@@ -560,5 +568,60 @@ describe('model card action menu', () => {
 
     expect((await getModel(db, id))?.name).toBe('New Name')
     expect((await getModel(db, id))?.apiKey).toBe('sk-saved')
+  })
+})
+
+describe('ModelsPage when the org turns personal models off', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  const renderPage = () =>
+    renderWithReactivity(
+      <MemoryRouter>
+        <ModelsPage />
+      </MemoryRouter>,
+      { tables: ['models', 'org_policies'] },
+    )
+
+  it('keeps the member’s own models listed, with no New Model', async () => {
+    await createModel(getDb(), {
+      id: 'own',
+      name: 'My own model',
+      provider: 'openai',
+      model: 'gpt',
+      apiKey: 'test',
+      enabled: 1,
+      isSystem: 0,
+    })
+    renderPage()
+    await waitForElement(() => screen.queryByRole('button', { name: 'Open My own model' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Model' })).toBeNull()
+  })
+
+  it('shows the empty state without its Add Model button', async () => {
+    renderPage()
+    await waitForElement(() => screen.queryByText('No models yet'))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.queryByRole('button', { name: 'Add Model' })).toBeNull()
   })
 })

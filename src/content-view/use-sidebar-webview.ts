@@ -11,7 +11,10 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { previewsBlockedByEngine } from '@/lib/browser-panel'
 
 export type SidebarWebviewConfig = {
+  /** Where the page is. For an artifact it is only a label for the document, which is never navigated. */
   url: string
+  /** A complete offline document to render in place of `url`: no network, no IPC, and a private session. */
+  html?: string
   onClose?: () => void
 }
 
@@ -291,14 +294,12 @@ export const useSidebarWebview = (
         }
         unlisteners.push(unlisten)
         blankPage = initialUrl === 'about:blank'
-        await invoke('browser_create', {
-          label,
-          url: initialUrl,
-          bounds,
-          // Creation can finish after another tab is selected. Reveal only once
-          // the latest visibility and viewport have been applied below.
-          hidden: true,
-        })
+        // Creation can finish after another tab is selected. Reveal only once
+        // the latest visibility and viewport have been applied below.
+        const html = configRef.current.html
+        await (html === undefined
+          ? invoke('browser_create', { label, url: initialUrl, bounds, hidden: true })
+          : invoke('browser_create_artifact', { label, html, bounds, hidden: true }))
         created = true
         if (!active) {
           await closeNative()
@@ -317,7 +318,7 @@ export const useSidebarWebview = (
           return
         }
         setState((previous) => ({ ...previous, isInitialized: true }))
-        if (configRef.current?.url && configRef.current.url !== initialUrl) {
+        if (configRef.current?.html === undefined && configRef.current?.url && configRef.current.url !== initialUrl) {
           await session.navigate(configRef.current.url)
         }
         if (!active) {
@@ -362,7 +363,7 @@ export const useSidebarWebview = (
 
   // A new chat link navigates the existing browser, preserving its native history.
   useEffect(() => {
-    if (config?.url) {
+    if (config?.url && config.html === undefined) {
       void sessionRef.current?.navigate(config.url)
     }
   }, [config])

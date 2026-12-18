@@ -3,29 +3,45 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { msg } from '@lingui/core/macro'
-import { Boxes, KeyRound, ScrollText, Users } from 'lucide-react'
+import { BookOpen, Bot, Boxes, Cpu, KeyRound, Plug, ScrollText, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
-import { usePendingLinkReviewCount } from './screens/members/use-pending-link-review-count'
+import { useAppName } from '@/lib/branding-selectors'
+import { useMembersAttentionCount } from './screens/members/use-members-attention-count'
+import { adminPaths } from './admin-paths'
 
-/** The admin sidebar. Each entry matches a route in `admin-routes.tsx`. */
-export const adminNavGroups: SectionNavGroup[] = [
+/** The admin sidebar for a deployment named `appName`. Each entry matches a route in `admin-routes.tsx`. */
+export const adminNavGroups = (appName: string): SectionNavGroup[] => [
   {
     id: 'people',
     label: msg`People`,
     items: [
-      // The badge counts the identities waiting on Members for an admin to link them.
-      { path: '/admin/members', label: msg`Members`, icon: Users, useBadge: usePendingLinkReviewCount },
-      { path: '/admin/groups', label: msg`Groups`, icon: Boxes },
+      // The badge counts what waits on Members for an admin: identities to link and invitations held for review.
+      { path: adminPaths.members, label: msg`Members`, icon: Users, useBadge: useMembersAttentionCount },
+      { path: adminPaths.groups, label: msg`Groups`, icon: Boxes },
+    ],
+  },
+  {
+    id: 'agents',
+    label: msg`Agents`,
+    items: [{ path: adminPaths.agents, label: msg`Agents`, icon: Bot }],
+  },
+  {
+    id: 'thunderbolt-agent',
+    label: msg`${appName} agent`,
+    items: [
+      { path: adminPaths.skills, label: msg`Skills`, icon: BookOpen },
+      { path: adminPaths.connections, label: msg`Connections`, icon: Plug },
+      { path: adminPaths.models, label: msg`Models`, icon: Cpu },
     ],
   },
   {
     id: 'security',
     label: msg`Security`,
     items: [
-      { path: '/admin/sign-in-methods', label: msg`Sign In`, icon: KeyRound },
-      { path: '/admin/audit-log', label: msg`Audit Log`, icon: ScrollText },
+      { path: adminPaths.signInMethods, label: msg`Sign In`, icon: KeyRound },
+      { path: adminPaths.auditLog, label: msg`Audit Log`, icon: ScrollText },
     ],
   },
 ]
@@ -38,6 +54,7 @@ type AdminSidebarProps = {
   footer?: ReactNode
 }
 
-export const AdminSidebar = (props: AdminSidebarProps) => (
-  <SectionSidebar {...props} activeSection="admin" groups={adminNavGroups} />
-)
+export const AdminSidebar = (props: AdminSidebarProps) => {
+  const appName = useAppName()
+  return <SectionSidebar {...props} activeSection="admin" groups={adminNavGroups(appName)} />
+}

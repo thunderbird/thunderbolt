@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useChatGenerating } from './chat-generating-context'
 import { artifactPageId } from '@/pages/artifact-page-id'
 import { renderHtmlInput, renderHtmlOutput, type RenderHtmlPart } from '@/artifacts/render-html-tool'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { PanelRight } from 'lucide-react'
 import { InlineArtifactCard } from './inline-artifact-card'
 import { useMemo } from 'react'
+import { isTauri } from '@/lib/platform'
 import { usePageStore } from '@/pages/page-store'
 import type { PageDefinition } from '@shared/page-protocol'
 
@@ -21,6 +23,8 @@ const artifactPreviewThrottleMs = 120
 
 type ArtifactMessagePartProps = {
   part: ToolOrDynamicToolUIPart
+  /** Whether the reply holding this artifact is still streaming in. */
+  replyStreaming?: boolean
 }
 
 /**
@@ -31,7 +35,8 @@ type ArtifactMessagePartProps = {
  * the panel the transcript shows a slim placeholder instead. A finished-but-failed
  * call renders nothing here (it stays an ordinary tool call in the group).
  */
-export const ArtifactMessagePart = ({ part }: ArtifactMessagePartProps) => {
+export const ArtifactMessagePart = ({ part, replyStreaming = false }: ArtifactMessagePartProps) => {
+  const chatGenerating = useChatGenerating()
   const { t } = useLingui()
   const artifactId = part.toolCallId
   const input = renderHtmlInput(part as RenderHtmlPart)
@@ -46,6 +51,11 @@ export const ArtifactMessagePart = ({ part }: ArtifactMessagePartProps) => {
 
   const { showArtifact } = useContentView()
   const chatThreadId = useChatStore((state) => state.currentSessionId)
+  // The page is held back while the user is still being asked to allow rendering it.
+  const awaitingApproval = useChatStore(
+    (state) =>
+      state.sessions.get(state.currentSessionId ?? '')?.pendingPermission?.request.toolCall?.toolCallId === artifactId,
+  )
   const page = useMemo<PageDefinition>(
     () => ({
       id: artifactPageId(artifactId),
@@ -59,7 +69,16 @@ export const ArtifactMessagePart = ({ part }: ArtifactMessagePartProps) => {
 
   // Live inline card from the moment the call starts (even before any HTML arrives).
   if (streaming) {
-    return <InlineArtifactCard html={html} title={title} streaming />
+    // The preview is only for watching the page being written; once the call is complete the card waits, header
+    // only, while the approved page loads out of sight to be measured.
+    return (
+      <InlineArtifactCard
+        html={html}
+        title={title}
+        streaming
+        composing={part.state === 'input-streaming' && !awaitingApproval}
+      />
+    )
   }
   // Finished but not verified — it stays an ordinary tool call in the group.
   if (!verified) {
@@ -79,6 +98,9 @@ export const ArtifactMessagePart = ({ part }: ArtifactMessagePartProps) => {
       html={html}
       title={title}
       page={page}
+      // A native view is moved by asynchronous calls, so it lags a thread that scrolls as text streams in below it.
+      // The preview moves with the page; the live view takes over once the reply has finished.
+      holdLive={(replyStreaming || chatGenerating) && isTauri()}
       /* The session rendering this transcript is the one that produced the
          artifact, so it owns any passage picked out of it. Read at click time
          rather than subscribed to: this is an event handler, and re-rendering

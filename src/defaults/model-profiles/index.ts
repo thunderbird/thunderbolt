@@ -50,3 +50,13 @@ export const defaultModelProfiles: ReadonlyArray<ModelProfile> = [
   defaultModelProfileGlm53,
   defaultModelProfileKimiK31Pro,
 ] as const
+
+/**
+ * Monotonic version of the bundled profile content. Profiles do not ride the
+ * models gate: `/config` carries an epoch once an admin changes anything, so a
+ * models version cannot order profile changes across app builds.
+ *
+ * The paired snapshot test in `model-profiles.test.ts` fails on any change to
+ * the defaults without a matching version bump.
+ */
+export const defaultModelProfilesVersion = 1

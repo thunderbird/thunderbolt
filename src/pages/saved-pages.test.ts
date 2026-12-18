@@ -57,7 +57,7 @@ describe('saved page persistence', () => {
       .where(eq(chatThreadsTable.id, 'chat'))
     const rows = await getSavedPagesQuery(db)
     expect(rows.map((row) => row.key).sort()).toEqual(['saved-page:page-one', 'saved-page:page-two'])
-    expect(rows.every((row) => !row.key.includes('example.com'))).toBe(true)
+    expect(rows.every((row) => /^saved-page:page-[a-z]+$/.test(row.key))).toBe(true)
     expect(encryptedColumnsMap.settings).toContain('value')
     const pages = savedPagesFromRows(rows)
     expect(pages.find((page) => page.id === html.id)).toMatchObject({ source: html.source, chrome: 'app' })

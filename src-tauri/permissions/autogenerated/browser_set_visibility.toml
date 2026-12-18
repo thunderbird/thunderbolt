@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-set-visibility"
+description = "Enables the browser_set_visibility command without any pre-configured scope."
+commands.allow = ["browser_set_visibility"]
+
+[[permission]]
+identifier = "deny-browser-set-visibility"
+description = "Denies the browser_set_visibility command without any pre-configured scope."
+commands.deny = ["browser_set_visibility"]

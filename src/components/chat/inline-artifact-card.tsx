@@ -7,6 +7,7 @@ import { EmbeddedErrorStrip } from '@/components/embedded'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { Button } from '@/components/ui/button'
 import { useAppSettled } from '@/hooks/use-app-settled'
+import { useHeldFor } from '@/hooks/use-held-for'
 import { useOnScreen } from '@/hooks/use-on-screen'
 import { cn } from '@/lib/utils'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -14,6 +15,10 @@ import { AppWindow, PanelRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { PageDefinition } from '@shared/page-protocol'
 import { InlinePage } from '@/pages/inline-page'
+import { usePageStore } from '@/pages/page-store'
+
+/** How long a held-back native artifact waits, after its reply settles, for the thread to stop moving. */
+const releaseDelayMs = 500
 
 /**
  * Whether the (possibly partial) HTML has anything renderable in `<body>` yet.
@@ -31,8 +36,15 @@ type InlineArtifactCardProps = {
   html: string
   page?: PageDefinition
   title: string
-  /** While true, render a live scripts-off preview of the (partial) HTML as it streams in. */
+  /** The call has not finished: the header reads "Generating…" and is inert. */
   streaming?: boolean
+  /** While true, render a scripts-off preview of the (partial) HTML as the model writes it. Off once the call is complete. */
+  composing?: boolean
+  /**
+   * The live renderer loads and is measured out of sight, but a stand-in of the same size is shown until this is false,
+   * so nothing moves while the page around it is still changing.
+   */
+  holdLive?: boolean
   /** Opens the artifact in the side panel; omitted while streaming or when no panel is available. */
   onOpenInPanel?: () => void
 }
@@ -53,23 +65,44 @@ export const InlineArtifactCard = ({
   title,
   page,
   streaming = false,
+  composing = false,
+  holdLive: holdLiveNow = false,
   onOpenInPanel,
 }: InlineArtifactCardProps) => {
+  // The thread keeps scrolling and the card keeps opening for a moment after the reply ends. A native view shown
+  // in that window lands at a stale position, so the release waits for the layout to stop moving.
+  const holdLive = useHeldFor(holdLiveNow, releaseDelayMs)
   const { t } = useLingui()
   const [open, setOpen] = useState(true)
+  // Only the user's own collapse animates. The first reveal is instant: the thread scrolls to follow the reply, and a
+  // card growing over 200ms makes it chase a moving target.
+  const [animateToggle, setAnimateToggle] = useState(false)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const settled = useAppSettled()
   const onScreen = useOnScreen(containerRef)
   // Run the artifact's scripts only once the app has settled after its initial load AND it's on screen.
-  const active = settled && onScreen
-  // Latch once the body has content (or streaming ends) so we don't re-parse the growing
-  // HTML with DOMParser on every streamed token — once shown, it stays shown.
+  const enabled = settled && onScreen
+  // Latch once the body has content so we don't re-parse the growing HTML with DOMParser on every streamed
+  // token — once shown, it stays shown.
   const shownRef = useRef(false)
-  if (!shownRef.current && (!streaming || hasRenderableBody(html))) {
+  if (!shownRef.current && composing && hasRenderableBody(html)) {
     shownRef.current = true
   }
-  const showContent = shownRef.current
+  const live = !!page && !streaming
+  // The live renderer's own session: its document has loaded (so its height is known) once it is painted.
+  const liveSession = (state: ReturnType<typeof usePageStore.getState>) =>
+    live ? state.sessions.find((item) => item.page.id === page.id) : undefined
+  const painted = usePageStore((state) => liveSession(state)?.painted ?? false)
+  const height = usePageStore((state) => liveSession(state)?.height ?? 0)
+  const sessionError = usePageStore((state) => liveSession(state)?.error ?? null)
+  const measured = live && painted
+  // Before it is measured the card is just its header: the page loads out of sight, so the card opens once, at its
+  // final height, instead of growing as the page around it changes. A load error must still be seen.
+  const standIn = measured && holdLive
+  // Mounted as soon as the live page is, inside the collapsed card, so it has loaded by the time the card opens.
+  const mountStandIn = live && holdLive
+  const showBody = (composing && shownRef.current) || standIn || (measured && !holdLive) || (live && !!sessionError)
   // Clear a stale error only at a reload boundary (the document changed). The harness reports a
   // load-time error *before* `ready`, so clearing on `ready` would wipe an error the user never
   // saw. Adjusting state during render is the React-blessed reset-on-prop-change.
@@ -81,7 +114,10 @@ export const InlineArtifactCard = ({
 
   // While generating the header is inert: no collapse, no hover, not focusable.
   const interactive = !streaming
-  const toggle = () => setOpen((prev) => !prev)
+  const toggle = () => {
+    setAnimateToggle(true)
+    setOpen((prev) => !prev)
+  }
 
   const titleLabel = (
     <>
@@ -97,7 +133,7 @@ export const InlineArtifactCard = ({
           'flex h-10 items-stretch justify-between gap-2',
           // Only divide the header from the body when there is a body — otherwise (e.g. while
           // generating, before any content) this border stacks on the card's bottom border.
-          open && showContent && 'border-b border-border',
+          open && showBody && 'border-b border-border',
         )}
       >
         {/* A real <button> owns the toggle so Enter/Space work natively and screen readers don't
@@ -146,26 +182,32 @@ export const InlineArtifactCard = ({
       </div>
       <div
         className={cn(
-          'grid transition-[grid-template-rows] duration-200 ease-out',
-          open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+          'grid',
+          animateToggle && 'transition-[grid-template-rows] duration-200 ease-out',
+          open && showBody ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
         {/* min-h-0 lets the row collapse to exactly 0 — without it the grid leaves a ~1px
-            sliver of the frame above the card's bottom border when closed. */}
+            sliver of the frame above the card's bottom border when closed. The live page stays mounted inside
+            while the row is collapsed, so it can load and be measured at the card's width. */}
         <div className="min-h-0 overflow-hidden">
           {!streaming && runtimeError && <EmbeddedErrorStrip message={runtimeError} />}
-          {showContent &&
-            (page && !streaming ? (
-              <InlinePage page={page} enabled={active} />
-            ) : (
-              <SandboxedHtmlFrame
-                html={html}
-                title={title}
-                autoHeight
-                allowScripts={!streaming && active}
-                onError={streaming ? undefined : setRuntimeError}
-              />
-            ))}
+          <div className="relative">
+            {composing && shownRef.current && (
+              <SandboxedHtmlFrame html={html} title={title} autoHeight allowScripts={false} />
+            )}
+            {/* The stand-in has the live page's measured height, so swapping them moves nothing. */}
+            {mountStandIn && (
+              <div style={{ height }}>
+                <SandboxedHtmlFrame html={html} title={title} allowScripts={false} className="bg-transparent" />
+              </div>
+            )}
+            {live && (
+              <div className={measured && !holdLive ? undefined : 'absolute inset-x-0 top-0'}>
+                <InlinePage page={page} enabled={enabled} concealed={holdLive} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

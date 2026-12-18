@@ -21,8 +21,9 @@ credential of any kind is ever synced.
 
 The rest stays on the device where you set it. That covers API keys and tokens, the MCP servers you
 add, your Google and Microsoft authorizations, the theme, haptics, link-opening behaviour and speech
-engine, the cloud proxy, and whether this device syncs at all. MCP servers are device-local in full,
-the server entry as well as its secret, because an entry without its credential cannot connect.
+engine, the cloud proxy, and whether this device syncs at all. MCP servers you add are device-local in
+full, the server entry as well as its secret, because an entry without its credential cannot connect.
+Servers your admin adds for the organization come from your Thunderbolt server instead.
 
 The export under **Preferences → Data** carries your provider keys, MCP servers and their
 credentials, and agent credentials to a second device. It does not carry your Google or Microsoft
@@ -152,7 +153,7 @@ edits to a built-in skill are preserved when Thunderbolt updates its own copies.
 
 **Integrations** are ready-made connections we supply. The Thunderbolt one gives the
 assistant web search and page fetching, and is on by default; it does nothing unless the deployment
-sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail and Google Calendar, plus Drive, Docs and Sheets where your server offers them; Microsoft
+has its Exa connection on. That connection is imported from `EXA_API_KEY` at the first start that sees it and managed under **Admin → Connections**. You can switch it off here. Google covers Gmail and Google Calendar, plus Drive, Docs and Sheets where your server offers them; Microsoft
 covers Outlook mail and OneDrive files. Both need you to authorize the account first.
 
 Authorizing Google or Microsoft is per device, and so is switching either of them off. Switching the
@@ -196,8 +197,9 @@ use:
 - `https` is required for any public host. Plain `http` is accepted only for `localhost` and private
   network addresses. Desktop and mobile always connect directly to loopback servers;
   private-network servers need Use Cloud Proxy off (the default).
-- Servers and their credentials are device-local. Adding a server on one machine does not add it
-  anywhere else, though a data export carries them across on restore.
+- Servers you add and their credentials are device-local. Adding a server on one machine does not add
+  it anywhere else, though a data export carries them across on restore. Servers your admin adds for
+  the organization appear on every device, and their keys stay on the server.
 - Deleting a server deletes its stored credential with it.
 
 > A `localhost` HTTP/SSE MCP server always connects directly in desktop and mobile.
@@ -219,7 +221,7 @@ from the original conversation can miss. Retry with the words you actually used.
 
 Voice mode needs nothing from the user. It uses Thunderbolt's hosted speech engine, which runs
 transcription and read-aloud inside the same kind of verified enclave as a confidential model, so it
-needs the same `TINFOIL_API_KEY` on the backend.
+needs the same Tinfoil connection on the backend.
 
 Turning on **Custom voice provider** under Preferences adds a **Voice** settings page, where you can
 point transcription and read-aloud at any OpenAI-compatible speech endpoint instead: a base URL
@@ -262,13 +264,13 @@ An operator can restrict what users are allowed to customize. These are environm
 on the backend, not in-app settings, and changing one needs a restart. Full list:
 [Configuration](self-hosting/configuration.md).
 
-| Variable                 | Default | Effect                                                                   |
-| ------------------------ | ------- | ------------------------------------------------------------------------ |
-| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the add-agent control, leaving only agents you provide     |
-| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes Thunderbolt's own assistant from the agent list           |
-| `ENABLED_AGENTS`         | empty   | Comma-separated list of the agent ids to offer. Empty means all of them  |
-| `ANTHROPIC_API_KEY`      | unset   | Enables the managed direct model tier                                    |
-| `TINFOIL_API_KEY`        | unset   | Enables the managed confidential model tier, and the hosted voice engine |
+| Variable                 | Default | Effect                                                                                                                                                                |
+| ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the add-agent control, leaving only agents you provide                                                                                                  |
+| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes Thunderbolt's own assistant from the agent list                                                                                                        |
+| `ENABLED_AGENTS`         | empty   | Comma-separated list of the agent ids to offer. Empty means all of them                                                                                               |
+| `ANTHROPIC_API_KEY`      | unset   | Enables the managed direct model tier when set at the first start that sees it; after that, managed under **Admin → Connections**                                     |
+| `TINFOIL_API_KEY`        | unset   | Enables the managed confidential model tier, and the hosted voice engine, when set at the first start that sees it; after that, managed under **Admin → Connections** |
 
 There is no server-side control over which models, skills or MCP servers an individual user adds
 for themselves.

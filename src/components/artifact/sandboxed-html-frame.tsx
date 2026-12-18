@@ -4,16 +4,14 @@
 
 import { artifactRequest, formatHarnessError, wrapArtifactHtml, wrapArtifactPreviewHtml } from '@/artifacts/harness'
 import { bindArtifactChannel } from '@/artifacts/channel'
+import { clampArtifactHeight } from '@/artifacts/constants'
 import { createPendingRequests } from '@/components/embedded'
 
 import { cn } from '@/lib/utils'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-/** Height used before the page reports its own, and the floor/ceiling for the reported height. */
+/** Height used before the page reports its own. */
 const defaultAutoHeightPx = 400
-const minAutoHeightPx = 60
-// Ceiling so a page (which knows its own nonce) can't report a huge height and blow out the transcript.
-const maxAutoHeightPx = 20_000
 
 export type SandboxedHtmlFrameProps = {
   /** Complete, self-contained HTML document to render. */
@@ -125,7 +123,7 @@ export const SandboxedHtmlFrame = ({
           pending.settle(data.id, data.result)
         }
         if (data.type === 'artifact-height' && Number.isFinite(data.height)) {
-          const next = Math.min(maxAutoHeightPx, Math.max(minAutoHeightPx, Math.round(data.height)))
+          const next = clampArtifactHeight(data.height)
           heightCallback.current?.(next)
           // Ignore sub-pixel jitter so a self-measuring page can't oscillate.
           setContentHeight((prev) => (prev !== null && Math.abs(prev - next) <= 1 ? prev : next))

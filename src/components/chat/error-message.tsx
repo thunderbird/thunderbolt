@@ -3,13 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { maxRetries } from '@/chats/chat-instance'
-import { projectAgentUnavailableMessage } from '@/agent-execution/project-agent'
 import {
   type ChatErrorKind,
   getChatErrorKind,
   getInferenceQuotaWindow,
   type InferenceQuotaWindow,
   isAgentInstructionsTooLargeError,
+  isAgentProviderUnavailableError,
   isAgentRunInProgressError,
   isContextOverflowError,
   isContextWindowTooSmallError,
@@ -33,6 +33,8 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
   'context-too-small': msg`This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window.`,
   'agent-unavailable': msg`This agent was disabled or deleted. Choose another agent to continue.`,
   'output-limit': msg`The model ran out of room before it could answer. Try again, or ask for something smaller.`,
+  'model-unavailable': msg`This model is no longer available. Choose another model to continue.`,
+  'model-setup': msg`This organization model isn't working. Ask your administrator to check it, or choose another model.`,
 }
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,
@@ -40,10 +42,6 @@ const inferenceQuotaMessages = {
 } satisfies Record<InferenceQuotaWindow, MessageDescriptor>
 
 const agentExecutionErrorMessages = new Map<string, MessageDescriptor>([
-  [
-    projectAgentUnavailableMessage,
-    msg`This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project.`,
-  ],
   [
     'This model cannot run on this computer. Choose a tool-capable supported model.',
     msg`This model cannot run on this computer. Choose a tool-capable supported model.`,
@@ -55,6 +53,7 @@ const agentExecutionErrorMessages = new Map<string, MessageDescriptor>([
 ])
 
 const agentRunInProgressMessage = msg`The agent is still finishing your previous message. Try again in a minute.`
+const agentProviderUnavailableMessage = msg`This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.`
 const agentInstructionsTooLargeMessage = msg`The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again.`
 
 /** Resolve final chat error copy after automatic retries stop. */
@@ -68,6 +67,9 @@ const getFinalChatErrorMessage = (error?: Error | null): MessageDescriptor => {
   }
   if (isAgentInstructionsTooLargeError(error)) {
     return agentInstructionsTooLargeMessage
+  }
+  if (isAgentProviderUnavailableError(error)) {
+    return agentProviderUnavailableMessage
   }
   const kind = getChatErrorKind(error)
   return (kind && causeSpecificErrorMessages[kind]) || defaultChatErrorMessage

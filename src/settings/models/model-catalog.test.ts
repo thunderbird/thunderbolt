@@ -7,14 +7,14 @@ import { http } from '@/lib/http'
 import { stubJsonResponse } from '@/test-utils/http'
 import { defaultModels } from '@shared/defaults/models'
 import { i18n } from '@/i18n'
+import { useConfigStore } from '@/api/config-store'
 import {
   canFetchCatalog,
   catalogRequestKey,
   isFetchableCatalogUrl,
-  catalogRowSupportsImages,
   fetchModelsForProvider,
   describeModelFetchError,
-  thunderboltModelCatalog,
+  getThunderboltModelCatalog,
   type CatalogRequest,
 } from './model-catalog'
 
@@ -36,10 +36,18 @@ const stubProxyFetch = () =>
   )
 
 describe('model catalog policy', () => {
-  it('derives Thunderbolt choices from shipped defaults', () => {
-    expect(thunderboltModelCatalog.map((model) => model.id)).toEqual(
-      defaultModels.filter((model) => model.provider === 'thunderbolt').map((model) => model.model),
-    )
+  it('derives Thunderbolt choices from the config payload', () => {
+    const previous = useConfigStore.getState().config
+    useConfigStore.setState({
+      config: { ...previous, defaults: { models: { version: 1, defaultModelId: '', data: [...defaultModels] } } },
+    })
+    try {
+      expect(getThunderboltModelCatalog().map((model) => model.id)).toEqual(
+        defaultModels.filter((model) => model.provider === 'thunderbolt').map((model) => model.model),
+      )
+    } finally {
+      useConfigStore.setState({ config: previous })
+    }
   })
 
   it('invalidates catalog identity when credentials or endpoint change', () => {
@@ -83,18 +91,6 @@ describe('model catalog policy', () => {
     it('allows credential-free providers unconditionally', () => {
       expect(canFetchCatalog({ provider: 'thunderbolt' })).toBe(true)
       expect(canFetchCatalog({ provider: 'tinfoil' })).toBe(true)
-    })
-  })
-
-  describe('catalogRowSupportsImages', () => {
-    it('reports image support from the listed input modalities', () => {
-      expect(catalogRowSupportsImages({ id: 'a', architecture: { input_modalities: ['text', 'image'] } })).toBe(true)
-      expect(catalogRowSupportsImages({ id: 'b', architecture: { input_modalities: ['text'] } })).toBe(false)
-    })
-
-    it('leaves support unknown when the catalog lists no modalities', () => {
-      expect(catalogRowSupportsImages({ id: 'c' })).toBeUndefined()
-      expect(catalogRowSupportsImages({ id: 'd', architecture: {} })).toBeUndefined()
     })
   })
 

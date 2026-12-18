@@ -22,6 +22,7 @@ jobs:
   # Detect file changes to optimize CI performance (THU-28)
   # Skip Rust build step when no Rust-related files have changed
   detect-changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
@@ -124,6 +125,7 @@ jobs:
               - 'shared/reasoning-effort*.ts'
               - 'shared/cli-device-id.ts'
               - 'shared/defaults/models.ts'
+              - 'shared/models.ts'
               - 'shared/inference-usage.ts'
               - 'package.json'
               - 'bun.lock'
@@ -191,6 +193,7 @@ jobs:
               - '.github/workflows/ci.yml'
 
   typescript:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A push to main runs the suite 5x, so it takes well over a pull request's few minutes. The GitHub
     # default is 360min (6h); a 30min cap kills a CPU-starved runner 12x sooner and frees the
@@ -514,7 +517,7 @@ jobs:
 
       - name: Lint chart
         if: env.HELM == 'true'
-        run: helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA==
+        run: helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA== --set backend.secretsEncryptionKeyBase64=bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=
 
       - name: Test chart
         if: env.HELM == 'true'
@@ -969,6 +972,7 @@ jobs:
   # Everything backend except the main test suite, run once on every event. The binary smoke boots against
   # Postgres (inside a compiled binary PGlite can't find its pglite.data).
   backend-checks:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A CPU-starved run was once observed at ~82min; this cap kills one ~24x sooner than the 360min default.
     timeout-minutes: 15
@@ -1043,6 +1047,7 @@ jobs:
         env:
           NODE_ENV: production
           BETTER_AUTH_SECRET: ci-smoke-secret
+          SECRETS_ENCRYPTION_KEY: ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY=
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
           WEB_CONCURRENCY: 1
         run: |
@@ -1071,6 +1076,7 @@ jobs:
   # suites run on the Postgres service (PGlite hides concurrency) and create a database per suite, so runs do not
   # collide.
   backend-tests:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A healthy run is ~2-3min; same starvation cap as backend-checks.
     timeout-minutes: 15

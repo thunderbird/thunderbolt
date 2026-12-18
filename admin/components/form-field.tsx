@@ -24,7 +24,7 @@ export const describedBy = (id: string, { hint, error }: { hint?: ReactNode; err
   [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
 
 /** The info icon beside a label, whose tooltip says what the field is for. */
-const LabelTooltip = ({ children }: { children: ReactNode }) => {
+export const LabelTooltip = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui()
   return (
     <Tooltip>

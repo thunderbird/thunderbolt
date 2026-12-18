@@ -151,6 +151,7 @@ backend_env=(
   WAITLIST_AUTO_APPROVE_DOMAINS=thunderbolt.test
   "BETTER_AUTH_URL=$backend_url"
   BETTER_AUTH_SECRET=e2e-test-secret-at-least-32-characters-long
+  SECRETS_ENCRYPTION_KEY=ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY=
   "APP_URL=http://localhost:$QA_FRONTEND_PORT"
   "CORS_ORIGINS=$origins"
   "TRUSTED_ORIGINS=$origins"

@@ -42,3 +42,18 @@ it('clips to the viewport when no permanent host clip has been computed yet', ()
   const element = surface(new DOMRect(-10, -20, 200, 300))
   expect(measureMobilePage(element).clip).toEqual({ top: 20, right: 0, bottom: 0, left: 10 })
 })
+
+it('reads a clip the browser serialized in CSS shorthand', () => {
+  expect(measureMobilePage(surface(new DOMRect(0, -100, 320, 500), 'inset(140px 0px 0px)')).clip).toEqual({
+    top: 140,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  })
+  expect(measureMobilePage(surface(new DOMRect(0, -100, 320, 500), 'inset(48px 12px)')).clip).toEqual({
+    top: 48,
+    right: 12,
+    bottom: 48,
+    left: 12,
+  })
+})

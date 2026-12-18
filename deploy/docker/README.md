@@ -51,9 +51,9 @@ With the argument `admin` (`command: admin` in Compose, `args: [admin]` in Kuber
 | `ADMIN_PORT`    | Admin server | `8001`      | Port the admin server listens on. In Compose it is the host port; the container always listens on 8001.                                 |
 | `ADMIN_BIND`    | Compose only | `127.0.0.1` | Host interface the admin port is published on. Keep it private: a VPN address, never a public one.                                      |
 | `ADMIN_API_URL` | Backend      | unset       | The admin server's URL in admins' browsers, ending in `/v1`, served in `/v1/config`. Compose defaults it to `http://localhost:8001/v1`. |
-| `TRUSTED_PROXY` | Admin server | `""`        | Its own proxy trust, never the API's. Compose pins it empty, since admins reach the published port directly.                              |
+| `TRUSTED_PROXY` | Admin server | `""`        | Its own proxy trust, never the API's. Compose pins it empty, since admins reach the published port directly.                            |
 
-The admin server otherwise reads the backend's environment, unchanged: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` (which must hold the app's origin). [Admin server](../../docs/self-hosting/configuration.md#admin-server) has the rules for `ADMIN_API_URL`.
+The admin server otherwise reads the backend's environment, unchanged: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SECRETS_ENCRYPTION_KEY`, `SECRETS_DECRYPTION_KEYS` (set on both while rotating), `BETTER_AUTH_URL` and `CORS_ORIGINS` (which must hold the app's origin). [Admin server](../../docs/self-hosting/configuration.md#admin-server) has the rules for `ADMIN_API_URL`.
 
 ## Files
 

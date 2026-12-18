@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-preview-stop"
+description = "Enables the agent_preview_stop command without any pre-configured scope."
+commands.allow = ["agent_preview_stop"]
+
+[[permission]]
+identifier = "deny-agent-preview-stop"
+description = "Denies the agent_preview_stop command without any pre-configured scope."
+commands.deny = ["agent_preview_stop"]

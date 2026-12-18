@@ -3,13 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { i18n } from '@lingui/core'
 import { categorizeModels } from './model-selector'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { setAuthToken, clearAuthToken } from '@/lib/auth-token'
 import { needsApiKey } from '@/settings/models/model-policy'
 import type { Model } from '@/types'
-import type { ChatThread } from '@/layout/sidebar/types'
 
 const makeModel = (overrides: Partial<Model> & { id: string; name: string }): Model =>
   ({
@@ -29,9 +27,6 @@ const confidentialModel = makeModel({ id: 'conf-1', name: 'GPT Confidential', is
 const standardModel = makeModel({ id: 'std-1', name: 'Mistral Standard', isConfidential: 0 })
 const customModel = makeModel({ id: 'custom-1', name: 'Custom Model', isConfidential: 0, isSystem: 0 })
 
-const confidentialChat = { isEncrypted: 1 } as ChatThread
-const standardChat = { isEncrypted: 0 } as ChatThread
-
 /** `.find()` a group by id, failing the test loudly when it's absent. */
 const groupById = (groups: ReturnType<typeof categorizeModels>, id: string) => {
   const group = groups.find((g) => g.id === id)
@@ -42,8 +37,8 @@ const groupById = (groups: ReturnType<typeof categorizeModels>, id: string) => {
 }
 
 describe('categorizeModels', () => {
-  test('no chat thread: all models are available in one group, no disabled sections', () => {
-    const groups = categorizeModels([confidentialModel, standardModel, customModel], null, i18n)
+  test('all models are available in one group, no disabled sections', () => {
+    const groups = categorizeModels([confidentialModel, standardModel, customModel])
 
     expect(groups).toHaveLength(1)
     expect(groups[0].id).toBe('available')
@@ -51,26 +46,33 @@ describe('categorizeModels', () => {
     expect(groups[0].items.every((i) => !i.disabled)).toBe(true)
   })
 
-  test.each([confidentialChat, standardChat])(
-    'offers all configured models regardless of legacy chat flag %p',
-    (thread) => {
-      const groups = categorizeModels([confidentialModel, standardModel, customModel], thread, i18n)
-      expect(groups).toHaveLength(1)
-      expect(groupById(groups, 'available').items.map((item) => item.id)).toEqual(['conf-1', 'std-1', 'custom-1'])
-      expect(groups[0].items.every((item) => !item.disabled)).toBe(true)
-    },
-  )
+  test('offers all configured models', () => {
+    const groups = categorizeModels([confidentialModel, standardModel, customModel])
+    expect(groups).toHaveLength(1)
+    expect(groupById(groups, 'available').items.map((item) => item.id)).toEqual(['conf-1', 'std-1', 'custom-1'])
+    expect(groups[0].items.every((item) => !item.disabled)).toBe(true)
+  })
 
   test('custom models merge into the same group as built-in models', () => {
-    const groups = categorizeModels([standardModel, customModel], null, i18n)
+    const groups = categorizeModels([standardModel, customModel])
 
     expect(groups).toHaveLength(1)
     expect(groups[0].items.map((i) => i.id)).toEqual(['std-1', 'custom-1'])
   })
 
   test('empty models returns empty groups', () => {
-    const groups = categorizeModels([], null, i18n)
+    const groups = categorizeModels([])
     expect(groups).toHaveLength(0)
+  })
+})
+
+describe('categorizeModels with org models', () => {
+  test('lists org models in one flat group with the rest, no heading', () => {
+    const orgModel = makeModel({ id: 'org:team', name: 'Team model', isSystem: 0 })
+    const groups = categorizeModels([standardModel, orgModel, customModel])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].label).toBeUndefined()
+    expect(groups[0].items.map((item) => item.id)).toEqual(['std-1', 'org:team', 'custom-1'])
   })
 })
 
@@ -136,19 +138,19 @@ describe('standalone model visibility', () => {
       isSystem: 1,
       isConfidential: 1,
     })
-    const groups = categorizeModels([standardModel, confidentialModel, managed, own], null, i18n, '')
+    const groups = categorizeModels([standardModel, confidentialModel, managed, own], '')
     expect(groups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
-    const privateGroups = categorizeModels([standardModel, confidentialModel, managed, own], confidentialChat, i18n, '')
+    const privateGroups = categorizeModels([standardModel, confidentialModel, managed, own], '')
     expect(privateGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
-    expect(categorizeModels([standardModel, managed], null, i18n, '')).toEqual([])
+    expect(categorizeModels([standardModel, managed], '')).toEqual([])
   })
 
   test('reveals hosted models only after the locally chosen server is authenticated', () => {
     useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: true })
-    expect(categorizeModels([standardModel], null, i18n)).toEqual([])
+    expect(categorizeModels([standardModel])).toEqual([])
     setAuthToken('cloud-session')
-    expect(categorizeModels([standardModel], null, i18n)[0].items[0].id).toBe(standardModel.id)
+    expect(categorizeModels([standardModel])[0].items[0].id).toBe(standardModel.id)
     clearAuthToken()
-    expect(categorizeModels([standardModel], null, i18n)).toEqual([])
+    expect(categorizeModels([standardModel])).toEqual([])
   })
 })

@@ -355,13 +355,13 @@ describe('unified page lifecycle and capabilities', () => {
     ).rejects.toThrow()
     expect(pageController.list()).toHaveLength(count)
   })
-  it('tells the agent to use the desktop or mobile app when the web build is asked to open a website', async () => {
+  it('opens the page on web but tells the agent it cannot load the website', async () => {
     const { activity } = setup()
     const count = pageController.list().length
     const tools = createPageTools({ activity, canOpenWebsites: () => false })
     const result = await tools.page_open.execute!({ url: 'https://example.com' }, { toolCallId: 'web', messages: [] })
-    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('desktop or mobile app') })
-    expect(pageController.list()).toHaveLength(count)
+    expect(result).toMatchObject({ ok: true, message: expect.stringContaining('desktop or mobile app') })
+    expect(pageController.list()).toHaveLength(count + 1)
   })
   it('sends screenshot bytes as image content, keeping text observations compact', () => {
     const output = pageSnapshotModelOutput({

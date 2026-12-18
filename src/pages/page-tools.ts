@@ -11,6 +11,10 @@ import { isMobile, isTauri } from '@/lib/platform'
 import { pageController, type PageOperationOptions } from './page-controller'
 import { pageUrlSchema } from './page-schema'
 
+/** Returned to the agent on web, where the panel shows a download prompt in place of the site. */
+const webWebsiteNotice =
+  'The web app cannot load websites. The panel shows the user a prompt to use the Thunderbolt desktop app instead. Tell the user you cannot open this site here and that they can use the desktop or mobile app; do not describe or guess the site content.'
+
 const sessionId = z.string().min(1).max(200)
 const observationInput = z.object({ sessionId, screenshot: z.boolean().optional() })
 const navigationInput = z.object({
@@ -78,17 +82,10 @@ export const createPageTools = ({
     }),
     page_open: tool({
       description:
-        'Open an HTTP(S) website or a blank page in the browser panel and publish its page card in chat. On web, external websites cannot be opened: the result says so, and you should tell the user to use the Thunderbolt desktop or mobile app; HTML pages still run inside Thunderbolt. To show generated HTML use render_html or page_show_file, and to launch a multi-file local app use local_app.',
+        'Open an HTTP(S) website or a blank page in the browser panel and publish its page card in chat. On web the site is not loaded: the panel shows a desktop app prompt and the result says so, so tell the user you cannot open it there and to use the desktop or mobile app; HTML pages still run inside Thunderbolt. To show generated HTML use render_html or page_show_file, and to launch a multi-file local app use local_app.',
       inputSchema: z.object({ url: pageUrlSchema, title: z.string().max(200).optional() }),
       execute: async (input, { abortSignal }) => {
         const signal = activity.assertControl(abortSignal)
-        if (input.url !== 'about:blank' && !canOpenWebsites()) {
-          return {
-            ok: false,
-            message:
-              'Websites cannot be opened in the web app. Tell the user to use the Thunderbolt desktop or mobile app to browse this site.',
-          }
-        }
         const page: PageDefinition = {
           id: crypto.randomUUID(),
           title: input.title ?? '',
@@ -100,7 +97,12 @@ export const createPageTools = ({
             activity.claimPage(id, signal)
           },
         })
-        return { ok: true, page, sessionId: id }
+        return {
+          ok: true,
+          page,
+          sessionId: id,
+          ...(input.url !== 'about:blank' && !canOpenWebsites() ? { message: webWebsiteNotice } : {}),
+        }
       },
     }),
     page_select: tool({

@@ -15,6 +15,7 @@ const envelope = { jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface' }
 type Listener = (message: unknown, sender: { tab?: { id: number } }) => void
 let listener: Listener
 let replay: EspTrafficRecord[]
+let finishReplay: () => void
 
 let seq = 0
 const record = (overrides: Partial<EspTrafficRecord> & { message: unknown }): EspTrafficRecord => ({
@@ -32,7 +33,7 @@ const reply = (id: number, at: number) =>
   record({ direction: 'guest→host', at, message: { ...envelope, id, result: { ok: true } } })
 
 /** Loads the real panel page and script against a stubbed extension API, as devtools would. */
-const openPanel = () => {
+const openPanel = (deferReplay = false) => {
   const html = readFileSync(join(extension, 'panel.html'), 'utf8')
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))
   Object.assign(globalThis, {
@@ -44,7 +45,13 @@ const openPanel = () => {
       devtools: {
         inspectedWindow: {
           tabId,
-          eval: (_expression: string, done: (result: string) => void) => done(JSON.stringify(replay)),
+          eval: (_expression: string, done: (result: string) => void) => {
+            if (deferReplay) {
+              finishReplay = () => done(JSON.stringify(replay))
+              return
+            }
+            done(JSON.stringify(replay))
+          },
         },
       },
       runtime: { onMessage: { addListener: (next: Listener) => (listener = next) } },
@@ -113,6 +120,17 @@ describe('ESP devtools panel', () => {
     expect(rows()[1].textContent).toContain('250 ms')
     expect(rows()[2].className).toContain('failure')
     expect(rows()[2].textContent).toContain('boom')
+  })
+
+  it('times a live reply whose request only arrives with the replay', () => {
+    const asked = request(9, 'page/snapshot', 2_000)
+    replay = [asked]
+    openPanel(true)
+    live(reply(9, 2_400))
+    expect(rows()[0].textContent).not.toContain('ms')
+    finishReplay()
+    expect(rows()).toHaveLength(2)
+    expect(rows()[1].textContent).toContain('400 ms')
   })
 
   it('filters, pauses, clears and shows the selected message', () => {

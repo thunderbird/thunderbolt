@@ -107,6 +107,11 @@ const render = () => {
   document.getElementById('count').textContent = `${shown} / ${records.length}`
 }
 
+const replyTime = (record) => {
+  const { kind } = describe(record.message)
+  return kind === 'success' || kind === 'failure' ? takenMs(record) : null
+}
+
 const identity = (record) => `${record.pageLoad}:${record.seq}`
 
 const add = (record) => {
@@ -114,9 +119,8 @@ const add = (record) => {
     return
   }
   seen.add(identity(record))
-  const { kind } = describe(record.message)
-  // Measured once here: rendering must not search the history for every reply.
-  record.took = kind === 'success' || kind === 'failure' ? takenMs(record) : null
+  // Measured here, not at render: rendering must not search the history for every reply.
+  record.took = replyTime(record)
   records.push(record)
   if (records.length > maxRecords) {
     seen.delete(identity(records.shift()))
@@ -164,5 +168,9 @@ api.devtools.inspectedWindow.eval(`JSON.stringify(window.${bufferKey} ?? [])`, (
   }
   JSON.parse(result).forEach(add)
   records.sort((a, b) => a.at - b.at || a.seq - b.seq)
+  // A reply that arrived live before this replay returned was timed without its request; time every reply again.
+  records.forEach((record) => {
+    record.took = replyTime(record)
+  })
   render()
 })

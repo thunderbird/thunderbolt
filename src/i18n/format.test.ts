@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
+import type { AppLocale } from '@shared/i18n/locales'
 import { fileSizeIn, getFormatters, toDate } from './format'
 
 const now = new Date('2026-08-26T12:00:00Z')
@@ -18,6 +19,66 @@ describe('percent', () => {
     for (const locale of ['en', 'de', 'ja'] as const) {
       expect(getFormatters(locale).percent(0.8)).toContain(getFormatters(locale).number(80))
       expect(getFormatters(locale).percent(0.804)).toBe(getFormatters(locale).percent(0.8))
+    }
+  })
+})
+
+/** The digits of a formatted amount, without its sign, separators or spaces. */
+const digitsOf = (text: string) => text.replace(/\D/g, '')
+
+/** The locale's decimal separator, read from `Intl` rather than written out. */
+const decimalSeparatorOf = (locale: AppLocale) =>
+  new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === 'decimal')?.value
+
+const moneyLocales = ['en', 'de', 'fr', 'es', 'pt-BR', 'ja'] as const
+
+describe('centsUsd', () => {
+  test('prints a whole-dollar amount without cents', () => {
+    for (const locale of ['en', 'de'] as const) {
+      const formatters = getFormatters(locale)
+      expect(digitsOf(formatters.centsUsd(20000))).toBe('200')
+      expect(digitsOf(formatters.centsUsd(0))).toBe('0')
+      expect(digitsOf(formatters.centsUsd(10_000_000))).toBe('100000')
+      expect(formatters.centsUsd(10_000_000)).not.toContain(decimalSeparatorOf(locale))
+    }
+  })
+
+  test('keeps two decimals for an amount with cents, as a cost prints them', () => {
+    for (const locale of ['en', 'de'] as const) {
+      const formatters = getFormatters(locale)
+      expect(formatters.centsUsd(9240)).toBe(formatters.nanoUsd('92400000000'))
+      expect(formatters.centsUsd(1)).toBe(formatters.nanoUsd('10000000'))
+      expect(digitsOf(formatters.centsUsd(9240))).toBe('9240')
+    }
+  })
+})
+
+describe('centsAmount', () => {
+  test("writes the amount bare and ungrouped, with the locale's decimal separator", () => {
+    for (const locale of moneyLocales) {
+      const formatters = getFormatters(locale)
+      const separator = decimalSeparatorOf(locale)
+      expect(formatters.centsAmount(20000)).toBe('200')
+      expect(formatters.centsAmount(100_000_000)).toBe('1000000')
+      expect(formatters.centsAmount(9240)).toBe(`92${separator}40`)
+      expect(formatters.centsAmount(5)).toBe(`0${separator}05`)
+    }
+  })
+})
+
+describe('usdSymbol', () => {
+  test('goes before the number in English and after it in German', () => {
+    expect(getFormatters('en').usdSymbol.before).toBe(true)
+    expect(getFormatters('de').usdSymbol.before).toBe(false)
+  })
+
+  test('is the sign an amount prints, on the side it prints it', () => {
+    for (const locale of moneyLocales) {
+      const formatters = getFormatters(locale)
+      const { symbol, before } = formatters.usdSymbol
+      const amount = formatters.centsUsd(500)
+      expect(amount).toContain(symbol)
+      expect(amount.indexOf(symbol) < amount.indexOf('5')).toBe(before)
     }
   })
 })
@@ -44,12 +105,43 @@ describe('nanoUsd', () => {
   test('shows a positive cost below the four-decimal precision as a nonzero amount', () => {
     expect(en.nanoUsd('1')).toBe('$0.000000001')
     expect(en.nanoUsd('49999')).toBe('$0.00005')
-    expect(en.nanoUsd('50000')).toBe('$0.0001')
     expect(en.nanoUsd('1000')).toBe('$0.000001')
+  })
+
+  test('keeps two significant digits up to $0.0001, so nearby amounts there do not share a label', () => {
+    expect(en.nanoUsd('50000')).toBe('$0.00005')
+    expect(en.nanoUsd('75000')).toBe('$0.000075')
+    expect(en.nanoUsd('100000')).toBe('$0.0001')
+    const gridlines = ['20000', '40000', '60000', '80000', '100000'].map(en.nanoUsd)
+    expect(new Set(gridlines).size).toBe(gridlines.length)
   })
 
   test('follows the locale separators', () => {
     expect(getFormatters('de').nanoUsd('9399500')).toContain('0,0094')
+  })
+})
+
+describe('nanoUsdFixed', () => {
+  const en = getFormatters('en')
+
+  test('prints exactly the decimals asked for', () => {
+    expect(en.nanoUsdFixed('150000', 5)).toBe('$0.00015')
+    expect(en.nanoUsdFixed('0', 5)).toBe('$0.00000')
+    expect(en.nanoUsdFixed('25000000000', 0)).toBe('$25')
+    expect(en.nanoUsdFixed('1', 9)).toBe('$0.000000001')
+  })
+
+  test('keeps amounts apart that four decimals print alike', () => {
+    expect(en.nanoUsd('150000')).toBe(en.nanoUsd('200000'))
+    expect(en.nanoUsdFixed('150000', 5)).not.toBe(en.nanoUsdFixed('200000', 5))
+  })
+
+  test('formats the exact decimal, not a double of it', () => {
+    expect(en.nanoUsdFixed('123456789012345678', 9)).toBe('$123,456,789.012345678')
+  })
+
+  test('follows the locale separators', () => {
+    expect(getFormatters('de').nanoUsdFixed('150000', 5)).toContain('0,00015')
   })
 })
 
@@ -186,6 +278,39 @@ describe('dates', () => {
     expect(getFormatters('en').date('2026-08-26')).toBe('Aug 26, 2026')
     expect(getFormatters('de').date('2026-08-26')).toBe('26.08.2026')
     expect(getFormatters('ja').date('2026-08-26')).toBe('2026/08/26')
+  })
+})
+
+describe('monthDay', () => {
+  test('prints the month and the day only', () => {
+    const label = getFormatters('en').monthDay('2026-08-26')
+    expect(label).toContain('Aug')
+    expect(label).toContain('26')
+    expect(label).not.toContain('2026')
+    expect(label).not.toContain('Wed')
+  })
+})
+
+describe('dateRange', () => {
+  const formatters = getFormatters('en')
+  const count = (text: string, needle: string) => text.split(needle).length - 1
+
+  test('prints the year once when both dates share it', () => {
+    const range = formatters.dateRange('2026-11-17', '2026-12-16')
+    expect(count(range, '2026')).toBe(1)
+    for (const part of ['Nov', '17', 'Dec', '16']) {
+      expect(range).toContain(part)
+    }
+  })
+
+  test('keeps both years when the range crosses a year boundary', () => {
+    const range = formatters.dateRange('2025-12-17', '2026-12-16')
+    expect(range).toContain('2025')
+    expect(range).toContain('2026')
+  })
+
+  test('reads a one-day range as that day', () => {
+    expect(formatters.dateRange('2026-08-26', '2026-08-26')).toBe(formatters.date('2026-08-26'))
   })
 })
 

@@ -19,12 +19,13 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useRef, useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
 
 import type { User } from '@shared/types/auth'
 
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { LogoutModal } from '@/components/logout-modal'
-import { MemberUsageSummary } from '@/components/member-usage-summary'
+import { hasActiveUsageLimit, MemberUsageSummary } from '@/components/member-usage-summary'
 import { BrandGradientIcon } from '@/components/ui/brand-gradient-icon'
 import { Button } from '@/components/ui/button'
 import { mobileCardMenuItemClass } from '@/components/ui/mobile-card-menu'
@@ -41,7 +42,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
 import { usePowerSyncStatus, type PowerSyncConnectionStatus } from '@/hooks/use-powersync-status'
-import { useMemberUsage } from '@/org/use-member-usage'
+import { memberUsageQueryKey, useMemberUsage } from '@/org/use-member-usage'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
@@ -175,10 +176,15 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const accountTriggerRef = useRef<HTMLButtonElement>(null)
   const [isReconnecting, startReconnect] = useTransition()
   const { triggerImpact } = useHaptics()
+  const queryClient = useQueryClient()
 
   const handleMenuOpenChange = (open: boolean) => {
     triggerImpact('light')
     setMenuOpen(open)
+    // A poll can land while a request holds allowance it later gives back; never show that hold for minutes.
+    if (open) {
+      queryClient.invalidateQueries({ queryKey: memberUsageQueryKey })
+    }
   }
 
   // Release the drawer's focus boundary before a sibling modal opens.
@@ -339,7 +345,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
         </>
       )}
 
-      {memberUsage && (
+      {memberUsage && hasActiveUsageLimit(memberUsage) && (
         <>
           <div className="h-px bg-border" />
 

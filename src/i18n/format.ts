@@ -77,8 +77,15 @@ const selectRelativeUnit = (deltaMs: number): { value: number; unit: Intl.Relati
 export type Formatters = {
   /** An unambiguous absolute date: "Aug 26, 2026", "26.08.2026", "2026/08/26". */
   date: (value: DateInput) => string
+  /**
+   * A span between two dates, collapsing what they share: "Nov 17 – Dec 16, 2026" prints the year once, where two
+   * `date` calls would print it twice. A range that starts and ends on one day reads as that day.
+   */
+  dateRange: (start: DateInput, end: DateInput) => string
   /** Weekday and day of month: "Wednesday, Aug 26". */
   weekdayDate: (value: DateInput) => string
+  /** Day of month without the year, for a label where the year is plain from context: "Aug 26", "26. Aug.". */
+  monthDay: (value: DateInput) => string
   /** Abbreviated weekday on its own: "Wed". */
   weekday: (value: DateInput) => string
   /** A calendar month heading: "August 2026". */
@@ -103,10 +110,28 @@ export type Formatters = {
   ungroupedInteger: (value: number) => string
   /**
    * A cost in nano-dollars, as the decimal string the API sends, in US dollars: two decimals, up to four for a
-   * fraction of a cent ("$0.0094"). A positive cost below $0.00005 keeps two significant digits, so it never reads
-   * as zero. Zero is "$0.00"; callers that want a dash for it choose that themselves.
+   * fraction of a cent ("$0.0094"). A positive cost below $0.0001 keeps two significant digits instead, so it never
+   * reads as zero and two such costs never round to the same amount. Zero is "$0.00"; callers that want a dash for it
+   * choose that themselves.
    */
   nanoUsd: (nanoUsd: string) => string
+  /**
+   * A cost in nano-dollars with exactly `fractionDigits` decimals, for amounts that share one scale, such as a chart
+   * axis: "$0.00015" at five decimals, "$25" at none. Digits past the ninth are always zero, so up to nine is exact.
+   */
+  nanoUsdFixed: (nanoUsd: string, fractionDigits: number) => string
+  /** A dollar amount set in whole cents, such as a spending limit: "$200" when it has no cents, else "$92.40". */
+  centsUsd: (cents: number) => string
+  /**
+   * The same amount as {@link Formatters.centsUsd}, as a bare number for an amount field to show: no currency sign,
+   * no grouping, the locale's decimal separator. "200" when it has no cents, else "92.40" or "92,40".
+   */
+  centsAmount: (cents: number) => string
+  /**
+   * The US dollar sign as the locale writes it, and whether it goes before the number ("$5") or after it ("5 $"),
+   * for an amount field that shows the sign beside the typed digits.
+   */
+  usdSymbol: { symbol: string; before: boolean }
   /** A fraction rendered as a locale-aware whole percentage. */
   percent: (value: number) => string
   /** An elapsed span, sub-second in milliseconds: "800ms", "1.5s", "1,5s" —
@@ -134,6 +159,7 @@ export const fileSizeIn = (bytes: number): { unit: (typeof fileSizeUnits)[number
 const createFormatters = (locale: AppLocale): Formatters => {
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
   const weekdayDateFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'short', day: 'numeric' })
+  const monthDayFormat = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' })
   const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short' })
   const monthYearFormat = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' })
   // `numeric: 'auto'` is what buys "yesterday" and "last month" over the
@@ -152,12 +178,33 @@ const createFormatters = (locale: AppLocale): Formatters => {
     minimumFractionDigits: 2,
     maximumFractionDigits: 4,
   })
+  const wholeUsdFormat = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })
   // Below the smallest cost `usdFormat` shows as nonzero, significant digits keep a real charge from reading "$0.00".
   const tinyUsdFormat = new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'USD',
     maximumSignificantDigits: 2,
   })
+  const fixedUsdFormats = new Map<number, Intl.NumberFormat>()
+  const fixedUsdFormat = (fractionDigits: number) => {
+    const cached = fixedUsdFormats.get(fractionDigits)
+    if (cached) {
+      return cached
+    }
+    const format = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    })
+    fixedUsdFormats.set(fractionDigits, format)
+    return format
+  }
   // The number is localized; the unit is the SI symbol, appended by us. This is
   // the one place the layer does not let CLDR name a unit, and it is deliberate:
   // `unitDisplay: 'narrow'` for seconds is not stable across ICU builds, so the
@@ -179,6 +226,11 @@ const createFormatters = (locale: AppLocale): Formatters => {
     maximumFractionDigits: 0,
     useGrouping: false,
   })
+  const plainCentsFormat = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    useGrouping: false,
+  })
   const fileSizeFormats = Object.fromEntries(
     fileSizeUnits.map((unit) => [
       unit,
@@ -189,7 +241,9 @@ const createFormatters = (locale: AppLocale): Formatters => {
 
   return {
     date: (value) => dateFormat.format(toDate(value)),
+    dateRange: (start, end) => dateFormat.formatRange(toDate(start), toDate(end)),
     weekdayDate: (value) => weekdayDateFormat.format(toDate(value)),
+    monthDay: (value) => monthDayFormat.format(toDate(value)),
     weekday: (value) => weekdayFormat.format(toDate(value)),
     monthYear: (value) => monthYearFormat.format(toDate(value)),
     relativeTime: (value, now = new Date()) => {
@@ -207,6 +261,10 @@ const createFormatters = (locale: AppLocale): Formatters => {
         ? tinyUsdFormat.format(dollars)
         : usdFormat.format(dollars)
     },
+    nanoUsdFixed: (nanoUsd, fractionDigits) => fixedUsdFormat(fractionDigits).format(nanoToDollars(nanoUsd)),
+    centsUsd: (cents) => (cents % 100 === 0 ? wholeUsdFormat : usdFormat).format(cents / 100),
+    centsAmount: (cents) => (cents % 100 === 0 ? ungroupedIntegerFormat : plainCentsFormat).format(cents / 100),
+    usdSymbol: usdSymbolOf(wholeUsdFormat),
     // Rounded before the branch is chosen, for the same reason `selectRelativeUnit`
     // promotes: 999.6ms rounds to 1000 and would otherwise print `1000ms`, not `1.0s`.
     duration: (ms) =>
@@ -219,8 +277,18 @@ const createFormatters = (locale: AppLocale): Formatters => {
   }
 }
 
-/** Half of 0.0001 dollars: from here up, four decimals show a nonzero amount. */
-const smallestRoundedNanoUsd = 50_000
+/** The currency sign a currency format writes, and whether it comes before the number. */
+const usdSymbolOf = (format: Intl.NumberFormat): Formatters['usdSymbol'] => {
+  const parts = format.formatToParts(1)
+  const currency = parts.findIndex((part) => part.type === 'currency')
+  return { symbol: parts[currency].value, before: currency < parts.findIndex((part) => part.type === 'integer') }
+}
+
+/**
+ * 0.0001 dollars, the smallest amount four decimals write exactly. Below it, four decimals would round every cost
+ * from $0.00005 up to the same "$0.0001", so a chart's gridlines there would share one label.
+ */
+const smallestRoundedNanoUsd = 100_000
 
 /**
  * Nano-dollars as an exact decimal dollar string, by moving the point in the digits. A double would round a

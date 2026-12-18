@@ -10,16 +10,20 @@ import { useQuery } from '@tanstack/react-query'
 
 const refetchIntervalMs = 5 * 60 * 1000
 
+/** Prefix of every member's usage query, for refreshing it without knowing the backend or user. */
+export const memberUsageQueryKey = ['org', 'usage'] as const
+
 /**
- * The signed-in member's usage this month, or null when the org hides it, the member has no org access, or the
- * backend predates the endpoint. Keyed by backend and user, so a new sign-in never shows the previous member's usage. Refetches on window focus and every few minutes.
+ * The share the signed-in member has used of each of their limits, or null when the org hides it, the member has no
+ * org access, or the backend predates the endpoint. Keyed by backend and user, so a new sign-in never shows the
+ * previous member's usage. Refetches on window focus and every few minutes; the account menu refreshes it when it opens.
  */
 export const useMemberUsage = (enabled: boolean): MemberUsage | null => {
   const httpClient = useHttpClient()
   const { data: session } = useAuth().useSession()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const { data } = useQuery({
-    queryKey: ['org', 'usage', cloudUrl, session?.user?.id],
+    queryKey: [...memberUsageQueryKey, cloudUrl, session?.user?.id],
     enabled,
     refetchInterval: refetchIntervalMs,
     refetchOnWindowFocus: true,

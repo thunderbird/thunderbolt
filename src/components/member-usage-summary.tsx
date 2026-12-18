@@ -6,68 +6,83 @@ import { Progress } from '@/components/ui/progress'
 import { useFormatters } from '@/i18n/use-formatters'
 import { cn } from '@/lib/utils'
 import { Trans, useLingui } from '@lingui/react/macro'
-import {
-  centsToNanoUsd,
-  type MemberUsage,
-  usageLimitPercent,
-  usageLimitRatio,
-  usageLimitWarningRatio,
-} from '@shared/usage-limits'
-
-const topSourceCount = 3
+import { type MemberUsage, usageLimitPercent, usageLimitWarningRatio } from '@shared/usage-limits'
 
 type MemberUsageSummaryProps = {
   usage: MemberUsage
 }
 
-/** The member's spend this month for the account menu: against the limit when there is one, the top sources, the reset date. */
+/** Whether any limit applies to the member, so the summary has something to show. */
+export const hasActiveUsageLimit = (usage: MemberUsage) =>
+  usage.fiveHour !== null || usage.sevenDay !== null || usage.month !== null
+
+/** How the rolling limits free up, naming only the ones that apply. */
+const RollingHint = ({ fiveHour, sevenDay }: { fiveHour: boolean; sevenDay: boolean }) => {
+  if (fiveHour && sevenDay) {
+    return <Trans>The 5-hour and 7-day limits free up as older use ages out.</Trans>
+  }
+  if (fiveHour) {
+    return <Trans>The 5-hour limit frees up as older use ages out.</Trans>
+  }
+  if (sevenDay) {
+    return <Trans>The 7-day limit frees up as older use ages out.</Trans>
+  }
+  return null
+}
+
+/** One window's share used: its label, the whole percent or "Limit reached", and a bar. */
+const UsageWindow = ({ label, barLabel, ratio }: { label: string; barLabel: string; ratio: number }) => {
+  const formatters = useFormatters()
+  const percent = usageLimitPercent(ratio)
+  const reached = ratio >= 1
+  const warning = !reached && ratio >= usageLimitWarningRatio
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span>{label}</span>
+        {reached ? (
+          <span className="font-medium text-destructive">
+            <Trans>Limit reached</Trans>
+          </span>
+        ) : (
+          <span className={cn('tabular-nums', warning ? 'font-medium text-warning' : 'text-muted-foreground')}>
+            {formatters.percent(percent / 100)}
+          </span>
+        )}
+      </div>
+      <Progress
+        value={percent}
+        label={barLabel}
+        indicatorClassName={cn(reached && 'bg-destructive', warning && 'bg-warning')}
+      />
+    </div>
+  )
+}
+
+/** The share the member has used of each limit that applies, for the account menu. Members never see amounts. */
 export const MemberUsageSummary = ({ usage }: MemberUsageSummaryProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
-  const spent = formatters.nanoUsd(usage.monthToDateNanoUsd)
-  const limit = usage.limitCents === null ? null : formatters.nanoUsd(centsToNanoUsd(usage.limitCents).toString())
-  const ratio = usageLimitRatio(usage.monthToDateNanoUsd, usage.limitCents)
-  const reached = ratio !== null && ratio >= 1
-  const warning = ratio !== null && !reached && ratio >= usageLimitWarningRatio
   // The month is UTC: show its calendar date, not the local time of its first instant.
   const resetDate = formatters.date(usage.resetsAt.slice(0, 10))
+  const windows = [
+    { key: 'fiveHour', ratio: usage.fiveHour, label: t`Last 5 hours`, barLabel: t`5-hour limit used` },
+    { key: 'sevenDay', ratio: usage.sevenDay, label: t`Last 7 days`, barLabel: t`7-day limit used` },
+    { key: 'month', ratio: usage.month, label: t`This month`, barLabel: t`Monthly limit used` },
+  ]
 
   return (
     <div className="flex flex-col gap-1.5 px-3 py-1">
       <p className="text-[length:var(--font-size-body)] font-medium">
-        <Trans>Your usage this month</Trans>
+        <Trans>Your usage</Trans>
       </p>
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="tabular-nums">
-          {limit === null ? (
-            spent
-          ) : (
-            <Trans>
-              {spent} of {limit}
-            </Trans>
-          )}
-        </span>
-        {reached && (
-          <span className="font-medium text-destructive">
-            <Trans>Limit reached</Trans>
-          </span>
-        )}
-      </div>
-      {limit !== null && (
-        <Progress
-          value={usageLimitPercent(ratio ?? 0)}
-          label={t`Monthly limit used`}
-          indicatorClassName={cn(reached && 'bg-destructive', warning && 'bg-warning')}
-        />
+      {windows.map(
+        ({ key, ratio, label, barLabel }) =>
+          ratio !== null && <UsageWindow key={key} label={label} barLabel={barLabel} ratio={ratio} />,
       )}
-      {usage.bySource.slice(0, topSourceCount).map((source) => (
-        <div key={source.name} className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="truncate">{source.name}</span>
-          <span className="shrink-0 tabular-nums">{formatters.nanoUsd(source.costNanoUsd)}</span>
-        </div>
-      ))}
       <p className="text-xs text-muted-foreground">
-        <Trans>Resets on {resetDate}</Trans>
+        <RollingHint fiveHour={usage.fiveHour !== null} sevenDay={usage.sevenDay !== null} />{' '}
+        {usage.month !== null && <Trans>The monthly limit resets on {resetDate}.</Trans>}
       </p>
     </div>
   )

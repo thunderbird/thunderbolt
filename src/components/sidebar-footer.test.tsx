@@ -29,7 +29,6 @@ import { SignInModalProvider } from '@/contexts'
 import type { AuthClient, HttpClient } from '@/contexts'
 import { createClient } from '@/lib/http'
 import { createMockHttpClient } from '@/test-utils/http-client'
-import { centsToNanoUsd } from '@shared/usage-limits'
 import { getDatabaseInstance } from '@/db/database'
 import type { DatabaseInterface } from '@/db/database-interface'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -208,13 +207,7 @@ describe('SidebarFooter', () => {
 
   describe('member usage', () => {
     const session = { user: { id: 'real-1', email: 'user@example.com', name: 'Real User' } }
-    const usage = {
-      monthToDateNanoUsd: centsToNanoUsd(9240).toString(),
-      turns: 3,
-      limitCents: 20000,
-      bySource: [{ name: 'Research', costNanoUsd: centsToNanoUsd(9240).toString() }],
-      resetsAt: '2027-01-01T00:00:00.000Z',
-    }
+    const usage = { fiveHour: 0.2, sevenDay: 0.1, month: 0.462, resetsAt: '2027-01-01T00:00:00.000Z' }
 
     const openMenu = async (httpClient: HttpClient) => {
       renderWithProviders(createMockAuthClient({ session }), undefined, httpClient)
@@ -225,16 +218,45 @@ describe('SidebarFooter', () => {
     it('shows the usage block above Log out when the endpoint reports usage', async () => {
       await openMenu(createMockHttpClient({ usage }))
 
-      const heading = screen.getByText('Your usage this month')
+      const heading = screen.getByText('Your usage')
       const logout = screen.getByRole('button', { name: 'Log out' })
       expect(heading.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(screen.getByText('Research')).toBeInTheDocument()
+      expect(screen.getByText('46%')).toBeInTheDocument()
     })
 
     it('shows nothing when usage is hidden', async () => {
       await openMenu(createMockHttpClient({ usage: null }))
 
-      expect(screen.queryByText('Your usage this month')).toBeNull()
+      expect(screen.queryByText('Your usage')).toBeNull()
+    })
+
+    it('shows nothing when no limit applies', async () => {
+      await openMenu(createMockHttpClient({ usage: { ...usage, fiveHour: null, sevenDay: null, month: null } }))
+
+      expect(screen.queryByText('Your usage')).toBeNull()
+    })
+
+    it('refreshes usage when the menu opens, so a settled request never shows its hold', async () => {
+      let calls = 0
+      const httpClient = createClient({
+        prefixUrl: 'http://backend.test',
+        fetch: async (input) => {
+          if (!new Request(input).url.endsWith('/org/usage')) {
+            return Response.json({})
+          }
+          calls += 1
+          return Response.json({ usage: { ...usage, fiveHour: calls === 1 ? 1 : 0.2 } })
+        },
+      })
+      renderWithProviders(createMockAuthClient({ session }), undefined, httpClient)
+      await act(async () => getClock().tickAsync(50))
+      expect(calls).toBe(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+      await act(async () => getClock().tickAsync(50))
+
+      expect(calls).toBe(2)
+      expect(screen.queryByText('Limit reached')).toBeNull()
     })
 
     it('does not ask for usage when the session is anonymous', async () => {

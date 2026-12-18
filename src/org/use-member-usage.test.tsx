@@ -9,15 +9,10 @@ import { getClock } from '@/testing-library'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import type { MemberUsageResponse } from '@shared/usage-limits'
 import { useMemberUsage } from './use-member-usage'
 
-const usage = {
-  monthToDateNanoUsd: '924000000',
-  turns: 3,
-  limitCents: 20000,
-  bySource: [{ name: 'Research', costNanoUsd: '924000000' }],
-  resetsAt: '2027-01-01T00:00:00.000Z',
-}
+const usage = { fiveHour: 0.2, sevenDay: 0.1, month: 0.462, resetsAt: '2027-01-01T00:00:00.000Z' }
 
 const clientFor = (respond: () => Response) =>
   createClient({
@@ -79,17 +74,17 @@ describe('useMemberUsage', () => {
   })
 
   it('drops the previous member usage when another member signs in', async () => {
-    let current = member('user-1')
-    let body: unknown = { usage }
-    const auth = createMockAuthClient({ session: current })
-    const authClient = { ...auth, useSession: () => ({ data: current }) } as unknown as typeof auth
+    // The mock hands out this one session object, so changing its user is another member signing in.
+    const session = member('user-1')
+    let body: MemberUsageResponse = { usage }
+    const authClient = createMockAuthClient({ session })
     const view = renderHook(() => useMemberUsage(true), {
       wrapper: createTestProvider({ httpClient: clientFor(() => Response.json(body)), authClient }),
     })
     await act(async () => getClock().tickAsync(50))
     expect(view.result.current).toEqual(usage)
 
-    current = member('user-2')
+    session.user = member('user-2').user
     body = { usage: null }
     view.rerender()
     expect(view.result.current).toBeNull()

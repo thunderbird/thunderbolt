@@ -34,6 +34,7 @@ const usageLimitRefusalSchema = z.object({
   code: z.literal(usageLimitRefusal.code),
   window: z.literal(usageLimitRefusal.window),
 })
+const usageLimitRefusalErrorSchema = z.object({ data: usageLimitRefusalSchema })
 const inferenceQuotaResponseSchema = z.object({ error: inferenceQuotaErrorSchema })
 // pi-ai flattens the body to its inner error; the Anthropic SDK keeps `{ error: { code } }` after the status.
 const directInferenceQuotaSchema = z.union([
@@ -362,11 +363,7 @@ export const usageLimitErrorMessage = JSON.stringify({
 })
 
 /** Whether a JSON-RPC error from an agent socket is the monthly usage-limit refusal, which carries it in `data`. */
-export const isUsageLimitRefusal = (error: unknown): boolean => {
-  const data = typeof error === 'object' && error !== null && 'data' in error ? error.data : undefined
-  const refusal = usageLimitRefusalSchema.safeParse(data)
-  return refusal.success
-}
+export const isUsageLimitRefusal = (error: unknown): boolean => usageLimitRefusalErrorSchema.safeParse(error).success
 
 /**
  * Whether the hosted agent refused the turn because the user's previous reply is

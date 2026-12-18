@@ -36,7 +36,8 @@ COPY .storybook ./.storybook
 # Build args — baked into the static bundle at build time
 ARG VITE_THUNDERBOLT_CLOUD_URL="/v1"
 ARG VITE_AUTH_MODE="sso"
-# Organizational key escrow. Empty = no escrow (the default). It must be baked
+# Organizational key escrow: the hybrid public key printed by
+# scripts/org-escrow-keygen.ts. Empty = no escrow (the default). It must be baked
 # in HERE, not set at runtime: the client wraps the account key to it during
 # setup, so the value has to exist in the static bundle before
 # ORG_ESCROW_ENABLED is switched on server-side — see

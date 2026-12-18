@@ -460,9 +460,14 @@ canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw 
   suppressed. That is also what settles "enabling escrow must not silently capture accounts that
   never consented" — escrow now takes a deliberate build artifact, not a server flag. TOFU was never
   an option here: the first fetch _is_ the escrow event, so it would pin the attacker's key. Gated by
-  `attacks/org-key-substitution.spec.ts`. The documented post-quantum forfeiture is the only PQ
-  regression.
-  **Two residuals.** (1) A build-time pin is a full trust root only where the bundle ships out of
+  `attacks/org-key-substitution.spec.ts`. The escrow envelope (0x02) uses the same hybrid
+  P-256 + ML-KEM-768 seal as the device envelopes, so escrow no longer costs the account its
+  post-quantum protection, and the server stores only that shape. The seal binds the user id as
+  AAD, so a server cannot move an existing envelope, with its keyring and data, under another
+  user id and have the operator open it there. Gated by `attacks/org-escrow-relabel.spec.ts`
+  (green, untagged). This binds the escrow envelope only; C3's decision not to put the account id
+  in the cell AAD (THU-891) is unchanged.
+  **Four residuals.** (1) A build-time pin is a full trust root only where the bundle ships out of
   band — the Tauri desktop/mobile builds. For the **web** build A2 also serves the JS, so it can
   serve a bundle carrying a different pin; what the pin buys there is a change of kind, turning an
   invisible per-request JSON lie into a persistent, cacheable, diffable bundle modification.
@@ -471,6 +476,18 @@ canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw 
   detects it — the server holds no key to compare against, by design. Catching that would need the
   client to declare its wrap target and the server to hold a key again, trading a silent
   misconfiguration for a restored steering surface; the POC accepts the former.
+  (3) The binding proves an envelope belongs to a user id, not to a person. A2 owns the `user`
+  table that maps people to ids, and the client seals the id its session reports, so an operator
+  who resolves "the person to recover" to an id through the server's records can be handed another
+  account's id and will open that account correctly. The operator must take the id from a source
+  they trust (the IdP, the person themselves), not from the server.
+  (4) Escrow is slow to change algorithm. The envelope and the pin carry a version byte and the
+  seal its own HKDF label, so a successor scheme can be added the way 0x02 replaced 0x01. But
+  the server cannot re-seal an envelope, so existing ones keep their old scheme until each account
+  holder triggers an AK rotation, and an account that never rotates keeps it indefinitely. A new
+  operator key, or a new scheme, also needs a client rebuild, because the pin is build-time. If
+  ML-KEM-768 or P-256 had to be dropped in a hurry, escrow would wait on both a rebuild and every
+  account's next rotation.
 - **C12 — Header-based rollout gate on an honest server.** With `MIN_APP_VERSION` set, a gated
   request gets 426 when its `X-App-Version` header is missing, unparseable or below the minimum.
   The value is client-supplied, and A2 can ignore this server policy. The gate applies to all
@@ -538,8 +555,6 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
   quantify under A6 and device theft; out of scope to fix here.
 - **The `"v1"` DEK slot is AAD-free, permanently.** Legacy rows carry no AAD and are read in place
   forever; there is no bulk re-upload. Only _new_ exposure through that slot is a finding.
-- **Escrow is classical P-256, not hybrid.** An account with escrow enabled forfeits post-quantum
-  protection for its AK — accepted POC trade-off, documented in `e2e-encryption.md`.
 - **Escrow POC non-goals:** no end-user disclosure UI, no backfill for pre-escrow accounts, no
   revocation on disable, no recovery audit trail, no in-app admin decrypt, and no detection of a
   build pinned to the wrong escrow key (THU-866 residual — see C11).

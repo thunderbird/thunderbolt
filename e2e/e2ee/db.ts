@@ -13,11 +13,15 @@ import postgres from 'postgres'
 
 const postgresPort = process.env.E2E_POSTGRES_PORT ?? '5434'
 const servicesHost = process.env.E2E_SERVICES_HOST ?? 'localhost'
+
+/** The harness Postgres, for tools the specs run out of process (the escrow decrypt tool). */
+export const databaseUrl = `postgresql://postgres:postgres@${servicesHost}:${postgresPort}/postgres`
+
 /**
  * Shared connection. Exported so `oracles.ts` can query the server's view of the
  * data without opening a second pool (`max: 1`, so a second one would contend).
  */
-export const sql = postgres(`postgresql://postgres:postgres@${servicesHost}:${postgresPort}/postgres`, {
+export const sql = postgres(databaseUrl, {
   max: 1,
   onnotice: () => {},
 })

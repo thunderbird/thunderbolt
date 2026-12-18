@@ -14,7 +14,7 @@
  *
  * Read per call with no module-level memo, so tests can set the env var.
  *
- * @returns the base64 raw uncompressed P-256 point the operator published, or
+ * @returns the base64 hybrid escrow pin the operator published (P-256 + ML-KEM-768), or
  *   `undefined` when this build escrows nothing.
  */
 export const pinnedOrgEscrowPublicKey = (): string | undefined =>

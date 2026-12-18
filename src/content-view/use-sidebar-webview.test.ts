@@ -10,6 +10,7 @@ import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as browserPanel from '@/lib/browser-panel'
+import { subscribeToMobileSaves, type MobileSave } from '@/lib/download'
 import { type RefObject } from 'react'
 import {
   getBrowserClip,
@@ -395,6 +396,25 @@ describe('useSidebarWebview', () => {
     expect(matchingCalls('browser_create')).toHaveLength(1)
     expect(originalCallback).toHaveBeenCalledTimes(1)
     expect(latestCallback).toHaveBeenCalledWith(nativeState)
+  })
+
+  it('reports a finished download once, by name', async () => {
+    const viewport = createViewport()
+    const saves: MobileSave[] = []
+    const unsubscribe = subscribeToMobileSaves((save) => saves.push(save))
+    renderHook(() => useSidebarWebview(defaultConfig, viewport, false))
+    await initialize()
+    nativeState = { ...nativeState, download: { name: 'report.pdf', saved: true } }
+    await act(async () => {
+      await getClock().tickAsync(1500)
+    })
+    expect(saves).toEqual([{ name: 'report.pdf', platform: 'desktop' }])
+    nativeState = { ...nativeState, download: { name: 'failed.bin', saved: false } }
+    await act(async () => {
+      await getClock().tickAsync(1500)
+    })
+    expect(saves).toHaveLength(1)
+    unsubscribe()
   })
 
   it('handles early page popups before native creation finishes and uses the latest callback', async () => {

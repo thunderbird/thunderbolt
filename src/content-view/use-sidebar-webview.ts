@@ -9,6 +9,7 @@ import { getCurrentWebview, Webview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { previewsBlockedByEngine } from '@/lib/browser-panel'
+import { notifyMobileSave } from '@/lib/download'
 
 export type SidebarWebviewConfig = {
   /** Where the page is. For an artifact it is only a label for the document, which is never navigated. */
@@ -25,6 +26,8 @@ export type SidebarBrowserState = {
   isLoading: boolean
   /** The page tried to download a file; it was refused (an artifact, or no usable Downloads folder). */
   downloadBlocked?: boolean
+  /** The last download this tab finished: its file name, and whether it was saved to Downloads. */
+  download?: { name: string; saved: boolean } | null
   canGoBack: boolean
   canGoForward: boolean
 }
@@ -120,6 +123,7 @@ export const useSidebarWebview = (
     let queue = Promise.resolve()
     let presentationQueue = Promise.resolve()
     let blankPage = configRef.current?.url === 'about:blank'
+    let lastDownloadName: string | null = null
     const unlisteners: (() => void)[] = []
     let errorSource: 'poll' | 'operation' | null = null
     const reportError = (error: unknown, source: 'poll' | 'operation' = 'operation') => {
@@ -140,6 +144,11 @@ export const useSidebarWebview = (
       if (recovered) {
         errorSource = null
       }
+      // A finished download is reported by name once: the tab keeps it until the next navigation.
+      if (next.download?.saved && next.download.name !== lastDownloadName) {
+        notifyMobileSave({ name: next.download.name, platform: 'desktop' })
+      }
+      lastDownloadName = next.download?.name ?? null
       setState((previous) => ({ ...previous, ...next, ...(recovered ? { error: null } : {}) }))
       optionsRef.current.onStateChange?.(next)
       if (wasBlank !== blankPage) {

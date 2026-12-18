@@ -174,7 +174,7 @@ export const PagePanel = ({
         </div>
       )}
       <BrowserAgentStatus tabId={session.id} />
-      {session.browser.downloadBlocked && !state.picker.error && (
+      {(session.browser.downloadBlocked || session.browser.download?.saved === false) && !state.picker.error && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
           <Trans>This download couldn't be saved.</Trans>
         </p>

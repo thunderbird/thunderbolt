@@ -59,6 +59,14 @@ pub struct BrowserRegistry {
     document_generation: AtomicU64,
 }
 
+/// How a download this tab started ended, as the panel reports it.
+#[derive(Clone, Serialize)]
+struct DownloadOutcome {
+    /// The saved file's name.
+    name: String,
+    saved: bool,
+}
+
 #[derive(Default)]
 struct BrowserMetadata {
     document_generation: u64,
@@ -67,6 +75,8 @@ struct BrowserMetadata {
     is_loading: bool,
     /// The page tried to download a file, which browser tabs deny; cleared by the next navigation.
     download_blocked: bool,
+    /// The last download this tab finished, for the panel to report; cleared by the next navigation.
+    last_download: Option<DownloadOutcome>,
     /// The page is shown inline in the chat, where there are no navigation controls: a clicked link opens in the
     /// browser panel instead of replacing the page.
     inline_links: bool,
@@ -89,6 +99,7 @@ impl BrowserMetadata {
         self.is_loading = matches!(event, PageLoadEvent::Started);
         if self.is_loading {
             self.download_blocked = false;
+            self.last_download = None;
             // Prepared coordinates and element references belong to the previous document.
             self.operations.cancel_all();
         }
@@ -103,6 +114,7 @@ pub struct BrowserState {
     favicon_urls: Vec<String>,
     is_loading: bool,
     download_blocked: bool,
+    download: Option<DownloadOutcome>,
     can_go_back: bool,
     can_go_forward: bool,
 }
@@ -243,16 +255,17 @@ fn start_download(webview: &Webview, artifact: bool, url: &Url, destination: &mu
 }
 
 /// Marks a finished download as coming from the internet, as browsers do, and removes a failed or unmarkable file so
-/// nothing unmarked is left in Downloads.
-fn finish_download(path: &Path, success: bool) {
+/// nothing unmarked is left in Downloads. Returns whether the file was kept.
+fn finish_download(path: &Path, success: bool) -> bool {
     if success && platform_utils::mark_from_internet(path).is_ok() {
-        return;
+        return true;
     }
     if let Err(error) = std::fs::remove_file(path) {
         if error.kind() != std::io::ErrorKind::NotFound {
             eprintln!("Could not remove {}: {error}", path.display());
         }
     }
+    false
 }
 
 /// Asks the app to open `url` in a managed tab beside the one labeled `label`.
@@ -555,7 +568,13 @@ async fn create_tab(
                 // Always release the reservation; macOS gives no path, so it is also the file to mark.
                 let reserved = webview.state::<BrowserRegistry>().downloads.release(&url);
                 if let Some(path) = path.or(reserved) {
-                    finish_download(&path, success);
+                    let saved = finish_download(&path, success);
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    if let (Some(name), Ok(mut state)) = (name, download_metadata.lock()) {
+                        state.last_download = Some(DownloadOutcome { name, saved });
+                    }
                 }
                 true
             }
@@ -836,6 +855,7 @@ pub async fn browser_get_state(
         favicon_urls,
         is_loading: native_loading.unwrap_or(metadata.is_loading),
         download_blocked: metadata.download_blocked,
+        download: metadata.last_download.clone(),
         can_go_back,
         can_go_forward,
     })

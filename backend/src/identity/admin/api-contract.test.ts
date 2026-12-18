@@ -15,7 +15,7 @@ import type {
   orgResourceGrant,
 } from '@/db/schema'
 import type { getUsageReport, getUsageTotals, listUsageEvents, listUsageMembers } from '@/inference/admin-usage'
-import type { listUsageLimits, setUsageLimitBody } from '@/inference/admin-usage-limits'
+import type { listUsageLimits, setMemberUsageLimitsBody, setUsageLimitBody } from '@/inference/admin-usage-limits'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
 import type {
   connectionAgentGrantsQuerySchema,
@@ -176,9 +176,10 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof listUsageEvents>>, Api.UsageEventPage>>(),
       contract<Same<Resolved<typeof getUsageTotals>, Api.UsageTotals>>(),
       contract<Same<Resolved<typeof getUsageReport>, Api.UsageReport>>(),
-      contract<Same<Resolved<typeof listUsageMembers>, Api.UsageMemberList>>(),
-      contract<Same<Wire<Resolved<typeof listUsageLimits>>, Api.UsageLimitList>>(),
+      contract<Same<Resolved<typeof listUsageMembers>, Api.UsageMemberPage>>(),
+      contract<Same<Wire<Resolved<typeof listUsageLimits>>, Api.UsageLimitPage>>(),
       contract<Same<Static<typeof setUsageLimitBody>, Api.SetUsageLimitBody>>(),
+      contract<Same<Static<typeof setMemberUsageLimitsBody>, Api.SetMemberUsageLimitsBody>>(),
       contract<Same<MemberUsageReply, MemberUsageResponse>>(),
       // Admin pass and admin API keys
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),

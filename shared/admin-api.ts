@@ -717,6 +717,9 @@ export type MemberUsageLimit = {
   group: { groupId: string; name: string; cents: number } | null
 }
 
+/** Managed inference spend in a rolling window, holds included as admission counts them, beside the window's limit. */
+export type RollingUsage = { spentNanoUsd: string; limitCents: number }
+
 /** One member's usage in the window, their spend this UTC month and their limits. */
 export type UsageMemberRow = {
   member: { id: string; name: string; email: string }
@@ -724,16 +727,22 @@ export type UsageMemberRow = {
   inputTokens: number
   outputTokens: number
   costNanoUsd: string
-  /** Settled spend since the start of the current UTC month, whatever the window. */
+  /** Spend since the start of the current UTC month, whatever the window. Holds count, as enforcement counts them. */
   monthToDateNanoUsd: string
   limit: MemberUsageLimit
+  /** The last 5 hours, or null when no 5-hour limit applies. */
+  fiveHour: RollingUsage | null
+  /** The last 7 days, or null when no 7-day limit applies. */
+  sevenDay: RollingUsage | null
 }
 
 /**
- * `GET /admin/usage-members`: without `userId`, every member with usage in the window, highest cost first; with it,
- * that member alone, even without usage.
+ * The wire shape of `GET /admin/usage-members`; the admin client returns it as a `Page`. Without `userId`, a page of
+ * the members with usage in the window, highest cost first; with it, that member alone, even without usage.
  */
-export type UsageMemberList = { members: UsageMemberRow[] }
+export type UsageMemberPage = { members: UsageMemberRow[]; nextCursor: string | null }
+
+export type UsageMemberQuery = PageQuery & UsageQuery
 
 export type UsageLimitTargetView =
   | { kind: 'member'; userId: string; name: string; email: string }
@@ -741,10 +750,19 @@ export type UsageLimitTargetView =
 
 export type UsageLimitView = { target: UsageLimitTargetView; monthlyLimitCents: number; updatedAt: Timestamp }
 
-/** `GET /admin/usage-limits`: every limit an admin set, on a member or a group. */
-export type UsageLimitList = { limits: UsageLimitView[] }
+/** The wire shape of `GET /admin/usage-limits`: a page of the limits an admin set, newest change first. */
+export type UsageLimitPage = { limits: UsageLimitView[]; nextCursor: string | null }
+
+/** `kind` keeps to member or group limits; `userIds` (at most `adminPageMaxSize`) to those members' limits. */
+export type UsageLimitQuery = PageQuery & { kind?: 'member' | 'group'; userIds?: string[] }
 
 export type UsageLimitTarget = { kind: 'member'; userId: string } | { kind: 'group'; groupId: string }
 
 /** `PUT /admin/usage-limits`: set a monthly limit in cents (1 to `usageLimitMaxCents`), or remove it with null. */
 export type SetUsageLimitBody = { target: UsageLimitTarget; monthlyLimitCents: number | null }
+
+/**
+ * `PUT /admin/usage-limits/members`: give 1 to `usageLimitBulkMaxMembers` members the same monthly limit, or remove
+ * each one's own limit with null. All or nothing: one id that is not a member refuses the whole change.
+ */
+export type SetMemberUsageLimitsBody = { userIds: string[]; monthlyLimitCents: number | null }

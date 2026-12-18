@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/auth'
+import { getSettings } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { inferenceUsage, orgAgent, orgMembership, user } from '@/db/schema'
 import type { AuthAdapter } from '@/identity/access'
@@ -20,11 +21,17 @@ import { invalidCursor } from '@/identity/admin/route-helpers'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { loadMemberGroups } from '@/org/access'
 import { orgInvalidRequest } from '@/org/resource-secrets'
-import { adminPageSize, type MemberUsageLimit, type UsageSourceSummary, type UsageTotals } from '@shared/admin-api'
+import {
+  adminPageSize,
+  type MemberUsageLimit,
+  type RollingUsage,
+  type UsageSourceSummary,
+  type UsageTotals,
+} from '@shared/admin-api'
 import { isTimestampBound, usageUserIdMaxLength } from '@shared/timestamp-bounds'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { t } from 'elysia'
-import { agentUsageProvider, loadMemberUsageLimit, monthStartSql } from './usage-ledger'
+import { agentUsageProvider, getInferenceQuotaLimits, loadMemberUsageLimit, readInferenceSpend } from './usage-ledger'
 
 // The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds. A NUL in `userId`
 // is refused here, since Postgres text cannot hold one.
@@ -62,7 +69,7 @@ const isOrgMember = () =>
   and(eq(orgMembership.userId, inferenceUsage.userId), eq(orgMembership.orgId, getCurrentOrganizationId()))
 
 /** Joins the org agent an agent row was metered for. No `deleted_at` filter: a removed agent keeps its name. */
-export const usageAgentJoin = () =>
+const usageAgentJoin = () =>
   and(
     eq(inferenceUsage.provider, agentUsageProvider),
     eq(orgAgent.id, inferenceUsage.model),
@@ -70,7 +77,7 @@ export const usageAgentJoin = () =>
   )
 
 /** A ledger row's source as the usage screens show it: an agent by name, else a model by its id. */
-export const usageSourceOf = (provider: string, model: string, agentName: string | null) =>
+const usageSourceOf = (provider: string, model: string, agentName: string | null) =>
   provider === agentUsageProvider
     ? { key: `agent:${model}`, kind: 'agent' as const, name: agentName ?? model }
     : { key: `model:${provider}:${model}`, kind: 'model' as const, name: model }
@@ -132,13 +139,13 @@ const usageSums = () => ({
 /** Where a page starts: after the previous page's last row, in the window of the first page's clock. */
 type UsagePosition = { after?: [string, string]; now: string }
 
-/** The usage cursor packs `[at, id, now]`. One that isn't ours is a 400. */
-const decodeUsageCursor = (cursor: string | undefined): UsagePosition => {
+/** A usage cursor packs `[key, id, now]`: `key` is an event's time, or what `isKey` accepts. One not ours is a 400. */
+const decodeUsageCursor = (cursor: string | undefined, isKey = isExactTimestamp): UsagePosition => {
   if (cursor === undefined) {
     return { now: utcNow() }
   }
   const [at, id, now] = decodeCursor(cursor, 3) ?? []
-  if (!at || !id || !now || !isExactTimestamp(at) || !isExactTimestamp(now)) {
+  if (!at || !id || !now || !isKey(at) || !isExactTimestamp(now)) {
     throw invalidCursor()
   }
   return { after: [at, id], now }
@@ -296,20 +303,27 @@ export type UsageMemberRowView = {
   costNanoUsd: string
   monthToDateNanoUsd: string
   limit: MemberUsageLimit
+  fiveHour: RollingUsage | null
+  sevenDay: RollingUsage | null
 }
 
+/** A member's cost in the window: the members list's sort key, which its cursor carries. */
+const memberCost = sql`sum(${inferenceUsage.costNanoUsd})`
+
+/** A members cursor's key: the page's last cost, a whole number of nano-dollars as `numeric` text. */
+const isCostKey = (cost: string) => /^\d+$/.test(cost)
+
 /**
- * Each member's usage in the window, their settled spend this UTC month and their limits. Without `userId`, the
- * members with usage in the window, highest cost first; with it, that member alone, or a 404 when not a member.
- *
- * shortcut: one unpaged list, and two limit reads per member; page it once orgs show hundreds of active members.
+ * One page of each member's usage in the window, their limits, and their spend this UTC month and in the rolling
+ * windows, holds included as enforcement counts them. Without `userId`, the members with usage in the window, highest
+ * cost first; with it, that member alone, or a 404 when not a member. The limit and spend reads run for the page's
+ * members only.
  */
 export const listUsageMembers = async (
   database: QueryableDatabase,
   adapter: AuthAdapter,
-  filter: UsageFilter,
-): Promise<{ members: UsageMemberRowView[] }> => {
-  const now = utcNow()
+  { after, now, limit, ...filter }: UsageFilter & UsagePosition & { limit: number },
+): Promise<{ members: UsageMemberRowView[]; nextCursor: string | null }> => {
   const usage = await database
     .select({
       member: { id: user.id, name: user.name, email: user.email },
@@ -321,46 +335,42 @@ export const listUsageMembers = async (
     .innerJoin(user, eq(user.id, inferenceUsage.userId))
     .where(and(...usageFilters(filter, now)))
     .groupBy(user.id, user.name, user.email, orgMembership.id)
-    .orderBy(desc(sql`sum(${inferenceUsage.costNanoUsd})`), user.id)
+    .having(
+      after
+        ? sql`(${memberCost} < ${after[0]}::numeric or (${memberCost} = ${after[0]}::numeric and ${user.id} > ${after[1]}))`
+        : undefined,
+    )
+    .orderBy(desc(memberCost), user.id)
+    .limit(limit + 1)
+  const page = toPage(usage, limit, (row) => [row.costNanoUsd, row.member.id, now])
   const rows =
-    filter.userId === undefined || usage.length > 0 ? usage : [await memberWithoutUsage(database, filter.userId)]
+    filter.userId === undefined || after || usage.length > 0
+      ? page.items
+      : [await memberWithoutUsage(database, filter.userId)]
   if (rows.length === 0) {
-    return { members: [] }
+    return { members: [], nextCursor: null }
   }
 
-  const monthToDate = await database
-    .select({ userId: inferenceUsage.userId, costNanoUsd: sumCost() })
-    .from(inferenceUsage)
-    .where(
-      and(
-        eq(inferenceUsage.settled, true),
-        inArray(
-          inferenceUsage.userId,
-          rows.map((row) => row.member.id),
-        ),
-        sql`${inferenceUsage.createdAt} >= ${monthStartSql()}`,
-      ),
-    )
-    .groupBy(inferenceUsage.userId)
-  const monthToDateById = new Map(monthToDate.map((row) => [row.userId, row.costNanoUsd]))
-
+  // Members are signed in, so the registered rolling limits apply.
+  const rolling = getInferenceQuotaLimits(getSettings(), false)
   const members = await Promise.all(
     rows.map(async ({ membershipId, ...row }) => {
+      const [memberGroups, spend] = await Promise.all([
+        loadMemberGroups({ adapter, database }, row.member.id),
+        readInferenceSpend(database, row.member.id),
+      ])
       // A member without access has no groups that count; their own limit still shows.
-      const groups = (await loadMemberGroups({ adapter, database }, row.member.id)) ?? {
-        userId: row.member.id,
-        membershipId,
-        localGroupIds: [],
-        scimGroups: [],
-      }
+      const groups = memberGroups ?? { userId: row.member.id, membershipId, localGroupIds: [], scimGroups: [] }
       return {
         ...row,
-        monthToDateNanoUsd: monthToDateById.get(row.member.id) ?? '0',
+        monthToDateNanoUsd: spend.monthSpentNanoUsd.toString(),
         limit: await loadMemberUsageLimit(database, groups),
+        fiveHour: { spentNanoUsd: spend.fiveHourSpentNanoUsd.toString(), limitCents: rolling.fiveHourCents },
+        sevenDay: { spentNanoUsd: spend.sevenDaySpentNanoUsd.toString(), limitCents: rolling.sevenDayCents },
       }
     }),
   )
-  return { members }
+  return { members, nextCursor: page.nextCursor }
 }
 
 /** A member of the org with zero usage, as a members row; a 404 `MEMBER_NOT_FOUND` when not a member. */
@@ -386,6 +396,11 @@ export const createUsageAdminRoutes = (auth: Auth, database: typeof DbType) =>
     .get('/admin/usage-report', ({ query }) => getUsageReport(database, query), { query: t.Object(usageQuery) })
     .get(
       '/admin/usage-members',
-      async ({ query }) => listUsageMembers(database, (await auth.$context).adapter, query),
-      { query: t.Object(usageQuery) },
+      async ({ query: { cursor, limit, ...filter } }) =>
+        listUsageMembers(database, (await auth.$context).adapter, {
+          ...filter,
+          ...decodeUsageCursor(cursor, isCostKey),
+          limit: limit ?? adminPageSize,
+        }),
+      { query: t.Object({ ...pageQuery, ...usageQuery }) },
     )

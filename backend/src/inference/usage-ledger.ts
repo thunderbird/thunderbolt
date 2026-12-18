@@ -275,7 +275,7 @@ export const monthStartSql = () => sql`date_trunc('month', now() at time zone 'u
  * included, and the number of unsettled holds from the last 5 hours, whose requests may still be running. One
  * database-clock aggregate query reads them all.
  */
-const readInferenceSpend = async (database: InferenceDatabase, userId: string): Promise<InferenceSpend> => {
+export const readInferenceSpend = async (database: InferenceDatabase, userId: string): Promise<InferenceSpend> => {
   const managed = ne(inferenceUsage.provider, agentUsageProvider)
   const [spend] = await database
     .select({

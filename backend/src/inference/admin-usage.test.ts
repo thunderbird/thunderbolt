@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getSettings } from '@/config/settings'
 import { resultRows } from '@/db/result-rows'
 import {
   inferencePrices,
@@ -19,10 +20,10 @@ import { encodeCursor } from '@/identity/admin/pagination'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createAdminTestApp, harnessUserId } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
-import type { UsageEventPage, UsageMemberList, UsageReport, UsageTotals } from '@shared/admin-api'
+import type { UsageEventPage, UsageMemberPage, UsageReport, UsageTotals } from '@shared/admin-api'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { eq, type SQL, sql } from 'drizzle-orm'
-import { agentUsageProvider, recordAgentUsage } from './usage-ledger'
+import { agentUsageProvider, getInferenceQuotaLimits, recordAgentUsage } from './usage-ledger'
 
 const dayMs = 24 * 60 * 60 * 1000
 const daysAgo = (days: number) => new Date(Date.now() - days * dayMs)
@@ -506,7 +507,22 @@ describe('admin usage API', () => {
       const members = async (query = '') => {
         const res = await get(`usage-members${query}`)
         expect(res.status).toBe(200)
-        return (await res.json()) as UsageMemberList
+        return (await res.json()) as UsageMemberPage
+      }
+
+      /** Every page of the members list, following `nextCursor`; `between` runs before each later page. */
+      const allMemberPages = async (query: string, between: () => void = () => {}) => {
+        const pages: string[][] = []
+        let cursor: string | null = null
+        do {
+          if (cursor) {
+            between()
+          }
+          const page: UsageMemberPage = await members(`${query}${cursor ? `&cursor=${cursor}` : ''}`)
+          pages.push(page.members.map((row) => row.member.id))
+          cursor = page.nextCursor
+        } while (cursor && pages.length < 10)
+        return pages
       }
 
       /** A member with access, so their groups count. */
@@ -517,11 +533,23 @@ describe('admin usage API', () => {
         return { member: { id, name, email: `${id}@example.com` }, membershipId: membership.id }
       }
 
+      /** The rolling windows of a member who spent `spentNanoUsd` in both, against the registered limits. */
+      const rollingOf = (spentNanoUsd: string) => {
+        const limits = getInferenceQuotaLimits(getSettings(), false)
+        return {
+          fiveHour: { spentNanoUsd, limitCents: limits.fiveHourCents },
+          sevenDay: { spentNanoUsd, limitCents: limits.sevenDayCents },
+        }
+      }
+
       it('lists members with usage in the window, highest cost first, with month to date and limits', async () => {
         const ana = await addMember('Ana')
         const bruno = await addMember('Bruno')
         await addMember('Carla')
         await addUsage({ userId: bruno.member.id, costNanoUsd: 1000n })
+        // A request still running: its hold counts in the month and the rolling windows, as enforcement
+        // counts it, but not in the window's cost.
+        await addUsage({ userId: bruno.member.id, costNanoUsd: 500n, settled: false })
         await addUsage({ userId: ana.member.id, costNanoUsd: 3000n })
         await addUsage({ userId: ana.member.id, costNanoUsd: 5000n, createdAt: daysAgo(40) })
         await seedLocalGroup(harness.db, 'engineering', [bruno.membershipId])
@@ -549,6 +577,7 @@ describe('admin usage API', () => {
             costNanoUsd: '3000',
             monthToDateNanoUsd: '3000',
             limit: { memberCents: 150, group: null },
+            ...rollingOf('3000'),
           },
           {
             member: bruno.member,
@@ -556,25 +585,72 @@ describe('admin usage API', () => {
             inputTokens: 100,
             outputTokens: 10,
             costNanoUsd: '1000',
-            monthToDateNanoUsd: '1000',
+            monthToDateNanoUsd: '1500',
             limit: { memberCents: null, group: { groupId: 'engineering', name: 'engineering', cents: 200 } },
+            ...rollingOf('1500'),
           },
         ])
       })
 
+      it('pages by cost, highest first, then by id, without skipping or repeating a tie', async () => {
+        const added = await Promise.all(['Ana', 'Bruno', 'Carla', 'Davi', 'Eva'].map(addMember))
+        const costs = [3000n, 2000n, 2000n, 2000n, 1000n]
+        for (const [index, { member }] of added.entries()) {
+          await addUsage({ userId: member.id, costNanoUsd: costs[index] })
+        }
+        const ties = added
+          .slice(1, 4)
+          .map(({ member }) => member.id)
+          .sort()
+        const expected = [added[0].member.id, ...ties, added[4].member.id]
+
+        const pages = await allMemberPages('?limit=2')
+
+        expect(pages.map((page) => page.length)).toEqual([2, 2, 1])
+        expect(pages.flat()).toEqual(expected)
+        expect((await members('?limit=5')).nextCursor).toBeNull()
+      })
+
+      it('keeps the default window of the first page when a later page comes after the clock moved', async () => {
+        const firstRequest = new Date(Math.floor(Date.now() / 1000) * 1000)
+        setSystemTime(firstRequest)
+        const nearCutoff = new Date(firstRequest.getTime() - 30 * dayMs + 1000)
+        const added = await Promise.all(['Ana', 'Bruno', 'Carla'].map(addMember))
+        for (const { member } of added) {
+          await addUsage({ userId: member.id, createdAt: nearCutoff })
+        }
+
+        const pages = await allMemberPages('?limit=2', () => setSystemTime(new Date(firstRequest.getTime() + 2000)))
+
+        expect(pages.flat().sort()).toEqual(added.map(({ member }) => member.id).sort())
+      })
+
+      it('refuses a cursor that is not a members cursor', async () => {
+        const now = '2026-03-01 00:00:00.000'
+        for (const cursor of ['nope', encodeCursor(['2026-03-01 00:00:00', 'u1', now]), encodeCursor(['1', 'u1'])]) {
+          expect((await get(`usage-members?cursor=${cursor}`)).status).toBe(400)
+        }
+        expect((await get(`usage-members?cursor=${encodeCursor(['1000', 'u1', now])}`)).status).toBe(200)
+      })
+
       it('returns one member even without usage, and a 404 for someone who is not a member', async () => {
         const carla = await addMember('Carla')
-        expect((await members(`?userId=${carla.member.id}`)).members).toEqual([
-          {
-            member: carla.member,
-            turns: 0,
-            inputTokens: 0,
-            outputTokens: 0,
-            costNanoUsd: '0',
-            monthToDateNanoUsd: '0',
-            limit: { memberCents: null, group: null },
-          },
-        ])
+        await addUsage({ userId: (await addMember('Bruno')).member.id })
+        expect(await members(`?userId=${carla.member.id}&limit=1`)).toEqual({
+          nextCursor: null,
+          members: [
+            {
+              member: carla.member,
+              turns: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              costNanoUsd: '0',
+              monthToDateNanoUsd: '0',
+              limit: { memberCents: null, group: null },
+              ...rollingOf('0'),
+            },
+          ],
+        })
         const outsider = await addUser('Outsider', null)
         const res = await get(`usage-members?userId=${outsider.id}`)
         expect(res.status).toBe(404)

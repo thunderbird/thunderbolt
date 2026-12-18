@@ -10,6 +10,9 @@
 /** The highest limit an admin can set, in cents: $1,000,000 a month. */
 export const usageLimitMaxCents = 100_000_000
 
+/** The most members one bulk change of member limits can set at once. */
+export const usageLimitBulkMaxMembers = 100
+
 /** The share of the limit at which the member's meter turns to a warning. */
 export const usageLimitWarningRatio = 0.8
 
@@ -27,9 +30,9 @@ const nanoUsdPerCent = 10_000_000n
 /** A limit in cents as nano-dollars, the unit of the ledger and of every cost on the wire. */
 export const centsToNanoUsd = (cents: number): bigint => BigInt(cents) * nanoUsdPerCent
 
-/** The share of the limit spent, as a fraction (1 or more once reached), or null without a limit. */
-export const usageLimitRatio = (monthToDateNanoUsd: string, limitCents: number | null): number | null =>
-  limitCents === null ? null : Number((BigInt(monthToDateNanoUsd) * 10_000n) / centsToNanoUsd(limitCents)) / 10_000
+/** The share of a limit spent, as a fraction in steps of 1/10,000 (1 or more once reached), or null without a limit. */
+export const usageLimitRatio = (spentNanoUsd: bigint | string, limitCents: number | null): number | null =>
+  limitCents === null ? null : Number((BigInt(spentNanoUsd) * 10_000n) / centsToNanoUsd(limitCents)) / 10_000
 
 /**
  * The share of the limit spent as a whole percent from 0 to 100, for the meter's text and bar. Rounded down, so a
@@ -47,15 +50,17 @@ export const nextMonthStartDayUtc = (now: Date): string => nextMonthStartUtc(now
 export const effectiveMonthlyLimitCents = (memberCents: number | null, groupCents: readonly number[]): number | null =>
   memberCents ?? (groupCents.length > 0 ? Math.max(...groupCents) : null)
 
-/** `GET /v1/org/usage`: the caller's own usage this month, or null when hidden from members or not a member. */
+/**
+ * `GET /v1/org/usage`: the share the caller has used of each of their limits (see `usageLimitRatio`), shortest window
+ * first, with holds counted as admission counts them. Null where no limit applies. Members never see amounts.
+ */
 export type MemberUsage = {
-  /** Nano-dollars, as a string. */
-  monthToDateNanoUsd: string
-  turns: number
-  /** The effective limit, or null when none applies. */
-  limitCents: number | null
-  /** This month's cost per agent or model, highest first. */
-  bySource: { name: string; costNanoUsd: string }[]
+  /** Managed inference in the last 5 hours. */
+  fiveHour: number | null
+  /** Managed inference in the last 7 days. */
+  sevenDay: number | null
+  /** Every metered turn this UTC month, org agents included. */
+  month: number | null
   /** ISO timestamp of the next UTC month start. */
   resetsAt: string
 }

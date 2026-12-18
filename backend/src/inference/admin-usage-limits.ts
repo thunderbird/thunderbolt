@@ -7,11 +7,25 @@ import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { identityConnection, localGroup, orgMembership, orgUsageLimit, scimGroup, user } from '@/db/schema'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import { findMembershipId, groupNotFound, liveScimConnection } from '@/identity/admin/groups'
+import {
+  beforeTimestampCursor,
+  decodeTimestampCursor,
+  exactTimestamp,
+  pageQuery,
+  toPage,
+} from '@/identity/admin/pagination'
+import { invalidCursor } from '@/identity/admin/route-helpers'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import type { UsageLimitTargetView, UsageLimitView as UsageLimitWireView } from '@shared/admin-api'
-import { usageLimitMaxCents } from '@shared/usage-limits'
-import { and, desc, eq } from 'drizzle-orm'
+import {
+  adminPageMaxSize,
+  adminPageSize,
+  type UsageLimitTargetView,
+  type UsageLimitView as UsageLimitWireView,
+} from '@shared/admin-api'
+import { usageUserIdMaxLength } from '@shared/timestamp-bounds'
+import { usageLimitBulkMaxMembers, usageLimitMaxCents } from '@shared/usage-limits'
+import { and, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import { type Static, t } from 'elysia'
 
@@ -20,7 +34,10 @@ import { type Static, t } from 'elysia'
  * writes a `usage_limit.updated` event, so the audit log keeps the history.
  */
 
-const id = t.String({ minLength: 1, maxLength: 255 })
+// Postgres text cannot hold a NUL, so an id with one is a 422 rather than a database error.
+// Group ids share the user-id length bound.
+const id = t.String({ minLength: 1, maxLength: usageUserIdMaxLength, pattern: '^[^\\u0000]*$' })
+const monthlyLimitCents = t.Union([t.Integer({ minimum: 1, maximum: usageLimitMaxCents }), t.Null()])
 
 export const setUsageLimitBody = t.Object(
   {
@@ -28,7 +45,15 @@ export const setUsageLimitBody = t.Object(
       t.Object({ kind: t.Literal('member'), userId: id }, { additionalProperties: false }),
       t.Object({ kind: t.Literal('group'), groupId: id }, { additionalProperties: false }),
     ]),
-    monthlyLimitCents: t.Union([t.Integer({ minimum: 1, maximum: usageLimitMaxCents }), t.Null()]),
+    monthlyLimitCents,
+  },
+  { additionalProperties: false },
+)
+
+export const setMemberUsageLimitsBody = t.Object(
+  {
+    userIds: t.Array(id, { minItems: 1, maxItems: usageLimitBulkMaxMembers, uniqueItems: true }),
+    monthlyLimitCents,
   },
   { additionalProperties: false },
 )
@@ -36,10 +61,35 @@ export const setUsageLimitBody = t.Object(
 /** The wire view before JSON turns `updatedAt` into a string. */
 export type UsageLimitView = Omit<UsageLimitWireView, 'updatedAt'> & { updatedAt: Date }
 
-/** Every limit of the org, newest change first. A limit on a SCIM group no longer synced never applies and is left out. */
-export const listUsageLimits = async (database: QueryableDatabase): Promise<{ limits: UsageLimitView[] }> => {
+export const usageLimitListQuery = t.Object({
+  ...pageQuery,
+  kind: t.Optional(t.Union([t.Literal('member'), t.Literal('group')])),
+  userIds: t.Optional(t.ArrayQuery(id, { maxItems: adminPageMaxSize })),
+})
+
+/** The limits of one kind, or of both, as `kind` picks; a member limit also needs its member to stay in the org. */
+const limitKind = (kind: 'member' | 'group' | undefined) => {
+  const member = isNotNull(user.id)
+  const group = or(isNotNull(localGroup.id), and(isNotNull(scimGroup.id), isNotNull(identityConnection.id)))
+  return kind === 'member' ? member : kind === 'group' ? group : or(member, group)
+}
+
+/**
+ * A page of the org's limits, newest change first. `kind` keeps one kind of limit, and `userIds` keeps those members'
+ * limits. A limit on a SCIM group no longer synced never applies and is left out.
+ */
+export const listUsageLimits = async (
+  database: QueryableDatabase,
+  { cursor, limit = adminPageSize, kind, userIds }: Static<typeof usageLimitListQuery>,
+): Promise<{ limits: UsageLimitView[]; nextCursor: string | null }> => {
+  const after = cursor === undefined ? undefined : decodeTimestampCursor(cursor)
+  if (after === null) {
+    throw invalidCursor()
+  }
   const rows = await database
     .select({
+      id: orgUsageLimit.id,
+      cursorAt: exactTimestamp(orgUsageLimit.updatedAt),
       userId: user.id,
       userName: user.name,
       email: user.email,
@@ -57,10 +107,20 @@ export const listUsageLimits = async (database: QueryableDatabase): Promise<{ li
     .leftJoin(localGroup, eq(localGroup.id, orgUsageLimit.localGroupId))
     .leftJoin(scimGroup, eq(scimGroup.id, orgUsageLimit.scimGroupId))
     .leftJoin(identityConnection, liveScimConnection())
-    .where(eq(orgUsageLimit.orgId, getCurrentOrganizationId()))
-    .orderBy(desc(orgUsageLimit.updatedAt), orgUsageLimit.id)
+    .where(
+      and(
+        eq(orgUsageLimit.orgId, getCurrentOrganizationId()),
+        limitKind(kind),
+        userIds === undefined ? undefined : inArray(user.id, userIds),
+        after ? beforeTimestampCursor(orgUsageLimit.updatedAt, orgUsageLimit.id, after) : undefined,
+      ),
+    )
+    .orderBy(desc(orgUsageLimit.updatedAt), desc(orgUsageLimit.id))
+    .limit(limit + 1)
+  const page = toPage(rows, limit, (row) => [row.cursorAt, row.id])
   return {
-    limits: rows.flatMap(({ monthlyLimitCents, updatedAt, ...row }): UsageLimitView[] => {
+    nextCursor: page.nextCursor,
+    limits: page.items.flatMap(({ monthlyLimitCents, updatedAt, ...row }): UsageLimitView[] => {
       const target: UsageLimitTargetView | null =
         row.userId !== null
           ? { kind: 'member', userId: row.userId, name: row.userName ?? '', email: row.email ?? '' }
@@ -142,45 +202,66 @@ const targetWhere = ({ values }: ResolvedTarget) =>
     ...Object.entries(values).map(([key, value]) => eq(orgUsageLimit[key as keyof ResolvedTarget['values']], value)),
   )
 
-/** Set a target's limit, or remove it with null. A change to nothing writes nothing and records nothing. */
-export const setUsageLimit = (
+type UsageLimitChange = Static<typeof setUsageLimitBody> & { actorId: string }
+
+/**
+ * Set a target's limit, or remove it with null, in the caller's transaction. A change to nothing writes nothing and
+ * records nothing.
+ */
+const applyUsageLimit = async (tx: QueryableDatabase, { target, monthlyLimitCents, actorId }: UsageLimitChange) => {
+  const resolved = await resolveTarget(tx, target)
+  // Two admins changing one target wait on each other, so each reads the limit the other left. The lock works
+  // before the target has a row. `hashtext` is 32 bits, so two targets can share a lock and then only wait.
+  const lockKey = `usage-limit:${getCurrentOrganizationId()}:${resolved.audit.type}:${resolved.audit.id}`
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`)
+  const [current] = await tx
+    .select({ monthlyLimitCents: orgUsageLimit.monthlyLimitCents })
+    .from(orgUsageLimit)
+    .where(targetWhere(resolved))
+  const from = current?.monthlyLimitCents ?? null
+  if (from === monthlyLimitCents) {
+    return
+  }
+  if (monthlyLimitCents === null) {
+    // Hard delete, like a resource grant: the audit event below keeps the history.
+    await tx.delete(orgUsageLimit).where(targetWhere(resolved))
+  } else {
+    const row = { monthlyLimitCents, updatedBy: actorId, updatedAt: new Date() }
+    await tx
+      .insert(orgUsageLimit)
+      .values({ id: crypto.randomUUID(), orgId: getCurrentOrganizationId(), ...resolved.values, ...row })
+      .onConflictDoUpdate({ target: resolved.columns, set: row })
+  }
+  await insertAuditEvent(tx, {
+    action: 'usage_limit.updated',
+    outcome: 'success',
+    actor: { type: 'user', id: actorId },
+    target: resolved.audit,
+    connectionId: resolved.connectionId,
+    changes: { monthlyLimitCents: { from, to: monthlyLimitCents } },
+  })
+}
+
+/** Set a target's limit, or remove it with null. */
+export const setUsageLimit = (database: typeof DbType, change: UsageLimitChange) =>
+  database.transaction((tx) => applyUsageLimit(tx, change))
+
+/** Give several members the same limit, or remove each one's own with null. One id that is not a member refuses all. */
+export const setMemberUsageLimits = (
   database: typeof DbType,
-  { target, monthlyLimitCents, actorId }: Static<typeof setUsageLimitBody> & { actorId: string },
+  { userIds, monthlyLimitCents, actorId }: Static<typeof setMemberUsageLimitsBody> & { actorId: string },
 ) =>
   database.transaction(async (tx) => {
-    const resolved = await resolveTarget(tx, target)
-    const [current] = await tx
-      .select({ monthlyLimitCents: orgUsageLimit.monthlyLimitCents })
-      .from(orgUsageLimit)
-      .where(targetWhere(resolved))
-    const from = current?.monthlyLimitCents ?? null
-    if (from === monthlyLimitCents) {
-      return
+    // Sorted, so two overlapping calls take their locks in the same order and cannot deadlock.
+    for (const userId of [...userIds].sort()) {
+      await applyUsageLimit(tx, { target: { kind: 'member', userId }, monthlyLimitCents, actorId })
     }
-    if (monthlyLimitCents === null) {
-      // Hard delete, like a resource grant: the audit event below keeps the history.
-      await tx.delete(orgUsageLimit).where(targetWhere(resolved))
-    } else {
-      const row = { monthlyLimitCents, updatedBy: actorId, updatedAt: new Date() }
-      await tx
-        .insert(orgUsageLimit)
-        .values({ id: crypto.randomUUID(), orgId: getCurrentOrganizationId(), ...resolved.values, ...row })
-        .onConflictDoUpdate({ target: resolved.columns, set: row })
-    }
-    await insertAuditEvent(tx, {
-      action: 'usage_limit.updated',
-      outcome: 'success',
-      actor: { type: 'user', id: actorId },
-      target: resolved.audit,
-      connectionId: resolved.connectionId,
-      changes: { monthlyLimitCents: { from, to: monthlyLimitCents } },
-    })
   })
 
-/** `GET` and `PUT /admin/usage-limits`: the org's limits, and setting or removing one. */
+/** `GET` and `PUT /admin/usage-limits`: the org's limits, and setting or removing one; `PUT …/members` sets many. */
 export const createUsageLimitAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('usage-limit-admin-routes', auth, database)
-    .get('/admin/usage-limits', () => listUsageLimits(database))
+    .get('/admin/usage-limits', ({ query }) => listUsageLimits(database, query), { query: usageLimitListQuery })
     .put(
       '/admin/usage-limits',
       async ({ body, user, set }) => {
@@ -188,4 +269,12 @@ export const createUsageLimitAdminRoutes = (auth: Auth, database: typeof DbType)
         set.status = 204
       },
       { body: setUsageLimitBody },
+    )
+    .put(
+      '/admin/usage-limits/members',
+      async ({ body, user, set }) => {
+        await setMemberUsageLimits(database, { ...body, actorId: user.id })
+        set.status = 204
+      },
+      { body: setMemberUsageLimitsBody },
     )

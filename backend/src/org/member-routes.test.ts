@@ -15,6 +15,8 @@ import {
   user,
 } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
+import { getSettings } from '@/config/settings'
+import { getInferenceQuotaLimits } from '@/inference/usage-ledger'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
@@ -22,7 +24,7 @@ import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { orgPolicyDefaults, serializeOrgPolicy } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
-import { type MemberUsageResponse, nextMonthStartUtc } from '@shared/usage-limits'
+import { type MemberUsageResponse, nextMonthStartUtc, usageLimitRatio } from '@shared/usage-limits'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { createOrgMcpServer } from './mcp-servers'
@@ -259,22 +261,7 @@ describe('GET /v1/org/resources', () => {
       }
     })
 
-    it('keeps two agents that share a name apart', async () => {
-      await showUsage()
-      await harness.db.insert(orgAgent).values([
-        { id: 'agent-a', orgId: getCurrentOrganizationId(), name: 'Helper', url: 'wss://a.test' },
-        { id: 'agent-b', orgId: getCurrentOrganizationId(), name: 'Helper', url: 'wss://b.test' },
-      ])
-      await spend(300n, { provider: 'agent', model: 'agent-a' })
-      await spend(200n, { provider: 'agent', model: 'agent-b' })
-
-      expect((await usageOf())?.bySource).toEqual([
-        { name: 'Helper', costNanoUsd: '3000000000' },
-        { name: 'Helper', costNanoUsd: '2000000000' },
-      ])
-    })
-
-    it("shows the member's own settled spend this month, per source, beside their limit", async () => {
+    it('shows the share used of each limit, counting what admission counts, without amounts', async () => {
       await showUsage()
       const [membership] = await harness.db
         .select({ id: orgMembership.id })
@@ -286,24 +273,29 @@ describe('GET /v1/org/resources', () => {
         membershipId: membership.id,
         monthlyLimitCents: 20_000,
       })
+      const rolling = getInferenceQuotaLimits(getSettings(), false)
       await harness.db
         .insert(orgAgent)
         .values({ id: 'agent-1', orgId: getCurrentOrganizationId(), name: 'Researcher', url: 'wss://agent.test' })
       await spend(500n)
+      // An agent turn counts toward the month only; a request still running counts everywhere.
       await spend(900n, { provider: 'agent', model: 'agent-1' })
       await spend(100n, { settled: false })
       await spend(4_000n, { createdAt: new Date('2000-01-01T00:00:00Z') })
 
       expect(await usageOf()).toEqual({
-        monthToDateNanoUsd: '14000000000',
-        turns: 2,
-        limitCents: 20_000,
-        bySource: [
-          { name: 'Researcher', costNanoUsd: '9000000000' },
-          { name: 'example-model', costNanoUsd: '5000000000' },
-        ],
+        fiveHour: usageLimitRatio(600n * 10_000_000n, rolling.fiveHourCents),
+        sevenDay: usageLimitRatio(600n * 10_000_000n, rolling.sevenDayCents),
+        month: 0.075,
         resetsAt: nextMonthStartUtc(new Date()).toISOString(),
       })
+    })
+
+    it('leaves the month out when no monthly limit applies', async () => {
+      await showUsage()
+      await spend(500n)
+
+      expect((await usageOf())?.month).toBeNull()
     })
 
     it('answers null to an anonymous user', async () => {

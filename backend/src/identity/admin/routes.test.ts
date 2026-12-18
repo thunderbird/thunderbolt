@@ -68,6 +68,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
     path: '/v1/admin/usage-limits',
     body: { target: { kind: 'member', userId: 'someone' }, monthlyLimitCents: 100 },
   },
+  { method: 'PUT', path: '/v1/admin/usage-limits/members', body: { userIds: ['someone'], monthlyLimitCents: 100 } },
   { method: 'GET', path: '/v1/admin/members' },
   { method: 'GET', path: '/v1/admin/members/:userId' },
   { method: 'PATCH', path: '/v1/admin/members/:userId', body: { name: 'New name' } },

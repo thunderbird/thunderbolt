@@ -52,7 +52,7 @@ export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
       { auth: true },
     )
     /**
-     * `GET /org/usage`: the signed-in member's own usage this UTC month and their limit, or null unless they are a
+     * `GET /org/usage`: the share the signed-in member has used of each of their limits, or null unless they are a
      * member with access and the org shows usage to members (`member_usage_visible`).
      */
     .get(

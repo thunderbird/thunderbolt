@@ -33,6 +33,7 @@ describe('usage limits', () => {
     expect(usageLimitRatio('0', null)).toBeNull()
     expect(usageLimitRatio('500000000', 10)).toBe(5)
     expect(usageLimitRatio('80000000', 10)).toBe(0.8)
+    expect(usageLimitRatio(80_000_000n, 10)).toBe(0.8)
   })
 
   it('rounds the percent spent down, so only a reached limit reads 100', () => {

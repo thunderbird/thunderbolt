@@ -19,11 +19,13 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useRef, useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
 
 import type { User } from '@shared/types/auth'
 
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { LogoutModal } from '@/components/logout-modal'
+import { hasActiveUsageLimit, MemberUsageSummary } from '@/components/member-usage-summary'
 import { BrandGradientIcon } from '@/components/ui/brand-gradient-icon'
 import { Button } from '@/components/ui/button'
 import { mobileCardMenuItemClass } from '@/components/ui/mobile-card-menu'
@@ -40,6 +42,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
 import { usePowerSyncStatus, type PowerSyncConnectionStatus } from '@/hooks/use-powersync-status'
+import { memberUsageQueryKey, useMemberUsage } from '@/org/use-member-usage'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
@@ -173,10 +176,15 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const accountTriggerRef = useRef<HTMLButtonElement>(null)
   const [isReconnecting, startReconnect] = useTransition()
   const { triggerImpact } = useHaptics()
+  const queryClient = useQueryClient()
 
   const handleMenuOpenChange = (open: boolean) => {
     triggerImpact('light')
     setMenuOpen(open)
+    // A poll can land while a request holds allowance it later gives back; never show that hold for minutes.
+    if (open) {
+      queryClient.invalidateQueries({ queryKey: memberUsageQueryKey })
+    }
   }
 
   // Release the drawer's focus boundary before a sibling modal opens.
@@ -219,6 +227,8 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   // a better-auth shape drift fails the type-check here.
   const sessionUser: (Pick<User, 'name' | 'email'> & { isAnonymous?: boolean | null }) | undefined = session?.user
   const user = sessionUser?.isAnonymous ? null : sessionUser
+
+  const memberUsage = useMemberUsage(!!user)
 
   const displayName = user?.name ?? null
   const displayEmail = user?.email
@@ -332,6 +342,14 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
               onNavigate={closeMenu}
             />
           </div>
+        </>
+      )}
+
+      {memberUsage && hasActiveUsageLimit(memberUsage) && (
+        <>
+          <div className="h-px bg-border" />
+
+          <MemberUsageSummary usage={memberUsage} />
         </>
       )}
 

@@ -3,22 +3,19 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType } from '@/db/client'
-import { orgAgent, orgProviderConnection, orgSecret } from '@/db/schema'
+import { orgProviderConnection, orgSecret } from '@/db/schema'
 import type { Settings } from '@/config/settings'
-import { parsePipelinesEnv } from '@/haystack/provider'
-import type { HaystackPipelineDescriptor } from '@/haystack/types'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import type { OrgDeploymentAgentConfig } from '@shared/org-agents'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { deploymentConnectionRowWhere, type DeploymentProvider, deploymentProviders } from './deployment-providers'
 import { credentialState } from './resource-secrets'
 import { importOrgSecret, orgSecretRuleViolations } from './secrets'
 import { isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
- * Copies the deployment's provider keys and Haystack pipelines from the env into deployment rows, once
- * per provider and once per pipeline. From then on the rows are the source of truth, managed under
+ * Copies the deployment's provider keys from the env into deployment rows, once
+ * per provider. From then on the rows are the source of truth, managed under
  * Admin → Connections, and the env is read only to warn that it no longer applies. Every worker and
  * replica runs this at boot: the unique deployment indexes make the first insert win, and the others
  * do nothing. Nothing here logs a key, a URL or an error object.
@@ -33,11 +30,9 @@ type OrgRule = 'https' | 'url' | 'key_length' | 'key_characters'
 
 export type DeploymentImportLog =
   | { event: 'deployment_env_ignored'; provider: DeploymentProvider; envVars: string[]; removed: boolean }
-  | { event: 'deployment_pipeline_ignored'; pipeline: string; removed: boolean }
-  | { event: 'deployment_pipeline_skipped'; pipeline: string }
   | { event: 'deployment_env_outside_org_rules'; envVar: string; rule: OrgRule }
   | { event: 'deployment_env_invalid'; envVar: string }
-  | { event: 'deployment_import_failed'; provider: DeploymentProvider; pipeline?: string; errorName: string }
+  | { event: 'deployment_import_failed'; provider: DeploymentProvider; errorName: string }
 
 type DeploymentImportLogger = {
   warn: (context: DeploymentImportLog, message: string) => void
@@ -53,48 +48,28 @@ type ProviderEnv = {
   rawUrl: string
   /** Whether the URL variable is set, rather than filled in with its default. */
   urlSet: boolean
-  config: { workspace: string } | Record<string, never>
-  /** Haystack's `HAYSTACK_WORKSPACE`, when set. */
-  workspaceSet?: boolean
 }
 
 /** One provider's env values; the key and the URL as `settings` reads them, the URL's default included. */
 const providerEnvOf = (
-  provider: Exclude<DeploymentProvider, 'haystack'>,
+  provider: DeploymentProvider,
   key: string,
   rawUrl: string,
   isSet: (name: string) => boolean,
 ): ProviderEnv => {
   const { keyVar, urlVar } = deploymentProviders[provider]
-  return { provider, keyVar, urlVar, key, rawUrl, urlSet: urlVar !== null && isSet(urlVar), config: {} }
+  return { provider, keyVar, urlVar, key, rawUrl, urlSet: urlVar !== null && isSet(urlVar) }
 }
 
 /** The env values of every provider the deployment configures. Unset providers are left out. */
 const readProviderEnvs = (settings: Settings, env: Record<string, string | undefined>): ProviderEnv[] => {
   const isSet = (name: string) => Boolean(env[name])
-  const configured = [
+  return [
     providerEnvOf('anthropic', settings.anthropicApiKey, settings.anthropicBaseUrl, isSet),
     providerEnvOf('tinfoil', settings.tinfoilApiKey, settings.tinfoilEnclaveUrl, isSet),
     providerEnvOf('fireworks', settings.fireworksApiKey, deploymentProviders.fireworks.defaultUrl, isSet),
     providerEnvOf('exa', settings.exaApiKey, deploymentProviders.exa.defaultUrl, isSet),
   ].filter((providerEnv) => providerEnv.key.trim() !== '')
-  if (settings.haystackBaseUrl.trim() === '') {
-    return configured
-  }
-  const { keyVar, urlVar } = deploymentProviders.haystack
-  return [
-    ...configured,
-    {
-      provider: 'haystack',
-      keyVar,
-      urlVar,
-      key: settings.haystackApiKey,
-      rawUrl: settings.haystackBaseUrl,
-      urlSet: true,
-      config: { workspace: settings.haystackWorkspace },
-      workspaceSet: isSet('HAYSTACK_WORKSPACE'),
-    },
-  ]
 }
 
 /** The error's class name, the only part of a failure safe to log. */
@@ -139,14 +114,11 @@ const parseProviderEnv = (providerEnv: ProviderEnv): ParsedProviderEnv => {
 const changedEnvVars = (
   providerEnv: ProviderEnv,
   parsed: { url: string; key: string | null },
-  row: { url: string; config: unknown; secretValue: string | null },
+  row: { url: string; secretValue: string | null },
 ) => {
-  const config = row.config as { workspace?: string }
-  const workspace = 'workspace' in providerEnv.config ? providerEnv.config.workspace : undefined
   return [
     ...(parsed.key !== null && parsed.key !== row.secretValue ? [providerEnv.keyVar] : []),
     ...(providerEnv.urlSet && providerEnv.urlVar && !isStoredOrgUrl(parsed.url, row.url) ? [providerEnv.urlVar] : []),
-    ...(providerEnv.workspaceSet && workspace !== config.workspace ? ['HAYSTACK_WORKSPACE'] : []),
   ]
 }
 
@@ -154,7 +126,6 @@ const changedEnvVars = (
 const setEnvVars = (providerEnv: ProviderEnv) => [
   ...(providerEnv.key.trim() !== '' ? [providerEnv.keyVar] : []),
   ...(providerEnv.urlSet && providerEnv.urlVar ? [providerEnv.urlVar] : []),
-  ...(providerEnv.workspaceSet ? ['HAYSTACK_WORKSPACE'] : []),
 ]
 
 /** Import one provider, or compare the env with the row an earlier start imported. */
@@ -175,7 +146,6 @@ const importProvider = async (
         provider: providerEnv.provider,
         name: deploymentProviders[providerEnv.provider].name,
         url: parsed.url,
-        config: providerEnv.config,
         origin: 'deployment',
         createdBy: null,
       })
@@ -198,7 +168,6 @@ const importProvider = async (
     const [row] = await tx
       .select({
         url: orgProviderConnection.url,
-        config: orgProviderConnection.config,
         deletedAt: orgProviderConnection.deletedAt,
         secretValue: orgSecret.value,
       })
@@ -214,119 +183,6 @@ const importProvider = async (
       )
     }
   })
-}
-
-/** What an imported pipeline stores, compared field by field on later starts. */
-const pipelineRow = (pipeline: HaystackPipelineDescriptor) => ({
-  name: pipeline.name,
-  description: pipeline.description ?? null,
-  icon: pipeline.icon ?? null,
-  config: {
-    pipelineName: pipeline.pipelineName,
-    pipelineId: pipeline.pipelineId,
-    supportedContent: pipeline.supportedContent,
-  } satisfies OrgDeploymentAgentConfig,
-})
-
-/**
- * The deployment's Haystack connection row, removed or not, null when it was never imported, or `'failed'` when
- * the read failed, which is logged like a failed write: by provider only.
- */
-const readHaystackConnection = async (database: typeof DbType, log: DeploymentImportLogger) => {
-  try {
-    const [connection] = await database
-      .select({ id: orgProviderConnection.id, deletedAt: orgProviderConnection.deletedAt })
-      .from(orgProviderConnection)
-      .where(deploymentConnectionRowWhere('haystack'))
-    return connection ?? null
-  } catch (error) {
-    log.error(
-      { event: 'deployment_import_failed', provider: 'haystack', errorName: errorNameOf(error) },
-      'Reading the Haystack connection failed',
-    )
-    return 'failed' as const
-  }
-}
-
-/** Import each pipeline not imported yet, keyed by its public slug, onto the live Haystack connection. */
-const importPipelines = async (database: typeof DbType, settings: Settings, log: DeploymentImportLogger) => {
-  const pipelines = parsePipelinesEnv(settings)
-  if (pipelines.length === 0) {
-    return
-  }
-  const orgId = getCurrentOrganizationId()
-  const connection = await readHaystackConnection(database, log)
-  if (connection === 'failed') {
-    return
-  }
-  for (const pipeline of pipelines) {
-    if (!connection || connection.deletedAt !== null) {
-      log.warn(
-        { event: 'deployment_pipeline_skipped', pipeline: pipeline.id },
-        'A Haystack pipeline has no live Haystack connection to run on; it is not imported',
-      )
-      continue
-    }
-    const values = pipelineRow(pipeline)
-    try {
-      await database.transaction(async (tx) => {
-        const inserted = await tx
-          .insert(orgAgent)
-          .values({
-            id: pipeline.id,
-            orgId,
-            ...values,
-            url: null,
-            category: 'extensible',
-            providerConnectionId: connection.id,
-            origin: 'deployment',
-            deploymentKey: pipeline.id,
-            enabled: true,
-            createdBy: null,
-          })
-          .onConflictDoNothing()
-          .returning()
-        if (inserted.length > 0) {
-          await insertAuditEvent(tx, {
-            action: 'org_agent.created',
-            outcome: 'success',
-            actor: { type: 'system' },
-            target: { type: 'org_agent', id: pipeline.id },
-            metadata: { name: pipeline.name, source: 'env' },
-          })
-          return
-        }
-        const [row] = await tx
-          .select()
-          .from(orgAgent)
-          .where(and(eq(orgAgent.orgId, orgId), eq(orgAgent.deploymentKey, pipeline.id)))
-        const changed =
-          !row ||
-          row.name !== values.name ||
-          row.description !== values.description ||
-          row.icon !== values.icon ||
-          // `jsonb` reorders keys, so the config is compared as a value, not as text.
-          !Bun.deepEquals(row.config, values.config)
-        const removed = row?.deletedAt != null
-        if (removed || changed) {
-          log.warn(
-            { event: 'deployment_pipeline_ignored', pipeline: pipeline.id, removed },
-            'HAYSTACK_PIPELINES changes a pipeline that was imported before; the stored one stays',
-          )
-        }
-      })
-    } catch (error) {
-      log.error(
-        {
-          event: 'deployment_import_failed',
-          provider: 'haystack',
-          pipeline: pipeline.id,
-          errorName: errorNameOf(error),
-        },
-        'Importing a Haystack pipeline failed',
-      )
-    }
-  }
 }
 
 /** Warn, on every start, about each env value an admin couldn't have saved. The value is never logged. */
@@ -348,7 +204,7 @@ const warnOutsideOrgRules = (
 }
 
 /**
- * Import the env's provider keys and Haystack pipelines into deployment rows. Runs at boot, after the
+ * Import the env's provider keys into deployment rows. Runs at boot, after the
  * implicit organization exists. A provider set in the env is imported the first time no deployment
  * row exists for it, deleted or not; from then on its env values are ignored, with a warning when they
  * differ. Each failure logs only the provider and the error's class, so a database error quoting the key never reaches a log.
@@ -378,5 +234,4 @@ export const importDeploymentProviders = async (
       )
     }
   }
-  await importPipelines(database, settings, log)
 }

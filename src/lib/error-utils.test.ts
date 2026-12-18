@@ -22,6 +22,7 @@ import {
   isRateLimitError,
   isContextWindowTooSmallError,
   isToolSupportRejectionError,
+  usageLimitErrorMessage,
 } from './error-utils'
 import type { HandleErrorCode } from '@/types/handle-errors'
 
@@ -262,6 +263,24 @@ describe('getInferenceQuotaWindow', () => {
     )
 
     expect(getInferenceQuotaWindow(error)).toBe('7d')
+  })
+
+  it('extracts the window from a direct quota error that keeps its error wrapper (Anthropic SDK path)', () => {
+    const error = new Error('429 {"error":{"code":"INFERENCE_QUOTA_EXCEEDED","window":"month"}}')
+    expect(getInferenceQuotaWindow(error)).toBe('month')
+    expect(isRateLimitError(error)).toBe(true)
+  })
+
+  it('extracts the month window from a direct and a serialized quota error', () => {
+    expect(getInferenceQuotaWindow(new Error('429 {"code":"INFERENCE_QUOTA_EXCEEDED","window":"month"}'))).toBe('month')
+    expect(getInferenceQuotaWindow(new Error(usageLimitErrorMessage))).toBe('month')
+  })
+
+  it('does not treat the usage-limit refusal as retryable', () => {
+    const error = new Error(usageLimitErrorMessage)
+
+    expect(isRateLimitError(error)).toBe(true)
+    expect(isAgentRunInProgressError(error)).toBe(false)
   })
 
   it('rejects values that are not known quota errors with valid windows', () => {

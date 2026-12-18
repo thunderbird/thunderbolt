@@ -10,28 +10,34 @@ import type {
   CreateOrgAgentBody,
   MemberOrgAgent,
   OrgAgentCapabilities,
+  OrgHaystackEndpoint,
   OrgAgentGrantTarget,
   OrgAgentGrant,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
 import { orgAgentNameMaxLength } from '@shared/org-agents'
+import type { OrgModelPrices, OrgModelPricesInput } from '@shared/org-models'
 import { APIError } from 'better-auth'
-import { haystackPipelineUrl } from '@/haystack/provider'
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
+import { haystackConfig } from '@/haystack/agents'
+import { haystackInitializeResponse } from '@/haystack/acp-server'
+import { haystackAgentUrl } from '@/haystack/provider'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import {
   grantedResourceIds,
-  isUsableDeploymentAgent,
+  agentConnectionAvailable,
   liveOrgAgentsWhere,
   liveProviderConnectionJoin,
   type MemberGroups,
 } from './access'
-import { probeOrgAgent } from './agent-probe'
+import { findConnection, connectionNotFound } from './connections'
+import { probeOrgAgent, toOrgAgentCapabilities } from './agent-probe'
+import { orgAgentWsUrl } from './agent-ws'
 import { changeAgentGrants, listAgentGrants } from './grants'
+import { agentPriceTarget, selectAgentsWithPrices, toAgentPrices, writePrices } from './prices'
 import { validateOrgUrl } from './url'
 
 /*
- * The agents an admin registers (`origin = 'admin'`). Deployment (Haystack) rows are not touched
- * here. Registering, changing the URL and "Check again" probe the agent first, outside the
+ * Registering a server, changing its URL and checking it again probe the agent first, outside the
  * transaction, and a failed probe refuses the save. The write then checks, under the row lock, that
  * the URL it probed is still the agent's, so a stored snapshot is always one that URL gave.
  */
@@ -41,12 +47,14 @@ export type OrgAgentView = {
   id: string
   name: string
   description: string | null
-  url: string
+  url: string | null
+  haystack: OrgHaystackEndpoint | null
   category: OrgAgentRow['category']
   enabled: boolean
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Date | null
   grants: OrgAgentGrant[]
+  prices: OrgModelPrices | null
   createdAt: Date
   updatedAt: Date
 }
@@ -73,46 +81,73 @@ const findAdminAgent = async (database: QueryableDatabase, id: string, { lock = 
   return row
 }
 
-const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
+/** Expose the workspace id without its URL or key. */
+const pipelineEndpoint = (row: OrgAgentRow) => {
+  if (row.url !== null || !row.providerConnectionId) {
+    return null
+  }
+  const { pipelineName, pipelineId, supportedContent } = haystackConfig.parse(row.config)
+  return { connectionId: row.providerConnectionId, pipelineName, pipelineId, files: supportedContent.files }
+}
+
+/** Lock the selected workspace through the agent write. */
+const pipelineFields = async (tx: QueryableDatabase, endpoint: OrgHaystackEndpoint) => {
+  const connection = await findConnection(tx, endpoint.connectionId, { forUpdate: true })
+  if (connection.origin !== 'admin' || connection.provider !== 'haystack' || !connection.enabled) {
+    throw connectionNotFound()
+  }
+  return {
+    providerConnectionId: connection.id,
+    config: {
+      pipelineName: endpoint.pipelineName.trim(),
+      pipelineId: endpoint.pipelineId.trim(),
+      supportedContent: { text: true, files: endpoint.files },
+    },
+  }
+}
+
+const toView = (row: OrgAgentRow, grants: OrgAgentGrant[], prices: OrgModelPrices | null): OrgAgentView => ({
   id: row.id,
   name: row.name,
   description: row.description,
-  // Every admin row has a URL: registering requires one.
-  url: row.url!,
+  url: row.url,
+  haystack: pipelineEndpoint(row),
   category: row.category,
   enabled: row.enabled,
   capabilities: row.capabilities,
   capabilitiesProbedAt: row.capabilitiesProbedAt,
   grants,
+  prices,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 })
 
 /** The org's live admin agents by name, each with its grants. */
 export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgAgentView[]> => {
-  const rows = await database
-    .select()
-    .from(orgAgent)
+  const rows = await selectAgentsWithPrices(database)
     .where(liveOrgAgentsWhere('admin'))
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   const grants = await listAgentGrants(
     database,
-    rows.map((row) => row.id),
+    rows.map(({ agent }) => agent.id),
   )
-  return rows.map((row) => toView(row, grants.get(row.id)!))
+  return rows.map((row) => toView(row.agent, grants.get(row.agent.id)!, toAgentPrices(row)))
 }
 
 /** One live admin agent with its grants, or a 404 `ORG_AGENT_NOT_FOUND`. */
 export const getAdminAgent = async (database: QueryableDatabase, id: string): Promise<OrgAgentView> => {
-  const row = await findAdminAgent(database, id)
+  const [row] = await selectAgentsWithPrices(database).where(liveAdminAgentWhere(id))
+  if (!row) {
+    throw agentNotFound()
+  }
   const grants = await listAgentGrants(database, [id])
-  return toView(row, grants.get(id)!)
+  return toView(row.agent, grants.get(id)!, toAgentPrices(row))
 }
 
 const validateAgentUrl = (raw: string) => validateOrgUrl(raw, { schemes: ['wss'] })
 
 /** Exact match of two validated URLs: a trailing slash can name another path, so it is an edit. */
-const isAgentUrl = (stored: string | null, url: string) => stored === url
+const isAgentUrl = (stored: string | null, url: string | null) => stored === url
 
 /** Only the origin goes in the log: a path can carry a token. */
 const urlOrigin = (url: string) => new URL(url).origin
@@ -135,17 +170,19 @@ const blankToNull = (value: string | undefined) => value?.trim() || null
  * each. A failed probe leaves no row and no event.
  */
 export const createAdminAgent = async (database: typeof DbType, body: CreateOrgAgentBody, actorId: string) => {
-  const url = validateAgentUrl(body.url)
-  const capabilities = await probeOrgAgent(url)
-  const name = resolveName(body.name, capabilities)
+  const pipeline = 'haystack' in body ? body.haystack : null
+  const url = 'url' in body ? validateAgentUrl(body.url) : null
+  const capabilities = pipeline ? pipelineCapabilities(pipeline) : await probeOrgAgent(url!)
+  const name = resolveName(body.name, pipeline ? null : capabilities)
   const id = crypto.randomUUID()
   await database.transaction(async (tx) => {
+    const endpoint = pipeline ? await pipelineFields(tx, pipeline) : { url }
     await tx.insert(orgAgent).values({
       id,
       orgId: getCurrentOrganizationId(),
       name,
       description: blankToNull(body.description),
-      url,
+      ...endpoint,
       category: body.category,
       capabilities,
       capabilitiesProbedAt: new Date(),
@@ -157,9 +194,24 @@ export const createAdminAgent = async (database: typeof DbType, body: CreateOrgA
       outcome: 'success',
       actor: { type: 'user', id: actorId },
       target: { type: 'org_agent', id },
-      metadata: { name, category: body.category, urlOrigin: urlOrigin(url) },
+      metadata: {
+        name,
+        category: body.category,
+        ...(url ? { urlOrigin: urlOrigin(url) } : { connectionId: pipeline?.connectionId }),
+      },
     })
     await changeAgentGrants(tx, { agentId: id, added: body.grants, actorId })
+    const priceChange =
+      'prices' in body && body.prices ? await writePrices(tx, agentPriceTarget(id), body.prices) : null
+    if (priceChange) {
+      await insertAuditEvent(tx, {
+        action: 'org_agent.updated',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'org_agent', id },
+        changes: { prices: priceChange },
+      })
+    }
   })
   return getAdminAgent(database, id)
 }
@@ -168,7 +220,17 @@ export const createAdminAgent = async (database: typeof DbType, body: CreateOrgA
 type GrantChanges = { added?: OrgAgentGrantTarget[]; removed?: OrgAgentGrantTarget[] }
 
 /** What a probe of `url` found, at `probedAt`. */
-type Snapshot = { url: string; capabilities: OrgAgentCapabilities; probedAt: Date }
+type Snapshot = { url: string | null; capabilities: OrgAgentCapabilities; probedAt: Date }
+
+/** Pipeline capabilities are local to the adapter. */
+const pipelineCapabilities = (pipeline: OrgHaystackEndpoint) =>
+  toOrgAgentCapabilities(haystackInitializeResponse(pipeline.files), {})
+
+const pipelineSnapshot = (pipeline: OrgHaystackEndpoint): Snapshot => ({
+  url: null,
+  capabilities: pipelineCapabilities(pipeline),
+  probedAt: new Date(),
+})
 
 const takeSnapshot = async (url: string): Promise<Snapshot> => ({
   url,
@@ -179,7 +241,7 @@ const takeSnapshot = async (url: string): Promise<Snapshot> => ({
 /** The `.updated` event's field changes and metadata between the locked row and its new values. */
 const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot: Snapshot | null) => {
   const changes: Record<string, { from: unknown; to: unknown }> = {}
-  for (const key of ['name', 'category', 'enabled'] as const) {
+  for (const key of ['name', 'category', 'enabled', 'providerConnectionId'] as const) {
     if (next[key] !== undefined && next[key] !== row[key]) {
       changes[key] = { from: row[key], to: next[key] }
     }
@@ -195,10 +257,9 @@ const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot:
     }
   }
   const descriptionChanged = next.description !== undefined && next.description !== row.description
-  const metadata = {
-    ...(descriptionChanged ? { descriptionChanged: true } : {}),
-    ...(urlChanged ? { urlChanged: true } : {}),
-  }
+  const pipelineChanged = next.config !== undefined && !Bun.deepEquals(next.config, row.config)
+  const flags = { descriptionChanged, urlChanged, pipelineChanged }
+  const metadata = Object.fromEntries(Object.entries(flags).filter(([, changed]) => changed))
   return { changes, metadata, isEmpty: Object.keys(changes).length === 0 && Object.keys(metadata).length === 0 }
 }
 
@@ -207,14 +268,24 @@ const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot:
  * one agent run one after the other. `build` sees the locked row. A snapshot is written only when
  * the URL it probed is the URL the row ends up with; otherwise another save changed the URL while
  * this one probed, and the save is refused with a 409 `ORG_AGENT_CHANGED`. One `.updated` event for
- * the agent's own fields, none when nothing changed; grants write their own.
+ * the agent's own fields and prices, none when nothing changed; grants write their own.
  */
 const writeAgentUpdate = async (
   database: typeof DbType,
   id: string,
   actorId: string,
   build: (row: OrgAgentRow) => Partial<OrgAgentRow>,
-  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: GrantChanges } = {},
+  {
+    snapshot = null,
+    grants,
+    prices,
+    pipeline,
+  }: {
+    pipeline?: OrgHaystackEndpoint
+    snapshot?: Snapshot | null
+    grants?: GrantChanges
+    prices?: OrgModelPricesInput
+  } = {},
 ) => {
   await database.transaction(async (tx) => {
     const row = await findAdminAgent(tx, id, { lock: true })
@@ -222,13 +293,22 @@ const writeAgentUpdate = async (
     if (snapshot && !isAgentUrl(fields.url ?? row.url, snapshot.url)) {
       throw agentChanged()
     }
+    if (pipeline) {
+      Object.assign(fields, await pipelineFields(tx, pipeline))
+    }
     const next = {
       ...fields,
       ...(snapshot ? { capabilities: snapshot.capabilities, capabilitiesProbedAt: snapshot.probedAt } : {}),
     }
-    const { changes, metadata, isEmpty } = describeChanges(row, next, snapshot)
-    if (!isEmpty) {
+    const { changes, metadata, isEmpty: rowUnchanged } = describeChanges(row, next, snapshot)
+    const priceChange = prices ? await writePrices(tx, agentPriceTarget(id), prices) : null
+    if (priceChange) {
+      changes.prices = priceChange
+    }
+    if (!rowUnchanged) {
       await tx.update(orgAgent).set(next).where(eq(orgAgent.id, id))
+    }
+    if (!rowUnchanged || priceChange) {
       await insertAuditEvent(tx, {
         action: 'org_agent.updated',
         outcome: 'success',
@@ -257,8 +337,15 @@ export const updateAdminAgent = async (
   actorId: string,
 ) => {
   const current = await findAdminAgent(database, id)
+  if (current.url === null ? body.url !== undefined || body.prices !== undefined : body.haystack !== undefined) {
+    throw new APIError('BAD_REQUEST', { message: 'Invalid agent endpoint', code: 'ORG_INVALID_REQUEST' })
+  }
   const url = body.url === undefined ? undefined : validateAgentUrl(body.url)
-  const snapshot = url !== undefined && !isAgentUrl(current.url, url) ? await takeSnapshot(url) : null
+  const snapshot = body.haystack
+    ? pipelineSnapshot(body.haystack)
+    : url !== undefined && !isAgentUrl(current.url, url)
+      ? await takeSnapshot(url)
+      : null
   const name = body.name === undefined ? undefined : resolveName(body.name, null)
   return writeAgentUpdate(
     database,
@@ -277,7 +364,12 @@ export const updateAdminAgent = async (
         ...(isNewUrl ? { url } : {}),
       }
     },
-    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups } },
+    {
+      snapshot,
+      pipeline: body.haystack,
+      grants: { added: body.addedGroups, removed: body.removedGroups },
+      prices: body.prices,
+    },
   )
 }
 
@@ -287,7 +379,7 @@ export const updateAdminAgent = async (
  */
 export const reprobeAdminAgent = async (database: typeof DbType, id: string, actorId: string) => {
   const current = await findAdminAgent(database, id)
-  const snapshot = await takeSnapshot(current.url!)
+  const snapshot = current.url === null ? pipelineSnapshot(pipelineEndpoint(current)!) : await takeSnapshot(current.url)
   return writeAgentUpdate(database, id, actorId, () => ({}), { snapshot })
 }
 
@@ -305,12 +397,7 @@ export const removeAdminAgent = async (database: typeof DbType, id: string, acto
     })
   })
 
-/**
- * The org agents the member may use, by name: the enabled, live agents the deployment ships, plus
- * the admin's ones granted to one of their groups. An admin agent is always `remote-acp`, so the
- * member's bearer never travels to its URL. Only a deployment agent whose URL is built from
- * `request` (this backend's Haystack socket) is `managed-acp`.
- */
+/** Granted agents with a usable endpoint on this backend. */
 export const listMemberAgents = async (
   database: QueryableDatabase,
   groups: MemberGroups,
@@ -318,36 +405,32 @@ export const listMemberAgents = async (
 ): Promise<MemberOrgAgent[]> => {
   const grantedIds = await grantedResourceIds(database, groups, 'agent')
   const rows = await database
-    .select({ agent: orgAgent, liveConnectionId: orgProviderConnection.id })
+    .select({ agent: orgAgent })
     .from(orgAgent)
     .leftJoin(orgProviderConnection, liveProviderConnectionJoin())
     .where(
       and(
-        eq(orgAgent.orgId, getCurrentOrganizationId()),
-        isNull(orgAgent.deletedAt),
+        liveOrgAgentsWhere('admin'),
         eq(orgAgent.enabled, true),
-        or(eq(orgAgent.origin, 'deployment'), grantedIds.length > 0 ? inArray(orgAgent.id, grantedIds) : undefined),
+        agentConnectionAvailable(),
+        inArray(orgAgent.id, grantedIds),
       ),
     )
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
-  return rows
-    .filter(
-      ({ agent, liveConnectionId }) =>
-        agent.origin === 'admin' || isUsableDeploymentAgent(agent, liveConnectionId !== null),
-    )
-    .map(({ agent: row }) => {
-      // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
-      const isBackendSocket = row.origin === 'deployment' && row.url === null
-      return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        icon: row.icon,
-        url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
-        category: row.category,
-        capabilities: row.capabilities,
-        type: isBackendSocket ? 'managed-acp' : 'remote-acp',
-        origin: row.origin,
-      }
-    })
+  return rows.map(({ agent: row }) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    icon: row.icon,
+    category: row.category,
+    capabilities: row.capabilities,
+    origin: row.origin,
+    ...memberAgentEndpoint(row, request),
+  }))
 }
+
+/** Only the backend socket URL reaches the app. */
+const memberAgentEndpoint = (row: OrgAgentRow, request: Request): Pick<MemberOrgAgent, 'url' | 'type'> => ({
+  type: 'managed-acp',
+  url: row.url === null ? haystackAgentUrl(request, row) : orgAgentWsUrl(request, row.id, row.url),
+})

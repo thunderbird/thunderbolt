@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush } from '../../test-utils'
 import { orgPolicyDefaults } from '@shared/org-policies'
-import { agentBackend, makeOrgAgent } from './agent-fixtures'
+import { agentBackend, haystackConnection, makeHaystackAgent, makeOrgAgent } from './agent-fixtures'
 import { AgentsPage } from './agents-page'
 
 const renderPage = (backend = agentBackend()) => {
@@ -134,6 +134,76 @@ describe('AgentsPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("Another admin changed this agent's URL meanwhile.")
   })
 
+  it("fills an agent's prices and saves a cache read price on its own", async () => {
+    const harness = renderPage(
+      agentBackend({ agents: [makeOrgAgent({ prices: { input: 2, output: 8, cacheRead: null } })] }),
+    )
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    expect(screen.getByLabelText('Input price')).toHaveValue('2')
+    expect(screen.getByLabelText('Output price')).toHaveValue('8')
+    expect(screen.getByLabelText('Cache read price')).toHaveValue('')
+    expect(screen.getByLabelText('Cache read price')).toHaveAccessibleDescription(/bill cache reads at the input price/)
+
+    fireEvent.change(screen.getByLabelText('Cache read price'), { target: { value: '0.2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await flush()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toMatchObject([
+      { body: { prices: { input: 2, output: 8, cacheRead: 0.2 } } },
+    ])
+  })
+
+  it.each(['1,5', '1x5', 'abc', '1e', '-1'])('keeps %s as typed and sends nothing', async (text) => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: text } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '6' } })
+
+    expect(screen.getByLabelText('Input price')).toHaveValue(text)
+    expect(screen.getByText(/Enter input and output prices/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.submit(screen.getByLabelText('Input price').closest('form')!)
+    await flush()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([])
+  })
+
+  it('states the largest price and ties the error to all three inputs', async () => {
+    renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1000000.01' } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '5' } })
+    const alert = screen.getByText(/Enter input and output prices/)
+    expect(alert).toHaveTextContent('from 0 to 1,000,000')
+    expect(alert).toHaveTextContent('Enter 0 to make a price free.')
+    for (const label of ['Input price', 'Output price']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-describedby', alert.id)
+    }
+    const cacheRead = screen.getByLabelText('Cache read price')
+    expect(cacheRead).toHaveAttribute('aria-invalid', 'true')
+    expect(cacheRead).toHaveAccessibleDescription(
+      `${alert.textContent} Leave this blank to bill cache reads at the input price.`,
+    )
+  })
+
+  it('shows an error and blocks Save while only one price is filled', async () => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    expect(screen.queryByText(/Enter input and output prices/)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1' } })
+    expect(screen.getByText(/Enter input and output prices/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([])
+  })
+
   it('asks before taking a saved group off an agent, and removes it only once saved', async () => {
     const harness = renderPage()
     await flush()
@@ -192,5 +262,80 @@ describe('AgentsPage', () => {
       expect.objectContaining({ path: 'admin/policies', body: { builtin_agent_allowed: false } }),
     ])
     expect(screen.queryByRole('button', { name: 'Thunderbolt' })).toBeNull()
+  })
+
+  it('registers a Haystack pipeline on a Haystack connection, with no URL or prices', async () => {
+    const harness = renderPage(agentBackend({ agents: [] }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Register Agent' }))
+    await flush()
+    expect(screen.getByLabelText('ACP URL')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Haystack pipeline' }))
+    await flush()
+    expect(screen.queryByLabelText('ACP URL')).toBeNull()
+    expect(screen.queryByLabelText('Input price')).toBeNull()
+
+    const picker = screen.getByRole('combobox', { name: 'Connection' })
+    fireEvent.pointerDown(picker, { button: 0, pointerId: 1 })
+    fireEvent.click(picker)
+    const workspace = await screen.findByRole('option', { name: 'Docs workspace' })
+    fireEvent.pointerUp(workspace, { button: 0, pointerId: 1 })
+    fireEvent.click(workspace)
+    await flush()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'HR Docs' } })
+    fireEvent.change(screen.getByLabelText('Pipeline name'), { target: { value: 'hr-rag' } })
+    fireEvent.change(screen.getByLabelText('Pipeline ID'), { target: { value: 'p-1' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Accepts files' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Register agent' }).at(-1)!)
+    await flush()
+
+    expect(harness.requests.filter((request) => request.method === 'POST')).toMatchObject([
+      {
+        path: 'admin/org-agents',
+        body: {
+          name: 'HR Docs',
+          category: 'sealed',
+          grants: [],
+          haystack: { connectionId: 'conn-haystack', pipelineName: 'hr-rag', pipelineId: 'p-1', files: true },
+        },
+      },
+    ])
+  })
+
+  it('opens a saved pipeline with its connection selected and no prices', async () => {
+    renderPage(agentBackend({ agents: [makeHaystackAgent()] }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'HR Docs' }))
+    await flush()
+    expect(screen.queryByRole('radio', { name: 'Haystack pipeline' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Connection' })).toHaveTextContent('Docs workspace')
+    expect(screen.getByLabelText('Pipeline name')).toHaveValue('hr-rag')
+    expect(screen.queryByLabelText('ACP URL')).toBeNull()
+    expect(screen.queryByLabelText('Input price')).toBeNull()
+  })
+
+  it('marks a saved pipeline whose connection was removed as unavailable', async () => {
+    renderPage(
+      agentBackend({
+        agents: [makeHaystackAgent({ haystack: { ...makeHaystackAgent().haystack!, connectionId: 'conn-gone' } })],
+      }),
+    )
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'HR Docs' }))
+    await flush()
+    expect(screen.getByRole('combobox', { name: 'Connection' })).toHaveTextContent('Unavailable connection')
+  })
+
+  it('marks a saved pipeline whose connection is turned off as unavailable', async () => {
+    const backend = agentBackend({ agents: [makeHaystackAgent()] })
+    renderPage((request) =>
+      request.method === 'GET' && request.path === 'admin/org-connections'
+        ? { body: { items: [{ ...haystackConnection, enabled: false }] } }
+        : backend(request),
+    )
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'HR Docs' }))
+    await flush()
+    expect(screen.getByRole('combobox', { name: 'Connection' })).toHaveTextContent('Unavailable connection')
   })
 })

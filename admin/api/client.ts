@@ -9,15 +9,17 @@ import type {
   AdminConnectionDetail,
   AdminErrorBody,
   AdminErrorCode,
+  AdminGroup,
+  AdminGroupMember,
   AdminMember,
   AdminMemberWithWarning,
-  BreakGlassWarning,
   AssignableRole,
   AuditEvent,
   AuditEventPage,
   AuditEventQuery,
   BlockMemberBody,
   BreakGlassStatus,
+  BreakGlassWarning,
   CreateGroupBody,
   CreateInvitationBody,
   CreateScimConnectionBody,
@@ -32,22 +34,33 @@ import type {
   ListLinkReviewsQuery,
   ListMembersQuery,
   ListWaitlistQuery,
-  AdminGroup,
-  AdminGroupMember,
   OrgDomain,
   Page,
   PageQuery,
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
   ScimGroup,
-  WaitlistRequest,
+  SetMemberUsageLimitsBody,
+  SetUsageLimitBody,
   UpdateGroupBody,
   UpdateMemberBody,
   UpdateSsoConnectionBody,
+  UsageEvent,
+  UsageEventPage,
+  UsageEventQuery,
+  UsageLimitPage,
+  UsageLimitQuery,
+  UsageLimitView,
+  UsageMemberPage,
+  UsageMemberQuery,
+  UsageMemberRow,
+  UsageQuery,
+  UsageReport,
+  UsageTotals,
+  WaitlistRequest,
 } from '@shared/admin-api'
 import { createOrgAgentsApi } from './org-agents'
 import { createOrgConnectionsApi } from './org-connections'
-import { createOrgDeploymentAgentsApi } from './org-deployment-agents'
 import { createOrgMcpServersApi } from './org-mcp-servers'
 import { createOrgModelsApi } from './org-models'
 import { createOrgPoliciesApi } from './org-policies'
@@ -268,13 +281,38 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
+    usage: {
+      events: async (query: UsageEventQuery = {}): Promise<Page<UsageEvent>> => {
+        const { events, nextCursor } = await read<UsageEventPage>(
+          http.get('admin/usage-events', { searchParams: query }),
+        )
+        return { items: events, nextCursor }
+      },
+      totals: (query: UsageQuery = {}) => read<UsageTotals>(http.get('admin/usage-totals', { searchParams: query })),
+      report: (query: UsageQuery = {}) => read<UsageReport>(http.get('admin/usage-report', { searchParams: query })),
+      members: async (query: UsageMemberQuery = {}): Promise<Page<UsageMemberRow>> => {
+        const { members, nextCursor } = await read<UsageMemberPage>(
+          http.get('admin/usage-members', { searchParams: query }),
+        )
+        return { items: members, nextCursor }
+      },
+    },
+    usageLimits: {
+      list: async (query: UsageLimitQuery = {}): Promise<Page<UsageLimitView>> => {
+        const { limits, nextCursor } = await read<UsageLimitPage>(
+          http.get('admin/usage-limits', { searchParams: { ...query, userIds: query.userIds?.join(',') } }),
+        )
+        return { items: limits, nextCursor }
+      },
+      set: (body: SetUsageLimitBody) => send(http.put('admin/usage-limits', { json: body })),
+      setMembers: (body: SetMemberUsageLimitsBody) => send(http.put('admin/usage-limits/members', { json: body })),
+    },
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgConnections: createOrgConnectionsApi(http, helpers),
     orgMcpServers: createOrgMcpServersApi(http, helpers),
     orgModels: createOrgModelsApi(http, helpers),
     orgSkills: createOrgSkillsApi(http, helpers),
     orgAgents: createOrgAgentsApi(http, helpers),
-    orgDeploymentAgents: createOrgDeploymentAgentsApi(http, helpers),
   }
 }
 

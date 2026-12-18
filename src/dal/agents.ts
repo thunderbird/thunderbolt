@@ -149,10 +149,17 @@ export const useAllAgents = (): Agent[] => {
  * instead. A custom agent must be enabled and not soft-deleted, a system agent
  * must still be listed by discovery, and an org agent by the org's last
  * answer. The built-in agent has no row.
+ *
+ * An admin's agent is reached only through the backend's org agent route, as `managed-acp`. A copy
+ * stored as anything else carries the agent's real URL, so it stays unavailable until the next refresh
+ * replaces it; promoting its type would send the member's bearer to that URL.
  */
 export const isAgentActive = async (db: AnyDrizzleDatabase, agent: Agent): Promise<boolean> => {
   if (agent.type === 'built-in') {
     return true
+  }
+  if (isOrgAgent(agent) && agent.type !== 'managed-acp') {
+    return false
   }
   if (isOrgAgent(agent)) {
     return (await getOrgAgentCategory(db, agent.id)) !== null

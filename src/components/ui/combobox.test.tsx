@@ -151,6 +151,47 @@ describe('Combobox', () => {
     })
   })
 
+  describe('footer', () => {
+    it('renders under the list without becoming an option for the keyboard', () => {
+      const onLoadMore = mock()
+      const onToggleItem = mock()
+      render(
+        <Combobox
+          items={mockItems.slice(0, 1)}
+          onToggleItem={onToggleItem}
+          open={true}
+          onOpenChange={() => {}}
+          footer={
+            <button type="button" onClick={onLoadMore}>
+              Load more
+            </button>
+          }
+        />,
+      )
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Apple'])
+
+      // The only option stays highlighted however far the arrow moves, so Enter picks it, never the footer.
+      const search = screen.getByPlaceholderText('Search…')
+      fireEvent.keyDown(search, { key: 'ArrowDown' })
+      fireEvent.keyDown(search, { key: 'ArrowDown' })
+      fireEvent.keyDown(search, { key: 'Enter' })
+      expect(onToggleItem.mock.calls).toEqual([['apple']])
+      expect(onLoadMore).not.toHaveBeenCalled()
+
+      // Enter on the footer button must not reach the list and pick the highlighted option.
+      const footerButton = screen.getByRole('button', { name: 'Load more' })
+      fireEvent.keyDown(footerButton, { key: 'Enter' })
+      expect(onToggleItem).toHaveBeenCalledTimes(1)
+
+      footerButton.focus()
+      fireEvent.click(footerButton)
+      expect(onLoadMore).toHaveBeenCalledTimes(1)
+      expect(onToggleItem).toHaveBeenCalledTimes(1)
+      // The button may disable or unmount next, so focus goes back to the search and the arrows keep working.
+      expect(document.activeElement).toBe(search)
+    })
+  })
+
   describe('item features', () => {
     it('renders item descriptions', () => {
       render(<Combobox items={mockItems} onValueChange={() => {}} open={true} onOpenChange={() => {}} />)

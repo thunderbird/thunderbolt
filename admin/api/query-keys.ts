@@ -2,7 +2,15 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AuditEventQuery, ListInvitationsQuery, ListLinkReviewsQuery, ListWaitlistQuery } from '@shared/admin-api'
+import type {
+  AuditEventQuery,
+  ListInvitationsQuery,
+  ListLinkReviewsQuery,
+  ListWaitlistQuery,
+  UsageLimitQuery,
+  UsageMemberQuery,
+  UsageQuery,
+} from '@shared/admin-api'
 
 /**
  * TanStack Query keys for every admin read. All of them start with `['admin']`, so one
@@ -55,6 +63,15 @@ export const adminQueryKeys = {
     list: (query: AuditEventQuery) => ['admin', 'audit-events', 'list', query] as const,
     detail: (eventId: string) => ['admin', 'audit-events', 'detail', eventId] as const,
   },
+  usage: {
+    /** The prefix of every usage read, limits included, so a limit change can invalidate them all at once. */
+    all: ['admin', 'usage'] as const,
+    events: (query: UsageQuery) => ['admin', 'usage', 'events', query] as const,
+    totals: (query: UsageQuery) => ['admin', 'usage', 'totals', query] as const,
+    report: (query: UsageQuery) => ['admin', 'usage', 'report', query] as const,
+    members: (query: UsageMemberQuery) => ['admin', 'usage', 'members', query] as const,
+    limits: (query: UsageLimitQuery) => ['admin', 'usage', 'limits', query] as const,
+  },
   breakGlass: ['admin', 'break-glass'] as const,
   orgPolicies: ['admin', 'org-policies'] as const,
   orgConnections: {
@@ -80,8 +97,6 @@ export const adminQueryKeys = {
   orgSkills: {
     list: () => ['admin', 'org-skills', 'list'] as const,
   },
-  /** The deployment's Haystack pipelines, shown on the Haystack connection's panel. */
-  orgDeploymentAgents: ['admin', 'org-deployment-agents'] as const,
   orgAgents: {
     all: ['admin', 'org-agents'] as const,
     list: () => ['admin', 'org-agents', 'list'] as const,
@@ -90,8 +105,6 @@ export const adminQueryKeys = {
   orgGrants: {
     all: ['admin', 'org-grants'] as const,
     forMember: (userId: string) => ['admin', 'org-grants', 'member', userId] as const,
-    /** What every member reaches before any group, for the invite form. */
-    openAccess: ['admin', 'org-grants', 'open-access'] as const,
     forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,
     /** Every SCIM group's grants on one connection, read in one request. */
     forConnection: (identityConnectionId: string) =>

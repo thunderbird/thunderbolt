@@ -409,9 +409,12 @@ export const useMembersPageState = () => {
     listError,
     /** The error of a shown kind's list, apart from the break-glass read. */
     segmentError,
-    /** Reads every shown kind's list again, for the error state's Try again. */
+    /** Reads every shown kind's list again, and the break-glass read if it failed, for the error state's Try again. */
     refetchLists: () => {
       segments.forEach((segment) => segment.list.refetch())
+      if (breakGlass.error) {
+        breakGlass.refetch()
+      }
     },
     selectedMemberId,
     selectedInvitation,

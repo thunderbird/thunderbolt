@@ -327,12 +327,33 @@ msgstr ""
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "{agent} stops working."
+msgstr ""
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "{agentName} can't take attachments. Remove the attached files to send."
 msgstr "{agentName} は添付ファイルを受け付けません。送信するには添付ファイルを削除してください。"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "{amount} / month"
+#~ msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "{amount} a month"
+#~ msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "{amount} from {groupName}"
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "{amount} per month"
 msgstr ""
 
 #: src/settings/voice.tsx
@@ -449,6 +470,18 @@ msgid "One skill references this. If you disable it, that skill may no longer re
 msgid_plural "# skills reference this. If you disable it, they may no longer resolve."
 msgstr[0] "# 件のスキルがこれを参照しています。無効にすると、それらのスキルが解決できなくなる可能性があります。"
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "{count} of {max} picked"
+msgstr ""
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "{count} of {max} picked. That is the most you can set at once."
+msgstr ""
+
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "{date}: {cost}"
+msgstr ""
+
 #: src/components/ui/calendar.tsx
 msgid "{day}, selected"
 msgstr ""
@@ -510,6 +543,22 @@ msgstr "{kindLabel}: {title}"
 msgid "# chart or picture not shown in full"
 msgid_plural "# charts or pictures not shown in full"
 msgstr[0] "全体を表示できないグラフまたは画像 # 個"
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "{limit} a month, set by the {group} group."
+#~ msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "{limit} a month, set on this member."
+#~ msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "{limit} per month, set by the {group} group."
+msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "{limit} per month, set on this member."
+msgstr ""
 
 #. js-lingui:icu=%7BlocalAdminCount%2C+plural%2C+one+%7B%23+admin+can+sign+in+without+your+identity+provider%7D+other+%7B%23+admins+can+sign+in+without+your+identity+provider%7D%7D&pluralize_on=localAdminCount
 #: admin/screens/break-glass/break-glass-page.tsx
@@ -639,6 +688,14 @@ msgid_plural "# saved keys didn't match their connections and weren't imported."
 msgstr[0] ""
 msgstr[1] ""
 
+#: admin/components/usage-limit-meter.tsx
+msgid "{spent} of {limit}"
+msgstr ""
+
+#: admin/screens/usage/usage-period-menu.tsx
+#~ msgid "{start} – {end}"
+#~ msgstr ""
+
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
 msgstr ""
@@ -662,6 +719,13 @@ msgstr ""
 #~ msgid "Imported # row. The app may take a moment to reflect new chats."
 #~ msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
 #~ msgstr[0] "# 行をインポートしました。新しいチャットが反映されるまで少し時間がかかる場合があります。"
+
+#. js-lingui:icu=%7Bturns%2C+plural%2C+one+%7B%23+turn%7D+other+%7B%23+turns%7D%7D&pluralize_on=turns
+#: admin/screens/usage/usage-member-list.tsx
+msgid "# turn"
+msgid_plural "# turns"
+msgstr[0] ""
+msgstr[1] ""
 
 #. js-lingui:icu=%7BundrawnPictures%2C+plural%2C+one+%7B%23+picture+the+preview+does+not+draw%7D+other+%7B%23+pictures+the+preview+does+not+draw%7D%7D&pluralize_on=undrawnPictures
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -705,6 +769,20 @@ msgstr "⚠ このエクスポートは別のアカウント（{importSourceEmai
 msgid "3-D chart"
 msgstr "3-D グラフ"
 
+#: admin/screens/usage/usage-custom-range.tsx
+msgid "30 days ago"
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "5-hour limit used"
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "7-day limit used"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "A built-in skill already uses this slug or name. Choose another one."
 msgstr ""
@@ -734,6 +812,10 @@ msgstr ""
 msgid "A connection with this provider ID already exists."
 msgstr ""
 
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "A custom amount replaces the {replacedGroup} limit."
+msgstr ""
+
 #: src/components/device-approval.tsx
 msgid "A device wants to sign in to your account as the Thunderbolt CLI. Only approve if you just started this from your own terminal."
 msgstr "デバイスが Thunderbolt CLI としてアカウントにサインインしようとしています。ご自身がターミナルで開始した場合のみ承認してください。"
@@ -749,6 +831,10 @@ msgstr "会話をつなげる"
 #: admin/screens/members/email-code-sign-in.tsx
 #~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
 #~ msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+msgstr ""
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "A new 24-word recovery phrase will be generated and shown to you once. Your current phrase will stop working immediately. Your synced data is unaffected. To continue, we’ll email you a verification code."
@@ -825,6 +911,10 @@ msgstr ""
 msgid "Accepts connections from your devices"
 msgstr "お使いのデバイスからの接続を受け付けます"
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Accepts files"
+msgstr ""
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Accepts images"
 msgstr ""
@@ -852,6 +942,10 @@ msgstr "アカウントを削除しました"
 #: src/components/sidebar-footer.tsx
 msgid "Account menu"
 msgstr "アカウントメニュー"
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "ACP server address"
+msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "ACP URL"
@@ -1017,9 +1111,9 @@ msgstr "MCP サーバーを追加"
 msgid "Add member"
 msgstr ""
 
-#: admin/screens/groups/group-panel.tsx
-#~ msgid "Add members"
-#~ msgstr ""
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Add members"
+msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 #~ msgid "Add model"
@@ -1189,6 +1283,8 @@ msgid "Advanced (JSON)"
 msgstr "詳細設定（JSON）"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/usage/usage-event-list.tsx
+#: admin/screens/usage/usage-source-table.tsx
 msgid "Agent"
 msgstr ""
 
@@ -1212,6 +1308,10 @@ msgstr ""
 msgid "Agent deleted"
 msgstr ""
 
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Agent or model"
+msgstr ""
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr ""
@@ -1224,6 +1324,10 @@ msgstr ""
 msgid "Agent settings"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Agent source"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Agent updated"
 msgstr ""
@@ -1233,6 +1337,7 @@ msgstr ""
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/connections/new-connection-picker.tsx
 msgid "Agents"
 msgstr "エージェント"
 
@@ -1498,6 +1603,10 @@ msgstr "アプリのバージョン"
 #: src/projects/project-form.tsx
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "このプロジェクトのすべてのチャットに適用されます。"
+
+#: admin/screens/groups/group-view-panel.tsx
+msgid "Applies to each member without a limit of their own. A member in several groups gets the highest."
+msgstr ""
 
 #: admin/screens/members/invitation-apply-dialog.tsx
 #: admin/screens/members/member-actions.tsx
@@ -1848,6 +1957,10 @@ msgstr "組み込みモデルは編集・削除できません"
 msgid "Built-in skill · Read-only"
 msgstr "組み込みスキル · 読み取り専用"
 
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "By agent and model"
+msgstr ""
+
 #: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "続行すると、<0>利用規約</0>と<1>プライバシーポリシー</1>に同意したものとみなされます。"
@@ -1895,6 +2008,7 @@ msgid "Can't reach the admin server. Connect to your organization's private netw
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -2127,6 +2241,10 @@ msgstr "確認中…"
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Choose a connection"
+msgstr ""
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Choose a Haystack connection"
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
@@ -2813,6 +2931,7 @@ msgstr "新しいデバイスに接続しています…"
 msgid "Connecting…"
 msgstr "接続しています…"
 
+#: admin/screens/agents/agent-haystack-fields.tsx
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -3125,6 +3244,15 @@ msgstr "クリップボードにコピー"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "URL をコピー"
+
+#: admin/screens/usage/daily-cost-chart.tsx
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Cost"
+msgstr ""
+
+#: admin/screens/usage/usage-member-list.tsx
+msgid "Cost in period"
+msgstr ""
 
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
@@ -3697,6 +3825,15 @@ msgstr "カスタム"
 msgid "Custom — OpenAI-compatible endpoint"
 msgstr "カスタム — OpenAI 互換エンドポイント"
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Custom amount"
+msgstr ""
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Custom range…"
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Custom URL"
@@ -3718,6 +3855,15 @@ msgstr "カスタマイズしたモデル"
 msgid "Daily Brief"
 msgstr "デイリーブリーフ"
 
+#: admin/screens/usage/daily-cost-chart.tsx
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Daily cost"
+msgstr ""
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "Daily cost by agent"
+msgstr ""
+
 #: src/skills/skill-form.tsx
 msgid "daily-brief"
 msgstr "daily-brief"
@@ -3737,6 +3883,10 @@ msgstr "データ"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "データはお使いのデバイスに安全に保存されます。"
+
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "Day"
+msgstr ""
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
@@ -3979,8 +4129,8 @@ msgid "Denying…"
 msgstr "拒否しています…"
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Deployment agent · {host}"
-msgstr ""
+#~ msgid "Deployment agent · {host}"
+#~ msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Depositing rime fog"
@@ -4281,6 +4431,10 @@ msgstr "完了"
 msgid "Doughnut chart"
 msgstr "ドーナツグラフ"
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Down {change} from the previous period"
+msgstr ""
+
 #: src/components/download-app-banner-mobile.tsx
 #: src/components/update-notification.tsx
 #: src/widgets/document-result/document-preview-frame.tsx
@@ -4357,8 +4511,16 @@ msgstr "例: gpt-4-turbo-preview"
 msgid "e.g., llama3.3"
 msgstr ""
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Each member then follows their group's limit, or has none."
+msgstr ""
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Each person needs a SCIM record before their first sign-in."
+msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Each turn's time, agent or model, tokens and cost. Usage records never include prompts or replies."
 msgstr ""
 
 #: src/components/sign-in/sign-in-email-step.tsx
@@ -4374,6 +4536,7 @@ msgstr ""
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
 #: src/projects/project-action-menu-items.tsx
@@ -4404,6 +4567,10 @@ msgstr "ファイルを編集"
 #: admin/screens/groups/group-form-panel.tsx
 msgid "Edit Group"
 msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "Edit limit"
+#~ msgstr ""
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
@@ -4437,6 +4604,10 @@ msgstr "スキルを編集"
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "スキルを編集"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Edit the limit of {name}"
+msgstr ""
 
 #: src/components/chat/created-file-card.tsx
 msgid "Edited"
@@ -4616,6 +4787,11 @@ msgstr "wss:// または ws:// の URL、あるいは iroh チケットを入力
 msgid "Enter a wss:// URL. Organization agents can't use iroh."
 msgstr ""
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Enter an amount from {minimum} to {maximum}, with at most two decimals."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Enter an API key for this provider."
 msgstr ""
@@ -4623,6 +4799,10 @@ msgstr ""
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "保存する前に接続をテストするには、API キーを入力してください。"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+msgstr ""
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
@@ -5024,6 +5204,7 @@ msgstr "食べ物と飲み物"
 #~ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-custom-range.tsx
 msgid "From"
 msgstr ""
 
@@ -5032,8 +5213,16 @@ msgstr ""
 msgid "From {0}"
 msgstr ""
 
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "From {groupName}"
+msgstr ""
+
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From {groupName} in {connectionName}"
+#~ msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "From {groupName}: {amount}"
 #~ msgstr ""
 
 #: admin/components/agent-access-summary.tsx
@@ -5122,6 +5311,10 @@ msgstr ""
 msgid "Give members the built-in assistant."
 msgstr ""
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Give several members the same monthly usage limit at once."
+msgstr ""
+
 #: src/widgets/connect-integration/widget.tsx
 msgid "Gmail & Calendar"
 msgstr "Gmail とカレンダー"
@@ -5182,6 +5375,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Group deleted"
+msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Group limits"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
@@ -5247,9 +5444,13 @@ msgstr ""
 msgid "Having a problem with this chat?"
 msgstr ""
 
-#: admin/screens/org-connections/org-connections-page.tsx
-msgid "Haystack pipelines stop."
+#: admin/screens/agents/agent-editor.tsx
+msgid "Haystack pipeline"
 msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+#~ msgid "Haystack pipelines stop."
+#~ msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
@@ -5285,8 +5486,8 @@ msgid "Helps the agent decide when to use this skill. Be specific about when it 
 msgstr "このスキルをいつ使うかをエージェントが判断する助けになります。どんなときに当てはまるかを具体的に記述してください。"
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
-msgstr ""
+#~ msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+#~ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Hide QR"
@@ -5326,6 +5527,10 @@ msgstr ""
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "http://localhost:8099"
+msgstr ""
+
+#: src/settings/connections/provider-connection-form.tsx
+msgid "https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>"
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
@@ -5552,6 +5757,15 @@ msgstr "入力"
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Input price"
+msgstr ""
+
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Input tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Input: {inputTokens}"
 msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
@@ -5802,7 +6016,11 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models return with it. Enter a key to use."
 msgstr ""
 
 #: admin/screens/members/members-page.tsx
@@ -5810,8 +6028,8 @@ msgid "Its name and groups never apply. The person who joined stays a member."
 msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its pipelines return with it. The key is optional."
-msgstr ""
+#~ msgid "Its pipelines return with it. The key is optional."
+#~ msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
@@ -5921,6 +6139,20 @@ msgstr ""
 msgid "Language"
 msgstr "言語"
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Last 30 days"
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Last 5 hours"
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Last 7 days"
+msgstr ""
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Last checked {lastChecked}"
 msgstr ""
@@ -5962,6 +6194,10 @@ msgstr ""
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "データをデバイスに残す"
+
+#: admin/screens/agents/agent-price-fields.tsx
+msgid "Leave this blank to bill cache reads at the input price."
+msgstr ""
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6017,6 +6253,16 @@ msgstr "弱い着氷性の雨"
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "ライトモード"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Limit reached"
+msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Limits"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Line chart"
@@ -6290,8 +6536,8 @@ msgid "Managed by {managedBy}"
 msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
-msgid "Managed by your deployment"
-msgstr ""
+#~ msgid "Managed by your deployment"
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Managed by your deployment — always available, no setup needed."
@@ -6353,6 +6599,7 @@ msgstr ""
 
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/usage/usage-member-list.tsx
 msgid "Member"
 msgstr ""
 
@@ -6362,6 +6609,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Member blocked"
+msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Member limits"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
@@ -6386,6 +6637,9 @@ msgstr ""
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/members/members-filters.tsx
 #: admin/screens/members/members-page.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage/usage-members-tab.tsx
+#: admin/screens/usage/usage-page.tsx
 msgid "Members"
 msgstr ""
 
@@ -6417,6 +6671,14 @@ msgstr ""
 #: admin/screens/org-models/org-model-visibility-labels.ts
 msgid "Members only"
 msgstr ""
+
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
+msgstr ""
+
+#: admin/screens/usage/usage-settings-tab.tsx
+#~ msgid "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
+#~ msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
@@ -6546,6 +6808,8 @@ msgstr "CSRF ステートがありません。認可をやり直してくださ�
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/usage-event-list.tsx
+#: admin/screens/usage/usage-source-table.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -6638,6 +6902,33 @@ msgstr "変更された項目"
 #: src/settings/models/model-detail.tsx
 msgid "Modified model"
 msgstr "変更されたモデル"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Month to date"
+msgstr ""
+
+#: admin/screens/usage/usage-member-list.tsx
+msgid "Month to date vs limit"
+msgstr ""
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-this-month.tsx
+msgid "Monthly limit"
+msgstr ""
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Monthly limit in dollars"
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Monthly limit used"
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Monthly usage limit"
+msgstr ""
 
 #: src/components/settings/detail-actions-menu.tsx
 #: src/layout/sidebar/chat-list-item.tsx
@@ -6843,6 +7134,10 @@ msgstr "新しいタブ"
 msgid "New Task"
 msgstr "新しいタスク"
 
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "New turns stop at the limit. It resets on {resetsOn}."
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Next"
 msgstr "次へ"
@@ -6870,6 +7165,10 @@ msgstr ""
 
 #: admin/components/break-glass-banner.tsx
 msgid "No admin can sign in without your identity provider"
+msgstr ""
+
+#: admin/screens/usage/usage-source-table.tsx
+msgid "No agent or model was used in this period."
 msgstr ""
 
 #: src/components/ui/agent-selector/agent-selector.tsx
@@ -6997,6 +7296,15 @@ msgstr ""
 msgid "No key. Members connect to this server directly."
 msgstr ""
 
+#: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "No limit"
+msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "No limits yet"
+msgstr ""
+
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "No links are waiting for review."
 #~ msgstr ""
@@ -7050,6 +7358,7 @@ msgstr ""
 #: admin/screens/audit-log/audit-actor-picker.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/members-page.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 msgid "No matching members."
 msgstr ""
 
@@ -7078,6 +7387,14 @@ msgstr "一致するスキルはありません"
 #: src/skills/skills-list.tsx
 msgid "No matching skills."
 msgstr "一致するスキルはありません。"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No matching usage."
+msgstr ""
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "No member used an agent or model in this period."
+msgstr ""
 
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "No members to add."
@@ -7126,6 +7443,10 @@ msgstr "モデルが返されませんでした（サーバーに到達できな
 
 #: src/settings/models/models-list.tsx
 msgid "No models yet"
+msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "No monthly limit applies to this member."
 msgstr ""
 
 #. placeholder {0}: group.name
@@ -7204,6 +7525,14 @@ msgstr "「{searchQuery}」に一致するタスクが見つかりません"
 #: src/tasks/index.tsx
 msgid "No tasks yet"
 msgstr "まだタスクはありません"
+
+#: admin/screens/usage/usage-members-tab.tsx
+msgid "No usage in this period"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No usage yet"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "No verification record was found. DNS changes can take a while to appear."
@@ -7344,6 +7673,10 @@ msgstr ""
 
 #: src/services/revoke-failure.ts
 msgid "Nothing was changed. The device was not revoked."
+msgstr ""
+
+#: admin/screens/usage/usage-custom-range.tsx
+msgid "Now"
 msgstr ""
 
 #: src/lib/mcp-auth/callback-validation.ts
@@ -7632,8 +7965,12 @@ msgid "Organization"
 msgstr ""
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
+msgid "Organization agent"
 msgstr ""
+
+#: src/components/settings/agents/agent-provenance.ts
+#~ msgid "Organization agent · {host}"
+#~ msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx
@@ -7764,9 +8101,26 @@ msgstr "Outlook とカレンダー"
 msgid "Output price"
 msgstr ""
 
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Output tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Output: {outputTokens}"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
 msgstr "曇り"
+
+#: admin/screens/usage-limits/usage-this-month.tsx
+msgid "Overrides the {groupName} group's limit"
+msgstr ""
+
+#: admin/screens/usage/usage-page.tsx
+msgid "Overview"
+msgstr ""
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
@@ -7820,6 +8174,14 @@ msgstr ""
 #~ msgid "Passkeys aren't available on this device."
 #~ msgstr ""
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Past month"
+msgstr ""
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Past year"
+msgstr ""
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
 msgstr "ペアリングコードを貼り付けるか、その QR 画像をアップロードして、このデバイスをピアツーピア ID に紐づけます。"
@@ -7870,6 +8232,10 @@ msgstr ""
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "People who joined through this domain stay members. Adding it again needs a new verification record."
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "per month"
 msgstr ""
 
 #: src/settings/account/delete-account-section.tsx
@@ -7951,9 +8317,17 @@ msgstr "ピン留めの上限（{maxPinnedSkills}）に達しました。先に�
 msgid "Pinned skill {label}"
 msgstr "ピン留めされたスキル {label}"
 
-#: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Pipelines"
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline ID"
 msgstr ""
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline name"
+msgstr ""
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+#~ msgid "Pipelines"
+#~ msgstr ""
 
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
@@ -8037,6 +8411,7 @@ msgstr ""
 msgid "Previous question"
 msgstr "前の質問"
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
 msgstr ""
@@ -8143,6 +8518,10 @@ msgstr "Web アプリでは、ブラウザーの CORS 制限を回避するた�
 msgid "Q3 planning"
 msgstr "第 3 四半期の計画"
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Quarter to date"
+msgstr ""
+
 #: src/widgets/ask/step-control.tsx
 msgid "Question {currentStep} of {totalSteps}"
 msgstr "{totalSteps}問中{currentStep}問目"
@@ -8154,6 +8533,10 @@ msgstr "終了"
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Radar chart"
 msgstr "レーダーチャート"
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "Ranked by cost in the period"
+msgstr ""
 
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/settings/memory-connections/memory-connection-status.tsx
@@ -8388,6 +8771,11 @@ msgstr "削除"
 msgid "Remove {0} from the group"
 msgstr ""
 
+#. placeholder {0}: member.label
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Remove {0} from the list"
+msgstr ""
+
 #. placeholder {0}: connection.name
 #. placeholder {0}: removing.name
 #: admin/screens/org-connections/org-connections-page.tsx
@@ -8517,6 +8905,10 @@ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the target type filter"
+msgstr ""
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Remove their own limit"
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
@@ -8654,6 +9046,10 @@ msgstr "ローカルデータベースをリセットしますか？"
 #: src/components/modification-indicator.tsx
 msgid "Reset to Default"
 msgstr "既定値に戻す"
+
+#: src/components/member-usage-summary.tsx
+#~ msgid "Resets on {resetDate}"
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Resetting…"
@@ -8901,6 +9297,10 @@ msgstr ""
 msgid "Safari"
 msgstr ""
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Same as the previous period"
+msgstr ""
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "SAML"
 msgstr ""
@@ -8920,6 +9320,8 @@ msgstr ""
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
@@ -9012,6 +9414,7 @@ msgstr ""
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -9183,6 +9586,7 @@ msgstr "OneDrive のファイルやドキュメントを検索して扱います
 
 #: admin/screens/audit-log/audit-actor-picker.tsx
 #: admin/screens/groups/group-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 msgid "Search by name or email"
 msgstr ""
 
@@ -9508,6 +9912,18 @@ msgstr ""
 msgid "Session revoked"
 msgstr ""
 
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Set a group limit"
+msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "Set a member limit"
+#~ msgstr ""
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "Set a monthly limit from a member's or a group's panel."
+#~ msgstr ""
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
 msgstr ""
@@ -9527,6 +9943,11 @@ msgstr "ダークに設定"
 #: src/search/commands/use-commands.ts
 msgid "Set Light"
 msgstr "ライトに設定"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Set member limits"
+msgstr ""
 
 #: src/components/onboarding/onboarding-passkey-step.tsx
 msgid "Set up a passkey"
@@ -9556,6 +9977,7 @@ msgstr "同期を設定"
 #~ msgid "Setting up…"
 #~ msgstr "設定しています…"
 
+#: admin/screens/usage/usage-page.tsx
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 msgid "Settings"
@@ -9658,6 +10080,10 @@ msgstr "{deviceName} の QR コードを表示"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
+msgstr ""
+
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "Show usage to members"
 msgstr ""
 
 #: src/tasks/index.tsx
@@ -10043,6 +10469,10 @@ msgstr ""
 msgid "Source repository"
 msgstr ""
 
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "Sources"
+msgstr ""
+
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Sparklines"
 msgstr "スパークライン"
@@ -10401,6 +10831,18 @@ msgstr ""
 msgid "The {recipient} team, for debugging. It's tied to your account — it isn't anonymous."
 msgstr ""
 
+#: src/components/member-usage-summary.tsx
+msgid "The 5-hour and 7-day limits free up as older use ages out."
+msgstr ""
+
+#: src/components/member-usage-summary.tsx
+msgid "The 5-hour limit frees up as older use ages out."
+msgstr ""
+
+#: src/components/member-usage-summary.tsx
+msgid "The 7-day limit frees up as older use ages out."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "The admin screens need a signed-in browser session, not a command-line sign-in."
 msgstr ""
@@ -10643,6 +11085,10 @@ msgstr "モデルの応答に時間がかかりすぎました。もう一度お
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model verification request failed. Please try again."
+msgstr ""
+
+#: src/components/member-usage-summary.tsx
+msgid "The monthly limit resets on {resetDate}."
 msgstr ""
 
 #: src/components/approve-device/approve-device-dialog.tsx
@@ -11033,8 +11479,8 @@ msgid "This deployment has no admin server configured."
 msgstr ""
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "This deployment has no pipelines."
-msgstr ""
+#~ msgid "This deployment has no pipelines."
+#~ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
@@ -11275,6 +11721,11 @@ msgstr ""
 
 #: src/components/chat/error-message.tsx
 msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+msgstr ""
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "This month"
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -11646,6 +12097,7 @@ msgid "Tinfoil web search failed. Check your connection and subscription, then t
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-custom-range.tsx
 msgid "To"
 msgstr ""
 
@@ -11736,6 +12188,22 @@ msgstr ""
 msgid "Tools"
 msgstr ""
 
+#: admin/screens/usage/usage-overview.tsx
+msgid "Top members"
+msgstr ""
+
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Total"
+msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Total cost"
+msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Totals"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr ""
@@ -11761,6 +12229,7 @@ msgid "Trusted devices"
 msgstr "信頼済みのデバイス"
 
 #: admin/components/list-error-state.tsx
+#: admin/screens/usage/usage-query-error.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11837,6 +12306,16 @@ msgstr "テレメトリーを無効にすると、すべてのプレビュー機
 #~ msgid "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 #~ msgstr ""
 
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Turns"
+msgstr ""
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Turns ({count})"
+msgstr ""
+
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Type"
 msgstr ""
@@ -11855,6 +12334,10 @@ msgstr "天気予報を読み込めませんでした。"
 
 #: admin/screens/identity-providers/sync-errors-section.tsx
 msgid "Unauthenticated requests aren't listed."
+msgstr ""
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Unavailable connection"
 msgstr ""
 
 #: admin/screens/members/member-actions.tsx
@@ -11918,6 +12401,10 @@ msgstr "無題のチャット"
 #: admin/screens/domains/domain-status-badge.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Unverified"
+msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Up {change} from the previous period"
 msgstr ""
 
 #: src/components/chat/chat-ui-greeting.ts
@@ -12035,6 +12522,42 @@ msgstr "カスタムプロバイダーには URL が必要です"
 msgid "URL is required for this provider"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/usage-limits/usage-this-month.tsx
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage"
+msgstr ""
+
+#: admin/screens/groups/group-view-panel.tsx
+msgid "Usage limit"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Usage limit changed"
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Usage limit for {name}"
+msgstr ""
+
+#. placeholder {0}: current.label
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Usage limit for {name}: {0}"
+msgstr ""
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "Usage limit for {name}: {label}"
+#~ msgstr ""
+
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage sections"
+msgstr ""
+
+#: admin/screens/usage-limits/usage-this-month.tsx
+#~ msgid "Usage this month"
+#~ msgstr ""
+
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "USD per 1M tokens"
@@ -12080,6 +12603,10 @@ msgstr ""
 msgid "Use API Key instead"
 msgstr ""
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Use at most 3 decimal places. A finer price can't be stored exactly."
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Use Cloud Proxy"
 msgstr "クラウドプロキシを使用"
@@ -12092,6 +12619,10 @@ msgstr "代わりにコードを使う"
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Use fingerprint instead"
 msgstr "代わりにフィンガープリントを使う"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Use group limit ({amount})"
+msgstr ""
 
 #: src/lib/mcp-url-validation.ts
 msgid "Use https:// (http is only allowed for localhost or a local network)"
@@ -12284,6 +12815,10 @@ msgstr "バージョン {updateVersion} が利用できます。インストー�
 msgid "Vibrate on tap"
 msgstr "タップ時に振動"
 
+#: admin/screens/usage/usage-overview.tsx
+msgid "View all members"
+msgstr ""
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "View and manage your schedule; create + reschedule events."
 msgstr "予定の表示と管理、イベントの作成と再スケジュールを行います。"
@@ -12311,6 +12846,10 @@ msgstr "引用を見る"
 #: src/components/context-usage/compaction-notice.tsx
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "View summary"
+msgstr ""
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "View usage"
 msgstr ""
 
 #: src/components/onboarding/onboarding-auth-step.tsx
@@ -12597,8 +13136,8 @@ msgid "Work email"
 msgstr "仕事用のメールアドレス"
 
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
-msgid "Workspace"
-msgstr ""
+#~ msgid "Workspace"
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Would you like to change the language to {suggestedLanguageLabel}?"
@@ -12619,6 +13158,10 @@ msgstr "この 24 語を順番どおりに書き留めて、安全な場所に�
 #: src/components/settings/agents/add-custom-agent-form.tsx
 msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws または iroh チケットを貼り付け"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Year to date"
+msgstr ""
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"
@@ -12767,6 +13310,10 @@ msgstr "現在の 5 時間枠の AI 利用上限に達しました。しばら�
 #: src/components/chat/error-message.tsx
 msgid "You've reached your AI usage limit for the current 7-day window. Try again later."
 msgstr "現在の 7 日間枠の AI 利用上限に達しました。しばらくしてから再試行してください。"
+
+#: src/components/chat/error-message.tsx
+msgid "You've reached your monthly usage limit. It resets on {resetDate}. Ask your admin if you need more."
+msgstr ""
 
 #: src/lib/sso-error-messages.ts
 msgid "Your access to {appName} has been blocked. Ask your administrator for help."
@@ -13053,6 +13600,14 @@ msgstr ""
 #: src/lib/tinfoil-auth.ts
 msgid "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."
 msgstr ""
+
+#: src/components/member-usage-summary.tsx
+msgid "Your usage"
+msgstr ""
+
+#: src/components/member-usage-summary.tsx
+#~ msgid "Your usage this month"
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Zero Logs"

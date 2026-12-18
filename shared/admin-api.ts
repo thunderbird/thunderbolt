@@ -587,6 +587,7 @@ export const auditActions = [
   'org_resource_grant.created',
   'org_resource_grant.deleted',
   'org_resource.access_denied',
+  'usage_limit.updated',
   // Audit administration
   'audit.read_bulk',
   'audit.exported',
@@ -656,3 +657,112 @@ export type AuditEventQuery = PageQuery & {
    */
   qActions?: AuditAction[]
 }
+
+// Usage
+
+/** One metered turn: an org agent's or a managed model's. */
+export type UsageEvent = {
+  id: string
+  createdAt: Timestamp
+  member: { id: string; name: string; email: string }
+  /** The agent's name, even after it was removed, or its id when the row is gone; a model's id. */
+  source: { kind: 'agent' | 'model'; name: string }
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  /** Nano-dollars, as a string: the `bigint` column can outgrow a JS number. */
+  costNanoUsd: string
+}
+
+/** The wire shape of `GET /admin/usage-events`; the admin client returns it as a `Page`. */
+export type UsageEventPage = { events: UsageEvent[]; nextCursor: string | null }
+
+/**
+ * `from` and `to` are `YYYY-MM-DDTHH:MM:SS`, with up to six fractional digits, then `Z` or `±HH:MM`; anything else
+ * is a 422 `ORG_INVALID_REQUEST`. Without `to`, up to now; without `from`, the 30 days before `to`, or before now. A
+ * `cursor` keeps the first page's "now".
+ */
+export type UsageQuery = { userId?: string; from?: Timestamp; to?: Timestamp }
+
+export type UsageEventQuery = PageQuery & UsageQuery
+
+/** `GET /admin/usage-totals`: the sums over every page of the filter. */
+export type UsageTotals = { turns: number; inputTokens: number; outputTokens: number; costNanoUsd: string }
+
+/** One agent or model in a usage report. `key` stays the same across reports; `name` is what the events list shows. */
+export type UsageSourceSummary = {
+  key: string
+  kind: 'agent' | 'model'
+  name: string
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  costNanoUsd: string
+}
+
+/** `GET /admin/usage-report`: the filter's totals, the cost of the window just before it, and its cost per day. */
+export type UsageReport = {
+  totals: UsageTotals
+  /** The cost of the same-length window that ends where this one starts. */
+  previousCostNanoUsd: string
+  /** Every UTC day in the window, oldest first, days without usage included. `day` is `YYYY-MM-DD`. */
+  days: { day: string; costNanoUsd: string; bySource: { key: string; costNanoUsd: string }[] }[]
+  /** Highest cost first. */
+  sources: UsageSourceSummary[]
+}
+
+/** A member's own limit and the highest limit among their groups. The member's wins; see `effectiveMonthlyLimitCents`. */
+export type MemberUsageLimit = {
+  memberCents: number | null
+  group: { groupId: string; name: string; cents: number } | null
+}
+
+/** Managed inference spend in a rolling window, holds included as admission counts them, beside the window's limit. */
+export type RollingUsage = { spentNanoUsd: string; limitCents: number }
+
+/** One member's usage in the window, their spend this UTC month and their limits. */
+export type UsageMemberRow = {
+  member: { id: string; name: string; email: string }
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  costNanoUsd: string
+  /** Spend since the start of the current UTC month, whatever the window. Holds count, as enforcement counts them. */
+  monthToDateNanoUsd: string
+  limit: MemberUsageLimit
+  /** The last 5 hours, or null when no 5-hour limit applies. */
+  fiveHour: RollingUsage | null
+  /** The last 7 days, or null when no 7-day limit applies. */
+  sevenDay: RollingUsage | null
+}
+
+/**
+ * The wire shape of `GET /admin/usage-members`; the admin client returns it as a `Page`. Without `userId`, a page of
+ * the members with usage in the window, highest cost first; with it, that member alone, even without usage.
+ */
+export type UsageMemberPage = { members: UsageMemberRow[]; nextCursor: string | null }
+
+export type UsageMemberQuery = PageQuery & UsageQuery
+
+export type UsageLimitTargetView =
+  | { kind: 'member'; userId: string; name: string; email: string }
+  | { kind: 'group'; groupId: string; name: string; source: GroupSourceKind }
+
+export type UsageLimitView = { target: UsageLimitTargetView; monthlyLimitCents: number; updatedAt: Timestamp }
+
+/** The wire shape of `GET /admin/usage-limits`: a page of the limits an admin set, newest change first. */
+export type UsageLimitPage = { limits: UsageLimitView[]; nextCursor: string | null }
+
+/** `kind` keeps to member or group limits; `userIds` (at most `adminPageMaxSize`) to those members' limits. */
+export type UsageLimitQuery = PageQuery & { kind?: 'member' | 'group'; userIds?: string[] }
+
+export type UsageLimitTarget = { kind: 'member'; userId: string } | { kind: 'group'; groupId: string }
+
+/** `PUT /admin/usage-limits`: set a monthly limit in cents (1 to `usageLimitMaxCents`), or remove it with null. */
+export type SetUsageLimitBody = { target: UsageLimitTarget; monthlyLimitCents: number | null }
+
+/**
+ * `PUT /admin/usage-limits/members`: give 1 to `usageLimitBulkMaxMembers` members the same monthly limit, or remove
+ * each one's own limit with null. All or nothing: one id that is not a member refuses the whole change.
+ */
+export type SetMemberUsageLimitsBody = { userIds: string[]; monthlyLimitCents: number | null }

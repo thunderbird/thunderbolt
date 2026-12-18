@@ -19,7 +19,9 @@ import {
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Loader2 } from 'lucide-react'
+import { useFormatters } from '@/i18n/use-formatters'
+import { nextMonthStartDayUtc } from '@shared/usage-limits'
+import { AlertCircle, Loader2 } from 'lucide-react'
 import { memo } from 'react'
 
 const defaultChatErrorMessage = msg`Something went wrong. Please try again.`
@@ -39,7 +41,7 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,
   '7d': msg`You've reached your AI usage limit for the current 7-day window. Try again later.`,
-} satisfies Record<InferenceQuotaWindow, MessageDescriptor>
+} satisfies Record<Exclude<InferenceQuotaWindow, 'month'>, MessageDescriptor>
 
 const agentRunInProgressMessage = msg`The agent is still finishing your previous message. Try again in a minute.`
 const agentProviderUnavailableMessage = msg`This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.`
@@ -85,30 +87,44 @@ export const ErrorMessage = memo(
     onTurnOffTools,
     isTurningOffTools,
   }: ErrorMessageProps) => {
-    const { i18n } = useLingui()
+    const { i18n, t } = useLingui()
+    const formatters = useFormatters()
     const runInProgress = isAgentRunInProgressError(error)
     // A run still in progress is retried after a delay, so it is not shown as a rate limit.
     const rateLimited = isRateLimitError(error) && !runInProgress
     const inferenceQuotaWindow = getInferenceQuotaWindow(error)
 
+    const monthlyLimitMessage = () => {
+      const resetDate = formatters.date(nextMonthStartDayUtc(new Date()))
+      return t`You've reached your monthly usage limit. It resets on ${resetDate}. Ask your admin if you need more.`
+    }
+
     // Show rate limit message immediately — don't auto-retry since the server told us to slow down
+    if (rateLimited && inferenceQuotaWindow) {
+      // Red like the account menu's "Limit reached", so both surfaces agree.
+      return (
+        <div className="flex gap-3 px-4 py-3 rounded-xl border border-destructive/50 bg-card mr-auto w-full mt-2">
+          <AlertCircle className="mt-1 size-[var(--icon-size-sm)] shrink-0 text-destructive" aria-hidden />
+          <div className="space-y-1">
+            <p className="font-medium text-foreground text-[length:var(--font-size-body)]">
+              <Trans>AI usage limit reached</Trans>
+            </p>
+            <p className="text-foreground text-[length:var(--font-size-body)]">
+              {inferenceQuotaWindow === 'month'
+                ? monthlyLimitMessage()
+                : i18n._(inferenceQuotaMessages[inferenceQuotaWindow])}
+            </p>
+          </div>
+        </div>
+      )
+    }
+
     if (rateLimited) {
       return (
         <div className="px-4 py-3 rounded-2xl bg-warning/10 mr-auto w-full mt-2">
-          {inferenceQuotaWindow ? (
-            <div className="space-y-1">
-              <p className="font-medium text-foreground text-[length:var(--font-size-body)]">
-                <Trans>AI usage limit reached</Trans>
-              </p>
-              <p className="text-foreground text-[length:var(--font-size-body)]">
-                {i18n._(inferenceQuotaMessages[inferenceQuotaWindow])}
-              </p>
-            </div>
-          ) : (
-            <p className="text-warning/80 text-[length:var(--font-size-body)]">
-              <Trans>Too many requests. Please try again in a moment.</Trans>
-            </p>
-          )}
+          <p className="text-warning/80 text-[length:var(--font-size-body)]">
+            <Trans>Too many requests. Please try again in a moment.</Trans>
+          </p>
         </div>
       )
     }

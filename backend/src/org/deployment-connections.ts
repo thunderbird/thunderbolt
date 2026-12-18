@@ -18,15 +18,8 @@ import { isStoredOrgUrl } from './url'
 /** A deployment connection a caller can dial: its stored URL and the key bound to it. */
 export type DeploymentConnection = { id: string; url: string; key: string }
 
-/** Haystack's key is optional, and its workspace is part of the connection. */
-export type HaystackDeploymentConnection = { id: string; url: string; key: string | null; workspace: string }
-
-type ConnectionOf<P extends DeploymentProvider> = P extends 'haystack'
-  ? HaystackDeploymentConnection
-  : DeploymentConnection
-
 /** Reads one provider's live, enabled deployment connection, or null. */
-export type DeploymentConnectionReader = <P extends DeploymentProvider>(provider: P) => Promise<ConnectionOf<P> | null>
+export type DeploymentConnectionReader = (provider: DeploymentProvider) => Promise<DeploymentConnection | null>
 
 /** The live deployment connection of `provider`, on or off. */
 const liveDeploymentConnectionWhere = (provider: DeploymentProvider) =>
@@ -40,12 +33,11 @@ export type DeploymentConnectionLogger = { warn: (context: Record<string, unknow
  */
 export const createDeploymentConnectionReader =
   (database: Pick<QueryableDatabase, 'select'>, log?: DeploymentConnectionLogger): DeploymentConnectionReader =>
-  async <P extends DeploymentProvider>(provider: P) => {
+  async (provider: DeploymentProvider) => {
     const [row] = await database
       .select({
         id: orgProviderConnection.id,
         url: orgProviderConnection.url,
-        config: orgProviderConnection.config,
         value: orgSecret.value,
         boundUrl: orgSecret.boundUrl,
       })
@@ -63,11 +55,7 @@ export const createDeploymentConnectionReader =
         'The stored key is bound to another URL, so the connection reads as having no key',
       )
     }
-    if (provider === 'haystack') {
-      const { workspace } = row.config as { workspace?: string }
-      return { id: row.id, url: row.url, key, workspace: workspace ?? '' } as ConnectionOf<P>
-    }
-    return key === null ? null : ({ id: row.id, url: row.url, key } as ConnectionOf<P>)
+    return key === null ? null : { id: row.id, url: row.url, key }
   }
 
 /**

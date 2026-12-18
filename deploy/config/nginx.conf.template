@@ -17,6 +17,24 @@ map "$uri:$request_method" $exa_method_allowed {
     ~^/_exa/mcp:(GET|POST|DELETE)$ 1;
 }
 
+# Only the backend's WebSocket endpoints may upgrade. Everything else under /v1/ stays plain HTTP.
+map "$uri:$http_upgrade" $backend_upgrade {
+    default "";
+    "~*^/v1/(proxy|haystack|org/agents)/ws:websocket$" websocket;
+}
+
+# Empty for plain HTTP, so nginx sends no Connection header instead of its default "close".
+map $backend_upgrade $backend_connection {
+    default "";
+    websocket upgrade;
+}
+
+# A TLS proxy in front of this container says which scheme the browser used. Without one, it is ours.
+map $http_x_forwarded_proto $backend_forwarded_proto {
+    default $http_x_forwarded_proto;
+    "" $scheme;
+}
+
 server {
     listen 8080;
     root /usr/share/nginx/html;
@@ -58,13 +76,17 @@ server {
         proxy_set_header Host $proxy_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $backend_forwarded_proto;
+        # The backend builds the WebSocket URLs it hands out from this host and port, so it must be the public one.
+        # The app sends the member's credentials only to its own backend origin, so a forged Host cannot redirect them.
+        # nosemgrep: generic.nginx.security.request-host-used.request-host-used
+        proxy_set_header X-Forwarded-Host $http_host;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        # Connection set to empty (not nginx's default "close") for HTTP/1.1 keep-alive — pools
-        # upstream TCP connections, helps SSE streams. Upgrade header intentionally omitted —
-        # backend uses SSE, not WebSocket. If WebSocket is added later, scope proxy_set_header
-        # Upgrade tightly to expected protocols.
+        proxy_set_header Upgrade $backend_upgrade;
+        proxy_set_header Connection $backend_connection;
+        # Above the backend's 120 s idle timeout, so nginx never closes first: Bun pings an idle
+        # WebSocket only after about 100 s, past nginx's 60 s default.
+        proxy_read_timeout 150s;
     }
 
     # Fixed-target relay for browser search. Bodies remain EHBP-encrypted to the

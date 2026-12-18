@@ -40,14 +40,6 @@ export const orgRowToAgent = (row: OrgAgentRow): Agent => ({
 /** Whether `agent` is one the org gives the member: only those carry a category. */
 export const isOrgAgent = (agent: Pick<Agent, 'orgCategory'>) => agent.orgCategory !== undefined
 
-/** Whether `agent` is an org agent the deployment ships rather than one an admin registered. */
-export const isDeploymentOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'orgOrigin'>) =>
-  isOrgAgent(agent) && agent.orgOrigin === 'deployment'
-
-/** Whether `agent` is an org agent an admin registered, rather than one the deployment ships. */
-export const isAdminOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'orgOrigin'>) =>
-  isOrgAgent(agent) && !isDeploymentOrgAgent(agent)
-
 /** Live hook for the member's org agents, in visual order. */
 export const useOrgAgents = (): Agent[] => {
   const db = useDatabase()

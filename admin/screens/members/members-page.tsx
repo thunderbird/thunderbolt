@@ -34,6 +34,8 @@ import { InvitationBadge, LinkReviewBadge, MemberBadges, WaitlistBadge } from '.
 import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { MembersFiltersButton } from './members-filters'
+import { UsageQueryError } from '../usage/usage-query-error'
+import { highestGroupLimit, UsageLimitControl, useUsageLimits } from '../usage-limits'
 import { useMembersPageState } from './use-members-page-state'
 import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
@@ -77,6 +79,8 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
+  const loadedMemberIds = state.list.items.map((member) => member.userId)
+  const { limits, error: limitsError, retry: retryLimits } = useUsageLimits(loadedMemberIds)
   const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
@@ -218,6 +222,18 @@ export const MembersPage = () => {
       title={member.name || member.email}
       subtitle={member.name ? member.email : undefined}
       trailingIcon={<MemberBadges member={member} />}
+      trailing={
+        limits &&
+        limits.memberCents(member.userId) !== undefined && (
+          <UsageLimitControl
+            target={{ kind: 'member', userId: member.userId }}
+            name={member.name || member.email}
+            ownCents={limits.memberCents(member.userId) ?? null}
+            // As enforcement counts them: a member without access has no groups that apply.
+            groupLimit={member.access.allowed ? highestGroupLimit(member.groups, limits.groupCents) : null}
+          />
+        )
+      }
     />
   )
 
@@ -291,13 +307,20 @@ export const MembersPage = () => {
   const loadError = rows.rows.length === 0 ? state.segmentError : undefined
   // A failed empty list shows as the list's error state, so only the unblock error stays inline.
   const inlineError = loadError ? state.unblock.error : (state.listError ?? state.unblock.error)
+  // One failure, one Try again: the list's error state also re-reads the limits when they failed too.
+  const retryLists = () => {
+    state.refetchLists()
+    if (limitsError) {
+      retryLimits()
+    }
+  }
 
   const body = () => {
     if (state.isLoading) {
       return <ListSkeleton />
     }
     if (loadError) {
-      return <ListErrorState error={loadError} onRetry={state.refetchLists} />
+      return <ListErrorState error={loadError} onRetry={retryLists} />
     }
     if (rows.rows.length === 0) {
       return isNarrowed ? (
@@ -352,6 +375,7 @@ export const MembersPage = () => {
       >
         {state.noLocalAdmin && <BreakGlassBanner />}
         <InlineError error={inlineError} />
+        {limitsError && !loadError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}

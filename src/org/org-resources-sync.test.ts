@@ -34,6 +34,9 @@ const reply: OrgResourcesResponse = {
 
 const tables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
 
+/** One policies row per known policy. */
+const policyCount = Object.keys(orgPolicyDefaults).length
+
 const rowCounts = async () => Promise.all(tables.map(async (table) => (await getDb().select().from(table)).length))
 
 /** A client whose `org/resources` answers with `respond`. */
@@ -63,6 +66,7 @@ describe('fetchAndStoreOrgResources', () => {
       { id: 'personal_models_allowed', value: 'false' },
       { id: 'personal_agents_allowed', value: 'true' },
       { id: 'builtin_agent_allowed', value: 'true' },
+      { id: 'member_usage_visible', value: 'false' },
     ])
     expect(await db.select().from(orgMcpServersTable)).toEqual([
       { id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test/mcp', viaProxy: 1 },
@@ -90,7 +94,7 @@ describe('fetchAndStoreOrgResources', () => {
       agents: [{ ...reply.agents[0], id: 'agent-2', name: 'Writer' }],
     }
     expect((await store(json(empty))).status).toBe('stored')
-    expect(await rowCounts()).toEqual([3, 0, 0, 1])
+    expect(await rowCounts()).toEqual([policyCount, 0, 0, 1])
     expect((await getDb().select().from(orgAgentsTable)).map((agent) => agent.id)).toEqual(['agent-2'])
   })
 
@@ -106,7 +110,7 @@ describe('fetchAndStoreOrgResources', () => {
       await store(json(reply))
       expect((await store(() => Promise.reject(new TypeError('Failed to fetch')))).status).toBe('kept')
       expect((await store(json({}, 503))).status).toBe('kept')
-      expect(await rowCounts()).toEqual([3, 1, 1, 1])
+      expect(await rowCounts()).toEqual([policyCount, 1, 1, 1])
     } finally {
       warn.mockRestore()
     }
@@ -116,7 +120,7 @@ describe('fetchAndStoreOrgResources', () => {
     await store(json(reply))
     const notJson = () => Promise.resolve(new Response('<html>', { status: 200 }))
     await expect(store(notJson)).rejects.toBeInstanceOf(SyntaxError)
-    expect(await rowCounts()).toEqual([3, 1, 1, 1])
+    expect(await rowCounts()).toEqual([policyCount, 1, 1, 1])
   })
 
   it('writes nothing when the refresh was aborted before its reply landed', async () => {
@@ -181,6 +185,26 @@ describe('org agent wire identity', () => {
       // disposed, but its sessions stay.
       expect([await sessionOf('t1'), await sessionOf('t2'), await sessionOf('t3')]).toEqual([null, null, 'session-t3'])
       expect(dispose.mock.calls.map(([id]) => id).sort()).toEqual(['agent-1', 'agent-2', 'agent-3'])
+    } finally {
+      dispose.mockRestore()
+    }
+  })
+
+  it('resets an admin agent whose route URL changed, as the backend does when the admin moves it', async () => {
+    const routed = (rev: string) => ({
+      ...agentBase,
+      type: 'managed-acp' as const,
+      url: `wss://app.test/v1/org/agents/ws?agent=agent-1&rev=${rev}`,
+    })
+    const dispose = spyOn(adapterCache, 'disposeAdapter')
+    try {
+      await store({ ...reply, agents: [routed('first')] })
+      await seedThread('t1', 'agent-1')
+      dispose.mockClear()
+      const result = await store({ ...reply, agents: [routed('moved')] })
+      expect(result.wireIdentityChangedAgents.map((agent) => agent.id)).toEqual(['agent-1'])
+      expect(await sessionOf('t1')).toBeNull()
+      expect(dispose.mock.calls.map(([id]) => id)).toEqual(['agent-1'])
     } finally {
       dispose.mockRestore()
     }

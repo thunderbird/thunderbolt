@@ -30,6 +30,8 @@ import type {
   ToolCallResult,
 } from '@earendil-works/pi-agent-core'
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { createAssistantMessageEventStream, type ProviderStreams } from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
 import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
@@ -37,6 +39,7 @@ import type { BuildServeHarness } from './harness-agent.ts'
 import { createSessionStore } from './session-store.ts'
 import type { SessionStore } from './session-store.ts'
 import type { ReasoningEffort } from '../../../shared/reasoning-effort.ts'
+import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig } from '../agent/types.ts'
 import type {
   CompactionEvent,
@@ -54,11 +57,12 @@ import {
   providerRuntime,
 } from './test-fixtures.ts'
 
-const captureRejection = async (operation: unknown): Promise<unknown> => {
+const captureRejection = async (operation: unknown): Promise<Error> => {
   try {
     await operation
   } catch (error) {
-    return error
+    if (error instanceof Error) return error
+    throw error
   }
   throw new Error('Expected operation to reject.')
 }
@@ -89,11 +93,7 @@ const connectPair = (
   store: SessionStore = fakeStore(),
   permissionOptionId: 'allow-once' | 'allow-always' | 'reject-once' = 'allow-once',
   runtime: ProviderRuntime = providerRuntime(),
-): {
-  client: ClientSideConnection
-  updates: SessionNotification[]
-  permissions: RequestPermissionRequest[]
-} => {
+) => {
   const agentToClient = new TransformStream<Uint8Array, Uint8Array>()
   const clientToAgent = new TransformStream<Uint8Array, Uint8Array>()
   const agentStream: Stream = ndJsonStream(agentToClient.writable, clientToAgent.readable)
@@ -114,6 +114,21 @@ const connectPair = (
   }
   const client = new ClientSideConnection(() => handler, clientStream)
   return { client, updates, permissions }
+}
+
+/** Run the real harness with fixed token counts instead of the faux provider's estimates. */
+const connectModel = async (streamSimple: ProviderStreams['streamSimple']) => {
+  const faux = fauxProvider()
+  const runtime = providerRuntime(async () => ({
+    ...preparedBinding('faux'),
+    providerId: faux.provider.id,
+    piModel: faux.getModel(),
+    install: (models) => models.setProvider({ ...faux.provider, streamSimple }),
+  }))
+  const { client, updates } = connectPair(createHarnessRuntime, fakeStore(), 'allow-once', runtime)
+  await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+  const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+  return { client, sessionId, updates }
 }
 
 const restoreSpies: (() => void)[] = []
@@ -686,6 +701,61 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(toolDone?.update).toMatchObject({ toolCallId: 't1', status: 'completed' })
   })
 
+  test('a prompt sums model calls across a tool call and the next prompt starts fresh', async () => {
+    const tool = fauxAssistantMessage(fauxToolCall('read', { path: 'package.json' }), { stopReason: 'toolUse' })
+    tool.usage = { ...tool.usage, input: 11, output: 3, cacheRead: 8, cacheWrite: 2 }
+    const reply = fauxAssistantMessage('done')
+    reply.usage = { ...reply.usage, input: 5, output: 4, cacheRead: 1, cacheWrite: 8 }
+    const responses = [tool, reply, fauxAssistantMessage('next')]
+    const { client, sessionId, updates } = await connectModel(() => {
+      const message = responses.shift()!
+      const stream = createAssistantMessageEventStream()
+      stream.push({ type: 'done', reason: message === tool ? 'toolUse' : 'stop', message })
+      return stream
+    })
+
+    const first = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'read the manifest' }] })
+    expect(
+      updates.some(({ update }) => update.sessionUpdate === 'tool_call_update' && update.status === 'completed'),
+    ).toBe(true)
+    expect(first).toEqual({
+      stopReason: 'end_turn',
+      usage: { inputTokens: 16, outputTokens: 7, cachedReadTokens: 9, cachedWriteTokens: 10, totalTokens: 42 },
+    })
+    const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'next' }] })
+    expect(next.usage).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      totalTokens: 0,
+    })
+  })
+
+  test('a cancelled prompt reports the tokens used before cancellation', async () => {
+    const started = Promise.withResolvers<void>()
+    const { client, sessionId } = await connectModel((_model, _context, options) => {
+      const stream = createAssistantMessageEventStream()
+      options?.signal?.addEventListener('abort', () => {
+        const error = fauxAssistantMessage('partial', { stopReason: 'aborted' })
+        error.usage = { ...error.usage, input: 5, output: 2, cacheRead: 3, cacheWrite: 1 }
+        stream.push({ type: 'error', reason: 'aborted', error })
+      })
+      started.resolve()
+      return stream
+    })
+    const pending = client.prompt({ sessionId, prompt: [{ type: 'text', text: 'long task' }] })
+    await started.promise
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: 'overlap' }] })).rejects.toMatchObject({
+      data: { details: 'A harness prompt is active.' },
+    })
+    await client.cancel({ sessionId })
+    expect(await pending).toEqual({
+      stopReason: 'cancelled',
+      usage: { inputTokens: 5, outputTokens: 2, cachedReadTokens: 3, cachedWriteTokens: 1, totalTokens: 11 },
+    })
+  })
+
   test('uses the complete HarnessRuntime prompt operation and remains available after an error', async () => {
     const promptTexts: string[] = []
     let prepareCalls = 0
@@ -870,7 +940,7 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(kinds).not.toContain('tool_call_update')
   })
 
-  test('session/cancel aborts the in-flight turn and resolves as cancelled', async () => {
+  test('session/cancel omits usage when no model call ran', async () => {
     let release: (() => void) | null = null
     let abortedEarly = false
     const cancellingBuilder: BuildServeHarness = async () =>
@@ -893,6 +963,7 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.cancel({ sessionId })
     const response = await pending
     expect(response.stopReason).toBe('cancelled')
+    expect(response).not.toHaveProperty('usage')
   })
 
   test('advertises the compact command once a session exists', async () => {
@@ -1232,10 +1303,12 @@ describe('ACP compaction and context usage', () => {
 })
 
 describe('ACP effort options', () => {
+  type EffortState = { effort: ReasoningEffort }
+
   test('finishes reasoning persistence before reopening a resumed history', async () => {
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const durable: { effort: ReasoningEffort } = { effort: 'low' }
+    const durable: EffortState = { effort: 'low' }
     const observed: ReasoningEffort[] = []
     const store = fakeStore()
     const openSession = store.openSession
@@ -1244,7 +1317,7 @@ describe('ACP effort options', () => {
       return openSession(...args)
     }
     const build: BuildServeHarness = async () => {
-      const state: { effort: ReasoningEffort } = { effort: durable.effort }
+      const state: EffortState = { effort: durable.effort }
       return fakeHarness({
         reasoning: {
           capabilities: () => ({ efforts: ['low', 'high'] }),
@@ -1282,9 +1355,7 @@ describe('ACP effort options', () => {
 
   test('advertises native choices, validates opaque IDs, reports updates and isolates sessions', async () => {
     const build: BuildServeHarness = async () => {
-      const state: { effort: ReasoningEffort } = {
-        effort: 'low',
-      }
+      const state: EffortState = { effort: 'low' }
       return fakeHarness({
         reasoning: {
           capabilities: () => ({ efforts: ['low', 'high'] }),

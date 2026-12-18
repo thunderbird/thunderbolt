@@ -47,6 +47,13 @@ describe('orgProviderDefinitions', () => {
         oauth: false,
         requiresUrl: true,
       },
+      {
+        id: 'haystack',
+        name: 'Haystack',
+        capabilities: [],
+        oauth: false,
+        requiresUrl: true,
+      },
     ])
   })
 })
@@ -55,7 +62,6 @@ describe('getOrgProviderDefinition', () => {
   it.each([
     ['tinfoil', 'Tinfoil'],
     ['exa', 'Exa'],
-    ['haystack', 'Haystack'],
   ] as const)('names the deployment-only provider %s without a sign-in or URL', (id, name) => {
     const definition = getOrgProviderDefinition(id)
     expect(definition).toMatchObject({ id, name, oauth: false, requiresUrl: false })

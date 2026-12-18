@@ -2,7 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AdminGroup, AdminGroupMember } from '@shared/admin-api'
+import type { AdminGroup, AdminGroupMember, UsageLimitView } from '@shared/admin-api'
 import type { GroupOrgAgentGrant } from '@shared/org-agents'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 import { makeMember } from '../members/member-fixtures'
@@ -26,6 +26,13 @@ export const engineering: AdminGroup = {
   source: { kind: 'scim', connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' } },
 }
 
+/** The $200 monthly limit the groups backend holds on `ops`. */
+export const opsLimit: UsageLimitView = {
+  target: { kind: 'group', groupId: 'g1', name: 'Ops', source: 'local' },
+  monthlyLimitCents: 20000,
+  updatedAt: '2026-11-02T00:00:00.000Z',
+}
+
 export const ada: AdminGroupMember = {
   userId: 'user-1',
   email: 'ada@example.com',
@@ -45,6 +52,9 @@ export const reviewerGrant: GroupOrgAgentGrant = { grantId: 'grant-1', agent: { 
 export const groupBackend = () => {
   let created: AdminGroup | null = null
   return ({ method, path, search, body }: FakeRequest): FakeReply => {
+    if (path === 'admin/usage-limits') {
+      return method === 'PUT' ? { status: 204 } : { body: { limits: [opsLimit], nextCursor: null } }
+    }
     if (method === 'DELETE') {
       return { status: 204 }
     }

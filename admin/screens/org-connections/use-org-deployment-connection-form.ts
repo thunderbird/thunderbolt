@@ -10,12 +10,7 @@ import {
   type ProviderConnectionFormState,
   useProviderConnectionFields,
 } from '@/settings/connections/use-provider-connection-form'
-import {
-  isOrgCreatableProvider,
-  isOrgDeploymentUrlProvider,
-  orgConnectionTakesNoKey,
-  type OrgProviderConnection,
-} from '@shared/org-connections'
+import { isOrgCreatableProvider, isOrgDeploymentUrlProvider, type OrgProviderConnection } from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
@@ -46,8 +41,6 @@ export const useOrgDeploymentConnectionForm = ({ connection, onSaved, onDirty }:
     definition,
     connection: { name: opened.name, url: opened.url, authMethod: 'api_key' },
     mode: 'edit',
-    // The server asks for a key with a new URL only when one is stored: a keyless Haystack row can move.
-    keyOptional: orgConnectionTakesNoKey(opened) && !opened.credential.set,
   })
   const url = fields.url.trim()
   const apiKey = fields.apiKey.trim() || undefined

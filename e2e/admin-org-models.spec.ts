@@ -7,9 +7,10 @@ import type { OrgProviderConnection } from '../shared/org-connections'
 import type { OrgModel } from '../shared/org-models'
 import {
   adminApiBaseUrl,
+  type AdminApiRequest,
   adminAppUrl,
   adminTest as test,
-  type AdminApiRequest,
+  escapeRegExp,
   isTooShortToHold,
   mayGoUnread,
   recordTraffic,
@@ -48,8 +49,6 @@ const send = async (page: Page, text: string) => {
 
 /** Whether a request's headers name `rowId` as the model row, which the backend resolves before the body's model. */
 const namesRow = (headers: Record<string, string>, rowId: string) => headers['x-inference-model-id'] === rowId
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Remove what a test made in the shared org. Gone already (a 404) is fine; any other failure fails the test. */
 const removeQuietly = async (adminApi: AdminApiRequest, path: string) => {
@@ -96,8 +95,10 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await page.getByRole('combobox', { name: 'Models', exact: true }).click()
     await page.getByRole('option', { name: /Fake Model/ }).click()
     await page.keyboard.press('Escape')
-    await page.getByLabel('Input price').fill('1.25')
+    await page.getByLabel('Input price').fill('1,25')
     await page.getByLabel('Output price').fill('5')
+    await expect(page.getByText(/Enter input and output prices/)).toBeVisible()
+    await page.getByLabel('Input price').fill('1.25')
     await page.getByRole('button', { name: 'Add models', exact: true }).click()
     const [model] = ((await (await created).json()) as { items: OrgModel[] }).items
     made.modelId = model.id
@@ -117,7 +118,10 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
     await page.getByLabel('Name', { exact: true }).fill(modelName)
+    await page.getByLabel('Input price').fill('2,5')
+    await expect(page.getByText(/Enter input and output prices/)).toBeVisible()
     await page.getByLabel('Input price').fill('2.5')
+    await expect(page.getByText(/Enter input and output prices/)).toHaveCount(0)
     const updated = page.waitForResponse(
       (response) =>
         pathOf(response.url()) === `/v1/admin/org-models/${model.id}` && response.request().method() === 'PATCH',

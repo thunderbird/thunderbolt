@@ -28,6 +28,20 @@ describe('iconForAgent', () => {
     expect(iconForAgent({ ...hostedAgent, icon: null })).toBe(Server)
   })
 
+  it("keeps the globe for an admin's org agent, which is managed-acp on this backend's route", () => {
+    const orgAgent: Agent = {
+      ...hostedAgent,
+      type: 'managed-acp',
+      transport: 'websocket',
+      url: 'wss://app.test/v1/org/agents/ws?agent=a&rev=r',
+      icon: 'sparkles',
+      orgCategory: 'sealed',
+      orgOrigin: 'admin',
+    }
+    expect(iconForAgent(orgAgent)).toBe(Globe)
+    expect(iconForAgent({ ...orgAgent, url: 'wss://app.test/v1/haystack/ws?agent=a&rev=r' })).toBe(Globe)
+  })
+
   it('ignores the icon field on a user-added agent and on the built-in', () => {
     expect(iconForAgent({ ...hostedAgent, type: 'remote-acp', isSystem: 0, icon: 'sparkles' })).toBe(Globe)
     expect(iconForAgent({ ...builtInAgent, icon: 'sparkles' })).toBe(AppLogo)

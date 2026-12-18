@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { getSettings, isAgentAllowed } from '@/config/settings'
 import {
   identityConnection,
   localGroupMember,
@@ -18,12 +17,12 @@ import { type AuthAdapter, computeAccess, loadAccessState } from '@/identity/acc
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type { OrgGrantableResourceType } from '@shared/org-agents'
 import type { OrgResourceOrigin } from '@shared/org-resources'
-import { and, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 
 /*
  * Which org resources a member may use. Computed on every call, with no cache, so a grant added or
  * removed applies on the member's next request. Models, skills, connections and MCP servers are
- * open to every member with access; agents need a group grant unless the deployment ships them.
+ * open to every member with access; agents need a group grant.
  */
 
 export type OrgResourceType = 'connection' | 'mcp_server' | 'model' | 'skill' | 'agent'
@@ -94,23 +93,18 @@ export const memberGrantTargetsWhere = (groups: MemberGroups) => [
   ),
 ]
 
-/** Joins an agent's provider connection only while it is live and on; `connectionLive` reads the join. */
+/** Joins an agent's provider connection only while it is live and on. */
 export const liveProviderConnectionJoin = () =>
   and(
     eq(orgProviderConnection.id, orgAgent.providerConnectionId),
+    eq(orgProviderConnection.orgId, orgAgent.orgId),
     isNull(orgProviderConnection.deletedAt),
     eq(orgProviderConnection.enabled, true),
   )
 
-/**
- * Whether members can use a live, enabled deployment agent: the provider connection it runs on, if
- * any, is live and on (`connectionLive`, from `liveProviderConnectionJoin`), and `ENABLED_AGENTS`
- * lets it through. The one rule for what members get and for every admin view of it.
- */
-export const isUsableDeploymentAgent = (
-  agent: { id: string; providerConnectionId: string | null },
-  connectionLive: boolean,
-) => (agent.providerConnectionId === null || connectionLive) && isAgentAllowed(getSettings(), agent.id)
+/** A direct endpoint needs no connection. A pipeline needs a matching live connection. */
+export const agentConnectionAvailable = () =>
+  or(isNull(orgAgent.providerConnectionId), isNotNull(orgProviderConnection.id))
 
 /** The live (not deleted) agents of the current org that have `origin`. */
 export const liveOrgAgentsWhere = (origin: OrgResourceOrigin) =>
@@ -141,10 +135,10 @@ export const grantedResourceIds = async (
 }
 
 /**
- * Whether the user may use the resource: any member with access for the open types and for an
- * agent the deployment ships, a member holding a grant for an admin's agent. A deleted agent is
- * usable by no one. For the open types the id isn't read: the caller checks that the resource is
- * the current org's, enabled and not deleted, and for agents that it is enabled.
+ * Whether the user may use the resource: any member with access for the open types, a member holding
+ * a grant for an admin agent. A deleted agent is usable by no one. For the open types the id isn't
+ * read: the caller checks that the resource is the current org's, enabled and not deleted, and for
+ * agents that it is enabled.
  */
 export const canUseOrgResource = async (
   deps: AccessDeps,
@@ -159,16 +153,11 @@ export const canUseOrgResource = async (
     return true
   }
   const [agent] = await deps.database
-    .select({ origin: orgAgent.origin })
+    .select({ id: orgAgent.id })
     .from(orgAgent)
-    .where(
-      and(eq(orgAgent.id, resource.id), eq(orgAgent.orgId, getCurrentOrganizationId()), isNull(orgAgent.deletedAt)),
-    )
+    .where(and(eq(orgAgent.id, resource.id), liveOrgAgentsWhere('admin')))
   if (!agent) {
     return false
-  }
-  if (agent.origin === 'deployment') {
-    return true
   }
   return (await grantedResourceIds(deps.database, groups, 'agent')).includes(resource.id)
 }

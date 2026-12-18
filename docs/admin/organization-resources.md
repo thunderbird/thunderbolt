@@ -20,16 +20,19 @@ Open the **Admin** section in the app's sidebar. Organization resources sit in t
 | Thunderbolt agent | Models      | Models on those connections, the built-in models included, and the model policy   |
 
 Models, skills, connections and MCP servers are open to every member. Agents are the one resource
-granted to groups. Every change is recorded in the **Audit Log**.
+granted to groups. Every change is recorded in the **Audit Log**. What they cost is on
+[Usage](#usage).
 
 ## Connections
 
 **Connections** → **New Connection** (on an empty list, **Add connection**) offers OpenAI, Anthropic, OpenRouter, Fireworks, an
-OpenAI-compatible model provider, and an MCP server.
+OpenAI-compatible model provider, a pipeline workspace, and an MCP server.
 
 - **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
   connection** checks the key before you save. A connection on its own gives members nothing; add
   models on it under **Models**.
+- **Pipeline workspaces.** Give it a name, the workspace URL and, optionally, an API key. See
+  [Pipelines](#pipelines).
 - **MCP servers.** Give it a name, an HTTPS URL and, optionally, a key. With a key, members reach the
   server only through your Thunderbolt server, which adds the key to each request, so the key never
   reaches a device. Without one, members connect to it directly. An SSE server can't take a key.
@@ -47,12 +50,11 @@ refresh. The dialog lists what stops. Removing an MCP server with a key stops it
 ### Connections your deployment provides
 
 The provider keys in your server's environment (`ANTHROPIC_API_KEY`, `TINFOIL_API_KEY`,
-`FIREWORKS_API_KEY`, `EXA_API_KEY` and the `HAYSTACK_*` settings) appear here as connections; the API key
+`FIREWORKS_API_KEY` and `EXA_API_KEY`) appear here as connections; the API key
 tooltip on each says "Provided by your deployment". They are imported once, at the first start that sees them, and from
 then on the environment variable is no longer read. Change their key or URL here, turn them off, or
 remove them: a removed one is never imported again, and **New Connection** → **Add back** restores it
-with its models once you enter a key. The Haystack connection also has a **Pipelines** section, which turns each
-Haystack pipeline agent on or off. See
+with its models once you enter a key. See
 [Configuration](../self-hosting/configuration.md#models-and-inference).
 
 ## Models
@@ -96,6 +98,10 @@ it isn't an ACP agent, or if it asks for a sign-in. Agents behind a sign-in aren
   servers. Both get the instructions and knowledge of the member's project when the chat is in one.
 - **Groups with access.** Only members of the groups you pick see the agent. Local groups and groups
   from your identity provider both work.
+- **Prices.** To track cost, enter input and output prices in USD per 1M tokens. Use numbers from 0
+  to 1,000,000 with up to three decimal places. Cache reads use the input price unless you set a
+  **Cache read price**. Cache writes always use the input price. You can leave all prices blank when
+  you register an agent. To make a priced agent free, set input and output to 0 and clear the cache read price.
 - **Capabilities.** What the agent reported when it was checked: its modes, its models, and whether it
   accepts images or audio. **Check again** reads them once more.
 
@@ -107,10 +113,101 @@ group's detail lists **Agents shared with this group**. A member's list, and the
 invite and edit forms, start with the built-in agent, marked **Everyone**, while **Built-in
 Thunderbolt agent** is on. A member who can't sign in has none.
 
-> Granting an agent to a group controls what members see in the app and what your server relays for
-> them. It does not stop someone who knows the agent's URL from reaching it another way. Protect an
-> agent that must stay private on the agent itself. See
+> Members reach an agent through your server, which checks the grant and connects to the agent for
+> them. Thunderbolt doesn't send the agent's address to their devices, but it does show the name,
+> description and capabilities the agent reports, so an agent that names itself after its address
+> reveals it. Nor does any of this stop someone who already knows the URL from reaching the agent
+> another way. Protect an agent that must stay private on the agent itself.
+> See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
+
+### Pipelines
+
+A pipeline is an agent that answers from a workspace on a connected pipeline service. Set it up in two steps.
+
+1. **Connections** → **New Connection** → **Haystack**. Enter a name, the workspace URL, `https://<host>/api/v1/workspaces/<workspace>`, and the API key if the workspace needs one. To add a second workspace, choose **Add another instance via API key** on the connection.
+2. **Agents** → **Register Agent** → **Haystack pipeline**. Pick the connection, then enter the pipeline name, the pipeline ID and whether it accepts files, and choose the groups with access.
+
+Members open a pipeline like any other agent, and only through a group grant. Pipelines have no prices and no usage figures. Removing or turning off the connection hides its agents from members. They stay in your list until you remove them.
+
+## Usage
+
+**Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
+used. The limits it shows are set on members and groups (see [Usage limits](#usage-limits)). The spend
+and rate limits on managed [models](#models) still apply and can refuse a model request.
+
+- **Period.** The menu at the top shows on **Overview**, **Members** and a member's usage, and picks
+  the period they cover: **Month to date**, **Last 30 days** (the default), **Past month**, **Quarter to
+  date**, **Year to date** or **Past year**, on your local calendar. Its button shows the period's name
+  and its dates, or only the dates for a custom range. **Custom range…** adds **From** and
+  **To** dates; an empty **From** means 30 days ago and an empty **To** means now. The period, the
+  preset that set it and the open tab live in the page address, so a link opens the same view, and
+  opening a member and going back keeps the period you picked.
+- **Overview.** **Daily cost by agent** opens with the totals for the period (cost, turns, input tokens
+  and output tokens), with the cost up or down against the previous period of the same length. Below
+  them it draws each day's cost stacked by agent and model, with each one's share of the total.
+  **Top members** lists the five members who spent the most, and **View all members**, under the list,
+  opens the **Members** tab.
+- **Members.** Every member with usage in the period, highest cost first, with their spend this month
+  against their limit and their cost in the period, 50 at a time; **Load more** shows the next. Selecting a
+  member opens their usage.
+- **Limits.** Every limit you set, group limits first, then member limits, each newest change first and 50
+  at a time, with **Load more** under each list. **Edit** opens the group's or
+  the member's panel, where the limit is changed. **Set a group limit** opens the Groups list, where each
+  row has its limit button. **Set member limits** picks up to 100 members and gives them all the same
+  monthly limit in one save, or removes their own limits so each follows their group's limit, or none.
+- **Settings.** **Show usage to members** (see [Usage limits](#usage-limits)).
+
+A member's usage opens with their name, and the group whose limit applies to them if there is one, then
+**Limits**: their spend against each limit that applies to them, the last 5
+hours and the last 7 days on the managed models, then this month, each with the amount, its share of the
+limit and **Limit reached** at 100%. Under the meters, a line says where the monthly limit comes from
+and when it resets, and the limit button beside **Limits** changes the monthly limit in place. Then come
+the same totals and daily cost as the overview for that member alone, and a table of their turns, tokens and
+cost **By agent and model**, with a total row. Last comes **Turns**, folded until you open it, with the
+number of turns in its title. Opening it reloads the member's figures, so that number matches the list.
+It lists every turn they ran: when, which agent or model served it, its
+tokens and its cost. Usage records never include prompts or replies. Newest turns come first; **Load
+more** adds older ones. A member's panel shows the same meters under **Usage**, above the **Monthly limit** control,
+and has a **View usage** link that opens their usage.
+
+- **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
+  shows up to four decimals, as in $0.0094, and a cost under $0.0001 shows two significant digits, so
+  it is never rounded to zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
+  A managed-model request that ends without a usage report, for example when its stream breaks, can
+  keep the cost your server set aside for it, and that charge shows as a turn with no tokens. If the
+  provider refuses every attempt, the request costs nothing.
+- **What counts.** The agents you register and the managed models. The web, desktop and mobile apps
+  always reach registered agents through your server, regardless of **Use Cloud Proxy**. An agent that
+  reports no token usage for a turn is not counted. A member's own agents are never counted, even at
+  the same address as one you registered.
+  Agents must include reasoning tokens in `outputTokens` because a separate `thoughtTokens` count
+  is not billed. Thunderbolt does not meter agent turns that end in an error or the CLI's `/compact` command.
+
+### Usage limits
+
+A usage limit caps what a member can spend in a month, in USD. You set it on a member, or on a group,
+with the limit button on each row of the Members and Groups lists, or in the member's or group's panel.
+The button shows the amount and where it comes from: "per month" for a limit set right there, or "From"
+and the group's name for a member who gets a group's limit. To give that member their own limit, pick
+**Custom amount**; it replaces the group's limit for them.
+
+- **What counts.** Every turn **Usage** counts: your agents and the managed models, at the prices you set.
+  Pipelines have no price, so they add nothing, but a member at the limit can't use them either.
+- **The month.** The UTC calendar month. It resets on the 1st at 00:00 UTC.
+- **Member or group.** A limit on the member wins, even when it is lower than a group's. Without one, the
+  highest limit among the member's groups applies, local and synced groups alike. Without either, there
+  is no limit. There is no organization-wide default.
+- **At the limit.** A member at or above 100% can't start a new turn with an organization agent, a
+  pipeline or a managed model until the month resets or you raise the limit. A turn already running
+  finishes, so spend can pass the limit by that turn's cost.
+- **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.
+  Then each member sees, under **Your usage** in the account menu, the percentage they have used of each
+  limit that applies to them (the last 5 hours, the last 7 days and this month) and the date the monthly
+  limit resets. They never see dollar amounts or anyone else's usage. The 5-hour and 7-day limits apply
+  to managed models only, so a member at 100% of one of them can still use your agents. A request still
+  running counts for the amount your server set aside for it, so the percentage can drop when the request ends
+  for less. A member who reaches a limit is told so in the chat.
 
 ## Policies
 
@@ -135,7 +232,7 @@ deployment's app name in place of "Thunderbolt" when you set one.
 | The model picker       | Your models next to the built-in ones. Models that are off, removed or Members only for a non-member are gone                                                                                      |
 | Settings → Skills      | Organization skills under **Organization**, read-only                                                                                                                                              |
 | The `/` menu           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
-| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
+| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's own agents under **System agents**, labeled "System agent". Read-only |
 | The agent picker       | The same agents in one list without headings, after the built-in assistant and before the member's own                                                                                             |
 
 A member's own skill with the same slug or name hides the organization's for that member. Provider

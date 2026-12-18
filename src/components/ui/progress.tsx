@@ -10,10 +10,12 @@ type ProgressProps = {
   /** What is in progress, for assistive technology. */
   label: string
   className?: string
+  /** Classes for the filled part, to recolor it (a warning, say). */
+  indicatorClassName?: string
 }
 
 /** A progress bar. Without a value it shows an indeterminate pulse. */
-export const Progress = ({ value, label, className }: ProgressProps) => (
+export const Progress = ({ value, label, className, indicatorClassName }: ProgressProps) => (
   <div
     role="progressbar"
     aria-label={label}
@@ -23,7 +25,11 @@ export const Progress = ({ value, label, className }: ProgressProps) => (
     className={cn('h-2 w-full overflow-hidden rounded-full bg-secondary', className)}
   >
     <div
-      className={cn('h-full rounded-full bg-primary transition-[width]', value === null && 'w-1/3 animate-pulse')}
+      className={cn(
+        'h-full rounded-full bg-primary transition-[width]',
+        value === null && 'w-1/3 animate-pulse',
+        indicatorClassName,
+      )}
       style={value === null ? undefined : { width: `${Math.min(100, Math.max(0, value))}%` }}
     />
   </div>

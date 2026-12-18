@@ -9,7 +9,7 @@ import { DetailPanel, DetailPanelSurface, DetailSectionTitle } from '@/component
 import { Button } from '@/components/ui/button'
 import { ConnectionsList } from '@/settings/connections/connections-list'
 import { NewConnectionPicker } from '@/settings/connections/new-connection-picker'
-import type { OrgConnectionStopFeature, OrgCreatableProviderType } from '@shared/org-connections'
+import type { OrgAdminCreatableProviderType, OrgConnectionStopFeature } from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
 import { ListErrorState } from '../../components/list-error-state'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
@@ -42,7 +42,6 @@ const stopFeatureCopy: Record<OrgConnectionStopFeature, MessageDescriptor> = {
   hostedAgent: msg`The hosted agent stops.`,
   voice: msg`Voice stops.`,
   webSearch: msg`Web search stops.`,
-  haystackAgents: msg`Haystack pipelines stop.`,
 }
 
 /** What removing a row does for members: an MCP server with a key stops at once, at the proxy. */
@@ -84,7 +83,7 @@ export const OrgConnectionsPage = () => {
           <NewConnectionPicker
             definitions={orgProviderDefinitions}
             filterTypes={['models']}
-            onProvider={(provider: OrgCreatableProviderType) =>
+            onProvider={(provider: OrgAdminCreatableProviderType) =>
               page.requestSelect(newProviderConnectionItemId(provider))
             }
             onMcp={() => page.requestSelect(newMcpServerItemId)}
@@ -193,7 +192,7 @@ export const OrgConnectionsPage = () => {
           description: (
             <>
               {i18n._(removeDescription(removing))}
-              {removing?.stops && (removing.stops.features.length > 0 || removing.stops.models.length > 0) && (
+              {removing?.stops && Object.values(removing.stops).some((stopped) => stopped.length > 0) && (
                 <span role="list" className="mt-2 block list-disc pl-5">
                   {removing.stops.features.map((feature) => (
                     <span key={feature} role="listitem" className="list-item">
@@ -203,6 +202,11 @@ export const OrgConnectionsPage = () => {
                   {removing.stops.models.map((model) => (
                     <span key={model} role="listitem" className="list-item">
                       {t`${model} stops working.`}
+                    </span>
+                  ))}
+                  {removing.stops.agents.map((agent) => (
+                    <span key={`agent:${agent}`} role="listitem" className="list-item">
+                      {t`${agent} stops working.`}
                     </span>
                   ))}
                 </span>

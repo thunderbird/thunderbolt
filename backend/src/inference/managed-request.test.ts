@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { mockAuth } from '@/test-utils/mock-auth'
 import { createTestSettings } from '@/test-utils/settings'
 import type { LanguageModelUsage } from 'ai'
 import { describe, expect, it, mock } from 'bun:test'
@@ -26,6 +27,7 @@ import type {
 } from './usage-ledger'
 
 const database = {} as InferenceLedgerDatabase
+const usageLimits = { auth: mockAuth, database }
 const identity = { provider: 'anthropic', model: 'claude-test' } as const
 const price: InferencePrice = { ...identity, inputNanoUsdPerToken: 1n, outputNanoUsdPerToken: 2n }
 
@@ -38,6 +40,7 @@ describe('admitManagedRequest', () => {
       settings: createTestSettings({ inferenceQuotaAnonymousFiveHourCents: 7 }),
       identity,
       user: { id: 'user-1', isAnonymous },
+      usageLimits,
       set,
       maxCostNanoUsd,
       logger,
@@ -57,6 +60,7 @@ describe('admitManagedRequest', () => {
       'user-1',
       expect.objectContaining({ fiveHourCents: 7 }),
       { id: expect.any(String), maxCostNanoUsd },
+      expect.any(Function),
     ])
     // The hold is recorded under the event ID the route's usage callbacks settle.
     expect(admitted).toEqual({ price, eventId: checkAdmission.mock.calls[0][4].id })
@@ -260,6 +264,7 @@ describe('the end of a held request', () => {
       settings: createTestSettings(),
       identity,
       user: { id: 'user-1' },
+      usageLimits,
       set: {},
       maxCostNanoUsd: () => 1n,
       checkAdmission: async () => ({ outcome: 'allowed', price }),

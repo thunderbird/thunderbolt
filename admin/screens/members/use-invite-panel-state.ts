@@ -10,11 +10,14 @@ import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useIsMounted } from '../../api/use-is-mounted'
-import { useAgentAccessPreview, useOpenAgentAccess } from './use-agent-access-preview'
+import { useAgentAccessPreview } from './use-agent-access-preview'
 
 type InviteDraft = { name: string; email: string; groupIds: string[] }
 
 const emptyDraft: InviteDraft = { name: '', email: '', groupIds: [] }
+
+/** Someone new reaches no registered agent before a group grants one. */
+const noAgentAccess = { data: [], error: null }
 
 /** Whether the draft holds anything worth a discard prompt. */
 const isDirtyDraft = (draft: InviteDraft) =>
@@ -38,8 +41,7 @@ export const useInvitePanelState = ({
   const mounted = useIsMounted()
   const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
   const selectedGroups = (groups.data ?? []).filter((group) => draft.groupIds.includes(group.id))
-  const openAccess = useOpenAgentAccess()
-  const agents = useAgentAccessPreview(openAccess, selectedGroups)
+  const agents = useAgentAccessPreview(noAgentAccess, selectedGroups)
 
   const invite = useMutation({
     mutationFn: (idpOverride: boolean) =>

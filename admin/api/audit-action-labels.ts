@@ -89,6 +89,7 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'org_resource_grant.created': msg`Agent access granted`,
   'org_resource_grant.deleted': msg`Agent access removed`,
   'org_resource.access_denied': msg`Resource access denied`,
+  'usage_limit.updated': msg`Usage limit changed`,
   'audit.read_bulk': msg`Audit log read in bulk`,
   'audit.exported': msg`Audit log exported`,
   'admin.access_denied': msg`Admin access denied`,

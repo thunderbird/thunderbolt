@@ -5,6 +5,8 @@ inference and catalogs, MCP sessions, and ACP agent sockets. Web uses the relay;
 remote ACP WebSockets opt in with Use Cloud Proxy. Loopback models, HTTP/SSE MCP servers and
 external agents always connect directly on Tauri desktop and mobile. An org MCP server with a key
 always uses the relay, which adds the key ([mcp-connections.md](mcp-connections.md#org-mcp-servers)).
+The ACP sockets it carries are the member's own agents; an agent an admin registered has its own
+route ([acp-agents.md](acp-agents.md#the-org-agent-route)).
 
 | Endpoint          | Implementation                                                      |
 | ----------------- | ------------------------------------------------------------------- |
@@ -172,20 +174,20 @@ Bun 1.4.4; add an integration test before bumping the Bun major.
 
 ## The WebSocket relay
 
-`/v1/proxy/ws` is fixed; as with HTTP the upstream URL is not in the path. Everything travels in
-`Sec-WebSocket-Protocol`, offered in order
+The relay uses the fixed path `/v1/proxy/ws`. The client offers these entries in
+`Sec-WebSocket-Protocol` in order
 ([src/lib/proxy-fetch.ts:248-273](../../../src/lib/proxy-fetch.ts#L248)):
 
 ```text
 thunderbolt.v1                      # carrier
-thunderbolt.bearer.<base64url>      # session bearer, base64url-encoded
+thunderbolt.bearer.<base64url>      # session bearer, when available
 tbproxy.target.<base64url(url)>     # upstream URL
 …caller protocols                   # forwarded to the upstream handshake
 ```
 
-A browser can set neither an `Authorization` header nor a cross-site cookie on `new WebSocket()`,
-leaving the URL (logged by every default access-log format, and by `Referer`) and the subprotocol
-list (logged by none). Hence:
+Browsers cannot set `Authorization` on `new WebSocket()`. The bearer subprotocol takes precedence.
+In web SSO mode, the socket falls back to the session cookie only when `Origin` exactly matches
+an entry in `CORS_ORIGINS`, the same rule REST requests with the cookie follow.
 
 - **The bearer is base64url-encoded** because a raw Better Auth token
   (`<sessionToken>.<base64Signature>`) contains `.`, `+`, `/` and `=`, illegal in an RFC 6455
@@ -193,13 +195,13 @@ list (logged by none). Hence:
 - **The carrier exists** because RFC 6455 requires the server to echo one offered subprotocol for
   strict clients, and echoing the _bearer_ would expose the credential on `WebSocket.protocol` to
   page JS and response logs ([ws.ts:264-286](../../../backend/src/proxy/ws.ts#L264)).
-- **The bearer is first validated in `open()`, not `beforeHandle`**, which Elysia/Bun can invoke more than
+- **The session is first validated in `open()`, not `beforeHandle`**, which Elysia/Bun can invoke more than
   once per upgrade and so holds only synchronous, idempotent target checks. `open()` runs once per
   accepted socket, validates through the Better Auth path REST uses, and refuses anonymous users
   ([ws.ts:303-340](../../../backend/src/proxy/ws.ts#L303),
   [backend/src/auth/ws-bearer-auth.ts](../../../backend/src/auth/ws-bearer-auth.ts)).
-- Sockets using the same bearer in one backend process share a session check across both WebSocket
-  routes. The group is keyed by the bearer as Better Auth reads it (trimmed, percent-decoded), so every
+- Sockets using the same token in one backend process share a session check across all WebSocket
+  routes. The group is keyed by the token as Better Auth reads it (trimmed, percent-decoded), so every
   accepted encoding of one credential shares one poll. Each new socket starts its own session lookup. A
   successful check is reused for at most one second for forwarded frames; a separate forced database
   poll runs every five seconds even when frames keep arriving. Revocation closes every socket in that
@@ -231,14 +233,13 @@ and unchanged.
 
 ### Close codes
 
-| Code   | Meaning                                                                                         |
-| ------ | ----------------------------------------------------------------------------------------------- |
-| `4001` | Upgrade accepted, then refused: bearer missing, invalid, or anonymous                           |
-| `4002` | Target subprotocol unparseable at `open()` time                                                 |
-| `4003` | The target guard refused the user this target (an org agent they have no grant for); final      |
-| `4008` | Pre-connect queue exceeded its message or byte budget                                           |
-| `1011` | Upstream connection failed or errored, or the target guard threw (both filed as `upstream_5xx`) |
-| `1013` | Bearer check threw (for example, database down); the app may retry                              |
+| Code   | Meaning                                                         |
+| ------ | --------------------------------------------------------------- |
+| `4001` | The session is missing, invalid, or anonymous                   |
+| `4002` | Target subprotocol unparseable at `open()` time                 |
+| `4008` | Pre-connect queue exceeded its message or byte budget           |
+| `1011` | Upstream connection failed or errored (filed as `upstream_5xx`) |
+| `1013` | The session check failed. The app may retry.                    |
 
 Otherwise a close code and reason are relayed verbatim, upstream to client and client to upstream,
 except codes a close frame may not carry (`relayCloseCode` in `ws.ts`), on which Bun's
@@ -257,13 +258,13 @@ to a handshake. `/v1/proxy` is gated normally, so the client adds the header to 
 
 ## Auth, rate limiting, observability
 
-| Route          | Auth                                 | Rate limit                                   |
-| -------------- | ------------------------------------ | -------------------------------------------- |
-| `/v1/proxy`    | `guard({ auth: true })`, any session | `pro` tier, 100 req/min keyed on `user:<id>` |
-| `/v1/proxy/ws` | Bearer validated in `open()`         | Same limiter mounted, but not user-limited   |
+| Route          | Auth                                  | Rate limit                                   |
+| -------------- | ------------------------------------- | -------------------------------------------- |
+| `/v1/proxy`    | `guard({ auth: true })`, any session  | `pro` tier, 100 req/min keyed on `user:<id>` |
+| `/v1/proxy/ws` | Bearer or session cookie, in `open()` | Same limiter mounted, but not user-limited   |
 
 The WS handshake is not user-limited because the limiter keys on the `user` the auth macro
-resolves, and the WS bearer is authorized inside `open()`. Full per-route inventory:
+resolves, and the WS session is authorized inside `open()`. Full per-route inventory:
 [backend-api-surface.md](backend-api-surface.md).
 
 Each request emits one `proxy_request` (or `proxy_ws_relay`) Pino event and matching `proxy.*`
@@ -274,8 +275,7 @@ infrastructure, not a product event surface.
 Failures carry a categorical `error_type`, so a client mistake, an upstream outage and an
 exfiltration attempt stay distinguishable: `ssrf`, `dns_timeout`, `idle_timeout`, `cap_exceeded`,
 `upstream_4xx`, `upstream_5xx`, `invalid_target` and `auth_reject`. The HTTP proxy files `auth_reject`
-when it refuses a request for an org MCP server; the WebSocket relay files it for a 4003 close,
-normally a target guard refusal (an upstream's own 4003 is relayed and filed the same way).
+when it refuses a request for an org MCP server; the WebSocket relay files it for a 4003 close.
 
 ## The client side: which fetch to use
 

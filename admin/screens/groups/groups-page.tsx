@@ -19,12 +19,23 @@ import { itemContextMenuItems } from '../../components/item-actions'
 import { groupActions } from './group-actions'
 import { GroupSourceBadge } from './group-source-badge'
 import { GroupPanel } from './group-panel'
+import { UsageLimitControl, useUsageLimits } from '../usage-limits'
+import { UsageQueryError } from '../usage/usage-query-error'
 import { useGroupsPageState } from './use-groups-page-state'
 
 export const GroupsPage = () => {
   const { t } = useLingui()
   const { page, list, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
+  const { limits, error: limitsError, retry: retryLimits } = useUsageLimits()
+  const listFailed = list.items.length === 0 && Boolean(list.error)
+  // One failure, one Try again: the list's error state also re-reads the limits when they failed too.
+  const retryList = () => {
+    list.refetch()
+    if (limitsError) {
+      retryLimits()
+    }
+  }
 
   return (
     <>
@@ -42,11 +53,8 @@ export const GroupsPage = () => {
         }
       >
         {list.isLoading && <ListSkeleton />}
-        {list.error && list.items.length === 0 ? (
-          <ListErrorState error={list.error} onRetry={list.refetch} />
-        ) : (
-          <InlineError error={list.error} />
-        )}
+        {listFailed ? <ListErrorState error={list.error} onRetry={retryList} /> : <InlineError error={list.error} />}
+        {limitsError && !listFailed && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {list.items.length > 0 && (
           <ul className="flex flex-col gap-4">
             {list.items.map((group) => (
@@ -59,6 +67,15 @@ export const GroupsPage = () => {
                   title={group.name}
                   subtitle={<Plural value={group.memberCount} one="# member" other="# members" />}
                   trailingIcon={<GroupSourceBadge source={group.source} />}
+                  trailing={
+                    limits && (
+                      <UsageLimitControl
+                        target={{ kind: 'group', groupId: group.id }}
+                        name={group.name}
+                        ownCents={limits.groupCents(group.id)}
+                      />
+                    )
+                  }
                 />
               </li>
             ))}

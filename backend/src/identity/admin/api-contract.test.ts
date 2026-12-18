@@ -14,6 +14,8 @@ import type {
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
+import type { getUsageReport, getUsageTotals, listUsageEvents, listUsageMembers } from '@/inference/admin-usage'
+import type { listUsageLimits, setMemberUsageLimitsBody, setUsageLimitBody } from '@/inference/admin-usage-limits'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
 import type {
   connectionAgentGrantsQuerySchema,
@@ -27,8 +29,6 @@ import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAg
 import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
-import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
-import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
 import type {
   createOrgModels,
   listOrgModelCatalog,
@@ -55,8 +55,6 @@ import type {
   LocalGroupAgentGrantsQuery,
   MemberOrgAgent,
   OrgAgentCategory,
-  OrgDeploymentAgent,
-  UpdateOrgDeploymentAgentBody,
   OrgGrantableResourceType,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
@@ -84,6 +82,7 @@ import type {
   UpdateOrgModelBody,
 } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
+import type { MemberUsageResponse } from '@shared/usage-limits'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
@@ -128,6 +127,7 @@ type Resolved<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>
 type MemberResourcesReply = ReturnType<
   typeof createOrgMemberRoutes
 >['~Routes']['org']['resources']['get']['response'][200]
+type MemberUsageReply = ReturnType<typeof createOrgMemberRoutes>['~Routes']['org']['usage']['get']['response'][200]
 
 /**
  * The admin services' responses against `shared/admin-api.ts`. The assertions are types: a drift on
@@ -172,6 +172,15 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof approveLinkReview>>, Api.LinkReviewRecord>>(),
       // Audit
       contract<Same<Wire<typeof auditEvent.$inferSelect> & AuditLabels, Api.AuditEvent>>(),
+      // Usage
+      contract<Same<Wire<Resolved<typeof listUsageEvents>>, Api.UsageEventPage>>(),
+      contract<Same<Resolved<typeof getUsageTotals>, Api.UsageTotals>>(),
+      contract<Same<Resolved<typeof getUsageReport>, Api.UsageReport>>(),
+      contract<Same<Resolved<typeof listUsageMembers>, Api.UsageMemberPage>>(),
+      contract<Same<Wire<Resolved<typeof listUsageLimits>>, Api.UsageLimitPage>>(),
+      contract<Same<Static<typeof setUsageLimitBody>, Api.SetUsageLimitBody>>(),
+      contract<Same<Static<typeof setMemberUsageLimitsBody>, Api.SetMemberUsageLimitsBody>>(),
+      contract<Same<MemberUsageReply, MemberUsageResponse>>(),
       // Admin pass and admin API keys
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),
@@ -182,9 +191,6 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
-      contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),
-      contract<Same<Resolved<typeof setDeploymentAgentEnabled>, OrgDeploymentAgent>>(),
-      contract<Same<Static<typeof updateOrgDeploymentAgentBody>, UpdateOrgDeploymentAgentBody>>(),
       contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
       contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),

@@ -2,18 +2,33 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { organization, orgMcpServer, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
+import {
+  inferenceUsage,
+  organization,
+  orgAgent,
+  orgMcpServer,
+  orgMembership,
+  orgPolicy,
+  orgSkill,
+  orgUsageLimit,
+  session as sessionTable,
+  user,
+} from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
+import { getSettings } from '@/config/settings'
+import { getInferenceQuotaLimits } from '@/inference/usage-ledger'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import { orgPolicyDefaults } from '@shared/org-policies'
+import { orgPolicyDefaults, serializeOrgPolicy } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
+import { type MemberUsageResponse, nextMonthStartUtc, usageLimitRatio } from '@shared/usage-limits'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { createOrgMcpServer } from './mcp-servers'
+import * as accessModule from './access'
 import * as skillsModule from './skills'
 
 const responseKeys: (keyof OrgResourcesResponse)[] = ['policies', 'mcpServers', 'skills', 'agents']
@@ -206,5 +221,86 @@ describe('GET /v1/org/resources', () => {
 
     await harness.db.update(orgMcpServer).set({ enabled: false }).where(eq(orgMcpServer.id, created.id))
     expect((await resourcesOf()).mcpServers).toEqual([])
+  })
+
+  describe('GET /v1/org/usage', () => {
+    const usageOf = async (headers: Record<string, string> = authHeaders(harness.bearerToken)) => {
+      const response = await harness.app.handle(new Request('http://localhost/v1/org/usage', { headers }))
+      expect(response.status).toBe(200)
+      return ((await response.json()) as MemberUsageResponse).usage
+    }
+
+    const showUsage = () =>
+      harness.db.insert(orgPolicy).values({
+        orgId: getCurrentOrganizationId(),
+        key: 'member_usage_visible',
+        value: serializeOrgPolicy('member_usage_visible', true),
+      })
+
+    const spend = (cents: bigint, values: Partial<typeof inferenceUsage.$inferInsert> = {}) =>
+      harness.db.insert(inferenceUsage).values({
+        id: crypto.randomUUID(),
+        userId,
+        provider: 'openai',
+        model: 'example-model',
+        promptTokens: 1,
+        completionTokens: 1,
+        totalTokens: 2,
+        costNanoUsd: cents * 10_000_000n,
+        ...values,
+      })
+
+    it('is hidden from members unless the org shows it, without reading their groups', async () => {
+      const groups = spyOn(accessModule, 'loadMemberGroups')
+      try {
+        await spend(500n)
+        expect(await usageOf()).toBeNull()
+        expect(groups).not.toHaveBeenCalled()
+      } finally {
+        groups.mockRestore()
+      }
+    })
+
+    it('shows the share used of each limit, counting what admission counts, without amounts', async () => {
+      await showUsage()
+      const [membership] = await harness.db
+        .select({ id: orgMembership.id })
+        .from(orgMembership)
+        .where(eq(orgMembership.userId, userId))
+      await harness.db.insert(orgUsageLimit).values({
+        id: crypto.randomUUID(),
+        orgId: getCurrentOrganizationId(),
+        membershipId: membership.id,
+        monthlyLimitCents: 20_000,
+      })
+      const rolling = getInferenceQuotaLimits(getSettings(), false)
+      await harness.db
+        .insert(orgAgent)
+        .values({ id: 'agent-1', orgId: getCurrentOrganizationId(), name: 'Researcher', url: 'wss://agent.test' })
+      await spend(500n)
+      // An agent turn counts toward the month only; a request still running counts everywhere.
+      await spend(900n, { provider: 'agent', model: 'agent-1' })
+      await spend(100n, { settled: false })
+      await spend(4_000n, { createdAt: new Date('2000-01-01T00:00:00Z') })
+
+      expect(await usageOf()).toEqual({
+        fiveHour: usageLimitRatio(600n * 10_000_000n, rolling.fiveHourCents),
+        sevenDay: usageLimitRatio(600n * 10_000_000n, rolling.sevenDayCents),
+        month: 0.075,
+        resetsAt: nextMonthStartUtc(new Date()).toISOString(),
+      })
+    })
+
+    it('leaves the month out when no monthly limit applies', async () => {
+      await showUsage()
+      await spend(500n)
+
+      expect((await usageOf())?.month).toBeNull()
+    })
+
+    it('answers null to an anonymous user', async () => {
+      await showUsage()
+      expect(await usageOf(await anonymousHeaders())).toBeNull()
+    })
   })
 })

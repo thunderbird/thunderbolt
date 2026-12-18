@@ -4,6 +4,7 @@
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
 import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
+import { usageLimitRefusal } from '@shared/usage-limits'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
 import { orgModelErrorCodes, orgModelSetupErrorCodes, type OrgModelErrorCode } from '@shared/org-model-errors'
@@ -23,13 +24,23 @@ const chatErrorKinds = [
   'model-setup',
 ] as const
 export type ChatErrorKind = (typeof chatErrorKinds)[number]
-const inferenceQuotaWindowSchema = z.enum(['5h', '7d'])
+const inferenceQuotaWindowSchema = z.enum(['5h', '7d', 'month'])
 export type InferenceQuotaWindow = z.infer<typeof inferenceQuotaWindowSchema>
 const inferenceQuotaErrorSchema = z.object({
   code: z.literal('INFERENCE_QUOTA_EXCEEDED'),
   window: inferenceQuotaWindowSchema,
 })
+const usageLimitRefusalSchema = z.object({
+  code: z.literal(usageLimitRefusal.code),
+  window: z.literal(usageLimitRefusal.window),
+})
+const usageLimitRefusalErrorSchema = z.object({ data: usageLimitRefusalSchema })
 const inferenceQuotaResponseSchema = z.object({ error: inferenceQuotaErrorSchema })
+// pi-ai flattens the body to its inner error; the Anthropic SDK keeps `{ error: { code } }` after the status.
+const directInferenceQuotaSchema = z.union([
+  inferenceQuotaErrorSchema,
+  inferenceQuotaResponseSchema.transform(({ error }) => error),
+])
 const orgModelCodeSchema = z.object({ code: z.enum(orgModelErrorCodes) })
 // pi-ai flattens the body to its inner error; other transports keep `{ error: { code } }`.
 const orgModelErrorSchema = z.union([
@@ -333,13 +344,26 @@ export const getInferenceQuotaWindow = (error?: Error | null): InferenceQuotaWin
   }
 
   const { direct, nested } = errorBodies(error)
-  const directQuotaError = inferenceQuotaErrorSchema.safeParse(direct)
+  const directQuotaError = directInferenceQuotaSchema.safeParse(direct)
   if (directQuotaError.success) {
     return directQuotaError.data.window
   }
   const nestedQuotaError = inferenceQuotaResponseSchema.safeParse(nested)
   return nestedQuotaError.success ? nestedQuotaError.data.error.window : undefined
 }
+
+/**
+ * The error message of a turn an agent socket refused over the monthly usage limit: the serialized 429 quota
+ * error the managed path produces, so `getInferenceQuotaWindow` reads 'month' from it.
+ */
+export const usageLimitErrorMessage = JSON.stringify({
+  error: JSON.stringify({ error: usageLimitRefusal }),
+  status: 429,
+  kind: 'rate-limit',
+})
+
+/** Whether a JSON-RPC error from an agent socket is the monthly usage-limit refusal, which carries it in `data`. */
+export const isUsageLimitRefusal = (error: unknown): boolean => usageLimitRefusalErrorSchema.safeParse(error).success
 
 /**
  * Whether the hosted agent refused the turn because the user's previous reply is

@@ -4,13 +4,20 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getClock } from '@/testing-library'
-import type { Invitation, InvitationStatus, LinkReview, WaitlistRequest } from '@shared/admin-api'
+import type {
+  Invitation,
+  InvitationStatus,
+  LinkReview,
+  UsageLimitView,
+  UsageMemberRow,
+  WaitlistRequest,
+} from '@shared/admin-api'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { linkReview } from './link-review-fixtures'
-import { makeMember } from './member-fixtures'
+import { localSource, makeMember } from './member-fixtures'
 import { MembersPage } from './members-page'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { linkReviewEditId } from './link-review-rules'
@@ -37,6 +44,30 @@ const invitation = (
   createdAt: '2026-11-17T00:00:00.000Z',
   ...overrides,
 })
+
+/** A $200 limit on the group `makeMember` is in, which the member inherits. */
+const engineeringLimit: UsageLimitView = {
+  target: { kind: 'group', groupId: 'g1', name: 'Engineering', source: 'local' },
+  monthlyLimitCents: 20000,
+  updatedAt: '2026-11-02T00:00:00.000Z',
+}
+
+const memberInEngineering = makeMember({ groups: [{ id: 'g1', name: 'Engineering', source: localSource }] })
+
+/** The member the backend lists; a test swaps it before rendering. */
+let listedMember = memberInEngineering
+
+const usageRow: UsageMemberRow = {
+  member: { id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  turns: 3,
+  inputTokens: 10,
+  outputTokens: 5,
+  costNanoUsd: '0',
+  monthToDateNanoUsd: '1000000000',
+  limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
+  fiveHour: { spentNanoUsd: '0', limitCents: 1500 },
+  sevenDay: { spentNanoUsd: '0', limitCents: 7500 },
+}
 
 /** The link reviews the backend holds; a test sets them before rendering. */
 let reviews: LinkReview[] = []
@@ -73,8 +104,15 @@ const reviewPage = (matching: LinkReview[], cursor: string | null) => {
  */
 const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   const q = search.get('q') ?? ''
+  if (path === 'admin/usage-limits') {
+    const limits = search.get('kind') === 'group' ? [engineeringLimit] : []
+    return method === 'PUT' ? { status: 204 } : { body: { limits, nextCursor: null } }
+  }
+  if (method === 'GET' && path === 'admin/usage-members') {
+    return { body: { members: [usageRow], nextCursor: null } }
+  }
   if (method === 'GET' && path === 'admin/members') {
-    return { body: { items: [makeMember()].filter((member) => member.email.includes(q)), nextCursor: null } }
+    return { body: { items: [listedMember].filter((member) => member.email.includes(q)), nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/link-reviews') {
     const matching = reviews.filter(
@@ -109,14 +147,7 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     return { body: { items: [] } }
   }
   if (method === 'GET' && path === 'admin/groups') {
-    return { body: { items: [{ id: 'g1', name: 'Engineering', source: { kind: 'local' } }], nextCursor: null } }
-  }
-  if (method === 'GET' && path === 'admin/org-agents/open-access') {
-    return {
-      body: {
-        items: [{ agent: { id: 'p1', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] }],
-      },
-    }
+    return { body: { items: [{ id: 'g1', name: 'Engineering', source: localSource }], nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/org-agents/grants') {
     return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
@@ -190,6 +221,7 @@ describe('MembersPage', () => {
     waitlist = []
     pagesReviews = false
     applyReply = { status: 204 }
+    listedMember = memberInEngineering
   })
 
   /** A panel's ⋯ menu item; the panel's menu is the only ⋯ on the page. */
@@ -228,10 +260,72 @@ describe('MembersPage', () => {
     expect(screen.queryByText('accepted@example.com')).not.toBeInTheDocument()
   })
 
-  it('shows an error state with Try again when the members cannot load', async () => {
+  it("shows a member's inherited limit on their row, and a custom one saves without opening the panel", async () => {
+    const harness = await renderPage()
+
+    const trigger = screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom amount' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '120' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'PUT')?.body).toEqual({
+      target: { kind: 'member', userId: 'user-1' },
+      monthlyLimitCents: 12000,
+    })
+    expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).toBeNull()
+    // Own limits are read for the loaded members only, never the whole org's.
+    const memberLimitReads = harness.requests.filter(
+      (request) => request.path === 'admin/usage-limits' && request.search.get('kind') === 'member',
+    )
+    expect(memberLimitReads.map((request) => request.search.get('userIds'))).toContain('user-1')
+  })
+
+  it('shows no inherited limit on the row of a member without access, whose groups no longer apply', async () => {
+    listedMember = { ...memberInEngineering, access: { allowed: false, reason: 'blocked' } }
+    await renderPage()
+
+    expect(screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: No limit' })).toBeInTheDocument()
+  })
+
+  it('shows one error above the list when the limits cannot load, keeps the rows, and Try again restores the controls', async () => {
+    let reachable = false
     const harness = createAdminTestHarness(
-      () => {
-        throw new TypeError('Failed to fetch')
+      (request) => {
+        if (!reachable && request.path === 'admin/usage-limits') {
+          throw new TypeError('Failed to fetch')
+        }
+        return backend(request)
+      },
+      { initialEntries: ['/admin/members'] },
+    )
+    render(<MembersPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('button', { name: 'Open Ada Lovelace' })).toBeInTheDocument()
+    expect(screen.getByText(/Can't reach the admin server/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Usage limit for/ })).toBeNull()
+    expect(screen.queryByText(/No limit/)).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+
+    expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows one error state with Try again when the admin server is unreachable, then recovers the members and their limits', async () => {
+    let reachable = false
+    const harness = createAdminTestHarness(
+      (request) => {
+        if (!reachable) {
+          throw new TypeError('Failed to fetch')
+        }
+        return backend(request)
       },
       { initialEntries: ['/admin/members'] },
     )
@@ -239,8 +333,17 @@ describe('MembersPage', () => {
     await flush()
 
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByText('No members yet')).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' }),
+    ).toBeInTheDocument()
   })
 
   it('pages through the pending reviews before the members, with one Load more', async () => {
@@ -396,7 +499,6 @@ describe('MembersPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
     await flush()
-    expect(screen.getByText('Pipeline')).toBeInTheDocument()
     expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Grace Hopper ' } })

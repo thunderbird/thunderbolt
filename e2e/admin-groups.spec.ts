@@ -139,7 +139,12 @@ test('an unreachable admin server shows an error state, and Try again loads the 
   await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toHaveCount(0)
 
   await page.unroute(adminRequests)
+  // The list's one Try again also re-reads the usage limits that failed with it.
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: `Usage limit for ${group.name}: No limit`, exact: true }).first(),
+  ).toBeVisible()
   await expect(alert).toHaveCount(0)
+  await expect(page.getByText("Can't reach the admin server")).toHaveCount(0)
 })

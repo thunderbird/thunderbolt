@@ -334,6 +334,10 @@ msgstr "{action} by {actor}"
 #~ msgstr[0] "This organization has # admin."
 #~ msgstr[1] "This organization has # admins."
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "{agent} stops working."
+msgstr "{agent} stops working."
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "{agentName} can't take attachments. Remove the attached files to send."
 msgstr "{agentName} can't take attachments. Remove the attached files to send."
@@ -341,6 +345,23 @@ msgstr "{agentName} can't take attachments. Remove the attached files to send."
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
 msgstr "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "{amount} / month"
+#~ msgstr "{amount} / month"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "{amount} a month"
+#~ msgstr "{amount} a month"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "{amount} from {groupName}"
+msgstr "{amount} from {groupName}"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "{amount} per month"
+msgstr "{amount} per month"
 
 #: src/settings/voice.tsx
 msgid "{appName} (hosted, private)"
@@ -460,6 +481,18 @@ msgid_plural "# skills reference this. If you disable it, they may no longer res
 msgstr[0] "One skill references this. If you disable it, that skill may no longer resolve."
 msgstr[1] "# skills reference this. If you disable it, they may no longer resolve."
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "{count} of {max} picked"
+msgstr "{count} of {max} picked"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "{count} of {max} picked. That is the most you can set at once."
+msgstr "{count} of {max} picked. That is the most you can set at once."
+
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "{date}: {cost}"
+msgstr "{date}: {cost}"
+
 #: src/components/ui/calendar.tsx
 msgid "{day}, selected"
 msgstr "{day}, selected"
@@ -523,6 +556,22 @@ msgid "# chart or picture not shown in full"
 msgid_plural "# charts or pictures not shown in full"
 msgstr[0] "# chart or picture not shown in full"
 msgstr[1] "# charts or pictures not shown in full"
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "{limit} a month, set by the {group} group."
+#~ msgstr "{limit} a month, set by the {group} group."
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "{limit} a month, set on this member."
+#~ msgstr "{limit} a month, set on this member."
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "{limit} per month, set by the {group} group."
+msgstr "{limit} per month, set by the {group} group."
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "{limit} per month, set on this member."
+msgstr "{limit} per month, set on this member."
 
 #. js-lingui:icu=%7BlocalAdminCount%2C+plural%2C+one+%7B%23+admin+can+sign+in+without+your+identity+provider%7D+other+%7B%23+admins+can+sign+in+without+your+identity+provider%7D%7D&pluralize_on=localAdminCount
 #: admin/screens/break-glass/break-glass-page.tsx
@@ -656,6 +705,14 @@ msgid_plural "# saved keys didn't match their connections and weren't imported."
 msgstr[0] "# saved key didn't match its connection and wasn't imported."
 msgstr[1] "# saved keys didn't match their connections and weren't imported."
 
+#: admin/components/usage-limit-meter.tsx
+msgid "{spent} of {limit}"
+msgstr "{spent} of {limit}"
+
+#: admin/screens/usage/usage-period-menu.tsx
+#~ msgid "{start} – {end}"
+#~ msgstr "{start} – {end}"
+
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
 msgstr "{status} · Decided {decidedAt}"
@@ -681,6 +738,13 @@ msgstr "{title} could not connect."
 #~ msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
 #~ msgstr[0] "Imported # row. The app may take a moment to reflect new chats."
 #~ msgstr[1] "Imported # rows. The app may take a moment to reflect new chats."
+
+#. js-lingui:icu=%7Bturns%2C+plural%2C+one+%7B%23+turn%7D+other+%7B%23+turns%7D%7D&pluralize_on=turns
+#: admin/screens/usage/usage-member-list.tsx
+msgid "# turn"
+msgid_plural "# turns"
+msgstr[0] "# turn"
+msgstr[1] "# turns"
 
 #. js-lingui:icu=%7BundrawnPictures%2C+plural%2C+one+%7B%23+picture+the+preview+does+not+draw%7D+other+%7B%23+pictures+the+preview+does+not+draw%7D%7D&pluralize_on=undrawnPictures
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -725,6 +789,20 @@ msgstr "⚠ This export was made by a different account ({importSourceEmail}). I
 msgid "3-D chart"
 msgstr "3-D chart"
 
+#: admin/screens/usage/usage-custom-range.tsx
+msgid "30 days ago"
+msgstr "30 days ago"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "5-hour limit used"
+msgstr "5-hour limit used"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "7-day limit used"
+msgstr "7-day limit used"
+
 #: admin/api/error-messages.ts
 msgid "A built-in skill already uses this slug or name. Choose another one."
 msgstr "A built-in skill already uses this slug or name. Choose another one."
@@ -754,6 +832,10 @@ msgstr "A connection with this name already exists."
 msgid "A connection with this provider ID already exists."
 msgstr "A connection with this provider ID already exists."
 
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "A custom amount replaces the {replacedGroup} limit."
+msgstr "A custom amount replaces the {replacedGroup} limit."
+
 #: src/components/device-approval.tsx
 msgid "A device wants to sign in to your account as the Thunderbolt CLI. Only approve if you just started this from your own terminal."
 msgstr "A device wants to sign in to your account as the Thunderbolt CLI. Only approve if you just started this from your own terminal."
@@ -769,6 +851,10 @@ msgstr "A little continuity"
 #: admin/screens/members/email-code-sign-in.tsx
 #~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
 #~ msgstr "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
+msgstr "A member's own limit comes first, else the highest limit among their groups. New turns stop at the limit, and it resets on the 1st of each month (UTC)."
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "A new 24-word recovery phrase will be generated and shown to you once. Your current phrase will stop working immediately. Your synced data is unaffected. To continue, we’ll email you a verification code."
@@ -845,6 +931,10 @@ msgstr "Accepts audio"
 msgid "Accepts connections from your devices"
 msgstr "Accepts connections from your devices"
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Accepts files"
+msgstr "Accepts files"
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Accepts images"
 msgstr "Accepts images"
@@ -872,6 +962,10 @@ msgstr "Account Deleted"
 #: src/components/sidebar-footer.tsx
 msgid "Account menu"
 msgstr "Account menu"
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "ACP server address"
+msgstr "ACP server address"
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "ACP URL"
@@ -1037,9 +1131,9 @@ msgstr "Add MCP Server"
 msgid "Add member"
 msgstr "Add member"
 
-#: admin/screens/groups/group-panel.tsx
-#~ msgid "Add members"
-#~ msgstr "Add members"
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Add members"
+msgstr "Add members"
 
 #: src/components/otari-connection/otari-connection.tsx
 #~ msgid "Add model"
@@ -1209,6 +1303,8 @@ msgid "Advanced (JSON)"
 msgstr "Advanced (JSON)"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/usage/usage-event-list.tsx
+#: admin/screens/usage/usage-source-table.tsx
 msgid "Agent"
 msgstr "Agent"
 
@@ -1232,6 +1328,10 @@ msgstr "Agent added"
 msgid "Agent deleted"
 msgstr "Agent deleted"
 
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Agent or model"
+msgstr "Agent or model"
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr "Agent privacy"
@@ -1244,6 +1344,10 @@ msgstr "Agent sections"
 msgid "Agent settings"
 msgstr "Agent settings"
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Agent source"
+msgstr "Agent source"
+
 #: admin/api/audit-action-labels.ts
 msgid "Agent updated"
 msgstr "Agent updated"
@@ -1253,6 +1357,7 @@ msgstr "Agent updated"
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/connections/new-connection-picker.tsx
 msgid "Agents"
 msgstr "Agents"
 
@@ -1518,6 +1623,10 @@ msgstr "App Version"
 #: src/projects/project-form.tsx
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "Applied to every chat in this project."
+
+#: admin/screens/groups/group-view-panel.tsx
+msgid "Applies to each member without a limit of their own. A member in several groups gets the highest."
+msgstr "Applies to each member without a limit of their own. A member in several groups gets the highest."
 
 #: admin/screens/members/invitation-apply-dialog.tsx
 #: admin/screens/members/member-actions.tsx
@@ -1872,6 +1981,10 @@ msgstr "Built-in skill · Read-only"
 #~ msgid "by <0/>"
 #~ msgstr "by <0/>"
 
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "By agent and model"
+msgstr "By agent and model"
+
 #: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
@@ -1919,6 +2032,7 @@ msgid "Can't reach the admin server. Connect to your organization's private netw
 msgstr "Can't reach the admin server. Connect to your organization's private network."
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -2152,6 +2266,10 @@ msgstr "Checking…"
 #: src/settings/models/add-provider-models.tsx
 msgid "Choose a connection"
 msgstr "Choose a connection"
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Choose a Haystack connection"
+msgstr "Choose a Haystack connection"
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Choose a model"
@@ -2837,6 +2955,7 @@ msgstr "Connecting to the new device…"
 msgid "Connecting…"
 msgstr "Connecting…"
 
+#: admin/screens/agents/agent-haystack-fields.tsx
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -3149,6 +3268,15 @@ msgstr "Copy to clipboard"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "Copy URL"
+
+#: admin/screens/usage/daily-cost-chart.tsx
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Cost"
+msgstr "Cost"
+
+#: admin/screens/usage/usage-member-list.tsx
+msgid "Cost in period"
+msgstr "Cost in period"
 
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
@@ -3721,6 +3849,15 @@ msgstr "Custom"
 msgid "Custom — OpenAI-compatible endpoint"
 msgstr "Custom — OpenAI-compatible endpoint"
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Custom amount"
+msgstr "Custom amount"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Custom range…"
+msgstr "Custom range…"
+
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Custom URL"
@@ -3742,6 +3879,15 @@ msgstr "Customized model"
 msgid "Daily Brief"
 msgstr "Daily Brief"
 
+#: admin/screens/usage/daily-cost-chart.tsx
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Daily cost"
+msgstr "Daily cost"
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "Daily cost by agent"
+msgstr "Daily cost by agent"
+
 #: src/skills/skill-form.tsx
 msgid "daily-brief"
 msgstr "daily-brief"
@@ -3761,6 +3907,10 @@ msgstr "Data"
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Data is stored securely on your device."
+
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "Day"
+msgstr "Day"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
@@ -4003,8 +4153,8 @@ msgid "Denying…"
 msgstr "Denying…"
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Deployment agent · {host}"
-msgstr "Deployment agent · {host}"
+#~ msgid "Deployment agent · {host}"
+#~ msgstr "Deployment agent · {host}"
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Depositing rime fog"
@@ -4305,6 +4455,10 @@ msgstr "Done"
 msgid "Doughnut chart"
 msgstr "Doughnut chart"
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Down {change} from the previous period"
+msgstr "Down {change} from the previous period"
+
 #: src/components/download-app-banner-mobile.tsx
 #: src/components/update-notification.tsx
 #: src/widgets/document-result/document-preview-frame.tsx
@@ -4381,9 +4535,17 @@ msgstr "e.g., gpt-4-turbo-preview"
 msgid "e.g., llama3.3"
 msgstr "e.g., llama3.3"
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Each member then follows their group's limit, or has none."
+msgstr "Each member then follows their group's limit, or has none."
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Each person needs a SCIM record before their first sign-in."
 msgstr "Each person needs a SCIM record before their first sign-in."
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Each turn's time, agent or model, tokens and cost. Usage records never include prompts or replies."
+msgstr "Each turn's time, agent or model, tokens and cost. Usage records never include prompts or replies."
 
 #: src/components/sign-in/sign-in-email-step.tsx
 #~ msgid "Early Access Login"
@@ -4398,6 +4560,7 @@ msgstr "Edge"
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
 #: src/projects/project-action-menu-items.tsx
@@ -4428,6 +4591,10 @@ msgstr "Edit file"
 #: admin/screens/groups/group-form-panel.tsx
 msgid "Edit Group"
 msgstr "Edit Group"
+
+#: admin/screens/usage/member-usage-detail.tsx
+#~ msgid "Edit limit"
+#~ msgstr "Edit limit"
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
@@ -4461,6 +4628,10 @@ msgstr "Edit skill"
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "Edit Skill"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Edit the limit of {name}"
+msgstr "Edit the limit of {name}"
 
 #: src/components/chat/created-file-card.tsx
 msgid "Edited"
@@ -4640,6 +4811,11 @@ msgstr "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgid "Enter a wss:// URL. Organization agents can't use iroh."
 msgstr "Enter a wss:// URL. Organization agents can't use iroh."
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Enter an amount from {minimum} to {maximum}, with at most two decimals."
+msgstr "Enter an amount from {minimum} to {maximum}, with at most two decimals."
+
 #: admin/api/error-messages.ts
 msgid "Enter an API key for this provider."
 msgstr "Enter an API key for this provider."
@@ -4647,6 +4823,10 @@ msgstr "Enter an API key for this provider."
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "Enter an API key to test the connection before saving."
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
+msgstr "Enter input and output prices, and optionally a cache read price, as numbers from 0 to {max} with a period for decimals. Enter 0 to make a price free."
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
@@ -5048,6 +5228,7 @@ msgstr "Food & drink"
 #~ msgstr "For providers that only offer SAML 2.0."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-custom-range.tsx
 msgid "From"
 msgstr "From"
 
@@ -5056,9 +5237,17 @@ msgstr "From"
 msgid "From {0}"
 msgstr "From {0}"
 
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "From {groupName}"
+msgstr "From {groupName}"
+
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From {groupName} in {connectionName}"
 #~ msgstr "From {groupName} in {connectionName}"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "From {groupName}: {amount}"
+#~ msgstr "From {groupName}: {amount}"
 
 #: admin/components/agent-access-summary.tsx
 msgid "From {name}"
@@ -5146,6 +5335,10 @@ msgstr "Give admin to someone who signs in by email code."
 msgid "Give members the built-in assistant."
 msgstr "Give members the built-in assistant."
 
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Give several members the same monthly usage limit at once."
+msgstr "Give several members the same monthly usage limit at once."
+
 #: src/widgets/connect-integration/widget.tsx
 msgid "Gmail & Calendar"
 msgstr "Gmail & Calendar"
@@ -5207,6 +5400,10 @@ msgstr "Group created"
 #: admin/api/audit-action-labels.ts
 msgid "Group deleted"
 msgstr "Group deleted"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Group limits"
+msgstr "Group limits"
 
 #: admin/api/audit-action-labels.ts
 msgid "Group member added"
@@ -5271,9 +5468,13 @@ msgstr "Hardware attestation"
 msgid "Having a problem with this chat?"
 msgstr "Having a problem with this chat?"
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Haystack pipeline"
+msgstr "Haystack pipeline"
+
 #: admin/screens/org-connections/org-connections-page.tsx
-msgid "Haystack pipelines stop."
-msgstr "Haystack pipelines stop."
+#~ msgid "Haystack pipelines stop."
+#~ msgstr "Haystack pipelines stop."
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
@@ -5309,8 +5510,8 @@ msgid "Helps the agent decide when to use this skill. Be specific about when it 
 msgstr "Helps the agent decide when to use this skill. Be specific about when it applies."
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
-msgstr "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+#~ msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+#~ msgstr "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
 
 #: src/settings/devices.tsx
 msgid "Hide QR"
@@ -5351,6 +5552,10 @@ msgstr "http://localhost:11434/v1"
 #: src/settings/connections/provider-connection-form.tsx
 msgid "http://localhost:8099"
 msgstr "http://localhost:8099"
+
+#: src/settings/connections/provider-connection-form.tsx
+msgid "https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>"
+msgstr "https://api.cloud.deepset.ai/api/v1/workspaces/<workspace>"
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "https://otari.example.com"
@@ -5577,6 +5782,15 @@ msgstr "Input"
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Input price"
 msgstr "Input price"
+
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Input tokens"
+msgstr "Input tokens"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Input: {inputTokens}"
+msgstr "Input: {inputTokens}"
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
@@ -5826,16 +6040,20 @@ msgstr "Its members lose access to this agent when you save."
 #~ msgstr "Its members lose any role this group gives them."
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its models and pipelines return with it. Enter a key to use."
-msgstr "Its models and pipelines return with it. Enter a key to use."
+#~ msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgstr "Its models and pipelines return with it. Enter a key to use."
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models return with it. Enter a key to use."
+msgstr "Its models return with it. Enter a key to use."
 
 #: admin/screens/members/members-page.tsx
 msgid "Its name and groups never apply. The person who joined stays a member."
 msgstr "Its name and groups never apply. The person who joined stays a member."
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its pipelines return with it. The key is optional."
-msgstr "Its pipelines return with it. The key is optional."
+#~ msgid "Its pipelines return with it. The key is optional."
+#~ msgstr "Its pipelines return with it. The key is optional."
 
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
@@ -5945,6 +6163,20 @@ msgstr "Keycloak"
 msgid "Language"
 msgstr "Language"
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Last 30 days"
+msgstr "Last 30 days"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Last 5 hours"
+msgstr "Last 5 hours"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Last 7 days"
+msgstr "Last 7 days"
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Last checked {lastChecked}"
 msgstr "Last checked {lastChecked}"
@@ -5986,6 +6218,10 @@ msgstr "Leave blank to keep the current one."
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "Leave data on device"
+
+#: admin/screens/agents/agent-price-fields.tsx
+msgid "Leave this blank to bill cache reads at the input price."
+msgstr "Leave this blank to bill cache reads at the input price."
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6041,6 +6277,16 @@ msgstr "Light freezing rain"
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "Light mode"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Limit reached"
+msgstr "Limit reached"
+
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Limits"
+msgstr "Limits"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Line chart"
@@ -6314,8 +6560,8 @@ msgid "Managed by {managedBy}"
 msgstr "Managed by {managedBy}"
 
 #: src/components/settings/agents/agent-detail.tsx
-msgid "Managed by your deployment"
-msgstr "Managed by your deployment"
+#~ msgid "Managed by your deployment"
+#~ msgstr "Managed by your deployment"
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Managed by your deployment — always available, no setup needed."
@@ -6377,6 +6623,7 @@ msgstr "Medium"
 
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/usage/usage-member-list.tsx
 msgid "Member"
 msgstr "Member"
 
@@ -6387,6 +6634,10 @@ msgstr "Member admitted"
 #: admin/api/audit-action-labels.ts
 msgid "Member blocked"
 msgstr "Member blocked"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Member limits"
+msgstr "Member limits"
 
 #: admin/api/audit-action-labels.ts
 msgid "Member permanently deleted"
@@ -6410,6 +6661,9 @@ msgstr "Member updated"
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/members/members-filters.tsx
 #: admin/screens/members/members-page.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage/usage-members-tab.tsx
+#: admin/screens/usage/usage-page.tsx
 msgid "Members"
 msgstr "Members"
 
@@ -6441,6 +6695,14 @@ msgstr "Members of its groups lose access to it. Its group grants are kept, unus
 #: admin/screens/org-models/org-model-visibility-labels.ts
 msgid "Members only"
 msgstr "Members only"
+
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
+msgstr "Members see how much of each of their limits they have used, as a percentage, in the account menu. They never see amounts in dollars or anyone else's usage."
+
+#: admin/screens/usage/usage-settings-tab.tsx
+#~ msgid "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
+#~ msgstr "Members see their own spend this month and their limit in the account menu. They never see anyone else's."
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
@@ -6570,6 +6832,8 @@ msgstr "Missing CSRF state — restart the authorization."
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/usage-event-list.tsx
+#: admin/screens/usage/usage-source-table.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -6662,6 +6926,33 @@ msgstr "Modified item"
 #: src/settings/models/model-detail.tsx
 msgid "Modified model"
 msgstr "Modified model"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Month to date"
+msgstr "Month to date"
+
+#: admin/screens/usage/usage-member-list.tsx
+msgid "Month to date vs limit"
+msgstr "Month to date vs limit"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-this-month.tsx
+msgid "Monthly limit"
+msgstr "Monthly limit"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Monthly limit in dollars"
+msgstr "Monthly limit in dollars"
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "Monthly limit used"
+msgstr "Monthly limit used"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Monthly usage limit"
+msgstr "Monthly usage limit"
 
 #: src/components/settings/detail-actions-menu.tsx
 #: src/layout/sidebar/chat-list-item.tsx
@@ -6875,6 +7166,10 @@ msgstr "New tab"
 msgid "New Task"
 msgstr "New Task"
 
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "New turns stop at the limit. It resets on {resetsOn}."
+msgstr "New turns stop at the limit. It resets on {resetsOn}."
+
 #: src/widgets/ask/display.tsx
 msgid "Next"
 msgstr "Next"
@@ -6903,6 +7198,10 @@ msgstr "No active sign-in method"
 #: admin/components/break-glass-banner.tsx
 msgid "No admin can sign in without your identity provider"
 msgstr "No admin can sign in without your identity provider"
+
+#: admin/screens/usage/usage-source-table.tsx
+msgid "No agent or model was used in this period."
+msgstr "No agent or model was used in this period."
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
@@ -7029,6 +7328,15 @@ msgstr "No key"
 msgid "No key. Members connect to this server directly."
 msgstr "No key. Members connect to this server directly."
 
+#: admin/components/usage-limit-meter.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "No limit"
+msgstr "No limit"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "No limits yet"
+msgstr "No limits yet"
+
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "No links are waiting for review."
 #~ msgstr "No links are waiting for review."
@@ -7082,6 +7390,7 @@ msgstr "No matching groups."
 #: admin/screens/audit-log/audit-actor-picker.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/members-page.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 msgid "No matching members."
 msgstr "No matching members."
 
@@ -7110,6 +7419,14 @@ msgstr "No matching skills"
 #: src/skills/skills-list.tsx
 msgid "No matching skills."
 msgstr "No matching skills."
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No matching usage."
+msgstr "No matching usage."
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "No member used an agent or model in this period."
+msgstr "No member used an agent or model in this period."
 
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "No members to add."
@@ -7159,6 +7476,10 @@ msgstr "No models returned (server unreachable, or it doesn’t list models). En
 #: src/settings/models/models-list.tsx
 msgid "No models yet"
 msgstr "No models yet"
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "No monthly limit applies to this member."
+msgstr "No monthly limit applies to this member."
 
 #. placeholder {0}: group.name
 #: admin/screens/groups/group-view-panel.tsx
@@ -7236,6 +7557,14 @@ msgstr "No tasks found matching \"{searchQuery}\""
 #: src/tasks/index.tsx
 msgid "No tasks yet"
 msgstr "No tasks yet"
+
+#: admin/screens/usage/usage-members-tab.tsx
+msgid "No usage in this period"
+msgstr "No usage in this period"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No usage yet"
+msgstr "No usage yet"
 
 #: admin/api/error-messages.ts
 msgid "No verification record was found. DNS changes can take a while to appear."
@@ -7377,6 +7706,10 @@ msgstr "Nothing was changed — this device's encryption keys are out of date."
 #: src/services/revoke-failure.ts
 msgid "Nothing was changed. The device was not revoked."
 msgstr "Nothing was changed. The device was not revoked."
+
+#: admin/screens/usage/usage-custom-range.tsx
+msgid "Now"
+msgstr "Now"
 
 #: src/lib/mcp-auth/callback-validation.ts
 msgid "OAuth issuer mismatch — authorization rejected."
@@ -7664,8 +7997,12 @@ msgid "Organization"
 msgstr "Organization"
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
-msgstr "Organization agent · {host}"
+msgid "Organization agent"
+msgstr "Organization agent"
+
+#: src/components/settings/agents/agent-provenance.ts
+#~ msgid "Organization agent · {host}"
+#~ msgstr "Organization agent · {host}"
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx
@@ -7796,9 +8133,26 @@ msgstr "Outlook & Calendar"
 msgid "Output price"
 msgstr "Output price"
 
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Output tokens"
+msgstr "Output tokens"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Output: {outputTokens}"
+msgstr "Output: {outputTokens}"
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
 msgstr "Overcast"
+
+#: admin/screens/usage-limits/usage-this-month.tsx
+msgid "Overrides the {groupName} group's limit"
+msgstr "Overrides the {groupName} group's limit"
+
+#: admin/screens/usage/usage-page.tsx
+msgid "Overview"
+msgstr "Overview"
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
@@ -7852,6 +8206,14 @@ msgstr "Passkey updates aren't available yet. Try again later."
 #~ msgid "Passkeys aren't available on this device."
 #~ msgstr "Passkeys aren't available on this device."
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Past month"
+msgstr "Past month"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Past year"
+msgstr "Past year"
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
 msgstr "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
@@ -7903,6 +8265,10 @@ msgstr "People it provisions can no longer sign in with an email code, and each 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "People who joined through this domain stay members. Adding it again needs a new verification record."
 msgstr "People who joined through this domain stay members. Adding it again needs a new verification record."
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "per month"
+msgstr "per month"
 
 #: src/settings/account/delete-account-section.tsx
 msgid "Permanently delete your account and all data on our servers and this device."
@@ -7983,9 +8349,17 @@ msgstr "Pin limit reached ({maxPinnedSkills}). Unpin one first."
 msgid "Pinned skill {label}"
 msgstr "Pinned skill {label}"
 
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline ID"
+msgstr "Pipeline ID"
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Pipeline name"
+msgstr "Pipeline name"
+
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Pipelines"
-msgstr "Pipelines"
+#~ msgid "Pipelines"
+#~ msgstr "Pipelines"
 
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
@@ -8069,6 +8443,7 @@ msgstr "Previous month"
 msgid "Previous question"
 msgstr "Previous question"
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
 msgstr "Prices"
@@ -8175,6 +8550,10 @@ msgstr "Proxying is required in the web app to bypass browser CORS restrictions.
 msgid "Q3 planning"
 msgstr "Q3 planning"
 
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Quarter to date"
+msgstr "Quarter to date"
+
 #: src/widgets/ask/step-control.tsx
 msgid "Question {currentStep} of {totalSteps}"
 msgstr "Question {currentStep} of {totalSteps}"
@@ -8186,6 +8565,10 @@ msgstr "Quit"
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Radar chart"
 msgstr "Radar chart"
+
+#: admin/screens/usage/usage-overview.tsx
+msgid "Ranked by cost in the period"
+msgstr "Ranked by cost in the period"
 
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/settings/memory-connections/memory-connection-status.tsx
@@ -8420,6 +8803,11 @@ msgstr "Remove"
 msgid "Remove {0} from the group"
 msgstr "Remove {0} from the group"
 
+#. placeholder {0}: member.label
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Remove {0} from the list"
+msgstr "Remove {0} from the list"
+
 #. placeholder {0}: connection.name
 #. placeholder {0}: removing.name
 #: admin/screens/org-connections/org-connections-page.tsx
@@ -8550,6 +8938,10 @@ msgstr "Remove the target filter"
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the target type filter"
 msgstr "Remove the target type filter"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+msgid "Remove their own limit"
+msgstr "Remove their own limit"
 
 #: admin/screens/agents/agents-page.tsx
 msgid "Remove this agent?"
@@ -8686,6 +9078,10 @@ msgstr "Reset Local Database?"
 #: src/components/modification-indicator.tsx
 msgid "Reset to Default"
 msgstr "Reset to Default"
+
+#: src/components/member-usage-summary.tsx
+#~ msgid "Resets on {resetDate}"
+#~ msgstr "Resets on {resetDate}"
 
 #: src/settings/preferences.tsx
 msgid "Resetting…"
@@ -8933,6 +9329,10 @@ msgstr "Runs only what it came with. Members' library skills are not shared with
 msgid "Safari"
 msgstr "Safari"
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Same as the previous period"
+msgstr "Same as the previous period"
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "SAML"
 msgstr "SAML"
@@ -8952,6 +9352,8 @@ msgstr "SAML single sign-on"
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage-limits/usage-limit-control.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
@@ -9044,6 +9446,7 @@ msgstr "Saving the file…"
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -9215,6 +9618,7 @@ msgstr "Search and work with your OneDrive files and documents."
 
 #: admin/screens/audit-log/audit-actor-picker.tsx
 #: admin/screens/groups/group-form-panel.tsx
+#: admin/screens/usage-limits/member-limits-dialog.tsx
 msgid "Search by name or email"
 msgstr "Search by name or email"
 
@@ -9540,6 +9944,18 @@ msgstr "Session expired"
 msgid "Session revoked"
 msgstr "Session revoked"
 
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Set a group limit"
+msgstr "Set a group limit"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "Set a member limit"
+#~ msgstr "Set a member limit"
+
+#: admin/screens/usage/usage-limits-tab.tsx
+#~ msgid "Set a monthly limit from a member's or a group's panel."
+#~ msgstr "Set a monthly limit from a member's or a group's panel."
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
 msgstr "Set by server settings"
@@ -9559,6 +9975,11 @@ msgstr "Set Dark"
 #: src/search/commands/use-commands.ts
 msgid "Set Light"
 msgstr "Set Light"
+
+#: admin/screens/usage-limits/member-limits-dialog.tsx
+#: admin/screens/usage/usage-limits-tab.tsx
+msgid "Set member limits"
+msgstr "Set member limits"
 
 #: src/components/onboarding/onboarding-passkey-step.tsx
 msgid "Set up a passkey"
@@ -9588,6 +10009,7 @@ msgstr "Set up sync"
 #~ msgid "Setting up…"
 #~ msgstr "Setting up…"
 
+#: admin/screens/usage/usage-page.tsx
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 msgid "Settings"
@@ -9691,6 +10113,10 @@ msgstr "Show QR code for {deviceName}"
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
 msgstr "Show Thinking"
+
+#: admin/screens/usage/usage-settings-tab.tsx
+msgid "Show usage to members"
+msgstr "Show usage to members"
 
 #: src/tasks/index.tsx
 msgid "Showing 50 of {totalCount} tasks"
@@ -10075,6 +10501,10 @@ msgstr "Something went wrong. Try again."
 msgid "Source repository"
 msgstr "Source repository"
 
+#: admin/screens/usage/daily-cost-chart.tsx
+msgid "Sources"
+msgstr "Sources"
+
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Sparklines"
 msgstr "Sparklines"
@@ -10433,6 +10863,18 @@ msgstr "That isn't a valid domain."
 msgid "The {recipient} team, for debugging. It's tied to your account — it isn't anonymous."
 msgstr "The {recipient} team, for debugging. It's tied to your account — it isn't anonymous."
 
+#: src/components/member-usage-summary.tsx
+msgid "The 5-hour and 7-day limits free up as older use ages out."
+msgstr "The 5-hour and 7-day limits free up as older use ages out."
+
+#: src/components/member-usage-summary.tsx
+msgid "The 5-hour limit frees up as older use ages out."
+msgstr "The 5-hour limit frees up as older use ages out."
+
+#: src/components/member-usage-summary.tsx
+msgid "The 7-day limit frees up as older use ages out."
+msgstr "The 7-day limit frees up as older use ages out."
+
 #: admin/api/error-messages.ts
 msgid "The admin screens need a signed-in browser session, not a command-line sign-in."
 msgstr "The admin screens need a signed-in browser session, not a command-line sign-in."
@@ -10676,6 +11118,10 @@ msgstr "The model took too long to answer. Try again or choose another model."
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model verification request failed. Please try again."
 msgstr "The model verification request failed. Please try again."
+
+#: src/components/member-usage-summary.tsx
+msgid "The monthly limit resets on {resetDate}."
+msgstr "The monthly limit resets on {resetDate}."
 
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "The new device isn't showing a code"
@@ -11065,8 +11511,8 @@ msgid "This deployment has no admin server configured."
 msgstr "This deployment has no admin server configured."
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "This deployment has no pipelines."
-msgstr "This deployment has no pipelines."
+#~ msgid "This deployment has no pipelines."
+#~ msgstr "This deployment has no pipelines."
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
@@ -11308,6 +11754,11 @@ msgstr "This model's connection is turned off. Turn the connection on to turn th
 #: src/components/chat/error-message.tsx
 msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
 msgstr "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+
+#: admin/components/usage-limit-meter.tsx
+#: src/components/member-usage-summary.tsx
+msgid "This month"
+msgstr "This month"
 
 #: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
@@ -11678,6 +12129,7 @@ msgid "Tinfoil web search failed. Check your connection and subscription, then t
 msgstr "Tinfoil web search failed. Check your connection and subscription, then try again."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-custom-range.tsx
 msgid "To"
 msgstr "To"
 
@@ -11768,6 +12220,22 @@ msgstr "Tool result"
 msgid "Tools"
 msgstr "Tools"
 
+#: admin/screens/usage/usage-overview.tsx
+msgid "Top members"
+msgstr "Top members"
+
+#: admin/screens/usage/usage-source-table.tsx
+msgid "Total"
+msgstr "Total"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Total cost"
+msgstr "Total cost"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Totals"
+msgstr "Totals"
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr "Transcript sent — thank you."
@@ -11793,6 +12261,7 @@ msgid "Trusted devices"
 msgstr "Trusted devices"
 
 #: admin/components/list-error-state.tsx
+#: admin/screens/usage/usage-query-error.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11869,6 +12338,16 @@ msgstr "Turning off telemetry will disable all preview features. Are you sure yo
 #~ msgid "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 #~ msgstr "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-source-table.tsx
+#: admin/screens/usage/usage-totals.tsx
+msgid "Turns"
+msgstr "Turns"
+
+#: admin/screens/usage/member-usage-detail.tsx
+msgid "Turns ({count})"
+msgstr "Turns ({count})"
+
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Type"
 msgstr "Type"
@@ -11888,6 +12367,10 @@ msgstr "Unable to load weather forecast."
 #: admin/screens/identity-providers/sync-errors-section.tsx
 msgid "Unauthenticated requests aren't listed."
 msgstr "Unauthenticated requests aren't listed."
+
+#: admin/screens/agents/agent-haystack-fields.tsx
+msgid "Unavailable connection"
+msgstr "Unavailable connection"
 
 #: admin/screens/members/member-actions.tsx
 msgid "Unblock"
@@ -11951,6 +12434,10 @@ msgstr "Untitled chat"
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Unverified"
 msgstr "Unverified"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Up {change} from the previous period"
+msgstr "Up {change} from the previous period"
 
 #: src/components/chat/chat-ui-greeting.ts
 msgid "Up late?"
@@ -12067,6 +12554,42 @@ msgstr "URL is required for Custom providers"
 msgid "URL is required for this provider"
 msgstr "URL is required for this provider"
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/usage-limits/usage-this-month.tsx
+#: admin/screens/usage/member-usage-detail.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage"
+msgstr "Usage"
+
+#: admin/screens/groups/group-view-panel.tsx
+msgid "Usage limit"
+msgstr "Usage limit"
+
+#: admin/api/audit-action-labels.ts
+msgid "Usage limit changed"
+msgstr "Usage limit changed"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Usage limit for {name}"
+msgstr "Usage limit for {name}"
+
+#. placeholder {0}: current.label
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Usage limit for {name}: {0}"
+msgstr "Usage limit for {name}: {0}"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+#~ msgid "Usage limit for {name}: {label}"
+#~ msgstr "Usage limit for {name}: {label}"
+
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage sections"
+msgstr "Usage sections"
+
+#: admin/screens/usage-limits/usage-this-month.tsx
+#~ msgid "Usage this month"
+#~ msgstr "Usage this month"
+
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "USD per 1M tokens"
@@ -12112,6 +12635,10 @@ msgstr "Use another ChatGPT account"
 msgid "Use API Key instead"
 msgstr "Use API Key instead"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Use at most 3 decimal places. A finer price can't be stored exactly."
+msgstr "Use at most 3 decimal places. A finer price can't be stored exactly."
+
 #: src/settings/preferences.tsx
 msgid "Use Cloud Proxy"
 msgstr "Use Cloud Proxy"
@@ -12124,6 +12651,10 @@ msgstr "Use code instead"
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Use fingerprint instead"
 msgstr "Use fingerprint instead"
+
+#: admin/screens/usage-limits/usage-limit-control.tsx
+msgid "Use group limit ({amount})"
+msgstr "Use group limit ({amount})"
 
 #: src/lib/mcp-url-validation.ts
 msgid "Use https:// (http is only allowed for localhost or a local network)"
@@ -12316,6 +12847,10 @@ msgstr "Version {updateVersion} is available. See the update prompt to install."
 msgid "Vibrate on tap"
 msgstr "Vibrate on tap"
 
+#: admin/screens/usage/usage-overview.tsx
+msgid "View all members"
+msgstr "View all members"
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "View and manage your schedule; create + reschedule events."
 msgstr "View and manage your schedule; create + reschedule events."
@@ -12344,6 +12879,10 @@ msgstr "View quote"
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "View summary"
 msgstr "View summary"
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "View usage"
+msgstr "View usage"
 
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "View your schedule and upcoming events."
@@ -12629,8 +13168,8 @@ msgid "Work email"
 msgstr "Work email"
 
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
-msgid "Workspace"
-msgstr "Workspace"
+#~ msgid "Workspace"
+#~ msgstr "Workspace"
 
 #: src/settings/preferences.tsx
 msgid "Would you like to change the language to {suggestedLanguageLabel}?"
@@ -12651,6 +13190,10 @@ msgstr "Write down these 24 words in order and store them somewhere safe. You'll
 #: src/components/settings/agents/add-custom-agent-form.tsx
 msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws or paste an iroh ticket"
+
+#: admin/screens/usage/usage-period-menu.tsx
+msgid "Year to date"
+msgstr "Year to date"
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"
@@ -12799,6 +13342,10 @@ msgstr "You've reached your AI usage limit for the current 5-hour window. Try ag
 #: src/components/chat/error-message.tsx
 msgid "You've reached your AI usage limit for the current 7-day window. Try again later."
 msgstr "You've reached your AI usage limit for the current 7-day window. Try again later."
+
+#: src/components/chat/error-message.tsx
+msgid "You've reached your monthly usage limit. It resets on {resetDate}. Ask your admin if you need more."
+msgstr "You've reached your monthly usage limit. It resets on {resetDate}. Ask your admin if you need more."
 
 #: src/lib/sso-error-messages.ts
 msgid "Your access to {appName} has been blocked. Ask your administrator for help."
@@ -13085,6 +13632,14 @@ msgstr "Your synced content is protected with end-to-end encryption."
 #: src/lib/tinfoil-auth.ts
 msgid "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."
 msgstr "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."
+
+#: src/components/member-usage-summary.tsx
+msgid "Your usage"
+msgstr "Your usage"
+
+#: src/components/member-usage-summary.tsx
+#~ msgid "Your usage this month"
+#~ msgstr "Your usage this month"
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Zero Logs"

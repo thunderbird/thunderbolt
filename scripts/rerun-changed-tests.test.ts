@@ -19,6 +19,7 @@ const changed = [
   'e2e/oidc-login.spec.ts',
   'backend/src/auth/otp.test.ts',
   'backend/src/proxy/ws-e2e.test.ts',
+  'backend/src/org/agent-ws.test.ts',
   'cli/src/main.test.ts',
   'docs/README.md',
 ]

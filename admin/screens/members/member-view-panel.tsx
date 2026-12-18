@@ -3,10 +3,14 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { ArrowRight } from 'lucide-react'
+import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
+import { usagePath } from '../../api/usage-url'
 import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
+import { UsageThisMonth } from '../usage-limits'
 import { MemberAccessSection } from './member-access-section'
 import { MemberGroupList } from './member-group-list'
 import { MemberProfileSection } from './member-profile-section'
@@ -82,6 +86,16 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
           empty={<Trans>No agents with access.</Trans>}
         />
       </DetailField>
+      <DetailDivider />
+      <UsageThisMonth userId={member.userId} name={memberName} />
+      <DetailDivider />
+      <Link
+        to={usagePath({ userId: member.userId })}
+        className="inline-flex min-h-[var(--min-touch-height)] w-fit shrink-0 items-center gap-1.5 text-[length:var(--font-size-body)] font-medium text-primary underline"
+      >
+        <Trans>View usage</Trans>
+        <ArrowRight aria-hidden="true" className="size-[var(--icon-size-sm)]" />
+      </Link>
     </DetailPanel>
   )
 }

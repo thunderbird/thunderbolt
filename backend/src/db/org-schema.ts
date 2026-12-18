@@ -12,6 +12,7 @@ import {
 } from '@shared/org-connections'
 import { orgModelVisibilities } from '@shared/org-models'
 import { orgResourceOrigins } from '@shared/org-resources'
+import { usageLimitMaxCents } from '@shared/usage-limits'
 import { sql, type SQL } from 'drizzle-orm'
 import {
   boolean,
@@ -28,7 +29,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { user } from './auth-schema'
 import { encryptedText } from './encrypted-text'
-import { identityConnection, localGroup, organization } from './identity-schema'
+import { identityConnection, localGroup, orgMembership, organization } from './identity-schema'
 
 /*
  * Resources an org admin sets up for every member: provider connections and their keys, MCP
@@ -212,11 +213,7 @@ export const orgSkill = pgTable(
   ],
 )
 
-/**
- * An ACP agent the org registers (`origin = 'admin'`, needs a group grant), or a Haystack pipeline
- * agent the deployment ships (`origin = 'deployment'`, open to every member with access). Haystack rows have no
- * `url`: it is built per request from the connection.
- */
+/** Registered agents use a server URL or a pipeline workspace connection. */
 export const orgAgent = pgTable(
   'org_agent',
   {
@@ -316,4 +313,40 @@ export const orgPolicy = pgTable(
       .notNull(),
   },
   (table) => [primaryKey({ name: 'org_policy_pk', columns: [table.orgId, table.key] })],
+)
+
+/**
+ * A monthly usage limit in cents on a member or a group: a local group, or a SCIM group by its stable plugin id, as
+ * in `org_resource_grant`. Hard-deleted when removed; the audit log keeps the history.
+ */
+export const orgUsageLimit = pgTable(
+  'org_usage_limit',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id),
+    membershipId: text('membership_id').references(() => orgMembership.id, { onDelete: 'cascade' }),
+    localGroupId: text('local_group_id').references(() => localGroup.id, { onDelete: 'cascade' }),
+    identityConnectionId: text('identity_connection_id').references(() => identityConnection.id, {
+      onDelete: 'cascade',
+    }),
+    scimGroupId: text('scim_group_id'),
+    monthlyLimitCents: integer('monthly_limit_cents').notNull(),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      'org_usage_limit_one_target',
+      sql`(${table.membershipId} is not null and ${table.localGroupId} is null and ${table.identityConnectionId} is null and ${table.scimGroupId} is null) or (${table.membershipId} is null and ${table.localGroupId} is not null and ${table.identityConnectionId} is null and ${table.scimGroupId} is null) or (${table.membershipId} is null and ${table.localGroupId} is null and ${table.identityConnectionId} is not null and ${table.scimGroupId} is not null)`,
+    ),
+    check(
+      'org_usage_limit_cents_range',
+      sql`${table.monthlyLimitCents} between 1 and ${sql.raw(String(usageLimitMaxCents))}`,
+    ),
+    unique('org_usage_limit_member_unique').on(table.orgId, table.membershipId),
+    unique('org_usage_limit_local_unique').on(table.orgId, table.localGroupId),
+    unique('org_usage_limit_scim_unique').on(table.orgId, table.identityConnectionId, table.scimGroupId),
+  ],
 )

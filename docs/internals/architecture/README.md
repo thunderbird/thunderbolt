@@ -130,6 +130,7 @@ All groups mount on one Elysia app with `prefix: '/v1'` (`backend/src/index.ts`)
 | `/v1/preview`                               | Link-preview metadata (POST, so target URLs stay out of access logs)                                                                   |
 | `/v1/locations`                             | Geocoding lookup and lookup by id                                                                                                      |
 | `/v1/agents`, `/v1/haystack/*`              | Remote agent discovery, managed-agent file fetch, and the managed-ACP WebSocket at `/v1/haystack/ws`                                   |
+| `/v1/org/agents/ws`                         | The managed-ACP WebSocket for agents an org admin registered: checks the grant, dials the agent, meters each turn                      |
 | `/v1/mini-apps/*`                           | Mini App registry and per-app identity tokens                                                                                          |
 | `/v1/debug-transcripts/*`                   | Debug transcript upload, plus the server-to-server `/intake` endpoint                                                                  |
 | `/v1/posthog/*`                             | Analytics event relay                                                                                                                  |

@@ -19,7 +19,7 @@ const anthropic: OrgProviderConnection = {
   enabled: true,
   credential: { set: true, last4: null },
   config: {},
-  stops: { features: [], models: [] },
+  stops: { features: [], models: [], agents: [] },
   createdAt: '2026-11-30T12:00:00.000Z',
   updatedAt: '2026-11-30T12:00:00.000Z',
 }
@@ -83,43 +83,6 @@ describe('useOrgDeploymentConnectionForm', () => {
         body: { url: 'https://proxy.example.com', apiKey: 'sk-ant-rotated-0000', expectedUrl: anthropic.url },
       }),
     ])
-  })
-
-  it('moves a keyless Haystack row to a new URL with no key, as the server allows', async () => {
-    const haystack: OrgProviderConnection = {
-      ...anthropic,
-      id: 'conn-haystack',
-      provider: 'haystack',
-      name: 'Haystack',
-      url: 'https://haystack.example.com/',
-      credential: { set: false },
-      config: { workspace: 'docs' },
-    }
-    const { result, harness } = renderForm(haystack)
-    type(result, 'url', 'https://haystack2.example.com')
-    expect(result.current.state.valid).toBe(true)
-    act(() => result.current.state.submit())
-    await flush()
-    expect(writes(harness.requests)).toEqual([
-      expect.objectContaining({
-        path: 'admin/org-connections/conn-haystack',
-        body: { url: 'https://haystack2.example.com' },
-      }),
-    ])
-  })
-
-  it('still needs a key to move a Haystack row that has one', () => {
-    const { result } = renderForm({
-      ...anthropic,
-      id: 'conn-haystack',
-      provider: 'haystack',
-      name: 'Haystack',
-      url: 'https://haystack.example.com/',
-      credential: { set: true, last4: null },
-      config: { workspace: 'docs' },
-    })
-    type(result, 'url', 'https://haystack2.example.com')
-    expect(result.current.state.valid).toBe(false)
   })
 
   it('takes no URL, and has no test, where the env gave none and admins cannot create the provider', () => {

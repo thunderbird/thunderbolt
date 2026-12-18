@@ -4,6 +4,7 @@
 
 import type { Timestamp } from './admin-api'
 import { customAgentTypes } from './acp-types'
+import type { OrgModelPrices, OrgModelPricesInput } from './org-models'
 import type { OrgResourceOrigin } from './org-resources'
 
 /** A sealed agent runs as shipped; an extensible one also takes the member's own enabled skills. */
@@ -38,7 +39,7 @@ export type OrgAgentCapabilities = {
   models: { id: string; name: string }[]
 }
 
-/** The agent descriptor kinds an org agent reaches the device as. Haystack pipelines are `managed-acp`. */
+/** Organization agents use a managed socket on this backend. */
 export const orgAgentTypes = customAgentTypes
 
 type OrgAgentType = (typeof orgAgentTypes)[number]
@@ -53,32 +54,23 @@ export type MemberOrgAgent = {
   category: OrgAgentCategory
   capabilities: OrgAgentCapabilities | null
   type: OrgAgentType
-  /** Who provides it: an admin registered it, or the deployment ships it (a Haystack pipeline). */
   origin: OrgResourceOrigin
 }
 
-/** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */
-export type OrgDeploymentAgentConfig = {
+/** What a pipeline agent stores in `org_agent.config`. */
+export type OrgHaystackAgentConfig = {
   pipelineName: string
   pipelineId: string
   supportedContent: { text: boolean; files: boolean }
 }
 
-/**
- * A deployment (Haystack pipeline) agent as the admin API shows it. `allowedByEnv` is false while the
- * deployment's `ENABLED_AGENTS` leaves it out, which hides it whatever its switch says.
- */
-export type OrgDeploymentAgent = {
-  id: string
-  name: string
-  description: string | null
-  enabled: boolean
-  allowedByEnv: boolean
+/** A pipeline's workspace connection and pipeline identifiers, as the admin API shows and takes them. */
+export type OrgHaystackEndpoint = {
+  connectionId: string
+  pipelineName: string
+  pipelineId: string
+  files: boolean
 }
-
-export type OrgDeploymentAgentsResponse = { items: OrgDeploymentAgent[] }
-
-export type UpdateOrgDeploymentAgentBody = { enabled: boolean }
 
 // Admin API, `/v1/admin/org-agents`
 
@@ -98,24 +90,25 @@ export type AdminOrgAgent = {
   id: string
   name: string
   description: string | null
-  url: string
+  url: string | null
+  haystack: OrgHaystackEndpoint | null
   category: OrgAgentCategory
   enabled: boolean
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Timestamp | null
   grants: OrgAgentGrant[]
+  /** Null while no price is set. */
+  prices: OrgModelPrices | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
 
 /** Without a name, the agent's own reported title or name is used. `grants` is the full set. */
 export type CreateOrgAgentBody = {
-  name?: string
   description?: string
-  url: string
   category: OrgAgentCategory
   grants: OrgAgentGrantTarget[]
-}
+} & ({ name?: string; url: string; prices?: OrgModelPricesInput } | { name: string; haystack: OrgHaystackEndpoint })
 
 /**
  * At least one key. Groups change by a delta: `addedGroups` are granted, `removedGroups` revoked,
@@ -124,6 +117,9 @@ export type CreateOrgAgentBody = {
 export type UpdateOrgAgentBody = Partial<
   Omit<CreateOrgAgentBody, 'name' | 'grants'> & {
     name: string
+    url: string
+    haystack: OrgHaystackEndpoint
+    prices: OrgModelPricesInput
     enabled: boolean
     addedGroups: OrgAgentGrantTarget[]
     removedGroups: OrgAgentGrantTarget[]
@@ -140,7 +136,7 @@ export type ConnectionOrgAgentGrantsQuery = { identityConnectionId: string }
 
 export type ConnectionOrgAgentGrant = GroupOrgAgentGrant & { scimGroupId: string }
 
-/** Why a member may use an agent: every member may use a deployment agent, others come from a group grant. */
+/** Why a member may use an agent: the built-in agent is open to everyone, registered agents require grants. */
 export type OrgAgentAccessSource = { kind: 'everyone' } | OrgAgentGrant['target']
 
 export type MemberOrgAgentAccess = {

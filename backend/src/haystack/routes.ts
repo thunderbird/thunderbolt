@@ -5,11 +5,12 @@
 import type { Auth } from '@/auth/elysia-plugin'
 import { createWsSessionGuard, wsCloseAuthUnavailable, wsCloseUnauthorized } from '@/auth/ws-bearer-auth'
 import { createStandaloneLogger } from '@/config/logger'
-import { isAgentAllowed, type Settings } from '@/config/settings'
+import type { Settings } from '@/config/settings'
 import type { QueryableDatabase } from '@/db/client'
+import { usageLimitReached } from '@/inference/usage-ledger'
 import { canUseOrgResource } from '@/org/access'
-import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
-import { findUsableDeploymentAgent } from '@/org/deployment-agents'
+import { readOrgSecretForUrl } from '@/org/secrets'
+import { findUsableHaystackAgent } from './agents'
 import { createOrgUpstreamFetch } from '@/org/upstream'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { overflowsPreConnectQueue, preConnectQueueBytes, wsCloseCodes } from '@/proxy/ws'
@@ -17,7 +18,7 @@ import { isBoundedWsJson } from '@/utils/ws-message'
 import type { User } from '@shared/types/auth'
 import { wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { Elysia, t } from 'elysia'
-import { HaystackAcpServer, haystackWorkspaceUrl, type HaystackAcpDeps, type HaystackUpstream } from './acp-server'
+import { authHeaders, HaystackAcpServer, type HaystackAcpDeps, type HaystackUpstream } from './acp-server'
 
 /** Per-socket state. */
 type HaystackSocketState = {
@@ -56,17 +57,13 @@ export type CreateHaystackRoutesOptions = {
   settings: Settings
   auth: Auth
   database: QueryableDatabase
-  /** The deployment's provider connections; defaults to reading them from `database` per request. */
-  deploymentConnections?: DeploymentConnectionReader
   deps?: HaystackAcpDeps
 }
 
 /**
  * Mount the Haystack ACP adapter routes.
  *
- *  - Exposes `WS /v1/haystack/ws?pipeline={id}`, by the pipeline's public slug, for the ACP wire. Pipelines are the deployment org
- *    agents imported at startup, which members get through `GET /v1/org/resources`, not agent discovery.
- *  - Exposes `GET /v1/haystack/files/:fileId`, on the stored Haystack connection.
+ * The socket and cited files both require a grant on the pipeline agent.
  *
  * Auth: the signed bearer token carried as a `Sec-WebSocket-Protocol` entry of
  * the form `thunderbolt.bearer.<token>`. It is first validated in `open()` (NOT
@@ -82,53 +79,33 @@ export type CreateHaystackRoutesOptions = {
  * intentionally NOT echoed so it never lands on `WebSocket.protocol` or in
  * proxy response logs.
  */
-export const createHaystackRoutes = ({ settings, auth, database, deps, ...options }: CreateHaystackRoutesOptions) => {
+export const createHaystackRoutes = ({ settings, auth, database, deps }: CreateHaystackRoutesOptions) => {
   const fetchFn = createOrgUpstreamFetch({ fetchFn: deps?.fetchFn, dnsLookup: deps?.dnsLookup })
   const log = createStandaloneLogger(settings)
-  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database, log)
-
-  /**
-   * The imported agent behind a public slug and the Haystack connection it runs on, or null. `ENABLED_AGENTS`
-   * filters it, the admin's switches on the agent and its connection gate it, and the user needs access: anonymous
-   * users were refused here before, and the identity plugin refuses any session without access. Every refusal reads
-   * as an unknown pipeline, to keep the error surface tight.
-   */
-  const resolvePipeline = async (userId: string, slug: string) => {
-    const agent = isAgentAllowed(settings, slug) ? await findUsableDeploymentAgent(database, slug) : null
+  /** Check access before unsealing the key for this workspace. */
+  const resolvePipeline = async (userId: string, agentId: string) => {
+    const agent = await findUsableHaystackAgent(database, agentId)
     if (!agent) {
       return null
     }
     const { adapter } = await auth.$context
-    if (!(await canUseOrgResource({ adapter, database }, userId, { type: 'agent', id: agent.id }))) {
+    if (!(await canUseOrgResource({ adapter, database }, userId, { type: 'agent', id: agentId }))) {
       return null
     }
-    const connection = await deploymentConnections('haystack')
-    return connection ? { agent, connection } : null
+    const apiKey = agent.secretId ? await readOrgSecretForUrl(database, agent.secretId, agent.url) : null
+    return { config: agent.config, upstream: { workspaceUrl: agent.url.replace(/\/+$/, ''), apiKey } }
   }
 
-  /**
-   * The pipeline's Haystack connection, resolved again before each turn, so an admin turning off the pipeline or its
-   * connection, changing the connection, or taking the user's access away reaches a socket already open.
-   */
-  const loadPipelineUpstream = async (userId: string, slug: string): Promise<HaystackUpstream> => {
-    const resolved = await resolvePipeline(userId, slug)
-    if (!resolved) {
-      throw new Error('This pipeline is off or no longer available')
-    }
-    const { connection } = resolved
-    return { baseUrl: connection.url, workspace: connection.workspace, apiKey: connection.key }
-  }
-
-  /** `resolvePipeline`, or `'unavailable'` when a lookup throws, logged by its error's class and the slug only. */
-  const lookUpPipeline = async (userId: string, slug: string) => {
+  /** `resolvePipeline`, or `'unavailable'` when a lookup throws, logged by its error's class and the agent id only. */
+  const lookUpPipeline = async (userId: string, agentId: string) => {
     try {
-      return await resolvePipeline(userId, slug)
+      return await resolvePipeline(userId, agentId)
     } catch (error) {
       log.error(
         {
           event: 'haystack_pipeline_lookup_failed',
           errorName: error instanceof Error ? error.name : 'UnknownError',
-          pipelineSlug: slug,
+          agentId,
         },
         'haystack pipeline lookup failed',
       )
@@ -145,7 +122,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
       return { authedUser: sessionUser ?? null }
     })
     .get(
-      '/files/:fileId',
+      '/files/:ref',
       async ({ params, set, authedUser }) => {
         if (!authedUser) {
           set.status = 401
@@ -156,20 +133,22 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           return { error: 'Forbidden', code: 'ANONYMOUS_FILE_FORBIDDEN' }
         }
 
-        const connection = await deploymentConnections('haystack')
-        if (!connection) {
-          log.error(
-            { event: 'deployment_connection_unavailable', provider: 'haystack' },
-            'The Haystack connection is off or removed',
-          )
+        const [agentId, fileId] = params.ref.split('.')
+        const resolved = await lookUpPipeline(authedUser.id, agentId)
+        if (resolved === 'unavailable') {
           set.status = 503
-          return { error: 'Haystack is not configured' }
+          return { error: 'Haystack is unavailable' }
         }
-        const url = `${haystackWorkspaceUrl({ baseUrl: connection.url, workspace: connection.workspace })}/files/${encodeURIComponent(params.fileId)}`
+        if (!resolved) {
+          set.status = 404
+          return { error: 'Unknown pipeline' }
+        }
+        const { workspaceUrl } = resolved.upstream
+        const url = `${workspaceUrl}/files/${fileId}`
         const upstream = await fetchFn(url, {
           method: 'GET',
           headers: {
-            ...(connection.key ? { authorization: `Bearer ${connection.key}` } : {}),
+            ...authHeaders(resolved.upstream),
             accept: '*/*',
           },
         })
@@ -178,7 +157,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           // Auth failures upstream indicate a misconfigured server-side key, not a
           // client problem — surface as 502 so the client doesn't try to re-login.
           if (upstream.status === 401 || upstream.status === 403) {
-            log.error({ status: upstream.status, fileId: params.fileId }, 'haystack file upstream auth failed')
+            log.error({ status: upstream.status, fileId }, 'haystack file upstream auth failed')
             set.status = 502
             return { error: 'upstream auth failed' }
           }
@@ -204,9 +183,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         return new Response(upstream.body, { status: 200, headers })
       },
       {
-        // Restrict to a conservative charset — Deepset file ids are UUID-like
-        // (`[\w-]+`). Anything else is rejected before we make the upstream call.
-        params: t.Object({ fileId: t.String({ pattern: '^[\\w-]+$' }) }),
+        params: t.Object({ ref: t.String({ pattern: '^[\\w-]+\\.[\\w-]+$' }) }),
       },
     )
     .ws('/ws', {
@@ -253,14 +230,14 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         }
 
         const url = new URL(data.request?.url ?? 'http://localhost/haystack/ws')
-        const pipelineSlug = url.searchParams.get('pipeline')
-        if (!pipelineSlug) {
-          refuse(ws, state, wsCloseUnauthorized, 'missing pipeline parameter')
+        const agentId = url.searchParams.get('agent')
+        if (!agentId) {
+          refuse(ws, state, wsCloseUnauthorized, 'missing agent parameter')
           return
         }
 
         // Fails closed: a lookup that throws refuses the socket rather than leave it open with no server.
-        const resolved = await lookUpPipeline(user.id, pipelineSlug)
+        const resolved = await lookUpPipeline(user.id, agentId)
         if (resolved === 'unavailable') {
           refuse(ws, state, wsCloseAuthUnavailable, 'unavailable')
           return
@@ -269,8 +246,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           refuse(ws, state, wsCloseUnauthorized, 'unknown pipeline')
           return
         }
-        const { agent } = resolved
-        const descriptor = agent.config
+        const descriptor = resolved.config
 
         // The client closed, or overflowed the queue, while the bearer check ran.
         if (state.closing) {
@@ -278,6 +254,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         }
 
         const server = new HaystackAcpServer({
+          agentId,
           userId: user.id,
           send: (payload) => {
             if (!state.closing) {
@@ -287,14 +264,36 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           pipelineId: descriptor.pipelineId,
           pipelineName: descriptor.pipelineName,
           supportsFiles: descriptor.supportedContent.files,
-          loadUpstream: () => loadPipelineUpstream(user.id, pipelineSlug),
+          loadUpstream: async (): Promise<HaystackUpstream> => {
+            const current = await resolvePipeline(user.id, agentId)
+            // A changed pipeline needs a new session and capability negotiation.
+            if (!current || !Bun.deepEquals(current.config, descriptor)) {
+              throw new Error('This pipeline is off or no longer available')
+            }
+            return current.upstream
+          },
+          usageLimitReached: async () => {
+            try {
+              return await usageLimitReached({ auth, database }, user.id)
+            } catch (error) {
+              log.error(
+                {
+                  event: 'haystack_usage_limit_lookup_failed',
+                  errorName: error instanceof Error ? error.name : 'UnknownError',
+                  agentId,
+                },
+                'haystack usage limit lookup failed',
+              )
+              throw error
+            }
+          },
           deps,
         })
         if (!(await state.guard.check()) || state.closing) {
           return
         }
         state.server = server
-        log.debug({ pipelineSlug, pipelineName: descriptor.pipelineName, userId: user.id }, 'haystack ws opened')
+        log.debug({ agentId, pipelineName: descriptor.pipelineName, userId: user.id }, 'haystack ws opened')
         const queued = state.pending
         state.pending = []
         state.pendingBytes = 0

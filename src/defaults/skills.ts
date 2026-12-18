@@ -430,14 +430,38 @@ export const skillInstruction = async (skill: Pick<Skill, 'id' | 'instruction'>)
 export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>): number =>
   shippedManuals.get(skill.id)?.length ?? skill.instruction.length
 
+/** Every built-in skill id starts with this reserved prefix; user rows get a fresh uuidv7. */
+export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
+
 /**
- * The skill rows a deployment shows anywhere, Settings included: every row, less About Thunderbolt on a rebranded
- * deployment, where Thunderbolt's FAQ does not describe the operator's product.
+ * Whether a row is a built-in this build does not ship: it carries a reserved built-in id that is not in
+ * `defaultSkills`. A newer build or device inserted it, and sync carried it here. It is only ever filtered out, never
+ * edited or deleted, so the newer device keeps it. The id marks a built-in, not `defaultHash`: an id is fixed when the
+ * row is created, whereas the hash is cleared the moment a user edits a row.
+ */
+const isUnshippedBuiltInSkillRow = ({ id }: Pick<Skill, 'id'>): boolean =>
+  id.startsWith(builtInSkillIdPrefix) && !defaultSkills.some((skill) => skill.id === id)
+
+/**
+ * {@link isUnshippedBuiltInSkillRow} as a SQL predicate over an `id` column, for a query that filters before its
+ * `LIMIT`. Every operand is a constant of this build, never user input.
+ */
+export const unshippedBuiltInSkillSql = (): string =>
+  `(substr(id, 1, ${builtInSkillIdPrefix.length}) = '${builtInSkillIdPrefix}' AND id NOT IN (${defaultSkills.map(({ id }) => `'${id}'`).join(', ')}))`
+
+/**
+ * The skill rows a deployment shows anywhere, Settings included: every row this build can run, less About Thunderbolt
+ * on a rebranded deployment, where Thunderbolt's FAQ does not describe the operator's product. Built-ins this build
+ * does not ship are dropped here, so every surface and the skill tools agree (see {@link isUnshippedBuiltInSkillRow}).
  */
 export const selectListedSkillRows = <T extends Pick<Skill, 'id'>>(
   skills: readonly T[],
   keepsThunderboltName: boolean,
-): readonly T[] => (keepsThunderboltName ? skills : skills.filter(({ id }) => id !== defaultSkillAboutThunderbolt.id))
+): readonly T[] =>
+  skills.filter(
+    (skill) =>
+      !isUnshippedBuiltInSkillRow(skill) && (keepsThunderboltName || skill.id !== defaultSkillAboutThunderbolt.id),
+  )
 
 /** Keep `owns` rows, and drop every other row that shares a name with one of them. */
 const withNamesOwnedBy = <T extends Pick<Skill, 'id' | 'name'>>(

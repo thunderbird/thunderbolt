@@ -106,7 +106,8 @@ export const usePinnedSkills = () => {
     queryKey: [...skillsQueryKey, 'pinned'],
     query: toCompilableQuery(getPinnedSkills(db)),
   })
-  const pinnedSkills = pinned as Skill[]
+  // A built-in this build does not ship stays out of the chips; the row itself is left as it is.
+  const pinnedSkills = useMemo(() => selectListedSkillRows(pinned as Skill[], true) as Skill[], [pinned])
 
   const pinnedSet = useMemo(() => new Set(pinnedSkills.map((s) => s.id)), [pinnedSkills])
 

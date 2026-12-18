@@ -37,6 +37,7 @@ import {
   isOfficeSkillId,
   isWidgetSkillId,
   skillManual,
+  selectAgentManagedSkillRows,
   selectListedSkillRows,
   selectOfferedSkillRows,
   skillInstruction,
@@ -69,6 +70,24 @@ describe('defaultSkills version snapshot', () => {
       version: defaultSkillsVersion,
       hash: computeSnapshotHash(),
     }).toEqual(expectedSnapshot)
+  })
+})
+
+describe('built-ins this build does not ship (THU-1575)', () => {
+  const unknownBuiltIn = {
+    ...defaultSkillManageSkills,
+    id: '01996330-0000-7000-8000-000000000099',
+    name: 'future-guide',
+  }
+  const userSkill = { ...defaultSkillDailyBrief, id: '0198aaaa-1111-7222-8333-444455556666', name: 'mine' }
+  const userClash = { ...userSkill, id: '0198aaaa-1111-7222-8333-444455557777', name: 'future-guide' }
+  const rows = [defaultSkillWeather, unknownBuiltIn, userSkill, userClash]
+
+  it('hides an unknown built-in from every selector and keeps shipped, user and name-clashing user rows', () => {
+    const expected = [defaultSkillWeather, userSkill, userClash]
+    expect(selectListedSkillRows(rows, true)).toEqual(expected)
+    expect(selectOfferedSkillRows(rows)).toEqual(expected)
+    expect(selectAgentManagedSkillRows(selectListedSkillRows(rows, true))).toEqual(expected)
   })
 })
 

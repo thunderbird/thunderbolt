@@ -402,7 +402,7 @@ The `open_findings` job ("Open red-team findings") failed, so no version bump, t
 
    ```bash
    git checkout v1.2.3
-   { echo '**Warning:** This is an automated build and may be unstable. Use at your own risk.'; echo; git-cliff --current --strip header; } > changelog.txt
+   git-cliff --current --strip header > changelog.txt
    gh release create v1.2.3 --verify-tag --draft --prerelease --title "Release v1.2.3" --notes-file changelog.txt
    ```
 

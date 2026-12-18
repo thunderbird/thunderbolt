@@ -27,6 +27,7 @@
     "allow-browser-begin-agent-action",
     "allow-browser-cancel-agent-action",
     "allow-browser-set-picker",
+    "allow-browser-set-inline-links",
     "allow-browser-poll-picker",
     "allow-browser-configure-shortcuts",
     "allow-browser-resize-update",

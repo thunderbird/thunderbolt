@@ -4,15 +4,19 @@
 
 import { type FakeMcpServer, startFakeMcpServer } from '@/test-utils/fake-mcp-server'
 import { realFetch } from '@/test-utils/real-fetch'
+import { clearSettingsCache } from '@/config/settings'
 import type { DnsLookup } from '@/utils/url-validation'
 import { orgProviderDefaultUrls, type OrgCreatableProviderType } from '@shared/org-connections'
 import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
+import { orgProviderUrlRules, testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
 
 const key = 'sk-test-upstream-0123'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
+const metadataDns: DnsLookup = async () => [{ address: '169.254.169.254', family: 4 }]
 const loopback = { fetchFn: realFetch }
+/** What a saved model provider URL is dialled with. */
+const savedUrlPin = orgProviderUrlRules().pin
 
 type Seen = { url: string; headers: Headers }
 
@@ -142,15 +146,70 @@ describe('testOrgProviderUpstream', () => {
     })
   })
 
-  it('refuses a host that resolves to a private address, before any request', async () => {
+  it('reaches a model server on a private network, over plain http too', async () => {
     const { seen, fetchFn } = fakeFetch(200)
     expect(
       await testOrgProviderUpstream(
-        { provider: 'custom', url: 'https://models.example.com/v1', key },
+        { provider: 'custom', url: 'http://llm.internal:8080/v1', key },
+        { fetchFn, dnsLookup: privateDns },
+        savedUrlPin,
+      ),
+    ).toEqual({ ok: true })
+    expect(seen.map(({ url }) => url)).toEqual(['http://10.0.0.7:8080/v1/models'])
+  })
+
+  it('keeps a private network out of reach unless the caller grants it, as for a URL that is only typed', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'https://llm.internal:8080/v1', key },
         { fetchFn, dnsLookup: privateDns },
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toEqual([])
+  })
+
+  it('refuses a host that resolves to loopback or the metadata address, before any request', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'https://models.example.com/v1', key },
+        { fetchFn, dnsLookup: metadataDns },
+        savedUrlPin,
+      ),
+    ).toEqual({ ok: false, reason: 'blocked' })
+    expect(seen).toEqual([])
+  })
+
+  it('refuses plain http to a public host, so a key never crosses the internet unencrypted', async () => {
+    const { seen, fetchFn } = fakeFetch(200)
+    expect(
+      await testOrgProviderUpstream(
+        { provider: 'custom', url: 'http://models.example.com/v1', key },
+        { fetchFn, dnsLookup: publicDns },
+        savedUrlPin,
+      ),
+    ).toEqual({ ok: false, reason: 'blocked' })
+    expect(seen).toEqual([])
+  })
+
+  it('keeps plain http to a public host out even when private networks are turned off', async () => {
+    process.env.ORG_PRIVATE_MODEL_URLS_ENABLED = 'false'
+    clearSettingsCache()
+    try {
+      const { seen, fetchFn } = fakeFetch(200)
+      expect(
+        await testOrgProviderUpstream(
+          { provider: 'custom', url: 'http://models.example.com/v1', key },
+          { fetchFn, dnsLookup: publicDns },
+          orgProviderUrlRules().pin,
+        ),
+      ).toEqual({ ok: false, reason: 'blocked' })
+      expect(seen).toEqual([])
+    } finally {
+      delete process.env.ORG_PRIVATE_MODEL_URLS_ENABLED
+      clearSettingsCache()
+    }
   })
 
   it('never follows a redirect, so the key never reaches the second origin', async () => {

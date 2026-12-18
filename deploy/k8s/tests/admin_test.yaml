@@ -28,9 +28,11 @@ tests:
         documentIndex: 1
       - equal: { path: 'spec.template.spec.containers[0].args', value: [admin] }
         documentIndex: 1
-      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
+      - equal:
+          { path: 'spec.template.spec.containers[0].readinessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
         documentIndex: 1
-      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
+      - equal:
+          { path: 'spec.template.spec.containers[0].livenessProbe.httpGet', value: { path: /v1/health, port: 8001 } }
         documentIndex: 1
       # 420 s: the entrypoint's 90 s database wait plus the server's 5-minute migration wait.
       - equal: { path: 'spec.template.spec.containers[0].startupProbe.periodSeconds', value: 10 }
@@ -165,9 +167,9 @@ tests:
   - it: gets the same environment as the backend
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 31 }
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 32 }
         template: templates/admin.yaml
-      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 31 }
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 32 }
         template: templates/backend.yaml
       - notContains:
           path: spec.template.spec.containers[0].env

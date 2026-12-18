@@ -37,8 +37,10 @@ describe('validateOrgUrl', () => {
     expect(validateOrgUrl('https://llm.example.com')).toBe('https://llm.example.com/')
   })
 
-  it('refuses plain http to a public host', () => {
+  it('refuses plain http unless the caller allows it, which a dialer then limits to private networks', () => {
     expect(codeOf('http://llm.example.com/v1')).toBe('ORG_URL_INVALID')
+    expect(validateOrgUrl('http://llm.internal:8080/v1', { allowPlainHttp: true })).toBe('http://llm.internal:8080/v1')
+    expect(validateOrgUrl('http://192.168.1.10:8080', { allowPlainHttp: true })).toBe('http://192.168.1.10:8080/')
   })
 
   it('refuses credentials, a query, a fragment (bare ones too), another scheme or no URL', () => {

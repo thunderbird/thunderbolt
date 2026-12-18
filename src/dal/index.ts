@@ -149,6 +149,7 @@ export {
   getSkillByName,
   getSkillsByIds,
   maxPinnedSkills,
+  nextPinOrder,
   PinLimitExceededError,
   reorderPins,
   setEnabled as setSkillEnabled,

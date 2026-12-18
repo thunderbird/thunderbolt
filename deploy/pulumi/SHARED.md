@@ -26,6 +26,10 @@ Owns everything that doesn't change per PR:
 - **Shared secrets:** AI provider keys, Postgres admin password, PowerSync JWT
   signing secret, Keycloak admin password
 
+The shared Keycloak imports `deploy/config/keycloak-realm.json` only when it first
+creates the realm. Later edits to that file must be applied by hand in the admin
+console; see [After changing the Keycloak realm file](../../docs/internals/development/ci-and-previews.md#after-changing-the-keycloak-realm-file).
+
 Deployed and updated by a separate workflow (manual trigger + scheduled drift
 check). State lives in Pulumi Cloud just like everything else.
 

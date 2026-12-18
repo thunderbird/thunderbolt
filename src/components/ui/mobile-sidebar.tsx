@@ -484,6 +484,18 @@ export const useMobileSidebarState = ({
   }
 }
 
+/**
+ * Whether the closing drawer should send focus back to its trigger. It does
+ * when focus is still inside the drawer (Escape, a nav tap) or nowhere, and
+ * leaves it alone when app code already moved it elsewhere while the drawer
+ * closed, e.g. a new-chat request from the home-screen widget focusing the
+ * composer, which the return would otherwise steal back.
+ */
+export const shouldReturnFocusToTrigger = (): boolean => {
+  const active = document.activeElement
+  return !active || active === document.body || active.closest('[data-slot="sidebar"]') !== null
+}
+
 export const MobileSidebar = ({
   enabled = true,
   open,
@@ -552,6 +564,7 @@ export const MobileSidebar = ({
                 data-mobile="true"
                 className="mobile-sidebar-popup pointer-events-auto fixed inset-y-0 left-0 flex h-full w-[var(--mobile-sidebar-width)] flex-col bg-sidebar/80 text-sidebar-foreground outline-none backdrop-blur-lg motion-reduce:transition-none"
                 style={mobileSidebarCssVars}
+                finalFocus={shouldReturnFocusToTrigger}
                 onPointerDown={handlePointerDown}
               >
                 <DrawerPrimitive.Title className="sr-only">

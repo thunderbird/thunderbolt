@@ -7997,7 +7997,6 @@ msgid "Organize chats with projects."
 msgstr ""
 
 #: src/components/onboarding/onboarding-model-step.tsx
-#: src/settings/preferences.tsx
 msgid "Otari"
 msgstr ""
 
@@ -11870,8 +11869,12 @@ msgid "This transcript is too large to upload."
 msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This URL points at a private or internal address."
-msgstr ""
+#~ msgid "This URL points at a private or internal address."
+#~ msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This URL points at an address this server isn't allowed to reach."
+msgstr "Esta URL aponta para um endereço que este servidor não tem permissão para acessar."
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."

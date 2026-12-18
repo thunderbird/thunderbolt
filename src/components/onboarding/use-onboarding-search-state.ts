@@ -26,7 +26,7 @@ type State = { selection: string | null; view: 'choices' | 'connect' | 'ready' }
 export const useOnboardingSearchState = ({ onContinue }: OnboardingSearchStepProps) => {
   const stored = useSearchProviderStore()
   const connectionControls = useAiProviderConnections()
-  const { connections, configuredConnections, otariEnabled } = useSearchProviderAvailability()
+  const { connections, configuredConnections } = useSearchProviderAvailability()
   const available = connections.filter(canSupplySearch)
   const [state, update] = useReducer((state: State, patch: Partial<State>): State => ({ ...state, ...patch }), {
     selection: stored.selection === 'connection' ? stored.connectionId : null,
@@ -70,6 +70,13 @@ export const useOnboardingSearchState = ({ onContinue }: OnboardingSearchStepPro
   }, [location.state])
   const provider = state.selection && isSearchProvider(state.selection) ? state.selection : null
   const connected = configuredConnections.find(({ id }) => id === state.selection)
+  const { connectionStatus } = stored
+  /** A status outlives its connection, so only a connection that still exists can explain missing search. */
+  const otariSearchUnavailable = Boolean(
+    connectionStatus &&
+    connectionStatus.status !== 'available' &&
+    configuredConnections.some(({ id }) => id === connectionStatus.connectionId),
+  )
   const providerChoices = Object.keys(searchProviders)
     .filter(isSearchProvider)
     .map((provider) => {
@@ -114,7 +121,7 @@ export const useOnboardingSearchState = ({ onContinue }: OnboardingSearchStepPro
   return {
     ...state,
     stored,
-    otariEnabled,
+    otariSearchUnavailable,
     choices,
     connected,
     connectionControls,

@@ -171,8 +171,11 @@ bun run test:backend:ws
 bun run test:backend:5x
 
 # Replay one of main's backend-tests runs: its command, plus the seed printed at the
-# end of its log. The same seed only gives the same order over the same files.
-cd backend && bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+# end of its log. The same seed only gives the same order over the same files, so it
+# needs CI's Postgres too: without TEST_POSTGRES_URL the Postgres suites skip and the
+# run holds different tests. The dev stack's Postgres works (port $POSTGRES_PORT, 5433).
+cd backend && TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
+  bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
 
 # A single file
 cd backend && bun test src/waitlist/routes.test.ts --timeout 5000

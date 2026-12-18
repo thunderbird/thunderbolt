@@ -363,14 +363,14 @@ describe('org model inference', () => {
     expect(provider.calls.every((call) => call.host === 'models.test')).toBe(true)
   })
 
-  it('reports a blocked private address as blocked', async () => {
+  it('reports a blocked internal address (cloud metadata) as blocked', async () => {
     const { model, connection } = await createModel()
     const privateApp = new Elysia().use(
       createInferenceRoutes({
         auth: createAuth(db),
         database: db,
         fetchFn: provider.fetchFn,
-        dnsLookup: async () => [{ address: '10.0.0.1', family: 4 }],
+        dnsLookup: async () => [{ address: '169.254.169.254', family: 4 }],
         captureInferenceErrorFn: capture,
       }),
     )

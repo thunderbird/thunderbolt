@@ -342,6 +342,99 @@ describe('validateAndPin', () => {
   })
 })
 
+describe('validateAndPin with allowPrivateNetwork', () => {
+  const allow = { allowPrivateNetwork: true }
+  const resolvesTo =
+    (address: string, family = 4): DnsLookup =>
+    async () => [{ address, family }]
+
+  it.each(['10.1.2.3', '172.16.0.9', '192.168.1.10', '100.100.1.1', '[fd12:3456::1]', '[::ffff:192.168.1.10]'])(
+    'reaches the private-network literal %s, over http or https',
+    async (host) => {
+      for (const scheme of ['http', 'https']) {
+        const [pinned] = await validateAndPin(`${scheme}://${host}:8080/v1`, undefined, undefined, allow)
+        expect(new URL(pinned).port).toBe('8080')
+      }
+    },
+  )
+
+  it.each([
+    '127.0.0.1',
+    '[::1]',
+    '169.254.169.254',
+    '100.100.100.200',
+    '[fd00:ec2::254]',
+    '[fe80::1]',
+    '0.0.0.0',
+    '224.0.0.1',
+    '[::ffff:127.0.0.1]',
+  ])('still refuses %s, which is loopback, link-local or reserved', async (host) => {
+    await expect(validateAndPin(`http://${host}/`, undefined, undefined, allow)).rejects.toBeInstanceOf(BlockedUrlError)
+  })
+
+  it('pins a name that resolves to a private-network address and keeps the Host header', async () => {
+    const [pinned, headers, tls] = await validateAndPin(
+      'http://nas:8080/v1',
+      undefined,
+      resolvesTo('192.168.1.10'),
+      allow,
+    )
+    expect(pinned).toBe('http://192.168.1.10:8080/v1')
+    expect(headers.get('host')).toBe('nas')
+    expect(tls).toEqual({ serverName: 'nas' })
+  })
+
+  it('refuses a name that resolves to loopback or the metadata address', async () => {
+    for (const address of ['127.0.0.1', '169.254.169.254']) {
+      await expect(validateAndPin('http://nas/v1', undefined, resolvesTo(address), allow)).rejects.toBeInstanceOf(
+        BlockedUrlError,
+      )
+    }
+  })
+
+  it('refuses a name when any one of its addresses is off the private network', async () => {
+    const mixed: DnsLookup = async () => [
+      { address: '10.0.0.7', family: 4 },
+      { address: '169.254.169.254', family: 4 },
+    ]
+    await expect(validateAndPin('https://nas/v1', undefined, mixed, allow)).rejects.toBeInstanceOf(BlockedUrlError)
+  })
+
+  it('refuses plain http to a public address but allows https there', async () => {
+    await expect(validateAndPin('http://1.2.3.4/v1', undefined, undefined, allow)).rejects.toThrow(/plain http/)
+    await expect(
+      validateAndPin('http://models.example.com/v1', undefined, resolvesTo('1.2.3.4'), allow),
+    ).rejects.toThrow(/plain http/)
+    const [pinned] = await validateAndPin('https://models.example.com/v1', undefined, resolvesTo('1.2.3.4'), allow)
+    expect(pinned).toBe('https://1.2.3.4/v1')
+  })
+
+  it('refuses plain http to a public address under requirePublicHttps, without allowing a private network', async () => {
+    const strictHttps = { requirePublicHttps: true }
+    await expect(validateAndPin('http://1.2.3.4/v1', undefined, undefined, strictHttps)).rejects.toThrow(/plain http/)
+    await expect(
+      validateAndPin('http://models.example.com/v1', undefined, resolvesTo('1.2.3.4'), strictHttps),
+    ).rejects.toBeInstanceOf(BlockedUrlError)
+    await expect(
+      validateAndPin('http://nas/v1', undefined, resolvesTo('192.168.1.10'), strictHttps),
+    ).rejects.toBeInstanceOf(BlockedUrlError)
+    const [pinned] = await validateAndPin(
+      'https://models.example.com/v1',
+      undefined,
+      resolvesTo('1.2.3.4'),
+      strictHttps,
+    )
+    expect(pinned).toBe('https://1.2.3.4/v1')
+  })
+
+  it('leaves the default policy alone: a private address is refused without the option', async () => {
+    await expect(validateAndPin('http://192.168.1.10/', undefined, undefined)).rejects.toBeInstanceOf(BlockedUrlError)
+    await expect(validateAndPin('http://nas/', undefined, resolvesTo('10.0.0.7'))).rejects.toBeInstanceOf(
+      BlockedUrlError,
+    )
+  })
+})
+
 describe('createPublicOnlyLookup', () => {
   type Answer = { error: Error | null; address: unknown; family?: number }
   const resolve = (lookup: ReturnType<typeof createPublicOnlyLookup>, all: boolean) =>

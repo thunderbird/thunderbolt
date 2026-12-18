@@ -83,7 +83,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_SKILL_NAME_RESERVED: msg`A built-in skill already uses this slug or name. Choose another one.`,
   ORG_SKILL_NOT_FOUND: msg`This skill no longer exists.`,
   ORG_GRANT_EXISTS: msg`This group already has access.`,
-  ORG_URL_BLOCKED: msg`This URL points at a private or internal address.`,
+  ORG_URL_BLOCKED: msg`This URL points at an address this server isn't allowed to reach.`,
   ORG_AGENT_NOT_FOUND: msg`This agent no longer exists.`,
   ORG_AGENT_NAME_REQUIRED: msg`Enter a name. The agent didn't report one.`,
   ORG_AGENT_UNREACHABLE: msg`Couldn't reach the agent. Check the URL and try again.`,

@@ -31,6 +31,7 @@ import {
   defaultSkillOfficeXlsx,
   defaultSkillWeather,
   defaultSkills,
+  defaultSkillManageSkills,
   defaultSkillsVersion,
   hashSkill,
   isContractSkillId,
@@ -1907,6 +1908,29 @@ describe('widget skill reconciliation', () => {
     expect(updated?.enabled).toBe(0)
     expect(updated?.pinnedOrder).toBe(4)
     expect(updated?.defaultHash).toBe(hashSkill({ ...defaultSkillWeather, enabled: 0, pinnedOrder: 4 }))
+  })
+})
+
+describe('a synced built-in this build does not ship (THU-1575)', () => {
+  test('is left untouched by reconciliation, even when the stored version is behind', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    const newer = {
+      ...defaultSkillManageSkills,
+      id: '01996330-0000-7000-8000-000000000099',
+      name: 'future-guide',
+      instruction: 'From a newer build.',
+    }
+    const row = { ...newer, defaultHash: hashSkill(newer) }
+    await db.insert(skillsTable).values(row)
+    await db
+      .update(settingsTable)
+      .set({ value: String(defaultSkillsVersion - 1) })
+      .where(eq(settingsTable.key, versionMarkerKeys.skills))
+
+    await reconcileDefaults(db)
+
+    expect(await db.select().from(skillsTable).where(eq(skillsTable.id, row.id)).get()).toEqual(row)
   })
 })
 

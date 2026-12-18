@@ -11,7 +11,7 @@ import { APIError } from 'better-auth'
 import { and, eq } from 'drizzle-orm'
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import type { ErrorHandler } from 'elysia'
-import { isStoredOrgUrl, validateOrgUrl } from './url'
+import { isStoredOrgUrl, type OrgUrlOptions, validateOrgUrl } from './url'
 
 /*
  * Write-only org keys. A key is sealed at rest (the `encryptedText` column), shown only as "set" and its
@@ -106,13 +106,21 @@ export const importOrgSecret = async (tx: SecretWriter, { value, url }: { value:
  */
 export const putOrgSecret = async (
   tx: SecretWriter,
-  input: { secretId: string | null; value: string; url: string; actorId: string; skipsUrlRules?: boolean },
+  input: {
+    secretId: string | null
+    value: string
+    url: string
+    actorId: string
+    skipsUrlRules?: boolean
+    /** The URL form rules the key's URL is held to; the strict ones unless the owner is a model provider. */
+    urlOptions?: OrgUrlOptions
+  },
 ): Promise<string> => {
   const value = parseOrgSecretValue(input.value)
   const fields = {
     value,
     last4: lastFour(value),
-    boundUrl: input.skipsUrlRules ? input.url : validateOrgUrl(input.url),
+    boundUrl: input.skipsUrlRules ? input.url : validateOrgUrl(input.url, input.urlOptions),
   }
   const orgId = getCurrentOrganizationId()
   if (input.secretId) {

@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
@@ -90,9 +91,10 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
       <DetailDivider />
       <Link
         to={usagePath({ userId: member.userId })}
-        className="text-[length:var(--font-size-sm)] text-primary underline"
+        className="inline-flex min-h-[var(--min-touch-height)] w-fit shrink-0 items-center gap-1.5 text-[length:var(--font-size-body)] font-medium text-primary underline"
       >
         <Trans>View usage</Trans>
+        <ArrowRight aria-hidden="true" className="size-[var(--icon-size-sm)]" />
       </Link>
     </DetailPanel>
   )

@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import { usageLimitMaxCents } from '@shared/usage-limits'
-import { centsToDollarsText, highestGroupLimit, memberLimitCents, parseDollarsToCents } from './usage-limit-rules'
+import { highestGroupLimit, memberLimitCents, parseDollarsToCents } from './usage-limit-rules'
 
 describe('parseDollarsToCents', () => {
   it('reads whole dollars and up to two decimals as cents', () => {
@@ -14,18 +14,33 @@ describe('parseDollarsToCents', () => {
     expect(parseDollarsToCents('1000000')).toBe(usageLimitMaxCents)
   })
 
+  it('reads a comma as the decimal separator too', () => {
+    expect(parseDollarsToCents('12,50')).toBe(1250)
+    expect(parseDollarsToCents(' 0,5 ')).toBe(50)
+    expect(parseDollarsToCents('0,01')).toBe(1)
+  })
+
   it('refuses zero, too many decimals, signs, separators and amounts above the maximum', () => {
-    for (const text of ['', '0', '0.00', '1.234', '-5', '1,000', '$5', 'abc', '1000000.01', '1e3']) {
+    for (const text of [
+      '',
+      '0',
+      '0.00',
+      '1.234',
+      '1,234',
+      '1.234.5',
+      '1,234,56',
+      '1.234,56',
+      '12,',
+      ',50',
+      '-5',
+      '1,000',
+      '$5',
+      'abc',
+      '1000000.01',
+      '1e3',
+    ]) {
       expect(parseDollarsToCents(text)).toBeNull()
     }
-  })
-})
-
-describe('centsToDollarsText', () => {
-  it('drops the decimals of whole dollars and keeps two otherwise', () => {
-    expect(centsToDollarsText(15000)).toBe('150')
-    expect(centsToDollarsText(15050)).toBe('150.50')
-    expect(centsToDollarsText(1)).toBe('0.01')
   })
 })
 
@@ -35,10 +50,13 @@ describe('highestGroupLimit', () => {
     { id: 'b', name: 'Engineering' },
     { id: 'c', name: 'Ops' },
   ]
-  const limits: Record<string, number> = { a: 10000, b: 20000 }
+  const limits = new Map([
+    ['a', 10000],
+    ['b', 20000],
+  ])
 
   it('picks the group with the highest limit', () => {
-    expect(highestGroupLimit(groups, (id) => limits[id] ?? null)).toEqual({
+    expect(highestGroupLimit(groups, (id) => limits.get(id) ?? null)).toEqual({
       groupId: 'b',
       name: 'Engineering',
       cents: 20000,

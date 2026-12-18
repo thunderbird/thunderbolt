@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getFormatters } from '@/i18n/format'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { adminQueryKeys } from '../../api/query-keys'
@@ -22,7 +23,12 @@ describe('useUsageLimitControl', () => {
       initialProps: { ownCents: 15050 as number | null },
     })
     act(() => result.current.setOpen(true))
-    expect(result.current).toMatchObject({ open: true, mode: 'custom', text: '150.50', isInvalid: false })
+    expect(result.current).toMatchObject({
+      open: true,
+      mode: 'custom',
+      text: getFormatters('en').centsAmount(15050),
+      isInvalid: false,
+    })
 
     act(() => result.current.setOpen(false))
     rerender({ ownCents: null })

@@ -17,7 +17,8 @@ export const UsageSettingsTab = () => {
         label={<Trans>Show usage to members</Trans>}
         description={
           <Trans>
-            Members see their own spend this month and their limit in the account menu. They never see anyone else's.
+            Members see how much of each of their limits they have used, as a percentage, in the account menu. They
+            never see amounts in dollars or anyone else's usage.
           </Trans>
         }
         checked={policies.data?.member_usage_visible ?? false}

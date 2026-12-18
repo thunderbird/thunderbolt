@@ -12,14 +12,32 @@ export const usageTabs = ['overview', 'members', 'limits', 'settings'] as const
 
 export type UsageTab = (typeof usageTabs)[number]
 
-/** A usage URL's state: the filters the reads take, and the tab. */
-export type UsageSearch = UsageQuery & { tab?: UsageTab }
+/** The preset periods the usage screen offers. */
+export const usagePeriods = [
+  'monthToDate',
+  'last30Days',
+  'pastMonth',
+  'quarterToDate',
+  'yearToDate',
+  'pastYear',
+] as const
+
+export type UsagePeriod = (typeof usagePeriods)[number]
+
+/**
+ * A usage URL's state: the filters the reads take, the tab, and the preset that set the period. Presets can share
+ * bounds (in January the year and the month to date are one range), so only the URL can tell which one was picked.
+ */
+export type UsageSearch = UsageQuery & { tab?: UsageTab; period?: UsagePeriod }
 
 /** Whether a value is one the usage routes accept for the filter `name`, so a link never makes both reads fail. */
 const isAccepted = (name: (typeof filterNames)[number], value: string) =>
   name === 'userId' ? value.length <= usageUserIdMaxLength : isTimestampBound(value)
 
-/** The usage screen, filtered by `query` (e.g. one member's) on `query.tab`. Read back with `parseUsageSearch` and `parseUsageTab`. */
+/**
+ * The usage screen, filtered by `query` (e.g. one member's) on `query.tab`, naming `query.period`. Read back with
+ * `parseUsageSearch`, `parseUsageTab` and `parseUsagePeriod`.
+ */
 export const usagePath = (query: UsageSearch = {}): string => {
   const params = new URLSearchParams()
   for (const name of filterNames) {
@@ -31,13 +49,17 @@ export const usagePath = (query: UsageSearch = {}): string => {
   if (query.tab && query.tab !== 'overview') {
     params.set('tab', query.tab)
   }
+  if (query.period) {
+    params.set('period', query.period)
+  }
   const search = params.toString()
   return search ? `/admin/usage?${search}` : '/admin/usage'
 }
 
 /**
- * The filters in a usage URL's search, as `usagePath` writes them. Unknown names, empty values and values the server
- * would refuse are dropped, and so is a range that ends before it starts, which leaves the default period.
+ * The filters in a usage URL's search, as `usagePath` writes them, which the reads send to the server. The tab and
+ * the preset are not filters and have readers of their own. Unknown names, empty values and values the server would
+ * refuse are dropped, and so is a range that ends before it starts, which leaves the default period.
  */
 export const parseUsageSearch = (params: URLSearchParams): UsageQuery => {
   const filters: UsageQuery = {}
@@ -57,3 +79,7 @@ export const parseUsageSearch = (params: URLSearchParams): UsageQuery => {
 /** The tab in a usage URL's search; the overview for none or an unknown one. */
 export const parseUsageTab = (params: URLSearchParams): UsageTab =>
   usageTabs.find((tab) => tab === params.get('tab')) ?? 'overview'
+
+/** The preset a usage URL's search names, if it names a known one. */
+export const parseUsagePeriod = (params: URLSearchParams): UsagePeriod | undefined =>
+  usagePeriods.find((period) => period === params.get('period'))

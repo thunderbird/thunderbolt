@@ -100,11 +100,13 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
         </p>
         {limitsError && <UsageQueryError error={limitsError} onRetry={retryLimits} />}
         {limits && (
-          <div>
+          // Pulls the ghost trigger's padding out so the amount lines up with the text above it.
+          <div className="-ml-2">
             <UsageLimitControl
               target={{ kind: 'group', groupId: group.id }}
               name={group.name}
               ownCents={limits.groupCents(group.id)}
+              align="start"
             />
           </div>
         )}

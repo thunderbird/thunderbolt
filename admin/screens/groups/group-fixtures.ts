@@ -53,7 +53,7 @@ export const groupBackend = () => {
   let created: AdminGroup | null = null
   return ({ method, path, search, body }: FakeRequest): FakeReply => {
     if (path === 'admin/usage-limits') {
-      return method === 'PUT' ? { status: 204 } : { body: { limits: [opsLimit] } }
+      return method === 'PUT' ? { status: 204 } : { body: { limits: [opsLimit], nextCursor: null } }
     }
     if (method === 'DELETE') {
       return { status: 204 }

@@ -7,7 +7,15 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
 import type { UsageQuery } from '@shared/admin-api'
-import { parseUsageSearch, parseUsageTab, type UsageSearch, type UsageTab, usagePath } from '../../api/usage-url'
+import {
+  parseUsagePeriod,
+  parseUsageSearch,
+  parseUsageTab,
+  type UsagePeriod,
+  type UsageSearch,
+  type UsageTab,
+  usagePath,
+} from '../../api/usage-url'
 import { AdminPage } from '../../components/admin-page'
 import { PanelSections } from '../../components/panel-sections'
 import { MemberUsageDetail } from './member-usage-detail'
@@ -16,7 +24,7 @@ import { UsageLimitsTab } from './usage-limits-tab'
 import { UsageMembersTab } from './usage-members-tab'
 import { UsageOverview } from './usage-overview'
 import { UsagePeriodMenu } from './usage-period-menu'
-import { usagePeriodOf } from './usage-periods'
+import { usagePeriodBounds, usagePeriodOf } from './usage-periods'
 import { UsageSettingsTab } from './usage-settings-tab'
 
 /**
@@ -30,11 +38,16 @@ export const UsagePage = () => {
   const [customPicked, setCustomPicked] = useState(false)
   const filters = parseUsageSearch(params)
   const tab = parseUsageTab(params)
-  const go = (next: UsageSearch) => navigate(usagePath(next), { replace: true })
-  const setPeriod = (bounds: Pick<UsageQuery, 'from' | 'to'>) =>
-    go({ ...filters, from: bounds.from, to: bounds.to, tab })
+  const namedPeriod = parseUsagePeriod(params)
+  const period = usagePeriodOf(filters, new Date(), namedPeriod)
+  const show = (next: UsageSearch) => navigate(usagePath(next), { replace: true })
+  const go = (next: UsageSearch) => show({ ...next, period: namedPeriod })
+  const setPeriod = (bounds: Pick<UsageQuery, 'from' | 'to'>, preset?: UsagePeriod) =>
+    show({ ...filters, from: bounds.from, to: bounds.to, tab, period: preset })
   const { isMobile } = useIsMobile()
-  const showCustom = customPicked || usagePeriodOf(filters, new Date()) === 'custom'
+  // Limits and Settings take no filters, so the period would change nothing there.
+  const periodApplies = Boolean(filters.userId) || tab === 'overview' || tab === 'members'
+  const showCustom = periodApplies && (customPicked || period === 'custom')
   const sections: { id: UsageTab; label: string }[] = [
     { id: 'overview', label: t`Overview` },
     { id: 'members', label: t`Members` },
@@ -45,9 +58,10 @@ export const UsagePage = () => {
   const periodMenu = (
     <UsagePeriodMenu
       filters={filters}
-      onChange={(bounds) => {
+      period={period}
+      onChange={(preset) => {
         setCustomPicked(false)
-        setPeriod(bounds)
+        setPeriod(usagePeriodBounds(new Date())[preset], preset)
       }}
       onCustom={() => setCustomPicked(true)}
     />
@@ -55,10 +69,11 @@ export const UsagePage = () => {
 
   return (
     // On phones a header action stays in flow under the page body, which slides up beneath the floating header and
-    // would cover it, so the period menu opens the body there.
-    <AdminPage title={t`Usage`} action={isMobile ? undefined : periodMenu}>
+    // would cover it, so the period menu opens the body there. The header's usual right inset is dropped so the wide
+    // period button lines up with the right edge of the tabs and cards below it.
+    <AdminPage title={t`Usage`} action={isMobile || !periodApplies ? undefined : periodMenu} actionsClassName="pr-0">
       <div className="flex flex-col gap-4">
-        {isMobile && periodMenu}
+        {isMobile && periodApplies && periodMenu}
         {showCustom && <UsageCustomRange filters={filters} onChange={setPeriod} />}
         {filters.userId ? (
           <MemberUsageDetail filters={filters} userId={filters.userId} />
@@ -73,7 +88,8 @@ export const UsagePage = () => {
             {tab === 'overview' && (
               <UsageOverview filters={filters} onViewAllMembers={() => go({ ...filters, tab: 'members' })} />
             )}
-            {tab === 'members' && <UsageMembersTab filters={filters} />}
+            {/* Keyed by the period, so a new period never shows the previous one's ranking while it loads. */}
+            {tab === 'members' && <UsageMembersTab key={usagePath(filters)} filters={filters} />}
             {tab === 'limits' && <UsageLimitsTab />}
             {tab === 'settings' && <UsageSettingsTab />}
           </>

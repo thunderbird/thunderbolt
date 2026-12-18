@@ -40,6 +40,7 @@ import type {
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
   ScimGroup,
+  SetMemberUsageLimitsBody,
   SetUsageLimitBody,
   UpdateGroupBody,
   UpdateMemberBody,
@@ -47,8 +48,12 @@ import type {
   UsageEvent,
   UsageEventPage,
   UsageEventQuery,
-  UsageLimitList,
-  UsageMemberList,
+  UsageLimitPage,
+  UsageLimitQuery,
+  UsageLimitView,
+  UsageMemberPage,
+  UsageMemberQuery,
+  UsageMemberRow,
   UsageQuery,
   UsageReport,
   UsageTotals,
@@ -285,12 +290,22 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       totals: (query: UsageQuery = {}) => read<UsageTotals>(http.get('admin/usage-totals', { searchParams: query })),
       report: (query: UsageQuery = {}) => read<UsageReport>(http.get('admin/usage-report', { searchParams: query })),
-      members: (query: UsageQuery = {}) =>
-        read<UsageMemberList>(http.get('admin/usage-members', { searchParams: query })),
+      members: async (query: UsageMemberQuery = {}): Promise<Page<UsageMemberRow>> => {
+        const { members, nextCursor } = await read<UsageMemberPage>(
+          http.get('admin/usage-members', { searchParams: query }),
+        )
+        return { items: members, nextCursor }
+      },
     },
     usageLimits: {
-      list: () => read<UsageLimitList>(http.get('admin/usage-limits')),
+      list: async (query: UsageLimitQuery = {}): Promise<Page<UsageLimitView>> => {
+        const { limits, nextCursor } = await read<UsageLimitPage>(
+          http.get('admin/usage-limits', { searchParams: { ...query, userIds: query.userIds?.join(',') } }),
+        )
+        return { items: limits, nextCursor }
+      },
       set: (body: SetUsageLimitBody) => send(http.put('admin/usage-limits', { json: body })),
+      setMembers: (body: SetMemberUsageLimitsBody) => send(http.put('admin/usage-limits/members', { json: body })),
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgConnections: createOrgConnectionsApi(http, helpers),

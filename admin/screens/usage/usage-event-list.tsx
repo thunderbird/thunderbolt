@@ -45,8 +45,10 @@ const EventTime = ({ createdAt, hour12 }: { createdAt: string; hour12: boolean }
   )
 }
 
+type UsageEventRowProps = { event: UsageEvent; hour12: boolean; showMember: boolean }
+
 /** A title line (source, its kind, the cost) over a muted line (member, when, tokens), as an audit event reads. */
-const UsageEventRow = ({ event, hour12 }: { event: UsageEvent; hour12: boolean }) => {
+const UsageEventRow = ({ event, hour12, showMember }: UsageEventRowProps) => {
   const { i18n } = useLingui()
   const formatters = useFormatters()
   const inputTokens = formatters.number(event.inputTokens)
@@ -65,7 +67,7 @@ const UsageEventRow = ({ event, hour12 }: { event: UsageEvent; hour12: boolean }
         </span>
       </div>
       <p className="flex flex-wrap items-center gap-x-3 text-[length:var(--font-size-xs)] text-muted-foreground">
-        <span className="truncate">{event.member.name || event.member.email}</span>
+        {showMember && <span className="truncate">{event.member.name || event.member.email}</span>}
         <EventTime createdAt={event.createdAt} hour12={hour12} />
         <span className="tabular-nums">
           <Trans>Input: {inputTokens}</Trans>
@@ -107,7 +109,8 @@ export const UsageEventList = ({ filters, isFiltered }: UsageEventListProps) => 
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col divide-y">
         {list.items.map((event) => (
-          <UsageEventRow key={event.id} event={event} hour12={hour12} />
+          // One member's turns leave their name out: every row would repeat it.
+          <UsageEventRow key={event.id} event={event} hour12={hour12} showMember={!filters.userId} />
         ))}
       </ul>
       <InlineError error={list.error} />

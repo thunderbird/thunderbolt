@@ -7,6 +7,8 @@ import type {
   ListInvitationsQuery,
   ListLinkReviewsQuery,
   ListWaitlistQuery,
+  UsageLimitQuery,
+  UsageMemberQuery,
   UsageQuery,
 } from '@shared/admin-api'
 
@@ -67,8 +69,8 @@ export const adminQueryKeys = {
     events: (query: UsageQuery) => ['admin', 'usage', 'events', query] as const,
     totals: (query: UsageQuery) => ['admin', 'usage', 'totals', query] as const,
     report: (query: UsageQuery) => ['admin', 'usage', 'report', query] as const,
-    members: (query: UsageQuery) => ['admin', 'usage', 'members', query] as const,
-    limits: ['admin', 'usage', 'limits'] as const,
+    members: (query: UsageMemberQuery) => ['admin', 'usage', 'members', query] as const,
+    limits: (query: UsageLimitQuery) => ['admin', 'usage', 'limits', query] as const,
   },
   breakGlass: ['admin', 'break-glass'] as const,
   orgPolicies: ['admin', 'org-policies'] as const,

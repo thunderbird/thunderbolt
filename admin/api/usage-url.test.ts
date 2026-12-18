@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { describe, expect, it } from 'bun:test'
-import { parseUsageSearch, parseUsageTab, usagePath } from './usage-url'
+import { parseUsagePeriod, parseUsageSearch, parseUsageTab, usagePath } from './usage-url'
 
 describe('usage URL', () => {
   it('links to the unfiltered screen', () => {
@@ -65,5 +65,18 @@ describe('usage URL', () => {
   it('reads a missing or unknown tab as the overview', () => {
     expect(parseUsageTab(new URLSearchParams())).toBe('overview')
     expect(parseUsageTab(new URLSearchParams('tab=billing'))).toBe('overview')
+  })
+
+  it('writes the preset and reads it back, never into the filters', () => {
+    const path = usagePath({ from: '2027-01-01T00:00:00.000Z', userId: 'u1', period: 'yearToDate' })
+    const params = new URL(path, 'http://app.test').searchParams
+    expect(parseUsagePeriod(params)).toBe('yearToDate')
+    expect(parseUsageSearch(params)).toEqual({ from: '2027-01-01T00:00:00.000Z', userId: 'u1' })
+    expect(usagePath({ period: 'last30Days' })).toBe('/admin/usage?period=last30Days')
+  })
+
+  it('reads a missing or unknown preset as none', () => {
+    expect(parseUsagePeriod(new URLSearchParams())).toBeUndefined()
+    expect(parseUsagePeriod(new URLSearchParams('period=decade'))).toBeUndefined()
   })
 })

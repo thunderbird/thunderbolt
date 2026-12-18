@@ -65,6 +65,8 @@ const usageRow: UsageMemberRow = {
   costNanoUsd: '0',
   monthToDateNanoUsd: '1000000000',
   limit: { memberCents: null, group: { groupId: 'g1', name: 'Engineering', cents: 20000 } },
+  fiveHour: { spentNanoUsd: '0', limitCents: 1500 },
+  sevenDay: { spentNanoUsd: '0', limitCents: 7500 },
 }
 
 /** The link reviews the backend holds; a test sets them before rendering. */
@@ -103,10 +105,11 @@ const reviewPage = (matching: LinkReview[], cursor: string | null) => {
 const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   const q = search.get('q') ?? ''
   if (path === 'admin/usage-limits') {
-    return method === 'PUT' ? { status: 204 } : { body: { limits: [engineeringLimit] } }
+    const limits = search.get('kind') === 'group' ? [engineeringLimit] : []
+    return method === 'PUT' ? { status: 204 } : { body: { limits, nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/usage-members') {
-    return { body: { members: [usageRow] } }
+    return { body: { members: [usageRow], nextCursor: null } }
   }
   if (method === 'GET' && path === 'admin/members') {
     return { body: { items: [listedMember].filter((member) => member.email.includes(q)), nextCursor: null } }
@@ -260,9 +263,9 @@ describe('MembersPage', () => {
   it("shows a member's inherited limit on their row, and a custom one saves without opening the panel", async () => {
     const harness = await renderPage()
 
-    const trigger = screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' })
+    const trigger = screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' })
     fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom amount' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '120' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await flush()
@@ -272,6 +275,11 @@ describe('MembersPage', () => {
       monthlyLimitCents: 12000,
     })
     expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).toBeNull()
+    // Own limits are read for the loaded members only, never the whole org's.
+    const memberLimitReads = harness.requests.filter(
+      (request) => request.path === 'admin/usage-limits' && request.search.get('kind') === 'member',
+    )
+    expect(memberLimitReads.map((request) => request.search.get('userIds'))).toContain('user-1')
   })
 
   it('shows no inherited limit on the row of a member without access, whose groups no longer apply', async () => {
@@ -306,7 +314,7 @@ describe('MembersPage', () => {
 
     expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }),
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' }),
     ).toBeInTheDocument()
   })
 
@@ -334,7 +342,7 @@ describe('MembersPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText(/Can't reach the admin server/)).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: From Engineering: $200.00' }),
+      screen.getByRole('button', { name: 'Usage limit for Ada Lovelace: $200 from Engineering' }),
     ).toBeInTheDocument()
   })
 

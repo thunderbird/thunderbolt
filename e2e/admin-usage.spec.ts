@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type Page } from '@playwright/test'
-import type { UsageMemberList } from '../shared/admin-api'
+import type { UsageMemberPage } from '../shared/admin-api'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import type { AdminOrgAgent } from '../shared/org-agents'
 import { memberInNewGroup, seedOrgAgent, uniqueAgentUrl } from './admin/agents'
@@ -60,12 +60,15 @@ const saveLimit = async (
   if (dollars === null) {
     await dialog.getByRole('radio', { name: /^(No limit|Use group limit)/ }).check()
   } else {
-    await dialog.getByRole('radio', { name: 'Custom', exact: true }).check()
+    await dialog.getByRole('radio', { name: 'Custom amount', exact: true }).check()
     await dialog.getByRole('textbox', { name: 'Monthly limit in dollars' }).fill(dollars)
   }
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toBeHidden()
 }
+
+/** Unfold the member page's Turns list, which loads its rows only once open. Waits for the count in its summary. */
+const openTurns = (page: Page, timeout?: number) => page.getByText(/^Turns \(.+\)$/).click({ timeout })
 
 /** Open the agent menu of a new chat and pick the button named `buttonName`. */
 const chooseAgent = async (page: Page, buttonName: string) => {
@@ -92,9 +95,9 @@ const pickManagedModel = async (page: Page) => {
   await page.keyboard.press('Escape')
 }
 
-/** The member's settled spend this UTC month, in nano-dollars, as the admin API reports it. */
+/** The member's spend this UTC month, holds included, in nano-dollars, as the admin API reports it. */
 const monthToDate = async (adminApi: AdminApiRequest, userId: string) => {
-  const { members } = await adminApi.request<UsageMemberList>('GET', `admin/usage-members?userId=${userId}`)
+  const { members } = await adminApi.request<UsageMemberPage>('GET', `admin/usage-members?userId=${userId}`)
   return BigInt(members[0].monthToDateNanoUsd)
 }
 
@@ -121,19 +124,32 @@ test("a member's chat turn on a managed model shows as their usage row and in th
   // The turn settles after the reply, so reload until one load shows both its row and its count.
   await expect(async () => {
     await page.goto(`/admin/usage?userId=${userId}`)
+    await openTurns(page, 3_000)
     await expect(reply.first()).toBeVisible({ timeout: 3_000 })
     await expect(turnsTotal).toHaveText(String(await rows.count()), { timeout: 3_000 })
   }).toPass({ timeout: 30_000 })
 
   await expect(reply.first()).toContainText('Output: 8')
-  await expect(reply.first()).toContainText(member.email)
+  // The page is the member's own, so its rows leave out their name.
+  await expect(reply.first()).not.toContainText(member.email)
   await expect(reply.first()).toContainText('Model')
   await expect(page.getByRole('heading', { name: member.email, level: 2 })).toBeVisible()
 
   // The Members tab lists them, and their row opens the same detail.
   await page.goto('/admin/usage?tab=members')
-  await page.getByRole('list', { name: 'Members' }).getByRole('link').filter({ hasText: member.email }).click()
+  const membersList = page.getByRole('list', { name: 'Members' })
+  const memberLink = membersList.getByRole('link').filter({ hasText: member.email })
+  const loadMore = page.getByRole('button', { name: 'Load more' })
+  await expect(membersList).toBeVisible()
+  // The list pages by cost, so on a busy org the member may be past the first page.
+  while (!(await memberLink.isVisible()) && (await loadMore.isVisible())) {
+    const loaded = await membersList.getByRole('link').count()
+    await loadMore.click()
+    await expect(membersList.getByRole('link')).not.toHaveCount(loaded)
+  }
+  await memberLink.click()
   await expect(page).toHaveURL(new RegExp(`[?&]userId=${userId}`))
+  await openTurns(page)
   await expect(reply.first()).toBeVisible()
   expect(memberErrors).toEqual([])
   expect(pageErrors).toEqual([])
@@ -162,11 +178,12 @@ test("a member's turn with an agent the admin registered shows as their usage ro
   // The turn settles after the reply, so reload until it shows.
   await expect(async () => {
     await page.goto(`/admin/usage?userId=${userId}`)
+    await openTurns(page, 3_000)
     await expect(row.first()).toBeVisible({ timeout: 3_000 })
   }).toPass({ timeout: 30_000 })
 
+  await expect(page.getByRole('heading', { name: member.email, level: 2 })).toBeVisible()
   await expect(row.first()).toContainText('Agent')
-  await expect(row.first()).toContainText(member.email)
   // The fake reports 3725 input and 29 output tokens for a turn.
   await expect(row.first()).toContainText('Output: 29')
   expect(memberErrors).toEqual([])
@@ -190,24 +207,36 @@ test('the usage screen shows the totals, switches tabs and periods in the URL', 
 
   await page.getByRole('radio', { name: 'Members', exact: true }).click()
   await expect(page).toHaveURL(/[?&]tab=members/)
-  await expect(page.getByRole('list', { name: 'Members' }).or(page.getByText('No usage in this period'))).toBeVisible()
+  // Exact, so "Top members" on the overview does not satisfy it before the tab has switched.
+  await expect(
+    page.getByRole('list', { name: 'Members', exact: true }).or(page.getByText('No usage in this period')),
+  ).toBeVisible()
+
+  // The period button names its preset (a one-day range has no dash to match); a preset writes its bounds to the
+  // URL and keeps the tab.
+  const periodButton = page.getByRole('button', { name: /^Month to date/ })
+  await page.getByRole('button', { name: /^Last 30 days/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Month to date/ }).click()
+  await expect(page).toHaveURL(/[?&]from=[^&]+/)
+  await expect(page).toHaveURL(/[?&]period=monthToDate/)
+  await expect(page).toHaveURL(/[?&]tab=members/)
+  await periodButton.click()
+  await expect(page.getByRole('menuitemradio', { name: /^Month to date/ })).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
 
   await page.getByRole('radio', { name: 'Limits', exact: true }).click()
   await expect(page).toHaveURL(/[?&]tab=limits/)
   await expect(page.getByText("A member's own limit comes first")).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Set a group limit' })).toHaveAttribute('href', '/admin/groups')
+  await expect(page.getByRole('button', { name: 'Set member limits' })).toBeVisible()
+  // The period changes nothing on Limits and Settings, so its menu is not there.
+  await expect(periodButton).toHaveCount(0)
 
   await page.getByRole('radio', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(/[?&]tab=settings/)
   await expect(page.getByRole('switch', { name: 'Show usage to members' })).toBeVisible()
+  await expect(periodButton).toHaveCount(0)
 
-  // The period button names its range; a preset writes its bounds to the URL and keeps the tab.
-  await page.getByRole('button', { name: / – / }).click()
-  await page.getByRole('menuitemradio', { name: /^Month to date/ }).click()
-  await expect(page).toHaveURL(/[?&]from=[^&]+/)
-  await expect(page).toHaveURL(/[?&]tab=settings/)
-  await page.getByRole('button', { name: / – / }).click()
-  await expect(page.getByRole('menuitemradio', { name: /^Month to date/ })).toHaveAttribute('aria-checked', 'true')
-  await page.keyboard.press('Escape')
   expect(pageErrors).toEqual([])
 })
 
@@ -220,15 +249,20 @@ test("a link with a member in the URL opens that member's usage", async ({ page,
   await expect(page.getByRole('heading', { name: member.email, level: 2 })).toBeVisible()
   await expect(page.getByText('No monthly limit applies to this member.')).toBeVisible()
   // A member just seeded has made no turns.
+  await expect(page.getByText('Turns (0)', { exact: true })).toBeVisible()
+  // Opening the list re-reads the report, so wait for the list and the count it settles on.
+  await openTurns(page)
   await expect(page.getByText('No matching usage.')).toBeVisible()
+  await expect(page.getByText('Turns (0)', { exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Overview', exact: true })).toHaveCount(0)
 
-  // "Edit limit" opens the member's panel, where the limit is edited.
-  await page.getByRole('link', { name: 'Edit limit', exact: true }).click()
-  await expect(page).toHaveURL(/\/admin\/members$/)
-  await expect(limitTrigger(panel(page), member.email)).toHaveAccessibleName(
-    `Usage limit for ${member.email}: No limit`,
-  )
+  // The limit is edited in place, without leaving the page.
+  const trigger = limitTrigger(page, member.email)
+  await expect(trigger).toHaveAccessibleName(`Usage limit for ${member.email}: No limit`)
+  limitedMembers.push(member.userId)
+  await saveLimit(page, trigger, member.email, '5')
+  await expect(trigger).toHaveAccessibleName(`Usage limit for ${member.email}: $5 per month`)
+  await expect(page.getByText('$5 per month, set on this member.')).toBeVisible()
   expect(pageErrors).toEqual([])
 })
 
@@ -241,6 +275,7 @@ test("the member panel's View usage link opens that member's usage", async ({ pa
 
   await expect(page).toHaveURL(new RegExp(`/admin/usage\\?userId=${member.userId}$`))
   await expect(page.getByRole('heading', { name: member.email, level: 2 })).toBeVisible()
+  await openTurns(page)
   await expect(page.getByText('No matching usage.')).toBeVisible()
   expect(pageErrors).toEqual([])
 })
@@ -257,28 +292,64 @@ test("an admin sets a member's limit from the members list, finds it under Limit
   const rowTrigger = limitTrigger(page, member.email)
   await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: No limit`)
   await saveLimit(page, rowTrigger, member.email, '12')
-  await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $12.00 / month`)
+  await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $12 per month`)
 
-  // The panel shows the month's spend against it.
+  // The panel shows the month's spend against it, after the rolling windows.
   await page.getByText(member.email, { exact: true }).first().click()
-  await expect(panel(page).getByText('$0.00 of $12.00')).toBeVisible()
+  await expect(panel(page).getByText('$0.00 of $12')).toBeVisible()
+  await expect(panel(page).getByRole('progressbar')).toHaveCount(3)
+  for (const bar of ['5-hour limit used', '7-day limit used', 'Monthly limit used']) {
+    await expect(panel(page).getByRole('progressbar', { name: bar })).toBeVisible()
+  }
 
   await page.goto('/admin/usage?tab=limits')
   const memberLimit = page.getByRole('list', { name: 'Member limits' }).getByRole('listitem').filter({
     hasText: member.email,
   })
-  await expect(memberLimit).toContainText('$12.00 a month')
+  await expect(memberLimit).toContainText('$12 per month')
   await memberLimit.getByRole('link', { name: `Edit the limit of ${member.email}`, exact: true }).click()
 
   await expect(page).toHaveURL(/\/admin\/members$/)
   const panelTrigger = limitTrigger(panel(page), member.email)
-  await expect(panelTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $12.00 / month`)
+  await expect(panelTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $12 per month`)
   await saveLimit(page, panelTrigger, member.email, null)
   await expect(panelTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: No limit`)
 
   await page.goto('/admin/usage?tab=limits')
   await expect(page.getByText("A member's own limit comes first")).toBeVisible()
   await expect(page.getByRole('link', { name: `Edit the limit of ${member.email}`, exact: true })).toHaveCount(0)
+  expect(pageErrors).toEqual([])
+})
+
+test('an admin sets one limit on two members at once from Limits', async ({ page, adminApi }) => {
+  const pageErrors = collectPageErrors(page)
+  const members = [await adminApi.seedMember(), await adminApi.seedMember()]
+  limitedMembers.push(...members.map((member) => member.userId))
+
+  await page.goto('/admin/usage?tab=limits')
+  await page.getByRole('button', { name: 'Set member limits' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set member limits' })
+  await dialog.getByRole('combobox', { name: 'Add members' }).click()
+  for (const member of members) {
+    await page.getByPlaceholder('Search by name or email').fill(member.email)
+    // The previous results stay listed but disabled until the search settles.
+    const option = page.getByRole('option').filter({ hasText: member.email })
+    await expect(option).toBeEnabled()
+    await option.click()
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog.getByText('2 of 100 picked')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Monthly limit in dollars' }).fill('7')
+  // Only the body scrolls, so Save stays on screen without scrolling to it, on a phone too.
+  const save = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeInViewport()
+  await save.click()
+  await expect(dialog).toBeHidden()
+
+  const memberLimits = page.getByRole('list', { name: 'Member limits' })
+  for (const member of members) {
+    await expect(memberLimits.getByRole('listitem').filter({ hasText: member.email })).toContainText('$7 per month')
+  }
   expect(pageErrors).toEqual([])
 })
 
@@ -294,12 +365,12 @@ test("a group's limit set in its panel reaches a member without their own, and L
   const groupTrigger = limitTrigger(panel(page), group.name)
   await expect(groupTrigger).toHaveAccessibleName(`Usage limit for ${group.name}: No limit`)
   await saveLimit(page, groupTrigger, group.name, '7.5')
-  await expect(groupTrigger).toHaveAccessibleName(`Usage limit for ${group.name}: $7.50 / month`)
+  await expect(groupTrigger).toHaveAccessibleName(`Usage limit for ${group.name}: $7.50 per month`)
 
   // The member has no limit of their own, so the group's applies and says where it comes from.
   await openMember(page, member.email)
   await expect(limitTrigger(panel(page), member.email)).toHaveAccessibleName(
-    `Usage limit for ${member.email}: From ${group.name}: $7.50`,
+    `Usage limit for ${member.email}: $7.50 from ${group.name}`,
   )
   await expect(panel(page).getByText('$0.00 of $7.50')).toBeVisible()
 
@@ -307,7 +378,7 @@ test("a group's limit set in its panel reaches a member without their own, and L
   const groupLimit = page.getByRole('list', { name: 'Group limits' }).getByRole('listitem').filter({
     hasText: group.name,
   })
-  await expect(groupLimit).toContainText('$7.50 a month')
+  await expect(groupLimit).toContainText('$7.50 per month')
   await groupLimit.getByRole('link', { name: `Edit the limit of ${group.name}`, exact: true }).click()
 
   await expect(page).toHaveURL(/\/admin\/groups$/)
@@ -350,7 +421,7 @@ test('a member at their monthly limit gets the limit message for a new agent or 
   await searchMembers(page, member.email)
   const rowTrigger = limitTrigger(page, member.email)
   await saveLimit(page, rowTrigger, member.email, '0.01')
-  await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $0.01 / month`)
+  await expect(rowTrigger).toHaveAccessibleName(`Usage limit for ${member.email}: $0.01 per month`)
   await page.getByText(member.email, { exact: true }).first().click()
   await expect(panel(page).getByText('Limit reached', { exact: true })).toBeVisible()
 

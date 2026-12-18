@@ -136,30 +136,44 @@ Members open a pipeline like any other agent, and only through a group grant. Pi
 used. The limits it shows are set on members and groups (see [Usage limits](#usage-limits)). The spend
 and rate limits on managed [models](#models) still apply and can refuse a model request.
 
-- **Period.** The menu at the top picks the period every tab but **Limits** and **Settings** covers:
-  **Month to date**, **Last 30 days** (the default), **Past month**, **Quarter to date**, **Year to
-  date** or **Past year**, on your local calendar. **Custom range…** adds **From** and **To** dates; an
-  empty **From** means 30 days ago and an empty **To** means now. The period and the open tab live in
-  the page address, so a link opens the same view.
-- **Overview.** The totals for the period (cost, turns, input tokens and output tokens), with the cost
-  up or down against the previous period of the same length. Below them, **Daily cost by agent** draws
-  each day's cost stacked by agent and model, with each one's share of the total, and **Top members**
-  lists the five members who spent the most. **View all members** opens the **Members** tab.
+- **Period.** The menu at the top shows on **Overview**, **Members** and a member's usage, and picks
+  the period they cover: **Month to date**, **Last 30 days** (the default), **Past month**, **Quarter to
+  date**, **Year to date** or **Past year**, on your local calendar. Its button shows the period's name
+  and its dates, or only the dates for a custom range. **Custom range…** adds **From** and
+  **To** dates; an empty **From** means 30 days ago and an empty **To** means now. The period, the
+  preset that set it and the open tab live in the page address, so a link opens the same view, and
+  opening a member and going back keeps the period you picked.
+- **Overview.** **Daily cost by agent** opens with the totals for the period (cost, turns, input tokens
+  and output tokens), with the cost up or down against the previous period of the same length. Below
+  them it draws each day's cost stacked by agent and model, with each one's share of the total.
+  **Top members** lists the five members who spent the most, and **View all members**, under the list,
+  opens the **Members** tab.
 - **Members.** Every member with usage in the period, highest cost first, with their spend this month
-  against their limit and their cost in the period. Selecting a member opens their usage.
-- **Limits.** Every limit you set, group limits first, then member limits. **Edit** opens the group's or
-  the member's panel, where the limit is changed.
+  against their limit and their cost in the period, 50 at a time; **Load more** shows the next. Selecting a
+  member opens their usage.
+- **Limits.** Every limit you set, group limits first, then member limits, each newest change first and 50
+  at a time, with **Load more** under each list. **Edit** opens the group's or
+  the member's panel, where the limit is changed. **Set a group limit** opens the Groups list, where each
+  row has its limit button. **Set member limits** picks up to 100 members and gives them all the same
+  monthly limit in one save, or removes their own limits so each follows their group's limit, or none.
 - **Settings.** **Show usage to members** (see [Usage limits](#usage-limits)).
 
-A member's usage shows their spend this month against their limit, where the limit comes from and when
-it resets, with **Edit limit** to open their panel. Below are the same totals and daily cost as the
-overview for that member alone, a table of their turns, tokens and cost **By agent and model**, and
-every turn they ran: when, which agent or model served it, its tokens and its cost. Newest turns come
-first; **Load more** adds older ones. A member's panel has a **View usage** link that opens it.
+A member's usage opens with their name, and the group whose limit applies to them if there is one, then
+**Limits**: their spend against each limit that applies to them, the last 5
+hours and the last 7 days on the managed models, then this month, each with the amount, its share of the
+limit and **Limit reached** at 100%. Under the meters, a line says where the monthly limit comes from
+and when it resets, and the limit button beside **Limits** changes the monthly limit in place. Then come
+the same totals and daily cost as the overview for that member alone, and a table of their turns, tokens and
+cost **By agent and model**, with a total row. Last comes **Turns**, folded until you open it, with the
+number of turns in its title. Opening it reloads the member's figures, so that number matches the list.
+It lists every turn they ran: when, which agent or model served it, its
+tokens and its cost. Usage records never include prompts or replies. Newest turns come first; **Load
+more** adds older ones. A member's panel shows the same meters under **Usage**, above the **Monthly limit** control,
+and has a **View usage** link that opens their usage.
 
 - **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
-  shows up to four decimals, as in $0.0094, and a cost too small for that shows enough digits to be
-  above zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
+  shows up to four decimals, as in $0.0094, and a cost under $0.0001 shows two significant digits, so
+  it is never rounded to zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
   A managed-model request that ends without a usage report, for example when its stream breaks, can
   keep the cost your server set aside for it, and that charge shows as a turn with no tokens. If the
   provider refuses every attempt, the request costs nothing.
@@ -174,6 +188,9 @@ first; **Load more** adds older ones. A member's panel has a **View usage** link
 
 A usage limit caps what a member can spend in a month, in USD. You set it on a member, or on a group,
 with the limit button on each row of the Members and Groups lists, or in the member's or group's panel.
+The button shows the amount and where it comes from: "per month" for a limit set right there, or "From"
+and the group's name for a member who gets a group's limit. To give that member their own limit, pick
+**Custom amount**; it replaces the group's limit for them.
 
 - **What counts.** Every turn **Usage** counts: your agents and the managed models, at the prices you set.
   Pipelines have no price, so they add nothing, but a member at the limit can't use them either.
@@ -185,8 +202,12 @@ with the limit button on each row of the Members and Groups lists, or in the mem
   pipeline or a managed model until the month resets or you raise the limit. A turn already running
   finishes, so spend can pass the limit by that turn's cost.
 - **What members see.** Nothing, unless you turn on **Show usage to members** in **Usage** → **Settings**.
-  Then each member sees their own spend this month, their limit, and when it resets, in the account
-  menu. They never see anyone else's usage. A member who reaches the limit is told so in the chat.
+  Then each member sees, under **Your usage** in the account menu, the percentage they have used of each
+  limit that applies to them (the last 5 hours, the last 7 days and this month) and the date the monthly
+  limit resets. They never see dollar amounts or anyone else's usage. The 5-hour and 7-day limits apply
+  to managed models only, so a member at 100% of one of them can still use your agents. A request still
+  running counts for the amount your server set aside for it, so the percentage can drop when the request ends
+  for less. A member who reaches a limit is told so in the chat.
 
 ## Policies
 

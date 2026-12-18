@@ -34,6 +34,25 @@ describe('usage periods', () => {
     expect(usagePeriodOf({ from: start(2026, 11, 1), to: toUsageRangeEnd('2026-12-10') }, now)).toBe('custom')
   })
 
+  it('keeps the named preset when another preset shares its bounds', () => {
+    const january = new Date(2027, 0, 10)
+    const newYear = { from: start(2027, 0, 1) }
+    expect(usagePeriodOf(newYear, january, 'yearToDate')).toBe('yearToDate')
+    expect(usagePeriodOf(newYear, january, 'quarterToDate')).toBe('quarterToDate')
+    expect(usagePeriodOf(newYear, january)).toBe('monthToDate')
+
+    const april = new Date(2027, 3, 10)
+    const quarterStart = { from: start(2027, 3, 1) }
+    expect(usagePeriodOf(quarterStart, april, 'quarterToDate')).toBe('quarterToDate')
+    expect(usagePeriodOf(quarterStart, april)).toBe('monthToDate')
+  })
+
+  it('falls back to the bounds when the named preset no longer has them', () => {
+    // Month-to-date links opened a month later.
+    expect(usagePeriodOf({ from: start(2027, 0, 1) }, new Date(2027, 1, 10), 'monthToDate')).toBe('quarterToDate')
+    expect(usagePeriodOf({ from: start(2026, 11, 1) }, new Date(2027, 0, 10), 'monthToDate')).toBe('custom')
+  })
+
   it('reads a missing bound as the server does: up to now, from 30 days before the end', () => {
     expect(usagePeriodRange({}, now)).toEqual({ start: new Date(now.getTime() - 30 * 86_400_000), end: now })
     const to = '2026-11-30T23:59:59.999999Z'

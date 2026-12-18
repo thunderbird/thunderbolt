@@ -69,7 +69,7 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await flush()
     expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Usage limit for Ops: $200.00 / month' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Usage limit for Ops: $200 per month' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -136,7 +136,7 @@ describe('GroupsPage', () => {
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ops: $200.00 / month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Usage limit for Ops: $200 per month' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '250' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await flush()
@@ -176,7 +176,7 @@ describe('GroupsPage', () => {
     expect(triggers).toHaveLength(2)
 
     fireEvent.click(triggers[1]!)
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom amount' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Monthly limit in dollars' }), { target: { value: '75' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await flush()
@@ -214,7 +214,7 @@ describe('GroupsPage', () => {
     await flush()
 
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Usage limit for Ops: $200.00 / month' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Usage limit for Ops: $200 per month' })).toHaveLength(2)
   })
 
   it('opens a group read-only, with its members linked to their panels', async () => {

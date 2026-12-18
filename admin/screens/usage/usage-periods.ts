@@ -3,19 +3,9 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { UsageQuery } from '@shared/admin-api'
+import { type UsagePeriod, usagePeriods } from '../../api/usage-url'
 import { toLocalDay } from '../../components/date-field'
 import { toUsageRangeEnd } from './usage-date-range'
-
-export const usagePeriods = [
-  'monthToDate',
-  'last30Days',
-  'pastMonth',
-  'quarterToDate',
-  'yearToDate',
-  'pastYear',
-] as const
-
-export type UsagePeriod = (typeof usagePeriods)[number]
 
 type Bounds = Pick<UsageQuery, 'from' | 'to'>
 
@@ -44,10 +34,18 @@ export const usagePeriodBounds = (now: Date) => {
   } satisfies Record<UsagePeriod, Bounds>
 }
 
-/** Which preset `query`'s period is, or `'custom'` for bounds no preset writes. */
-export const usagePeriodOf = (query: UsageQuery, now: Date): UsagePeriod | 'custom' => {
+/**
+ * Which preset `query`'s period is, or `'custom'` for bounds no preset writes. Presets can share bounds (in January
+ * the year and the month to date are one range), so the `named` preset wins while its bounds still match; without
+ * one, as in a link that names no preset, the first preset with those bounds does.
+ */
+export const usagePeriodOf = (query: UsageQuery, now: Date, named?: UsagePeriod): UsagePeriod | 'custom' => {
   const bounds: Record<UsagePeriod, Bounds> = usagePeriodBounds(now)
-  return usagePeriods.find((period) => bounds[period].from === query.from && bounds[period].to === query.to) ?? 'custom'
+  const matches = (period: UsagePeriod) => bounds[period].from === query.from && bounds[period].to === query.to
+  if (named && matches(named)) {
+    return named
+  }
+  return usagePeriods.find(matches) ?? 'custom'
 }
 
 /** The first and last moment of a period, for its label: a missing bound reads as the server reads it. */

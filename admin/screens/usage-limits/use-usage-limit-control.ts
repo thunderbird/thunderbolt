@@ -4,15 +4,16 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
+import { useFormatters } from '@/i18n/use-formatters'
 import type { UsageLimitTarget } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
-import { centsToDollarsText, parseDollarsToCents } from './usage-limit-rules'
+import { parseDollarsToCents } from './usage-limit-rules'
 
 type Draft = { open: boolean; mode: 'inherit' | 'custom'; text: string }
 
 type Action =
-  | { type: 'open'; ownCents: number | null }
+  | { type: 'open'; ownText: string | null }
   | { type: 'close' }
   | { type: 'mode'; mode: Draft['mode'] }
   | { type: 'text'; text: string }
@@ -22,8 +23,8 @@ const reducer = (draft: Draft, action: Action): Draft => {
     case 'open':
       return {
         open: true,
-        mode: action.ownCents === null ? 'inherit' : 'custom',
-        text: action.ownCents === null ? '' : centsToDollarsText(action.ownCents),
+        mode: action.ownText === null ? 'inherit' : 'custom',
+        text: action.ownText ?? '',
       }
     case 'close':
       return { ...draft, open: false }
@@ -44,6 +45,7 @@ type Options = {
 export const useUsageLimitControl = ({ target, ownCents }: Options) => {
   const api = useAdminApi()
   const queryClient = useQueryClient()
+  const formatters = useFormatters()
   const [draft, dispatch] = useReducer(reducer, { open: false, mode: 'inherit', text: '' })
   const cents = draft.mode === 'custom' ? parseDollarsToCents(draft.text) : null
   const isInvalid = draft.mode === 'custom' && cents === null
@@ -65,7 +67,9 @@ export const useUsageLimitControl = ({ target, ownCents }: Options) => {
       if (open) {
         save.reset()
       }
-      dispatch(open ? { type: 'open', ownCents } : { type: 'close' })
+      // The saved amount is written as the placeholder is, with the locale's decimal separator.
+      const ownText = ownCents === null ? null : formatters.centsAmount(ownCents)
+      dispatch(open ? { type: 'open', ownText } : { type: 'close' })
     },
     setMode: (mode: Draft['mode']) => dispatch({ type: 'mode', mode }),
     setText: (text: string) => dispatch({ type: 'text', text }),

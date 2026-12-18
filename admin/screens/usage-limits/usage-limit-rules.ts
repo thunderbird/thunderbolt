@@ -6,21 +6,18 @@ import type { UsageMemberRow } from '@shared/admin-api'
 import { effectiveMonthlyLimitCents, usageLimitMaxCents } from '@shared/usage-limits'
 
 /**
- * A dollar amount typed by an admin as whole cents: digits with at most two decimals, from one cent to the
- * highest limit. Null for anything else, so the form can refuse it.
+ * A dollar amount typed by an admin as whole cents: digits with at most two decimals after one "." or ",", from
+ * one cent to the highest limit. Null for anything else, so the form can refuse it. Three digits after a
+ * separator ("1,234") are refused rather than guessed as decimals or thousands.
  */
 export const parseDollarsToCents = (text: string): number | null => {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim())
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text.trim())
   if (!match) {
     return null
   }
   const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
   return cents >= 1 && cents <= usageLimitMaxCents ? cents : null
 }
-
-/** A limit in cents as the text of its input: "150", or "150.50" when it has cents. */
-export const centsToDollarsText = (cents: number): string =>
-  cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2)
 
 /** The highest limit among a member's groups, with the group that sets it; null when none has a limit. */
 export const highestGroupLimit = (

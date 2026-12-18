@@ -9,26 +9,26 @@ import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
-import { UsageLimitMeter } from '../../components/usage-limit-meter'
 import { UsageLimitControl } from './usage-limit-control'
-import { memberLimitCents } from './usage-limit-rules'
+import { MemberUsageMeters } from './member-usage-meters'
 
-/** A member's panel section: their spend this month against the limit that applies, and the control that edits it. */
+/** A member's panel section: their spend against each limit that applies, and the control that edits the monthly one. */
 export const UsageThisMonth = ({ userId, name }: { userId: string; name: string }) => {
   const api = useAdminApi()
   const query = useQuery({
     queryKey: adminQueryKeys.usage.members({ userId }),
     queryFn: () => api.usage.members({ userId }),
   })
-  const row = query.data?.members[0]
+  const row = query.data?.items[0]
+  const groupName = row?.limit.memberCents != null ? row.limit.group?.name : undefined
 
   return (
-    <DetailField label={<Trans>Usage this month</Trans>}>
+    <DetailField label={<Trans>Usage</Trans>}>
       <InlineError error={query.error} />
       {!row && !query.error && <ListSkeleton rows={1} variant="flat" />}
       {row && (
         <div className="flex flex-col gap-3">
-          <UsageLimitMeter monthToDateNanoUsd={row.monthToDateNanoUsd} limitCents={memberLimitCents(row)} />
+          <MemberUsageMeters row={row} />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[length:var(--font-size-sm)] text-muted-foreground">
               <Trans>Monthly limit</Trans>
@@ -40,6 +40,11 @@ export const UsageThisMonth = ({ userId, name }: { userId: string; name: string 
               groupLimit={row.limit.group}
             />
           </div>
+          {groupName && (
+            <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+              <Trans>Overrides the {groupName} group's limit</Trans>
+            </p>
+          )}
         </div>
       )}
     </DetailField>

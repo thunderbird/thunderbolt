@@ -41,6 +41,8 @@ export const useCursorList = <T>({ queryKey, fetchPage, enabled }: UseCursorList
     error: query.error,
     hasMore: query.hasNextPage,
     isFetching: query.isFetching,
+    /** The items are still the previous key's, kept on screen while this key's first page loads. */
+    isPlaceholderData: query.isPlaceholderData,
     isLoadingMore: query.isFetchingNextPage,
     loadMore: () => void query.fetchNextPage(),
     refetch: () => void query.refetch(),

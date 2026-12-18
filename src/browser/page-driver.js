@@ -151,7 +151,16 @@
     }
     highlight.style.display = 'none'
   }
-  const targetOf = (event) => event.composedPath().find((entry) => entry instanceof Element && entry !== overlay)
+  const targetOf = (event) => {
+    const path = event.composedPath().filter((entry) => entry instanceof Element && entry !== overlay)
+    // A press near text can land on an element with no box of its own; take the closest ancestor that has one.
+    return (
+      path.find((entry) => {
+        const rect = entry.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0
+      }) ?? path[0]
+    )
+  }
   const pointerMove = (event) => {
     if (!picker) return
     const element = targetOf(event)

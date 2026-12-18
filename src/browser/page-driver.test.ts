@@ -83,6 +83,29 @@ describe('native browser page driver', () => {
     expect(highlight().style.display).toBe('none')
   })
 
+  it('picks and highlights the closest ancestor with a box when the press lands on one without', () => {
+    const window = new Window({ url: 'https://example.com/', width: 800, height: 600 })
+    windows.push(window)
+    const attachShadow = window.Element.prototype.attachShadow
+    window.Element.prototype.attachShadow = function (init) {
+      return attachShadow.call(this, { ...init, mode: 'open' })
+    }
+    window.document.body.innerHTML = '<p id="outer"><span id="inner">text</span></p>'
+    const outer = window.document.getElementById('outer')!
+    const inner = window.document.getElementById('inner')!
+    outer.getBoundingClientRect = () => new window.DOMRect(20, 30, 120, 40)
+    inner.getBoundingClientRect = () => new window.DOMRect(0, 0, 0, 0)
+    window.eval(source)
+    const driver = Reflect.get(window, '__thunderboltBrowserDriver') as Driver
+    driver.setPicker(true, 'near-text')
+    inner.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }))
+    const box = window.document.querySelector('[data-thunderbolt-browser-overlay]')!.shadowRoot!
+      .firstElementChild as unknown as HTMLElement
+    expect([box.style.display, box.style.left, box.style.width]).toEqual(['block', '20px', '120px'])
+    inner.dispatchEvent(new window.MouseEvent('click', { bubbles: true, composed: true, cancelable: true }))
+    expect(driver.takePick('near-text')).toMatchObject({ element: { data: { selector: '#outer', tag: 'p' } } })
+  })
+
   it('rejects detached and previous-document refs rather than retargeting their replacement', () => {
     const first = page()
     const original = first.driver.snapshot().elements[0]

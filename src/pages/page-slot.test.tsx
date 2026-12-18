@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import type { PagePresentation } from '@shared/page-protocol'
-import { PageSlot, presentWhenSlotRegisters } from './page-slot'
+import { PageSlot, returnPageToMessage } from './page-slot'
+import { getClock } from '@/testing-library'
 import { usePageStore } from './page-store'
 
 beforeEach(() => usePageStore.setState({ sessions: [], activeId: null }))
@@ -67,26 +68,31 @@ it('does not dispose the Strict Mode replacement slot', async () => {
   expect(usePageStore.getState().sessions[0].id).toBe(id)
 })
 
-it('keeps an expanded document alive across a gap with no slot until the inline slot registers', async () => {
+it('holds a document returned to its message through the gap while the destination mounts, then disposes it normally', async () => {
   const id = create('expanded')
   const expanded = render(<PageSlot sessionId={id} mode="expanded" />)
-  presentWhenSlotRegisters(id, 'inline')
-  expect(usePageStore.getState().sessions[0].presentation).toBe('expanded')
-
+  returnPageToMessage(id)
   expanded.unmount()
   await flushCommit()
-  expect(usePageStore.getState().sessions[0].id).toBe(id)
-
-  render(<PageSlot sessionId={id} mode="inline" />)
-  await flushCommit()
   expect(usePageStore.getState().sessions[0]).toEqual(expect.objectContaining({ id, presentation: 'inline' }))
+
+  const inline = render(<PageSlot sessionId={id} mode="inline" />)
+  await flushCommit()
+  expect(usePageStore.getState().sessions[0].id).toBe(id)
+  inline.unmount()
+  await flushCommit()
+  expect(usePageStore.getState().sessions).toHaveLength(0)
 })
 
-it('stops waiting for the inline slot once cancelled', async () => {
+it('closes a returned document when no slot ever registers for it', async () => {
   const id = create('expanded')
-  const cancel = presentWhenSlotRegisters(id, 'inline')
-  cancel()
-  render(<PageSlot sessionId={id} mode="inline" />)
+  const expanded = render(<PageSlot sessionId={id} mode="expanded" />)
+  returnPageToMessage(id, 1000)
+  expanded.unmount()
   await flushCommit()
-  expect(usePageStore.getState().sessions[0].presentation).toBe('expanded')
+  expect(usePageStore.getState().sessions).toHaveLength(1)
+  await act(async () => {
+    await getClock().tickAsync(1001)
+  })
+  expect(usePageStore.getState().sessions).toHaveLength(0)
 })

@@ -11,7 +11,7 @@ import { PageWindowNavigation } from './page-window-navigation'
 import { pageController } from './page-controller'
 import { pagePath, pageReturnPath } from './page-path'
 import { isChatArtifact, usePageStore, type PageSession } from './page-store'
-import { presentWhenSlotRegisters } from './page-slot'
+import { returnPageToMessage } from './page-slot'
 import { useSavedPages } from './use-saved-pages'
 import { restoreSavedPage } from './restore-saved-page'
 
@@ -76,12 +76,11 @@ const PageRoute = () => {
     navigate(pageReturnPath(location.state))
   }
   // A picked element belongs in the chat: go back to it with the page kept alive, without reopening the browser.
-  // A chat artifact moves back into its message once the chat's slot exists; presenting it inline earlier would let
-  // this route's slot cleanup close the live document.
+  // A chat artifact moves back into its message, and is held alive until the chat mounts the slot for it.
   const returnToChat = () => {
     if (session && usePageStore.getState().sessions.some((item) => item.id === session.id)) {
       if (isChatArtifact(session)) {
-        presentWhenSlotRegisters(session.id, 'inline')
+        returnPageToMessage(session.id)
       } else {
         usePageStore.getState().present(session.id, 'sidebar')
       }

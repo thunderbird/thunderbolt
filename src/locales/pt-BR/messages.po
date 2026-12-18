@@ -9379,6 +9379,7 @@ msgid "Saved {name} to Downloads."
 msgstr "{name} foi salvo em Downloads."
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} foi salvo no app Arquivos."
 

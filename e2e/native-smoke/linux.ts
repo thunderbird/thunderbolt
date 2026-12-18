@@ -48,7 +48,7 @@ type NativeBrowserSnapshot = Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabi
   capabilities: { nativeInput: boolean; screenshot: boolean }
 }
 
-/** An artifact is a fixed offline document: no Tauri runtime, no network, no navigation, and it keeps its DOM state. */
+/** An artifact is a fixed offline document: no Tauri runtime, no network, no navigation of its own (a link opens in a browser tab), and it keeps its DOM state. */
 const exerciseArtifact = async () => {
   const label = `sidebar-webview-artifact-${crypto.randomUUID()}`
   const bounds = { x: 320, y: 120, width: 480, height: 360 }

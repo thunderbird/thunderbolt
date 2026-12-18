@@ -23,7 +23,7 @@ export type SidebarBrowserState = {
   title: string
   faviconUrls?: string[]
   isLoading: boolean
-  /** The page tried to download a file; browser tabs deny every download. */
+  /** The page tried to download a file; it was refused (an artifact, or no usable Downloads folder). */
   downloadBlocked?: boolean
   canGoBack: boolean
   canGoForward: boolean

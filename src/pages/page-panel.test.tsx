@@ -134,14 +134,14 @@ it('shows an external browser fallback on web and never renders a remote iframe'
   expect(container.querySelector('iframe')).toBeNull()
 })
 
-it('explains a blocked download instead of leaving the raw engine error', () => {
+it('explains a download that could not be saved instead of leaving the raw engine error', () => {
   const id = usePageStore
     .getState()
     .ensure({ id: 'file', title: 'File', source: { kind: 'html', html: '<p>file</p>' } })
   const { browser } = usePageStore.getState().sessions[0]
   act(() => usePageStore.getState().update(id, { browser: { ...browser, downloadBlocked: true } }))
   mount()
-  expect(screen.getByText("Downloads aren't supported in the in-app browser.")).toBeInTheDocument()
+  expect(screen.getByText("This download couldn't be saved.")).toBeInTheDocument()
 })
 
 it('opens desktop download tabs from the plus button and empty tab-strip double-click', () => {

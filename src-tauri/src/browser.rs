@@ -2,16 +2,20 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+use crate::platform_utils;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::webview::{
     DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse, PlatformWebview,
     WebviewBuilder,
 };
 use tauri::{
-    Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, State, Url, Webview, WebviewUrl,
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, State, Url, Webview,
+    WebviewUrl,
 };
 
 #[derive(Default)]
@@ -117,9 +121,70 @@ fn parse_url(url: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-/// Browser tabs never save files to disk: a page cannot trigger a silent download.
-fn download_allowed(_event: &DownloadEvent<'_>) -> bool {
-    false
+/// Where a browser tab's download goes: the Downloads folder, under the name the engine suggested, never over an
+/// existing file. `None` when the engine's name is not a plain file name or every numbered name is taken.
+fn download_destination(folder: &Path, suggested: &Path) -> Option<PathBuf> {
+    let name = suggested.file_name()?.to_str()?;
+    if !platform_utils::is_plain_basename(name) {
+        return None;
+    }
+    (0..20)
+        .map(|attempt| folder.join(platform_utils::with_suffix(name, attempt)))
+        .find(|path| !path.exists())
+}
+
+/// Browser tabs save into Downloads. An artifact is a fixed, offline document, so it never writes files.
+fn start_download(webview: &Webview, artifact: bool, destination: &mut PathBuf) -> bool {
+    if artifact {
+        return false;
+    }
+    let Some(path) = platform_utils::downloads_folder(webview.app_handle())
+        .ok()
+        .and_then(|folder| download_destination(&folder, destination))
+    else {
+        return false;
+    };
+    *destination = path;
+    true
+}
+
+/// Marks a finished download as coming from the internet, as browsers do, and removes a failed or unmarkable file so
+/// nothing unmarked is left in Downloads.
+fn finish_download(path: &Path, success: bool) {
+    if success && platform_utils::mark_from_internet(path).is_ok() {
+        return;
+    }
+    if let Err(error) = std::fs::remove_file(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("Could not remove {}: {error}", path.display());
+        }
+    }
+}
+
+/// Asks the app to open `url` in a managed tab beside the one labeled `label`.
+fn open_in_tab(app: &AppHandle, label: &str, url: Url) {
+    let tab = BrowserNewTab {
+        label: label.to_owned(),
+        url: url.into(),
+    };
+    if let Err(error) = app.emit_to(EventTarget::webview("main"), "browser-new-tab", tab) {
+        eprintln!("Could not open browser tab: {error}");
+    }
+}
+
+/// The minimum gap between two links an artifact opens, so a script cannot flood the tab strip.
+const ARTIFACT_LINK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Whether an artifact may open a link now, recording the time if so.
+fn artifact_link_ready(last_opened: &Mutex<Option<Instant>>) -> bool {
+    let Ok(mut last) = last_opened.lock() else {
+        return false;
+    };
+    let ready = last.is_none_or(|opened| opened.elapsed() >= ARTIFACT_LINK_INTERVAL);
+    if ready {
+        *last = Some(Instant::now());
+    }
+    ready
 }
 
 fn allowed_navigation(url: &Url) -> bool {
@@ -341,6 +406,12 @@ async fn create_tab(
     }
     let load_metadata = metadata.clone();
     let download_metadata = metadata.clone();
+    // macOS reports no path when a download finishes, so remember where each one was going.
+    let downloads: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
+    let link_app = webview.app_handle().clone();
+    let link_label = label.clone();
+    let last_link: Arc<Mutex<Option<Instant>>> = Arc::default();
+    let popup_last_link = last_link.clone();
     let popup_app = webview.app_handle().clone();
     let popup_label = label.clone();
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
@@ -352,8 +423,14 @@ async fn create_tab(
         .transparent(artifact)
         .on_navigation(move |target| {
             if artifact {
-                // Links, redirects and `location =` can only leave the document for an empty page.
-                target.as_str() == ARTIFACT_DOCUMENT_URL
+                if target.as_str() == ARTIFACT_DOCUMENT_URL {
+                    return true;
+                }
+                // The document itself never leaves; a web link opens in a browser tab the user can see and close.
+                if allowed_url(target) && artifact_link_ready(&last_link) {
+                    open_in_tab(&link_app, &link_label, target.clone());
+                }
+                false
             } else {
                 allowed_navigation(target)
             }
@@ -365,15 +442,30 @@ async fn create_tab(
                 PermissionResponse::Default
             }
         })
-        // Remote pages must never write files; deny every download, including forced attachments.
-        .on_download(move |_, event| {
-            let allowed = download_allowed(&event);
-            if !allowed {
-                if let Ok(mut state) = download_metadata.lock() {
+        // Downloads from a browser tab are saved to Downloads; an artifact never writes files.
+        .on_download(move |webview, event| match event {
+            DownloadEvent::Requested { url, destination } => {
+                let allowed = start_download(&webview, artifact, destination);
+                if allowed {
+                    if let Ok(mut downloads) = downloads.lock() {
+                        downloads.insert(url.to_string(), destination.clone());
+                    }
+                } else if let Ok(mut state) = download_metadata.lock() {
                     state.download_blocked = true;
                 }
+                allowed
             }
-            allowed
+            DownloadEvent::Finished { url, path, success } => {
+                let started = downloads
+                    .lock()
+                    .ok()
+                    .and_then(|mut downloads| downloads.remove(url.as_str()));
+                if let Some(path) = path.or(started) {
+                    finish_download(&path, success);
+                }
+                true
+            }
+            _ => true,
         })
         .on_page_load(move |_, payload| {
             if let Ok(mut state) = load_metadata.lock() {
@@ -391,7 +483,8 @@ async fn create_tab(
         })
         .on_new_window(move |url, _| {
             // The trusted app creates a managed tab; remote pages never receive new IPC access.
-            if !artifact && allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
+            let ready = !artifact || artifact_link_ready(&popup_last_link);
+            if ready && allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
                 let app = popup_app.clone();
                 let label = popup_label.clone();
                 // Allow WebKit to finish rejecting the unmanaged window before creating its tab.
@@ -399,16 +492,7 @@ async fn create_tab(
                     if app.get_webview(&label).is_none() {
                         return;
                     }
-                    if let Err(error) = app.emit_to(
-                        EventTarget::webview("main"),
-                        "browser-new-tab",
-                        BrowserNewTab {
-                            label,
-                            url: url.into(),
-                        },
-                    ) {
-                        eprintln!("Could not open browser tab: {error}");
-                    }
+                    open_in_tab(&app, &label, url);
                 });
             }
             NewWindowResponse::Deny
@@ -916,14 +1000,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn downloads_are_denied() {
-        let url = Url::parse("https://example.com/file.bin").unwrap();
-        let mut destination = std::path::PathBuf::from("/tmp/file.bin");
-        let event = DownloadEvent::Requested {
-            url,
-            destination: &mut destination,
-        };
-        assert!(!download_allowed(&event));
+    fn downloads_keep_the_suggested_name_in_the_downloads_folder() {
+        let folder =
+            std::env::temp_dir().join(format!("thunderbolt-download-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let suggested = Path::new("/elsewhere/report.pdf");
+        assert_eq!(
+            download_destination(&folder, suggested),
+            Some(folder.join("report.pdf"))
+        );
+        std::fs::write(folder.join("report.pdf"), b"taken").unwrap();
+        assert_eq!(
+            download_destination(&folder, suggested),
+            Some(folder.join("report (1).pdf"))
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_nameless_download_has_no_destination() {
+        assert_eq!(
+            download_destination(Path::new("/tmp"), Path::new("/")),
+            None
+        );
+    }
+
+    #[test]
+    fn artifact_links_are_rate_limited() {
+        let last = Mutex::new(None);
+        assert!(artifact_link_ready(&last));
+        assert!(!artifact_link_ready(&last));
+        *last.lock().unwrap() = Some(Instant::now() - ARTIFACT_LINK_INTERVAL);
+        assert!(artifact_link_ready(&last));
     }
 
     #[test]

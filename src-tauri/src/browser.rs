@@ -18,11 +18,24 @@ use tauri::{
     WebviewUrl,
 };
 
+/// A destination reserved for a download that has not finished.
+struct Reservation {
+    url: String,
+    path: PathBuf,
+    /// Another download of this URL overlapped it, so which finish belongs to which is a guess: macOS reports a
+    /// finished download by its URL alone. Once true it stays true, even for the one left after the other finished.
+    shared_url: bool,
+}
+
+/// The most reservations kept, so one that is never released cannot grow the list without end.
+const MAX_RESERVATIONS: usize = 64;
+
 /// The downloads in flight across every tab, oldest first: their destinations are reserved so two requests never pick
-/// the same name, and kept with their URL because macOS reports no path when a download finishes.
+/// the same name, and kept with their URL because macOS reports no path when a download finishes. It does report the
+/// URL the download began with, redirects or not, so the URL matches the reservation exactly.
 #[derive(Default)]
 struct ActiveDownloads {
-    started: Mutex<Vec<(String, PathBuf)>>,
+    started: Mutex<Vec<Reservation>>,
 }
 
 impl ActiveDownloads {
@@ -30,43 +43,62 @@ impl ActiveDownloads {
     fn reserve(&self, url: &Url, folder: &Path, suggested: &Path) -> Option<PathBuf> {
         let mut started = self.started.lock().ok()?;
         let path = download_destination(folder, suggested, |path| {
-            started.iter().any(|(_, reserved)| reserved == path)
+            started.iter().any(|reserved| reserved.path == path)
         })?;
-        started.push((url.to_string(), path.clone()));
+        let shared_url = started.iter().any(|reserved| reserved.url == url.as_str());
+        for reserved in started
+            .iter_mut()
+            .filter(|reserved| reserved.url == url.as_str())
+        {
+            reserved.shared_url = true;
+        }
+        if started.len() >= MAX_RESERVATIONS {
+            started.remove(0);
+        }
+        started.push(Reservation {
+            url: url.to_string(),
+            path: path.clone(),
+            shared_url,
+        });
         Some(path)
     }
 
     /// Frees the destination reserved for a finished download, so a reservation never outlives it. The engine's own
-    /// `path` is exact where it gives one. Otherwise the download is matched by URL, and a redirect that changed the
-    /// URL is only guessed at when it is the one download running. Anything else frees nothing: releasing another
-    /// download's name would let a new request take it while the engine is still writing it.
+    /// `path` is exact where it gives one. Otherwise the download is matched by URL, and is only surely that download's
+    /// file when no other download of the URL overlapped it. A URL nothing matches is only guessed at when it is the
+    /// one download running; otherwise nothing is freed, as another download's name must stay taken while the engine
+    /// is still writing it.
     fn release(&self, url: &Url, path: Option<&Path>) -> Option<Released> {
         let mut started = self.started.lock().ok()?;
-        let by_path =
-            path.and_then(|path| started.iter().position(|(_, reserved)| reserved == path));
-        let matching = |started: &[(String, PathBuf)]| {
-            started
-                .iter()
-                .filter(|(started_url, _)| started_url == url.as_str())
-                .count()
-        };
-        let (index, certain) = match by_path {
-            Some(index) => (index, true),
-            None => match started
-                .iter()
-                .position(|(started_url, _)| started_url == url.as_str())
-            {
-                // Two downloads of one URL finish in either order, so which file this was is a guess.
-                Some(index) => (index, matching(&started) == 1),
-                None if started.len() == 1 => (0, true),
-                None => return None,
-            },
-        };
-        let (_, reserved) = started.remove(index);
+        let (index, certain) =
+            match path.and_then(|path| started.iter().position(|reserved| reserved.path == path)) {
+                Some(index) => (index, true),
+                None => match started
+                    .iter()
+                    .position(|reserved| reserved.url == url.as_str())
+                {
+                    Some(index) => (index, !started[index].shared_url),
+                    None if started.len() == 1 => (0, false),
+                    None => return None,
+                },
+            };
         Some(Released {
-            path: reserved,
+            path: started.remove(index).path,
             certain,
         })
+    }
+
+    /// Every destination still reserved.
+    fn outstanding(&self) -> Vec<PathBuf> {
+        self.started
+            .lock()
+            .map(|started| {
+                started
+                    .iter()
+                    .map(|reserved| reserved.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -698,6 +730,15 @@ async fn create_tab(
                     .state::<BrowserRegistry>()
                     .downloads
                     .release(&url, path.as_deref());
+                if released.is_none() && path.is_none() {
+                    // Nothing says which download this was. An extra quarantine mark on a file still being written
+                    // does no harm; an unmarked file left in Downloads does.
+                    for reserved in webview.state::<BrowserRegistry>().downloads.outstanding() {
+                        if reserved.exists() {
+                            let _ = platform_utils::mark_from_internet(&reserved);
+                        }
+                    }
+                }
                 let certain =
                     path.is_some() || released.as_ref().is_some_and(|released| released.certain);
                 if let Some(path) = path.or(released.map(|released| released.path)) {
@@ -1358,7 +1399,7 @@ mod tests {
     }
 
     #[test]
-    fn a_redirected_download_still_releases_its_reservation() {
+    fn the_only_download_running_is_taken_for_one_whose_url_matches_nothing() {
         let downloads = ActiveDownloads::default();
         let folder = std::env::temp_dir().join("thunderbolt-redirect-downloads");
         let started = Url::parse("https://example.com/start").unwrap();
@@ -1368,13 +1409,13 @@ mod tests {
             .unwrap();
         let released = downloads.release(&finished, None).unwrap();
         assert_eq!(released.path, path);
-        // The only download running, so it is surely the redirected one.
-        assert!(released.certain);
+        // A guess, so a failed download there is never deleted.
+        assert!(!released.certain);
         assert!(downloads.release(&finished, None).is_none());
     }
 
     #[test]
-    fn a_redirect_never_releases_another_downloads_reservation() {
+    fn a_url_nothing_matches_never_releases_another_downloads_reservation() {
         let downloads = ActiveDownloads::default();
         let folder = std::env::temp_dir().join("thunderbolt-other-downloads");
         let other = Url::parse("https://example.com/other").unwrap();
@@ -1386,8 +1427,9 @@ mod tests {
         downloads
             .reserve(&started, &folder, Path::new("a.bin"))
             .unwrap();
-        // Two are running and the URL matches neither, so nothing is guessed.
+        // Two are running and the URL matches neither, so nothing is freed.
         assert!(downloads.release(&finished, None).is_none());
+        assert_eq!(downloads.outstanding().len(), 2);
         // The engine's path is exact where it gives one.
         let released = downloads.release(&finished, Some(&other_path)).unwrap();
         assert_eq!(released.path, other_path);
@@ -1395,7 +1437,7 @@ mod tests {
     }
 
     #[test]
-    fn two_downloads_of_one_url_are_not_matched_with_certainty() {
+    fn two_downloads_of_one_url_stay_uncertain_after_the_first_finishes() {
         let downloads = ActiveDownloads::default();
         let folder = std::env::temp_dir().join("thunderbolt-same-url-downloads");
         let url = Url::parse("https://example.com/report.pdf").unwrap();
@@ -1406,7 +1448,37 @@ mod tests {
             .reserve(&url, &folder, Path::new("report.pdf"))
             .unwrap();
         assert!(!downloads.release(&url, None).unwrap().certain);
+        // The one left is not surely the second download's file, so a failure must not delete it.
+        assert!(!downloads.release(&url, None).unwrap().certain);
+    }
+
+    #[test]
+    fn a_download_that_ran_alone_is_matched_with_certainty() {
+        let downloads = ActiveDownloads::default();
+        let folder = std::env::temp_dir().join("thunderbolt-alone-downloads");
+        let url = Url::parse("https://example.com/report.pdf").unwrap();
+        downloads
+            .reserve(&url, &folder, Path::new("report.pdf"))
+            .unwrap();
         assert!(downloads.release(&url, None).unwrap().certain);
+        // A later download of the same URL starts fresh.
+        downloads
+            .reserve(&url, &folder, Path::new("report.pdf"))
+            .unwrap();
+        assert!(downloads.release(&url, None).unwrap().certain);
+    }
+
+    #[test]
+    fn reservations_are_capped_so_one_never_released_cannot_pile_up() {
+        let downloads = ActiveDownloads::default();
+        let folder = std::env::temp_dir().join("thunderbolt-capped-downloads");
+        for index in 0..(MAX_RESERVATIONS + 10) {
+            let url = Url::parse(&format!("https://example.com/{index}")).unwrap();
+            downloads
+                .reserve(&url, &folder, Path::new(&format!("{index}.bin")))
+                .unwrap();
+        }
+        assert_eq!(downloads.outstanding().len(), MAX_RESERVATIONS);
     }
 
     #[test]

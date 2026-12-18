@@ -231,6 +231,19 @@ describe('hostedRequestBody', () => {
     expect(new TextDecoder().decode(body as ArrayBuffer)).toBe('{"query":"test"}')
   })
 
+  it('buffers a Request body in browsers without Request.body (Firefox)', async () => {
+    const payload = new TextEncoder().encode('{"query":"test"}').buffer
+    // Firefox has no `Request.body` getter but reads the body through `arrayBuffer()`.
+    class FirefoxRequest extends Request {
+      override get body() {
+        return null
+      }
+      override arrayBuffer = async () => payload
+    }
+    const request = new FirefoxRequest('https://provider.example/search', { method: 'POST', body: '{"query":"test"}' })
+    expect(await hostedRequestBody(request)).toBe(payload)
+  })
+
   it('forwards an explicit body as given, including a deliberate stream', async () => {
     const stream = new ReadableStream()
     expect(await hostedRequestBody('https://provider.example', { method: 'POST', body: 'text' })).toBe('text')

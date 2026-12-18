@@ -110,12 +110,16 @@ const skipHeaders = new Set([
 
 /** The body to forward to the proxy. A `Request` exposes its body only as a stream, and browsers refuse streamed
  *  uploads (Firefox always, Chrome outside HTTP/2), failing the fetch before it is sent; a `Request` input's body is
- *  therefore buffered. A stream passed explicitly as `init.body` is forwarded as given. */
+ *  therefore buffered. It is read with `arrayBuffer()` rather than probed through `Request.body`, which Firefox does
+ *  not implement. A stream passed explicitly as `init.body` is forwarded as given. */
 export const hostedRequestBody = async (input: RequestInfo | URL, init?: RequestInit): Promise<BodyInit | null> => {
   if (init?.body != null) {
     return init.body
   }
-  return input instanceof Request && input.body ? input.arrayBuffer() : null
+  if (!(input instanceof Request) || input.method === 'GET' || input.method === 'HEAD') {
+    return null
+  }
+  return input.arrayBuffer()
 }
 
 const buildHostedRequest = async (proxyUrl: string, input: RequestInfo | URL, init?: RequestInit): Promise<Request> => {

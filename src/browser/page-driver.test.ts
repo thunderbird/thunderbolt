@@ -106,6 +106,21 @@ describe('native browser page driver', () => {
     expect(driver.takePick('near-text')).toMatchObject({ element: { data: { selector: '#outer', tag: 'p' } } })
   })
 
+  it('blocks text selection while picking and only then', () => {
+    const { driver, window } = page('<p id="text">Some words</p>')
+    const text = window.document.getElementById('text')!
+    const start = () => {
+      const event = new window.Event('selectstart', { bubbles: true, composed: true, cancelable: true })
+      text.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(start()).toBe(false)
+    driver.setPicker(true, 'select')
+    expect(start()).toBe(true)
+    driver.setPicker(false, 'select')
+    expect(start()).toBe(false)
+  })
+
   it('rejects detached and previous-document refs rather than retargeting their replacement', () => {
     const first = page()
     const original = first.driver.snapshot().elements[0]

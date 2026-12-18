@@ -141,8 +141,17 @@
     element.id
       ? `#${CSS.escape(element.id)}`
       : `${element.localName}${element.getAttribute('name') ? `[name=${JSON.stringify(element.getAttribute('name'))}]` : ''}`
+  /** Holding a finger on text starts Android's text selection; while picking, a press must not select anything. */
+  const holdSelection = (hold) => {
+    const root = document.documentElement.style
+    for (const property of ['user-select', '-webkit-user-select', '-webkit-touch-callout']) {
+      if (hold) root.setProperty(property, 'none', 'important')
+      else root.removeProperty(property)
+    }
+  }
   const stopPicker = (confirmed = false) => {
     picker = null
+    holdSelection(false)
     clearTimeout(highlightTimer)
     // A tap commits the pick the moment the finger lifts, so keep the box up long enough to see what was taken.
     if (confirmed) {
@@ -208,7 +217,7 @@
   document.addEventListener('pointermove', pointerMove, true)
   // A finger has no hover, so its touch-down is the only moment before the pick that can show the target.
   document.addEventListener('pointerdown', pointerMove, true)
-  for (const event of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'dblclick', 'contextmenu']) {
+  for (const event of ['pointerdown', 'mousedown', 'mouseup', 'pointerup', 'dblclick', 'contextmenu', 'selectstart']) {
     document.addEventListener(event, preventPickAction, true)
   }
   document.addEventListener('click', pickClick, true)
@@ -325,6 +334,7 @@
       if (enabled) {
         picker = requestId
         picked = null
+        holdSelection(true)
         mount()
       } else if (picker === requestId) stopPicker()
       return true

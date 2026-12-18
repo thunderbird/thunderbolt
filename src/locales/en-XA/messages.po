@@ -4529,6 +4529,10 @@ msgstr ""
 msgid "Downloading…"
 msgstr ""
 
+#: src/pages/page-panel.tsx
+msgid "Downloads aren't supported in the in-app browser."
+msgstr ""
+
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr ""

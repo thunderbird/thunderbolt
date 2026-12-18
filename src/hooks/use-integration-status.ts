@@ -10,6 +10,7 @@ export type IntegrationStatus = {
   googleConnected: boolean
   googleEnabled: boolean
   googleEmail: string | null
+  googleNeedsReconnect: boolean
   microsoftConnected: boolean
   microsoftEnabled: boolean
   microsoftEmail: string | null

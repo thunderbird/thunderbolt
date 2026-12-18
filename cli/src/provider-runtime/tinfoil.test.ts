@@ -6,7 +6,8 @@ import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { createModels } from '@earendil-works/pi-ai'
 import { AttestationError } from '@tinfoilsh/verifier'
 import { SecureClient } from 'tinfoil'
-import { defaultModelGlm53, defaultModelDeepSeekV41Flash, type SharedModel } from '../../../shared/defaults/models.ts'
+import { defaultModelGlm53, defaultModelDeepSeekV41Flash } from '../../../shared/defaults/models.ts'
+import { type SharedModel } from '../../../shared/models.ts'
 import { inferenceModelHeader } from '../../../shared/inference-usage.ts'
 import { noReasoningEffort, type ReasoningCapabilities } from '../../../shared/reasoning-effort.ts'
 import { parseTinfoilReasoningCatalog } from '../../../shared/reasoning-effort-catalog.ts'
@@ -144,6 +145,24 @@ const createRuntime = (binding: PreparedPiBinding, thinking: ThinkingLevel = 'hi
   )
 
 describe('createTinfoilBinding', () => {
+  test('uses the catalog context window and falls back to the shared 128K when it lists none', async () => {
+    const secureClient = secureClientFactory(async () => successfulCompletion())
+    const sized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: 200_000 },
+      createSecureClient: secureClient,
+    })
+    const unsized = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, contextWindow: null },
+      createSecureClient: secureClient,
+    })
+
+    expect(sized.piModel.contextWindow).toBe(200_000)
+    expect(unsized.piModel.contextWindow).toBe(128_000)
+    await Promise.all([sized.dispose(), unsized.dispose()])
+  })
+
   test('cancels hanging discovery and disposes the binding created after caller cancellation', async () => {
     const controller = new AbortController()
     const discoveryStarted = Promise.withResolvers<void>()
@@ -362,6 +381,16 @@ describe('createTinfoilBinding', () => {
       code: 'config-invalid',
       message: 'Managed model "unknown-model" has no Pi compatibility metadata.',
     })
+  })
+
+  test('builds a model with no vendor as a generic chat model', async () => {
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, model: 'admin-added-model', vendor: null },
+      createSecureClient: secureClientFactory(() => successfulCompletion()),
+    })
+
+    expect(binding.piModel).toMatchObject({ id: 'admin-added-model', compat: undefined, thinkingLevelMap: undefined })
   })
 
   test('preserves a real Tinfoil stream attestation failure instead of Pi Connection error', async () => {

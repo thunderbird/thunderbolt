@@ -15,6 +15,15 @@ import { ssoProvider, user } from './auth-schema'
  * declares the same columns so its hooks can reach these tables through the auth adapter.
  */
 
+/**
+ * Why an invitation waits in review rather than applying: the provider denied the email was
+ * verified, another connection claims its domain, or a connection with SCIM doesn't claim it.
+ */
+export const invitationHoldReasons = ['email_unverified', 'domain_claimed_elsewhere', 'domain_unclaimed'] as const
+
+/** Where an invitation is in its life: `in_review` waits for an admin to apply or dismiss it. */
+export const invitationStatuses = ['pending', 'in_review', 'accepted', 'revoked'] as const
+
 export const membershipSourceKinds = [
   'scim',
   'sso',
@@ -189,14 +198,23 @@ export const invitation = pgTable(
       .references(() => organization.id),
     email: text('email').notNull(),
     tokenHash: text('token_hash').notNull().unique(),
-    status: text('status', { enum: ['pending', 'accepted', 'revoked'] })
-      .default('pending')
-      .notNull(),
+    // `in_review`: the person joined another way that can't vouch for the address; an admin applies
+    // or dismisses it, whatever `expires_at` says.
+    status: text('status', { enum: invitationStatuses }).default('pending').notNull(),
     expiresAt: timestamp('expires_at').notNull(),
+    // A name for an accepted user without one. The groups are in `invitation_local_group`.
+    name: text('name'),
     // An admin's audited override for an address on an IdP-claimed domain.
     idpOverride: boolean('idp_override').default(false).notNull(),
     invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
     acceptedByUserId: text('accepted_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    // Who joined while it was pending, and how: set when it goes to review.
+    joinedUserId: text('joined_user_id').references(() => user.id, { onDelete: 'set null' }),
+    joinedVia: text('joined_via', { enum: membershipSourceKinds }),
+    joinedConnectionId: text('joined_connection_id').references(() => identityConnection.id, {
+      onDelete: 'set null',
+    }),
+    heldReason: text('held_reason', { enum: invitationHoldReasons }),
     acceptedAt: timestamp('accepted_at'),
     revokedAt: timestamp('revoked_at'),
     revokedBy: text('revoked_by').references(() => user.id, { onDelete: 'set null' }),
@@ -324,6 +342,27 @@ export const localGroupMember = pgTable(
   (table) => [
     unique('local_group_member_unique').on(table.orgId, table.localGroupId, table.membershipId),
     index('local_group_member_membership_id_idx').on(table.membershipId),
+  ],
+)
+
+/** The local groups accepting an invitation adds the person to. A deleted group drops out with it. */
+export const invitationLocalGroup = pgTable(
+  'invitation_local_group',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id),
+    invitationId: text('invitation_id')
+      .notNull()
+      .references(() => invitation.id, { onDelete: 'cascade' }),
+    localGroupId: text('local_group_id')
+      .notNull()
+      .references(() => localGroup.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    unique('invitation_local_group_unique').on(table.invitationId, table.localGroupId),
+    index('invitation_local_group_local_group_id_idx').on(table.localGroupId),
   ],
 )
 

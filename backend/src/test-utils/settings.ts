@@ -4,6 +4,9 @@
 
 import type { Settings } from '@/config/settings'
 
+/** The fixed `SECRETS_ENCRYPTION_KEY` of the test environment: base64 of 32 bytes. */
+export const testSecretsEncryptionKey = 'dGh1bmRlcmJvbHQtdGVzdC1zZWNyZXRzLWtleS0zMmI='
+
 /**
  * Creates a fully-populated `Settings` object for tests.
  * Pass `overrides` to set specific fields; everything else gets safe defaults
@@ -22,6 +25,7 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   googleClientId: '',
   googleClientSecret: '',
   googleBaseUrl: 'https://oauth2.googleapis.com',
+  googleMcpServices: ['gmail', 'calendar'],
   microsoftClientId: '',
   microsoftClientSecret: '',
   microsoftBaseUrl: 'https://login.microsoftonline.com',
@@ -39,6 +43,8 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   samlAllowIdpInitiated: false,
   betterAuthUrl: 'http://localhost:8000',
   betterAuthSecret: 'test-secret-at-least-32-chars-long!!',
+  secretsEncryptionKey: testSecretsEncryptionKey,
+  secretsDecryptionKeys: [] as string[],
   deviceAuthExpiresIn: '30m',
   deviceAuthInterval: '5s',
   apiKeyDefaultExpiresInSeconds: 90 * 24 * 60 * 60,
@@ -115,5 +121,6 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   agentTimezone: 'UTC',
   allowAnonymousAgentDiscovery: false,
   minAppVersion: '',
+  orgPrivateModelUrlsEnabled: true,
   ...overrides,
 })

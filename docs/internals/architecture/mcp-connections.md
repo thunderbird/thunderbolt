@@ -36,6 +36,10 @@ with the server URL in `X-Proxy-Target-Url`, never a per-server `/mcp-proxy/…`
   `createProxyFetch` promotes to `X-Proxy-Passthrough-Authorization`. Setting the passthrough header
   at the transport loses it: `buildHostedRequest` skips caller headers already beginning with
   `x-proxy-`.
+- An org MCP server with a key ([below](#org-mcp-servers)) is the one exception to "no
+  MCP-specific" routing: its requests carry `X-Proxy-Org-Mcp-Server: <id>` on the outer hop
+  (`orgMcpServerHeader`, [shared/proxy-protocol.ts](../../../shared/proxy-protocol.ts)) and set
+  `alwaysProxy`, so they never go direct, whatever the toggle or the host.
 
 ### Localhost is reachable on Tauri, not on web
 
@@ -97,9 +101,41 @@ Without the shim **every** remote MCP connect fails with
 when upgrading either package. Deletable once `@ai-sdk/mcp` stops assigning (only the AI-SDK-v6
 `2.0.0-beta` line does, which would force a major upgrade of the v5 stack).
 
+## Org MCP servers
+
+An admin adds MCP servers for every member on the admin Connections screen. They live in the
+backend's `org_mcp_server` table, and a key in `org_secret`, bound to the server's URL. Members get
+them from `GET /v1/org/resources` as `{ id, name, type, url, viaProxy }`, which the app copies into
+the local-only `org_mcp_servers` table. The key never reaches a device, with one accepted residual:
+the proxy relays upstream bodies and headers as they are, so an org server or a gateway in front of
+it that echoed `Authorization` back would hand the key to members. That trust in the org's own
+server is accepted.
+
+- `useMcpSync` reconciles the member's own servers and the org's as one list, once both tables have
+  loaded. An org server is always on, and a `viaProxy` change redials it.
+- **With a key** (`viaProxy`), `connectOrgMcpClient` ([src/lib/mcp-client.ts](../../../src/lib/mcp-client.ts))
+  sends no credential and names the server in `X-Proxy-Org-Mcp-Server`. The proxy
+  ([backend/src/org/mcp-proxy.ts](../../../backend/src/org/mcp-proxy.ts)) checks that the caller is a
+  member with access, the server is live and enabled, and the target is the stored URL (`isSameOrgUrl`).
+  It then sends the request to the stored URL, never the caller's string, replaces any passthrough
+  `Authorization` with the key on the first hop, and never follows a redirect. A refusal is a 403,
+  recorded as `org_resource.access_denied` within the denial budget.
+- **Without a key**, the server connects like a member's own, direct where the routing allows it.
+- **SSE servers never take a key**: the SSE transport posts to an endpoint the server advertises,
+  which a key bound to one URL can't follow. The admin API refuses any save or test that would send one.
+- **Freshness.** The app refreshes org resources at start, on focus and every 5 minutes. Turning off a
+  server with a key takes effect on its next request, since the proxy checks it every time. A keyless
+  server keeps working until the member's next refresh.
+- **Local development.** The proxy refuses loopback outside tests, so a loopback server with a key
+  can't be reached in development. Use a tunnel, or a server without a key.
+- On the member's Connections screen, an org server is read-only: an "Organization" label instead of
+  the switch, no menu, and a 401 shows as a connection error with Retry, never Authorize.
+
 ## Servers and secrets are device-local
 
-Both MCP tables are registered in `localOnlyTables`
+A member's own servers stay on the device; org servers ([above](#org-mcp-servers)) come from the
+backend. The member's two MCP tables are registered in `localOnlyTables` (as is
+`org_mcp_servers`, which each refresh refills from the backend)
 ([src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts)) and never leave the device:
 
 | Table         | Holds                                                                         | Why local                                                      |
@@ -150,15 +186,15 @@ precedence:
 | Probe outcome    | Meaning                                                                | UI                                   |
 | ---------------- | ---------------------------------------------------------------------- | ------------------------------------ |
 | `token-rejected` | 401 **with** a credential, so the static token is wrong                | Generic failure, no Authorize button |
-| `needs-oauth`    | 401, no credential, AS supports DCR or CIMD                            | "Add & Authorize"                    |
+| `needs-oauth`    | 401, no credential, DCR, CIMD or a pre-registered client               | "Add & Authorize"                    |
 | `needs-token`    | 401, no credential, OAuth advertised but no usable client registration | Ask for a PAT / API key              |
 | `error`          | Anything else, including a 401 with no discoverable OAuth              | Generic failure                      |
 
 - A bare 401 cannot distinguish "wants OAuth" from "wrong token", so a user-supplied credential wins
   and OAuth discovery runs only when there is none.
 - `needs-token` covers servers like GitHub: RFC 9728 metadata, but an AS with neither Dynamic Client
-  Registration nor CIMD, so the SDK cannot obtain a client and an Authorize button would only fail
-  cryptically.
+  Registration nor CIMD and no [pre-registered client](#pre-registered-clients), so the SDK cannot
+  obtain a client and an Authorize button would only fail cryptically.
 - `deriveOAuthCardDecision` applies the same fix on the server card: a _bearer_ server's 401 shows a
   connection error, an OAuth or credential-less 401 shows "needs auth".
 - 401 detection is structural (`code === 401`, `name === 'UnauthorizedError'`, message fallbacks), not
@@ -174,15 +210,61 @@ the driver's registration precedence.
 
 - **Discovery:** RFC 9728 (Protected Resource Metadata) then RFC 8414 (Authorization Server Metadata).
   Rejects the server if the discovered `issuer` differs from the URL it was fetched from, or the AS
-  does not advertise PKCE `S256`.
-- **Scopes:** the resource's `scopes_supported` requested verbatim. Otherwise a scope-gated server
+  does not advertise PKCE `S256`. A trailing slash is ignored in that comparison (`isSameIssuer`):
+  Google's resource metadata names `https://accounts.google.com/`, its AS metadata
+  `https://accounts.google.com`.
+- **Scopes:** the resource's `scopes_supported` requested verbatim, unless a
+  [pre-registered client](#pre-registered-clients) names its own. Otherwise a scope-gated server
   (Metabase gates every tool behind `agent:*`) issues a token authorized for nothing and `tools/list`
   comes back empty.
-- **Registration:** Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
+- **Registration:** a [pre-registered client](#pre-registered-clients) when the app has one for the
+  server, else Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
   `cimdEnabled = false` in
   [src/lib/mcp-auth/oauth-client-provider.ts](../../../src/lib/mcp-auth/oauth-client-provider.ts): the
   client-metadata document is not hosted, and CIMD needs the AS to fetch it server-side from a stable
   production HTTPS origin. Do not re-enable before it exists.
+
+### Pre-registered clients
+
+An authorization server with neither DCR nor CIMD can still be authorized when the app ships a
+client for it: [src/lib/mcp-auth/preregistered-clients.ts](../../../src/lib/mcp-auth/preregistered-clients.ts)
+maps an issuer, and the MCP servers it may serve, to one. Google Workspace's MCP servers are the case
+today; their AS
+(`accounts.google.com`) accepts only a client created in a Cloud project, and only with a secret
+(`client_secret_post`/`client_secret_basic`; a PKCE-only exchange is refused).
+
+- **The secret never reaches the device.** The client ID comes from the backend relay's
+  `/v1/auth/<provider>/config`, and the code exchange and every refresh go through
+  `/exchange` and `/refresh` on the same relay
+  ([src/lib/mcp-auth/oauth-relay.ts](../../../src/lib/mcp-auth/oauth-relay.ts)), the routes the
+  Google and Microsoft integrations already use ([integrations.md](../development/integrations.md#the-backends-role)).
+- **The client is bound to its servers, not just its issuer.** The issuer comes from the MCP
+  server's own metadata, so any server could name `accounts.google.com`. Lending it the app's client
+  would have Google mint a token, for scopes the server picks, that the app then sends to that server.
+  Only the servers an entry lists get the client; any other server naming the same issuer is
+  `needs-token`, and a stored relay credential for one asks to re-authorize instead of refreshing.
+- **The relay is pinned.** Its URL rides in the handshake and is stored in the credential as
+  `oauthRelayUrl`, so a callback or refresh reaches the relay that issued the client ID even if the
+  selected cloud server changes. A credential without it refreshes through the SDK, as before, unless
+  its server has a pre-registered client, which needs the relay's secret and so asks to re-authorize.
+- **The relay's 400 means re-authorize.** The relay answers a rejected grant with HTTP 400 and
+  never echoes the provider's body, so the relay client reports it as the SDK's `InvalidGrantError`,
+  which `ensureValidMcpOAuthToken` maps to `McpOAuthNeedsReauthError` like any other rejected grant;
+  a 502 stays retryable. Relay failures the user can act on (no Thunderbolt session, relay
+  unreachable) show the integrations' translated message on the server card.
+- **Per-client authorization tweaks.** An entry can add authorization-URL parameters (Google's
+  offline-access pair, explained in [integrations.md](../development/integrations.md#token-refresh))
+  and names the scopes for each server. Google's servers advertise far more than their tools need
+  (Gmail includes full `https://mail.google.com/` access), so each product gets the set Google
+  documents for it.
+  A caller can also pass `scope` to `startMcpOAuthFlow` to override it, which the built-in Google
+  connection does to cover every enabled product in one consent
+  ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
+- **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
+  AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
+  product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it. It is
+  the deployment's `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` client, with the redirect URIs listed in
+  [integrations.md](../development/integrations.md#configuring-a-deployment).
 
 ### Redirect strategies, one per platform
 
@@ -236,7 +318,7 @@ rejected whenever the AS advertised `authorization_response_iss_parameter_suppor
 
 ### Callback routing
 
-`/oauth/callback` is shared with the Google/Microsoft integrations flow. `isMcpOAuthCallback` claims a
+`/oauth/callback` is shared with the Microsoft integration flow. `isMcpOAuthCallback` claims a
 callback by **handshake ownership**, not by the shared `oauth_flow_state` slot (which the MCP flow
 never writes).
 
@@ -250,6 +332,11 @@ The web callback component
 ([src/components/oauth-callback.tsx](../../../src/components/oauth-callback.tsx)) and the deep-link
 listener share the predicate, and both coalesce `error_description || error` so a description-only
 error is not misrouted.
+
+A handshake started by a built-in integration (`startMcpOAuthFlow`'s `integration` argument, used by
+the Google connection) is the exception: `isMcpOAuthCallback` leaves it alone and
+`isIntegrationMcpOAuthCallback` claims it under the same rules, so it routes by `returnContext` back
+to whichever surface started the integration ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 
 ### Token refresh
 
@@ -269,8 +356,9 @@ into a live client.
 
 The database is the source of truth; live clients are a projection. `useMcpSync`
 ([src/hooks/use-mcp-sync.tsx](../../../src/hooks/use-mcp-sync.tsx)) watches `getRemoteMcpServers` and
-reconciles `MCPProvider` ([src/lib/mcp-provider.tsx](../../../src/lib/mcp-provider.tsx)) against each
-snapshot: add, remove, or patch.
+`getOrgMcpServers`, and reconciles `MCPProvider` ([src/lib/mcp-provider.tsx](../../../src/lib/mcp-provider.tsx))
+against one merged snapshot at a time: add, remove, or patch. A snapshot that arrives while a
+reconcile still awaits a connect waits for it, then runs on the newest snapshot alone.
 
 - The reconcile body sits in `useEffectEvent` so the effect depends on the query result alone; keyed on
   the provider callbacks or on `servers` it would re-fire every provider render and race the async

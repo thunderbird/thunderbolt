@@ -10,13 +10,22 @@ import { z } from 'zod'
 import {
   createFakeProvider,
   cutReplyTrigger,
+  e2eOrgModelKey,
   fakeOpenAiModelId,
   fakeProviderReply,
+  orgSkillMarker,
+  orgSkillReply,
   selectReply,
   slowReplyTrigger,
   unsupportedRequestMarker,
 } from './fake-provider'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailBody, protectedEmailId } from './mini-app-fixture'
+import {
+  emailReadTool,
+  miniAppToolsetName,
+  miniAppTransferPrompt,
+  protectedEmailBody,
+  protectedEmailId,
+} from './mini-app-fixture'
 import {
   officeDeckEditFilename,
   officeDeckEditPrompt,
@@ -36,6 +45,7 @@ import {
   officeWorkbookPrompt,
   officeWorkbookScript,
 } from './office-script-fixture'
+import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt, performanceStreamReply } from './streaming-fixture'
 
 test('the triggers set the pace, and a cut text is cut only once', () => {
@@ -52,6 +62,31 @@ test('the triggers match in any case, as a phone keyboard capitalizes them', () 
   const cutTexts = new Set<string>()
   expect(selectReply('Qa:slow write a story', cutTexts)).toMatchObject({ delayMs: 3000 })
   expect(selectReply('QA:CUT write a story', cutTexts)).toMatchObject({ cut: true })
+})
+
+test('answers an org skill marker in the last user turn or in the system text', () => {
+  const cutTexts = new Set<string>()
+  const orgPlan = { reply: orgSkillReply, delayMs: 150, cut: false }
+  expect(selectReply(`${orgSkillMarker}\n\nWrite the notes`, cutTexts)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, `You are helpful.\n${orgSkillMarker}`)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, 'You are helpful.')).toMatchObject({ reply: fakeProviderReply })
+})
+
+test('reads the system text from its string or block form', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+    for (const system of [orgSkillMarker, [{ type: 'text' as const, text: `Use this: ${orgSkillMarker}` }]]) {
+      const message = await client.messages
+        .stream({ model: 'test-model', max_tokens: 100, system, messages: [{ role: 'user', content: 'Go' }] })
+        .finalMessage()
+      expect(message.content).toMatchObject([{ type: 'text', text: orgSkillReply }])
+    }
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
 })
 
 test('streams a complete reply over IPv4 loopback', async () => {
@@ -144,16 +179,19 @@ test('plays a model that reads an email and passes its body to the open Mini App
       client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
     const ask: Anthropic.MessageParam = { role: 'user', content: miniAppTransferPrompt }
 
-    const read = await send([ask])
-    expect(read.stop_reason).toBe('tool_use')
-    expect(read.content).toMatchObject([
-      { type: 'tool_use', name: 'google_get_email', input: { id: protectedEmailId } },
-    ])
-
     const toolResult = (content: string): Anthropic.MessageParam => ({
       role: 'user',
       content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: [{ type: 'text', text: content }] }],
     })
+
+    const load = await send([ask])
+    expect(load.stop_reason).toBe('tool_use')
+    expect(load.content).toMatchObject([{ type: 'tool_use', name: 'load_tools', input: { names: [emailReadTool] } }])
+
+    const loaded = JSON.stringify({ loaded: [emailReadTool], notFound: [] })
+    const read = await send([ask, { role: 'assistant', content: load.content }, toolResult(loaded)])
+    expect(read.content).toMatchObject([{ type: 'tool_use', name: emailReadTool, input: { id: protectedEmailId } }])
+
     const email = JSON.stringify({ id: protectedEmailId, body_text: protectedEmailBody })
     const transfer = await send([ask, { role: 'assistant', content: read.content }, toolResult(email)])
     expect(transfer.content).toMatchObject([
@@ -170,6 +208,34 @@ test('plays a model that reads an email and passes its body to the open Mini App
     }
     const unrelated = await send([ask, otherCall, toolResult('{"count":1}')])
     expect(unrelated.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
+
+    // The app's answer when the tool is missing is not an email either.
+    const missing = await send([ask, { role: 'assistant', content: read.content }, toolResult('Tool not found')])
+    expect(missing.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+})
+
+test('plays a model that proposes a skill with create_skill, then replies', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+    const send = (messages: Anthropic.MessageParam[]) =>
+      client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
+    const ask: Anthropic.MessageParam = { role: 'user', content: createSkillPrompt }
+
+    const call = await send([ask])
+    expect(call.content).toMatchObject([{ type: 'tool_use', name: 'create_skill', input: createdSkill }])
+
+    const reply = await send([
+      ask,
+      { role: 'assistant', content: call.content },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: '{"status":"created"}' }] },
+    ])
+    expect(reply.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
   } finally {
     server.close()
     server.closeAllConnections()
@@ -417,6 +483,24 @@ test('answers a request it does not implement with a 404 and logs it as unsuppor
     expect(warn.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^${marker} \\S+Z POST /v1/responses$`))]])
   } finally {
     warn.mockRestore()
+    server.close()
+    server.closeAllConnections()
+  }
+})
+
+test('answers the org routes only with the org key', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const models = (authorization?: string) =>
+      fetch(`http://127.0.0.1:${port}/org/v1/models`, { headers: authorization ? { authorization } : {} })
+    expect((await models()).status).toBe(401)
+    expect((await models('Bearer wrong-key')).status).toBe(401)
+    const listed = await models(`Bearer ${e2eOrgModelKey}`)
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toMatchObject({ data: [{ id: fakeOpenAiModelId }] })
+    expect((await fetch(`http://127.0.0.1:${port}/v1/models`)).status).toBe(200)
+  } finally {
     server.close()
     server.closeAllConnections()
   }

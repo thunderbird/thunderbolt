@@ -39,6 +39,7 @@ services:
       OIDC_CLIENT_SECRET: thunderbolt-enterprise-secret
       BETTER_AUTH_URL: http://localhost:${FRONTEND_PORT:-3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
+      SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set SECRETS_ENCRYPTION_KEY in .env}
       APP_URL: http://localhost:${FRONTEND_PORT:-3000}
       # Includes both the browser-facing IdP origin (issuer host) and the internal
       # discovery host — Better Auth's SSO plugin validates both against trustedOrigins.
@@ -55,6 +56,7 @@ services:
       POWERSYNC_JWT_KID: enterprise-powersync
       RATE_LIMIT_ENABLED: "false"
       MIN_APP_VERSION: ${MIN_APP_VERSION:-}
+      ORG_PRIVATE_MODEL_URLS_ENABLED: ${ORG_PRIVATE_MODEL_URLS_ENABLED:-true}
       CLI_DEVICE_REGISTRATION_ENABLED: ${CLI_DEVICE_REGISTRATION_ENABLED:-false}
       # Where the browser reaches the admin server below; served to the app in /v1/config.
       ADMIN_API_URL: ${ADMIN_API_URL:-http://localhost:${ADMIN_PORT:-8001}/v1}

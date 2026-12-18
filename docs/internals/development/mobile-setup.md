@@ -118,6 +118,11 @@ on purpose.
 | `app/src/main/AndroidManifest.xml`                                     | `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` plus the microphone feature (voice mode), the leanback entries (Android TV), the `FileProvider` block pointing at `res/xml/file_paths.xml`, and the `AskWidgetProvider` receiver.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `app/src/main/java/net/thunderbird/thunderbolt/AskWidgetProvider.kt`   | The whole file, plus its resources: `res/layout/widget_ask.xml`, `res/xml/widget_ask_info.xml`, `res/drawable/widget_ask_background.xml`, the `widget_ask_*` colors (`values`, `values-night`, `values-v31`, `values-night-v31`) and strings (`values` plus one `values-<locale>` folder per shipped locale). The home-screen widget opens `thunderbolt://widget/new-chat`, declared in `src-tauri/tauri.android.conf.json`; see [Home-screen widget](../architecture/tauri-shell.md#home-screen-widget-android).                                                                                                                                                                                                                             |
 
+Android 15 enforces edge-to-edge for this app. The content view reserves the union of the
+system bars, display cutout and keyboard, then forwards the remaining insets to the WebView.
+This works even when CSS reports no bottom safe area and avoids applying the same inset again in
+`useKeyboardInset`. Earlier Android versions keep the system's window adjustment.
+
 Regenerable scaffold sits in the same files: the manifest's deep-link `intent-filter` carries
 an `AUTO-GENERATED. DO NOT REMOVE.` marker and is rewritten. Hand-edits to generated content
 do not survive a re-init.
@@ -125,6 +130,25 @@ do not survive a re-init.
 `src-tauri/gen/apple` is committed too (Xcode project, `project.yml`, `Podfile`,
 entitlements, `Info.plist`, app icons), but no Makefile target deletes it, so it has no
 equivalent of the Android clobber.
+
+### Android keyboard regression check
+
+Use a debug APK built from the checked-in Android project. In portrait on Android 15 or later,
+enable the on-screen keyboard, use the English UI and open an empty new chat with the keyboard
+closed. Keep one existing chat visible in Recents with a unique title. Run once with gesture
+navigation and once with three-button navigation.
+
+```sh
+# Set ANDROID_SERIAL when several devices are attached. Use the installed debug package ID.
+pid=$(adb shell pidof net.thunderbird.thunderbolt.dev | tr -d '\r')
+port=$(adb forward tcp:0 "localabstract:webview_devtools_remote_$pid")
+CDP_URL="http://127.0.0.1:$port" bun e2e/native-smoke/android-keyboard.ts "Existing chat title"
+adb forward --remove "tcp:$port"
+```
+
+The check uses Android input to open the keyboard and compares the WebView controls with the
+keyboard bounds from WindowManager. It opens the slash menu, checks that the original height
+returns after dismissing the keyboard, then opens Rename and cancels the edit.
 
 ### Common Android crashes
 

@@ -8,6 +8,8 @@
  * DAL are types only, so the sidebar doesn't pull the archive code into the entry bundle.
  */
 
+import type { ConversationSelection } from '@/lib/conversation-import/read-files'
+import type { ConversationImportResult } from '@/lib/conversation-import/write-files'
 import type { ArchiveExportResult } from '@/dal/archive-export'
 import type { ArchiveImportResult, ArchivePreview } from '@/dal/archive-import'
 import type { ExportSummary, ImportResult } from '@/dal/import'
@@ -25,15 +27,16 @@ export type TransferProgress = {
 /** A checked import file waiting for the user to confirm. */
 export type ImportPreview =
   | { source: 'json'; payload: unknown; summary: ExportSummary }
+  | ConversationSelection
   | { source: 'archive'; archive: ArchivePreview }
 
 /** The summary of a checked file, whichever format it is. */
 export const importSummaryOf = (preview: ImportPreview): ExportSummary =>
-  preview.source === 'json' ? preview.summary : preview.archive.summary
+  preview.source === 'archive' ? preview.archive.summary : preview.summary
 
 export type TransferOutcome =
   | { kind: 'export' | 'chat-export'; result: ArchiveExportResult }
-  | { kind: 'import'; result: ImportResult | ArchiveImportResult; preview: ImportPreview }
+  | { kind: 'import'; result: ImportResult | ArchiveImportResult | ConversationImportResult; preview: ImportPreview }
 
 export type TransferJob =
   | { status: 'idle' }

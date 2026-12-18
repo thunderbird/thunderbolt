@@ -107,7 +107,7 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: 'Use Cloud Proxy' }))
 
-    expect(await screen.findByRole('heading', { name: 'Connect your account' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
   })
 
   it('shows Sign In button and no sync toggle for anonymous users', () => {

@@ -5,9 +5,13 @@
 import type { Settings } from '@/config/settings'
 import type { db } from '@/db/client'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
+import { maxPostgresInteger } from '@/db/limits'
+import type { OrgModelProviderType } from '@shared/org-connections'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 
-export type ManagedInferenceIdentity = Readonly<{ provider: 'anthropic' | 'fireworks' | 'tinfoil'; model: string }>
+/** The providers a metered call can run on: every connection type that holds a model. */
+export type InferenceProviderType = OrgModelProviderType
+export type ManagedInferenceIdentity = Readonly<{ provider: InferenceProviderType; model: string }>
 export type InferenceTokenCounts = Readonly<{
   promptTokens: number
   completionTokens: number
@@ -64,8 +68,6 @@ export type RecordInferenceUsageInput = Readonly<{
 
 const postgresBigintMax = 9_223_372_036_854_775_807n
 const nanoUsdPerCent = 10_000_000n
-
-export const maxPostgresInteger = 2_147_483_647
 
 export class InferenceTokenCountOutOfRangeError extends Error {}
 export class InferenceCostOverflowError extends Error {}

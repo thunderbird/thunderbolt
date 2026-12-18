@@ -43,6 +43,131 @@ describe('createAdminApi', () => {
     expect(await addMember.json()).toEqual({ userId: 'u1' })
   })
 
+  it('reads and changes the org policies', async () => {
+    const policies = { personal_models_allowed: false, personal_agents_allowed: true, builtin_agent_allowed: true }
+    const { api, requests } = setup({ body: policies })
+    expect(await api.orgPolicies.get()).toEqual(policies)
+    expect(await api.orgPolicies.update({ personal_models_allowed: false })).toEqual(policies)
+
+    const [get, update] = requests
+    expect(get.method).toBe('GET')
+    expect(get.url).toBe('http://backend.test/v1/admin/policies')
+    expect(update.method).toBe('PATCH')
+    expect(update.url).toBe('http://backend.test/v1/admin/policies')
+    expect(await update.json()).toEqual({ personal_models_allowed: false })
+  })
+
+  it('lists, creates, changes and removes org skills', async () => {
+    const skill = { id: 's/1', name: 'notes' }
+    const { api, requests } = setup({ body: { items: [skill], ...skill } })
+    expect(await api.orgSkills.list()).toMatchObject([skill])
+    await api.orgSkills.create({ name: 'notes', label: 'Notes', description: 'D.', instruction: 'I.' })
+    await api.orgSkills.update('s/1', { enabled: false })
+    await api.orgSkills.remove('s/1')
+
+    expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      'GET http://backend.test/v1/admin/org-skills',
+      'POST http://backend.test/v1/admin/org-skills',
+      'PATCH http://backend.test/v1/admin/org-skills/s%2F1',
+      'DELETE http://backend.test/v1/admin/org-skills/s%2F1',
+    ])
+    expect(await requests[1].json()).toEqual({ name: 'notes', label: 'Notes', description: 'D.', instruction: 'I.' })
+    expect(await requests[2].json()).toEqual({ enabled: false })
+  })
+
+  it('sends the org agent calls to their routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgAgents.list()
+    await api.orgAgents.create({ url: 'wss://agent.test', category: 'sealed', grants: [{ localGroupId: 'g1' }] })
+    await api.orgAgents.update('a/1', { enabled: false })
+    await api.orgAgents.probe('a1')
+    await api.orgAgents.listForLocalGroup('g1')
+    await api.orgAgents.listForMember('u1')
+    await api.orgAgents.listForConnection('c1')
+    await api.orgAgents.listOpenAccess()
+
+    const [list, create, update, probe, forGroup, forMember, forConnection, openAccess] = requests
+    expect(list.url).toBe('http://backend.test/v1/admin/org-agents')
+    expect(create.method).toBe('POST')
+    expect(await create.json()).toEqual({
+      url: 'wss://agent.test',
+      category: 'sealed',
+      grants: [{ localGroupId: 'g1' }],
+    })
+    expect(update.method).toBe('PATCH')
+    expect(update.url).toBe('http://backend.test/v1/admin/org-agents/a%2F1')
+    expect(await update.json()).toEqual({ enabled: false })
+    expect(probe.method).toBe('POST')
+    expect(probe.url).toBe('http://backend.test/v1/admin/org-agents/a1/probe')
+    expect(forGroup.url).toBe('http://backend.test/v1/admin/org-agents/grants?localGroupId=g1')
+    expect(forMember.url).toBe('http://backend.test/v1/admin/org-agents/member-access/u1')
+    expect(forConnection.url).toBe('http://backend.test/v1/admin/org-agents/grants?identityConnectionId=c1')
+    expect(openAccess.url).toBe('http://backend.test/v1/admin/org-agents/open-access')
+  })
+
+  it('removes an org agent with a DELETE', async () => {
+    const { api, requests } = setup({ status: 204 })
+    await api.orgAgents.remove('a1')
+    expect(requests[0].method).toBe('DELETE')
+    expect(requests[0].url).toBe('http://backend.test/v1/admin/org-agents/a1')
+  })
+
+  it('sends the org connection and MCP server calls to their routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgConnections.list()
+    await api.orgConnections.create({ provider: 'openai', name: 'OpenAI', apiKey: 'sk-test-0000' })
+    await api.orgConnections.update('c/1', { enabled: false })
+    await api.orgConnections.test({ provider: 'openai', connectionId: 'c1' })
+    await api.orgMcpServers.list()
+    await api.orgMcpServers.update('s1', { token: null })
+    await api.orgMcpServers.test({ type: 'http', url: 'https://mcp.example.com/mcp', serverId: 's1' })
+
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'GET /v1/admin/org-connections',
+      'POST /v1/admin/org-connections',
+      'PATCH /v1/admin/org-connections/c%2F1',
+      'POST /v1/admin/org-connections/test',
+      'GET /v1/admin/org-mcp-servers',
+      'PATCH /v1/admin/org-mcp-servers/s1',
+      'POST /v1/admin/org-mcp-servers/test',
+    ])
+    expect(await requests[2].json()).toEqual({ enabled: false })
+    expect(await requests[5].json()).toEqual({ token: null })
+  })
+
+  it('removes an org connection and an MCP server', async () => {
+    const { api, requests } = setup({ status: 204 })
+    await api.orgConnections.remove('c1')
+    await api.orgMcpServers.remove('s1')
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'DELETE /v1/admin/org-connections/c1',
+      'DELETE /v1/admin/org-mcp-servers/s1',
+    ])
+  })
+
+  it('calls the org model routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgModels.list()
+    await api.orgModels.create({ providerConnectionId: 'c1', models: [{ model: 'm', name: 'M' }] })
+    await api.orgModels.update('m/1', { enabled: false })
+    await api.orgModels.catalog('c 1')
+    await api.orgModels.test({ providerConnectionId: 'c1', model: 'm' })
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'GET /v1/admin/org-models',
+      'POST /v1/admin/org-models',
+      'PATCH /v1/admin/org-models/m%2F1',
+      'GET /v1/admin/org-models/catalog',
+      'POST /v1/admin/org-models/test',
+    ])
+    expect(new URL(requests[3].url).searchParams.get('providerConnectionId')).toBe('c 1')
+    expect(await requests[2].json()).toEqual({ enabled: false })
+    const removed = setup({ status: 204 })
+    await removed.api.orgModels.remove('m1')
+    expect(`${removed.requests[0].method} ${new URL(removed.requests[0].url).pathname}`).toBe(
+      'DELETE /v1/admin/org-models/m1',
+    )
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })
@@ -100,7 +225,7 @@ describe('createAdminApi', () => {
   })
 
   it('accepts an empty 204 answer', async () => {
-    await expect(setup({ status: 204 }).api.members.purge('u1')).resolves.toBeUndefined()
+    await expect(setup({ status: 204 }).api.waitlist.remove('w1')).resolves.toBeUndefined()
   })
 
   it('throws the API error code', async () => {

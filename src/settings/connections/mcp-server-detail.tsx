@@ -6,6 +6,7 @@ import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Check, Copy, LockKeyhole, RefreshCw } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { DetailDivider, DetailPanel, DetailSectionTitle } from '@/components/detail-panel'
 import { AvailableTools } from '@/components/available-tools'
@@ -15,7 +16,7 @@ import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import type { OAuthCardState } from '@/hooks/use-mcp-server-oauth'
-import type { McpServer } from '@/types'
+import type { ConnectionsListServer } from './connections-list'
 import { cleanServerUrl, serverDisplayName } from './display'
 import { getMemoryMcpProvider } from '@/memory/providers'
 import { MemoryConnectionStatus } from '@/settings/memory-connections/memory-connection-status'
@@ -42,7 +43,8 @@ const transportLabels: Record<string, string> = {
 /**
  * Slide-in detail panel for one MCP server: live status with the retry /
  * authorize affordances, the endpoint, and the connected server's tool list.
- * Edit and Delete live in the ⋯ menu (same idiom as skills/agents).
+ * Edit and Delete live in the ⋯ menu (same idiom as skills/agents). Without `onEdit` and `onDelete`
+ * there is no menu, and without `onAuthorize` no Authorize button: a read-only server.
  */
 export const McpServerDetail = ({
   server,
@@ -59,23 +61,26 @@ export const McpServerDetail = ({
   onEdit,
   onDelete,
   onClose,
+  notice,
 }: {
-  server: McpServer
+  server: ConnectionsListServer
   status: StatusState
-  /** A genuine connection failure (enabled, not connected, non-OAuth). */
-  connectionError: Error | null
+  /** A genuine connection failure (enabled, not connected, non-OAuth), with its translated reason when known. */
+  connectionError: { reason: string | null } | null
   /** A failed user action on this server (e.g. a retry that threw). */
   actionError: string | null
   oauthState: OAuthCardState | { phase: 'authorized' } | null
   tools: string[]
   isRetrying: boolean
   onRetry: () => void
-  onAuthorize: () => void
+  onAuthorize?: () => void
   onCancelAuthorize?: () => void
   onEnable?: () => void
-  onEdit: () => void
-  onDelete: () => void
+  onEdit?: () => void
+  onDelete?: () => void
   onClose: () => void
+  /** Shown under the status, e.g. who manages the server. */
+  notice?: ReactNode
 }) => {
   const { i18n, t } = useLingui()
   const { copy, isCopied } = useCopyToClipboard()
@@ -91,16 +96,17 @@ export const McpServerDetail = ({
   }
 
   const isEnabled = server.enabled === 1
-  const isAuthorizing = oauthState?.phase === 'authorizing'
-  const showAuthorize = oauthState?.phase === 'needs-auth' || oauthState?.phase === 'error'
-  const isAuthorized = oauthState?.phase === 'authorized'
+  const isAuthorizing = Boolean(onAuthorize) && oauthState?.phase === 'authorizing'
+  const showAuthorize = Boolean(onAuthorize) && (oauthState?.phase === 'needs-auth' || oauthState?.phase === 'error')
+  const isAuthorized = Boolean(onAuthorize) && oauthState?.phase === 'authorized'
   const effectiveStatus: StatusState = !isEnabled ? 'neutral' : connectionError ? 'error' : status
 
-  const actionsMenu = (
-    <DetailActionsMenu>
-      <DetailEditDeleteMenuItems onEdit={onEdit} onDelete={onDelete} />
-    </DetailActionsMenu>
-  )
+  const actionsMenu =
+    onEdit && onDelete ? (
+      <DetailActionsMenu>
+        <DetailEditDeleteMenuItems onEdit={onEdit} onDelete={onDelete} />
+      </DetailActionsMenu>
+    ) : undefined
 
   return (
     <DetailPanel
@@ -110,7 +116,7 @@ export const McpServerDetail = ({
       actions={actionsMenu}
       onClose={onClose}
     >
-      {memoryProvider ? (
+      {memoryProvider && onAuthorize ? (
         <MemoryConnectionStatus
           provider={memoryProvider}
           enabled={isEnabled}
@@ -166,18 +172,14 @@ export const McpServerDetail = ({
               </span>
             </div>
             {connectionError && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <p className="text-sm text-destructive cursor-default">
-                    <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
-                  </p>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p className="max-w-xs break-words">{connectionError.message}</p>
-                </TooltipContent>
-              </Tooltip>
+              <p className="text-sm text-destructive">
+                {connectionError.reason ?? (
+                  <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
+                )}
+              </p>
             )}
             {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+            {notice && <div className="text-sm text-muted-foreground">{notice}</div>}
             {oauthState?.phase === 'needs-auth' && (
               <p className="text-sm text-muted-foreground">
                 {oauthState.message ?? t`This server requires authorization. Click Authorize to connect.`}

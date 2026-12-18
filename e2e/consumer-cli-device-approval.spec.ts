@@ -62,30 +62,20 @@ const requestCode = async (signIn: Locator, email: string) => {
 // In local mode the sign-in modal is the server connection flow.
 const signInDialog = (page: Page) => page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })
 
-/**
- * Signs in from the "Sign in to continue" shell and waits for the approval. Sign-in opens the
- * encrypted-sync wizard, and the session refresh that follows it mounts the approval. The two race,
- * so refreshes that carry the new token wait until the wizard is up: the approval then stacks on top of it.
- */
+// The approval page resumes after the user defers automatic sync setup.
+const deferSync = async (page: Page) => {
+  const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+  await setup.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(setup).toBeHidden()
+}
+
 const signInFromApprovalPage = async (page: Page, email: string) => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const signIn = signInDialog(page)
-  await signIn.getByRole('radio', { name: 'Cloud (Waitlist)', exact: true }).check()
-  await signIn.getByRole('button', { name: 'Continue', exact: true }).click()
   await signIn.getByPlaceholder('Email', { exact: true }).fill(email)
   await requestCode(signIn, email)
-
-  const wizardShown = Promise.withResolvers<void>()
-  await page.route('**/api/auth/get-session*', async (route) => {
-    // Only a signed-in refresh carries the bearer token, so earlier session checks pass straight through.
-    if (await route.request().headerValue('authorization')) {
-      await wizardShown.promise
-    }
-    await route.continue()
-  })
   await page.locator('input[autocomplete="one-time-code"]').fill(signInCode)
-  await page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true }).waitFor()
-  wizardShown.resolve()
+  await deferSync(page)
 }
 
 const approvalDialog = (page: Page) => page.getByRole('dialog').filter({ hasText: 'Approve CLI sign-in?' })
@@ -160,6 +150,7 @@ test('a browser whose session the server ended signs in again and approves the c
   await signIn.getByPlaceholder('Email', { exact: true }).fill(email)
   await requestCode(signIn, email)
   await page.locator('input[autocomplete="one-time-code"]').fill(signInCode)
+  await deferSync(page)
 
   await expect(approval.getByText(userCode, { exact: true })).toBeVisible({ timeout: 30_000 })
   await approval.getByRole('button', { name: 'Approve', exact: true }).click()

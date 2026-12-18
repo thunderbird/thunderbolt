@@ -1,6 +1,8 @@
 # Skills
 
-A skill is a named, reusable block of instructions stored as a row in the synced `skills` table.
+A skill is a named, reusable block of instructions stored as a row in the synced `skills` table. An
+organization's skills arrive separately, read-only, in the local-only `org_skills` table
+([below](#organization-skills)).
 
 | Path         | Trigger                            | Reaches the model as               | Persisted                                    |
 | ------------ | ---------------------------------- | ---------------------------------- | -------------------------------------------- |
@@ -14,13 +16,14 @@ each Office format, ships as a seeded skill.
 
 ## What ships by default
 
-[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships twelve rows, seeded per user by
+[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships fourteen rows, seeded per user by
 `reconcileDefaults` during app initialization ([app-initialization.md](app-initialization.md)).
 
 | Slug                  | Label                    | Kind            | Ships enabled | Ships pinned |
 | --------------------- | ------------------------ | --------------- | ------------- | ------------ |
 | `daily-brief`         | Daily Brief              | editable        | yes           | no           |
 | `important-emails`    | Important Emails         | editable        | no            | no           |
+| `manage-skills`       | Manage Skills            | guide contract  | yes           | no           |
 | `search`              | Search                   | editable        | yes           | position 0   |
 | `research`            | Research                 | editable        | yes           | position 1   |
 | `weather`             | Weather                  | widget contract | yes           | position 2   |
@@ -31,14 +34,20 @@ each Office format, ships as a seeded skill.
 | `office-docx`         | Word documents           | Office contract | yes           | no           |
 | `office-xlsx`         | Excel workbooks          | Office contract | yes           | no           |
 | `office-pptx`         | PowerPoint presentations | Office contract | yes           | no           |
+| `about-thunderbolt`   | About Thunderbolt        | FAQ contract    | yes           | no           |
 
-**Any change here requires bumping [`defaultSkillsVersion`](../../../src/defaults/skills.ts#L398)**,
+**Any change here requires bumping [`defaultSkillsVersion`](../../../src/defaults/skills.ts#L516)**,
 the signal reconciliation uses to pick which device owns the newest defaults; an unbumped change
 silently breaks convergence across a sync group. The snapshot test
-([`src/defaults/skills.test.ts:51`](../../../src/defaults/skills.test.ts#L51)) catches it. Algorithm:
+([`src/defaults/skills.test.ts:45`](../../../src/defaults/skills.test.ts#L45)) catches it. Algorithm:
 [reconciled-defaults.md](reconciled-defaults.md); other versioned tables:
-[AGENTS.md](../../../AGENTS.md#reconciled-defaults-and-version-bumps). The Office manuals are not row
-content and need no bump ([below](#the-office-format-skills)).
+[AGENTS.md](../../../AGENTS.md#reconciled-defaults-and-version-bumps). The Office manuals and the
+About Thunderbolt FAQ are not row content and need no bump ([below](#the-office-format-skills),
+[About Thunderbolt](#the-about-thunderbolt-skill)).
+
+A new default also needs its slug and label in
+[`shared/defaults/skill-names.ts`](../../../shared/defaults/skill-names.ts), which the backend reads to
+keep organization skills off them; the parity test in `src/defaults/skills.test.ts` fails until it has them.
 
 Seeded `label` and `description` are **not** localized: they are reconciled by content hash, so a
 translation reads as a user edit on a device running another language.
@@ -74,7 +83,7 @@ palette ([search.md](search.md)).
 const skillDisclosure = supportsTools ? buildSkillListing(skills) : buildFallbackSkillDisclosure(skills)
 ```
 
-([`src/ai/prompt.ts:114`](../../../src/ai/prompt.ts#L114))
+([`src/ai/prompt.ts:144`](../../../src/ai/prompt.ts#L144))
 
 | Builder                                                                    | Emits                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -129,12 +138,13 @@ transparent rather than removed, so caret alignment against the textarea holds.
 
 ## Why contract skills are locked down
 
-Eight seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
+Ten seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
 contracts, whose `instruction` is imported from a widget's `instructions.ts`
-([`src/defaults/skills.ts:11`](../../../src/defaults/skills.ts#L11)), and the three Office format skills
-(next section). [`isContractSkillId`](../../../src/defaults/skills.ts#L370) covers all eight;
-[`isWidgetSkillId`](../../../src/defaults/skills.ts#L319) and
-[`isOfficeSkillId`](../../../src/defaults/skills.ts#L322) name each group.
+([`src/defaults/skills.ts:16`](../../../src/defaults/skills.ts#L16)), the three Office format skills
+(next section), About Thunderbolt ([below](#the-about-thunderbolt-skill)), and the `manage-skills` guide.
+[`isContractSkillId`](../../../src/defaults/skills.ts#L485) covers all ten;
+[`isWidgetSkillId`](../../../src/defaults/skills.ts#L409) and
+[`isOfficeSkillId`](../../../src/defaults/skills.ts#L412) name the first two groups.
 
 | Operation         | On a contract skill                                   |
 | ----------------- | ----------------------------------------------------- |
@@ -146,7 +156,7 @@ contracts, whose `instruction` is imported from a widget's `instructions.ts`
 Settings → Skills shows a contract as "Built-in skill · Read-only" with only its toggle, and the
 composer's skills bar never offers one as a pin.
 
-[`hashSkill`](../../../src/defaults/skills.ts#L24) leaves `enabled`, `pinnedOrder` and `deletedAt` out
+[`hashSkill`](../../../src/defaults/skills.ts#L31) leaves `enabled`, `pinnedOrder` and `deletedAt` out
 of a contract id's hash, in for an editable default's.
 
 ```ts
@@ -191,12 +201,12 @@ about 28 KB of it in every new session. The stub is worded for both cases: the b
 tells the user to update, and an external agent that can write the file itself is not told to refuse.
 
 A build with the tool reads its own manual through
-[`skillInstruction`](../../../src/defaults/skills.ts#L338), by stable id. The text therefore always
+[`skillInstruction`](../../../src/defaults/skills.ts#L426), by stable id. The text therefore always
 matches the sandbox it runs in, and a newer build's manual never reaches an older one. Every place a
 body reaches the model or the user goes through it: the `skill` tool, `/slug` resolution at send time
 in the legacy pipeline and the Pi harness (`loadSkillTokenInstructions`), and the skills bar's Add
 instructions. The read-only detail in Settings reads the same cached promise through
-[`officeSkillManual`](../../../src/defaults/skills.ts#L329) with React's `use()`.
+[`skillManual`](../../../src/defaults/skills.ts#L420) with React's `use()`.
 
 Each manual is a chunk of its own, loaded only by one of those actions. The entry bundle and the
 preparation of an ordinary request never carry one. The composer's token estimate stays synchronous:
@@ -214,7 +224,7 @@ hash would need to recognize the row. The manual still comes from this build's c
 **An Office row owns its name.** Names have no unique constraint, and a row created on a build
 without the Office skills or a reconcile insert skips the DAL's name check, so another row can share
 `office-xlsx`. Where the Office skills are offered,
-[`selectOfferedSkillRows`](../../../src/defaults/skills.ts#L355) drops such a row wherever the Office
+[`selectOfferedSkillRows`](../../../src/defaults/skills.ts#L462) drops such a row wherever the Office
 row is in the list, enabled or not, so `resolveSkill`'s first match and the `/slug` maps' last match
 agree on the Office row. Where the Office rows are left out (below), the other row keeps the name.
 
@@ -243,15 +253,64 @@ Every other path takes the default and leaves them out:
 
 A disabled Office skill is gone from all of these, and the tool's error hints do not point to it.
 
+## The About Thunderbolt skill
+
+Models trained before Thunderbolt existed read the name as Thunderbird or the hardware port. The
+chat prompt's `# Thunderbolt` section ([`src/ai/prompt.ts`](../../../src/ai/prompt.ts)) states the
+facts that never change (who makes it, that it is not part of Thunderbird) and tells the model to
+load `about-thunderbolt` before answering anything else about the product, or to point the user to
+https://thunderbolt.io/docs if it does not load. When the request does not offer the skill (no tools,
+minimal mode, the skill turned off), the section points to the docs site instead. The skill name, the
+docs URL and the identity sentence live in `src/about-thunderbolt/constants.ts`, shared by the prompt
+and the skill row.
+
+**A rebranded deployment leaves both out.** When the operator's `BRANDING` sets an `appName`
+(`selectOperatorAppName` in `src/lib/branding-selectors.ts`), the assistant introduces itself by that
+name, the `# Thunderbolt` section is not emitted, and `selectOfferedSkillRows` drops the About
+Thunderbolt row from the prompt, the `skill` tool, the ACP metadata and the composer menu, and
+`selectListedSkillRows` hides it from every skills list, Settings → Skills included, so the
+operator's users are never sent to Thunderbolt's FAQ. A user's own row of that name then keeps it.
+This matches the hosted agent, whose identity is the operator's `AGENT_SYSTEM_PROMPT`.
+
+**The FAQ is the manual, bundled at build time.** [`src/about-thunderbolt/manual.ts`](../../../src/about-thunderbolt/manual.ts)
+imports [`docs/faq.md`](../../faq.md) with Vite's `?raw`, and `buildAboutThunderboltManual` adds a
+short preamble and turns its relative links into absolute ones: published `docs/` pages to
+thunderbolt.io/docs (the same routes as `computeSlug` in the docs-site loader), and anything else,
+`docs/internals/` included, to GitHub. A test checks that every docs-site link it makes names a page
+that exists. The preamble sends the model only to thunderbolt.io/docs for anything the FAQ lacks,
+never to GitHub or other sites, where anyone can write. Keeping the FAQ
+current is therefore all the upkeep: a docs edit ships with the next build, needs no
+`defaultSkillsVersion` bump, and always describes the version the user runs, which a runtime fetch of
+`main` would not. It works offline and on air-gapped deployments, and loads only when the model asks
+for it. Like an Office manual it is a chunk of its own, served by `skillManual` and
+`skillInstruction`. The composer's estimate, `aboutThunderboltManualLength`, is deliberately
+approximate (the test allows 25%) so a docs-only FAQ change does not fail the frontend suite.
+
+**The row's stub stands on its own.** Unlike the Office skills, About Thunderbolt is not held back
+from external ACP agents, which receive the row's `instruction` rather than the bundled FAQ; the
+hosted agent gets no skill catalog and sees the stub only through a typed `/about-thunderbolt`. So the
+stub carries the fixed facts and sends the agent to https://thunderbolt.io/docs/faq, which it can read
+with its own tools.
+
+**It owns its name**, like an Office row: `selectOfferedSkillRows` drops any other row named
+`about-thunderbolt`, even while the shipped row is turned off, so a user's own skill of that name is
+never loaded as product docs.
+
+**FAQ edits change what the assistant is told.** `docs/faq.md` is model-facing text in every build.
+Review a FAQ change as you would a prompt change: the skill's preamble tells the model to trust it over
+its own memory.
+
 ## How skills reach each agent type
 
 | Agent                                           | How skills arrive                                                           |
 | ----------------------------------------------- | --------------------------------------------------------------------------- |
-| Built-in pipeline                               | Reads the library directly                                                  |
+| Built-in pipeline                               | Reads the library directly, plus the organization's skills                  |
 | External ACP agent declaring `{ skills: true }` | Full definitions ride `session/new` and `session/resume` as `_meta`         |
 | External ACP agent without the capability       | `buildFallbackSkillDisclosure` injected into the session, every body inline |
 | CLI harness                                     | Reads the delivered definitions back off the same wire protocol             |
 | Standalone CLI                                  | No client to send any: empty list, no `## Skills` section at all            |
+| Sealed org agent                                | None: no metadata, no disclosure, no `/slug` instructions, nothing offered  |
+| Extensible org agent                            | As any external ACP agent, from the member's own `skills` table only        |
 
 Both wire paths live on [`shared/agent-core/skills.ts`](../../../shared/agent-core/skills.ts).
 
@@ -275,6 +334,94 @@ response ([`harness-agent.ts:244`](../../../cli/src/acp/harness-agent.ts#L244)),
 The composer's slash menu merges skills with the agent's ACP commands
 ([`SlashItem`](../../../src/skills/use-slash-command.ts#L18)); commands insert their literal name,
 skills their display title.
+
+## The agent manages skills
+
+[`createSkillManagementTools`](../../../src/skills/skill-management-tools.ts) registers six tools beside
+the `skill` tool in `prepareAiRequestConfig`: `list_skills`, `get_skill` and `view_skill` read;
+`create_skill`, `update_skill` and `delete_skill` write. They share the `skill` tool's gate (a model that
+uses tools, outside minimal mode) and also need a `chatThreadId`, since the skill panel and the delete
+warning appear in a chat. Both built-in pipelines share them, so the Pi harness gets them too. External ACP
+agents and the CLI do not; `manage-skills` tells a model without the tools to send the user to Settings.
+
+### Writes
+
+- **Validate first.** Each write checks the slug, a taken name, a missing skill, a built-in
+  (`isContractSkillId`) and a no-op edit, and throws before anything changes.
+- **Create and update save at once**, through the DAL Settings uses, so slug rules, name uniqueness and the
+  contract lock hold unchanged. The result echoes the skill as read back from the database, with
+  `shownToUser` saying whether the panel could be opened. The user reviews afterwards, in the skill panel.
+- **One write at a time.** The name check and the write are separate queries and names are not unique in the
+  table, while a model may call several tools at once, so `serializedWrite` runs each create and update
+  (check and write together) after the previous one, and two calls cannot save one slug twice.
+- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id. The result lists the
+  skills that mention the old `/slug` (`stillMentionedBy`); they are not rewritten.
+- **Delete asks first.** [`requestSkillDelete`](../../../src/skills/request-skill-delete.ts) is the sibling
+  of the Mini App approval gate: a per-chat `skillDeleteQueue` on the chat session and a 2-minute deadline.
+  It settles `approved`, `denied`, `expired` or `unavailable`, and the model is told which (a "you
+  declined" about a warning the user never saw would be false). Stop settles it `unavailable`
+  (`cancelSkillDeletes`). After approval the tool re-reads the row and deletes nothing if it changed
+  meanwhile, so a version the user never saw is never removed. The delete is a soft delete that syncs.
+
+### The skill panel
+
+- **Opening.** `create_skill`, `update_skill` and `view_skill` raise `requestSkillView` on the chat store.
+  `useOpenRequestedSkillView` (mounted in `ChatUI`) invalidates the skills query, because the tool wrote
+  through the DAL and skipped the mutation's invalidation, then opens it once through `openCreateItem` and
+  clears the request. The request waits while the user has a form open there (another quick-create panel, or a
+  skill panel that reports unsaved edits through `setCreateItemDirty`), since opening would replace it, and
+  opens once they save, discard or close. A finished skill-tool row in the reasoning group raises the same request instead of
+  opening the raw output; a create or update row opens the saved slug, which after a rename is the new one,
+  read through `parseToolOutput` because the Pi harness wraps results in its `{ content, details }` envelope.
+- **Panel.** [`SkillDetailPanel`](../../../src/components/create-item/skill-detail-panel.tsx) is the
+  `skill-detail` kind of the route-preserving quick-create surface (`DetailPanelSurface` over the chat). It
+  renders the Skills screen's own `SkillDetail`: read-only, Edit and Delete in the ⋯ menu, the X to close.
+  Edit swaps in `SkillForm`, with the discard question on a dirty Cancel or X. The agent's tools pass the saved
+  row's id with the request, so a cached row that still holds the slug from before a rename is never shown in
+  its place; a request without one (a reasoning-group click) finds the skill by slug once the library has
+  refetched. Either way the panel then holds the id, so a rename made in the panel keeps showing it, and it
+  shows a spinner while the library refetches. What the user does here goes straight through
+  `useLibrarySkills`, as in Settings.
+- **Saving an edit.** `SkillForm` keeps the values it started from and passes `onSubmit` the fields that differ
+  from them, and every edit form (this panel, Settings and the quick-create panel) saves only those. The agent
+  can save a skill while the user has it open, and writing back the untouched fields would undo that change.
+
+### The delete warning
+
+`SkillDeletePrompt` (lazy, mounted by `ChatUI` for the head of the queue and keyed per entry) opens
+`ConfirmSkillDelete`, the question Settings asks: the dependents warning when other skills mention the skill,
+the plain delete question otherwise. Its title names the slug beside the label, since labels can repeat.
+Confirming is the approval; Cancel, Escape and the backdrop deny it.
+Its confirm button stays disabled for `deleteArmDelayMs` (500 ms), because answering one deletion opens the
+next in the same place and a double-click could otherwise confirm one the user never read.
+
+### Shared pieces
+
+- **Telemetry** reuses `skill_created`, `skill_edited` and `skill_deleted`.
+- **`manage-skills` is a contract skill** (`isContractSkillId`): it documents these tools, so the app must
+  be able to correct it, and the agent could otherwise rewrite its own rules. It is read-only in Settings,
+  the user may only toggle it, and the edit tools refuse it like any built-in. It owns its name: names are not
+  unique in the table and a reconcile insert skips the DAL's name check, so a user's own `manage-skills` row can
+  sit beside it. `selectOfferedSkillRows` drops that row, and the agent's tools resolve names through
+  `selectAgentManagedSkillRows`, where every built-in owns its name. Settings still lists both.
+
+## Organization skills
+
+An admin writes them on the server (`backend/src/org/skills.ts`); the app copies the enabled ones into
+the local-only `org_skills` table on each org resources fetch and never writes them anywhere else.
+[`getOrgSkills`](../../../src/dal/org-skills.ts) reads them and
+[`toLibrarySkill`](../../../src/skills/org-skills.ts) shapes each as a read-only skill row.
+
+Each surface merges them once: `prepareAiRequestConfig` in [`src/ai/fetch.ts`](../../../src/ai/fetch.ts)
+for the built-in pipeline and the composer through
+[`composerSkillRows`](../../../src/skills/composer-skill-rows.ts), both before
+`selectOfferedSkillRows`, and Settings → Skills, which lists them in their own section. Every merge
+goes through [`unshadowedOrgSkills`](../../../src/skills/org-skills.ts), which drops an org skill whose
+slug or exact display name one of the member's own skills has, a disabled or built-in one included.
+So the merged list never holds a slug, or an exact name, of the member's own. Two org skills can
+still share a name, whose `/Name` token then resolves to neither, and a longer org name can win a
+token's longest match, as between two of the member's own skills. The server refuses the shipped
+slugs and names outright.
 
 ## Managing skills in settings
 
@@ -316,7 +463,11 @@ IDs, skill IDs, account-derived hashes, or authored content.
   or the user: an Office row's `instruction` is the stub meant for older builds. Never import a
   manual from `src/office/skills/<format>.ts` statically in app code: that puts it back in the
   entry bundle.
+- An agent write to a skill always opens it in the skill panel (`requestSkillView`), and an agent delete never skips `requestSkillDelete`. A new write path for the agent does the same, or a model can change the user's library unseen.
 - Changing a default without bumping `defaultSkillsVersion` breaks multi-device convergence.
+- Organization skills reach the built-in agent only. The ACP and hosted paths read the member's
+  `getAllSkills`; merge org rows into a new path only through `unshadowedOrgSkills`, and never into
+  one that serves an external agent.
 
 ## Tests
 
@@ -330,7 +481,10 @@ bun test src/skills src/defaults/skills.test.ts shared/agent-core/skills.test.ts
 | `find-dependents.test.ts`                 | The reference scan                                     |
 | `display.test.ts`                         | Label fallback and ambiguity rules                     |
 | `skill-tool.test.ts`                      | The tool's resolution and error paths                  |
+| `skill-management-tools.test.ts`          | The agent's tools: validation, writes, delete confirm  |
+| `request-skill-delete.test.ts`            | The delete gate: settles once, per chat, expires       |
 | `skills-view-state.test.ts`               | The settings state machine                             |
-| `src/defaults/skills.test.ts`             | Version snapshot, contract-skill carve-out             |
+| `org-skills.test.ts`                      | Org skill rows, shadowing by slug and name             |
+| `src/defaults/skills.test.ts`             | Snapshot, contract carve-out, reserved slugs, names    |
 | `src/office/office-script-skills.test.ts` | Every example in the Office skills, run in the sandbox |
 | `shared/agent-core/skills.test.ts`        | Prompt builders, ACP wire format                       |

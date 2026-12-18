@@ -7,7 +7,7 @@ env:
 ---
 # A fresh install opens the setup wizard. This flow takes it twice from a clean app, the way a new user
 # would: first Local (no server, the user's own model), then Cloud (a waitlist account on the smoke
-# backend). Enterprise asks for a server address, which here would be the same backend as Cloud.
+# backend).
 #
 # Each retry block re-checks its own outcome. The simulator can drop a tap on a slow runner, and inputText
 # types anyway; eraseText stops a partial try doubling up. Maestro aims a tap with the hierarchy read
@@ -36,17 +36,16 @@ env:
           enabled: true
 - tapOn: Continue
 - extendedWaitUntil:
-    visible: Choose your setup
+    visible: Continue with email
     timeout: 60000
-- tapOn: Local
-- tapOn: Continue
+- tapOn: Use my own provider.*
 - extendedWaitUntil:
-    visible: Choose a provider to power your agents.
+    visible: How would you like to power your agent.*
     timeout: 60000
 - tapOn: Other provider
 - tapOn: Continue
 - extendedWaitUntil:
-    visible: Add a model
+    visible: Add a provider
     timeout: 60000
 - retry:
     maxRetries: 2
@@ -57,8 +56,7 @@ env:
       - eraseText
       - inputText: ${PROVIDER_URL}
       - assertVisible: ${PROVIDER_URL}
-# A fresh simulator shows a one-time keyboard tip with its own Continue button. Dismiss it here, where the
-# wizard has no Continue, so it cannot take a later wizard tap.
+# Dismiss the one-time keyboard tip before interacting with the model picker.
 - runFlow:
     when:
       visible: Speed up your typing.*
@@ -86,10 +84,7 @@ env:
 - extendedWaitUntil:
     visible: Test successful!.*
     timeout: 60000
-# The result pushes Add Model below the fold, under the wizard's Skip. Maestro taps where the element is
-# without scrolling, so that tap would land on Skip and leave setup without a model.
-- scroll
-- tapOn: Add Model
+- tapOn: Continue
 - extendedWaitUntil:
     visible: Add web search
     timeout: 60000
@@ -164,23 +159,8 @@ env:
           enabled: true
 - tapOn: Continue
 - extendedWaitUntil:
-    visible: Choose your setup
+    visible: Continue with email
     timeout: 60000
-- tapOn: Cloud \(Waitlist\)
-# The app stops waiting for the server after 5 s and shows "Couldn't reach Thunderbolt Cloud", with
-# Continue as the way to try again. A slow first request on a loaded runner can hit that, so tap again
-# only while the waitlist form is missing.
-- retry:
-    maxRetries: 3
-    commands:
-      - runFlow:
-          when:
-            notVisible: Want early access?
-          commands:
-            - tapOn: Continue
-      - extendedWaitUntil:
-          visible: Want early access?
-          timeout: 30000
 - waitForAnimationToEnd
 - retry:
     maxRetries: 2
@@ -198,6 +178,10 @@ env:
     visible: Check your email
     timeout: 120000
 - inputText: 12345678
+- extendedWaitUntil:
+    visible: Set up sync
+    timeout: 120000
+- tapOn: Close
 - extendedWaitUntil:
     visible: Connect Google
     timeout: 120000

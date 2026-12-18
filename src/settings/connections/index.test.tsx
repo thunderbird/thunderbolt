@@ -8,6 +8,7 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
+import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
@@ -32,6 +33,7 @@ import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { clearOAuthState, setOAuthState } from '@/lib/oauth-state'
 import { clearMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
+import { IntegrationOAuthRelayError } from '@/lib/integration-oauth-client'
 import { getProviderConnectionAttempt } from '@/lib/provider-connection-attempt'
 import {
   startProviderBrowserConnection,
@@ -46,8 +48,11 @@ import * as platform from '@/lib/platform'
 import * as chatgptAuth from '@/providers/chatgpt-auth'
 import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
+import { AuthProvider, SignInModalProvider } from '@/contexts'
+import { createMockAuthClient } from '@/test-utils/auth-client'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
+import { orgMcpServersTable } from '@/db/tables'
 
 /** A 401 shaped like the real transport error `isUnauthorizedError` recognizes. */
 const unauthorized = () => Object.assign(new Error('Unauthorized'), { code: 401 })
@@ -223,6 +228,67 @@ describe('ConnectionsPage list', () => {
     expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 1, deletedAt: null })
     triggerChange(['provider_connections', 'provider_connection_secrets'])
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
+  })
+
+  it('shows a connection disconnected from this device as off, keeps it enabled for other devices, and reconnects from its switch', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+    })
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Work account' }))
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Disconnect this device' })))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    finishDetailPanelClose()
+    expect(screen.queryByLabelText('API key')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
+    expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+  })
+
+  it('keeps a connection that was disabled before it was disconnected off when it reconnects', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+      enabled: false,
+    })
+    await disconnectProviderConnection(getDb(), id)
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    fireEvent.click(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' })))
+    fireEvent.change(await waitForElement(() => screen.queryByLabelText('API key')), {
+      target: { value: 'new-secret' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 0, connected: true })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
   })
 
   it.each(['add', 'existing'] as const)(
@@ -422,7 +488,7 @@ describe('ConnectionsPage list', () => {
   })
 
   it('consumes callback parameters without closing the restored aside or replaying an error', async () => {
-    setOAuthState({ provider: 'google', state: 'return-nonce', returnContext: '/chats/new' })
+    setOAuthState({ provider: 'microsoft', state: 'return-nonce', returnContext: '/chats/new' })
     const RouteProbe = () => {
       const location = useLocation()
       return <p data-testid="callback-state">{JSON.stringify({ path: location.pathname, ...location.state })}</p>
@@ -456,7 +522,7 @@ describe('ConnectionsPage list', () => {
     await act(async () => {
       await getClock().runAllAsync()
     })
-    expect(screen.getByRole('heading', { name: 'Google' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Microsoft' })).toBeVisible()
     expect(JSON.parse(screen.getByTestId('callback-state').textContent!)).toEqual({
       path: '/chats/new',
       connectionOAuthReturn: 'return-nonce',
@@ -617,7 +683,11 @@ describe('ConnectionsPage list', () => {
           path="/"
           element={
             <CreateItemProvider>
-              <ChatModelSetup />
+              <AuthProvider authClient={createMockAuthClient()}>
+                <SignInModalProvider>
+                  <ChatModelSetup />
+                </SignInModalProvider>
+              </AuthProvider>
               <LazyCreateItemHost />
             </CreateItemProvider>
           }
@@ -630,7 +700,7 @@ describe('ConnectionsPage list', () => {
       },
     )
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
       await getClock().runAllAsync()
     })
     expect(await waitForElement(() => screen.queryByRole('heading', { name: 'New Connection' }))).toBeVisible()
@@ -647,7 +717,7 @@ describe('ConnectionsPage list', () => {
       useLocalSettingsStore.setState({ cloudUrl: 'https://test-api.local/v1', localMode })
       renderWithReactivity(<ConnectionsPage />, { wrapper: McpProviderWrapper })
       expect(await waitForElement(() => screen.queryByRole('heading', { name: 'No connections yet' }))).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
       expect(screen.queryByRole('button', { name: 'Thunderbolt Search' })).toBeNull()
       for (const name of ['Google Productivity', 'Microsoft Productivity']) {
         expect(screen.getByRole('button', { name })).toBeVisible()
@@ -957,6 +1027,7 @@ describe('ConnectionsPage Add & Authorize', () => {
     })
 
     // The form is gone — no lingering needs-oauth UI to trigger a duplicate add.
+    finishDetailPanelClose()
     expect(screen.queryByPlaceholderText('http://localhost:8000/mcp/')).not.toBeInTheDocument()
   })
 })
@@ -1096,6 +1167,7 @@ describe('ConnectionsPage iroh add flow', () => {
 
     const created = await getAllMcpServers(db)
     expect(created).toHaveLength(1)
+    finishDetailPanelClose()
     expect(screen.queryByText('Add MCP Server')).not.toBeInTheDocument()
   })
 })
@@ -1446,6 +1518,24 @@ describe('ConnectionsPage tools refresh after reconnect', () => {
     expect(screen.queryByText('alpha_tool')).not.toBeInTheDocument()
   })
 
+  it('explains a refresh the OAuth relay could not serve instead of blaming the URL', async () => {
+    const serverId = await addLiveServer(
+      queuedCreateClient([
+        async () => fakeClient(['alpha_tool']),
+        async () => Promise.reject(new IntegrationOAuthRelayError('session-required')),
+      ]),
+    )
+
+    await act(async () => {
+      await getMcp().reconnectServer(serverId)
+      await getClock().runAllAsync()
+    })
+
+    await waitForElement(() => screen.queryByText(/requires Thunderbolt sign-in/))
+    expect(screen.queryByText(/Check the URL/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
+  })
+
   it('refetches tools after Retry connection restores a dropped server', async () => {
     const serverId = await addLiveServer(
       queuedCreateClient([
@@ -1518,5 +1608,99 @@ describe('ConnectionsPage add-form error labeling', () => {
     expect(screen.queryByText('Import failed')).not.toBeInTheDocument()
     expect(screen.queryByText('Authorization error')).not.toBeInTheDocument()
     expect(screen.queryByText(importMessage)).not.toBeInTheDocument()
+  })
+})
+
+describe('ConnectionsPage org MCP servers', () => {
+  beforeAll(async () => {
+    spyOn(console, 'error').mockImplementation(() => {})
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    mcpContextRef.current = null
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('shows an org server that answers 401 as a connection error with Retry, and no Authorize', async () => {
+    const url = 'https://docs.example.com/mcp'
+    await getDb().insert(orgMcpServersTable).values({ id: 'org-1', name: 'Docs', type: 'http', url, viaProxy: 0 })
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(unauthorized())),
+    })
+    await act(async () => {
+      await getMcp().addServer({
+        id: 'org-1',
+        name: 'Docs',
+        url,
+        type: 'http',
+        enabled: true,
+        org: { viaProxy: false },
+      })
+      await getClock().runAllAsync()
+    })
+    expect(await waitForElement(() => screen.queryByText('Organization'))).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Disable Docs' })).not.toBeInTheDocument()
+
+    await openServerDetail('Docs')
+    await waitForElement(() => screen.queryByText('The server rejected the credential.'))
+    expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Authorize' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Click Authorize to connect/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
+  })
+
+  it("blames the organization for a proxied org server's 403, and the server for a keyless one's", async () => {
+    const forbidden = () => Object.assign(new Error('Forbidden'), { code: 403 })
+    await getDb()
+      .insert(orgMcpServersTable)
+      .values([
+        { id: 'org-keyed', name: 'Keyed', type: 'http', url: 'https://keyed.example.com/mcp', viaProxy: 1 },
+        { id: 'org-open', name: 'Open', type: 'http', url: 'https://open.example.com/mcp', viaProxy: 0 },
+      ])
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(forbidden())),
+    })
+    await act(async () => {
+      for (const [id, name, viaProxy] of [
+        ['org-keyed', 'Keyed', true],
+        ['org-open', 'Open', false],
+      ] as const) {
+        await getMcp().addServer({
+          id,
+          name,
+          url: `https://${name.toLowerCase()}.example.com/mcp`,
+          type: 'http',
+          enabled: true,
+          org: { viaProxy },
+        })
+      }
+      await getClock().runAllAsync()
+    })
+
+    await openServerDetail('Keyed')
+    expect(
+      await waitForElement(() =>
+        screen.queryByText('Your organization turned this server off or removed your access to it.'),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('The server refused the connection.')).not.toBeInTheDocument()
+
+    await openServerDetail('Open')
+    expect(await waitForElement(() => screen.queryByText('The server refused the connection.'))).toBeInTheDocument()
+    expect(
+      screen.queryByText('Your organization turned this server off or removed your access to it.'),
+    ).not.toBeInTheDocument()
   })
 })

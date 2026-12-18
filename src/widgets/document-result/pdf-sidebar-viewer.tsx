@@ -7,7 +7,12 @@ import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { PreviewNotice } from '@/components/preview-notice'
 import { useHttpClient } from '@/contexts'
-import { maxPreviewCanvasPixels } from '@/files/pdf-limits'
+import {
+  maxPreviewAnnotations,
+  maxPreviewCanvasPixels,
+  maxPreviewTextChars,
+  maxPreviewTextItems,
+} from '@/files/pdf-limits'
 import { useFormatters } from '@/i18n/use-formatters'
 import { FileText, type LucideIcon, Presentation } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
@@ -161,10 +166,26 @@ type PreviewPagesProps = {
   initialPage?: number
 }
 
-/** The PDF's pages within {@link maxPreviewPages}, saying which ones when that is not all of them. */
+/**
+ * The PDF's pages within {@link maxPreviewPages}, saying which ones when that is not all of them, and saying so when a
+ * page is drawn without its text or link layer.
+ */
 const PreviewPages = ({ numPages: pageCount, initialPage }: PreviewPagesProps) => {
   const formatters = useFormatters()
+  const [pagesLeftOut, setPagesLeftOut] = useState<ReadonlySet<number>>(new Set())
+  const leaveOut = useCallback(
+    (pageNumber: number) =>
+      setPagesLeftOut((pages) => (pages.has(pageNumber) ? pages : new Set(pages).add(pageNumber))),
+    [],
+  )
   const pageNumbers = previewPageNumbers(pageCount, initialPage)
+  // Read from the pages shown now: a page from an earlier window may report after it is gone.
+  const layerLeftOut = pageNumbers.some((pageNumber) => pagesLeftOut.has(pageNumber))
+  const layerLimits = {
+    textItems: maxPreviewTextItems / pageNumbers.length,
+    textChars: maxPreviewTextChars / pageNumbers.length,
+    annotations: maxPreviewAnnotations / pageNumbers.length,
+  }
   // The notice's placeholders keep their names so its catalog entry and translations stay the same.
   const first = formatters.number(pageNumbers[0])
   const last = formatters.number(pageNumbers[pageNumbers.length - 1])
@@ -178,12 +199,21 @@ const PreviewPages = ({ numPages: pageCount, initialPage }: PreviewPagesProps) =
           </Trans>
         </p>
       )}
+      {layerLeftOut && (
+        <p className="mb-4 text-center text-sm text-muted-foreground">
+          <Trans>
+            Some pages have too much content to select text or open links here. Download the file to use them in full.
+          </Trans>
+        </p>
+      )}
       {pageNumbers.map((pageNumber) => (
         <div key={pageNumber} data-page-number={pageNumber}>
           <BoundedPdfPage
             pageNumber={pageNumber}
             width={500}
             maxPixels={maxPreviewCanvasPixels / pageNumbers.length}
+            layerLimits={layerLimits}
+            onLayerLeftOut={leaveOut}
             className="mb-4"
           />
         </div>

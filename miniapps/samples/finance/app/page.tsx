@@ -5,7 +5,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useEffect, useMemo, useState } from 'react'
-import { useThunderbolt, type ThunderboltTool } from '@thunderbolt/miniapp-sdk'
+import { defaultHostOrigin, exposedToHost, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
 import {
   buildProjection,
   defaultAssumptions,
@@ -33,39 +33,50 @@ const fields: { key: keyof Assumptions; label: string; step?: number }[] = [
  */
 const hostOrigin = process.env.NEXT_PUBLIC_THUNDERBOLT_HOST_ORIGIN
 
+/**
+ * Native WebMCP exposes a tool across origins only to the origins named here.
+ * `exposedToHost` leaves out a plain-http host, which WebMCP would refuse along
+ * with the whole registration; the bridge still offers the tool to it.
+ */
+const exposedTo = exposedToHost(hostOrigin ?? defaultHostOrigin)
+
 const Page = () => {
   const [assumptions, setAssumptions] = useState<Assumptions>(defaultAssumptions)
   const [selectedQuarter, setSelectedQuarter] = useState<string | null>(null)
   /**
-   * Tools the assistant can call in this app.
+   * The one tool the assistant can call in this app, registered through WebMCP.
    *
    * `set_assumption` alone is what makes goal-seek possible: the model changes an
    * input, reads the recomputed model back through `get_app_context`, and
    * iterates. Nothing here implements goal-seek — it falls out of write + read in
    * a loop, which is why one small tool is worth more than a big clever one.
    *
-   * Redefined every render on purpose: `execute` closes over `setAssumptions`, and
-   * the bridge resolves the tool list per call rather than snapshotting it.
+   * `useRegisterTool` registers it once and always runs this render's `execute`,
+   * so the closure over `assumptions` is never stale.
    */
-  const tools: ThunderboltTool[] = [
+  useRegisterTool(
     {
       name: 'set_assumption',
-      description:
-        'Change one input of the financial model and recompute the projection. Keys: growthRate (QoQ revenue growth, %), cogsRate (% of revenue), startingHeadcount, hiresPerQuarter, costPerEmployee (annual, in dollars). For what-if questions: set it, read the result, adjust.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          key: {
-            type: 'string',
-            enum: ['growthRate', 'cogsRate', 'startingHeadcount', 'hiresPerQuarter', 'costPerEmployee'],
-            description: 'Which assumption to change.',
+      naturalLanguageProperties: {
+        title: 'Change a model assumption',
+        description:
+          'Change one input of the financial model and recompute the projection. Keys: growthRate (QoQ revenue growth, %), cogsRate (% of revenue), startingHeadcount, hiresPerQuarter, costPerEmployee (annual, in dollars). For what-if questions: set it, read the result, adjust.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            key: {
+              type: 'string',
+              enum: ['growthRate', 'cogsRate', 'startingHeadcount', 'hiresPerQuarter', 'costPerEmployee'],
+              description: 'Which assumption to change.',
+            },
+            value: { type: 'number', description: 'The new value.' },
           },
-          value: { type: 'number', description: 'The new value.' },
+          required: ['key', 'value'],
         },
-        required: ['key', 'value'],
+        outputSchema: { type: 'string' },
+        // Mutates the user's model. Thunderbolt prompts before every call either way.
+        annotations: { readOnlyHint: false },
       },
-      // Mutates the user's model, so Thunderbolt prompts before every call.
-      annotations: { readOnlyHint: false, title: 'Change a model assumption' },
       execute: ({ key, value }: { key: keyof Assumptions; value: number }) => {
         if (!(key in defaultAssumptions)) {
           return `"${key}" is not an assumption in this model.`
@@ -82,7 +93,8 @@ const Page = () => {
         return `Set ${key} to ${value}. Q4 operating income is now ${formatCurrency(last.operatingIncome)} at a ${formatPercent(last.margin)} margin.`
       },
     },
-  ]
+    { exposedTo },
+  )
 
   /**
    * Describe the model on demand.
@@ -99,7 +111,7 @@ const Page = () => {
     selection: selectedQuarter ? rows.find((row) => row.quarter === selectedQuarter) : undefined,
   })
 
-  const { connected, hostContext } = useThunderbolt('Finance Model', tools, { hostOrigin, getContext })
+  const { connected, hostContext } = useThunderbolt('Finance Model', { hostOrigin, getContext })
 
   const rows = useMemo(() => buildProjection(assumptions), [assumptions])
 

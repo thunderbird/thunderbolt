@@ -45,7 +45,7 @@ whose slug comes from the ticket's title.
 In the fix job the dev servers reload the agent's edits outside its sandbox, so they run as the OS user `qa-dev`
 (`QA_BACKEND_USER` with `stack.sh start dev`). That user cannot write to the checkout: `stack.sh start` makes it
 the owner of `node_modules/.vite` and `public/@powersync`, and every server it runs gets `CACHE_DIR` in its own
-home, where Storybook's Vite plugin keeps its cache. The `qa` job in `ci.yml` starts this dev stack as another user,
+home, where Storybook's Vite plugin keeps its cache. The `qa-checks` job in `ci.yml` starts this dev stack as another user,
 loads both pages, runs the guard against it, stops it and fails on any `EACCES`, `EPERM` or "permission denied" in the stack log. It also runs
 when `vite.config.ts`, `scripts/copy-powersync-assets.ts`, `package.json` or `bun.lock` change, since a new plugin
 or version can write somewhere new. A step right after the start fails the job if a process of the job's
@@ -903,8 +903,8 @@ Every out dir must sit directly under the repo root: the specs import `../../../
 
 The scripts' tests and type check: `bun run test:qa` and `bunx tsc -p .github/qa`. The layout probe
 (`layout-probe.js`) has its own tests on static pages in `fixtures/layout/`:
-`bunx playwright test --config .github/qa/playwright.config.ts --project probe`. The `qa` job in `ci.yml` runs all
-three when a QA file changes.
+`bunx playwright test --config .github/qa/playwright.config.ts --project probe`. When a QA file changes, `ci.yml`
+runs all three: the tests as five parallel `qa-tests` runs, the other two in `qa-checks`.
 
 ## Native platforms
 
@@ -1115,8 +1115,8 @@ It signs in, then checks, each on its own row of the run summary:
 - a resize to 400px stops at the window's 500px minimum, `<html>` keeps `force-desktop`, and the layout probe finds
   nothing on the chat;
 - the app's own quit (`plugin:process|exit`, as the tray's Quit) and a new launch on the same profile keep the
-  account: the app shows the account menu again and holds the same session token. The chat is not checked. WebKitGTK
-  has no OPFS, so the Linux app keeps its database in memory and loses it on relaunch (THU-1365).
+  account and the chat: the app shows the account menu again, holds the same session token, lists the chat in Recents,
+  shows the reply when the chat is opened, and has no Onboarding Wizard dialog.
 
 A failed check fails the job, which `notify` sees, and leaves a screenshot in `qa-desktop-shell` with the
 driver and stack logs. Nothing is filed. Run it on Linux with the services up and the app built as in the job:
@@ -1128,15 +1128,29 @@ WKWebView driver, Windows would need its own runner and stack).
 
 ## Fake Google
 
-`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default: the account chooser, the token endpoint,
-userinfo, and exactly the Gmail and Calendar endpoints the app's tools call, with Google's JSON and error bodies. `stack.sh`
-always starts it, even with `QA_REAL_PROVIDERS=true`, and points the build (`VITE_GOOGLE_BASE_URL`) and the backend
-(`GOOGLE_BASE_URL`, plus a fake client id and secret) at it. The app honours either override only on a loopback host,
-so a build with a wrong value still talks to the real Google.
+`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default. The app connects Google through
+Google's Workspace MCP servers, so the fake is one of those too: the authorization server's metadata, the account
+chooser, the token endpoint and userinfo, plus Gmail, Calendar and Drive MCP servers at `/gmailmcp/mcp/v1`,
+`/calendarmcp/mcp/v1` and `/drivemcp/mcp/v1`, each with its protected-resource metadata. They expose the tools these
+journeys need, with Google's names and result shapes: Gmail's `search_threads`, `get_thread`, `get_message`,
+`list_labels` and `create_draft`; Calendar's `list_calendars`, `list_events` and `suggest_time`; and Drive's
+`search_files`, `get_file_metadata`, `read_file_content` and `create_file`. Google's real servers have more.
+`stack.sh` always starts it, even with `QA_REAL_PROVIDERS=true`. It points the build (`VITE_GOOGLE_BASE_URL`) and the
+backend (`GOOGLE_BASE_URL`, a fake client id and secret, and `GOOGLE_MCP_SERVICES=gmail,calendar,drive`) at it, and
+lets the backend proxy reach it (`TEST_PROXY_ALLOWED_HOSTS`). The build takes that one origin as Google's issuer, userinfo host and every product's MCP
+endpoint (`src/integrations/google-mcp/endpoints.ts`). The app honours either override only on a loopback host, so a
+build with a wrong value still talks to the real Google.
 Microsoft has the same loopback-only seam (`VITE_MICROSOFT_BASE_URL`, `MICROSOFT_BASE_URL`) but no fake yet.
 
 Connect it in Settings → Connections → Connect Google, then pick an account. Times are UTC and move with today:
-"Thursday" is the next Thursday. On a Thursday, the calendar tool's 7-day window cuts that day short.
+"Thursday" is the next Thursday. On a Thursday, `list_events`'s default 7-day window cuts that day short.
+`suggest_time` looks between 09:00 and 18:00 unless asked otherwise.
+
+Everyone but `empty` and `big` has the same Drive: a `Projects` folder, the `Acme workshop agenda` Doc for Jonas's
+Thursday workshop, a `Northstar term sheet v1 (draft).pdf` matching Camille's mail, a `Q3 budget` Sheet, a
+`Lisbon conference travel` Doc, a `Team photo.jpg` with no text, and a trashed `Old proposal (2025)`. `search_files`
+understands `title`, `fullText`, `mimeType`, `modifiedTime`, `parentId`, `starred` and `trashed` terms joined by `and`,
+and leaves trashed files out unless the query names `trashed`. `create_file` stores nothing.
 
 | Account (`@gmail.test`) | What it does                                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -1144,10 +1158,10 @@ Connect it in Settings → Connections → Connect Google, then pick an account.
 | `camille`               | 8 emails from the last two days, 6 unread                                                                    |
 | `expired`               | Tokens say `expires_in: 1`, so every call refreshes first                                                    |
 | `revoked`               | Refreshing fails with `invalid_grant`                                                                        |
-| `no-calendar-api`       | Calendar answers 403 `accessNotConfigured`; Gmail works                                                      |
-| `no-calendar-scope`     | Consent drops the calendar scope; Calendar answers 403 `insufficientPermissions`                             |
-| `empty`                 | Empty inbox and calendar                                                                                     |
-| `big`                   | 1,200 emails and 80 events in the next 7 days, over the tool's 50                                            |
+| `no-calendar-api`       | The Calendar MCP server answers 403 `accessNotConfigured`; Gmail works                                       |
+| `no-calendar-scope`     | Consent drops the calendar scopes; Calendar answers 403 `insufficient_scope`, and Settings asks to reconnect |
+| `empty`                 | Empty inbox, calendar and Drive                                                                              |
+| `big`                   | 1,200 emails and 300 Drive files (searches return at most 50 and 100 a page), 80 events in the next 7 days   |
 
 The four failure accounts get Jonas's calendars and Camille's inbox. Codes and tokens live in the fake's memory, so
 restarting the stack disconnects Google.
@@ -1471,18 +1485,18 @@ Never run on GitHub (only locally, or read in the action's code):
   GitHub, as `qa-test`, those three passed and `bun run test:5x` failed on its snapshot tests. With the `.snap`
   files opened and `post-pr-metrics.test.js` writing under the temp dir, the full gate (`fix.ts gate` on a patch
   touching `src/`, `shared/`, `backend/` and `cli/`, then every `prChecks` command) passed as `qa-test` in an
-  Ubuntu 24.04 container with Bun 1.4.4. CI's `qa` job runs a snapshot test as a second user through `checkTests` and
+  Ubuntu 24.04 container with Bun 1.4.4. CI's `qa-tests` job runs a snapshot test as a second user through `checkTests` and
   `runGate`. No weekly run has passed the gate on GitHub yet. A check that writes anywhere else in the checkout, or
   needs more than `PATH` and `CI`, would fail every task's gate. A suite with an order-dependent failure on `main` fails
   the gate on the seeds that order it badly, and that ticket waits for a later run;
 - the narrow `sudo` stop of the `qa-backend` backend in the real-AI legs. That copy also proved the `ss` port check, the
   lock and the stop of the fix job's dev stack as `qa-dev`. Its start failed in the first fix jobs on GitHub because
-  Storybook's cache sat under `node_modules/.cache`, so the `qa` job in `ci.yml` now checks the start as `qa-dev`;
+  Storybook's cache sat under `node_modules/.cache`, so the `qa-checks` job in `ci.yml` now checks the start as `qa-dev`;
 - the `desktop-shell` job. `desktop.ts` ran in an Ubuntu 24.04 container on aarch64 with the job's packages and
   build. On main the preview check and the quit-and-reopen check failed and the other five passed. With `blob:` added
-  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main. The
-  database is still in memory there, so the quit-and-reopen check no longer looks for the chat. No run so far has gone
-  through the setup wizard, which is how the lane now signs in.
+  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main, and
+  THU-1365 has kept the Linux database in IndexedDB, so the quit-and-reopen check looks for the chat again. Local runs of that build
+  have since signed in through the setup wizard and passed the relaunch check; no GitHub run has yet.
 
 Also:
 
@@ -1514,8 +1528,8 @@ Also:
   keep provider keys from the job's user. Their `ai-reported-failure` findings are noise for the judge.
 - The layout check on iOS and Android is the web probe injected into the QA build. The Maestro tree has no stacking
   order and leaves out unlabelled boxes, so a defect the probe cannot see is left to the screenshot and the `visual`
-  finding. One rule runs on the tree, on Android only: the WebView there keeps its full height with the keyboard up,
-  so the probe never sees the keyboard, and the gate and the replay report `behind-keyboard` when Gboard's
+  finding. One rule runs on the tree, on Android only: the web probe cannot reliably measure the keyboard,
+  so the gate and the replay report `behind-keyboard` when Gboard's
   `keyboard_holder` overlaps the focused field of the app's window by at least 4 units on both axes. Like the probe,
   the gate shows each such line once per app launch. The keyboard is drawn over
   everything, so that rule needs no stacking order. Another keyboard app would go unseen.

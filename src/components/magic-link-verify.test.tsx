@@ -154,11 +154,11 @@ describe('MagicLinkVerify', () => {
   })
 
   describe('successful verification', () => {
-    it('shows success state on successful verification', async () => {
+    it('leaves verification without displaying a second success screen', async () => {
       renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
     })
 
     it('calls signIn.emailOtp with the exact email and code, without inventing a challenge header', async () => {
@@ -189,14 +189,13 @@ describe('MagicLinkVerify', () => {
       expect(call.fetchOptions.headers).toHaveProperty('X-Client-Platform')
     })
 
-    it('navigates to home on continue click', async () => {
+    it('navigates home immediately after verification', async () => {
       const { getLastPathname } = renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
 
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      fireEvent.click(continueButton)
+      expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 
       expect(getLastPathname()).toBe('/')
     })
@@ -205,7 +204,7 @@ describe('MagicLinkVerify', () => {
       renderComponent('user@example.com', '123456')
       await waitForStateChange()
 
-      expect(screen.getByText('Welcome!')).toBeInTheDocument()
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
       expect(mockRefetchSession).toHaveBeenCalled()
     })
   })
@@ -308,13 +307,6 @@ describe('MagicLinkVerify', () => {
       await waitForStateChange()
 
       expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
-    })
-
-    it('shows continue button after success', async () => {
-      renderComponent('user@example.com', '123456')
-      await waitForStateChange()
-
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
     })
   })
 

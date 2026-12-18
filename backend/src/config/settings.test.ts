@@ -5,6 +5,8 @@
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { testSecretsEncryptionKey } from '@/test-utils/settings'
 import {
   clearSettingsCache,
   getAdminApiUrlProblem,
@@ -209,6 +211,44 @@ describe('Config Settings', () => {
     it('ignores a GOOGLE_BASE_URL on any other host', () => {
       process.env.GOOGLE_BASE_URL = 'https://evil.example'
       expect(getSettings().googleBaseUrl).toBe('https://oauth2.googleapis.com')
+    })
+  })
+
+  describe('Google MCP products', () => {
+    let savedEnv: string | undefined
+
+    beforeEach(() => {
+      savedEnv = process.env.GOOGLE_MCP_SERVICES
+      clearSettingsCache()
+    })
+
+    afterEach(() => {
+      if (savedEnv === undefined) {
+        delete process.env.GOOGLE_MCP_SERVICES
+      } else {
+        process.env.GOOGLE_MCP_SERVICES = savedEnv
+      }
+      clearSettingsCache()
+    })
+
+    it('connects mail and calendar when unset', () => {
+      delete process.env.GOOGLE_MCP_SERVICES
+      expect(getSettings().googleMcpServices).toEqual(['gmail', 'calendar'])
+    })
+
+    it('connects no product when set to an empty value', () => {
+      process.env.GOOGLE_MCP_SERVICES = ''
+      expect(getSettings().googleMcpServices).toEqual([])
+    })
+
+    it('reads the listed products', () => {
+      process.env.GOOGLE_MCP_SERVICES = 'gmail, Drive,sheets'
+      expect(getSettings().googleMcpServices).toEqual(['gmail', 'drive', 'sheets'])
+    })
+
+    it('fails startup on a product the app does not know', () => {
+      process.env.GOOGLE_MCP_SERVICES = 'gmail,chat'
+      expect(() => getSettings()).toThrow()
     })
   })
 
@@ -1670,5 +1710,48 @@ describe('Hosted agent settings', () => {
   it('refuses to start on an AGENT_MAX_STEPS past that', () => {
     process.env.AGENT_MAX_STEPS = String(maxAgentSteps + 1)
     expect(() => getSettings()).toThrow(`AGENT_MAX_STEPS must be at most ${maxAgentSteps}`)
+  })
+
+  describe('the secrets keys', () => {
+    afterEach(() => {
+      process.env.SECRETS_ENCRYPTION_KEY = testSecretsEncryptionKey
+      delete process.env.SECRETS_DECRYPTION_KEYS
+      clearSettingsCache()
+    })
+
+    const setEnv = (name: 'SECRETS_ENCRYPTION_KEY' | 'SECRETS_DECRYPTION_KEYS', value: string | undefined) => {
+      if (value === undefined) {
+        delete process.env[name]
+      } else {
+        process.env[name] = value
+      }
+      clearSettingsCache()
+    }
+
+    it('requires SECRETS_ENCRYPTION_KEY and says how to generate one', () => {
+      setEnv('SECRETS_ENCRYPTION_KEY', undefined)
+      expect(() => getSettings()).toThrow('SECRETS_ENCRYPTION_KEY must be base64 of exactly 32 random bytes')
+      expect(() => getSettings()).toThrow('openssl rand -base64 32')
+    })
+
+    it.each(['not base64!', randomBytes(16).toString('base64'), randomBytes(64).toString('base64'), ''])(
+      'refuses a SECRETS_ENCRYPTION_KEY that is not 32 base64 bytes (%#)',
+      (value) => {
+        setEnv('SECRETS_ENCRYPTION_KEY', value)
+        expect(() => getSettings()).toThrow('SECRETS_ENCRYPTION_KEY must be base64 of exactly 32 random bytes')
+      },
+    )
+
+    it('takes a comma-separated list of retired keys, and none by default', () => {
+      expect(getSettings().secretsDecryptionKeys).toEqual([])
+      const [first, second] = [randomBytes(32).toString('base64'), randomBytes(32).toString('base64')]
+      setEnv('SECRETS_DECRYPTION_KEYS', `${first}, ${second},`)
+      expect(getSettings().secretsDecryptionKeys).toEqual([first, second])
+    })
+
+    it('refuses a SECRETS_DECRYPTION_KEYS entry that is not 32 base64 bytes', () => {
+      setEnv('SECRETS_DECRYPTION_KEYS', `${randomBytes(32).toString('base64')},short`)
+      expect(() => getSettings()).toThrow('SECRETS_DECRYPTION_KEYS must be base64 of exactly 32 random bytes')
+    })
   })
 })

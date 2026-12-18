@@ -10,7 +10,7 @@ The Model Context Protocol (MCP) is an open standard for exposing tools to an AI
 
 ### Adding a server
 
-**Settings → Connections → New Connection.**
+**Settings → Connections → New Connection** (on an empty list, **Add connection**).
 
 | Field                     | Notes                                                                                            |
 | ------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -98,7 +98,9 @@ A disabled server is not connected and its tools are not offered. Deleting a ser
 
 ### Where server settings are stored
 
-MCP servers and their credentials stay on the device that added them. They do **not** sync to your other devices, because a credential is exactly the kind of thing that should not be copied around by a sync service, and a server entry without its credential would not connect anyway. Add the server again on each device, or move it in a backup export, which does include both. Deleting your account erases them along with the rest of the local data. Signing out offers to keep or delete that data, and only the delete choice removes them. Having the device revoked removes them the next time that device connects.
+MCP servers you add and their credentials stay on the device that added them. They do **not** sync to your other devices, because a credential is exactly the kind of thing that should not be copied around by a sync service, and a server entry without its credential would not connect anyway. Add the server again on each device, or move it in a backup export, which does include both. Deleting your account erases them along with the rest of the local data. Signing out offers to keep or delete that data, and only the delete choice removes them. Having the device revoked removes them the next time that device connects.
+
+Servers your admin adds for the organization work differently. They appear on every device you sign in on, marked **Organization**. You can't edit or turn them off, they aren't part of a backup export, and their keys never reach your devices.
 
 ## External agents
 
@@ -110,7 +112,7 @@ An external agent brings its own model, so the model picker is hidden while one 
 
 ### Where agents come from
 
-The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The two headings only appear when you have both kinds.
+The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**, and the agents your organization's admin shares with you appear under **Organization agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The headings only appear when you have more than one kind.
 
 ### Adding your own
 
@@ -159,19 +161,25 @@ Whoever runs the backend decides which agents are available at all.
 | `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the New Agent action in Settings and in the chat's agent menu                                                       |
 | `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in assistant from the list entirely                                                                      |
 
+An organization's admin can also turn off personal agents, which hides **New Agent** the same way,
+and turn off the built-in assistant. Agents the organization gives your groups appear under
+**Organization agents** and can't be edited.
+
 If the list cannot be fetched while you are offline, the agents you already had stay in place.
 
 ## Account integrations
 
 The Connections screen also lists three ready-made integrations.
 
-| Provider    | What it adds                                                         |
-| ----------- | -------------------------------------------------------------------- |
-| Thunderbolt | Web search and fetching the contents of a public page. On by default |
-| Google      | Gmail inbox check, search and read, draft creation, Google Calendar  |
-| Microsoft   | Outlook messages, OneDrive file search and file contents             |
+| Provider    | What it adds                                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Thunderbolt | Web search and fetching the contents of a public page. On by default                                                        |
+| Google      | Gmail and Google Calendar by default, plus Drive, Docs and Sheets where your server offers them, through Google's own tools |
+| Microsoft   | Outlook messages, OneDrive file search and file contents                                                                    |
 
-Web search and page fetching need `EXA_API_KEY` on the server. Without it the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", while a page fetch returns only a generic server error. Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`). Disconnecting an integration removes the stored authorization. Google mail access stops at drafting: the assistant can create a draft, but cannot send one. Microsoft access is read-only.
+Web search and page fetching need the deployment's Exa connection, imported from `EXA_API_KEY` at the first server start that sees it and turned on under **Admin → Connections**. Without it, or with it off, the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", and a page fetch fails with a 503 "Fetch content service is not configured". Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`); `GOOGLE_MCP_SERVICES` chooses which Google products are offered. Disconnecting an integration removes the stored authorization. Microsoft access is read-only.
+
+Google's tools come from Google itself, so what the assistant can do is up to Google and can change without an app update. Connecting asks for broad access: reading, organizing and drafting mail (which Google's permission also allows sending), and reading and changing calendar events. Where your server offers Drive, Docs or Sheets, it also asks to read all your Drive files and to manage the files the app creates; Docs adds reading and changing all your documents, and Sheets all your spreadsheets. If an earlier version of the app connected your account, the Google entry shows **Reconnect** until you grant the wider access; until then some tools fail.
 
 ## What a connection can and cannot reach
 
@@ -199,4 +207,4 @@ Peer-to-peer connections are encrypted end to end between the app and the bridge
 | Bridge URL stopped working after a restart                  | The loopback bridge mints a new token each run. Copy the new URL                            |
 | Bridge refuses the app                                      | Run the `thunderbolt iroh allow` command shown in the add form                              |
 | Paired bridge stopped connecting after a device was removed | The bridge's own identity was revoked. Remove it in **Settings → Devices**, then pair again |
-| No **New Agent** button                                     | Your deployment set `ALLOW_CUSTOM_AGENTS` to `false`                                        |
+| No **New Agent** button                                     | `ALLOW_CUSTOM_AGENTS` is `false`, or your organization turned off personal agents           |

@@ -97,7 +97,7 @@ order:
 1. **Seed the session atom from the cache, synchronously.** `hydrateSessionFromCache`
    ([auth-context.tsx:70](../../../src/contexts/auth-context.tsx)) writes the cached payload into
    `client.$store.atoms.session` at construction, and no-ops without a stored token. Otherwise an offline
-   boot fails `/get-session` and the gate sends a signed-in user to `/waitlist` (THU-580). `useAuthQuery`
+   boot fails `/get-session` and the gate sends a signed-in user to `/sign-in` (THU-580). `useAuthQuery`
    keeps non-null `data` across non-401 errors, so the seed survives until the first successful refetch.
    The same cache also tells `local-data-owner.ts` which account the session belongs to (THU-963). Boot
    binds the open slot to the cached account before PowerSync connects (`openLocalData`, with the same
@@ -206,8 +206,9 @@ not substituted for it. Rules: [AGENTS.md § App version gate](../../../AGENTS.m
 
 `LogoutModal` ([logout-modal.tsx:42-62](../../../src/components/logout-modal.tsx)) calls
 `authClient.signOut()`, then `clearLocalData({ clearDatabase })` with the user's keep-or-delete choice,
-then replaces the location (`/signed-out` in SSO mode, a plain reload otherwise). Both steps log and
-continue on failure, since a sign-out that cannot reach the server must still clear the device.
+then replaces the location (`/signed-out` in SSO mode, `/` in local mode, `/sign-in` otherwise). A failed or unconfirmed server
+sign-out keeps the session and local data in place and offers a retry. After a confirmed sign-out, a local
+cleanup error is logged and navigation still completes.
 
 ## Where the code lives
 

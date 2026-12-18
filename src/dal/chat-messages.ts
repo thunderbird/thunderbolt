@@ -6,7 +6,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { isInsertConflictError } from '../lib/sqlite-errors'
 import { chatMessagesTable } from '../db/tables'
-import type { ChatMessage, ThunderboltUIMessage, UIMessageMetadata } from '../types'
+import type { ChatMessage, DrizzleQueryWithPromise, ThunderboltUIMessage, UIMessageMetadata } from '../types'
 import { convertUIMessageToDbChatMessage } from '../lib/utils'
 import { getChatThread, updateChatThread } from './chat-threads'
 
@@ -33,14 +33,16 @@ export const getMessageCache = async (
     .get()
 
 /**
- * Gets all chat messages for a specific thread (excluding soft-deleted)
+ * Gets all chat messages for a specific thread (excluding soft-deleted).
+ * Returns the query so callers can await it or watch it with `toCompilableQuery`.
  */
-export const getChatMessages = async (db: AnyDrizzleDatabase, threadId: string): Promise<ChatMessage[]> => {
-  return (await db
+export const getChatMessages = (db: AnyDrizzleDatabase, threadId: string) => {
+  const query = db
     .select()
     .from(chatMessagesTable)
     .where(and(eq(chatMessagesTable.chatThreadId, threadId), isNull(chatMessagesTable.deletedAt)))
-    .orderBy(chatMessagesTable.id)) as ChatMessage[]
+    .orderBy(chatMessagesTable.id)
+  return query as typeof query & DrizzleQueryWithPromise<ChatMessage>
 }
 
 /**

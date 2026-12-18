@@ -26,10 +26,11 @@ const createCompressPdfWorker = (): CompressPdfWorker =>
  * PDFs, a no-op for already-optimized or image-dominated ones (pdf-lib does not
  * recompress embedded images). Returns the smaller blob or `null` when the
  * re-save isn't smaller, so the caller keeps the original. Text, fonts, and
- * images are preserved exactly.
+ * images are preserved exactly. A digitally signed PDF also returns `null`,
+ * since re-saving it would break the signature.
  *
- * pdf-lib inflates each stream in one step with no limit on its output, so a few MB of PDF can hold minutes of work. It
- * runs in a worker of its own, stopped past {@link compressPdfTimeoutMs}, and the attempt then fails.
+ * pdf-lib runs in a worker of its own. A worker still busy after {@link compressPdfTimeoutMs} is stopped, and the
+ * attempt fails.
  */
 export const compressPdf = async (
   blob: Blob,

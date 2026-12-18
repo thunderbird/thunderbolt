@@ -17,6 +17,8 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { isTokenFresh } from '@/integrations/oauth-credentials'
 import { credentialDestination } from '@/lib/credential-destination'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
+import { backendOAuthRelay, type OAuthRelay } from './oauth-relay'
+import { findPreregisteredClient } from './preregistered-clients'
 
 /**
  * Thrown when an MCP OAuth token can no longer be refreshed (refresh token
@@ -88,8 +90,10 @@ const tokenRefreshInFlight = new Map<
  * `url` is used. The refresh request sends the RFC 8707 `resource` pinned during
  * authorization, or `url` for older credentials that have none. A rejected refresh
  * token or client (`credentialRejectedCodes`) surfaces as `McpOAuthNeedsReauthError`
- * so the UI can prompt a clean re-authorization. `refreshAuthorization` is injectable
- * for tests.
+ * so the UI can prompt a clean re-authorization. A pre-registered client's credential
+ * (one carrying `oauthRelayUrl`) refreshes through that backend relay, which holds the
+ * client secret; the relay reports a rejected grant as `InvalidGrantError`. `refreshAuthorization`
+ * and `relay` are injectable for tests.
  */
 export const ensureValidMcpOAuthToken = (
   db: AnyDrizzleDatabase,
@@ -97,6 +101,7 @@ export const ensureValidMcpOAuthToken = (
   url: string,
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn = sdkRefreshAuthorization,
+  relay: OAuthRelay = backendOAuthRelay,
 ): Promise<string> => {
   const signal = getIdentitySignal()
   const key = `${serverId} ${credentialDestination(url) ?? url}`
@@ -108,7 +113,7 @@ export const ensureValidMcpOAuthToken = (
   // is retried rather than replaying a poisoned promise.
   const promise = navigator.locks
     .request(`mcp-oauth:${serverId}`, { signal }, () =>
-      resolveValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, signal),
+      resolveValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, relay, signal),
     )
     .finally(() => {
       if (tokenRefreshInFlight.get(key)?.promise === promise) {
@@ -125,6 +130,7 @@ const resolveValidMcpOAuthToken = async (
   url: string,
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn,
+  relay: OAuthRelay,
   signal: AbortSignal,
 ): Promise<string> => {
   signal.throwIfAborted()
@@ -146,9 +152,22 @@ const resolveValidMcpOAuthToken = async (
   }
 
   const resource = cred.resource ? new URL(cred.resource) : resourceUrlFromServerUrl(url)
+  const preregistered = findPreregisteredClient(issuer, url)
+  const relayRoute =
+    preregistered && cred.oauthRelayUrl
+      ? { provider: preregistered.relayProvider, relayUrl: cred.oauthRelayUrl }
+      : undefined
+  // A pre-registered client refreshes only through its relay, which holds the secret, and a relay
+  // credential only for a server that client is meant for. Neither half alone can refresh.
+  if (!relayRoute && (preregistered || cred.oauthRelayUrl)) {
+    throw new McpOAuthNeedsReauthError(serverId)
+  }
 
   const tokens = await (async () => {
     try {
+      if (relayRoute) {
+        return await relay.refresh(relayRoute.relayUrl, relayRoute.provider, refreshToken, signal)
+      }
       return await refreshAuthorization(issuer, {
         metadata: buildMetadata(issuer, tokenEndpoint, cred.tokenEndpointAuthMethod),
         clientInformation: {

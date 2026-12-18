@@ -20,6 +20,7 @@ import { BrowserRouter } from 'react-router'
 import { useChatStore } from '@/chats/chat-store'
 import { setPendingPrompt, usePendingPromptStore } from '@/chats/pending-prompt-store'
 import { useAcpSessionStore } from '@/acp/session-state-store'
+import { useAgentCommandsStore } from '@/acp/agent-commands-store'
 import { sessionConfigKey } from '@/acp/session-config-store'
 import { useConfigStore } from '@/api/config-store'
 import { CreateItemProvider } from '@/components/create-item/context'
@@ -27,6 +28,8 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { ContentViewProvider } from '@/content-view/context'
 import { ActiveContentView } from '@/content-view/active-content-view'
 import { getClock } from '@/testing-library'
+import { getDb } from '@/db/database'
+import { orgPoliciesTable } from '@/db/tables'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { builtInAgent } from '@/defaults/agents'
 import { defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
@@ -43,6 +46,9 @@ import { ChatPromptInput, type ChatPromptInputRef } from './chat-prompt-input'
 import type { ImageSupportCheck } from './use-image-support-check'
 // The fake clock cannot wait for cold module I/O; browser coverage exercises the first lazy load.
 import '@/components/context-usage/compaction-summary-content'
+
+/** The context button is named "Context usage", or "<percent> of context used" once usage shows. */
+const contextUsageName = /^(Context usage|\S+ of context used)$/
 
 // The real blob store uses IndexedDB, which isn't available in the test env.
 // Back it with an in-memory Map so the attach path (put → chip render) works.
@@ -145,6 +151,13 @@ const setupStore = (
   })
 
   return { mockModel, mockChatInstance, mockUseChat }
+}
+
+/** Fill of the context-usage ring, read from its progress circle (the indicator shows no number). */
+const contextRingPercent = () => {
+  const ring = screen.getByRole('button', { name: contextUsageName }).querySelectorAll('circle')[1]
+  const circumference = 2 * Math.PI * Number(ring.getAttribute('r'))
+  return Math.round((1 - Number(ring.getAttribute('stroke-dashoffset')) / circumference) * 100)
 }
 
 describe('ChatPromptInput', () => {
@@ -278,7 +291,7 @@ describe('ChatPromptInput', () => {
         expect(screen.queryByLabelText('Add a skill')).toBeNull()
         expect(pinnedQuery).not.toHaveBeenCalled()
         expect(input).toHaveValue('Next')
-        expect(screen.getByRole('button', { name: 'Context usage' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: contextUsageName })).toBeInTheDocument()
 
         mockChatInstance.messages.length = 0
         fireEvent.change(input, { target: { value: '' } })
@@ -444,7 +457,7 @@ describe('ChatPromptInput', () => {
           <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
           { wrapper: TestWrapper },
         )
-        const trigger = screen.getByRole('button', { name: 'Context usage' })
+        const trigger = screen.getByRole('button', { name: contextUsageName })
         expect(trigger.textContent).toBe('')
         fireEvent.click(trigger)
         expect(screen.queryByLabelText('Compaction instructions (optional)') !== null).toBe(inputHint !== undefined)
@@ -474,7 +487,7 @@ describe('ChatPromptInput', () => {
         />,
         { wrapper: TestWrapper },
       )
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
     })
 
     it('uses matching persisted usage until live session usage arrives and clears it for a replacement session', () => {
@@ -495,7 +508,7 @@ describe('ChatPromptInput', () => {
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
         { wrapper: TestWrapper },
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('10%')
+      expect(contextRingPercent()).toBe(10)
       const key = sessionConfigKey(remoteAcpAgent.id, 'thread-1')
       act(() =>
         useAcpSessionStore.getState().set(
@@ -508,15 +521,15 @@ describe('ChatPromptInput', () => {
           {},
         ),
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('30%')
+      expect(contextRingPercent()).toBe(30)
       act(() => useAcpSessionStore.getState().set(key, { sessionId: 'acp-2', commands: [] }, {}))
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
       act(() => useAcpSessionStore.setState({ sessions: new Map(), owners: new Map() }))
       messages[0].metadata!.acpContextUsage!.agentId = 'another-agent'
       rerender(
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
       )
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
     })
 
     it('leaves token limits to the external agent rather than blocking a normal send', async () => {
@@ -570,7 +583,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      const contextTrigger = screen.getByRole('button', { name: 'Context usage' })
+      const contextTrigger = screen.getByRole('button', { name: contextUsageName })
       fireEvent.click(contextTrigger)
       await act(async () => {
         fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'View summary' }))
@@ -631,7 +644,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      expect(screen.getByRole('button', { name: 'Context usage' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: contextUsageName })).toBeInTheDocument()
     })
 
     it('should show context usage indicator on desktop', () => {
@@ -646,7 +659,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      expect(screen.getByText('50%')).toBeInTheDocument()
+      expect(contextRingPercent()).toBe(50)
     })
   })
 
@@ -783,6 +796,7 @@ describe('ChatPromptInput', () => {
     const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
       skills: [chipSkill],
       isLoading: false,
+      isFetching: false,
       createSkill: async () => chipSkill,
       updateSkill: async () => undefined,
       softDeleteSkill: async () => undefined,
@@ -902,10 +916,187 @@ describe('ChatPromptInput', () => {
     })
   })
 
+  describe('organization skills', () => {
+    const orgSkill = {
+      id: 'org-skill-1',
+      name: 'release-notes',
+      label: 'Release notes',
+      description: 'Drafts release notes.',
+      instruction: 'Group the changes by area.',
+      enabled: 1,
+      pinnedOrder: null,
+      deletedAt: null,
+      defaultHash: null,
+      userId: null,
+    }
+    const fakeUseOrgSkills: typeof import('@/skills/use-skills').useOrgSkills = () => ({
+      orgSkills: [orgSkill],
+      orgSkillIds: new Set([orgSkill.id]),
+      isLoading: false,
+    })
+
+    const personalSkill = { ...orgSkill, id: 'mine-1', name: 'release-plan', label: 'Release plan' }
+    const libraryOf =
+      (skills: (typeof orgSkill)[]): typeof import('@/skills/use-skills').useLibrarySkills =>
+      () => ({
+        skills,
+        isLoading: false,
+        isFetching: false,
+        createSkill: async () => personalSkill,
+        updateSkill: async () => undefined,
+        softDeleteSkill: async () => undefined,
+      })
+
+    const renderWith = (
+      session: Parameters<ReturnType<typeof useChatStore.getState>['updateSession']>[1],
+      text: string,
+      personal = [personalSkill],
+    ) => {
+      const { mockUseChat } = setupStore()
+      useChatStore.getState().updateSession('thread-1', session)
+      const ref = createRef<ChatPromptInputRef>()
+      render(
+        <ChatPromptInput
+          ref={ref}
+          useChat={mockUseChat}
+          useIsMobile={createMockUseIsMobile()}
+          useLibrarySkills={libraryOf(personal)}
+          useOrgSkills={fakeUseOrgSkills}
+          useWarmAcpCommands={noWarmUp}
+        />,
+        { wrapper: TestWrapper },
+      )
+      act(() => {
+        ref.current?.setInput(text)
+      })
+      const textarea = screen.getByRole('textbox')
+      if (!(textarea instanceof HTMLTextAreaElement)) {
+        throw new Error('Expected the composer textarea')
+      }
+      textarea.setSelectionRange(text.length, text.length)
+      fireEvent.select(textarea)
+    }
+
+    it('offers one, badged, to the built-in agent only', () => {
+      renderWith({}, '/rel')
+      const option = screen.getByRole('option', { name: /Release notes/ })
+      expect(within(option).getByText('Organization')).toBeInTheDocument()
+      expect(within(screen.getByRole('option', { name: /Release plan/ })).queryByText('Organization')).toBeNull()
+      cleanup()
+      resetStore()
+
+      // The member's own match keeps the menu open, so the org row's absence is the agent's doing.
+      renderWith({ selectedAgent: remoteAcpAgent }, '/rel')
+      expect(screen.getByRole('option', { name: /Release plan/ })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /Release notes/ })).toBeNull()
+    })
+
+    // The member's enabled map has no org id, which reads as enabled: never a disabled token that links to an edit.
+    it('highlights its token as enabled', () => {
+      renderWith({}, '/Release notes now')
+      expect(document.querySelector('.skill-token')).toHaveClass('text-muted-foreground')
+    })
+
+    it("keeps the member's own skill when an org skill has its name", async () => {
+      renderWith({}, '/Release notes now', [{ ...personalSkill, name: 'my-notes', label: 'Release notes' }])
+      expect(screen.queryByRole('listbox')).toBeNull()
+      await act(async () => {
+        fireEvent.submit(document.querySelector('form')!)
+      })
+      const sent = useChatStore.getState().sessions.get('thread-1')!.chatInstance.sendMessage as ReturnType<typeof mock>
+      expect(sent.mock.calls[0][0].parts[0].text).toBe('/my-notes now')
+    })
+  })
+
+  describe('org agent category', () => {
+    const memberSkill = {
+      id: 'skill-1',
+      name: 'daily-brief',
+      label: 'Daily Brief',
+      description: 'Morning summary',
+      instruction: 'You are a daily brief assistant.',
+      enabled: 1,
+      pinnedOrder: null,
+      deletedAt: null,
+      defaultHash: null,
+      userId: null,
+    }
+    const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
+      skills: [memberSkill],
+      isLoading: false,
+      isFetching: false,
+      createSkill: async () => memberSkill,
+      updateSkill: async () => undefined,
+      softDeleteSkill: async () => undefined,
+    })
+    const fakeUseEnabledSkills: typeof import('@/skills/use-skills').useEnabledSkills = () => ({
+      isEnabled: () => true,
+      setEnabled: async () => undefined,
+    })
+
+    afterEach(() => {
+      useAgentCommandsStore.setState({ byAgentId: {} })
+      window.history.replaceState(null, '')
+    })
+
+    it.each([
+      ['sealed', false],
+      ['extensible', true],
+    ] as const)("with a %s org agent, offers the member's skills: %p", async (category, offered) => {
+      const { mockUseChat } = setupStore()
+      const orgAgent: Agent = { ...remoteAcpAgent, id: 'org-agent', isSystem: 1, userId: null, orgCategory: category }
+      useChatStore.getState().updateSession('thread-1', { selectedAgent: orgAgent })
+      useAgentCommandsStore.getState().setCommands('org-agent', [{ name: 'deploy', description: 'Ship it' }])
+      useConfigStore.setState({ config: {}, configLoaded: true })
+      window.history.replaceState({ usr: { runSkill: 'daily-brief' }, key: 'run', idx: 0 }, '')
+      const pinnedQuery = spyOn(skillHooks, 'usePinnedSkills').mockReturnValue({
+        pinned: [memberSkill],
+        pinnedSet: new Set([memberSkill.id]),
+        togglePin: async () => undefined,
+        reorderPins: async () => undefined,
+      })
+      try {
+        const ref = createRef<ChatPromptInputRef>()
+        render(
+          <ChatPromptInput
+            ref={ref}
+            useChat={mockUseChat}
+            useIsMobile={createMockUseIsMobile()}
+            useLibrarySkills={fakeUseLibrarySkills}
+            useEnabledSkills={fakeUseEnabledSkills}
+            useWarmAcpCommands={noWarmUp}
+          />,
+          { wrapper: TestWrapper },
+        )
+        await act(async () => {})
+        const textarea = screen.getByPlaceholderText('Ask me anything…') as HTMLTextAreaElement
+        // The starter chip a `runSkill` link adds lands only where the skills are offered.
+        expect(textarea.value.includes('Daily Brief')).toBe(offered)
+        // The request is consumed either way, so a later agent switch doesn't insert it.
+        expect((window.history.state as { usr?: { runSkill?: string } } | null)?.usr?.runSkill).toBeUndefined()
+        expect(screen.queryByLabelText('Add a skill') !== null).toBe(offered)
+
+        act(() => ref.current?.setInput('/'))
+        textarea.setSelectionRange(1, 1)
+        fireEvent.select(textarea)
+        const menu = screen.getByRole('listbox')
+        expect(within(menu).queryByText('/deploy')).not.toBeNull()
+        expect(within(menu).queryByText('Morning summary') !== null).toBe(offered)
+
+        act(() => ref.current?.setInput('run /daily-brief now'))
+        expect(document.querySelector('.skill-token') !== null).toBe(offered)
+      } finally {
+        cleanup()
+        pinnedQuery.mockRestore()
+      }
+    })
+  })
+
   describe('Office skills in the slash menu', () => {
     const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
       skills: [defaultSkillOfficeXlsx],
       isLoading: false,
+      isFetching: false,
       createSkill: async () => defaultSkillOfficeXlsx,
       updateSkill: async () => undefined,
       softDeleteSkill: async () => undefined,
@@ -1995,6 +2186,37 @@ describe('ChatPromptInput', () => {
       )
 
       expect(container.querySelector('form')).not.toBeNull()
+    })
+  })
+
+  describe('with no usable model', () => {
+    const renderWithoutModel = async () => {
+      const { mockUseChat, mockModel } = setupStore()
+      useChatStore.getState().setModels([])
+      render(
+        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
+        {
+          wrapper: TestWrapper,
+        },
+      )
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+      return mockModel
+    }
+
+    it('offers to add a model while members may add their own', async () => {
+      await renderWithoutModel()
+      expect(screen.getByRole('button', { name: 'add a model' })).toBeInTheDocument()
+    })
+
+    it('asks the admin, with no add-a-model link, when the org turns personal models off', async () => {
+      await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+      await renderWithoutModel()
+      expect(
+        screen.getByText("Your organization hasn't given you a model yet. Ask your administrator."),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'add a model' })).toBeNull()
     })
   })
 })

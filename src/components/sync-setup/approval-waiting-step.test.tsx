@@ -85,6 +85,7 @@ describe('ApprovalWaitingStep', () => {
         error={error}
         onContinue={onContinue ?? (() => {})}
         onUseRecoveryKey={() => {}}
+        onBack={() => {}}
         onUnlockWithPasskey={onUnlockWithPasskey}
         getApprovalCodeContext={getApprovalCodeContext}
       />,

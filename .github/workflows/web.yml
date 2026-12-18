@@ -2,6 +2,7 @@ name: Website
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - 'web/**'
       - 'docs/**'
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   website:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -51,3 +53,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: bun run build
+      - run: bun test ./test/roadmap.test.ts --timeout 5000

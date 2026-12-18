@@ -172,8 +172,7 @@ const attachFromFileManager = async (composer: ChainablePromiseElement) => {
 }
 
 try {
-  // A fresh install opens the setup wizard. Reload it here: under tauri-driver a reload drops the app's
-  // data and brings back a fresh install, so a reload after setup would undo it.
+  // A fresh install opens the setup wizard, and a reload before setup brings the wizard back.
   await (await browser.$('#terms-agreement')).waitForDisplayed({ timeout: 60_000 })
   const trayBeforeReload = await invokeNative('plugin:tray|get_by_id', { id: 'main-tray' })
   assert.ok(Number.isInteger(trayBeforeReload), 'The desktop tray should be initialized')
@@ -262,6 +261,14 @@ try {
       const card = await browser.$('button[title="linked.pdf"]')
       await card.waitForClickable({ timeout: 30_000 })
       await card.click()
+      // The page's canvas stays hidden until pdf.js has drawn it, so a link alone does not show the page drew.
+      const pageCanvas = await browser.$(
+        '[data-testid="content-view"] .react-pdf__Document > [data-page-number="1"] canvas',
+      )
+      await pageCanvas.waitForDisplayed({ timeout: 30_000 })
+      const canvasPixels =
+        Number(await pageCanvas.getProperty('width')) * Number(await pageCanvas.getProperty('height'))
+      assert.ok(canvasPixels > 0, 'The PDF side panel drew its page on an empty canvas')
       const pdfLink = await browser.$(`.annotationLayer a[href="${pdfUrl}"]`)
       await pdfLink.waitForDisplayed({ timeout: 30_000 })
       await expectAppKeepsMain(site, 'A middle click on a link in the PDF side panel', async () => {
@@ -283,7 +290,6 @@ try {
       await site.stop()
     }
   }
-  // Navigate in the app: a page load would drop the app's data and reopen the setup wizard (see the reload above).
   const settings = await browser.$('nav[aria-label="Sidebar sections"] button[aria-label^="Settings"]')
   await settings.waitForClickable({ timeout: 30_000 })
   await settings.click()

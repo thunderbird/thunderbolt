@@ -27,6 +27,8 @@ type MCPServer = {
   url: string
   type: MCPTransportType
   enabled: boolean
+  /** Set for a server the org manages. `viaProxy` routes it through the backend, which adds its key. */
+  org?: { viaProxy: boolean }
 }
 
 export type MCPServerConnection = MCPServer & {
@@ -58,7 +60,12 @@ type NamedMCPClient = { id: string; name: string; url: string } & (
 type MCPContextType = {
   servers: MCPServerConnection[]
   getEnabledClients: () => NamedMCPClient[]
+  /** The servers as of now, past any commit React hasn't rendered yet: for code that awaits between reads. */
+  getServers: () => MCPServerConnection[]
   reconnectServer: (serverId: string) => Promise<MCPClient | null>
+  /** Like `reconnectServer`, but never joins a connect that started before the call, so the
+   *  new connection reads credentials saved just now. */
+  redialServer: (serverId: string) => Promise<MCPClient | null>
   reconnectClient: ReconnectClient
   addServer: (server: MCPServer) => Promise<void>
   removeServer: (serverId: string) => void
@@ -83,10 +90,14 @@ type MCPContextType = {
 
 const MCPContext = createContext<MCPContextType | undefined>(undefined)
 
-/** Connect a single MCP server using its on-device credentials. Extracted as a
- *  free function so tests can inject a fake via {@link MCPProvider}'s
+/** Builds the client for one MCP server. Tests inject a fake via {@link MCPProvider}'s
  *  `createClient` prop without touching the AI SDK / proxy stack. */
-type CreateClientFn = (serverId: string, url: string, type: MCPTransportType) => Promise<MCPClient>
+type CreateClientFn = (
+  serverId: string,
+  url: string,
+  type: MCPTransportType,
+  org?: MCPServer['org'],
+) => Promise<MCPClient>
 
 /** Longest a connect or reconnect may run before it fails. Sends wait on an
  *  in-flight connect, so one that never settled would cost every send its wait
@@ -126,10 +137,13 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     setServers(serversRef.current)
   }
 
-  const defaultCreateClient: CreateClientFn = async (serverId, url, type) => {
+  const defaultCreateClient: CreateClientFn = async (serverId, url, type, org) => {
     // The provider mounts for every chat, but the SDK, transports and OAuth
     // runtime are only needed once an enabled MCP server actually connects.
-    const { connectMcpClient } = await import('./mcp-client')
+    const { connectMcpClient, connectOrgMcpClient } = await import('./mcp-client')
+    if (org) {
+      return connectOrgMcpClient({ httpClient, serverId, url, type, cloudUrl, viaProxy: org.viaProxy })
+    }
     return connectMcpClient({ db, httpClient, serverId, url, type, cloudUrl })
   }
 
@@ -145,7 +159,7 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
    *  client that lands after the deadline is closed rather than left open; a
    *  late failure needs nothing, the deadline already reported it. */
   const connectWithDeadline = async (server: MCPServer): Promise<MCPClient> => {
-    const connecting = createClient(server.id, server.url, server.type)
+    const connecting = createClient(server.id, server.url, server.type, server.org)
     try {
       const client = await withDeadline(
         connecting,
@@ -307,7 +321,7 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     commitServers((prev) =>
       prev.map((s) =>
         s.id === server.id
-          ? { ...s, name: server.name, url: server.url, type: server.type, enabled: server.enabled }
+          ? { ...s, name: server.name, url: server.url, type: server.type, enabled: server.enabled, org: server.org }
           : s,
       ),
     )
@@ -337,6 +351,11 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     const inFlightConnect = connectsInFlight.current.get(server.id)
     if (inFlightConnect && sameEndpoint) {
       await inFlightConnect
+    }
+    // A reconnect already running dialed the old route or credentials, and reconnectServer would
+    // join it; let it settle so the redial uses the new ones.
+    if (options?.forceRedial) {
+      await reconnectsInFlight.current.get(server.id)
     }
     await reconnectServer(server.id)
   }
@@ -402,6 +421,15 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     })
   }
 
+  /** A connect already running read the credentials as they were when it started, so joining
+   *  it would keep the old token. Let it settle, then reconnect; a connect that starts after
+   *  this call has the new credentials and may be joined. */
+  const redialServer = async (serverId: string): Promise<MCPClient | null> => {
+    await reconnectsInFlight.current.get(serverId)
+    await connectsInFlight.current.get(serverId)
+    return reconnectServer(serverId)
+  }
+
   const reconnectClient: ReconnectClient = (client, error) => {
     const serverId = clientToServerId.current.get(client)
     if (!serverId) {
@@ -464,7 +492,9 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
       value={{
         servers,
         getEnabledClients,
+        getServers: () => serversRef.current,
         reconnectServer,
+        redialServer,
         reconnectClient,
         addServer,
         removeServer,
@@ -475,6 +505,12 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
     </MCPContext.Provider>
   )
 }
+
+/**
+ * The provider's `redialServer`, or undefined outside an `MCPProvider`: for code that
+ * changes a server's credential and must redial it, but also renders where no servers run.
+ */
+export const useMcpRedialServer = (): MCPContextType['redialServer'] | undefined => useContext(MCPContext)?.redialServer
 
 export const useMCP = () => {
   const context = useContext(MCPContext)

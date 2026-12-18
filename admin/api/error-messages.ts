@@ -5,9 +5,13 @@
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { isFetchNetworkError } from '@/lib/http'
+import { acpHandshakeTimeoutMs } from '@shared/acp-types'
 import type { AdminErrorCode, DomainCheckError } from '@shared/admin-api'
 import { AdminServerUnavailableError, type AdminServerProblem } from './admin-http'
 import { AdminApiError } from './client'
+
+/** The org agent probe's deadline in seconds, as the timeout message names it. */
+const probeSeconds = acpHandshakeTimeoutMs / 1000
 
 /** The message for each admin error code. Descriptors: resolve them with `i18n._()` where they're shown. */
 export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
@@ -21,17 +25,19 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   MEMBER_NOT_FOUND: msg`This member no longer exists.`,
   MEMBER_ROLE_NOT_FOUND: msg`This member doesn't hold that role.`,
   MEMBER_LINK_NOT_FOUND: msg`This member isn't linked to that identity provider.`,
-  MEMBER_HAS_ACCESS: msg`Only a removed member can be deleted. Remove their access first.`,
+  MEMBER_IDP_MANAGED: msg`The identity provider still manages this member. Remove them there first.`,
   MEMBER_SUSPENDED_BY_IDP: msg`The identity provider has suspended this member. Remove them there first.`,
   BLOCK_SELF: msg`You can't block yourself.`,
   LAST_ADMIN: msg`This is the last admin. Make someone else an admin first.`,
   DETACH_SELF: msg`You can't detach your own identity provider link.`,
   PURGE_SELF: msg`You can't delete yourself.`,
   FIELD_MANAGED_BY_IDP: msg`The identity provider manages this field. Change it there.`,
+  MEMBER_EMAIL_TAKEN: msg`Another member already uses this email.`,
   LINK_NOT_DETACHABLE: msg`This link can't be detached.`,
   LINK_SOURCE_ACTIVE: msg`The identity provider still provisions this member. Remove them there first.`,
   LINK_SOURCE_SUSPENDED: msg`The identity provider has suspended this member's link.`,
   GROUP_NOT_FOUND: msg`This group no longer exists.`,
+  SCIM_GROUP_NOT_FOUND: msg`This group no longer exists.`,
   GROUP_NAME_TAKEN: msg`A group with this name already exists.`,
   GROUP_MANAGED_BY_IDP: msg`This group is synced from your identity provider. Change it there.`,
   CONNECTION_NOT_FOUND: msg`This connection no longer exists.`,
@@ -59,7 +65,9 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ALREADY_MEMBER: msg`This person is already a member.`,
   INVITATION_NOT_FOUND: msg`This invitation no longer exists.`,
   WAITLIST_REQUEST_NOT_FOUND: msg`This request no longer exists.`,
+  WAITLIST_REQUEST_NOT_PENDING: msg`This request is no longer waiting.`,
   WAITLIST_APPROVAL_EMAIL_FAILED: msg`The request was approved, but the email didn't send. They can still sign in by asking for an email code.`,
+  INVITATION_MEMBER_UNAVAILABLE: msg`The person who joined is no longer a member with access.`,
   LINK_REVIEW_NOT_FOUND: msg`This review no longer exists.`,
   LINK_REVIEW_RESOLVED: msg`Someone has already decided this review.`,
   LINK_REVIEW_SELF: msg`You can't decide a review of your own account.`,
@@ -67,6 +75,30 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   AUDIT_EVENT_NOT_FOUND: msg`This event isn't in your organization's audit log.`,
   PASS_REQUIRED: msg`This needs an admin's signed-in session, not an API key.`,
   API_KEY_NOT_FOUND: msg`This admin API key no longer exists.`,
+  ORG_URL_INVALID: msg`Enter a secure URL with no username, password, query or fragment.`,
+  ORG_SECRET_URL_CHANGED: msg`The URL changed. Enter the key again to send it to the new URL.`,
+  ORG_INVALID_REQUEST: msg`Some of these values aren't valid. Check them and try again.`,
+  ORG_SECRET_INVALID: msg`Enter a valid key, with no spaces.`,
+  ORG_SKILL_NAME_TAKEN: msg`A skill with this name already exists.`,
+  ORG_SKILL_NAME_RESERVED: msg`A built-in skill already uses this slug or name. Choose another one.`,
+  ORG_SKILL_NOT_FOUND: msg`This skill no longer exists.`,
+  ORG_GRANT_EXISTS: msg`This group already has access.`,
+  ORG_URL_BLOCKED: msg`This URL points at an address this server isn't allowed to reach.`,
+  ORG_AGENT_NOT_FOUND: msg`This agent no longer exists.`,
+  ORG_AGENT_NAME_REQUIRED: msg`Enter a name. The agent didn't report one.`,
+  ORG_AGENT_UNREACHABLE: msg`Couldn't reach the agent. Check the URL and try again.`,
+  ORG_AGENT_TIMEOUT: msg`The agent didn't answer within ${probeSeconds} seconds.`,
+  ORG_AGENT_NOT_ACP: msg`The agent's reply isn't ACP. Check the URL points at an ACP agent.`,
+  ORG_AGENT_AUTH_REQUIRED: msg`This agent asks for a sign-in. Agents that need one aren't supported.`,
+  ORG_AGENT_CHANGED: msg`Another admin changed this agent's URL meanwhile. The form now shows their version. Make your changes again.`,
+  ORG_CONNECTION_NOT_FOUND: msg`This connection no longer exists.`,
+  ORG_MCP_SERVER_NOT_FOUND: msg`This MCP server no longer exists.`,
+  ORG_SECRET_REQUIRED: msg`Enter an API key for this provider.`,
+  ORG_MODEL_NOT_FOUND: msg`This model no longer exists.`,
+  ORG_CONNECTION_DISABLED: msg`This connection is turned off. Turn it on to add models.`,
+  ORG_MODEL_CONNECTION_DISABLED: msg`This model's connection is turned off. Turn the connection on to turn the model on.`,
+  ORG_MODEL_TAKEN: msg`This connection already has a model with this ID.`,
+  ORG_MODEL_PRICE_REQUIRED: msg`This model ID has no prices yet. Enter its prices to save.`,
 }
 
 /** Why a domain's last verification check failed. */

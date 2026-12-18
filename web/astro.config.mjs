@@ -84,6 +84,7 @@ export default defineConfig({
 				Head: './src/components/starlight/Head.astro',
 				Header: './src/components/starlight/Header.astro',
 				MobileMenuToggle: './src/components/starlight/MobileMenuToggle.astro',
+				PageFrame: './src/components/starlight/PageFrame.astro',
 				PageTitle: './src/components/starlight/PageTitle.astro',
 				PageSidebar: './src/components/starlight/PageSidebar.astro',
 				ThemeSelect: './src/components/starlight/ThemeSelect.astro',
@@ -141,6 +142,7 @@ export default defineConfig({
 					label: 'Administer',
 					items: [
 						{ label: 'Users and access', slug: 'docs/admin/users-and-access' },
+						{ label: 'Organization resources', slug: 'docs/admin/organization-resources' },
 						{ label: 'Devices and accounts', slug: 'docs/admin/devices' },
 						{ label: 'Security and privacy', slug: 'docs/admin/security-and-privacy' },
 					],

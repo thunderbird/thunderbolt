@@ -46,6 +46,7 @@ import {
   markServerAuthenticated,
   onServerChangedInOtherTab,
 } from '@/stores/local-settings-store'
+import { setSyncSetupPending } from '@/stores/sync-setup-store'
 import {
   createContext,
   useContext,
@@ -153,7 +154,7 @@ const bindSessionToLocalData = (client: ReturnType<typeof createAuthClient>, clo
  * Seed Better Auth's session atom from the localStorage cache so the app can
  * boot offline for previously-authenticated users.
  *
- * Without this, the gate-protected routes redirect to /waitlist whenever the
+ * Without this, the gate-protected routes redirect to /sign-in whenever the
  * initial `/get-session` request fails (THU-580). Better Auth's `useAuthQuery`
  * preserves non-null `data` on non-401 errors, so the cached value survives the
  * failing offline fetch and is replaced as soon as a real refetch succeeds
@@ -244,6 +245,14 @@ const signInPaths = ['/sign-in/email-otp', '/passkey/verify-authentication']
 const isSignInRequest = (url: URL | string | undefined): boolean =>
   url !== undefined && signInPaths.some((path) => new URL(url, 'http://localhost').pathname.endsWith(path))
 
+// Only account entry requests sync. Identity confirmation uses the same OTP endpoint.
+const syncRequests = new WeakMap<Headers, () => void>()
+
+/** Associate the account-entry attempt with the exact request Better Auth will validate. */
+export const requestSyncOnSignIn = (commit: () => void) => (request: { headers: Headers }) => {
+  syncRequests.set(request.headers, commit)
+}
+
 type AuthRequest = { headers: Headers; url?: URL | string; signal?: AbortSignal }
 
 export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloudUrl = getLocalSetting('cloudUrl')) => {
@@ -284,6 +293,13 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
       assertCurrentRequest(ctx.request)
       const token = ctx.response.headers.get('set-auth-token')
       if (token) {
+        // Both sync setup and token observers can unmount the form. Commit first
+        // so that cleanup cannot abort an already accepted passkey or email code.
+        const commit = syncRequests.get(ctx.request.headers)
+        if (commit) {
+          commit()
+          setSyncSetupPending(true)
+        }
         setAuthToken(token, cloudUrl)
       }
     },
@@ -403,10 +419,12 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
   //     `src/db/powersync/connector.ts`.
   useEffect(() => {
     const unsubscribeServer = onServerChangedInOtherTab(() => {
+      setSyncSetupPending(false)
       clearIdentityScopedMemory()
       window.location.reload()
     })
     const unsubscribeToken = onAuthTokenChangedInOtherTab((next, prev) => {
+      setSyncSetupPending(false)
       if (next && next !== prev) {
         // Cross-tab rotation may swap in a different user identity; wipe the
         // cache so the reloaded tab doesn't seed the previous user's session

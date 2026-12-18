@@ -19,6 +19,10 @@ import {
 const invitation = (id: string): Invitation => ({
   id,
   email: `${id}@example.com`,
+  name: null,
+  groups: [],
+  joined: null,
+  heldReason: null,
   status: 'pending',
   expiresAt: '2026-12-01T00:00:00.000Z',
   idpOverride: false,

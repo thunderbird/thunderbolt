@@ -62,6 +62,7 @@ const deploy = async (prefix: string, forkPreview: boolean) => {
     cloudflareApiToken: pulumi.output('token'),
     shared,
     betterAuthSecret: pulumi.output('secret'),
+    secretsEncryptionKey: pulumi.output('key'),
     minAppVersion: '',
     cliDeviceRegistrationEnabled: false,
     confidentialApiKeysEnabled: false,
@@ -105,6 +106,8 @@ test('only the db-init container gets the superuser password', async () => {
   expect(backend?.secrets.map((secret) => secret.name)).toEqual(
     expect.arrayContaining(['EXA_API_KEY', 'RESEND_API_KEY']),
   )
+  expect(backend?.secrets.map((secret) => secret.name)).toContain('SECRETS_ENCRYPTION_KEY')
+  expect(plain(byName('secrets-encryption-key-version')?.secretString)).toBe('key')
 })
 
 test('a fork preview gets no Exa or Tinfoil key', async () => {

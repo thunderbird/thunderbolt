@@ -2,8 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { OAuthTokens } from '@/lib/auth'
-import type { GoogleUserInfo } from '@/integrations/google/types'
+import type { OAuthTokens, OAuthUserInfo } from '@/lib/auth'
 import { clearOAuthState } from '@/lib/oauth-state'
 
 /**
@@ -20,7 +19,7 @@ export const mockOAuthTokens = (): OAuthTokens => ({
 /**
  * Mock user info for testing
  */
-export const mockUserInfo = (): GoogleUserInfo => ({
+export const mockUserInfo = (): OAuthUserInfo => ({
   email: 'test@example.com',
   name: 'Test User',
   picture: 'https://example.com/picture.jpg',
@@ -28,7 +27,6 @@ export const mockUserInfo = (): GoogleUserInfo => ({
   verified_email: true,
   given_name: 'Test',
   family_name: 'User',
-  locale: 'en',
 })
 
 /**

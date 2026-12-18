@@ -27,17 +27,15 @@ pub struct AndroidInsets {
     pub adjusted_inset_bottom: f64,
 }
 
-/// Returns Android edge-to-edge display insets. On Android this is overridden by
-/// the Kotlin PlatformUtilsPlugin which reads real WindowInsetsCompat values.
-/// On desktop/iOS this Rust fallback returns None.
+/// Registered on every target, including Android. MainActivity already insets the WebView
+/// on Android 15+, so the page must not apply the full window insets a second time.
 #[command]
 fn get_android_insets() -> Option<AndroidInsets> {
     None
 }
 
-/// Sets Android status/navigation bar icon appearance. On Android this is
-/// overridden by the Kotlin PlatformUtilsPlugin which calls
-/// WindowInsetsControllerCompat. On desktop/iOS this Rust fallback is a no-op.
+/// Acknowledge the web theme without overriding the icon contrast selected by
+/// MainActivity for the native window background.
 #[command]
 fn set_bar_color(style: String) -> Result<(), String> {
     let _ = style;

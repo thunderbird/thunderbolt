@@ -16,6 +16,7 @@ import { useChatStore } from '@/chats/chat-store'
 import { sessionConfigKey, useSessionConfigStore } from '@/acp/session-config-store'
 import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import { EffortSelector } from './effort-selector'
+import { noModelPlaceholder } from '@/dal/models'
 import { useEffortSelectorState } from './use-effort-selector-state'
 import { http } from '@/lib/http'
 import { attestationStore } from '@/attestation/store'
@@ -639,5 +640,18 @@ describe('effort selector state', () => {
     renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
     await act(async () => {})
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('names the trigger "Select model" for the stand-in, and the model once there is one', async () => {
+    const team = createMockModel({ id: 'team', name: 'Team model', provider: 'thunderbolt' })
+    useChatStore.getState().updateSession('effort-chat', { selectedModel: noModelPlaceholder })
+    renderWithReactivity(<EffortSelector modelPicker={() => <button>Choose model</button>} />, {
+      tables: ['settings', 'models'],
+    })
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveTextContent('Select model')
+    act(() => {
+      useChatStore.getState().updateSession('effort-chat', { selectedModel: team })
+    })
+    expect(screen.getByRole('button', { name: 'Team model' })).toBeInTheDocument()
   })
 })

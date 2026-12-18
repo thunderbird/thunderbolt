@@ -29,6 +29,7 @@ import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memo
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { WebToolBudget } from '@/ai/web-tool-budget'
 import { resolveSkillWebToolIntent } from '@/ai/turn-web-budget'
 import {
@@ -41,10 +42,13 @@ import {
   shouldRetry,
 } from '@/ai/step-logic'
 import { getAllSkills, getIntegrationStatus, getModel, getModelProfile, getSettings } from '@/dal'
+import { getOrgSkills } from '@/dal/org-skills'
+import { toLibrarySkill, unshadowedOrgSkills } from '@/skills/org-skills'
 import { getMessageCache } from '@/dal/chat-messages'
 import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { createSkillManagementTools } from '@/skills/skill-management-tools'
 import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
 import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
@@ -52,6 +56,7 @@ import { getLocalSetting } from '@/stores/local-settings-store'
 import { hydrateAttachmentsAsFileParts } from '@/lib/attachments'
 import { hydrateQuotesAsText } from '@/lib/quotes'
 import { appVersionHeader } from '@/lib/app-version'
+import { inferenceModelIdHeader } from '@shared/inference-usage'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { handleSessionRejected } from '@/lib/session-rejected'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -150,6 +155,23 @@ export const withAppVersionHeader = (base: typeof fetch): typeof fetch => {
     handleAppVersionUnsupported(response.status)
     await handleSessionRejected(response)
     return response
+  }
+  wrapped.preconnect = base.preconnect
+  return wrapped
+}
+
+/**
+ * Wrap a fetch so every request names the model row it is for, which the backend resolves before the
+ * body's `model`. Only for managed calls: it must never reach an external upstream.
+ */
+const withModelIdHeader = (base: typeof fetch, modelId: string | undefined): typeof fetch => {
+  if (!modelId) {
+    return base
+  }
+  const wrapped: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    headers.set(inferenceModelIdHeader, modelId)
+    return base(input, { ...init, headers })
   }
   wrapped.preconnect = base.preconnect
   return wrapped
@@ -418,7 +440,7 @@ export type OpenAiCompatConnection = {
  * @returns the connection, or `null` when unsupported/unconfigured
  */
 export const resolveOpenAiCompatConnection = (
-  modelConfig: Pick<Model, 'provider' | 'apiKey' | 'url'>,
+  modelConfig: Pick<Model, 'provider' | 'apiKey' | 'url'> & { id?: string },
   getProxyFetch: () => FetchFn,
   backendFetch: FetchFn = fetch,
 ): OpenAiCompatConnection | null => {
@@ -444,7 +466,10 @@ export const resolveOpenAiCompatConnection = (
         },
         { preconnect: backendFetch.preconnect },
       )
-      const providerFetch: FetchFn = withAppVersionHeader(sso ? ssoFetch : backendFetch)
+      const providerFetch: FetchFn = withModelIdHeader(
+        withAppVersionHeader(sso ? ssoFetch : backendFetch),
+        modelConfig.id,
+      )
       return { baseURL: cloudUrl, apiKey: token, fetch: providerFetch }
     }
     case 'openai':
@@ -735,7 +760,12 @@ export const prepareAiRequestConfig = async ({
     throw new Error('Model not found')
   }
   const profile = await getModelProfile(db, modelId)
-  const storedSkills = await getAllSkills(db)
+  // The built-in agent also loads the org's skills; a member's own skill keeps its slug and its name.
+  const personalSkills = await getAllSkills(db)
+  const storedSkills = [
+    ...personalSkills,
+    ...unshadowedOrgSkills(personalSkills, (await getOrgSkills(db)).map(toLibrarySkill)),
+  ]
   telemetry?.endPhase('request_config')
   const supportsTools = model.toolUsage !== 0
   // Minimal mode offers no `skill` tool, so the widget contracts it keeps are
@@ -768,6 +798,11 @@ export const prepareAiRequestConfig = async ({
     webToolBudget,
     loadedSkills,
   )
+  // Editing the library goes through the same gate as reading it: a model that can load skills by tool, outside
+  // minimal mode, in a chat that can show the confirmation.
+  if (loadsSkillsByTool && chatThreadId) {
+    Object.assign(appToolset, createSkillManagementTools({ db, chatThreadId }))
+  }
   const memoryAccess = createMemoryMcpAccess(
     db,
     chatThreadId,
@@ -907,6 +942,7 @@ export const prepareAiRequestConfig = async ({
       : null
   const prompt = createPromptParts({
     modelName: model.name,
+    operatorAppName: selectOperatorAppName(useConfigStore.getState().config),
     profile,
     memorySection,
     selectedMemoryToolNames,

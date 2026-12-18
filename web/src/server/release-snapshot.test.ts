@@ -58,6 +58,22 @@ describe('loadReleaseSnapshot', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
+  test('authenticates the lookup when a token is given', async () => {
+    const request = answering(() => Response.json(gitHubRelease))
+
+    await loadReleaseSnapshot({ savedPath: nothingSaved, request, token: 'secret-token' })
+
+    expect(request.mock.calls[0][1].headers).toMatchObject({ Authorization: 'Bearer secret-token' })
+  })
+
+  test('sends no Authorization header without a token', async () => {
+    const request = answering(() => Response.json(gitHubRelease))
+
+    await loadReleaseSnapshot({ savedPath: nothingSaved, request, token: '' })
+
+    expect(request.mock.calls[0][1].headers).not.toHaveProperty('Authorization')
+  })
+
   test('uses the release a build step saved, without asking GitHub', async () => {
     const request = answering(() => Response.json({ ...gitHubRelease, tag_name: 'v9.9.9' }))
 
@@ -71,10 +87,16 @@ describe('loadReleaseSnapshot', () => {
     const request = answering(() => new Response('API rate limit exceeded', { status: 403 }))
 
     expect(await loadReleaseSnapshot({ savedPath: nothingSaved, request })).toEqual(bundled)
-    expect(warned).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ message: 'GitHub answered the release lookup with 403: API rate limit exceeded' }),
-    )
+    expect(warned).toHaveBeenCalledTimes(1)
+    expect(warned.mock.calls[0][0]).toContain('with 403: API rate limit exceeded')
+  })
+
+  test('never writes the token to the build log', async () => {
+    const request = answering(() => new Response('Bad credentials', { status: 401 }))
+
+    await loadReleaseSnapshot({ savedPath: nothingSaved, request, token: 'secret-token' })
+
+    expect(JSON.stringify(warned.mock.calls)).not.toContain('secret-token')
   })
 
   test('retains a known-good release when GitHub cannot be reached', async () => {

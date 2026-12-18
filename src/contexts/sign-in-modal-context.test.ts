@@ -18,6 +18,14 @@ describe('shouldPromptReEnrollment', () => {
     expect(await shouldPromptReEnrollment(eligible())).toBe(true)
   })
 
+  it('offers setup after a successful sign-in even when sync was off', async () => {
+    expect(await shouldPromptReEnrollment(eligible({ syncEnabled: () => false, syncRequested: true }))).toBe(true)
+  })
+
+  it('does not act on a pending sign-in until the session is authenticated', async () => {
+    expect(await shouldPromptReEnrollment(eligible({ isSignedIn: false, syncRequested: true }))).toBe(false)
+  })
+
   it('stays quiet when the keyring is intact', async () => {
     expect(await shouldPromptReEnrollment(eligible({ needsWizard: () => Promise.resolve(false) }))).toBe(false)
   })

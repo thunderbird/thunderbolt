@@ -3,7 +3,19 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { maxPageCanvasPixels, maxPreviewCanvasPixels, pagePixelRatio } from './pdf-limits'
+import { maxPageCanvasPixels, maxPreviewCanvasPixels, pagePixelRatio, pdfAssetsFolder } from './pdf-limits'
+
+describe('pdfAssetsFolder', () => {
+  const chunk = 'https://app.example/office/assets/pdf-thumbnail.js'
+
+  test("names pdfjs's files at the root of an app served from the root", () => {
+    expect(pdfAssetsFolder('/', chunk).href).toBe('https://app.example/pdfjs/')
+  })
+
+  test("names pdfjs's files under the path an app is served from", () => {
+    expect(pdfAssetsFolder('/office/', chunk).href).toBe('https://app.example/office/pdfjs/')
+  })
+})
 
 describe('pagePixelRatio', () => {
   test("draws a letter page 500 px wide at the screen's own ratio", () => {

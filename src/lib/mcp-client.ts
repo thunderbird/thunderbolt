@@ -11,6 +11,7 @@ import type { HttpClient } from './http'
 import { ensureValidMcpOAuthToken } from './mcp-auth/ensure-valid-token'
 import { buildMcpHeaders, createMcpTransport, type MCPTransportType } from './mcp-transport'
 import { createProxyFetch } from './proxy-fetch'
+import { orgMcpServerHeader } from '@shared/proxy-protocol'
 
 /**
  * Resolve a server's bearer token, refreshing OAuth credentials with the same
@@ -56,4 +57,22 @@ export const connectMcpClient = async ({ db, httpClient, serverId, url, type, cl
   const transport = createMcpTransport(url, type, cloudUrl, headers, httpClient)
   const { name, version } = getClientInfo()
   return createMCPClient({ transport, clientName: name, version })
+}
+
+/**
+ * Connect to an org MCP server. The device holds no credential for one, so nothing here reads or
+ * sends one. With a key (`viaProxy`), every request goes through the backend proxy, named by the
+ * server's id, and the backend adds the key; without one, it routes like any server.
+ */
+export const connectOrgMcpClient = ({
+  httpClient,
+  serverId,
+  url,
+  type,
+  cloudUrl,
+  viaProxy,
+}: Omit<ConnectMcpClientOptions, 'db'> & { viaProxy: boolean }) => {
+  const routing = viaProxy ? { alwaysProxy: true, outerHeaders: { [orgMcpServerHeader]: serverId } } : {}
+  const transport = createMcpTransport(url, type, cloudUrl, buildMcpHeaders(), httpClient, routing)
+  return createMCPClient({ transport })
 }

@@ -16,6 +16,7 @@ import { useHaptics } from '@/hooks/use-haptics'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSidebarResize } from '@/hooks/use-sidebar-resize'
 import { mergeButtonRefs } from '@/lib/merge-button-refs'
+import { isMacDesktop } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import {
   type ComponentProps,
@@ -55,6 +56,13 @@ const sidebarKeyboardShortcut = 'b'
 //* new constants for sidebar resizing
 const minSidebarWidth = '14rem'
 const maxSidebarWidth = '22rem'
+
+// The macOS app's sidebar header also holds the space for the traffic lights,
+// so its row (traffic lights, collapse toggle, Search, and the Chats/Settings/
+// Admin toggle) needs ~276px. Default and minimum widths there are raised so
+// the toggle never overflows the sidebar.
+const macDesktopSidebarWidth = '18rem'
+const macDesktopMinSidebarWidth = '17.5rem'
 
 type SidebarContextProps = {
   state: 'expanded' | 'collapsed'
@@ -109,7 +117,7 @@ const SidebarProvider = forwardRef<
       className,
       style,
       children,
-      defaultWidth = sidebarWidth,
+      defaultWidth = isMacDesktop() ? macDesktopSidebarWidth : sidebarWidth,
       ...props
     },
     ref,
@@ -326,7 +334,7 @@ const Sidebar = forwardRef<
       {/* This is what handles the sidebar gap on desktop */}
       <div
         className={cn(
-          'duration-200 relative h-svh w-(--sidebar-width) bg-transparent transition-[width] ease-linear',
+          'duration-150 relative h-svh w-(--sidebar-width) bg-transparent transition-[width] ease-linear',
           'group-data-[collapsible=offcanvas]:w-0',
           'group-data-[side=right]:rotate-180',
           variant === 'floating' || variant === 'inset'
@@ -338,7 +346,7 @@ const Sidebar = forwardRef<
       />
       <div
         className={cn(
-          'duration-200 fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] ease-linear md:flex',
+          'duration-150 fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] ease-linear md:flex',
           side === 'left'
             ? 'left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]'
             : 'right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]',
@@ -410,7 +418,7 @@ const SidebarRail = forwardRef<
     onToggle: toggleSidebar,
     currentWidth: width,
     isCollapsed: state === 'collapsed',
-    minResizeWidth: minSidebarWidth,
+    minResizeWidth: isMacDesktop() ? macDesktopMinSidebarWidth : minSidebarWidth,
     maxResizeWidth,
     setIsDraggingRail,
     widthCookieName: 'sidebar:width',
@@ -539,7 +547,7 @@ const SidebarGroupLabel = forwardRef<HTMLDivElement, ComponentProps<'div'> & { a
         ref={ref}
         data-sidebar="group-label"
         className={cn(
-          'duration-200 flex h-[var(--touch-height-sm)] shrink-0 items-center rounded-lg px-2 text-xs font-medium text-sidebar-foreground/70 outline-hidden ring-sidebar-ring transition-[margin,opa] ease-linear focus-visible:ring-2 [&>svg]:size-[var(--icon-size-default)] [&>svg]:shrink-0',
+          'duration-150 flex h-[var(--touch-height-sm)] shrink-0 items-center rounded-lg px-2 text-xs font-medium text-sidebar-foreground/70 outline-hidden ring-sidebar-ring transition-[margin,opacity] ease-linear focus-visible:ring-2 [&>svg]:size-[var(--icon-size-default)] [&>svg]:shrink-0',
           // pointer-events-none: while collapsed the label is invisible but its
           // -mt-8 slides it over the previous group's last button — without
           // this it silently blocks hover/clicks on that button's lower half.

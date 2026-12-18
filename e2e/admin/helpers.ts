@@ -108,6 +108,7 @@ export const signInByEmailCode = async (page: Page, email: string) => {
   await waitForChatPastSyncSetup(page)
 }
 
+/** The encrypted-sync setup wizard the app opens after sign-in. */
 const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
 
 /**
@@ -128,17 +129,20 @@ const waitForChatPastSyncSetup = async (page: Page) => {
     await expect(page.locator('textarea')).toBeVisible({ timeout: signedInTimeoutMs })
     await expect(syncSetupDialog(page)).toBeHidden({ timeout: Math.max(deadline - Date.now(), 1) })
   } catch (error) {
-    const testInfo = base.info()
-    await testInfo.attach('sign-in-screenshot', {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    })
-    await testInfo.attach('sign-in-aria-snapshot', {
-      body: await page.locator('body').ariaSnapshot(),
-      contentType: 'text/plain',
-    })
+    // Best effort: a closed page or crashed browser must not replace the sign-in error.
+    await attachSignInState(page).catch(() => undefined)
     throw error
   }
+}
+
+/** Attach a screenshot and the body's aria snapshot, so a failed sign-in shows what covered the page. */
+const attachSignInState = async (page: Page) => {
+  const testInfo = base.info()
+  await testInfo.attach('sign-in-screenshot', { body: await page.screenshot(), contentType: 'image/png' })
+  await testInfo.attach('sign-in-aria-snapshot', {
+    body: await page.locator('body').ariaSnapshot(),
+    contentType: 'text/plain',
+  })
 }
 
 /**

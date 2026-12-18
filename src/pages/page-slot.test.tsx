@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import type { PagePresentation } from '@shared/page-protocol'
-import { PageSlot } from './page-slot'
+import { PageSlot, presentWhenSlotRegisters } from './page-slot'
 import { usePageStore } from './page-store'
 
 beforeEach(() => usePageStore.setState({ sessions: [], activeId: null }))
@@ -65,4 +65,28 @@ it('does not dispose the Strict Mode replacement slot', async () => {
   )
   await flushCommit()
   expect(usePageStore.getState().sessions[0].id).toBe(id)
+})
+
+it('keeps an expanded document alive across a gap with no slot until the inline slot registers', async () => {
+  const id = create('expanded')
+  const expanded = render(<PageSlot sessionId={id} mode="expanded" />)
+  presentWhenSlotRegisters(id, 'inline')
+  expect(usePageStore.getState().sessions[0].presentation).toBe('expanded')
+
+  expanded.unmount()
+  await flushCommit()
+  expect(usePageStore.getState().sessions[0].id).toBe(id)
+
+  render(<PageSlot sessionId={id} mode="inline" />)
+  await flushCommit()
+  expect(usePageStore.getState().sessions[0]).toEqual(expect.objectContaining({ id, presentation: 'inline' }))
+})
+
+it('stops waiting for the inline slot once cancelled', async () => {
+  const id = create('expanded')
+  const cancel = presentWhenSlotRegisters(id, 'inline')
+  cancel()
+  render(<PageSlot sessionId={id} mode="inline" />)
+  await flushCommit()
+  expect(usePageStore.getState().sessions[0].presentation).toBe('expanded')
 })

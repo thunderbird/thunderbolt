@@ -4,7 +4,7 @@
 
 import { beforeEach, expect, it } from 'bun:test'
 import type { PageDefinition } from '@shared/page-protocol'
-import { returnChatArtifactsInline, returnPageToChat, usePageStore } from './page-store'
+import { returnChatArtifactsInline, usePageStore } from './page-store'
 
 const artifact = (id: string): PageDefinition => ({
   id,
@@ -43,21 +43,4 @@ it('does not move an artifact that is expanded', () => {
   const id = usePageStore.getState().ensure(artifact('a'), { presentation: 'expanded' })
   returnChatArtifactsInline()
   expect(usePageStore.getState().sessions.find((session) => session.id === id)?.presentation).toBe('expanded')
-})
-
-it('returns an expanded chat artifact to its message, and any other expanded page to the side panel', () => {
-  const artifactId = usePageStore.getState().ensure(artifact('a'), { presentation: 'expanded' })
-  const siteId = usePageStore.getState().ensure(website, { presentation: 'expanded' })
-
-  returnPageToChat(artifactId)
-  returnPageToChat(siteId)
-
-  const byId = new Map(usePageStore.getState().sessions.map((session) => [session.id, session]))
-  expect(byId.get(artifactId)?.presentation).toBe('inline')
-  expect(byId.get(siteId)?.presentation).toBe('sidebar')
-})
-
-it('ignores a page that is no longer in the store when returning to chat', () => {
-  returnPageToChat('missing')
-  expect(usePageStore.getState().sessions).toEqual([])
 })

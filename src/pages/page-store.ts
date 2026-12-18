@@ -110,18 +110,6 @@ export const returnChatArtifactsInline = () => {
   }
 }
 
-/**
- * Hand a page back to the chat after a pick without reopening the browser: a chat artifact returns to its message,
- * any other page keeps its tab in the side panel.
- */
-export const returnPageToChat = (id: string) => {
-  const { sessions, present } = usePageStore.getState()
-  const session = sessions.find((item) => item.id === id)
-  if (session) {
-    present(id, isChatArtifact(session) ? 'inline' : 'sidebar')
-  }
-}
-
 /** New user-created tabs are independent; the panel toggle may reuse an existing blank page. */
 export const openUrlPage = (url = 'about:blank', reuseBlank = false) => {
   const state = usePageStore.getState()

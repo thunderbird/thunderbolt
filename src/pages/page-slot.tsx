@@ -33,6 +33,30 @@ export const pageSlots = {
   },
   notify: () => listeners.forEach((listener) => listener()),
 }
+/**
+ * Present a page in `mode` only once a slot for that mode exists. Presenting inline before the destination chat has
+ * mounted its slot would let the leaving slot's cleanup close the live session. Returns a cancel function; the page
+ * is left as it is if no slot appears within `timeoutMs`.
+ */
+export const presentWhenSlotRegisters = (id: string, mode: PagePresentation, timeoutMs = 10_000) => {
+  const present = () => {
+    if (!pageSlots.get(id, mode)) {
+      return false
+    }
+    stop()
+    usePageStore.getState().present(id, mode)
+    return true
+  }
+  const unsubscribe = pageSlots.subscribe(present)
+  const timer = setTimeout(() => stop(), timeoutMs)
+  const stop = () => {
+    unsubscribe()
+    clearTimeout(timer)
+  }
+  present()
+  return stop
+}
+
 /** A slot reserves layout space; the running renderer stays in its permanent host. */
 export const PageSlot = ({
   sessionId,

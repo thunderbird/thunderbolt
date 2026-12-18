@@ -63,6 +63,7 @@ const HtmlPageHost = ({ session }: { session: PageSession }) => {
         }
       }}
       onError={(error) => usePageStore.getState().update(session.id, { error })}
+      onOpenLink={(url) => openUrlPage(url)}
       onRequestReady={(request) => {
         unregister.current?.()
         if (!request) {

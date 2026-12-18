@@ -13,6 +13,7 @@ import { espDeadlinesMs, espGuestNotifications, type EspHostContext } from '@sha
 
 import {
   artifactNotifications,
+  artifactOpenLinkParamsSchema,
   artifactRuntimeErrorParamsSchema,
   artifactSizeParamsSchema,
   type HarnessError,
@@ -30,6 +31,8 @@ export type ArtifactConnectionOptions = {
   onRuntimeError?: (error: HarnessError) => void
   /** The page's content height changed. Unbounded: the caller clamps. */
   onSizeChanged?: (height: number) => void
+  /** The user clicked an `http(s)` link. The guest is untrusted, so the scheme is checked here. */
+  onOpenLink?: (url: string) => void
 }
 
 /**
@@ -46,6 +49,7 @@ export const createArtifactConnection = ({
   hostContext,
   onRuntimeError,
   onSizeChanged,
+  onOpenLink,
 }: ArtifactConnectionOptions): SurfaceConnection =>
   createSurfaceConnection({
     transport: createArtifactTransport({ getFrameWindow, nonce }),
@@ -59,6 +63,14 @@ export const createArtifactConnection = ({
       [artifactNotifications.sizeChanged]: defineSurfaceNotification({
         paramsSchema: artifactSizeParamsSchema,
         handle: ({ height }) => onSizeChanged?.(height),
+      }),
+      [artifactNotifications.openLink]: defineSurfaceNotification({
+        paramsSchema: artifactOpenLinkParamsSchema,
+        handle: ({ url }) => {
+          if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) {
+            onOpenLink?.(url)
+          }
+        },
       }),
     },
   })

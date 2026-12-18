@@ -49,6 +49,8 @@ export const artifactTransportMessages = {
 export const artifactNotifications = {
   /** Guest to host: the content height changed. Params: `{ height }`. */
   sizeChanged: 'ui/notifications/size-changed',
+  /** Guest to host: the user clicked a web link the sandbox cannot follow. Params: `{ url }`. */
+  openLink: 'ui/notifications/open-link',
 } as const
 
 export type HarnessErrorReason = 'exception' | 'unhandled-rejection' | 'handler'
@@ -63,6 +65,9 @@ export const artifactRuntimeErrorParamsSchema = espRuntimeErrorParamsSchema.exte
 
 /** `ui/notifications/size-changed` params. Non-finite heights are rejected; the frame clamps the rest. */
 export const artifactSizeParamsSchema = z.object({ height: z.number().finite() })
+
+/** `ui/notifications/open-link` params. The host still checks the scheme: the guest is untrusted. */
+export const artifactOpenLinkParamsSchema = z.object({ url: z.string().max(2048) })
 
 /**
  * Content-Security-Policy applied to every rendered artifact via an injected
@@ -180,6 +185,18 @@ const harnessScript = (nonce: string, sessionId: string): string => `<script>
     // the reported height monotonic and leave dead space under short/collapsing artifacts.
     var h = document.body ? document.body.scrollHeight : (document.documentElement ? document.documentElement.scrollHeight : 0);
     notify(${JSON.stringify(artifactNotifications.sizeChanged)}, { height: h });
+  }
+  // The sandbox cannot follow a link, so a user's click on a web link goes to the host, which opens it in a
+  // browser tab. Only inside a frame: a top-level native webview has no host to hear it and navigates itself.
+  if (window.parent !== window) {
+    document.addEventListener('click', function (e) {
+      if (!e.isTrusted || e.defaultPrevented) { return; }
+      var el = e.target;
+      var a = el && el.closest ? el.closest('a[href]') : null;
+      if (!a || !/^https?:$/.test(a.protocol)) { return; }
+      e.preventDefault();
+      notify(${JSON.stringify(artifactNotifications.openLink)}, { url: a.href });
+    }, true);
   }
   var rafPending = false;
   function reportHeight() {

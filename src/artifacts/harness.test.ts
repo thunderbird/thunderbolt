@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, mock } from 'bun:test'
 import { espErrorCodes, espLimits, espProtocolMarker } from '@shared/embedded-surface-protocol'
 import {
   artifactCsp,
@@ -147,15 +147,23 @@ const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) 
   }
   const parentPosts: unknown[] = []
   const listeners: Record<string, (event: unknown) => void> = {}
+  const documentListeners: Record<string, (event: unknown) => void> = {}
   const fakeWindow = {
     __artifactHandlers: handlers,
+    parent: {},
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners[type] = listener
     },
   }
   new Function('window', 'document', 'parent', 'MessageChannel', 'requestAnimationFrame', source)(
     fakeWindow,
-    { body: null, documentElement: null },
+    {
+      body: null,
+      documentElement: null,
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        documentListeners[type] = listener
+      },
+    },
     { postMessage: (...args: unknown[]) => parentPosts.push(args) },
     FakeChannel,
     () => {},
@@ -169,8 +177,42 @@ const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) 
   }
   /** Skips the handshake request every document sends first. */
   const afterHandshake = () => port1.sent.slice(1)
-  return { port1, send, parentPosts, listeners, afterHandshake }
+  return { port1, send, parentPosts, listeners, documentListeners, afterHandshake }
 }
+
+describe('guest link clicks', () => {
+  const click = (href: string | null, extra: Record<string, unknown> = {}) => {
+    const guest = runGuestScript({})
+    const anchor = href === null ? null : { href, protocol: new URL(href).protocol }
+    const event = {
+      isTrusted: true,
+      defaultPrevented: false,
+      preventDefault: mock(() => {}),
+      target: { closest: () => anchor },
+      ...extra,
+    }
+    guest.documentListeners.click(event)
+    return { event, sent: guest.afterHandshake() }
+  }
+
+  it('hands a clicked web link to the host instead of following it', () => {
+    const { event, sent } = click('https://example.com/a')
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(sent).toEqual([
+      { ...envelope, method: 'ui/notifications/open-link', params: { url: 'https://example.com/a' } },
+    ])
+  })
+
+  it.each([
+    ['a script-made click', 'https://example.com/a', { isTrusted: false }],
+    ['a non-web link', 'mailto:a@example.com', {}],
+    ['a click that is not on a link', null, {}],
+  ])('leaves %s alone', (_name, href, extra) => {
+    const { event, sent } = click(href, extra)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
+  })
+})
 
 describe('guest handshake', () => {
   it('transfers its port with the render nonce, then sends ui/initialize as its first request', () => {

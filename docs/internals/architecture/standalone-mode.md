@@ -148,7 +148,7 @@ selection contains no keys. Existing Brave configurations remain compatible. Exa
 its v1 Search API (`POST /api/v1/search`) with a bearer API key. That REST API rejects browser origins (CORS), so
 when the web build would call providers straight from the tab (`sendsFromBrowser` in `src/lib/proxy-fetch.ts`: local
 providers, not the native app), Kagi search and extraction go through Kagi's hosted MCP server
-(`https://mcp.kagi.com/mcp`, tools `kagi_search_fetch` and `kagi_extract`) instead. It allows any origin and
+(`https://mcp.kagi.com/mcp`, tools `kagi_search_fetch` and `kagi_extract`) instead. Kagi's MCP server allows any origin and
 accepts the same API key as a bearer token. The native app and proxied web sessions stay on REST. Brave's API also
 rejects browser origins and has no such alternative. Search extraction has no
 arbitrary device-side page downloader. REST extraction responses are capped at 1 MiB
@@ -248,7 +248,8 @@ Exa and Tavily use their official MCP OAuth endpoints. The existing MCP discover
 PKCE, browser redirect, desktop loopback, and mobile callback flow saves tokens to
 provider connections rather than creating a duplicate MCP server. Search tools use
 `web_search_advanced_exa` / `web_fetch_exa` or `tavily_search` / `tavily_extract`.
-API-key connections continue to use each provider's REST API.
+API-key connections use each provider's REST API, except Kagi on the web, which goes through its MCP server
+(see above).
 
 Exa does not allow browser CORS on its OAuth endpoints. Browser discovery,
 registration, token exchange/refresh, and MCP tool calls use the frontend's

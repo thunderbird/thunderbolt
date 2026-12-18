@@ -7,6 +7,8 @@ import type { HttpClient } from '@/lib/http'
 import type { FetchContentData, FetchContentParams } from '@/integrations/thunderbolt-pro/schemas'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
 import { clampContentLength } from './limits'
+import { unavailablePageMessage } from './messages'
+import type { SearchProvider } from './providers'
 
 const pageUrl = z.string().refine(isPublicWebUrl)
 const exaContents = z.object({
@@ -47,7 +49,7 @@ const readContentResponse = async (response: Response, signal: AbortSignal): Pro
     throw tooLarge()
   }
   if (!response.body) {
-    throw new Error('The search provider could not retrieve this page.')
+    throw new Error(unavailablePageMessage)
   }
   const reader = response.body.getReader()
   // Cancelling the reader also settles a pending read if a transport doesn't propagate the request signal to its body.
@@ -145,9 +147,9 @@ const contentAdapters = {
       return { url: page.url, title: null, text: page.markdown, favicon: null, image: null, author: null }
     },
   },
-} satisfies Record<string, ContentAdapter>
+} satisfies Partial<Record<SearchProvider, ContentAdapter>>
 
-export type ContentProvider = keyof typeof contentAdapters
+type ContentProvider = keyof typeof contentAdapters
 
 /** Whether a device-local search provider can also retrieve page text through a fixed adapter. */
 export const supportsContent = (provider: string): provider is ContentProvider =>
@@ -177,7 +179,7 @@ export const fetchProviderContent = async (
     })
     const page = adapter.parse(await readContentResponse(response, requestSignal))
     if (!page?.text.trim()) {
-      throw new Error('The search provider could not retrieve this page.')
+      throw new Error(unavailablePageMessage)
     }
     return { ...page, text: page.text.slice(0, limit), isTruncated: page.text.length > limit }
   } finally {

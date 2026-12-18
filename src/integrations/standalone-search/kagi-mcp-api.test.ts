@@ -114,14 +114,17 @@ describe('reachesKagiThroughMcp', () => {
   it.each([
     [true, true],
     [false, false],
-  ])('routes Kagi through MCP when requests leave from the browser: %s', (fromBrowser, expected) => {
-    expect(reachesKagiThroughMcp('kagi', () => fromBrowser)).toBe(expected)
-  })
+  ])(
+    'routes Kagi through MCP only when requests leave from the browser (from browser: %p)',
+    (fromBrowser, expected) => {
+      expect(reachesKagiThroughMcp('kagi', fromBrowser)).toBe(expected)
+    },
+  )
 
   it.each([...Object.keys(searchProviders).filter((provider) => provider !== 'kagi'), 'tinfoil'])(
     'never routes %s through the Kagi MCP server',
     (provider) => {
-      expect(reachesKagiThroughMcp(provider, () => true)).toBe(false)
+      expect(reachesKagiThroughMcp(provider, true)).toBe(false)
     },
   )
 })

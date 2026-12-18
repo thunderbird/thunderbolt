@@ -8,11 +8,13 @@ import { sendsFromBrowser } from '@/lib/proxy-fetch'
 import { createToolCaller, readMcpToolText, type CallTool } from './mcp-api'
 import { isPublicWebUrl } from './url-policy'
 import { clampContentLength, clampResultCount } from './limits'
+import { nonPublicPageMessage, searchFailedMessage, unavailablePageMessage } from './messages'
+import { plainText } from './plain-text'
 
 const kagiMcpUrl = 'https://mcp.kagi.com/mcp'
 
-// `kagi_search_fetch` returns its results as one JSON text block grouped by category (`{}` when there are none), with
-// titles and snippets already stripped of markup; only web results are used.
+// `kagi_search_fetch` returns its results as one JSON text block grouped by category (`{}` when there are none); only
+// web results are used. Titles and snippets arrive without markup today, but are stripped like every provider's.
 const kagiSearchResultsSchema = z.object({
   search: z
     .array(
@@ -23,11 +25,8 @@ const kagiSearchResultsSchema = z.object({
         published: z.string().nullish(),
       }),
     )
-    .optional(),
+    .nullish(),
 })
-
-const searchFailedMessage = 'Search provider could not complete the request'
-const unavailablePageMessage = 'The search provider could not retrieve this page.'
 
 /** Parses the search block, failing with the generic message so a JSON parser error cannot quote provider text. */
 const parseSearchResults = (text: string) => {
@@ -44,8 +43,8 @@ const parseSearchResults = (text: string) => {
  * Search and page extraction that would leave from this browser tab therefore go through MCP; native and proxied
  * sessions stay on REST.
  */
-export const reachesKagiThroughMcp = (provider: string, fromBrowser: () => boolean = sendsFromBrowser): boolean =>
-  provider === 'kagi' && fromBrowser()
+export const reachesKagiThroughMcp = (provider: string, fromBrowser: boolean = sendsFromBrowser()): boolean =>
+  provider === 'kagi' && fromBrowser
 
 /** Calls Kagi's MCP tools with the API key; `signal` lets a caller such as key verification cancel the call. */
 export const kagiToolCaller = (getApiKey: () => Promise<string>, signal?: AbortSignal): CallTool =>
@@ -63,8 +62,8 @@ export const createKagiMcpApi = (callTool: CallTool) =>
         .filter((result) => isPublicWebUrl(result.url))
         .map((result) => ({
           pageUrl: result.url,
-          title: result.title ?? result.url,
-          snippet: result.snippet ?? undefined,
+          title: plainText(result.title ?? result.url),
+          snippet: result.snippet ? plainText(result.snippet) : undefined,
           faviconUrl: null,
           previewImageUrl: null,
           publishedDate: result.published ?? null,
@@ -72,7 +71,7 @@ export const createKagiMcpApi = (callTool: CallTool) =>
     },
     fetchContent: async ({ url, max_length }) => {
       if (!isPublicWebUrl(url)) {
-        throw new Error('Only public web pages can be fetched')
+        throw new Error(nonPublicPageMessage)
       }
       const limit = clampContentLength(max_length)
       const markdown = readMcpToolText(await callTool('kagi_extract', { url }), unavailablePageMessage)

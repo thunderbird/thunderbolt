@@ -3,12 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { z } from 'zod'
 import type { WebToolApi } from '@/integrations/thunderbolt-pro/tools'
 import { searchMcpUrls, searchOAuthFetch, type McpSearchProvider } from '@/providers/mcp-search-auth'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
 import { clampContentLength, clampResultCount } from './limits'
+import { nonPublicPageMessage, searchFailedMessage, unavailablePageMessage } from './messages'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 
 const toolResultSchema = z.object({
@@ -56,7 +57,7 @@ export const readMcpToolText = (result: unknown, errorMessage: string): string =
 
 /** Reads machine-readable tool output, never trying to infer search results from prose. */
 export const readMcpSearchResults = (result: unknown) => {
-  const parsed = parseToolResult(result, 'Search provider could not complete the request')
+  const parsed = parseToolResult(result, searchFailedMessage)
   return resultSchema.parse(parsed.structuredContent ?? JSON.parse(joinText(parsed.content))).results
 }
 
@@ -69,7 +70,9 @@ const searchMcpServerUrl = (provider: McpSearchProvider): URL => {
   return url
 }
 
-/** Opens a bounded MCP session per operation and closes it on success or failure. */
+/** Opens a bounded MCP session per operation and closes it on success or failure. An HTTP failure carries the
+ *  provider's response text, so it is logged and replaced with the generic message; other errors, such as a
+ *  provider change or an abort, pass through unchanged. */
 export const createToolCaller = (
   url: URL,
   getAccessToken: () => Promise<string>,
@@ -99,6 +102,12 @@ export const createToolCaller = (
     try {
       await client.connect(transport, { signal })
       return await client.callTool({ name, arguments: args }, undefined, { signal })
+    } catch (error) {
+      if (error instanceof StreamableHTTPError) {
+        console.error('MCP search request failed:', error)
+        throw new Error(searchFailedMessage, { cause: error })
+      }
+      throw error
     } finally {
       await client.close()
     }
@@ -131,14 +140,14 @@ export const createMcpSearchApi = (
     },
     fetchContent: async ({ url, max_length }) => {
       if (!isPublicWebUrl(url)) {
-        throw new Error('Only public web pages can be fetched')
+        throw new Error(nonPublicPageMessage)
       }
       const limit = clampContentLength(max_length)
       const result = await callTool(
         provider === 'exa' ? 'web_fetch_exa' : 'tavily_extract',
         provider === 'exa' ? { urls: [url], maxCharacters: limit } : { urls: [url] },
       )
-      const parsed = parseToolResult(result, 'Search provider could not fetch this page')
+      const parsed = parseToolResult(result, unavailablePageMessage)
       if (provider === 'exa') {
         const text = joinText(parsed.content)
         return {

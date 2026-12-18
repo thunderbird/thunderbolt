@@ -54,12 +54,13 @@ export const computeEffectiveProxyEnabled = (
 ): boolean => (isStandalone() ? read() === 'true' : true)
 
 /** Whether `createProxyFetch` sends requests straight from this browser tab, where each provider's own CORS
- *  policy decides whether they succeed. Native apps use native HTTP and connected web sessions use the proxy.
- *  `createProxyFetch` branches on this same predicate, so callers that adapt to the transport stay in step. */
+ *  policy decides whether they succeed. Native apps use native HTTP or the proxy, and connected web sessions use
+ *  the proxy. `createProxyFetch` branches on this same predicate, so callers that adapt to the transport stay in
+ *  step. */
 export const sendsFromBrowser = (
-  isStandalone: () => boolean = defaultIsStandalone,
-  localProviders: () => boolean = usesLocalProviders,
-): boolean => !isStandalone() && localProviders()
+  isStandalone: boolean = defaultIsStandalone(),
+  localProviders: boolean = usesLocalProviders(),
+): boolean => !isStandalone && localProviders
 
 /**
  * Canonical fetch-function shape used across the proxy / AI plumbing.
@@ -255,16 +256,11 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
       return nativeFetch(input, init, options.tauriFetch)
     }
 
-    if (
-      sendsFromBrowser(
-        () => standalone,
-        () => localProviders,
-      )
-    ) {
+    if (sendsFromBrowser(standalone, localProviders)) {
       return (options.fetchImpl ?? globalThis.fetch)(input, init)
     }
 
-    const proxyRequest = await buildHostedRequest(proxyUrl, input as RequestInfo | URL, init)
+    const proxyRequest = await buildHostedRequest(proxyUrl, input, init)
     // Checked after the body is buffered, so a server switch during that await cannot pair this proxy destination
     // with the newly selected server's token.
     if (!isCurrent()) {

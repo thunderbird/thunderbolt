@@ -38,13 +38,8 @@ describe('sendsFromBrowser', () => {
     ['web connected to a server', false, false, false],
     ['the native app with local providers', true, true, false],
     ['the native app connected to a server', true, false, false],
-  ])('is %s → %p', (_, isStandalone, localProviders, expected) => {
-    expect(
-      sendsFromBrowser(
-        () => isStandalone,
-        () => localProviders,
-      ),
-    ).toBe(expected)
+  ])('sends from the browser for %s → %p', (_, isStandalone, localProviders, expected) => {
+    expect(sendsFromBrowser(isStandalone, localProviders)).toBe(expected)
   })
 })
 
@@ -114,7 +109,7 @@ describe('retired server transports', () => {
     },
   )
 
-  it('refuses the current bearer when the server changes while the request body is buffered', async () => {
+  it('aborts without reading a token when the server changes while the request body is buffered', async () => {
     const cloudUrl = 'https://previous.example/v1'
     useLocalSettingsStore.setState({ cloudUrl })
     const send = Object.assign(
@@ -132,9 +127,10 @@ describe('retired server transports', () => {
       },
     })
 
-    await expect(
-      request(new Request('https://model.example/v1', { method: 'POST', body, duplex: 'half' } as RequestInit)),
-    ).rejects.toMatchObject({ name: 'AbortError' })
+    // @ts-expect-error -- duplex is not yet in the DOM RequestInit type
+    const streamed = new Request('https://model.example/v1', { method: 'POST', body, duplex: 'half' })
+
+    await expect(request(streamed)).rejects.toMatchObject({ name: 'AbortError' })
     expect(send).not.toHaveBeenCalled()
     expect(token).not.toHaveBeenCalled()
   })

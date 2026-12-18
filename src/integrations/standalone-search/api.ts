@@ -14,6 +14,7 @@ import { fetchProviderContent, supportsContent } from './content'
 import { createKagiMcpApi, kagiToolCaller, reachesKagiThroughMcp } from './kagi-mcp-api'
 import { isPublicWebUrl, publicWebMediaUrl } from './url-policy'
 import { clampResultCount } from './limits'
+import { plainText } from './plain-text'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 
 const searchResult = z.object({ title: z.string().nullish(), url: z.string() })
@@ -68,13 +69,6 @@ const createSearchHttpClient = () => {
 }
 
 const searchTimeoutMs = 10_000
-
-/** Template contents stay inert; unlike DOMParser documents they cannot load snippet images or frames. */
-const plainText = (html: string): string => {
-  const template = document.createElement('template')
-  template.innerHTML = html
-  return template.content.textContent ?? ''
-}
 
 type Searcher = (
   params: SearchParams,
@@ -212,26 +206,34 @@ export const testSearchProvider = async (
   apiKey: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const params = { query: 'Thunderbird', max_results: 1 }
-  if (reachesKagiThroughMcp(provider)) {
-    await createKagiMcpApi(kagiToolCaller(async () => apiKey, signal)).search(params)
-    return
-  }
-  await searchWeb(provider, apiKey, params, undefined, signal)
+  const client = createSearchHttpClient()
+  await createStandaloneWebApi(apiKey, client, provider, signal).search(
+    { query: 'Thunderbird', max_results: 1 },
+    client,
+  )
 }
 
-/** Exposes only capabilities supported by the selected provider; no arbitrary page downloads run on the device. */
+/**
+ * Exposes only capabilities supported by the selected provider; no arbitrary page downloads run on the device.
+ * Kagi goes through its MCP server when requests would leave from this browser tab (see `reachesKagiThroughMcp`).
+ * `operationSignal` lets a caller such as key verification cancel the work.
+ */
 export const createStandaloneWebApi = (
   apiKey: string | (() => Promise<string>),
   client: HttpClient = createSearchHttpClient(),
   provider: SearchProvider = 'brave',
+  operationSignal?: AbortSignal,
 ): WebToolApi => {
-  const signal = getIdentitySignal()
+  const identity = getIdentitySignal()
+  const signal = operationSignal ? AbortSignal.any([identity, operationSignal]) : identity
   const getApiKey = async () => {
     signal.throwIfAborted()
     const key = typeof apiKey === 'string' ? apiKey : await apiKey()
     signal.throwIfAborted()
     return key
+  }
+  if (reachesKagiThroughMcp(provider)) {
+    return createKagiMcpApi(kagiToolCaller(getApiKey, operationSignal))
   }
   return {
     search: async (params) => searchWeb(provider, await getApiKey(), params, client, signal),

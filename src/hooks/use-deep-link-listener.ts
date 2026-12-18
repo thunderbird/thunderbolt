@@ -6,8 +6,7 @@ import { getMcpOAuthState, isMcpOAuthCallback, type OAuthCallbackParams } from '
 import { oauthReturnPath } from '@/lib/oauth-return-route'
 import { isOnboardingSearchAuthorization } from '@/providers/authorization-draft'
 import { getOAuthState, type ReturnContext } from '@/lib/oauth-state'
-import { desktopScheme, parseDesktopChatLink, resolveDesktopChatPath } from '@/lib/desktop-chat-link'
-import { getDb } from '@/db/database'
+import { desktopScheme, newChatIfMissingState, parseDesktopChatLink } from '@/lib/desktop-chat-link'
 import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
@@ -183,9 +182,11 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
           if (url.protocol === `${desktopScheme}:`) {
             const chatPath = parseDesktopChatLink(url)
             if (chatPath) {
-              const target = await resolveDesktopChatPath(getDb(), chatPath)
-              // A fresh request id starts a blank chat even when an unsent draft is already open.
-              navigate(target.path, { state: target.isNew ? { newChatRequestId: uuidv7() } : undefined })
+              // A fresh request id starts a blank chat even when an unsent draft is already open. A saved
+              // chat that has not synced yet opens once it arrives, else a new chat (see the hydrate hook).
+              navigate(chatPath, {
+                state: chatPath === '/chats/new' ? { newChatRequestId: uuidv7() } : newChatIfMissingState,
+              })
             }
             continue
           }

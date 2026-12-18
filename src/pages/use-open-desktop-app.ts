@@ -10,7 +10,8 @@ export const launchTimeoutMs = 1500
 /**
  * `idle`: nothing attempted, or the page lost focus (which usually means the app opened).
  * `launching`: waiting on the focus signal.
- * `failed`: the page kept focus, so the app probably is not installed. A page cannot know for sure.
+ * `failed`: the page kept focus, so the app probably is not installed. A page cannot know for sure,
+ * and a later blur still clears it, because a browser prompt may have been waiting for the user.
  */
 export type DesktopLaunchState = 'idle' | 'launching' | 'failed'
 
@@ -41,7 +42,9 @@ export const useOpenDesktopApp = (link: string, navigate: (link: string) => void
     }
     const onBlur = () => finish('idle')
     const onVisibility = () => document.visibilityState === 'hidden' && finish('idle')
-    const timer = window.setTimeout(() => finish('failed'), launchTimeoutMs)
+    // Time out without dropping the listeners: the browser's own "Open Thunderbolt?" prompt can sit
+    // unanswered past the timeout, and the page only blurs once the user accepts it.
+    const timer = window.setTimeout(() => setState('failed'), launchTimeoutMs)
 
     window.addEventListener('blur', onBlur)
     document.addEventListener('visibilitychange', onVisibility)

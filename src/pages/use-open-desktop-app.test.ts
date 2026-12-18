@@ -32,6 +32,24 @@ describe('useOpenDesktopApp', () => {
     expect(result.current.state).toBe('failed')
   })
 
+  it('clears the failed state when the window blurs after the timeout, as a browser prompt gets accepted', async () => {
+    const { result } = renderHook(() =>
+      useOpenDesktopApp(
+        link,
+        mock(() => {}),
+      ),
+    )
+    act(() => result.current.open())
+    await act(async () => {
+      await getClock().tickAsync(launchTimeoutMs)
+    })
+    expect(result.current.state).toBe('failed')
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+    })
+    expect(result.current.state).toBe('idle')
+  })
+
   it('goes back to idle, never failed, when the window loses focus', async () => {
     const { result } = renderHook(() =>
       useOpenDesktopApp(

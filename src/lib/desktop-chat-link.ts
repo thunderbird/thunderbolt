@@ -3,8 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { validate as isUuid } from 'uuid'
-import { getChatThread } from '@/dal/chat-threads'
-import type { AnyDrizzleDatabase } from '@/db/database-interface'
 
 /** The scheme the desktop app registers in `tauri.conf.json` (`plugins.deep-link.desktop`). */
 export const desktopScheme = 'thunderbolt'
@@ -35,18 +33,9 @@ export const parseDesktopChatLink = (url: URL): string | null => {
   return id === newChatSegment || isUuid(id) ? `/chats/${id}` : null
 }
 
-const newChatPath = '/chats/new'
+/** Router state a desktop chat link navigates with: if the chat never turns up, open a new chat, not Not Found. */
+export const newChatIfMissingState = { newChatIfMissing: true } as const
 
-/**
- * Picks where a parsed desktop chat link lands. A chat that is not in this device's database —
- * never saved (the web page was on a blank draft), not synced yet, or deleted — opens the new chat
- * screen instead of a Not Found page. Callers get `isNew` so they can start a blank composer.
- */
-export const resolveDesktopChatPath = async (
-  db: AnyDrizzleDatabase,
-  chatPath: string,
-): Promise<{ path: string; isNew: boolean }> => {
-  const id = chatPath.slice('/chats/'.length)
-  const exists = chatPath !== newChatPath && (await getChatThread(db, id)) !== null
-  return exists ? { path: chatPath, isNew: false } : { path: newChatPath, isNew: true }
-}
+/** Reads {@link newChatIfMissingState} back from `location.state`. */
+export const wantsNewChatIfMissing = (state: unknown): boolean =>
+  (state as { newChatIfMissing?: unknown } | null)?.newChatIfMissing === true

@@ -698,6 +698,75 @@ describe('useHydrateChatStore', () => {
     })
   })
 
+  describe('a chat this device does not have', () => {
+    const missingChatSyncWait = 5000
+
+    /** Starts hydrating a chat id with no row, from a route carrying `state`; returns what the hook and router did. */
+    const openMissing = (state: unknown, waitForSyncCatchUp: () => Promise<void> | null = () => null) => {
+      const missingId = uuidv7()
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(
+          MemoryRouter,
+          { initialEntries: [{ pathname: `/chats/${missingId}`, state }] },
+          createElement(createQueryTestWrapper(), null, createElement(MCPProvider, null, children)),
+        )
+      const { result } = renderHook(
+        () => ({
+          hydrate: useHydrateChatStore({ id: missingId, isNew: false, waitForSyncCatchUp }),
+          location: useLocation(),
+        }),
+        { wrapper },
+      )
+      const hydrating = act(async () => {
+        await result.current.hydrate.hydrateChatStore()
+      })
+      return { missingId, result, hydrating }
+    }
+
+    it('redirects to Not Found by default', async () => {
+      const { result, hydrating } = openMissing(null)
+      await hydrating
+      expect(result.current.location.pathname).toBe('/not-found')
+    })
+
+    it('opens a new chat instead when the link that opened it asked for that', async () => {
+      const { result, hydrating } = openMissing({ newChatIfMissing: true })
+      await hydrating
+      expect(result.current.location.pathname).toBe('/chats/new')
+      expect((result.current.location.state as { newChatRequestId?: string } | null)?.newChatRequestId).toBeTruthy()
+    })
+
+    it('opens a chat that arrives while a sync is still running', async () => {
+      const modelId = await createTestModel()
+      const model = await getModel(getDb(), modelId)
+      const download = Promise.withResolvers<void>()
+      const { missingId, result, hydrating } = openMissing({ newChatIfMissing: true }, () => download.promise)
+
+      await createChatThread(
+        getDb(),
+        { id: missingId, title: 'Synced', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
+        model!,
+      )
+      await act(async () => {
+        download.resolve()
+        await getClock().runAllAsync()
+      })
+      await hydrating
+
+      expect(result.current.location.pathname).toBe(`/chats/${missingId}`)
+      expect(result.current.hydrate.isReady).toBe(true)
+    })
+
+    it('stops waiting for a sync that never lands', async () => {
+      const { result, hydrating } = openMissing({ newChatIfMissing: true }, () => new Promise<void>(() => {}))
+      await act(async () => {
+        await getClock().tickAsync(missingChatSyncWait)
+      })
+      await hydrating
+      expect(result.current.location.pathname).toBe('/chats/new')
+    })
+  })
+
   describe('messages that sync after the chat opens', () => {
     /** Opens `threadId` while the device is still downloading; resolve the returned promise when it lands. */
     const openDuringDownload = async (threadId: string) => {

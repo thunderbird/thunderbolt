@@ -7,8 +7,6 @@ import { createElement, type ReactNode } from 'react'
 import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, afterAll, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import { getDb } from '@/db/database'
-import { chatThreadsTable } from '@/db/tables'
 import { clearMcpOAuthState, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { clearOAuthState, setOAuthState, type ReturnContext } from '@/lib/oauth-state'
 import { clearOtariBrowserReturn, getOtariBrowserReturn } from '@/lib/otari-browser-auth'
@@ -1015,16 +1013,10 @@ describe('useDeepLinkListener desktop chat links', () => {
     return result
   }
 
-  it('navigates a thunderbolt://chat/<id> link to a chat saved on this device', async () => {
-    await getDb().insert(chatThreadsTable).values({ id: chatId }).onConflictDoNothing()
+  it('navigates a thunderbolt://chat/<id> link to that chat, asking for a new chat if it never turns up', async () => {
     const result = await openLink(`thunderbolt://chat/${chatId}`)
     expect(result.current.pathname).toBe(`/chats/${chatId}`)
-  })
-
-  it('opens the new chat screen for a chat this device does not have', async () => {
-    const result = await openLink('thunderbolt://chat/0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b99')
-    expect(result.current.pathname).toBe('/chats/new')
-    expect((result.current.state as { newChatRequestId?: string } | null)?.newChatRequestId).toBeTruthy()
+    expect(result.current.state).toEqual({ newChatIfMissing: true })
   })
 
   it('navigates thunderbolt://chat/new to a new chat', async () => {

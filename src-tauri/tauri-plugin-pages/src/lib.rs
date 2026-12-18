@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -32,9 +33,19 @@ struct Pages<R: Runtime> {
     marker: std::marker::PhantomData<fn() -> R>,
     epoch: AtomicU64,
     operations: Mutex<()>,
+    /// Bumped per page label when the user stops a turn, so an action still queued behind a stalled operation never runs.
+    act_generations: std::sync::Mutex<HashMap<String, u64>>,
 }
 
 impl<R: Runtime> Pages<R> {
+    fn act_generation(&self, label: &str) -> u64 {
+        let generations = self
+            .act_generations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        generations.get(label).copied().unwrap_or(0)
+    }
+
     async fn native(&self, method: &str, args: Value) -> Result<Value, String> {
         #[cfg(mobile)]
         {
@@ -53,7 +64,17 @@ impl<R: Runtime> Pages<R> {
         }
     }
 
-    async fn call(&self, method: &str, mut args: Value) -> Result<Value, String> {
+    async fn call(&self, method: &str, args: Value) -> Result<Value, String> {
+        self.call_while(method, args, || true).await
+    }
+
+    /// Like `call`, but re-checks `still_wanted` once the operation lock is held, the last point before dispatch.
+    async fn call_while(
+        &self,
+        method: &str,
+        mut args: Value,
+        still_wanted: impl Fn() -> bool,
+    ) -> Result<Value, String> {
         let epoch = self.epoch.load(Ordering::SeqCst);
         // Hiding/closing a surface must never wait behind a stalled guest script.
         if matches!(method, "present" | "close") {
@@ -63,6 +84,9 @@ impl<R: Runtime> Pages<R> {
         let _operation = self.operations.lock().await;
         if epoch != self.epoch.load(Ordering::SeqCst) {
             return Err("The main page navigated; this operation was cancelled".into());
+        }
+        if !still_wanted() {
+            return Err("This operation was cancelled".into());
         }
         args["epoch"] = json!(epoch);
         self.native(method, args).await
@@ -84,11 +108,24 @@ impl<R: Runtime> Pages<R> {
     }
 
     async fn evaluate(&self, label: String, expression: String) -> Result<Value, String> {
+        self.evaluate_while(label, expression, || true).await
+    }
+
+    async fn evaluate_while(
+        &self,
+        label: String,
+        expression: String,
+        still_wanted: impl Fn() -> bool,
+    ) -> Result<Value, String> {
         let script = format!(
             "(()=>{{try{{{PAGE_DRIVER}\nreturn JSON.stringify({{ok:true,value:({expression})}});}}catch(error){{return JSON.stringify({{ok:false,error:String(error?.message ?? error)}});}}}})()"
         );
         let raw = self
-            .call("evaluate", json!({"label":label,"script":script}))
+            .call_while(
+                "evaluate",
+                json!({"label":label,"script":script}),
+                still_wanted,
+            )
             .await?;
         decode_observation(raw)
     }
@@ -443,12 +480,30 @@ async fn act<R: Runtime>(
     target(&webview, &label)?;
     action.validate()?;
     let action = serde_json::to_string(&action).map_err(|error| error.to_string())?;
+    let generation = pages.act_generation(&label);
+    let expression = format!("window.__thunderboltBrowserDriver.act({action})");
+    let current = label.clone();
     pages
-        .evaluate(
-            label,
-            format!("window.__thunderboltBrowserDriver.act({action})"),
-        )
+        .evaluate_while(label, expression, || {
+            pages.act_generation(&current) == generation
+        })
         .await
+}
+
+/// Drops the actions of a stopped turn that are still queued for this page; one already running finishes.
+#[tauri::command]
+async fn cancel_acts<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+) -> Result<(), String> {
+    target(&webview, &label)?;
+    let mut generations = pages
+        .act_generations
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *generations.entry(label).or_insert(0) += 1;
+    Ok(())
 }
 
 #[tauri::command]
@@ -588,6 +643,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             navigate,
             action,
             act,
+            cancel_acts,
             state,
             close,
             snapshot,
@@ -608,6 +664,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 marker: std::marker::PhantomData,
                 epoch: AtomicU64::new(0),
                 operations: Mutex::new(()),
+                act_generations: std::sync::Mutex::new(HashMap::new()),
             });
             Ok(())
         })

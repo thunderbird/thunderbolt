@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "navigate",
     "action",
     "act",
+    "cancel_acts",
     "state",
     "close",
     "snapshot",

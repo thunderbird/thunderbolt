@@ -200,7 +200,14 @@ export const MobilePageHost = ({
             signal?.throwIfAborted()
             // A page that navigates mid-gesture takes the new document's refs with it; the native call fails on a stale ref.
             revision += 1
-            await mobilePage.act(label, action)
+            // The native queue can hold this action behind a stalled operation; Stop must keep it from running later.
+            const cancel = () => void mobilePage.cancelActs(label).catch(() => {})
+            signal?.addEventListener('abort', cancel, { once: true })
+            try {
+              await mobilePage.act(label, action)
+            } finally {
+              signal?.removeEventListener('abort', cancel)
+            }
             signal?.throwIfAborted()
             await refresh()
           },

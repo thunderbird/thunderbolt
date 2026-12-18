@@ -320,26 +320,32 @@ rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stac
 `*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
 `demo@thunderbolt.io` / `demo`. Self-registration is turned off, and the preview smoke checks that Keycloak refuses it.
 
-#### After changing the Keycloak realm file
-
-Keycloak reads `deploy/config/keycloak-realm.json` only when it first creates the realm, so a
-change to the file never reaches the shared preview realm, and redeploying `previews-shared`
-does not help. After merging such a change, apply the same change by hand in the admin console
-at `auth.shared.preview.thunderbolt.io/admin/` (master realm, user `admin`). The password is
-the `keycloakAdminPassword` output of the `previews-shared` stack and needs Pulumi Cloud
-access. Run this from `deploy/pulumi`; the output ends with a newline, so it copies the value without one:
-
-```sh
-printf '%s' "$(pulumi stack output keycloakAdminPassword --show-secrets --stack previews-shared)" | pbcopy
-```
-
-A preview smoke assertion that depends on the changed setting fails on every PR until this is done.
-
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the
 nightly build writes it, after rebuilding every layer from scratch; previews only read it, so
 a fork's build never feeds another build. Production builds (those that publish `:latest`:
 push to `main`, nightly, plain dispatch) never use the cache, so every one of them picks up
 base-image and package upgrades.
+
+#### After changing the Keycloak realm file
+
+Keycloak reads `deploy/config/keycloak-realm.json` only when it first creates the realm, so a
+change to the file never reaches the shared preview realm, and redeploying `previews-shared`
+does not help. Apply the same change by hand in the admin console at
+`auth.shared.preview.thunderbolt.io/admin/` (master realm, user `admin`) once the PR that
+changes the file is ready to merge, then rerun its preview smoke and merge. Every PR shares this
+realm, so a smoke assertion on the new setting fails, on that PR and every other, until the
+change is applied. Other open PRs see the new setting straight away, which is fine unless their
+code depends on the old one.
+
+The password is the `keycloakAdminPassword` output of the `previews-shared` stack and needs
+Pulumi Cloud access. Run this from `deploy/pulumi`. On macOS, this copies it without the
+trailing newline the output ends with:
+
+```sh
+printf '%s' "$(pulumi stack output keycloakAdminPassword --show-secrets --stack previews-shared)" | pbcopy
+```
+
+Elsewhere, run the `pulumi stack output` part on its own and copy the value from the terminal.
 
 ## Preview lifecycle
 

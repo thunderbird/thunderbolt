@@ -149,6 +149,18 @@ describe('parseOAuthCallback', () => {
   })
 })
 
+describe('desktop scheme is not an auth link', () => {
+  it('parseVerifyLinkCallback rejects a thunderbolt:// URL', () => {
+    expect(
+      parseVerifyLinkCallback(new URL('thunderbolt://app.thunderbolt.io/auth/verify?email=a%40b.c&otp=1')),
+    ).toBeNull()
+  })
+
+  it('parseOAuthCallback rejects a thunderbolt:// URL', () => {
+    expect(parseOAuthCallback(new URL('thunderbolt://app.thunderbolt.io/oauth/callback?code=c&state=s'))).toBeNull()
+  })
+})
+
 describe('parseVerifyLinkCallback', () => {
   it('parses valid verify link callback URL with email and otp', () => {
     const url = new URL('https://app.thunderbolt.io/auth/verify?email=user%40example.com&otp=123456')
@@ -988,7 +1000,7 @@ describe('useDeepLinkListener desktop chat links', () => {
     const { result } = renderHook(
       () => {
         useDeepLinkListener(custom, { isTauri: () => true, getCurrent: () => Promise.resolve(null), onOpenUrl })
-        return useLocation().pathname
+        return useLocation()
       },
       { wrapper: memoryWrapper },
     )
@@ -1003,23 +1015,41 @@ describe('useDeepLinkListener desktop chat links', () => {
 
   it('navigates a thunderbolt://chat/<id> link to that chat', async () => {
     const result = await openLink(`thunderbolt://chat/${chatId}`)
-    expect(result.current).toBe(`/chats/${chatId}`)
+    expect(result.current.pathname).toBe(`/chats/${chatId}`)
   })
 
   it('navigates thunderbolt://chat/new to a new chat', async () => {
     const result = await openLink('thunderbolt://chat/new')
-    expect(result.current).toBe('/chats/new')
+    expect(result.current.pathname).toBe('/chats/new')
   })
 
-  it('does not navigate for a malformed id and hands the link to the custom handler', async () => {
+  it('drops a malformed id without navigating or reaching the custom handler', async () => {
     const custom = mock((_urls: string[]) => {})
     const result = await openLink('thunderbolt://chat/../settings', custom)
-    expect(result.current).toBe('/start')
-    expect(custom).toHaveBeenCalledTimes(1)
+    expect(result.current.pathname).toBe('/start')
+    expect(custom).not.toHaveBeenCalled()
+  })
+
+  it('passes a fresh newChatRequestId with each new-chat link', async () => {
+    const first = await openLink('thunderbolt://chat/new')
+    const second = await openLink('thunderbolt://chat/new')
+    const idOf = (state: unknown) => (state as { newChatRequestId?: string } | null)?.newChatRequestId
+    expect(idOf(first.current.state)).toBeTruthy()
+    expect(idOf(second.current.state)).not.toBe(idOf(first.current.state))
+  })
+
+  it('never lets the desktop scheme reach the magic-link handler', async () => {
+    const result = await openLink('thunderbolt://app.thunderbolt.io/auth/verify?email=a%40b.c&otp=123456')
+    expect(result.current.pathname).toBe('/start')
+  })
+
+  it('never lets the desktop scheme reach the OAuth callback handler', async () => {
+    const result = await openLink('thunderbolt://app.thunderbolt.io/oauth/callback?code=c&state=s')
+    expect(result.current.pathname).toBe('/start')
   })
 
   it('does not navigate for a wrong path', async () => {
     const result = await openLink(`thunderbolt://settings/${chatId}`)
-    expect(result.current).toBe('/start')
+    expect(result.current.pathname).toBe('/start')
   })
 })

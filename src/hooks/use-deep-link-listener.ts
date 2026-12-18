@@ -6,7 +6,7 @@ import { getMcpOAuthState, isMcpOAuthCallback, type OAuthCallbackParams } from '
 import { oauthReturnPath } from '@/lib/oauth-return-route'
 import { isOnboardingSearchAuthorization } from '@/providers/authorization-draft'
 import { getOAuthState, type ReturnContext } from '@/lib/oauth-state'
-import { parseDesktopChatLink } from '@/lib/desktop-chat-link'
+import { desktopScheme, parseDesktopChatLink } from '@/lib/desktop-chat-link'
 import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
@@ -14,6 +14,7 @@ import { captureOtariMobileReturn } from '@/lib/otari-browser-auth'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
+import { v7 as uuidv7 } from 'uuid'
 
 type DeepLinkHandler = (urls: string[]) => void | Promise<void>
 
@@ -76,7 +77,11 @@ export const determineNavigationTarget = (
  * Exported for testing
  */
 export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/oauth/callback')) {
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'app.thunderbolt.io' ||
+    !url.pathname.startsWith('/oauth/callback')
+  ) {
     return null
   }
 
@@ -100,7 +105,7 @@ export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
  * Exported for testing
  */
 export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
+  if (url.protocol !== 'https:' || url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
     return null
   }
 
@@ -170,17 +175,23 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       for (const urlString of urls) {
         try {
           const url = new URL(urlString)
+
+          // Web "Open in desktop app" hand-off. Any web page can launch this scheme, so it may only
+          // ever open a chat route: every other thunderbolt:// link is dropped before the auth
+          // handlers below, which are meant for the https app link alone.
+          if (url.protocol === `${desktopScheme}:`) {
+            const chatPath = parseDesktopChatLink(url)
+            if (chatPath) {
+              // A fresh request id starts a blank chat even when an unsent draft is already open.
+              navigate(chatPath, { state: chatPath === '/chats/new' ? { newChatRequestId: uuidv7() } : undefined })
+            }
+            continue
+          }
+
           const state = url.searchParams.get('state')
           if (state && handledOAuthStates.has(state)) {
             continue
           }
-          // Web "Open in desktop app" hand-off. Only ever resolves to a /chats/<id> route.
-          const chatPath = parseDesktopChatLink(url)
-          if (chatPath) {
-            navigate(chatPath)
-            continue
-          }
-
           const tinfoilReturn = captureTinfoilMobileReturn(url)
           if (tinfoilReturn) {
             handledOAuthStates.add(tinfoilReturn.id)

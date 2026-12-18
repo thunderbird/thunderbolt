@@ -4,11 +4,15 @@
 
 import { useEffect, useRef } from 'react'
 import { listen } from '@tauri-apps/api/event'
+import { createNativePageConnection } from '@/browser/native-connection'
 import { mobilePage, measureMobilePage } from './adapters/mobile-page'
+import { createMobileRelay } from './adapters/mobile-relay'
 import { pageController } from './page-controller'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
 import { applyArtifactMetrics, artifactAddress, shouldReadArtifact, watchArtifactMetrics } from './native-artifact'
+import { isIosPlatform } from '@/lib/platform'
+import { pageObservationSchema } from './page-observation'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
 
 const capabilities = {
@@ -164,7 +168,12 @@ export const MobilePageHost = ({
           await mobilePage.close(label)
           return
         }
-        unregister = pageController.register(session.id, {
+        const page = createNativePageConnection({
+          name: 'Browser page',
+          relay: createMobileRelay(label),
+          hostContext: { theme: 'light', locale: 'en', platform: isIosPlatform() ? 'ios' : 'android' },
+        })
+        const unregisterAdapter = pageController.register(session.id, {
           capabilities: artifact === null ? capabilities : { ...capabilities, navigate: false },
           present: async (signal) => {
             await waitForPagePresentation(session.id, signal)
@@ -180,8 +189,7 @@ export const MobilePageHost = ({
             await waitForPagePresentation(session.id, signal)
             await present(true)
             signal?.throwIfAborted()
-            const result = await mobilePage.snapshot(label)
-            signal?.throwIfAborted()
+            const result = pageObservationSchema.parse(await page.request('page/snapshot', {}, signal))
             return artifact === null ? result : { ...result, url: artifactAddress }
           },
           navigate: async (navigation, signal) => {
@@ -194,14 +202,20 @@ export const MobilePageHost = ({
             }
             await refresh()
           },
-          picker: (enabled, requestId) => mobilePage.setPicker(label, enabled, requestId),
+          picker: async (enabled, requestId) => {
+            await page.request('page/picker', { enabled, requestId })
+          },
           pollPicker: async (requestId) => {
-            const pick = await mobilePage.pollPicker(label, requestId)
+            const pick = await page.request('page/pick', { requestId })
             return artifact !== null && pick && typeof pick === 'object' && 'url' in pick
               ? { ...pick, url: artifactAddress }
               : pick
           },
         })
+        unregister = () => {
+          unregisterAdapter()
+          page.close()
+        }
         // A new view is sized by its first present, and a page laid out before that (a `100vh` layout above all) reads
         // as whatever the view happened to be. Reading starts once it has its real size.
         await present()

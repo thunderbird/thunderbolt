@@ -8,7 +8,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
-import { invokeBrowserAction } from '@/browser/native-action'
+import { createNativePageConnection } from '@/browser/native-connection'
+import { createDesktopRelay } from '@/browser/native-relay'
 import { isMobile, isTauri, isTauriDesktop } from '@/lib/platform'
 import { pageController } from './page-controller'
 import { usePageStore, openUrlPage, type PageSession } from './page-store'
@@ -134,7 +135,13 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     if (!label || !isInitialized) {
       return
     }
-    return pageController.register(session.id, {
+    // One connection per document: closing it revokes whatever native input the document still has queued.
+    const page = createNativePageConnection({
+      name: 'Browser page',
+      relay: createDesktopRelay(label),
+      hostContext: { theme: 'light', locale: 'en', platform: 'desktop' },
+    })
+    const unregister = pageController.register(session.id, {
       capabilities: isArtifact ? { ...desktopCapabilities, navigate: false } : desktopCapabilities,
       present: async (signal) => {
         await waitForPagePresentation(session.id, signal)
@@ -146,8 +153,7 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
         await waitForPagePresentation(session.id, signal)
         await present()
         signal?.throwIfAborted()
-        const result = await invoke('browser_agent_snapshot', { label, screenshot })
-        signal?.throwIfAborted()
+        const result = await page.request('page/snapshot', { screenshot }, signal)
         const observation = pageObservationSchema.parse(result)
         return isArtifact ? { ...observation, url: artifactAddress } : observation
       },
@@ -168,20 +174,23 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       },
       act: async (action, signal) => {
         signal?.throwIfAborted()
-        await invokeBrowserAction(label, action, signal)
-        signal?.throwIfAborted()
+        await page.request('page/action', action, signal)
       },
       picker: async (enabled, requestId) => {
-        await invoke('browser_set_picker', { label, enabled, requestId })
+        await page.request('page/picker', { enabled, requestId })
       },
       pollPicker: async (requestId) => {
-        const pick = await invoke<unknown>('browser_poll_picker', { label, requestId })
+        const pick = await page.request('page/pick', { requestId })
         // The document's own address would be kilobytes of markup in the composer.
         return isArtifact && pick && typeof pick === 'object' && 'url' in pick
           ? { ...pick, url: artifactAddress }
           : pick
       },
     })
+    return () => {
+      unregister()
+      page.close()
+    }
   }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
   // The iframe harness reports its own height and errors; a native document is read while it is on screen.
   useEffect(() => {

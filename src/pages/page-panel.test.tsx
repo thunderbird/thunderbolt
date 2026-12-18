@@ -156,12 +156,27 @@ it('says where a download from the panel was saved', () => {
     usePageStore.getState().update(id, {
       browser: {
         ...browser,
-        downloads: [{ id: 1, url: 'https://example.com/report.pdf', name: 'report.pdf', saved: true, fromLoad: false }],
+        navigation: 3,
+        downloads: [
+          {
+            id: 1,
+            url: 'https://example.com/report.pdf',
+            name: 'report.pdf',
+            saved: true,
+            fromLoad: false,
+            navigation: 3,
+          },
+        ],
       },
     }),
   )
   mount()
   expect(screen.getByText('Saved report.pdf to Downloads.')).toBeInTheDocument()
+  // Once the tab navigates, the note belongs to a page it has left.
+  act(() =>
+    usePageStore.getState().update(id, { browser: { ...usePageStore.getState().sessions[0].browser, navigation: 4 } }),
+  )
+  expect(screen.queryByText('Saved report.pdf to Downloads.')).toBeNull()
 })
 
 it('opens desktop download tabs from the plus button and empty tab-strip double-click', () => {

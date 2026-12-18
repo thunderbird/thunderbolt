@@ -27,6 +27,8 @@ export type SidebarBrowserState = {
   downloadBlocked?: boolean
   /** The downloads this tab finished, oldest first and numbered, so each is reported once: name, and whether it was saved. */
   downloads?: SidebarDownload[]
+  /** Counts this tab's navigations, so a download's result can be told from one that belongs to an earlier page. */
+  navigation?: number
   canGoBack: boolean
   canGoForward: boolean
 }
@@ -39,6 +41,8 @@ export type SidebarDownload = {
   saved: boolean
   /** It began before the page finished loading, so the page's own address is a file. */
   fromLoad: boolean
+  /** The navigation it ended on; once the tab has moved past it, its result is stale. */
+  navigation: number
 }
 
 type SidebarWebviewOptions = {

@@ -242,6 +242,12 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   }, [isArtifact, isInitialized, label, session.id])
   const { downloads } = browser
   const lastDownloadId = useRef(0)
+  // A recreated webview numbers its downloads from 1 again, so the old high-water mark would hide them.
+  const downloadsLabel = useRef(label)
+  if (downloadsLabel.current !== label) {
+    downloadsLabel.current = label
+    lastDownloadId.current = 0
+  }
   useEffect(() => {
     for (const download of downloads ?? []) {
       if (download.id <= lastDownloadId.current) {

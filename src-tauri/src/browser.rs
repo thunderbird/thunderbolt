@@ -36,16 +36,44 @@ impl ActiveDownloads {
         Some(path)
     }
 
-    /// Frees the oldest destination reserved for `url`, or the oldest of all when a redirect changed the URL, so a
-    /// reservation never outlives its download.
-    fn release(&self, url: &Url) -> Option<PathBuf> {
+    /// Frees the destination reserved for a finished download, so a reservation never outlives it. The engine's own
+    /// `path` is exact where it gives one. Otherwise the download is matched by URL, and a redirect that changed the
+    /// URL is only guessed at when it is the one download running. Anything else frees nothing: releasing another
+    /// download's name would let a new request take it while the engine is still writing it.
+    fn release(&self, url: &Url, path: Option<&Path>) -> Option<Released> {
         let mut started = self.started.lock().ok()?;
-        let index = started
-            .iter()
-            .position(|(started_url, _)| started_url == url.as_str())
-            .or_else(|| (!started.is_empty()).then_some(0))?;
-        Some(started.remove(index).1)
+        let by_path =
+            path.and_then(|path| started.iter().position(|(_, reserved)| reserved == path));
+        let matching = |started: &[(String, PathBuf)]| {
+            started
+                .iter()
+                .filter(|(started_url, _)| started_url == url.as_str())
+                .count()
+        };
+        let (index, certain) = match by_path {
+            Some(index) => (index, true),
+            None => match started
+                .iter()
+                .position(|(started_url, _)| started_url == url.as_str())
+            {
+                // Two downloads of one URL finish in either order, so which file this was is a guess.
+                Some(index) => (index, matching(&started) == 1),
+                None if started.len() == 1 => (0, true),
+                None => return None,
+            },
+        };
+        let (_, reserved) = started.remove(index);
+        Some(Released {
+            path: reserved,
+            certain,
+        })
     }
+}
+
+/// A destination freed when its download finished, and whether it is surely that download's file.
+struct Released {
+    path: PathBuf,
+    certain: bool,
 }
 
 #[derive(Default)]
@@ -69,6 +97,8 @@ struct DownloadOutcome {
     saved: bool,
     /// It began before the page finished loading: the address itself was a file, which loading it again would fetch again.
     from_load: bool,
+    /// Which of the tab's navigations it ended on, so the app can stop reporting it once the tab moves on.
+    navigation: u64,
 }
 
 #[derive(Default)]
@@ -85,6 +115,8 @@ struct BrowserMetadata {
     link_nonce: String,
     /// A document has finished loading, so a later download came from something the user did on the page.
     loaded_once: bool,
+    /// Counts the tab's navigations, so a result that belongs to an earlier page can be told from a current one.
+    navigations: u64,
     /// The page is shown inline in the chat, where there are no navigation controls: a clicked link opens in the
     /// browser panel instead of replacing the page.
     inline_links: bool,
@@ -107,6 +139,7 @@ impl BrowserMetadata {
             name,
             saved,
             from_load,
+            navigation: self.navigations,
         });
         if self.downloads.len() > KEPT_DOWNLOADS {
             self.downloads.remove(0);
@@ -125,6 +158,7 @@ impl BrowserMetadata {
         self.is_loading = matches!(event, PageLoadEvent::Started);
         self.loaded_once |= event == PageLoadEvent::Finished;
         if self.is_loading {
+            self.navigations += 1;
             self.download_blocked = false;
             // Prepared coordinates and element references belong to the previous document.
             self.operations.cancel_all();
@@ -141,6 +175,7 @@ pub struct BrowserState {
     is_loading: bool,
     download_blocked: bool,
     downloads: Vec<DownloadOutcome>,
+    navigation: u64,
     can_go_back: bool,
     can_go_forward: bool,
 }
@@ -199,23 +234,42 @@ fn parse_url(url: &str) -> Result<Url, String> {
 /// A script that hands a user's click on a web link to the app instead of following it, by navigating to a sentinel
 /// URL that carries `nonce`. Only a trusted click on a plain link counts: not a script's click, a modifier click, a
 /// download link or a same-page anchor, and not one a page handler already used (it listens in the bubble phase, after
-/// the page and the element picker). The nonce lives in this closure, so a page cannot forge the hand-off.
+/// the page and the element picker). The nonce lives in this closure, so a page cannot forge the hand-off, and the
+/// built-ins it calls are taken before `before` runs (an artifact's document, whose own scripts would otherwise get to
+/// patch them first) and called through those copies, so a page cannot reach the handler by wrapping them. Only a
+/// real click can run it.
 /// `always` links always go out (an artifact); otherwise only while `__tbInlineLinks` is set (an inline website).
-fn link_script(nonce: &str, always: bool) -> String {
+fn link_script(nonce: &str, always: bool, before: &str) -> String {
     format!(
         r#"(function () {{
   var NONCE = "{nonce}";
   var ALWAYS = {always};
+  var apply = Reflect.apply;
+  var add = EventTarget.prototype.addEventListener;
+  var closest = Element.prototype.closest;
+  var getAttribute = Element.prototype.getAttribute;
+  var hasAttribute = Element.prototype.hasAttribute;
+  var preventDefault = Event.prototype.preventDefault;
+  var hrefOf = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'href').get;
+  var protocolOf = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'protocol').get;
+  var encode = encodeURIComponent;
+  var doc = document;
+  {before}
   if (window.top !== window) {{ return; }}
-  document.addEventListener('click', function (e) {{
+  apply(add, doc, ['click', function (e) {{
     if (!(ALWAYS || window.__tbInlineLinks) || !e.isTrusted || e.defaultPrevented || e.button !== 0) {{ return; }}
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {{ return; }}
-    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!a || a.hasAttribute('download') || !/^https?:$/.test(a.protocol)) {{ return; }}
-    if ((a.getAttribute('href') || '').charAt(0) === '#') {{ return; }}
-    e.preventDefault();
-    window.location.href = 'about:blank?thunderbolt-open=' + encodeURIComponent(a.href) + '&k=' + NONCE;
-  }}, false);
+    try {{
+      var a = apply(closest, e.target, ['a[href]']);
+      if (!a || apply(hasAttribute, a, ['download'])) {{ return; }}
+      var protocol = apply(protocolOf, a, []);
+      if (protocol !== 'http:' && protocol !== 'https:') {{ return; }}
+      if ((apply(getAttribute, a, ['href']) || '')[0] === '#') {{ return; }}
+      var href = apply(hrefOf, a, []);
+      apply(preventDefault, e, []);
+      window.location.href = 'about:blank?thunderbolt-open=' + encode(href) + '&k=' + NONCE;
+    }} catch (_) {{}}
+  }}, false]);
 }})();"#
     )
 }
@@ -314,13 +368,14 @@ fn start_download(webview: &Webview, artifact: bool, url: &Url, destination: &mu
 }
 
 /// Marks a finished download as coming from the internet, as browsers do. A failed download, or one that cannot be
-/// marked, is removed so nothing unmarked is left in Downloads, but only when the engine named the file: on macOS the
-/// path is a guess matched by URL, so a wrong guess must not delete a file that finished. Returns whether it was kept.
-fn finish_download(path: &Path, success: bool, named_by_engine: bool) -> bool {
+/// marked, is removed so nothing unmarked is left in Downloads, but only when `certain` the path is this download's:
+/// on macOS it is matched by URL, so an ambiguous match must not delete a file that finished. Returns whether it was
+/// kept.
+fn finish_download(path: &Path, success: bool, certain: bool) -> bool {
     if success && platform_utils::mark_from_internet(path).is_ok() {
         return true;
     }
-    if !named_by_engine {
+    if !certain {
         // Mark rather than delete: whichever file this was, it must not stay unmarked.
         let _ = platform_utils::mark_from_internet(path);
         return false;
@@ -574,9 +629,9 @@ async fn create_tab(
         .lock()
         .map(|state| state.link_nonce.clone())
         .unwrap_or_default();
-    // `document.open` drops the document's listeners, so an artifact's link handler goes in after it is written.
-    let artifact_script =
-        artifact_script.map(|document| format!("{document}{}", link_script(&nonce, true)));
+    // `document.open` drops the document's listeners, so an artifact's link handler goes in after it is written, from
+    // built-ins taken before the document's own scripts ran.
+    let artifact_script = artifact_script.map(|document| link_script(&nonce, true, &document));
     let navigation_metadata = metadata.clone();
     let navigation_nonce = nonce.clone();
     {
@@ -639,10 +694,14 @@ async fn create_tab(
             }
             DownloadEvent::Finished { url, path, success } => {
                 // Always release the reservation; macOS gives no path, so it is also the file to mark.
-                let reserved = webview.state::<BrowserRegistry>().downloads.release(&url);
-                let named_by_engine = path.is_some();
-                if let Some(path) = path.or(reserved) {
-                    let saved = finish_download(&path, success, named_by_engine);
+                let released = webview
+                    .state::<BrowserRegistry>()
+                    .downloads
+                    .release(&url, path.as_deref());
+                let certain =
+                    path.is_some() || released.as_ref().is_some_and(|released| released.certain);
+                if let Some(path) = path.or(released.map(|released| released.path)) {
+                    let saved = finish_download(&path, success, certain);
                     let name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned());
@@ -704,7 +763,7 @@ async fn create_tab(
             .find_map(|(label, _)| webview.get_webview(label))
     };
     if !artifact {
-        builder = builder.initialization_script(link_script(&nonce, false));
+        builder = builder.initialization_script(link_script(&nonce, false, ""));
     }
     let result = create_browser(&webview, builder, existing, bounds, artifact).await;
     match result {
@@ -930,6 +989,7 @@ pub async fn browser_get_state(
         is_loading: native_loading.unwrap_or(metadata.is_loading),
         download_blocked: metadata.download_blocked,
         downloads: metadata.downloads.clone(),
+        navigation: metadata.navigations,
         can_go_back,
         can_go_forward,
     })
@@ -1223,9 +1283,27 @@ mod tests {
         let second = downloads.reserve(&url, &folder, suggested).unwrap();
         assert_eq!(first, folder.join("report.pdf"));
         assert_eq!(second, folder.join("report (1).pdf"));
-        assert_eq!(downloads.release(&url), Some(first));
-        assert_eq!(downloads.release(&url), Some(second));
-        assert_eq!(downloads.release(&url), None);
+        assert_eq!(
+            downloads.release(&url, None).map(|released| released.path),
+            Some(first)
+        );
+        assert_eq!(
+            downloads.release(&url, None).map(|released| released.path),
+            Some(second)
+        );
+        assert!(downloads.release(&url, None).is_none());
+    }
+
+    #[test]
+    fn the_link_script_takes_its_built_ins_before_the_document_runs() {
+        let script = link_script("n", true, "document.write(\"DOC\");");
+        let taken = script
+            .find("var add = EventTarget.prototype.addEventListener")
+            .unwrap();
+        let document = script.find("document.write(\"DOC\");").unwrap();
+        let installed = script.find("apply(add, doc, ['click'").unwrap();
+        assert!(taken < document && document < installed);
+        assert!(!script.contains("document.addEventListener"));
     }
 
     #[test]
@@ -1288,12 +1366,51 @@ mod tests {
         let path = downloads
             .reserve(&started, &folder, Path::new("a.bin"))
             .unwrap();
-        assert_eq!(downloads.release(&finished), Some(path));
-        assert_eq!(downloads.release(&finished), None);
+        let released = downloads.release(&finished, None).unwrap();
+        assert_eq!(released.path, path);
+        // The only download running, so it is surely the redirected one.
+        assert!(released.certain);
+        assert!(downloads.release(&finished, None).is_none());
     }
 
     #[test]
-    fn a_guessed_path_is_never_deleted_on_failure() {
+    fn a_redirect_never_releases_another_downloads_reservation() {
+        let downloads = ActiveDownloads::default();
+        let folder = std::env::temp_dir().join("thunderbolt-other-downloads");
+        let other = Url::parse("https://example.com/other").unwrap();
+        let started = Url::parse("https://example.com/start").unwrap();
+        let finished = Url::parse("https://cdn.example.com/final").unwrap();
+        let other_path = downloads
+            .reserve(&other, &folder, Path::new("other.bin"))
+            .unwrap();
+        downloads
+            .reserve(&started, &folder, Path::new("a.bin"))
+            .unwrap();
+        // Two are running and the URL matches neither, so nothing is guessed.
+        assert!(downloads.release(&finished, None).is_none());
+        // The engine's path is exact where it gives one.
+        let released = downloads.release(&finished, Some(&other_path)).unwrap();
+        assert_eq!(released.path, other_path);
+        assert!(released.certain);
+    }
+
+    #[test]
+    fn two_downloads_of_one_url_are_not_matched_with_certainty() {
+        let downloads = ActiveDownloads::default();
+        let folder = std::env::temp_dir().join("thunderbolt-same-url-downloads");
+        let url = Url::parse("https://example.com/report.pdf").unwrap();
+        downloads
+            .reserve(&url, &folder, Path::new("report.pdf"))
+            .unwrap();
+        downloads
+            .reserve(&url, &folder, Path::new("report.pdf"))
+            .unwrap();
+        assert!(!downloads.release(&url, None).unwrap().certain);
+        assert!(downloads.release(&url, None).unwrap().certain);
+    }
+
+    #[test]
+    fn an_uncertain_path_is_never_deleted_on_failure() {
         let folder =
             std::env::temp_dir().join(format!("thunderbolt-guessed-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1301,7 +1418,7 @@ mod tests {
         std::fs::write(&finished, b"done").unwrap();
         assert!(!finish_download(&finished, false, false));
         assert!(finished.exists());
-        // A path the engine named is exact, so a failed download there is cleaned up.
+        // A path known to be this download's is exact, so a failed download there is cleaned up.
         assert!(!finish_download(&finished, false, true));
         assert!(!finished.exists());
         std::fs::remove_dir_all(&folder).unwrap();
@@ -1452,9 +1569,11 @@ mod tests {
             name: "a.zip".into(),
             saved: true,
             from_load: true,
+            navigation: 2,
         };
         let json = serde_json::to_value(outcome).unwrap();
         assert_eq!(json["fromLoad"], true);
+        assert_eq!(json["navigation"], 2);
         assert!(json.get("from_load").is_none());
     }
 

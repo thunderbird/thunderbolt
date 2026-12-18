@@ -58,6 +58,7 @@ pub struct BrowserRegistry {
 
 /// How a download this tab started ended, as the panel reports it.
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DownloadOutcome {
     /// Counts up per tab, so the app reports each outcome once however often it reads the state.
     id: u64,
@@ -1441,6 +1442,20 @@ mod tests {
             assert!(parse_initial_url(url).is_err(), "{url}");
             assert!(!allowed_navigation(&Url::parse(url).unwrap()), "{url}");
         }
+    }
+
+    #[test]
+    fn a_download_outcome_serializes_with_camel_case_keys() {
+        let outcome = DownloadOutcome {
+            id: 1,
+            url: "https://example.com/a.zip".into(),
+            name: "a.zip".into(),
+            saved: true,
+            from_load: true,
+        };
+        let json = serde_json::to_value(outcome).unwrap();
+        assert_eq!(json["fromLoad"], true);
+        assert!(json.get("from_load").is_none());
     }
 
     #[test]

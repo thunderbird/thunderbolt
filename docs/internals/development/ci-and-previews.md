@@ -310,7 +310,7 @@ Configured in the Render dashboard, not in this repo. Two code paths know about 
 
 Render also hosts the production `powersync` service, which does **not** auto-deploy:
 after a sync-rule change merges and `images-publish.yml` publishes a new
-`thunderbolt-powersync` image, roll it by hand
+`thunderbolt-powersync` image, roll it by hand, beta first (`beta-powersync`, then production)
 ([two-PR sequence](../architecture/powersync-account-devices.md)).
 
 ### Pulumi preview

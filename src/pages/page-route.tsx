@@ -10,7 +10,7 @@ import { PagePanel } from './page-panel'
 import { PageWindowNavigation } from './page-window-navigation'
 import { pageController } from './page-controller'
 import { pagePath, pageReturnPath } from './page-path'
-import { usePageStore, type PageSession } from './page-store'
+import { returnPageToChat, usePageStore, type PageSession } from './page-store'
 import { useSavedPages } from './use-saved-pages'
 import { restoreSavedPage } from './restore-saved-page'
 
@@ -76,8 +76,8 @@ const PageRoute = () => {
   }
   // A picked element belongs in the chat: go back to it with the page kept alive, without reopening the browser.
   const returnToChat = () => {
-    if (session && usePageStore.getState().sessions.some((item) => item.id === session.id)) {
-      usePageStore.getState().present(session.id, 'sidebar')
+    if (session) {
+      returnPageToChat(session.id)
     }
     navigate(pageReturnPath(location.state))
   }

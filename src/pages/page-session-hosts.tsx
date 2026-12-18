@@ -130,6 +130,12 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     onNewTab: (url) => openUrlPage(url),
   })
   const label = browser.webview?.label
+  // A recreated webview has not reported yet, and the previous one's last state says nothing about it.
+  const reportedLabel = useRef(label)
+  if (reportedLabel.current !== label) {
+    reportedLabel.current = label
+    reportedState.current = undefined
+  }
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
   const isArtifact = artifact !== null
   const inlineRef = useRef(session.presentation === 'inline')
@@ -139,10 +145,6 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
-  useEffect(() => {
-    // A recreated webview has not reported yet, and the previous one's last state says nothing about it.
-    reportedState.current = undefined
-  }, [label])
   useEffect(() => {
     if (!label || !isInitialized) {
       return

@@ -36,10 +36,21 @@ OpenAI-compatible model provider, and an MCP server.
 - **Keys.** A key is stored on your server and sent only to the URL it was saved with. The screen
   shows only whether one is set and its last 4. A key is at least 16 characters. Changing the URL
   needs the key entered again.
-- **Addresses.** URLs must be `https` (`wss` for agents), with no username, password, query or
-  fragment. An address that resolves to a private or internal network is refused, so a model server
-  or agent on your internal network can't be added. Only a development or test server accepts plain
-  `http` or `ws` on `localhost`.
+- **Addresses.** URLs must have no username, password, query or fragment. MCP servers must be
+  `https` and agents `wss`, and an address that resolves to a private or internal network is refused
+  for both. A **model provider** is the exception, since a model server on your own network is the
+  usual reason to self-host: it may use `http` or `https` and sit at a private address (`10.x`,
+  `172.16-31.x`, `192.168.x`, a tailnet `100.64-127.x`, or IPv6 `fc00::/7`), by IP or by a name that
+  resolves to one. Plain `http` works only there: a public address must use `https`, so a key
+  never crosses the internet unencrypted. Loopback (`localhost`, `127.x`), link-local (including the
+  cloud metadata address `169.254.169.254`, plus Alibaba's `100.100.100.200` and AWS's IPv6 `fd00:ec2::254`) and other internal ranges stay refused, so a model
+  server on the API's own host needs the host's network address, not `localhost`. Only a development
+  or test server accepts plain `http` or `ws` on `localhost`.
+- **A server on your network, for example Ollama.** Add it as an OpenAI-compatible provider with its
+  address, such as `http://192.168.1.20:11434/v1`. Saving the connection is all it takes: no
+  allowlist to edit. **Test connection** works on the typed URL before you save it. The self-hoster can turn private addresses off for
+  every connection with `ORG_PRIVATE_MODEL_URLS_ENABLED=false`, which a deployment whose admins are
+  not trusted with its network should do.
 
 Removing a connection deletes its key, and members lose it, and any models on it, at their next
 refresh. The dialog lists what stops. Removing an MCP server with a key stops it from the next request.

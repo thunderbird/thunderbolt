@@ -38,7 +38,7 @@ import {
   writeOrgSecretChange,
 } from './resource-secrets'
 import { deleteOrgSecret, toOrgSecretView } from './secrets'
-import { type OrgUpstreamDeps, testOrgProviderUpstream } from './upstream'
+import { type OrgUpstreamDeps, orgProviderUrlRules, testOrgProviderUpstream } from './upstream'
 import { isSameOrgUrl, isStoredOrgUrl, validateOrgUrl } from './url'
 
 /*
@@ -197,6 +197,19 @@ export const getOrgProviderConnection = async (
   return view
 }
 
+/** The strict URL rules: https only, and the SSRF guard's public addresses only. */
+const strictUrlRules = { format: {}, pin: {} }
+
+/**
+ * The URL rules for a connection's saved URL: a model provider may sit on the organization's network over plain
+ * http (see `orgProviderUrlRules`), while Haystack, which calls through the strict guard, keeps https and
+ * public addresses only.
+ */
+const urlRulesFor = (provider: OrgProviderType) => (provider === 'haystack' ? strictUrlRules : orgProviderUrlRules())
+
+/** A provider connection's URL as saved: https, or plain http for a model server on the organization's network. */
+const validateConnectionUrl = (url: string) => validateOrgUrl(url, orgProviderUrlRules().format)
+
 /**
  * The URL a connection of `provider` is looked up or stored with: the admin's for `custom`, the provider's own for
  * the other creatable ones unless the admin sends one, and none for the rest unless sent.
@@ -206,7 +219,7 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
-    return validateOrgUrl(url)
+    return validateConnectionUrl(url)
   }
   if (url !== undefined) {
     return url
@@ -214,13 +227,17 @@ const requestedUrl = (provider: OrgProviderType, url: string | undefined) => {
   return isOrgCreatableProvider(provider) ? orgProviderDefaultUrls[provider] : undefined
 }
 
-/** The URL a draft test of a creatable provider runs against: the admin's for `custom`, the provider's own otherwise. */
+/**
+ * The URL a draft test of a creatable provider runs against: the admin's for `custom`, the provider's own otherwise.
+ * A `custom` URL follows the same rules as a saved one (see `orgProviderUrlRules`), so the form can test a model
+ * server on the organization's network before it is saved.
+ */
 const connectionUrl = (provider: OrgCreatableProviderType, url: string | undefined) => {
   if (provider === 'custom') {
     if (url === undefined) {
       throw orgInvalidRequest()
     }
-    return validateOrgUrl(url)
+    return validateConnectionUrl(url)
   }
   if (url !== undefined) {
     throw orgInvalidRequest()
@@ -286,6 +303,7 @@ const restoreRemovedConnection = (
       change: apiKey === undefined ? { kind: 'keep' } : { kind: 'set', value: apiKey },
       url: row.url,
       skipsUrlRules: row.origin === 'deployment',
+      urlOptions: urlRulesFor(row.provider).format,
       actorId,
       ownerNotFound: connectionNotFound,
     })
@@ -327,7 +345,7 @@ export const createOrgProviderConnection = async (
   }
   const target = requestedUrl(provider, url)
   if (provider === 'custom' && target !== undefined) {
-    await refuseBlockedOrgUrl(target, deps)
+    await refuseBlockedOrgUrl(target, deps, orgProviderUrlRules().pin)
   }
   const restoredId =
     target === undefined
@@ -348,6 +366,7 @@ export const createOrgProviderConnection = async (
       secretId: null,
       change: apiKey === undefined ? { kind: 'keep' } : { kind: 'set', value: apiKey },
       url: target,
+      urlOptions: urlRulesFor(provider).format,
       actorId,
       ownerNotFound: connectionNotFound,
     })
@@ -458,11 +477,15 @@ export const updateOrgProviderConnection = (
       refuseUnsupportedFields(current, { name, url, apiKey })
       // A deployment URL sent unchanged is never checked: it may be an imported one the rules refuse.
       const sentUrlChanges = url !== undefined && !isStoredOrgUrl(url, current.url)
+      // Haystack's pipeline calls go through the strict guard, so its URL keeps the strict rules.
+      const urlRules = urlRulesFor(current.provider)
       const typedUrl =
-        url === undefined || (current.origin === 'deployment' && !sentUrlChanges) ? undefined : validateOrgUrl(url)
+        url === undefined || (current.origin === 'deployment' && !sentUrlChanges)
+          ? undefined
+          : validateOrgUrl(url, urlRules.format)
       // DNS can be slow, so the blocked-host check runs before the transaction, on the URL as last read.
       if (typedUrl !== undefined && !isSameOrgUrl(typedUrl, current.url)) {
-        await refuseBlockedOrgUrl(typedUrl, deps)
+        await refuseBlockedOrgUrl(typedUrl, deps, urlRules.pin)
       }
       const secretChange: OrgSecretChange =
         apiKey === undefined ? { kind: 'keep' } : apiKey === null ? { kind: 'clear' } : { kind: 'set', value: apiKey }
@@ -483,6 +506,7 @@ export const updateOrgProviderConnection = (
           url: urlChanged ? nextUrl : row.url,
           // A key kept on a deployment connection's stored URL binds to it as it is.
           skipsUrlRules: row.origin === 'deployment' && !urlChanged,
+          urlOptions: urlRules.format,
           actorId,
           ownerNotFound: connectionNotFound,
         })
@@ -571,15 +595,16 @@ const testDeploymentConnection = async (
   if (apiKey && expectedUrl !== undefined && !isShownOrgUrl(expectedUrl, row.url)) {
     throw orgSecretUrlChanged()
   }
+  const rules = orgProviderUrlRules()
   if (url !== undefined && !isStoredOrgUrl(url, row.url)) {
-    const target = validateOrgUrl(url)
+    const target = validateOrgUrl(url, rules.format)
     if (apiKey === undefined && row.secretId) {
       throw orgSecretUrlChanged()
     }
-    return testOrgProviderUpstream({ provider: row.provider, url: target, key: apiKey ?? null }, deps)
+    return testOrgProviderUpstream({ provider: row.provider, url: target, key: apiKey ?? null }, deps, rules.pin)
   }
   const key = apiKey ?? (row.secretId ? await readOrgSecretForUrlOrConflict(database, row.secretId, row.url) : null)
-  return testOrgProviderUpstream({ provider: row.provider, url: row.url, key }, deps)
+  return testOrgProviderUpstream({ provider: row.provider, url: row.url, key }, deps, rules.pin)
 }
 
 /**
@@ -600,18 +625,23 @@ export const testOrgProviderConnection = async (
     if (!isOrgCreatableProvider(provider)) {
       throw orgInvalidRequest()
     }
-    return testOrgProviderUpstream({ provider, url: connectionUrl(provider, url), key: apiKey ?? null }, deps)
+    const isSavedUrl = saved && url !== undefined && isStoredOrgUrl(url, saved.url)
+    const target = isSavedUrl ? saved.url : connectionUrl(provider, url)
+    return testOrgProviderUpstream({ provider, url: target, key: apiKey ?? null }, deps, urlRulesFor(provider).pin)
   }
   if (!isOrgCreatableProvider(saved.provider)) {
     throw orgInvalidRequest()
   }
-  const target = url === undefined ? saved.url : validateOrgUrl(url)
+  const isSavedUrl = url === undefined || isStoredOrgUrl(url, saved.url)
+  const rules = urlRulesFor(saved.provider)
+  const target = isSavedUrl ? saved.url : validateOrgUrl(url, rules.format)
+  const pinOptions = rules.pin
   if (!saved.secretId) {
-    return testOrgProviderUpstream({ provider: saved.provider, url: target, key: null }, deps)
+    return testOrgProviderUpstream({ provider: saved.provider, url: target, key: null }, deps, pinOptions)
   }
-  if (!isSameOrgUrl(target, saved.url)) {
+  if (!isSavedUrl) {
     throw orgSecretUrlChanged()
   }
   const key = await readOrgSecretForUrlOrConflict(database, saved.secretId, saved.url)
-  return testOrgProviderUpstream({ provider: saved.provider, url: saved.url, key }, deps)
+  return testOrgProviderUpstream({ provider: saved.provider, url: saved.url, key }, deps, pinOptions)
 }

@@ -152,6 +152,9 @@ Usage:
   value: {{ .Values.backend.env.rateLimitEnabled | quote }}
 - name: MIN_APP_VERSION
   value: {{ .Values.backend.env.minAppVersion | quote }}
+{{- /* Default true, read with hasKey: absent on an install upgraded with --reuse-values, and `default true` would rewrite an explicit "false". */}}
+- name: ORG_PRIVATE_MODEL_URLS_ENABLED
+  value: {{ ternary .Values.backend.env.orgPrivateModelUrlsEnabled "true" (hasKey .Values.backend.env "orgPrivateModelUrlsEnabled") | quote }}
 - name: CLI_DEVICE_REGISTRATION_ENABLED
   value: {{ .Values.backend.env.cliDeviceRegistrationEnabled | quote }}
 - name: THUNDERBOLT_INFERENCE_URL

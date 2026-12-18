@@ -255,11 +255,19 @@
     }
     return hit
   }
-  const prepare = (
-    action,
-    focus = (element) => element.focus({ preventScroll: true }),
-    activeElement = () => document.activeElement,
-  ) => {
+  const isTextField = (element) =>
+    (element instanceof HTMLInputElement &&
+      ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(element.type)) ||
+    element instanceof HTMLTextAreaElement ||
+    Boolean(element?.isContentEditable)
+  const isLocked = (element) =>
+    element.readOnly || element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true'
+  // Focus moves through the caller's tracker; null clears focus.
+  const defaultFocus = (element) => {
+    if (element) element.focus({ preventScroll: true })
+    else deepActive(() => document.activeElement)?.blur?.()
+  }
+  const prepare = (action, focus = defaultFocus, activeElement = () => document.activeElement) => {
     if (picker) throw new Error('Finish or cancel element selection before controlling the browser.')
     let element
     if (action.ref) {
@@ -277,18 +285,8 @@
       // A coordinate click can focus an editable field inside a cross-origin frame. Preserve that
       // native focus: focusing the outer frame again can blur the field we cannot inspect from here.
       if (!focusedFrame) {
-        if (
-          !(
-            (element instanceof HTMLInputElement &&
-              ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(element.type)) ||
-            element instanceof HTMLTextAreaElement ||
-            element?.isContentEditable
-          )
-        ) {
-          throw new Error('Focus an editable element before typing.')
-        }
-        if (element.readOnly || element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true')
-          throw new Error('Element is not editable.')
+        if (!isTextField(element)) throw new Error('Focus an editable element before typing.')
+        if (isLocked(element)) throw new Error('Element is not editable.')
         focus(element)
       }
     }
@@ -362,7 +360,11 @@
     return element
   }
   const nearestScrollable = (start) => {
-    for (let element = start; element && element !== document.documentElement; element = element.parentElement) {
+    for (
+      let element = start;
+      element && element !== document.documentElement;
+      element = element.parentElement || element.getRootNode()?.host
+    ) {
       const { overflowY, overflowX } = getComputedStyle(element)
       const scrolls = (value, scroll, client) => /auto|scroll/.test(value) && scroll > client
       if (
@@ -375,7 +377,7 @@
   }
   // Replace [start, end) with text the way typing would, using the prototype setter so a framework that
   // tracks `value` on the instance (React) still sees the change on the input event.
-  const edit = (element, text, { clear = false, backward = false } = {}) => {
+  const edit = (element, text, { clear = false, key = '' } = {}) => {
     if (element.isContentEditable) {
       const selection = getSelection()
       if (clear) {
@@ -385,20 +387,20 @@
         selection.addRange(range)
       }
       if (text) document.execCommand('insertText', false, text)
-      else document.execCommand(backward ? 'delete' : 'forwardDelete')
+      else if (clear || key) document.execCommand(key === 'Delete' ? 'forwardDelete' : 'delete')
       return
     }
     const proto = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
     const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
     let start = clear ? 0 : (element.selectionStart ?? element.value.length)
     let end = clear ? element.value.length : (element.selectionEnd ?? start)
-    if (!text && !clear && start === end) {
-      // A bare delete with a caret removes the neighboring character.
-      if (backward) start = Math.max(0, start - 1)
+    // Only a delete key removes the neighbor of a bare caret; typing empty text changes nothing.
+    if (!text && key && start === end) {
+      if (key === 'Backspace') start = Math.max(0, start - 1)
       else end = Math.min(element.value.length, end + 1)
-      if (start === end) return
     }
-    const inputType = text ? 'insertText' : backward ? 'deleteContentBackward' : 'deleteContentForward'
+    if (!text && start === end) return
+    const inputType = text ? 'insertText' : key === 'Delete' ? 'deleteContentForward' : 'deleteContentBackward'
     const before = new InputEvent('beforeinput', {
       bubbles: true,
       cancelable: true,
@@ -432,32 +434,33 @@
     }
   }
   // A synthetic key event never triggers the browser's own key behavior, so the common defaults are done here.
-  const keyDefault = (element, init) => {
+  const keyDefault = (element, init, focus) => {
     const { key } = init
-    const editable =
-      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element.isContentEditable
+    const editable = isTextField(element) && !isLocked(element)
     if ((init.ctrlKey || init.metaKey) && key.toLowerCase() === 'a' && editable) {
       if (element.select) element.select()
       else getSelection().selectAllChildren(element)
     } else if (key === 'Enter') {
       const multiline = element instanceof HTMLTextAreaElement || element.isContentEditable
-      if (multiline) edit(element, '\n')
-      else if (
-        element instanceof HTMLInputElement &&
-        element.form &&
-        !['button', 'submit', 'checkbox', 'radio'].includes(element.type)
-      )
-        element.form.requestSubmit()
-      else element.closest('a[href],button,input,[role=button]')?.click()
+      if (multiline) {
+        if (editable) edit(element, '\n')
+      } else if (element instanceof HTMLInputElement && element.form && isTextField(element)) {
+        // Implicit submission activates the form's default button, so its click handler and name/value take part.
+        const button = Array.from(element.form.elements).find((control) =>
+          control.matches('button:not([type]),button[type=submit],input[type=submit]'),
+        )
+        if (!button) element.form.requestSubmit()
+        else if (!button.disabled) button.click()
+      } else element.closest('a[href],button,input,[role=button]')?.click()
     } else if (key === ' ' && !editable) element.closest('button,input,[role=button]')?.click()
-    else if ((key === 'Backspace' || key === 'Delete') && editable) edit(element, '', { backward: key === 'Backspace' })
+    else if ((key === 'Backspace' || key === 'Delete') && editable) edit(element, '', { key })
     else if (key === 'Tab') {
       const order = focusables()
       const next = order[(order.indexOf(element) + (init.shiftKey ? -1 : 1) + order.length) % order.length]
-      next?.focus({ preventScroll: true })
+      if (next) focus(next)
     }
   }
-  const act = (action, focus, activeElement = () => document.activeElement) => {
+  const act = (action, focus = defaultFocus, activeElement = () => document.activeElement) => {
     const point = prepare(action, focus, activeElement)
     cursor(point.x, point.y, action.type === 'click')
     if (action.type === 'move') {
@@ -479,13 +482,10 @@
       const press = { button: 0, buttons: 1 }
       const release = { button: 0, buttons: 0 }
       const down = target.dispatchEvent(pointerEvent('pointerdown', point.x, point.y, press))
-      target.dispatchEvent(new MouseEvent('mousedown', mouseInit(point.x, point.y, press)))
-      // Default of a mousedown is to focus the nearest focusable ancestor, or blur the current focus.
-      if (down) {
-        const focusable = target.closest(focusableSelector)
-        if (focusable) (focus || ((element) => element.focus({ preventScroll: true })))(focusable)
-        else deepActive(activeElement)?.blur?.()
-      }
+      const pressed = target.dispatchEvent(new MouseEvent('mousedown', mouseInit(point.x, point.y, press)))
+      // Default of a mousedown is to focus the nearest focusable ancestor, or blur the current focus;
+      // an editor toolbar cancels it to keep its selection.
+      if (down && pressed) focus(target.closest(focusableSelector))
       target.dispatchEvent(pointerEvent('pointerup', point.x, point.y, release))
       target.dispatchEvent(new MouseEvent('mouseup', mouseInit(point.x, point.y, release)))
       target.dispatchEvent(new MouseEvent('click', mouseInit(point.x, point.y, { button: 0, detail: 1 })))
@@ -505,7 +505,7 @@
       if (proceed && init.key.length === 1 && !init.ctrlKey && !init.metaKey) {
         element.dispatchEvent(new KeyboardEvent('keypress', init))
       }
-      if (proceed) keyDefault(element, init)
+      if (proceed) keyDefault(element, init, focus)
       element.dispatchEvent(new KeyboardEvent('keyup', init))
       return true
     }

@@ -9,9 +9,15 @@
   // WebKit may deny scripted focus in an opaque iframe. Keep the agent's input
   // target independent of host focus, which is restored to the chat after each action.
   let focusedElement = null
+  // A null element clears focus, so the next unreferenced type action cannot follow the old field.
   const focus = (element) => {
+    const previous = focusedElement
     focusedElement = element
-    element.focus?.({ preventScroll: true })
+    if (element) element.focus?.({ preventScroll: true })
+    else {
+      previous?.blur?.()
+      document.activeElement?.blur?.()
+    }
   }
   const activeElement = () => (focusedElement?.isConnected ? focusedElement : document.activeElement)
   document.addEventListener('focusin', (event) => {

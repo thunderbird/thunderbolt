@@ -2,4 +2,4 @@
 
 [default]
 description = "Manage isolated mobile page surfaces from the trusted main webview."
-permissions = ["allow-capabilities", "allow-create", "allow-create-artifact", "allow-measure", "allow-present", "allow-navigate", "allow-action", "allow-act", "allow-state", "allow-close", "allow-snapshot", "allow-set-picker", "allow-poll-picker", "allow-set-inline-links", "allow-clear-data"]
+permissions = ["allow-capabilities", "allow-create", "allow-create-artifact", "allow-measure", "allow-present", "allow-navigate", "allow-action", "allow-act", "allow-cancel-acts", "allow-state", "allow-close", "allow-snapshot", "allow-set-picker", "allow-poll-picker", "allow-set-inline-links", "allow-clear-data"]

@@ -12,7 +12,7 @@ const source = readFileSync(new URL('./page-driver.js', import.meta.url), 'utf8'
 type Driver = {
   snapshot: () => Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabilities'>
   prepare: (action: PageAction) => { x: number; y: number }
-  act: (action: PageAction) => true
+  act: (action: PageAction, focus?: (element: Element | null) => void) => true
   cursor: (x: number, y: number, click?: boolean) => void
   setPicker: (enabled: boolean, requestId: string) => boolean
   takePick: (requestId: string) => (BrowserElementSelection & { requestId: string }) | { cancelled: true } | null
@@ -458,16 +458,67 @@ describe('native browser page driver', () => {
       const form = window.document.querySelector('form')!
       const input = window.document.querySelector('input')!
       form.requestSubmit = mock(() => {})
-      driver.act({ type: 'type', text: 'q', ref: driver.snapshot().elements[0].ref })
-      driver.act({ type: 'key', key: 'Enter' })
-      expect(form.requestSubmit).toHaveBeenCalledTimes(1)
-      const clicked = mock(() => {})
+      const clicked = mock((event: { preventDefault: () => void }) => event.preventDefault())
       const button = window.document.querySelector('button')!
       button.addEventListener('click', clicked)
-      button.focus()
+      driver.act({ type: 'type', text: 'q', ref: driver.snapshot().elements[0].ref })
+      // Implicit submission goes through the default button so its click handler and value take part.
       driver.act({ type: 'key', key: 'Enter' })
       expect(clicked).toHaveBeenCalledTimes(1)
+      expect(form.requestSubmit).not.toHaveBeenCalled()
+      button.focus()
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(clicked).toHaveBeenCalledTimes(2)
       expect(input.value).toBe('q')
+    })
+
+    it('submits a form with no submit button directly, and not through a disabled one', () => {
+      const { driver, window } = page('<form><input aria-label="Query"></form>')
+      const form = window.document.querySelector('form')!
+      form.requestSubmit = mock(() => {})
+      window.document.querySelector('input')!.focus()
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(form.requestSubmit).toHaveBeenCalledTimes(1)
+      const disabled = page('<form><input aria-label="Query"><button type="submit" disabled>Go</button></form>')
+      const other = disabled.window.document.querySelector('form')!
+      other.requestSubmit = mock(() => {})
+      disabled.window.document.querySelector('input')!.focus()
+      disabled.driver.act({ type: 'key', key: 'Enter' })
+      expect(other.requestSubmit).not.toHaveBeenCalled()
+    })
+
+    it('leaves the value alone for empty typing and for delete keys in a read-only field', () => {
+      const { driver, window } = page('<input aria-label="A" value="abc"><input aria-label="B" value="xyz" readonly>')
+      const [first, second] = Array.from(window.document.querySelectorAll('input'))
+      first.focus()
+      first.setSelectionRange(1, 1)
+      driver.act({ type: 'type', text: '' })
+      expect(first.value).toBe('abc')
+      second.focus()
+      second.setSelectionRange(3, 3)
+      driver.act({ type: 'key', key: 'Backspace' })
+      expect(second.value).toBe('xyz')
+    })
+
+    it('toggles a focused checkbox with Space instead of treating it as editable', () => {
+      const { driver, window } = page('<input type="checkbox" aria-label="Agree">')
+      const box = window.document.querySelector('input')!
+      box.focus()
+      driver.act({ type: 'key', key: ' ' })
+      expect(box.checked).toBe(true)
+    })
+
+    it('keeps focus when the page cancels mousedown, and clears tracked focus on a blank click', () => {
+      const { driver, window } = page('<input aria-label="Name"><button>Bold</button>')
+      const focus = mock(() => {})
+      const button = window.document.querySelector('button')!
+      button.addEventListener('mousedown', (event) => event.preventDefault())
+      window.document.elementFromPoint = () => button
+      driver.act({ type: 'click', x: 50, y: 50 }, focus)
+      expect(focus).not.toHaveBeenCalled()
+      window.document.elementFromPoint = () => window.document.body
+      driver.act({ type: 'click', x: 60, y: 60 }, focus)
+      expect(focus).toHaveBeenCalledWith(null)
     })
 
     it('skips key defaults when the page prevents keydown, and supports editing chords', () => {

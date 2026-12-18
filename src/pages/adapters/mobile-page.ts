@@ -52,6 +52,8 @@ export const mobilePage = {
     invoke<void>('plugin:pages|action', { label, action }),
   /** Synthetic input through the fixed page driver; the action is structured data, never a script. */
   act: (label: string, action: PageAction) => invoke<void>('plugin:pages|act', { label, action }),
+  /** Drops this page's queued actions after the user stops a turn; one already running finishes. */
+  cancelActs: (label: string) => invoke<void>('plugin:pages|cancel_acts', { label }),
   state: async (label: string) => stateSchema.parse(await invoke('plugin:pages|state', { label })),
   close: (label: string) => invoke<void>('plugin:pages|close', { label }),
   snapshot: async (label: string) => pageObservationSchema.parse(await invoke('plugin:pages|snapshot', { label })),

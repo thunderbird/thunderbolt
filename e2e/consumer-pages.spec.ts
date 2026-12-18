@@ -27,6 +27,9 @@ test('the web header opens the browser and its desktop download prompt without p
     'href',
     'https://github.com/thunderbird/thunderbolt/releases/latest',
   )
+  // No app is registered for thunderbolt:// in the test browser, so the page keeps focus and the fallback hint appears.
+  await panel.getByRole('button', { name: 'Open in desktop app' }).click()
+  await expect(panel.getByRole('status')).toContainText('download the desktop app')
   await expect(panel.getByRole('textbox', { name: 'Address' })).toHaveCount(0)
   const address = panel.getByRole('button', { name: 'Browse in the desktop app' })
   await expect(address).toContainText('Desktop app')

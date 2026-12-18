@@ -6,6 +6,7 @@ import { getMcpOAuthState, isMcpOAuthCallback, type OAuthCallbackParams } from '
 import { oauthReturnPath } from '@/lib/oauth-return-route'
 import { isOnboardingSearchAuthorization } from '@/providers/authorization-draft'
 import { getOAuthState, type ReturnContext } from '@/lib/oauth-state'
+import { parseDesktopChatLink } from '@/lib/desktop-chat-link'
 import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
@@ -173,6 +174,13 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
           if (state && handledOAuthStates.has(state)) {
             continue
           }
+          // Web "Open in desktop app" hand-off. Only ever resolves to a /chats/<id> route.
+          const chatPath = parseDesktopChatLink(url)
+          if (chatPath) {
+            navigate(chatPath)
+            continue
+          }
+
           const tinfoilReturn = captureTinfoilMobileReturn(url)
           if (tinfoilReturn) {
             handledOAuthStates.add(tinfoilReturn.id)

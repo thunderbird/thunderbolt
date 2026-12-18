@@ -973,3 +973,53 @@ it.each([true, false])('routes native search OAuth back to its owning UI (onboar
   expect(result.current.state.oauth).toMatchObject({ code: 'test', state: 'native-search' })
   expect(result.current.state.connectionOAuthReturn).toBe(onboarding ? undefined : 'native-search')
 })
+
+describe('useDeepLinkListener desktop chat links', () => {
+  const chatId = '0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b77'
+
+  const openLink = async (link: string, custom?: (urls: string[]) => void) => {
+    let callback: ((urls: string[]) => void) | null = null
+    const onOpenUrl = (cb: (urls: string[]) => void): Promise<() => Promise<void>> => {
+      callback = cb
+      return Promise.resolve(async () => {})
+    }
+    const memoryWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(MemoryRouter, { initialEntries: ['/start'] }, children)
+    const { result } = renderHook(
+      () => {
+        useDeepLinkListener(custom, { isTauri: () => true, getCurrent: () => Promise.resolve(null), onOpenUrl })
+        return useLocation().pathname
+      },
+      { wrapper: memoryWrapper },
+    )
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    await act(async () => {
+      callback!([link])
+    })
+    return result
+  }
+
+  it('navigates a thunderbolt://chat/<id> link to that chat', async () => {
+    const result = await openLink(`thunderbolt://chat/${chatId}`)
+    expect(result.current).toBe(`/chats/${chatId}`)
+  })
+
+  it('navigates thunderbolt://chat/new to a new chat', async () => {
+    const result = await openLink('thunderbolt://chat/new')
+    expect(result.current).toBe('/chats/new')
+  })
+
+  it('does not navigate for a malformed id and hands the link to the custom handler', async () => {
+    const custom = mock((_urls: string[]) => {})
+    const result = await openLink('thunderbolt://chat/../settings', custom)
+    expect(result.current).toBe('/start')
+    expect(custom).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not navigate for a wrong path', async () => {
+    const result = await openLink(`thunderbolt://settings/${chatId}`)
+    expect(result.current).toBe('/start')
+  })
+})

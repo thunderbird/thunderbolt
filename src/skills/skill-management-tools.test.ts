@@ -202,6 +202,17 @@ describe('list_skills', () => {
   })
 })
 
+describe('list_skills with a built-in this build does not ship (THU-1575)', () => {
+  it('leaves it out and cannot get it by name', async () => {
+    const unknown = { ...defaultSkillWeather, id: '01996330-0000-7000-8000-000000000099', name: 'future-guide' }
+    await getDb().insert(skillsTable).values([unknown, defaultSkillWeather])
+
+    const names = JSON.parse(await run('list_skills', {})).map(({ name }: { name: string }) => name)
+    expect(names).toEqual(['weather'])
+    await expect(run('get_skill', { name: 'future-guide' })).rejects.toThrow('was not found')
+  })
+})
+
 describe('list_skills on a rebranded deployment', () => {
   afterEach(() => useConfigStore.setState({ config: {} }))
 

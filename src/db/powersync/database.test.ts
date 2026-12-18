@@ -628,6 +628,39 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).not.toHaveBeenCalled()
   })
 
+  it('does not open the stream when the backend rejects the version while the key store is being read', async () => {
+    const powerSync = {
+      registerListener: () => () => {},
+      connect: mock(async () => {}),
+      disconnect: mock(async () => {}),
+    }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const keyRead = Promise.withResolvers<{ unused: true } | null>()
+    const read = spyOn(cryptoModule, 'getAK').mockImplementation(() => keyRead.promise as never)
+
+    try {
+      const connecting = database.connectToSync()
+      for (let turn = 0; turn < 100 && read.mock.calls.length === 0; turn++) {
+        await Promise.resolve()
+      }
+      // The connect is parked on the key read; without this the test would prove nothing.
+      expect(read).toHaveBeenCalled()
+
+      // A 426 lands while the connect waits: the disconnect it triggers no-ops, as nothing is connected yet.
+      handleAppVersionUnsupported(426)
+      keyRead.resolve({ unused: true })
+      await connecting
+    } finally {
+      read.mockRestore()
+      resetAppVersionBlockedForTesting()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+  })
+
   it('connects a tab that was keyless at boot once another tab announces stored keys', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }

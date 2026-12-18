@@ -189,6 +189,27 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       window.removeEventListener(showSignInModalEvent, signInModalListener)
     })
 
+    it('does not replay a session rejection after another tab signed in while this one was loading', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is refused under the expired session while the app is still starting,
+      // and another tab signs in before the listener mounts. Replaying the rejection would clear
+      // the token both tabs now share.
+      handleCredentialsInvalidIfNeeded(401, {})
+      setAuthToken('token-from-another-tab')
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).not.toHaveBeenCalled()
+      expect(getAuthToken()).toBe('token-from-another-tab')
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
     it('does not replay a rejection the listener already handled when it mounts again', () => {
       setAuthToken(authToken)
       const signInModalListener = mock()

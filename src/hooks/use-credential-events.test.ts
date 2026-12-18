@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import {
   clearPendingCredentialEvents,
   holdCredentialsInvalid,
@@ -10,6 +11,11 @@ import {
 } from './use-credential-events'
 
 describe('held credential events', () => {
+  afterEach(() => {
+    clearPendingCredentialEvents()
+    clearAuthToken()
+  })
+
   it('hands a held rejection over once', () => {
     holdCredentialsInvalid('session_expired')
 
@@ -30,5 +36,30 @@ describe('held credential events', () => {
     clearPendingCredentialEvents()
 
     expect(takeUndeliveredCredentialsInvalid()).toBeNull()
+  })
+
+  it('hands over a held session rejection while the token it was refused under is still in force', () => {
+    setAuthToken('expired-token')
+    holdCredentialsInvalid('session_expired')
+
+    expect(takeUndeliveredCredentialsInvalid()).toBe('session_expired')
+  })
+
+  it('drops a held session rejection once another tab has signed in with a new token', () => {
+    setAuthToken('expired-token')
+    holdCredentialsInvalid('session_expired')
+
+    setAuthToken('token-from-another-tab')
+
+    expect(takeUndeliveredCredentialsInvalid()).toBeNull()
+  })
+
+  it('still hands over a held rejection that is not about the session after the token changed', () => {
+    setAuthToken('old-token')
+    holdCredentialsInvalid('device_revoked')
+
+    setAuthToken('new-token')
+
+    expect(takeUndeliveredCredentialsInvalid()).toBe('device_revoked')
   })
 })

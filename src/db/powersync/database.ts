@@ -416,10 +416,11 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       return
     }
 
-    // The preference can flip while the key store is read. Its disconnect is queued behind this
-    // connect and no-ops while `_isConnected` is false, so only this check keeps a stream from
-    // opening, and uploading, after the user turned sync off.
-    if (!isSyncEnabled()) {
+    // The preference and the version gate can both flip while the key store is read. Their
+    // disconnects are queued behind this connect and no-op while `_isConnected` is false, so only
+    // this check keeps a stream from opening, and uploading, after the user turned sync off or the
+    // backend rejected this build's version (426).
+    if (!isSyncEnabled() || isAppVersionUnsupported()) {
       return
     }
 

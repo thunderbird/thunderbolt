@@ -119,6 +119,12 @@ env:
 - extendedWaitUntil:
     visible: You're all set!.*
     timeout: 60000
+# Continue waits for analytics to attach, so the usage-data choice can't be skipped.
+- extendedWaitUntil:
+    visible:
+      text: Continue
+      enabled: true
+    timeout: 60000
 - tapOn: Continue
 # The model added during setup is already the chat's model.
 - extendedWaitUntil:
@@ -219,6 +225,12 @@ env:
 - tapOn: Continue
 - extendedWaitUntil:
     visible: You're all set!.*
+    timeout: 60000
+# Continue waits for analytics to attach, so the usage-data choice can't be skipped.
+- extendedWaitUntil:
+    visible:
+      text: Continue
+      enabled: true
     timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:

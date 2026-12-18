@@ -112,6 +112,7 @@
     "@lingui/react": "^6.6.0",
     "@modelcontextprotocol/sdk": "^1.25.2",
     "@noble/curves": "~2.2.0",
+    "@noble/hashes": "~2.2.0",
     "@noble/post-quantum": "^0.6.0",
     "@openrouter/ai-sdk-provider": "^2.6.0",
     "@powersync/common": "2.3.1",

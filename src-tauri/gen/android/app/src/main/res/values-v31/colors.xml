@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: follow the wallpaper's Material You palette, like system widgets. -->
+<resources>
+    <color name="widget_ask_background">@android:color/system_accent2_50</color>
+    <color name="widget_ask_text">@android:color/system_neutral1_700</color>
+</resources>

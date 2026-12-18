@@ -10,6 +10,9 @@ import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
 import { captureOtariMobileReturn } from '@/lib/otari-browser-auth'
+import { useCreateNewChat } from '@/hooks/use-create-new-chat'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
@@ -75,7 +78,11 @@ export const determineNavigationTarget = (
  * Exported for testing
  */
 export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/oauth/callback')) {
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'app.thunderbolt.io' ||
+    !url.pathname.startsWith('/oauth/callback')
+  ) {
     return null
   }
 
@@ -99,7 +106,7 @@ export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
  * Exported for testing
  */
 export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
+  if (url.protocol !== 'https:' || url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
     return null
   }
 
@@ -113,6 +120,75 @@ export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
   return { email, otp, challengeToken: url.searchParams.get('challengeToken') ?? undefined }
 }
 
+/** The link the Android home-screen widget opens (`NEW_CHAT_URL` in `AskWidgetProvider.kt`). */
+const newChatWidgetUrl = 'thunderbolt://widget/new-chat'
+
+/**
+ * Whether a deep link is a home-screen widget tap asking for a new chat.
+ * Any app or web page can open this link, so only the exact URL is accepted.
+ * It is compared as a string because WebViews older than Chromium 130 parse
+ * custom-scheme URLs without a host, which would leave `URL.hostname` empty.
+ * Exported for testing
+ */
+export const isNewChatWidgetLink = (urlString: string): boolean => urlString === newChatWidgetUrl
+
+const parseUrl = (urlString: string): URL | null => {
+  try {
+    return new URL(urlString)
+  } catch {
+    return null
+  }
+}
+
+/** Lowercase hex SHA-256 of `value`, synchronous so the replay check stays synchronous. */
+const sha256Hex = (value: string): string => bytesToHex(sha256(utf8ToBytes(value)))
+
+/**
+ * A deep link reduced to what can be kept without exposing credentials: its
+ * scheme, host and path, the OAuth `state` (which `oauth-state.ts` already keeps
+ * in localStorage), and for a magic-link verify URL a SHA-256 of its query.
+ * That hash tells apart verify links that differ only in their code (the
+ * backend reuses a challenge for a resent code), and it cannot be reversed or
+ * guessed because the query includes the random `challengeToken`. Without that
+ * token the email and short numeric OTP (`otpLength` in
+ * `backend/src/auth/auth.ts`) could be brute-forced from a hash, so no other
+ * link's query is hashed. Codes, OTPs, email addresses and tokens are never
+ * stored as they arrived.
+ */
+const deepLinkFingerprint = (urlString: string): string => {
+  const url = parseUrl(urlString)
+  if (!url) {
+    // Never fall back to the raw string, which could hold a credential.
+    return 'unparseable'
+  }
+  const kept = new URLSearchParams()
+  const state = url.searchParams.get('state')
+  if (state) {
+    kept.set('state', state)
+  }
+  if (url.searchParams.get('challengeToken')) {
+    kept.set('query', sha256Hex(url.search))
+  }
+  const query = kept.toString()
+  return `${url.protocol}//${url.host}${url.pathname}${query ? `?${query}` : ''}`
+}
+
+/**
+ * Holds the fingerprints of the last batch of deep links this WebView acted
+ * on. The deep-link plugin's `getCurrent()` keeps returning the most recent
+ * link and never clears it, so a page reload would otherwise replay it, while
+ * a different link that arrived during the reload must still be handled.
+ * sessionStorage survives a reload but not a new app process, which is when
+ * `getCurrent()` carries a genuinely new link. A repeat of an identical link
+ * (a second widget tap) during a reload cannot be told apart and is skipped.
+ */
+const lastHandledDeepLinksKey = 'thunderbolt.deep-link.last-handled'
+
+const batchFingerprint = (urls: string[]) => JSON.stringify(urls.map(deepLinkFingerprint))
+
+const isLastHandledBatch = (urls: string[]) =>
+  sessionStorage.getItem(lastHandledDeepLinksKey) === batchFingerprint(urls)
+
 type DeepLinkDependencies = {
   isTauri?: typeof isTauri
   getCurrent?: typeof getCurrent
@@ -121,13 +197,15 @@ type DeepLinkDependencies = {
 
 /**
  * Hook to listen for deep links (App Links / Universal Links)
- * Handles OAuth callbacks when the app is opened via https://app.thunderbolt.io/oauth/callback
+ * Handles OAuth callbacks when the app is opened via https://app.thunderbolt.io/oauth/callback,
+ * and home-screen widget taps (`thunderbolt://widget/...`)
  *
  * @param handler Optional custom handler for deep links
  * @param dependencies Optional dependencies for testing (uses real implementations by default)
  */
 export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: DeepLinkDependencies) => {
   const navigate = useNavigate()
+  const createNewChat = useCreateNewChat({ source: 'widget' })
 
   // Use injected dependencies or fall back to real implementations
   const {
@@ -155,7 +233,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       unlisten = removeListener
       // Check if app was started via deep link
       const startUrls = await getCurrentUrls()
-      if (!disposed && startUrls && startUrls.length > 0) {
+      if (!disposed && startUrls && startUrls.length > 0 && !isLastHandledBatch(startUrls)) {
         await handleDeepLinks(startUrls)
       }
     }
@@ -164,6 +242,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       if (disposed) {
         return
       }
+      sessionStorage.setItem(lastHandledDeepLinksKey, batchFingerprint(urls))
       const unhandledUrls: string[] = []
 
       for (const urlString of urls) {
@@ -223,6 +302,12 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
             navigate(`/auth/verify?${params.toString()}`, {
               replace: true,
             })
+            continue
+          }
+
+          if (isNewChatWidgetLink(urlString)) {
+            // The same new-chat path as the in-app button, which asks the composer to take focus.
+            createNewChat()
             continue
           }
 

@@ -198,6 +198,60 @@ test.describe('artifact harness (real browser)', () => {
     expect(events.some((event) => event.type === 'error')).toBe(false)
   })
 
+  test.describe('links', () => {
+    const open = (page: import('@playwright/test').Page, html: string, nonce: string) =>
+      page.evaluate(
+        ({ srcdoc, nonce, sessionId }) => {
+          const { events } = (Reflect.get(window, 'openArtifact') as OpenArtifact)({
+            srcdoc,
+            nonce,
+            sessionId,
+            style: 'width:400px;height:300px;border:0',
+          })
+          Reflect.set(window, 'artifactEvents', events)
+        },
+        { srcdoc: wrapArtifactHtml(html, nonce), nonce, sessionId },
+      )
+    const linkEvents = (page: import('@playwright/test').Page) =>
+      page.evaluate(() => (Reflect.get(window, 'artifactEvents') as ArtifactEvent[]).filter((e) => e.type === 'link'))
+    const page_html =
+      '<a id="web" href="https://example.com/a">web</a><a id="file" href="https://example.com/f.zip" download>file</a>' +
+      '<a id="anchor" href="#section">anchor</a><a id="mail" href="mailto:a@example.com">mail</a><h1 id="section">s</h1>'
+
+    test('a click on a web link goes to the host and the frame stays put', async ({ page }) => {
+      await open(page, page_html, 'nonce-link')
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click()
+      await expect.poll(() => linkEvents(page)).toEqual([{ type: 'link', url: 'https://example.com/a' }])
+      await expect(frame.locator('#web')).toBeVisible()
+    })
+
+    test('modifier clicks, download links and non-web links are left to the browser', async ({ page }) => {
+      await open(page, page_html, 'nonce-skip')
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click({ modifiers: ['Shift'] })
+      await frame.locator('#mail').click()
+      // Last: the sandbox cannot save a file, so the engine may replace the frame's document with it.
+      await frame.locator('#file').click()
+      await page.waitForTimeout(300)
+      expect(await linkEvents(page)).toEqual([])
+    })
+
+    test('links in a scripts-off preview are inert instead of navigating the frame', async ({ page }) => {
+      await page.evaluate((srcdoc) => {
+        const frame = document.createElement('iframe')
+        frame.setAttribute('sandbox', '')
+        frame.style.cssText = 'width:400px;height:300px;border:0'
+        frame.srcdoc = srcdoc
+        document.body.appendChild(frame)
+      }, wrapArtifactPreviewHtml('<a id="web" href="https://example.com/a" style="display:block;height:100px">web</a>'))
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click({ force: true })
+      await page.waitForTimeout(300)
+      await expect(frame.locator('#web')).toBeVisible()
+    })
+  })
+
   test('answers unknown methods instead of leaving the host request pending', async ({ page }) => {
     const nonce = 'nonce-unknown'
     const { events, outcome } = await requestHarness(

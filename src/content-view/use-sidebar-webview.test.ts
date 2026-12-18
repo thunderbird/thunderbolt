@@ -397,6 +397,19 @@ describe('useSidebarWebview', () => {
     expect(latestCallback).toHaveBeenCalledWith(nativeState)
   })
 
+  it('does not send the native navigate command a blank page when the page becomes blank', async () => {
+    const viewport = createViewport()
+    const { rerender } = renderHook(({ config }) => useSidebarWebview(config, viewport, false), {
+      initialProps: { config: defaultConfig as { url: string } },
+    })
+    await initialize()
+    rerender({ config: { url: 'about:blank' } })
+    await act(async () => {
+      await getClock().tickAsync(100)
+    })
+    expect(matchingCalls('browser_navigate')).toHaveLength(0)
+  })
+
   it('handles early page popups before native creation finishes and uses the latest callback', async () => {
     const viewport = createViewport()
     const pendingCreate = Promise.withResolvers<void>()

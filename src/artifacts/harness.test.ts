@@ -181,14 +181,29 @@ const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) 
 }
 
 describe('guest link clicks', () => {
-  const click = (href: string | null, extra: Record<string, unknown> = {}) => {
+  type FakeAnchor = {
+    href: string
+    protocol: string
+    hasAttribute: (name: string) => boolean
+    getAttribute: (name: string) => string
+  }
+  const anchor = (href: string, attributes: string[] = [], raw?: string): FakeAnchor => {
+    const url = new URL(href)
+    return {
+      href,
+      protocol: url.protocol,
+      hasAttribute: (name) => attributes.includes(name),
+      getAttribute: () => raw ?? href,
+    }
+  }
+  const click = (target: FakeAnchor | null, extra: Record<string, unknown> = {}) => {
     const guest = runGuestScript({})
-    const anchor = href === null ? null : { href, protocol: new URL(href).protocol }
     const event = {
       isTrusted: true,
       defaultPrevented: false,
+      button: 0,
       preventDefault: mock(() => {}),
-      target: { closest: () => anchor },
+      target: { closest: () => target },
       ...extra,
     }
     guest.documentListeners.click(event)
@@ -196,7 +211,7 @@ describe('guest link clicks', () => {
   }
 
   it('hands a clicked web link to the host instead of following it', () => {
-    const { event, sent } = click('https://example.com/a')
+    const { event, sent } = click(anchor('https://example.com/a'))
     expect(event.preventDefault).toHaveBeenCalled()
     expect(sent).toEqual([
       { ...envelope, method: 'ui/notifications/open-link', params: { url: 'https://example.com/a' } },
@@ -204,13 +219,23 @@ describe('guest link clicks', () => {
   })
 
   it.each([
-    ['a script-made click', 'https://example.com/a', { isTrusted: false }],
-    ['a non-web link', 'mailto:a@example.com', {}],
+    ['a script-made click', anchor('https://example.com/a'), { isTrusted: false }],
+    ['a click a page handler already used', anchor('https://example.com/a'), { defaultPrevented: true }],
+    ['a non-primary click', anchor('https://example.com/a'), { button: 1 }],
+    ['a modifier click', anchor('https://example.com/a'), { metaKey: true }],
+    ['a download link', anchor('https://example.com/a.zip', ['download']), {}],
+    ['an in-page anchor, which a srcdoc frame resolves against the host', anchor('https://host.test/#s', [], '#s'), {}],
+    ['a non-web link', anchor('mailto:a@example.com'), {}],
     ['a click that is not on a link', null, {}],
-  ])('leaves %s alone', (_name, href, extra) => {
-    const { event, sent } = click(href, extra)
+  ])('leaves %s alone', (_name, target, extra) => {
+    const { event, sent } = click(target, extra)
     expect(event.preventDefault).not.toHaveBeenCalled()
     expect(sent).toEqual([])
+  })
+
+  it('listens after the page and the picker, in the bubble phase', () => {
+    const wrapped = wrapArtifactHtml('<p>x</p>', 'n', 'session-1')
+    expect(wrapped).toMatch(/'click', function \(e\) \{[\s\S]*\}, false\);/)
   })
 })
 

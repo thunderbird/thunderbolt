@@ -20,6 +20,9 @@ import {
 } from './harness-protocol'
 import { artifactDocumentChangedMessage, createArtifactTransport } from './transport'
 
+/** The least time between two links one artifact may open. */
+const openLinkIntervalMs = 1000
+
 export type ArtifactConnectionOptions = {
   getFrameWindow: () => Window | null
   /** The render nonce that authenticates the `artifact-connect` bootstrap. */
@@ -50,8 +53,9 @@ export const createArtifactConnection = ({
   onRuntimeError,
   onSizeChanged,
   onOpenLink,
-}: ArtifactConnectionOptions): SurfaceConnection =>
-  createSurfaceConnection({
+}: ArtifactConnectionOptions): SurfaceConnection => {
+  let lastLinkAt = -Infinity
+  return createSurfaceConnection({
     transport: createArtifactTransport({ getFrameWindow, nonce }),
     sessionId,
     host: { name: 'Thunderbolt', capabilities: {}, context: hostContext },
@@ -67,13 +71,18 @@ export const createArtifactConnection = ({
       [artifactNotifications.openLink]: defineSurfaceNotification({
         paramsSchema: artifactOpenLinkParamsSchema,
         handle: ({ url }) => {
-          if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) {
-            onOpenLink?.(url)
+          // The guest is untrusted: a script can post this message without a click, so the host limits the rate too.
+          const now = performance.now()
+          if (now - lastLinkAt < openLinkIntervalMs || !URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
+            return
           }
+          lastLinkAt = now
+          onOpenLink?.(url)
         },
       }),
     },
   })
+}
 
 /**
  * Sends one page-driver request (`page/*`) to the guest.

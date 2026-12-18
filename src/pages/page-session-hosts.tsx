@@ -228,21 +228,24 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
-  const { download } = browser
-  const announcedDownload = useRef<string | null>(null)
+  const { downloads } = browser
+  const lastDownloadId = useRef(0)
   useEffect(() => {
-    if (!download || announcedDownload.current === download.name) {
-      return
+    for (const download of downloads ?? []) {
+      if (download.id <= lastDownloadId.current) {
+        continue
+      }
+      lastDownloadId.current = download.id
+      // The page's own address was a file: loading it again would download it again.
+      if (source.kind === 'url' && (download.fromLoad || download.url === source.url)) {
+        usePageStore.getState().update(session.id, { downloadedUrl: source.url })
+      }
+      // The panel reports its own downloads in place; an inline page has no panel, and its notice card is not covered.
+      if (download.saved && inlineRef.current) {
+        notifyMobileSave({ name: download.name, platform: 'desktop' })
+      }
     }
-    announcedDownload.current = download.name
-    if (download.fromLoad && source.kind === 'url') {
-      usePageStore.getState().update(session.id, { downloadedUrl: source.url })
-    }
-    // The panel reports its own downloads in place; an inline page has no panel, and its notice card is not covered.
-    if (download.saved && session.presentation === 'inline') {
-      notifyMobileSave({ name: download.name, platform: 'desktop' })
-    }
-  }, [download, source, session.id, session.presentation])
+  }, [downloads, source, session.id])
   // An inline page has no address bar or back button, so a link a user clicks opens the browser panel rather than
   // replacing it.
   useEffect(() => {

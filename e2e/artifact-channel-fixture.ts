@@ -13,6 +13,7 @@ export type ArtifactEvent =
   | { type: 'ready' }
   | { type: 'height'; height: number }
   | { type: 'error'; reason: string; message: string }
+  | { type: 'link'; url: string }
 
 /**
  * Runs in the page: mounts a sandboxed iframe and opens the production host connection to it,
@@ -46,6 +47,7 @@ const openArtifactInPage = ({
     sessionId,
     hostContext: { theme: 'light', locale: 'en', platform: 'web' },
     onRuntimeError: ({ reason, message }) => events.push({ type: 'error', reason, message }),
+    onOpenLink: (url) => events.push({ type: 'link', url }),
     onSizeChanged: (height) => {
       events.push({ type: 'height', height })
       // The first size report follows the page's `load`: from here the page can be observed.

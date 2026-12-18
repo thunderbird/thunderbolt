@@ -4,7 +4,7 @@
 
 use crate::platform_utils;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,36 +18,33 @@ use tauri::{
     WebviewUrl,
 };
 
-/// The downloads in flight across every tab: their destinations are reserved so two requests never pick the same
-/// name, and kept per URL because macOS reports no path when a download finishes.
+/// The downloads in flight across every tab, oldest first: their destinations are reserved so two requests never pick
+/// the same name, and kept with their URL because macOS reports no path when a download finishes.
 #[derive(Default)]
 struct ActiveDownloads {
-    by_url: Mutex<HashMap<String, VecDeque<PathBuf>>>,
+    started: Mutex<Vec<(String, PathBuf)>>,
 }
 
 impl ActiveDownloads {
     /// Picks and reserves a destination for `url` in one step, so a concurrent request cannot take the same one.
     fn reserve(&self, url: &Url, folder: &Path, suggested: &Path) -> Option<PathBuf> {
-        let mut by_url = self.by_url.lock().ok()?;
+        let mut started = self.started.lock().ok()?;
         let path = download_destination(folder, suggested, |path| {
-            by_url.values().flatten().any(|reserved| reserved == path)
+            started.iter().any(|(_, reserved)| reserved == path)
         })?;
-        by_url
-            .entry(url.to_string())
-            .or_default()
-            .push_back(path.clone());
+        started.push((url.to_string(), path.clone()));
         Some(path)
     }
 
-    /// Frees the oldest destination reserved for `url`. Downloads of one URL are matched in the order they began.
+    /// Frees the oldest destination reserved for `url`, or the oldest of all when a redirect changed the URL, so a
+    /// reservation never outlives its download.
     fn release(&self, url: &Url) -> Option<PathBuf> {
-        let mut by_url = self.by_url.lock().ok()?;
-        let queue = by_url.get_mut(url.as_str())?;
-        let path = queue.pop_front();
-        if queue.is_empty() {
-            by_url.remove(url.as_str());
-        }
-        path
+        let mut started = self.started.lock().ok()?;
+        let index = started
+            .iter()
+            .position(|(started_url, _)| started_url == url.as_str())
+            .or_else(|| (!started.is_empty()).then_some(0))?;
+        Some(started.remove(index).1)
     }
 }
 
@@ -62,6 +59,10 @@ pub struct BrowserRegistry {
 /// How a download this tab started ended, as the panel reports it.
 #[derive(Clone, Serialize)]
 struct DownloadOutcome {
+    /// Counts up per tab, so the app reports each outcome once however often it reads the state.
+    id: u64,
+    /// The address that was downloaded.
+    url: String,
     /// The saved file's name.
     name: String,
     saved: bool,
@@ -77,8 +78,10 @@ struct BrowserMetadata {
     is_loading: bool,
     /// The page tried to download a file, which browser tabs deny; cleared by the next navigation.
     download_blocked: bool,
-    /// The last download this tab finished, for the panel to report; cleared by the next navigation.
-    last_download: Option<DownloadOutcome>,
+    /// The most recent downloads this tab finished, oldest first, for the app to report.
+    downloads: Vec<DownloadOutcome>,
+    /// A secret only this tab's injected link script knows, so a page cannot ask the app to open tabs for it.
+    link_nonce: String,
     /// A document has finished loading, so a later download came from something the user did on the page.
     loaded_once: bool,
     /// The page is shown inline in the chat, where there are no navigation controls: a clicked link opens in the
@@ -90,7 +93,25 @@ struct BrowserMetadata {
     operations: Arc<crate::browser_operation::BrowserOperations>,
 }
 
+/// How many finished downloads a tab keeps for the app to read.
+const KEPT_DOWNLOADS: usize = 8;
+
 impl BrowserMetadata {
+    fn record_download(&mut self, url: String, name: String, saved: bool) {
+        let id = self.downloads.last().map_or(1, |last| last.id + 1);
+        let from_load = !self.loaded_once;
+        self.downloads.push(DownloadOutcome {
+            id,
+            url,
+            name,
+            saved,
+            from_load,
+        });
+        if self.downloads.len() > KEPT_DOWNLOADS {
+            self.downloads.remove(0);
+        }
+    }
+
     fn artifact_loaded(&mut self, event: PageLoadEvent) {
         self.is_loading = matches!(event, PageLoadEvent::Started);
         if self.is_loading {
@@ -104,7 +125,6 @@ impl BrowserMetadata {
         self.loaded_once |= event == PageLoadEvent::Finished;
         if self.is_loading {
             self.download_blocked = false;
-            self.last_download = None;
             // Prepared coordinates and element references belong to the previous document.
             self.operations.cancel_all();
         }
@@ -119,7 +139,7 @@ pub struct BrowserState {
     favicon_urls: Vec<String>,
     is_loading: bool,
     download_blocked: bool,
-    download: Option<DownloadOutcome>,
+    downloads: Vec<DownloadOutcome>,
     can_go_back: bool,
     can_go_forward: bool,
 }
@@ -175,20 +195,43 @@ fn parse_url(url: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-/// Runs in every page of an inline-capable tab. While `__tbInlineLinks` is set, a user's click on a web link is
-/// cancelled and handed to the app by navigating to a sentinel URL the navigation hook swallows. Scripts, redirects and
-/// iframes are left alone, so only what the user chose to follow leaves the page.
-const INLINE_LINK_SCRIPT: &str = r#"(function () {
-  if (window.top !== window || window.__tbLinksBound) { return; }
-  window.__tbLinksBound = true;
-  document.addEventListener('click', function (e) {
-    if (!window.__tbInlineLinks || !e.isTrusted || e.defaultPrevented || e.button !== 0) { return; }
+/// A script that hands a user's click on a web link to the app instead of following it, by navigating to a sentinel
+/// URL that carries `nonce`. Only a trusted click on a plain link counts: not a script's click, a modifier click, a
+/// download link or a same-page anchor, and not one a page handler already used (it listens in the bubble phase, after
+/// the page and the element picker). The nonce lives in this closure, so a page cannot forge the hand-off.
+/// `always` links always go out (an artifact); otherwise only while `__tbInlineLinks` is set (an inline website).
+fn link_script(nonce: &str, always: bool) -> String {
+    format!(
+        r#"(function () {{
+  var NONCE = "{nonce}";
+  var ALWAYS = {always};
+  if (window.top !== window) {{ return; }}
+  document.addEventListener('click', function (e) {{
+    if (!(ALWAYS || window.__tbInlineLinks) || !e.isTrusted || e.defaultPrevented || e.button !== 0) {{ return; }}
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {{ return; }}
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!a || !/^https?:$/.test(a.protocol)) { return; }
+    if (!a || a.hasAttribute('download') || !/^https?:$/.test(a.protocol)) {{ return; }}
+    if ((a.getAttribute('href') || '').charAt(0) === '#') {{ return; }}
     e.preventDefault();
-    window.location.href = 'about:blank?thunderbolt-open=' + encodeURIComponent(a.href);
-  }, true);
-})();"#;
+    window.location.href = 'about:blank?thunderbolt-open=' + encodeURIComponent(a.href) + '&k=' + NONCE;
+  }}, false);
+}})();"#
+    )
+}
+
+/// The longest link a page may hand to the app.
+const MAX_LINK_BYTES: usize = 2048;
+
+/// A random secret for one tab. `RandomState` is keyed from the OS, so a page cannot predict it.
+fn new_link_nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let state = std::collections::hash_map::RandomState::new();
+    let mut high = state.build_hasher();
+    high.write_u8(1);
+    let mut low = state.build_hasher();
+    low.write_u8(2);
+    format!("{:016x}{:016x}", high.finish(), low.finish())
+}
 
 /// Tells the page's script whether a clicked link should open in the browser panel.
 fn set_inline_links(webview: &Webview, enabled: bool) {
@@ -215,14 +258,24 @@ pub async fn browser_set_inline_links(
     Ok(())
 }
 
-/// The link an inline page's script handed over, if `url` is its sentinel.
-fn inline_link_target(url: &Url) -> Option<Url> {
+/// The link a tab's script handed over, if `url` is its sentinel carrying this tab's `nonce`. Anything else shaped
+/// like the sentinel is not a link the user chose, so it is swallowed rather than opened.
+fn link_target(url: &Url, nonce: &str) -> Option<Url> {
     if url.scheme() != "about" || url.path() != "blank" {
         return None;
     }
-    let (_, target) = url
-        .query_pairs()
-        .find(|(key, _)| key == "thunderbolt-open")?;
+    let pair = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    if pair("k")? != nonce {
+        return None;
+    }
+    let target = pair("thunderbolt-open")?;
+    if target.len() > MAX_LINK_BYTES {
+        return None;
+    }
     Url::parse(&target).ok().filter(allowed_url)
 }
 
@@ -259,11 +312,17 @@ fn start_download(webview: &Webview, artifact: bool, url: &Url, destination: &mu
     true
 }
 
-/// Marks a finished download as coming from the internet, as browsers do, and removes a failed or unmarkable file so
-/// nothing unmarked is left in Downloads. Returns whether the file was kept.
-fn finish_download(path: &Path, success: bool) -> bool {
+/// Marks a finished download as coming from the internet, as browsers do. A failed download, or one that cannot be
+/// marked, is removed so nothing unmarked is left in Downloads, but only when the engine named the file: on macOS the
+/// path is a guess matched by URL, so a wrong guess must not delete a file that finished. Returns whether it was kept.
+fn finish_download(path: &Path, success: bool, named_by_engine: bool) -> bool {
     if success && platform_utils::mark_from_internet(path).is_ok() {
         return true;
+    }
+    if !named_by_engine {
+        // Mark rather than delete: whichever file this was, it must not stay unmarked.
+        let _ = platform_utils::mark_from_internet(path);
+        return false;
     }
     if let Err(error) = std::fs::remove_file(path) {
         if error.kind() != std::io::ErrorKind::NotFound {
@@ -507,8 +566,18 @@ async fn create_tab(
         title: String::new(),
         is_loading: true,
         artifact,
+        link_nonce: new_link_nonce(),
         ..Default::default()
     }));
+    let nonce = metadata
+        .lock()
+        .map(|state| state.link_nonce.clone())
+        .unwrap_or_default();
+    // `document.open` drops the document's listeners, so an artifact's link handler goes in after it is written.
+    let artifact_script =
+        artifact_script.map(|document| format!("{document}{}", link_script(&nonce, true)));
+    let navigation_metadata = metadata.clone();
+    let navigation_nonce = nonce.clone();
     {
         let mut entries = registry.entries.lock().map_err(|error| error.to_string())?;
         if entries.contains_key(&label) || webview.get_webview(&label).is_some() {
@@ -521,7 +590,6 @@ async fn create_tab(
     let link_app = webview.app_handle().clone();
     let link_label = label.clone();
     let last_link: Arc<Mutex<Option<Instant>>> = Arc::default();
-    let popup_last_link = last_link.clone();
     let popup_app = webview.app_handle().clone();
     let popup_label = label.clone();
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
@@ -532,24 +600,23 @@ async fn create_tab(
         // surface instead of the engine's opaque white.
         .transparent(artifact)
         .on_navigation(move |target| {
-            if artifact {
-                if target.as_str() == ARTIFACT_DOCUMENT_URL {
-                    return true;
-                }
-                // The document itself never leaves; a web link opens in a browser tab the user can see and close.
-                let ready = allowed_url(target) && artifact_link_ready(&last_link);
-                if ready {
-                    open_in_tab(&link_app, &link_label, target.clone());
-                }
-                false
-            } else if let Some(link) = inline_link_target(target) {
-                if artifact_link_ready(&last_link) {
+            // A link the user clicked reaches here as the sentinel, and only a tab that shows its links in the panel
+            // (an artifact always, a website while inline) may use it.
+            let opens_links = artifact
+                || navigation_metadata
+                    .lock()
+                    .is_ok_and(|state| state.inline_links);
+            if let Some(link) = link_target(target, &navigation_nonce) {
+                if opens_links && artifact_link_ready(&last_link) {
                     open_in_tab(&link_app, &link_label, link);
                 }
-                false
-            } else {
-                allowed_navigation(target)
+                return false;
             }
+            if artifact {
+                // The document itself never leaves; links, redirects and `location =` all stop here.
+                return target.as_str() == ARTIFACT_DOCUMENT_URL;
+            }
+            allowed_navigation(target)
         })
         .on_permission_request(move |_, _| {
             if artifact {
@@ -572,18 +639,14 @@ async fn create_tab(
             DownloadEvent::Finished { url, path, success } => {
                 // Always release the reservation; macOS gives no path, so it is also the file to mark.
                 let reserved = webview.state::<BrowserRegistry>().downloads.release(&url);
+                let named_by_engine = path.is_some();
                 if let Some(path) = path.or(reserved) {
-                    let saved = finish_download(&path, success);
+                    let saved = finish_download(&path, success, named_by_engine);
                     let name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned());
                     if let (Some(name), Ok(mut state)) = (name, download_metadata.lock()) {
-                        let from_load = !state.loaded_once;
-                        state.last_download = Some(DownloadOutcome {
-                            name,
-                            saved,
-                            from_load,
-                        });
+                        state.record_download(url.to_string(), name, saved);
                     }
                 }
                 true
@@ -611,8 +674,8 @@ async fn create_tab(
         })
         .on_new_window(move |url, _| {
             // The trusted app creates a managed tab; remote pages never receive new IPC access.
-            let ready = !artifact || artifact_link_ready(&popup_last_link);
-            if ready && allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
+            // An artifact never opens windows: a click on its links arrives as a link hand-off instead.
+            if !artifact && allowed_url(&url) && popup_app.get_webview(&popup_label).is_some() {
                 let app = popup_app.clone();
                 let label = popup_label.clone();
                 // Allow WebKit to finish rejecting the unmanaged window before creating its tab.
@@ -640,7 +703,7 @@ async fn create_tab(
             .find_map(|(label, _)| webview.get_webview(label))
     };
     if !artifact {
-        builder = builder.initialization_script(INLINE_LINK_SCRIPT);
+        builder = builder.initialization_script(link_script(&nonce, false));
     }
     let result = create_browser(&webview, builder, existing, bounds, artifact).await;
     match result {
@@ -865,7 +928,7 @@ pub async fn browser_get_state(
         favicon_urls,
         is_loading: native_loading.unwrap_or(metadata.is_loading),
         download_blocked: metadata.download_blocked,
-        download: metadata.last_download.clone(),
+        downloads: metadata.downloads.clone(),
         can_go_back,
         can_go_forward,
     })
@@ -1165,25 +1228,97 @@ mod tests {
     }
 
     #[test]
-    fn an_inline_pages_link_handoff_yields_only_web_urls() {
-        let link = |url: &str| inline_link_target(&Url::parse(url).unwrap());
+    fn a_link_hand_off_needs_the_tabs_secret_and_a_web_url() {
+        let link = |url: &str| link_target(&Url::parse(url).unwrap(), "secret");
         assert_eq!(
-            link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1"),
+            link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&k=secret"),
             Some(Url::parse("https://example.com/a?b=1").unwrap())
         );
+        // Without the secret a page's own navigation is not a click.
         assert_eq!(
-            link("about:blank?thunderbolt-open=javascript%3Aalert(1)"),
+            link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com"),
             None
         );
         assert_eq!(
-            link("about:blank?thunderbolt-open=tauri%3A%2F%2Flocalhost"),
+            link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com&k=guess"),
+            None
+        );
+        assert_eq!(
+            link("about:blank?thunderbolt-open=javascript%3Aalert(1)&k=secret"),
+            None
+        );
+        assert_eq!(
+            link("about:blank?thunderbolt-open=tauri%3A%2F%2Flocalhost&k=secret"),
             None
         );
         assert_eq!(link("about:blank"), None);
         assert_eq!(
-            link("https://example.com/?thunderbolt-open=https%3A%2F%2Fa.com"),
+            link("https://example.com/?thunderbolt-open=https%3A%2F%2Fa.com&k=secret"),
             None
         );
+        let long = format!("https://example.com/?d={}", "a".repeat(MAX_LINK_BYTES));
+        let sentinel = format!(
+            "about:blank?thunderbolt-open={}&k=secret",
+            urlencoding_free(&long)
+        );
+        assert_eq!(link(&sentinel), None);
+    }
+
+    /// Enough percent-encoding for the test URLs above.
+    fn urlencoding_free(url: &str) -> String {
+        url.replace(':', "%3A")
+            .replace('/', "%2F")
+            .replace('?', "%3F")
+            .replace('=', "%3D")
+    }
+
+    #[test]
+    fn each_tab_gets_its_own_secret() {
+        assert_ne!(new_link_nonce(), new_link_nonce());
+        assert_eq!(new_link_nonce().len(), 32);
+    }
+
+    #[test]
+    fn a_redirected_download_still_releases_its_reservation() {
+        let downloads = ActiveDownloads::default();
+        let folder = std::env::temp_dir().join("thunderbolt-redirect-downloads");
+        let started = Url::parse("https://example.com/start").unwrap();
+        let finished = Url::parse("https://cdn.example.com/final").unwrap();
+        let path = downloads
+            .reserve(&started, &folder, Path::new("a.bin"))
+            .unwrap();
+        assert_eq!(downloads.release(&finished), Some(path));
+        assert_eq!(downloads.release(&finished), None);
+    }
+
+    #[test]
+    fn a_guessed_path_is_never_deleted_on_failure() {
+        let folder =
+            std::env::temp_dir().join(format!("thunderbolt-guessed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let finished = folder.join("finished.bin");
+        std::fs::write(&finished, b"done").unwrap();
+        assert!(!finish_download(&finished, false, false));
+        assert!(finished.exists());
+        // A path the engine named is exact, so a failed download there is cleaned up.
+        assert!(!finish_download(&finished, false, true));
+        assert!(!finished.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_tab_keeps_its_latest_download_outcomes_in_order() {
+        let mut state = BrowserMetadata::default();
+        for number in 0..(KEPT_DOWNLOADS + 2) {
+            state.record_download("https://example.com/f".into(), format!("f{number}"), true);
+        }
+        assert_eq!(state.downloads.len(), KEPT_DOWNLOADS);
+        assert_eq!(state.downloads.first().unwrap().id, 3);
+        assert_eq!(
+            state.downloads.last().unwrap().id,
+            (KEPT_DOWNLOADS + 2) as u64
+        );
+        assert!(state.downloads.iter().all(|download| download.from_load));
     }
 
     #[test]

@@ -150,9 +150,12 @@ it('says where a download from the panel was saved', () => {
     .ensure({ id: 'site', title: 'Site', source: { kind: 'url', url: 'https://example.com' } })
   const { browser } = usePageStore.getState().sessions[0]
   act(() =>
-    usePageStore
-      .getState()
-      .update(id, { browser: { ...browser, download: { name: 'report.pdf', saved: true, fromLoad: false } } }),
+    usePageStore.getState().update(id, {
+      browser: {
+        ...browser,
+        downloads: [{ id: 1, url: 'https://example.com/report.pdf', name: 'report.pdf', saved: true, fromLoad: false }],
+      },
+    }),
   )
   mount()
   expect(screen.getByText('Saved report.pdf to Downloads.')).toBeInTheDocument()

@@ -38,6 +38,7 @@ export const PagePanel = ({
   const { t } = useLingui()
   const state = usePagePanelState({ sessionId, mode, onClose, onRestore, hidden })
   const session = state.session
+  const latestDownload = session?.browser.downloads?.at(-1)
   if (hidden || !session) {
     return null
   }
@@ -174,10 +175,10 @@ export const PagePanel = ({
         </div>
       )}
       <BrowserAgentStatus tabId={session.id} />
-      {session.browser.download?.saved && session.presentation !== 'inline' && !state.picker.error && (
-        <SavedDownloadNote name={session.browser.download.name} />
+      {latestDownload?.saved && session.presentation !== 'inline' && !state.picker.error && (
+        <SavedDownloadNote name={latestDownload.name} />
       )}
-      {(session.browser.downloadBlocked || session.browser.download?.saved === false) && !state.picker.error && (
+      {(session.browser.downloadBlocked || latestDownload?.saved === false) && !state.picker.error && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
           <Trans>This download couldn't be saved.</Trans>
         </p>

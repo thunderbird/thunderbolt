@@ -189,14 +189,18 @@ const harnessScript = (nonce: string, sessionId: string): string => `<script>
   // The sandbox cannot follow a link, so a user's click on a web link goes to the host, which opens it in a
   // browser tab. Only inside a frame: a top-level native webview has no host to hear it and navigates itself.
   if (window.parent !== window) {
+    // Bubble phase: after the page's own handlers and the element picker, which cancels the click it consumes.
     document.addEventListener('click', function (e) {
-      if (!e.isTrusted || e.defaultPrevented) { return; }
+      if (!e.isTrusted || e.defaultPrevented || e.button !== 0) { return; }
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
       var el = e.target;
       var a = el && el.closest ? el.closest('a[href]') : null;
-      if (!a || !/^https?:$/.test(a.protocol)) { return; }
+      if (!a || a.hasAttribute('download') || !/^https?:$/.test(a.protocol)) { return; }
+      // An in-page anchor stays in the page. Read the attribute: in a srcdoc frame the resolved href is the host's.
+      if ((a.getAttribute('href') || '').charAt(0) === '#') { return; }
       e.preventDefault();
       notify(${JSON.stringify(artifactNotifications.openLink)}, { url: a.href });
-    }, true);
+    }, false);
   }
   var rafPending = false;
   function reportHeight() {
@@ -337,4 +341,11 @@ export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string,
  * live preview is bound by the same no-network policy and a streaming artifact
  * cannot beacon out via a subresource (`<img>`, CSS `url()`) before it's verified.
  */
-export const wrapArtifactPreviewHtml = (html: string): string => injectBeforeContent(html, cspMetaTag())
+/**
+ * A scripts-off preview has no script to hand a clicked link to the host, so its links are made inert instead of
+ * letting the frame navigate itself away. The rest of the frame still scrolls.
+ */
+const previewLinkStyle = '<style>a{pointer-events:none!important}</style>'
+
+export const wrapArtifactPreviewHtml = (html: string): string =>
+  injectBeforeContent(html, cspMetaTag() + previewLinkStyle)

@@ -42,9 +42,14 @@ const openLinks = (urls: string[]) => {
 }
 
 describe('createArtifactConnection open-link', () => {
-  it('hands web links to the host', () => {
-    const onOpenLink = openLinks(['https://example.com/a', 'http://example.com/b'])
-    expect(onOpenLink.mock.calls.map(([url]) => url)).toEqual(['https://example.com/a', 'http://example.com/b'])
+  it('hands a web link to the host', () => {
+    const onOpenLink = openLinks(['https://example.com/a'])
+    expect(onOpenLink.mock.calls.map(([url]) => url)).toEqual(['https://example.com/a'])
+  })
+
+  it('opens at most one link a second, since a script can post the message without a click', () => {
+    const onOpenLink = openLinks(['https://example.com/a', 'http://example.com/b', 'https://example.com/c'])
+    expect(onOpenLink.mock.calls.map(([url]) => url)).toEqual(['https://example.com/a'])
   })
 
   it('drops anything that is not an http(s) URL, since the guest is untrusted', () => {

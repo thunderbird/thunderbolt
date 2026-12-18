@@ -1830,8 +1830,12 @@ msgid "Box and whisker chart"
 msgstr "Gráfico de cajas y bigotes"
 
 #: src/components/search-provider-setup/search-provider-setup.tsx
-msgid "Brave provides search results. Choose Exa, Tavily, or Tinfoil to read full pages."
+msgid "Brave provides search results. Choose Exa, Tavily, Kagi, or Tinfoil to read full pages."
 msgstr ""
+
+#: src/components/search-provider-setup/search-provider-setup.tsx
+#~ msgid "Brave provides search results. Choose Exa, Tavily, or Tinfoil to read full pages."
+#~ msgstr ""
 
 #: admin/admin-sidebar.tsx
 #: admin/screens/break-glass/break-glass-page.tsx

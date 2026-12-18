@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, test, mock } from 'bun:test'
-import { createMcpSearchApi, readMcpSearchResults } from './mcp-api'
+import { expect, test, mock, spyOn } from 'bun:test'
+import { createMcpSearchApi, createToolCaller, readMcpSearchResults } from './mcp-api'
 
 const toolText = (value: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
 
@@ -59,4 +59,28 @@ test('extracts Exa text without treating page prose as search result metadata', 
     text: 'page',
     isTruncated: true,
   })
+})
+
+test('replaces an MCP HTTP failure with the generic message so provider response text stays out of model context', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response('upstream detail: key abc123 is deactivated', { status: 500 }),
+  )
+  const consoleError = spyOn(console, 'error').mockImplementation(() => {})
+  const callTool = createToolCaller(new URL('https://mcp.example/mcp'), async () => 'key')
+
+  const failure = await callTool('search', {}).catch((error: unknown) => error)
+
+  expect(failure).toBeInstanceOf(Error)
+  expect((failure as Error).message).toBe('Search provider could not complete the request')
+  expect(consoleError).toHaveBeenCalled()
+  fetch.mockRestore()
+  consoleError.mockRestore()
+})
+
+test('passes non-HTTP errors through unchanged', async () => {
+  const callTool = createToolCaller(new URL('https://mcp.example/mcp'), async () => {
+    throw new Error('Search provider changed or was disconnected.')
+  })
+
+  await expect(callTool('search', {})).rejects.toThrow('Search provider changed or was disconnected.')
 })

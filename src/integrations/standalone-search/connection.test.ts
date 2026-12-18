@@ -31,7 +31,10 @@ const toolsResponse = (search = true, fetch = true) =>
       { id: 'otari_web_fetch', direct_available: fetch },
     ],
   })
-const connect = async (provider: 'otari' | 'tinfoil' | 'exa' | 'brave' | 'tavily' = 'otari', enableOtari = true) => {
+const connect = async (
+  provider: 'otari' | 'tinfoil' | 'exa' | 'brave' | 'tavily' | 'kagi' = 'otari',
+  enableOtari = true,
+) => {
   if (provider === 'otari' && enableOtari) {
     await updateSettings(getDb(), { experimental_feature_otari: true })
   }
@@ -137,7 +140,7 @@ it('uses Otari with no models and keeps search after a model is disabled', async
   await api!.search({ query: 'test', max_results: 1 }, http)
   expect(new Request(fetch.mock.calls.at(-1)![0]).headers.get('Authorization')).toBe('Bearer key')
 })
-it.each(['otari', 'tinfoil', 'exa', 'brave', 'tavily'] as const)(
+it.each(['otari', 'tinfoil', 'exa', 'brave', 'tavily', 'kagi'] as const)(
   'retires a retained %s search client after identity teardown before reading credentials',
   async (provider) => {
     const id = await connect(provider)
@@ -271,7 +274,7 @@ it('does not expose a missing connection or substitute another account', async (
   await connect()
   expect(await getSearchConnectionApi(getDb(), 'missing')).toBeUndefined()
 })
-it.each(['exa', 'brave', 'tavily', 'tinfoil'] as const)(
+it.each(['exa', 'brave', 'tavily', 'kagi', 'tinfoil'] as const)(
   'resolves %s credentials at call time without models',
   async (provider) => {
     await updateSettings(getDb(), { experimental_feature_otari: false })

@@ -169,7 +169,7 @@ export const modelsSecretsTable = sqliteTable('models_secrets', {
 export const providerConnectionsTable = sqliteTable('provider_connections', {
   id: text('id').primaryKey(),
   provider: text('provider', {
-    enum: ['openai', 'anthropic', 'custom', 'openrouter', 'tinfoil', 'otari', 'exa', 'brave', 'tavily'],
+    enum: ['openai', 'anthropic', 'custom', 'openrouter', 'tinfoil', 'otari', 'exa', 'brave', 'tavily', 'kagi'],
   }),
   name: text('name'),
   url: text('url'),

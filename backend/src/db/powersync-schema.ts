@@ -135,7 +135,7 @@ export const providerConnectionsTable = powersyncSchema.table(
   {
     id: text('id').notNull(),
     provider: text('provider', {
-      enum: ['openai', 'anthropic', 'custom', 'openrouter', 'tinfoil', 'otari', 'exa', 'brave', 'tavily'],
+      enum: ['openai', 'anthropic', 'custom', 'openrouter', 'tinfoil', 'otari', 'exa', 'brave', 'tavily', 'kagi'],
     }),
     name: text('name'),
     url: text('url'),

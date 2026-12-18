@@ -62,7 +62,7 @@ Reset Database preserves the device's standalone choice and starts at the app ro
 It clears a previously selected server along with the rest of the local data.
 
 Device setup offers a configured and tested model connection, with Skip available on provider selection and connection screens, followed by
-optional Exa, Brave, or Tavily search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization
+optional Exa, Brave, Tavily, or Kagi search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization
 with PKCE, with manual authorization-code entry on mobile and an API-key
 fallback. OpenRouter and Tinfoil each have a dedicated connection screen after
 provider selection, sharing Google's Connect / Connected / Disconnect button.
@@ -143,10 +143,18 @@ needed. Browser-only standalone installs remain subject to the provider's CORS p
 
 Search selects a reusable provider connection by ID. Connection metadata syncs; its
 credentials live only in the device-local `provider_connection_secrets` table. Search
-selection contains no keys. Existing Brave configurations remain compatible. Exa and Tavily retrieve page text through
-`/contents` and `/extract` respectively; Brave exposes search only. Search extraction has no
-arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
-before JSON parsing, with a 30-second deadline covering headers and body reads.
+selection contains no keys. Existing Brave configurations remain compatible. Exa, Tavily, and Kagi retrieve page text through
+`/contents`, `/extract`, and `/api/v1/extract` respectively; Brave exposes search only. Kagi searches through
+its v1 Search API (`POST /api/v1/search`) with a bearer API key. That REST API rejects browser origins (CORS), so
+when the web build would call providers straight from the tab (`sendsFromBrowser` in `src/lib/proxy-fetch.ts`: local
+providers, not the native app), Kagi search and extraction go through Kagi's hosted MCP server
+(`https://mcp.kagi.com/mcp`, tools `kagi_search_fetch` and `kagi_extract`) instead. Kagi's MCP server allows any origin and
+accepts the same API key as a bearer token. The native app and proxied web sessions stay on REST. Brave's API also
+rejects browser origins and has no such alternative. Search extraction has no
+arbitrary device-side page downloader. REST extraction responses are capped at 1 MiB
+before JSON parsing, with a 30-second deadline covering headers and body reads. MCP calls (Kagi on the web, and
+OAuth Exa and Tavily) have no byte cap; each session is bounded by a 60-second deadline and each HTTP request
+by 30 seconds, and extracted text is still cut to the requested length before it reaches the model.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
 use collected source metadata or a hostname fallback without an unsolicited page
@@ -204,7 +212,7 @@ PII and prompt-injection filtering are enabled. Results are sent to the selected
 model provider. No model-side `web_search_options` are injected.
 
 Settings → Search lists named, search-capable connections and links to Connections
-to add or edit credentials. Multiple Exa, Brave, Tavily, Tinfoil, and Otari API-key
+to add or edit credentials. Multiple Exa, Brave, Tavily, Kagi, Tinfoil, and Otari API-key
 connections can coexist. Selecting one never replaces another connection's key.
 Models reference the same connections, but enabling or removing an individual
 model does not change search access.
@@ -240,7 +248,8 @@ Exa and Tavily use their official MCP OAuth endpoints. The existing MCP discover
 PKCE, browser redirect, desktop loopback, and mobile callback flow saves tokens to
 provider connections rather than creating a duplicate MCP server. Search tools use
 `web_search_advanced_exa` / `web_fetch_exa` or `tavily_search` / `tavily_extract`.
-API-key connections continue to use each provider's REST API.
+API-key connections use each provider's REST API, except Kagi on the web, which goes through its MCP server
+(see above).
 
 Exa does not allow browser CORS on its OAuth endpoints. Browser discovery,
 registration, token exchange/refresh, and MCP tool calls use the frontend's

@@ -12,6 +12,7 @@ export const providerTypes = [
   'exa',
   'brave',
   'tavily',
+  'kagi',
 ] as const
 export type ProviderType = (typeof providerTypes)[number]
 export type OAuthProviderType = 'openrouter' | 'tinfoil' | 'otari' | 'openai' | 'exa' | 'tavily'

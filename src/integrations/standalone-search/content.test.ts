@@ -61,11 +61,14 @@ it.each(['exa', 'tavily'] as const)(
   },
 )
 
-it.each(['exa', 'tavily'] as const)(
+it.each(['exa', 'tavily', 'kagi'] as const)(
   'registers only supported %s tools and cites extracted content without another request',
   async (provider) => {
     const send = mock(async () =>
-      Response.json({ results: [{ url: 'https://example.com/', text: 'Evidence', raw_content: 'Evidence' }] }),
+      Response.json({
+        results: [{ url: 'https://example.com/', text: 'Evidence', raw_content: 'Evidence' }],
+        data: [{ url: 'https://example.com/', markdown: 'Evidence' }],
+      }),
     )
     const client = createClient({ fetch: send })
     const tools = createConfigs(client, [], createStandaloneWebApi('key', client, provider))
@@ -74,6 +77,53 @@ it.each(['exa', 'tavily'] as const)(
     expect(send).toHaveBeenCalledTimes(1)
   },
 )
+
+it('extracts Kagi page markdown through its fixed endpoint with bearer auth', async () => {
+  const requests: Request[] = []
+  const client = createClient({
+    fetch: async (input) => {
+      requests.push(input as Request)
+      return Response.json({ data: [{ url: 'https://example.com/article', markdown: '# Article\n\nBody' }] })
+    },
+  })
+  const result = await fetchProviderContent(
+    'kagi',
+    'kagi-key',
+    { url: 'https://example.com/article', max_length: 5 },
+    client,
+  )
+  expect(requests[0].url).toBe('https://kagi.com/api/v1/extract')
+  expect(requests[0].headers.get('Authorization')).toBe('Bearer kagi-key')
+  expect(requests[0].headers.has('X-App-Version')).toBe(false)
+  expect(await requests[0].json()).toEqual({ pages: [{ url: 'https://example.com/article' }] })
+  expect(result).toEqual({
+    url: 'https://example.com/article',
+    title: null,
+    text: '# Art',
+    isTruncated: true,
+    favicon: null,
+    image: null,
+    author: null,
+  })
+})
+
+it.each([
+  ['a per-page error', { data: [{ url: 'https://example.com/', markdown: null, error: 'provider private detail' }] }],
+  ['no pages', { data: [] }],
+])('rejects a Kagi extraction with %s without exposing provider detail', async (_, body) => {
+  const client = createClient({ fetch: async () => Response.json(body) })
+  const failure = fetchProviderContent('kagi', 'key', { url: 'https://example.com/' }, client)
+  await expect(failure).rejects.toThrow('The search provider could not retrieve this page.')
+})
+
+it('rejects a Kagi extraction that resolves to a non-public page', async () => {
+  const client = createClient({
+    fetch: async () => Response.json({ data: [{ url: 'http://127.0.0.1/', markdown: 'Body' }] }),
+  })
+  await expect(fetchProviderContent('kagi', 'key', { url: 'https://example.com/' }, client)).rejects.toThrow(
+    'Invalid input',
+  )
+})
 
 it('does not register fetch_content for Brave', () => {
   const client = createClient()
@@ -96,20 +146,24 @@ it.each(['exa', 'tavily'] as const)('rejects %s per-page failure in an HTTP 200 
   )
 })
 
-it.each(['exa', 'tavily'] as const)('rejects %s malformed content and authorization failures', async (provider) => {
-  const client = createClient({ fetch: async () => Response.json({ results: [{ url: 'https://example.com/' }] }) })
-  await expect(fetchProviderContent(provider, 'key', { url: 'https://example.com/' }, client)).rejects.toThrow()
-  const unauthorized = createClient({ fetch: async () => new Response('', { status: 401 }) })
-  await expect(fetchProviderContent(provider, 'key', { url: 'https://example.com/' }, unauthorized)).rejects.toThrow(
-    '401',
-  )
-})
+it.each(['exa', 'tavily', 'kagi'] as const)(
+  'rejects %s malformed content and authorization failures',
+  async (provider) => {
+    const client = createClient({ fetch: async () => Response.json({ results: [{ url: 'https://example.com/' }] }) })
+    await expect(fetchProviderContent(provider, 'key', { url: 'https://example.com/' }, client)).rejects.toThrow()
+    const unauthorized = createClient({ fetch: async () => new Response('', { status: 401 }) })
+    await expect(fetchProviderContent(provider, 'key', { url: 'https://example.com/' }, unauthorized)).rejects.toThrow(
+      '401',
+    )
+  },
+)
 
-it.each(['exa', 'tavily'] as const)('does not register empty %s page text as evidence', async (provider) => {
+it.each(['exa', 'tavily', 'kagi'] as const)('does not register empty %s page text as evidence', async (provider) => {
   const client = createClient({
     fetch: async () =>
       Response.json({
         results: [{ url: 'https://example.com/', text: ' \n ', raw_content: ' \n ' }],
+        data: [{ url: 'https://example.com/', markdown: ' \n ' }],
       }),
   })
   const sources: SourceMetadata[] = []
@@ -178,7 +232,7 @@ it('caps requested text and returned content without fetching the supplied URL',
   expect(result?.isTruncated).toBe(true)
 })
 
-it.each(['exa', 'tavily'] as const)(
+it.each(['exa', 'tavily', 'kagi'] as const)(
   'cancels oversized %s responses before reading advertised bodies',
   async (provider) => {
     const cancel = mock(() => {})

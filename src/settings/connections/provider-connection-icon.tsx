@@ -4,7 +4,7 @@
 
 import exaLogo from '@/assets/exa.svg'
 import tavilyLogo from '@/assets/tavily.svg'
-import { SiAnthropic, SiBrave } from '@icons-pack/react-simple-icons'
+import { SiAnthropic, SiBrave, SiKagi } from '@icons-pack/react-simple-icons'
 import { Server } from 'lucide-react'
 import type { ReactNode } from 'react'
 import openAiLogo from '@/assets/openai.svg'
@@ -21,6 +21,7 @@ const providerIcons: Record<ConnectionProviderId, () => ReactNode> = {
   brave: () => <SiBrave className="size-5" color="default" aria-hidden="true" />,
   exa: () => <img src={exaLogo} className="size-5" alt="" />,
   tavily: () => <img src={tavilyLogo} className="size-5 dark:invert" alt="" />,
+  kagi: () => <SiKagi className="size-5" color="default" aria-hidden="true" />,
   custom: () => <Server className="size-5" aria-hidden="true" />,
   fireworks: () => <Server className="size-5" aria-hidden="true" />,
   haystack: () => <Server className="size-5" aria-hidden="true" />,

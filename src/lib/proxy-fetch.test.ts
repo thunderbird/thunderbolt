@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:te
 import { encodeWsBearer } from '@shared/ws-bearer'
 import { encodeBase64Url } from '@shared/base64url'
 import { wsTargetPrefix } from '@shared/proxy-protocol'
-import { createProxyFetch, createProxyWebSocket } from './proxy-fetch'
+import { createProxyFetch, createProxyWebSocket, hostedRequestBody, sendsFromBrowser } from './proxy-fetch'
 import { appVersionUnsupported, isAppVersionBlocked, resetAppVersionBlockedForTesting } from './app-version-unsupported'
 import { getAuthToken, setAuthToken } from './auth-token'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -31,6 +31,17 @@ const createSelectedProxyWebSocket = (options: Parameters<typeof createProxyWebS
   useLocalSettingsStore.setState({ cloudUrl: options.cloudUrl.replace(/^ws/, 'http') })
   return createProxyWebSocket(options)
 }
+
+describe('sendsFromBrowser', () => {
+  it.each([
+    ['web with local providers', false, true, true],
+    ['web connected to a server', false, false, false],
+    ['the native app with local providers', true, true, false],
+    ['the native app connected to a server', true, false, false],
+  ])('sends from the browser for %s → %p', (_, isStandalone, localProviders, expected) => {
+    expect(sendsFromBrowser(isStandalone, localProviders)).toBe(expected)
+  })
+})
 
 describe('retired server transports', () => {
   it('rejects HTTP and WebSocket proxy requests before reading or sending credentials', async () => {
@@ -97,6 +108,32 @@ describe('retired server transports', () => {
       expect(token).not.toHaveBeenCalled()
     },
   )
+
+  it('aborts without reading a token when the server changes while the request body is buffered', async () => {
+    const cloudUrl = 'https://previous.example/v1'
+    useLocalSettingsStore.setState({ cloudUrl })
+    const send = Object.assign(
+      mock(async () => Response.json({})),
+      { preconnect: fetch.preconnect },
+    )
+    const token = mock(getAuthToken)
+    const request = createProxyFetch({ cloudUrl, fetchImpl: send, getProxyAuthToken: token, isStandalone: () => false })
+    const body = new ReadableStream({
+      pull: (controller) => {
+        useLocalSettingsStore.setState({ cloudUrl: 'https://current.example/v1' })
+        setAuthToken('current-server-token')
+        controller.enqueue(new TextEncoder().encode('{}'))
+        controller.close()
+      },
+    })
+
+    // @ts-expect-error -- duplex is not yet in the DOM RequestInit type
+    const streamed = new Request('https://model.example/v1', { method: 'POST', body, duplex: 'half' })
+
+    await expect(request(streamed)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(send).not.toHaveBeenCalled()
+    expect(token).not.toHaveBeenCalled()
+  })
 
   it.each([
     [401, { code: 'UNAUTHENTICATED' }],
@@ -181,7 +218,66 @@ afterEach(() => {
   }
 })
 
+describe('hostedRequestBody', () => {
+  it('buffers a Request body, which the browser would otherwise refuse to upload as a stream', async () => {
+    const body = await hostedRequestBody(
+      new Request('https://provider.example/search', { method: 'POST', body: '{"query":"test"}' }),
+    )
+    expect(body).toBeInstanceOf(ArrayBuffer)
+    expect(new TextDecoder().decode(body as ArrayBuffer)).toBe('{"query":"test"}')
+  })
+
+  it('buffers a Request body in browsers without Request.body (Firefox)', async () => {
+    const payload = new TextEncoder().encode('{"query":"test"}').buffer
+    // Firefox has no `Request.body` getter but reads the body through `arrayBuffer()`.
+    class FirefoxRequest extends Request {
+      override get body() {
+        return null
+      }
+      override arrayBuffer = async () => payload
+    }
+    const request = new FirefoxRequest('https://provider.example/search', { method: 'POST', body: '{"query":"test"}' })
+    expect(await hostedRequestBody(request)).toBe(payload)
+  })
+
+  it('forwards an explicit body as given, including a deliberate stream', async () => {
+    const stream = new ReadableStream()
+    expect(await hostedRequestBody('https://provider.example', { method: 'POST', body: 'text' })).toBe('text')
+    expect(await hostedRequestBody('https://provider.example', { method: 'POST', body: stream })).toBe(stream)
+  })
+
+  it('has no body for a bodiless request', async () => {
+    expect(await hostedRequestBody(new Request('https://provider.example'))).toBeNull()
+    expect(await hostedRequestBody('https://provider.example')).toBeNull()
+  })
+})
+
 describe('createProxyFetch — Hosted mode', () => {
+  it('relays the body of a POST Request input, as HttpClient sends it', async () => {
+    const sent: Request[] = []
+    const proxyFetch = createSelectedProxyFetch({
+      cloudUrl: 'https://backend.example/v1',
+      isStandalone: () => false,
+      fetchImpl: Object.assign(
+        async (input: RequestInfo | URL) => {
+          sent.push(input as Request)
+          return new Response('ok')
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    })
+    await proxyFetch(
+      new Request('https://provider.example/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"query":"test"}',
+      }),
+      { redirect: 'error' },
+    )
+    expect(sent[0].headers.get('x-proxy-target-url')).toBe('https://provider.example/search')
+    expect(await sent[0].text()).toBe('{"query":"test"}')
+  })
+
   it('rewrites caller headers to X-Proxy-Passthrough-* and sets the target URL header', async () => {
     const calls: Array<{ url: string; method: string; headers: Headers }> = []
     const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

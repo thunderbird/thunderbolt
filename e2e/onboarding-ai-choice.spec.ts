@@ -309,9 +309,11 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Skip', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Add web search', exact: true })).toBeVisible()
       const searchChoices = page.getByRole('group', { name: 'Search provider' })
-      await expect(searchChoices.getByRole('radio')).toHaveCount(3)
+      await expect(searchChoices.getByRole('radio')).toHaveCount(4)
       await expect(searchChoices.locator('[aria-describedby]')).toHaveCount(0)
-      await expect(searchChoices.locator('label')).toHaveText(['Exa', 'Brave', 'Tavily'], { useInnerText: true })
+      await expect(searchChoices.locator('label')).toHaveText(['Exa', 'Brave', 'Tavily', 'Kagi'], {
+        useInnerText: true,
+      })
       const searchHeights = await searchChoices
         .locator('label')
         .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().height))

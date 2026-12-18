@@ -24,7 +24,7 @@ Connections creates and manages authorizations without requiring a model. Multip
 
 Onboarding connects a provider and chooses an initial/default model. Otari/Tinfoil search can finish search setup when available; an unconfigured Otari search service explains the missing configuration and leaves the search step visible. Changing connections in Settings preserves an explicit search choice, except that removing the selected search connection turns search off on that device, so re-adding an OAuth connection (which keeps its ID) does not quietly restore it.
 
-Search onboarding uses one choice per provider, reusing an available connection after authorization rather than adding a duplicate choice. Exa and Tavily offer OAuth or an API key; Brave uses an API key. Browser and native OAuth returns resume the originating wizard or aside.
+Search onboarding uses one choice per provider, reusing an available connection after authorization rather than adding a duplicate choice. Exa and Tavily offer OAuth or an API key; Brave and Kagi use an API key. Browser and native OAuth returns resume the originating wizard or aside.
 
 Otari is an opt-in preview under **Settings → Preferences → Preview Features**. The `experimental_feature_otari` setting defaults to false and controls its visibility in onboarding, connections, model selection and search. Switching it off preserves saved connections and models.
 

@@ -25,6 +25,7 @@ describe('providerDefinitions', () => {
       { id: 'exa', name: 'Exa', capabilities: ['search'], oauth: true, requiresUrl: false },
       { id: 'brave', name: 'Brave', capabilities: ['search'], oauth: false, requiresUrl: false },
       { id: 'tavily', name: 'Tavily', capabilities: ['search'], oauth: true, requiresUrl: false },
+      { id: 'kagi', name: 'Kagi', capabilities: ['search'], oauth: false, requiresUrl: false },
     ])
   })
 })

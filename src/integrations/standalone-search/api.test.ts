@@ -64,9 +64,73 @@ describe('search provider routing', () => {
     expect(result[0]).toMatchObject({ title: 'Evidence', pageUrl: 'https://example.com', snippet: 'Summary' })
   })
 
-  it('propagates authorization failures', async () => {
+  it.each(['exa', 'brave', 'tavily', 'kagi'] as const)('propagates %s authorization failures', async (provider) => {
     const client = createClient({ fetch: async () => new Response('', { status: 401 }) })
-    await expect(searchWeb('exa', 'bad', { query: 'test', max_results: 1 }, client)).rejects.toThrow('401')
+    await expect(searchWeb(provider, 'bad', { query: 'test', max_results: 1 }, client)).rejects.toThrow('401')
+  })
+})
+
+describe('Kagi search', () => {
+  it('sends a bearer key and capped limit to the v1 search endpoint', async () => {
+    const requests: Request[] = []
+    const client = createClient({
+      fetch: async (input) => {
+        requests.push(input as Request)
+        return Response.json({
+          meta: { trace: 'trace' },
+          data: {
+            search: [
+              {
+                title: 'Kagi &amp; search',
+                url: 'https://example.com/article',
+                snippet: 'Some <b>evidence</b>',
+                time: '2024-11-29T03:54:26Z',
+                image: { url: 'https://example.com/thumb.png', width: 10, height: 10 },
+              },
+            ],
+            related_search: [{ url: 'https://example.com/related' }],
+          },
+        })
+      },
+    })
+    const results = await searchWeb('kagi', 'kagi-key', { query: 'example', max_results: 100 }, client)
+    const request = requests[0]
+    expect(request.url).toBe('https://kagi.com/api/v1/search')
+    expect(request.method).toBe('POST')
+    expect(request.headers.get('Authorization')).toBe('Bearer kagi-key')
+    expect(request.headers.has('X-App-Version')).toBe(false)
+    expect(await request.json()).toEqual({ query: 'example', limit: 20 })
+    expect(results).toEqual([
+      {
+        title: 'Kagi & search',
+        pageUrl: 'https://example.com/article',
+        snippet: 'Some evidence',
+        faviconUrl: null,
+        previewImageUrl: 'https://example.com/thumb.png',
+        publishedDate: '2024-11-29T03:54:26Z',
+      },
+    ])
+  })
+
+  it('drops unsafe thumbnails and handles a response without web results', async () => {
+    const unsafe = createClient({
+      fetch: async () =>
+        Response.json({
+          data: {
+            search: [{ title: 'Evidence', url: 'https://example.com', image: { url: 'http://127.0.0.1/private.png' } }],
+          },
+        }),
+    })
+    expect(await searchWeb('kagi', 'key', { query: 'test', max_results: 1 }, unsafe)).toMatchObject([
+      { previewImageUrl: null, snippet: undefined, publishedDate: null },
+    ])
+    const empty = createClient({ fetch: async () => Response.json({ meta: {}, data: {} }) })
+    expect(await searchWeb('kagi', 'key', { query: 'test', max_results: 1 }, empty)).toEqual([])
+  })
+
+  it('rejects a response without its data envelope rather than reporting no results', async () => {
+    const client = createClient({ fetch: async () => Response.json({ meta: {} }) })
+    await expect(searchWeb('kagi', 'key', { query: 'test', max_results: 1 }, client)).rejects.toThrow()
   })
 })
 
@@ -121,7 +185,7 @@ describe('provider media URLs', () => {
 })
 
 describe('search result boundaries', () => {
-  it.each(['exa', 'brave', 'tavily'] as const)('keeps only public %s source URLs', async (provider) => {
+  it.each(['exa', 'brave', 'tavily', 'kagi'] as const)('keeps only public %s source URLs', async (provider) => {
     const unsafeUrls = [
       'javascript:alert(1)',
       'file:///private',
@@ -132,26 +196,32 @@ describe('search result boundaries', () => {
       'https://user:password@example.com/private',
     ]
     const results = [...unsafeUrls, 'https://example.com/article'].map((url) => ({ title: 'Evidence', url }))
-    const client = createClient({ fetch: async () => Response.json({ results, web: { results } }) })
+    const client = createClient({
+      fetch: async () => Response.json({ results, web: { results }, data: { search: results } }),
+    })
     expect(await searchWeb(provider, 'key', { query: 'test', max_results: 10 }, client)).toMatchObject([
       { title: 'Evidence', pageUrl: 'https://example.com/article' },
     ])
   })
 
-  it.each(['exa', 'brave', 'tavily'] as const)(
+  it.each(['exa', 'brave', 'tavily', 'kagi'] as const)(
     'handles untitled %s results without inventing a title',
     async (provider) => {
       const results = [{ title: null, url: 'https://example.com/article' }]
-      const client = createClient({ fetch: async () => Response.json({ results, web: { results } }) })
+      const client = createClient({
+        fetch: async () => Response.json({ results, web: { results }, data: { search: results } }),
+      })
       expect(await searchWeb(provider, 'key', { query: 'test', max_results: 1 }, client)).toMatchObject([
         { title: 'https://example.com/article' },
       ])
     },
   )
 
-  it.each(['exa', 'brave', 'tavily'] as const)('rejects malformed %s result payloads', async (provider) => {
+  it.each(['exa', 'brave', 'tavily', 'kagi'] as const)('rejects malformed %s result payloads', async (provider) => {
     const results = [{ title: 'Evidence' }]
-    const client = createClient({ fetch: async () => Response.json({ results, web: { results } }) })
+    const client = createClient({
+      fetch: async () => Response.json({ results, web: { results }, data: { search: results } }),
+    })
     await expect(searchWeb(provider, 'key', { query: 'test', max_results: 1 }, client)).rejects.toThrow()
   })
 

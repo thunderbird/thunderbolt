@@ -46,6 +46,15 @@ export const pageSnapshotModelOutput = ({ output }: { output: PageSnapshot }) =>
   }
 }
 
+/** Whether `to` is a different website from the page's current address. A blank or unreadable page has no site to leave. */
+const leavesSite = (from: string | undefined, to: string) => {
+  try {
+    return !!from && from !== 'about:blank' && new URL(from).origin !== new URL(to).origin
+  } catch {
+    return false
+  }
+}
+
 type PageToolOptions = {
   controller?: typeof pageController
   activity?: Pick<typeof browserController, 'claimPage' | 'releasePage' | 'assertControl'>
@@ -140,6 +149,13 @@ export const createPageTools = ({
       execute: async ({ sessionId, action, url }, { abortSignal }) => {
         if (action === 'navigate' && !url) {
           throw new Error('Provide url for navigate.')
+        }
+        if (
+          action === 'navigate' &&
+          leavesSite(controller.list().find((page) => page.sessionId === sessionId)?.url, url!)
+        ) {
+          // Rewriting the open page would replace what the user already has in the thread.
+          throw new Error('That is a different website. Call page_open with the url so it gets its own page.')
         }
         return controller.navigate(
           sessionId,

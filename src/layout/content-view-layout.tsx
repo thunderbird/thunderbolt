@@ -119,7 +119,14 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
       {isMobile && (
         <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && close()}>
           <ResponsiveModalContentComposable className="gap-0 p-0" flush>
-            <ActiveContentView />
+            {state.type === 'preview' ? (
+              // The browser panel has no scroll container of its own, so it clears the pinned close button here.
+              <div className="h-full pt-[var(--modal-top-inset)]">
+                <ActiveContentView />
+              </div>
+            ) : (
+              <ActiveContentView />
+            )}
           </ResponsiveModalContentComposable>
         </Dialog>
       )}

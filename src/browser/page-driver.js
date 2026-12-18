@@ -110,14 +110,34 @@
   pointer.style.cssText =
     'display:none;position:fixed;width:24px;height:30px;margin-left:-2px;margin-top:-2px;transform-origin:2px 2px;pointer-events:none;filter:drop-shadow(0 1px 2px #1118);transition:left .12s ease,top .12s ease;'
   // Brand purple, raspberry, and amber stay visible against both light and dark pages.
-  pointer.innerHTML = `<svg width="24" height="30" viewBox="0 0 24 30" aria-hidden="true">
-    <defs><linearGradient id="thunderbolt-agent-cursor" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6a00b1"/>
-      <stop offset=".5" stop-color="#c12d6c"/>
-      <stop offset="1" stop-color="#ab5e17"/>
-    </linearGradient></defs>
-    <path d="M3.5 2.6Q2 1.5 2 3.4V22.6Q2 24.5 3.4 23.2L8.1 18.8Q8.7 18.2 9.1 19L13.1 26.6Q13.7 27.8 14.9 27.2L16.3 26.5Q17.5 25.9 16.9 24.7L13.1 17.6Q12.7 16.8 13.6 16.8H20Q21.9 16.8 20.4 15.6Z" fill="url(#thunderbolt-agent-cursor)" stroke="white" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
-  </svg>`
+  // Built with createElementNS, not innerHTML: pages that enforce Trusted Types reject string markup.
+  const svgNs = 'http://www.w3.org/2000/svg'
+  const svgElement = (name, attributes, children = []) => {
+    const element = document.createElementNS(svgNs, name)
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value)
+    element.append(...children)
+    return element
+  }
+  const gradientStop = (offset, color) => svgElement('stop', { offset, 'stop-color': color })
+  pointer.append(
+    svgElement('svg', { width: '24', height: '30', viewBox: '0 0 24 30', 'aria-hidden': 'true' }, [
+      svgElement('defs', {}, [
+        svgElement('linearGradient', { id: 'thunderbolt-agent-cursor', x1: '0', y1: '0', x2: '1', y2: '1' }, [
+          gradientStop('0', '#6a00b1'),
+          gradientStop('.5', '#c12d6c'),
+          gradientStop('1', '#ab5e17'),
+        ]),
+      ]),
+      svgElement('path', {
+        d: 'M3.5 2.6Q2 1.5 2 3.4V22.6Q2 24.5 3.4 23.2L8.1 18.8Q8.7 18.2 9.1 19L13.1 26.6Q13.7 27.8 14.9 27.2L16.3 26.5Q17.5 25.9 16.9 24.7L13.1 17.6Q12.7 16.8 13.6 16.8H20Q21.9 16.8 20.4 15.6Z',
+        fill: 'url(#thunderbolt-agent-cursor)',
+        stroke: 'white',
+        'stroke-width': '1.7',
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+      }),
+    ]),
+  )
   const highlight = document.createElement('div')
   highlight.style.cssText =
     'display:none;position:fixed;box-sizing:border-box;border:2px solid #7965ff;background:#7965ff22;border-radius:3px;pointer-events:none;'

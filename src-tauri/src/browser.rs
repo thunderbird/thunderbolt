@@ -4,7 +4,7 @@
 
 use crate::platform_utils;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,8 +18,42 @@ use tauri::{
     WebviewUrl,
 };
 
+/// The downloads in flight across every tab: their destinations are reserved so two requests never pick the same
+/// name, and kept per URL because macOS reports no path when a download finishes.
+#[derive(Default)]
+struct ActiveDownloads {
+    by_url: Mutex<HashMap<String, VecDeque<PathBuf>>>,
+}
+
+impl ActiveDownloads {
+    /// Picks and reserves a destination for `url` in one step, so a concurrent request cannot take the same one.
+    fn reserve(&self, url: &Url, folder: &Path, suggested: &Path) -> Option<PathBuf> {
+        let mut by_url = self.by_url.lock().ok()?;
+        let path = download_destination(folder, suggested, |path| {
+            by_url.values().flatten().any(|reserved| reserved == path)
+        })?;
+        by_url
+            .entry(url.to_string())
+            .or_default()
+            .push_back(path.clone());
+        Some(path)
+    }
+
+    /// Frees the oldest destination reserved for `url`. Downloads of one URL are matched in the order they began.
+    fn release(&self, url: &Url) -> Option<PathBuf> {
+        let mut by_url = self.by_url.lock().ok()?;
+        let queue = by_url.get_mut(url.as_str())?;
+        let path = queue.pop_front();
+        if queue.is_empty() {
+            by_url.remove(url.as_str());
+        }
+        path
+    }
+}
+
 #[derive(Default)]
 pub struct BrowserRegistry {
+    downloads: ActiveDownloads,
     entries: Mutex<HashMap<String, Arc<Mutex<BrowserMetadata>>>>,
     creation: tokio::sync::Mutex<()>,
     document_generation: AtomicU64,
@@ -122,25 +156,31 @@ fn parse_url(url: &str) -> Result<Url, String> {
 }
 
 /// Where a browser tab's download goes: the Downloads folder, under the name the engine suggested, never over an
-/// existing file. `None` when the engine's name is not a plain file name or every numbered name is taken.
-fn download_destination(folder: &Path, suggested: &Path) -> Option<PathBuf> {
+/// existing file or one `reserved` for a download in flight. `None` when the engine's name is not a plain file name
+/// or every numbered name is taken.
+fn download_destination(
+    folder: &Path,
+    suggested: &Path,
+    reserved: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     let name = suggested.file_name()?.to_str()?;
     if !platform_utils::is_plain_basename(name) {
         return None;
     }
     (0..20)
         .map(|attempt| folder.join(platform_utils::with_suffix(name, attempt)))
-        .find(|path| !path.exists())
+        .find(|path| !path.exists() && !reserved(path))
 }
 
 /// Browser tabs save into Downloads. An artifact is a fixed, offline document, so it never writes files.
-fn start_download(webview: &Webview, artifact: bool, destination: &mut PathBuf) -> bool {
+fn start_download(webview: &Webview, artifact: bool, url: &Url, destination: &mut PathBuf) -> bool {
     if artifact {
         return false;
     }
+    let registry = webview.state::<BrowserRegistry>();
     let Some(path) = platform_utils::downloads_folder(webview.app_handle())
         .ok()
-        .and_then(|folder| download_destination(&folder, destination))
+        .and_then(|folder| registry.downloads.reserve(url, &folder, destination))
     else {
         return false;
     };
@@ -406,8 +446,6 @@ async fn create_tab(
     }
     let load_metadata = metadata.clone();
     let download_metadata = metadata.clone();
-    // macOS reports no path when a download finishes, so remember where each one was going.
-    let downloads: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
     let link_app = webview.app_handle().clone();
     let link_label = label.clone();
     let last_link: Arc<Mutex<Option<Instant>>> = Arc::default();
@@ -445,22 +483,18 @@ async fn create_tab(
         // Downloads from a browser tab are saved to Downloads; an artifact never writes files.
         .on_download(move |webview, event| match event {
             DownloadEvent::Requested { url, destination } => {
-                let allowed = start_download(&webview, artifact, destination);
-                if allowed {
-                    if let Ok(mut downloads) = downloads.lock() {
-                        downloads.insert(url.to_string(), destination.clone());
+                let allowed = start_download(&webview, artifact, &url, destination);
+                if !allowed {
+                    if let Ok(mut state) = download_metadata.lock() {
+                        state.download_blocked = true;
                     }
-                } else if let Ok(mut state) = download_metadata.lock() {
-                    state.download_blocked = true;
                 }
                 allowed
             }
             DownloadEvent::Finished { url, path, success } => {
-                let started = downloads
-                    .lock()
-                    .ok()
-                    .and_then(|mut downloads| downloads.remove(url.as_str()));
-                if let Some(path) = path.or(started) {
+                // Always release the reservation; macOS gives no path, so it is also the file to mark.
+                let reserved = webview.state::<BrowserRegistry>().downloads.release(&url);
+                if let Some(path) = path.or(reserved) {
                     finish_download(&path, success);
                 }
                 true
@@ -1006,21 +1040,36 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let suggested = Path::new("/elsewhere/report.pdf");
         assert_eq!(
-            download_destination(&folder, suggested),
+            download_destination(&folder, suggested, |_| false),
             Some(folder.join("report.pdf"))
         );
         std::fs::write(folder.join("report.pdf"), b"taken").unwrap();
         assert_eq!(
-            download_destination(&folder, suggested),
+            download_destination(&folder, suggested, |_| false),
             Some(folder.join("report (1).pdf"))
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
+    fn concurrent_downloads_reserve_separate_names_and_release_in_order() {
+        let folder = std::env::temp_dir().join("thunderbolt-reserved-downloads");
+        let downloads = ActiveDownloads::default();
+        let url = Url::parse("https://example.com/report.pdf").unwrap();
+        let suggested = Path::new("report.pdf");
+        let first = downloads.reserve(&url, &folder, suggested).unwrap();
+        let second = downloads.reserve(&url, &folder, suggested).unwrap();
+        assert_eq!(first, folder.join("report.pdf"));
+        assert_eq!(second, folder.join("report (1).pdf"));
+        assert_eq!(downloads.release(&url), Some(first));
+        assert_eq!(downloads.release(&url), Some(second));
+        assert_eq!(downloads.release(&url), None);
+    }
+
+    #[test]
     fn a_nameless_download_has_no_destination() {
         assert_eq!(
-            download_destination(Path::new("/tmp"), Path::new("/")),
+            download_destination(Path::new("/tmp"), Path::new("/"), |_| false),
             None
         );
     }

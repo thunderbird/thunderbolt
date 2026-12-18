@@ -7572,6 +7572,10 @@ msgstr "Nothing answered at this URL. Check the address."
 #~ msgid "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 #~ msgstr "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Nothing opened? You may need to download the desktop app first."
+msgstr "Nothing opened? You may need to download the desktop app first."
+
 #: src/components/embedded/surface-selection-bar.tsx
 #~ msgid "Nothing to ask about there. Try covering some content."
 #~ msgstr "Nothing to ask about there. Try covering some content."
@@ -7756,6 +7760,10 @@ msgstr "Open in browser"
 #: src/components/chat/external-link-dialog.tsx
 msgid "Open in Browser"
 msgstr "Open in Browser"
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Open in desktop app"
+msgstr "Open in desktop app"
 
 #: src/components/external-link-toggle-group.tsx
 msgid "Open in new tab"

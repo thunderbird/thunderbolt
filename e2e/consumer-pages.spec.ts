@@ -27,6 +27,7 @@ test('the web header opens the browser and its desktop download prompt without p
     'href',
     'https://github.com/thunderbird/thunderbolt/releases/latest',
   )
+  await expect(panel.getByRole('button', { name: 'Open in desktop app' })).toBeVisible()
   await expect(panel.getByRole('textbox', { name: 'Address' })).toHaveCount(0)
   const address = panel.getByRole('button', { name: 'Browse in the desktop app' })
   await expect(address).toContainText('Desktop app')
@@ -49,6 +50,17 @@ test('the web header opens the browser and its desktop download prompt without p
   await expect(opener).toHaveAttribute('aria-pressed', 'false')
   await opener.click()
   await expect(panel.getByRole('tab')).toHaveCount(4)
+})
+
+test('the web browser prompt hints at the download when the desktop app does not take focus', async ({ page }) => {
+  await loginViaEmailCode(page)
+  await page.getByRole('button', { name: 'Open browser', exact: true }).click()
+  const panel = page.locator('[data-page-panel]')
+  await expect(panel.getByRole('status')).toHaveCount(0)
+  // No app is registered for thunderbolt:// in the test browser, so the page keeps focus.
+  await panel.getByRole('button', { name: 'Open in desktop app' }).click()
+  await expect(panel.getByRole('status')).toContainText('download the desktop app')
+  await expect(panel.getByRole('link', { name: 'Download desktop app' })).toBeVisible()
 })
 
 test('the same artifact keeps DOM state through inline, sidebar and expanded presentations and pins as an app', async ({

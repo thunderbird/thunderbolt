@@ -103,7 +103,7 @@ describe('concurrent requests', () => {
 describe('page session', () => {
   const state = (url: string, isLoading = false) => ({ url, isLoading })
 
-  it('replaces the connection when the address changes or a load begins, and rejects work pending on the old one', async () => {
+  it('replaces the connection when the origin changes or a load begins, and rejects work pending on the old one', async () => {
     const relays: AbortSignal[] = []
     const started = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
     const session = createNativePageSession({
@@ -120,14 +120,21 @@ describe('page session', () => {
     await started[0].promise
     session.observe(state('https://a.test/'))
     expect(relays[0].aborted).toBe(false)
-    session.observe(state('https://a.test/', true))
+    // Same document: a hash change or history.pushState alters the address only.
+    session.observe(state('https://a.test/page#section'))
+    session.observe(state('https://a.test/other'))
+    expect(relays[0].aborted).toBe(false)
+    session.observe(state('https://a.test/other', true))
     await expect(pending).rejects.toThrow('document changed')
     expect(relays[0].aborted).toBe(true)
+    session.observe(state('https://a.test/other'))
     const next = session.request('page/snapshot', {})
     await started[1].promise
     expect(relays[1].aborted).toBe(false)
-    session.close()
+    session.observe(state('https://b.test/'))
     await expect(next).rejects.toThrow('document changed')
+    expect(relays[1].aborted).toBe(true)
+    session.close()
   })
 })
 

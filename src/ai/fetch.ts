@@ -9,7 +9,7 @@ import { reasoningProviderOptions } from './reasoning-provider-options'
 import type { ReasoningEffort } from '@shared/reasoning-effort'
 import { assembleBuiltInModelInput, createPromptParts, type BuiltInModelInput } from '@/ai/prompt'
 import { loadProjectContextForThread } from '@/projects/load-project-context'
-import { createPageTools, pageToolPrompt } from '@/pages/page-tools'
+import { createPageTools, pageToolPromptFor } from '@/pages/page-tools'
 import { browserController } from '@/browser/browser-controller'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { createProjectSearchTool } from '@/projects/project-search-tool'
@@ -904,7 +904,7 @@ export const prepareAiRequestConfig = async ({
     },
     integrationStatus: integrationStatuses.length > 0 ? integrationStatuses.join(', ') : 'READY',
     availableToolNames: Object.keys(merged.toolset),
-    browserSection: supportsTools ? pageToolPrompt : null,
+    browserSection: supportsTools ? pageToolPromptFor() : null,
     mcpServersSummary: merged.summary,
     skills: selectPromptSkillDefinitions(storedSkills, supportsTools, loadsSkillsByTool),
     supportsTools: loadsSkillsByTool,

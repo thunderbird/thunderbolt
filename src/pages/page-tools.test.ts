@@ -5,7 +5,7 @@
 import { describe, expect, it, mock } from 'bun:test'
 import type { ToolExecutionOptions } from 'ai'
 import type { pageController } from './page-controller'
-import { createPageTools } from './page-tools'
+import { createPageTools, pageToolPrompt, pageToolPromptFor } from './page-tools'
 
 const snapshot = { documentId: 'doc', url: 'https://example.com/next', title: 'Next', text: '', elements: [] }
 
@@ -41,5 +41,26 @@ describe('page_navigate', () => {
     const back = setup('https://example.com/')
     await back.run({ action: 'back' })
     expect([same, blank, back].map(({ navigate }) => navigate.mock.calls.length)).toEqual([1, 1, 1])
+  })
+})
+
+describe('platform wording', () => {
+  const pageOpenDescription = (canOpenWebsites: boolean) =>
+    createPageTools({
+      controller: {} as unknown as typeof pageController,
+      activity: {
+        assertControl: () => new AbortController().signal,
+        claimPage: () => new AbortController().signal,
+        releasePage: () => {},
+      },
+      canOpenWebsites: () => canOpenWebsites,
+    }).page_open.description
+
+  it('tells only the web app that it cannot open websites', () => {
+    expect(pageOpenDescription(false)).toContain('On web the site is not loaded')
+    expect(pageOpenDescription(true)).not.toContain('not loaded')
+    expect(pageToolPromptFor(false)).toContain('cannot open external websites')
+    expect(pageToolPromptFor(true)).toBe(pageToolPrompt)
+    expect(pageToolPrompt).not.toContain('cannot open')
   })
 })

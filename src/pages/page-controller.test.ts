@@ -493,11 +493,48 @@ describe('unified page lifecycle and capabilities', () => {
       first.activity.stop()
       complete.resolve()
       expect((await outcomes).map((outcome) => outcome.status)).toEqual(['rejected', 'rejected'])
-      expect(first.activity.getState()).toEqual({ busyTabId: null, paused: true })
+      expect(first.activity.getState()).toEqual({ busyTabId: null, paused: true, activity: null })
       expect(usePageStore.getState().sessions).toHaveLength(2)
       expect(usePageStore.getState().activeId).toBe(first.id)
       expect(navigate).not.toHaveBeenCalled()
       expect(snapshot).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('who opened a page', () => {
+  afterEach(() => usePageStore.setState({ sessions: [], activeId: null }))
+  const page = { id: 'opened', title: '', source: { kind: 'url', url: 'https://example.com' } } as const
+
+  it('marks a page an agent opens, and not one the user opens', async () => {
+    const byAgent = await pageController.openForAgent({ ...page, id: 'by-agent' })
+    const byUser = pageController.open({ ...page, id: 'by-user' })
+    const sessions = new Map(usePageStore.getState().sessions.map((session) => [session.id, session]))
+    expect(sessions.get(byAgent)?.openedBy).toBe('agent')
+    expect(sessions.get(byUser)?.openedBy).toBeUndefined()
+  })
+
+  it('reports what the agent is doing as page tools claim the page', async () => {
+    const controller = createBrowserController()
+    const id = pageController.open({ ...page, id: 'tooled' })
+    const disposeAdapter = pageController.register(id, {
+      capabilities: { ...capabilities, navigate: true },
+      snapshot: async () => observation,
+      navigate: async () => {},
+      act: async () => {},
+    })
+    controller.registerPanel({ listTabs: () => [{ id }] })
+    controller.startAgentTurn('turn')
+    const claim = mock(controller.forAgentTurn('turn').claimPage)
+    const tools = createPageTools({
+      activity: { ...controller.forAgentTurn('turn'), claimPage: claim },
+      allowInput: true,
+    })
+    const options = { toolCallId: 'call', messages: [] }
+    await tools.page_snapshot.execute?.({ sessionId: id, screenshot: false }, options)
+    await tools.page_navigate.execute?.({ sessionId: id, action: 'reload' }, options)
+    await tools.page_action.execute?.({ sessionId: id, type: 'scroll', deltaY: 10 }, options)
+    disposeAdapter()
+    expect(claim.mock.calls.map(([, , activity]) => activity)).toEqual(['reading', 'navigating', 'acting'])
+  })
 })

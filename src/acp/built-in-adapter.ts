@@ -608,7 +608,7 @@ const prepareHarnessForSend = async (
   const activity = context.telemetry ? browserController.forAgentTurn(context.telemetry.traceId) : undefined
   const onOpen = (page: Parameters<typeof pageController.open>[0]) => {
     activity?.assertControl()
-    const id = pageController.open(page)
+    const id = pageController.open(page, { openedBy: 'agent' })
     activity?.claimPage(id)
     return id
   }

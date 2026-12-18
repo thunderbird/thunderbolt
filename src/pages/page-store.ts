@@ -21,6 +21,8 @@ export type PageSession = {
   /** Keep the live view hidden even where it would be drawn: it loads and measures, but the page shows a stand-in. */
   concealed: boolean
   chatThreadId: string | null
+  /** Set when an agent opened this page, as opposed to the user. */
+  openedBy?: 'agent'
   /** The address of a website page that turned out to be a file download: loading it again would download it again. */
   downloadedUrl?: string
 }
@@ -29,7 +31,12 @@ type PageStore = {
   activeId: string | null
   ensure: (
     page: PageDefinition,
-    options?: { chrome?: PageChrome; presentation?: PagePresentation; chatThreadId?: string | null },
+    options?: {
+      chrome?: PageChrome
+      presentation?: PagePresentation
+      chatThreadId?: string | null
+      openedBy?: 'agent'
+    },
   ) => string
   present: (id: string, mode: PagePresentation) => void
   close: (id: string) => void
@@ -47,6 +54,9 @@ type PageStore = {
 /** An artifact produced in a chat has a home in that thread's transcript to return to. */
 export const isChatArtifact = (session: PageSession) =>
   session.page.source.kind === 'html' && session.page.source.artifact != null
+
+/** Whether an agent made this page: one it opened, or an artifact it produced in a chat. */
+export const isOpenedByAgent = (session: PageSession) => session.openedBy === 'agent' || isChatArtifact(session)
 
 /**
  * Where a page goes when a pick sends the user back to `destination`: a chat artifact returns into its message only
@@ -86,6 +96,7 @@ export const usePageStore = create<PageStore>((set, get) => ({
       painted: false,
       concealed: false,
       chatThreadId: options.chatThreadId ?? null,
+      openedBy: options.openedBy,
     }
     set((state) => ({
       sessions: [...state.sessions, session],

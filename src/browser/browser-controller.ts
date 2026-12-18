@@ -3,19 +3,21 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 type Panel = { listTabs: () => { id: string }[] }
-type ControlState = { busyTabId: string | null; paused: boolean }
-type AgentTurn = { lifetime: AbortController; tabId: string | null; order: number }
+/** What the agent is doing to a page, so the panel can say so while it works. */
+export type AgentActivity = 'opening' | 'reading' | 'navigating' | 'acting'
+type ControlState = { busyTabId: string | null; paused: boolean; activity: AgentActivity | null }
+type AgentTurn = { lifetime: AbortController; tabId: string | null; order: number; activity: AgentActivity | null }
 
 /** Share agent activity and Stop across all page adapters; pageController owns operations. */
 export const createBrowserController = () => {
   let panel: Panel | null = null
   let pageControl = new AbortController()
   let activityOrder = 0
-  let state: ControlState = { busyTabId: null, paused: false }
+  let state: ControlState = { busyTabId: null, paused: false, activity: null }
   const turns = new Map<string, AgentTurn>()
   const listeners = new Set<() => void>()
   const publish = (next: ControlState) => {
-    if (state.busyTabId === next.busyTabId && state.paused === next.paused) {
+    if (state.busyTabId === next.busyTabId && state.paused === next.paused && state.activity === next.activity) {
       return
     }
     state = next
@@ -23,12 +25,17 @@ export const createBrowserController = () => {
   }
   const publishActivity = () => {
     const latest = [...turns.values()].filter((turn) => turn.tabId).sort((a, b) => b.order - a.order)[0]
-    publish({ ...state, busyTabId: state.paused ? null : (latest?.tabId ?? null) })
+    publish({
+      ...state,
+      busyTabId: state.paused ? null : (latest?.tabId ?? null),
+      activity: state.paused ? null : (latest?.activity ?? null),
+    })
   }
   const forgetTab = (id?: string) => {
     for (const turn of turns.values()) {
       if (!id || turn.tabId === id) {
         turn.tabId = null
+        turn.activity = null
       }
     }
     publishActivity()
@@ -45,7 +52,7 @@ export const createBrowserController = () => {
     }
     return {
       assertControl: (signal?: AbortSignal) => controlSignal(signal),
-      claimPage: (id: string, signal?: AbortSignal) => {
+      claimPage: (id: string, signal?: AbortSignal, activity?: AgentActivity) => {
         const combined = controlSignal(signal)
         if (!panel?.listTabs().some((tab) => tab.id === id)) {
           throw new Error('Browser tab no longer exists. List pages again.')
@@ -53,6 +60,7 @@ export const createBrowserController = () => {
         if (turn) {
           turn.tabId = id
           turn.order = ++activityOrder
+          turn.activity = activity ?? null
           publishActivity()
         }
         return combined
@@ -90,7 +98,7 @@ export const createBrowserController = () => {
     getState: () => state,
     stop: () => {
       pageControl.abort(new Error('Page control stopped by the user. The user must resume it.'))
-      publish({ busyTabId: null, paused: true })
+      publish({ busyTabId: null, paused: true, activity: null })
       forgetTab()
     },
     resume: () => {
@@ -103,7 +111,7 @@ export const createBrowserController = () => {
     /** Keep the banner visible through model thinking and retries until this exact turn finishes. */
     startAgentTurn: (id: string) => {
       turns.get(id)?.lifetime.abort(new Error('The agent turn was replaced.'))
-      const turn: AgentTurn = { lifetime: new AbortController(), tabId: null, order: 0 }
+      const turn: AgentTurn = { lifetime: new AbortController(), tabId: null, order: 0, activity: null }
       turns.set(id, turn)
       publishActivity()
       return () => {
@@ -122,7 +130,7 @@ export const createBrowserController = () => {
       }
       const lifetime = new AbortController()
       lifetime.abort(new Error('The agent turn has finished.'))
-      return operations({ lifetime, tabId: null, order: 0 })
+      return operations({ lifetime, tabId: null, order: 0, activity: null })
     },
   }
 }

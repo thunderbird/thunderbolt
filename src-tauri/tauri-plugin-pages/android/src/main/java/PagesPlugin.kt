@@ -97,6 +97,8 @@ private class Page(
     var alive = true
     var loading = false
     var error: String? = null
+    /** The page tried to download a file, which browser pages deny; cleared by the next navigation. */
+    var downloadBlocked = false
     var title = ""
     val newTabUrls = mutableListOf<String>()
 
@@ -111,6 +113,7 @@ private class Page(
             .put("canGoForward", alive && view.canGoForward())
             .put("faviconUrls", JSONArray())
             .put("newTabUrls", urls)
+            .put("downloadBlocked", downloadBlocked)
             .put("error", error ?: JSONObject.NULL)
     }
 
@@ -262,6 +265,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
                 page.currentUrl = url ?: page.currentUrl
                 page.loading = true
                 page.error = null
+                page.downloadBlocked = false
             }
 
             override fun onPageFinished(view: WebView, url: String?) { page.loading = false }
@@ -279,6 +283,11 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
                 page.close()
                 return true
             }
+        }
+        // Without a listener Android drops downloads silently; recording one lets the panel say why nothing happened.
+        view.setDownloadListener { _, _, _, _, _ ->
+            page.downloadBlocked = true
+            page.loading = false
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, title: String?) { page.title = title.orEmpty() }
@@ -395,6 +404,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         val url = args.url ?: error("A page URL is required")
         check(allowedUrl(url)) { "An HTTP(S) page address is required" }
         page.error = null
+        page.downloadBlocked = false
         page.currentUrl = url
         page.loading = true
         page.view.loadUrl(url)
@@ -406,6 +416,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         val page = livePage(args)
         check(!page.artifact) { "An artifact cannot be navigated" }
         page.error = null
+        page.downloadBlocked = false
         when (args.action) {
             "back" -> if (page.view.canGoBack()) page.view.goBack()
             "forward" -> if (page.view.canGoForward()) page.view.goForward()

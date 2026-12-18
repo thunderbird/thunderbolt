@@ -54,6 +54,7 @@ test('native input preparation honors disabled fieldsets and shadow-root focus',
 test('the HTML page driver can click, type, dispatch keys and read the updated shared snapshot', async ({ page }) => {
   const nonce = 'page-driver-fixture'
   const sessionId = 'page-driver-session'
+  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag -- test fixture; driverSource is the repo's own driver script, rendered in a sandboxed iframe.
   const srcdoc = wrapArtifactHtml(
     `<!doctype html><html><body>
 <input aria-label="Draft" id="draft"><output id="events">No input yet</output>

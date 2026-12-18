@@ -68,6 +68,38 @@ const setup = (poll: () => Promise<unknown> = async () => selection) => {
 }
 
 describe('page element selection', () => {
+  it('hands the chat id to onPicked once the element is quoted, and only then', async () => {
+    const onPicked = mock((_chatId: string) => {})
+    const id = usePageStore
+      .getState()
+      .ensure({ id: crypto.randomUUID(), title: 'Page', source: { kind: 'html', html: '<button>Click</button>' } })
+    const poll = mock(async () => selection)
+    disposals.push(
+      pageController.register(id, {
+        capabilities: {
+          observe: true,
+          selectElement: true,
+          navigate: false,
+          screenshot: false,
+          declaredTools: false,
+          pointerInput: 'synthetic',
+          keyboardInput: 'synthetic',
+        },
+        snapshot: async () => {
+          throw new Error('Not used')
+        },
+        picker: async () => {},
+        pollPicker: poll,
+      }),
+    )
+    const session = usePageStore.getState().sessions.find((item) => item.id === id)!
+    const { result } = renderHook(() => usePagePicker(session, onPicked))
+    expect(onPicked).not.toHaveBeenCalled()
+    await act(async () => result.current.toggle())
+    expect(usePendingQuotesStore.getState().quotesByThread['chat-one']).toHaveLength(1)
+    expect(onPicked.mock.calls).toEqual([['chat-one']])
+  })
+
   it('attaches a bounded page/session reference to the chat that initiated the gesture', async () => {
     const { result, session, picker } = setup()
     await act(async () => result.current.toggle())

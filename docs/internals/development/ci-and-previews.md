@@ -90,7 +90,10 @@ license-check).
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
   one of `main`'s `backend-tests` runs: each is a separate process with its own seed, which `bun test`
-  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added.
+  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added and
+  `TEST_POSTGRES_URL` pointing at a Postgres, as the job's is: without it the Postgres suites skip,
+  the run holds different tests and the seed no longer gives the job's order. The full command is in
+  [backend/docs/testing.md](../../../backend/docs/testing.md).
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
@@ -310,7 +313,7 @@ Configured in the Render dashboard, not in this repo. Two code paths know about 
 
 Render also hosts the production `powersync` service, which does **not** auto-deploy:
 after a sync-rule change merges and `images-publish.yml` publishes a new
-`thunderbolt-powersync` image, roll it by hand
+`thunderbolt-powersync` image, roll it by hand, beta first (`beta-powersync`, then production)
 ([two-PR sequence](../architecture/powersync-account-devices.md)).
 
 ### Pulumi preview
@@ -327,6 +330,31 @@ nightly build writes it, after rebuilding every layer from scratch; previews onl
 a fork's build never feeds another build. Production builds (those that publish `:latest`:
 push to `main`, nightly, plain dispatch) never use the cache, so every one of them picks up
 base-image and package upgrades.
+
+#### After changing the Keycloak realm file
+
+Keycloak reads `deploy/config/keycloak-realm.json` only when it first creates the realm, so a
+change to the file never reaches the shared preview realm, and redeploying `previews-shared`
+does not help. Apply the same change by hand in the admin console at
+`auth.shared.preview.thunderbolt.io/admin/` (master realm, user `admin`) once the PR that
+changes the file is ready to merge, then rerun its preview smoke and merge. A same-repo PR's
+automatic smoke runs that PR's own spec, so until the change is applied only the PR that adds an
+assertion on the new setting fails. A preview dispatched by hand, a fork preview included, runs
+the dispatched revision's spec instead, so its pass says nothing about the PR's new assertions.
+Every PR shares this realm, though, so other open PRs see the new setting straight
+away while still running `main`'s spec, which may assert the old one (for example the
+"Registration not allowed" check in `e2e/preview-smoke.spec.ts`). Their smoke can fail until
+they pick up the new `main`; rerun it after rebasing.
+
+The password is the `keycloakAdminPassword` output of the `previews-shared` stack and needs
+Pulumi Cloud access. Run this from `deploy/pulumi`. On macOS, this copies it without the
+trailing newline the output ends with:
+
+```sh
+printf '%s' "$(pulumi stack output keycloakAdminPassword --show-secrets --stack previews-shared)" | pbcopy
+```
+
+Elsewhere, run the `pulumi stack output` part on its own and copy the value from the terminal.
 
 ## Preview lifecycle
 

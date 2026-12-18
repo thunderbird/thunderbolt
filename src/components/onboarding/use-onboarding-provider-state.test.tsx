@@ -915,8 +915,7 @@ describe('useOnboardingProviderState', () => {
     expect(screen.getByRole('radio', { name: 'Tinfoil' })).toBeInTheDocument()
   })
 
-  it('loads the saved preview flag before consuming an authorization return', async () => {
-    await updateSettings(getDb(), { experimental_feature_otari: true })
+  it('loads saved models before consuming an authorization return', async () => {
     const completion = Promise.withResolvers<{ access_token: string }>()
     const complete = mock(() => completion.promise)
     const cancel = mock(() => {})

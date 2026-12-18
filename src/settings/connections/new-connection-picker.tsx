@@ -50,7 +50,6 @@ type NewConnectionPickerProps<Id extends ConnectionProviderId> = ProviderChoices
   onIntegration?: (id: string) => void
   onMemoryProvider?: (id: MemoryMcpProviderId) => void
   memoryOnly?: boolean
-  otariEnabled?: boolean
   capability?: ProviderCapability
   /** The Filter menu's types; with fewer than two there is nothing to filter, so it is hidden. */
   filterTypes?: readonly ConnectionFilterType[]
@@ -65,7 +64,6 @@ export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewC
     onMemoryProvider,
     memoryOnly = false,
     capability,
-    otariEnabled = false,
     filterTypes = defaultFilterTypes,
   } = props
   const choices = providerChoices(props)
@@ -115,7 +113,6 @@ export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewC
       ({ definition: provider }) =>
         provider.id !== 'custom' &&
         !memoryOnly &&
-        (provider.id !== 'otari' || otariEnabled) &&
         (!capability || provider.capabilities.includes(capability)) &&
         matchesType(provider.capabilities),
     )

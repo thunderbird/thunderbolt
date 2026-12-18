@@ -7580,6 +7580,10 @@ msgstr ""
 #~ msgid "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 #~ msgstr ""
 
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Nothing opened? You may need to download the desktop app first."
+msgstr ""
+
 #: src/components/embedded/surface-selection-bar.tsx
 #~ msgid "Nothing to ask about there. Try covering some content."
 #~ msgstr ""
@@ -7764,6 +7768,10 @@ msgstr "Ouvrir dans le navigateur"
 #: src/components/chat/external-link-dialog.tsx
 msgid "Open in Browser"
 msgstr "Ouvrir dans le navigateur"
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Open in desktop app"
+msgstr ""
 
 #: src/components/external-link-toggle-group.tsx
 msgid "Open in new tab"
@@ -7989,7 +7997,6 @@ msgid "Organize chats with projects."
 msgstr ""
 
 #: src/components/onboarding/onboarding-model-step.tsx
-#: src/settings/preferences.tsx
 msgid "Otari"
 msgstr ""
 
@@ -11867,8 +11874,12 @@ msgid "This transcript is too large to upload."
 msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This URL points at a private or internal address."
-msgstr ""
+#~ msgid "This URL points at a private or internal address."
+#~ msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This URL points at an address this server isn't allowed to reach."
+msgstr "Cette URL pointe vers une adresse que ce serveur n'est pas autorisé à joindre."
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."

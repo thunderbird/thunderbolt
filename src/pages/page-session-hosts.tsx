@@ -10,8 +10,9 @@ import { notifyMobileSave } from '@/lib/download'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
-import { createNativePageSession, type NativePageSession } from '@/browser/native-connection'
+import { createNativePageSession, type NativeDocumentState, type NativePageSession } from '@/browser/native-connection'
 import { createDesktopRelay } from '@/browser/native-relay'
+import { previewsBlockedByEngine } from '@/lib/browser-panel'
 import { isMobile, isTauri, isTauriDesktop } from '@/lib/platform'
 import { pageController } from './page-controller'
 import { usePageStore, openUrlPage, type PageSession } from './page-store'
@@ -132,20 +133,33 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   )
   const inlineRef = useRef(session.presentation === 'inline')
   inlineRef.current = session.presentation === 'inline'
+  const pageSession = useRef<NativePageSession | null>(null)
+  // The last state the webview itself reported. The store starts with a placeholder, so it cannot seed a baseline.
+  const reportedState = useRef<NativeDocumentState | undefined>(undefined)
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
-    onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
+    // Every state the webview reports reaches the tracker, so a load that React would batch away is still seen.
+    onStateChange: (browser) => {
+      reportedState.current = { url: browser.url, isLoading: browser.isLoading }
+      pageSession.current?.observe(browser)
+      usePageStore.getState().update(session.id, { browser })
+    },
     // An artifact or an inline page has no navigation controls, so its links open the browser panel; a panel tab is
     // already in it.
     onNewTab: (url) => (artifact !== null || inlineRef.current ? (showPreview ?? openUrlPage)(url) : openUrlPage(url)),
   })
   const label = browser.webview?.label
   const isInline = session.presentation === 'inline'
+  // A recreated webview has not reported yet, and the previous one's last state says nothing about it.
+  const reportedLabel = useRef(label)
+  if (reportedLabel.current !== label) {
+    reportedLabel.current = label
+    reportedState.current = undefined
+  }
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
   const isArtifact = artifact !== null
   const visibleRef = useRef(visible)
   visibleRef.current = visible
-  const pageSession = useRef<NativePageSession | null>(null)
   useEffect(() => {
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
@@ -159,6 +173,8 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       name: 'Browser page',
       relay: createDesktopRelay(label),
       hostContext: { theme: 'light', locale: 'en', platform: 'desktop' },
+      // A session created after the page loaded has no history of its own; seed it with what the webview reported.
+      initialState: reportedState.current,
     })
     pageSession.current = page
     const unregister = pageController.register(session.id, {
@@ -213,10 +229,6 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       pageSession.current = null
     }
   }, [label, isInitialized, isArtifact, navigate, goBack, goForward, reload, stop, present, readState, session.id])
-  const { url: documentUrl, isLoading: documentLoading } = browser
-  useEffect(() => {
-    pageSession.current?.observe({ url: documentUrl, isLoading: documentLoading })
-  }, [documentUrl, documentLoading])
   // The iframe harness reports its own height and errors; a native document is read while it is on screen.
   useEffect(() => {
     if (!isArtifact || !isInitialized || !label) {
@@ -270,9 +282,12 @@ const PageSessionHost = ({ session, active }: { session: PageSession; active: bo
   const placement = usePagePlacement(session, active)
   const source = session.page.source
   // Web renders an artifact in a sandboxed iframe; Tauri renders it in a native webview when it fits one.
+  // A desktop engine that cannot host previews (Linux, or one past its security updates) never creates the
+  // webview, so it keeps the iframe rather than waiting on a native page that will not appear.
+  const nativeArtifacts = isTauri() && !(isTauriDesktop() && previewsBlockedByEngine())
   const wrapped = useMemo(
-    () => (isTauri() && source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
-    [source, session.id],
+    () => (nativeArtifacts && source.kind === 'html' ? nativeArtifactDocument(source.html, session.id) : null),
+    [nativeArtifacts, source, session.id],
   )
   const [nativeFailed, setNativeFailed] = useState(false)
   const onUnavailable = useCallback(() => setNativeFailed(true), [])

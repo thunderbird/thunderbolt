@@ -1,6 +1,6 @@
 [package]
 name = "thunderbolt"
-version = "0.1.180"
+version = "0.1.181"
 description = "Privacy-respecting AI assistant."
 authors = ["Chris Roth <chris@cjroth.com>"]
 license = "MPL-2.0"
@@ -81,7 +81,8 @@ tauri = { version = "2.12.5", features = ["test"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "~2.7.3"
-tauri-plugin-single-instance = "2"
+# The deep-link feature forwards a thunderbolt:// launch on Windows and Linux to the running instance.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # Decodes the bytes platform_utils::save_to_downloads receives. Already in the lock via tauri.
 base64 = "0.22.1"
 

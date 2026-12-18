@@ -14,6 +14,7 @@ import * as verification from '@/artifacts/verify-html'
 import * as platform from '@/lib/platform'
 import { useLocalAppStore } from '@/local-apps/local-app-store'
 import { PageMessagePart } from './page-message-part'
+import { PageSlot, returnPageToMessage } from './page-slot'
 import { usePageStore } from './page-store'
 
 const published = (page: PageDefinition): ToolOrDynamicToolUIPart => ({
@@ -166,5 +167,21 @@ describe('PageMessagePart', () => {
     } finally {
       verify.mockRestore()
     }
+  })
+  it('returns an expanded document to its message, mounting the inline slot the card hides while expanded', async () => {
+    const id = usePageStore.getState().ensure(htmlPage, { presentation: 'expanded' })
+    const route = render(<PageSlot sessionId={id} mode="expanded" />)
+    const { getByText, container } = render(<PageMessagePart part={published(htmlPage)} messageId="message-1" />)
+    expect(getByText('Shown in browser')).toBeTruthy()
+    expect(container.querySelector('[data-page-slot]')).toBeNull()
+
+    returnPageToMessage(id)
+    route.unmount()
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(usePageStore.getState().sessions[0]).toEqual(expect.objectContaining({ id, presentation: 'inline' }))
+    expect(container.querySelector(`[data-page-slot="${id}"]`)).toBeTruthy()
   })
 })

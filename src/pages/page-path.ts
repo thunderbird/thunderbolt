@@ -18,3 +18,6 @@ export const pageReturnPath = (state: unknown): string => {
   }
   return '/chats/new'
 }
+
+/** Whether an app-local path is the given chat thread, ignoring any query or hash. */
+export const isChatThreadPath = (path: string, threadId: string) => path.split(/[?#]/)[0] === `/chats/${threadId}`

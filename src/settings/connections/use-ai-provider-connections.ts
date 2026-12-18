@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { useLingui } from '@lingui/react/macro'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -37,14 +36,12 @@ const auditActionByKind = {
 export const useAiProviderConnections = ({ onReconnect }: { onReconnect?: (id: string) => void } = {}) => {
   const { t } = useLingui()
   const db = useDatabase()
-  const { isProviderVisible } = useProviderVisibility()
   const queryClient = useQueryClient()
   const reportConnectionEvent = useReportConnectionEvent()
-  const { data: allProviders = [], isSuccess: providersReady } = useQuery({
+  const { data: providers = [], isSuccess: providersReady } = useQuery({
     queryKey: ['provider-connections'],
     query: toCompilableQuery(getProviderConnections(db)),
   })
-  const providers = allProviders.filter((connection) => isProviderVisible(connection.provider))
   const { data: modelConnections = [], isSuccess: modelsReady } = useQuery({
     queryKey: ['model-provider-connections'],
     query: toCompilableQuery(getModelProviderConnectionIds(db)),
@@ -71,7 +68,7 @@ export const useAiProviderConnections = ({ onReconnect }: { onReconnect?: (id: s
       } else {
         await disconnectProviderConnection(db, change.id)
       }
-      const connection = allProviders.find(({ id }) => id === change.id)
+      const connection = providers.find(({ id }) => id === change.id)
       reportConnectionEvent({
         action: auditActionByKind[change.kind],
         target: { type: 'provider_connection', id: change.id },

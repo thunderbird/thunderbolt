@@ -71,7 +71,8 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
         provider: definition.id,
         url: isCustom ? url : undefined,
         apiKey,
-        connectionId: opened && !apiKey ? opened.id : undefined,
+        // Sent with a typed key too: the server tests an unchanged saved URL with the rules it was saved under.
+        connectionId: opened?.id,
       }),
   })
 

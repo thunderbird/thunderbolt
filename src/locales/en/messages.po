@@ -7572,6 +7572,10 @@ msgstr "Nothing answered at this URL. Check the address."
 #~ msgid "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 #~ msgstr "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Nothing opened? You may need to download the desktop app first."
+msgstr "Nothing opened? You may need to download the desktop app first."
+
 #: src/components/embedded/surface-selection-bar.tsx
 #~ msgid "Nothing to ask about there. Try covering some content."
 #~ msgstr "Nothing to ask about there. Try covering some content."
@@ -7756,6 +7760,10 @@ msgstr "Open in browser"
 #: src/components/chat/external-link-dialog.tsx
 msgid "Open in Browser"
 msgstr "Open in Browser"
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Open in desktop app"
+msgstr "Open in desktop app"
 
 #: src/components/external-link-toggle-group.tsx
 msgid "Open in new tab"
@@ -7981,7 +7989,6 @@ msgid "Organize chats with projects."
 msgstr "Organize chats with projects."
 
 #: src/components/onboarding/onboarding-model-step.tsx
-#: src/settings/preferences.tsx
 msgid "Otari"
 msgstr "Otari"
 
@@ -11859,8 +11866,12 @@ msgid "This transcript is too large to upload."
 msgstr "This transcript is too large to upload."
 
 #: admin/api/error-messages.ts
-msgid "This URL points at a private or internal address."
-msgstr "This URL points at a private or internal address."
+#~ msgid "This URL points at a private or internal address."
+#~ msgstr "This URL points at a private or internal address."
+
+#: admin/api/error-messages.ts
+msgid "This URL points at an address this server isn't allowed to reach."
+msgstr "This URL points at an address this server isn't allowed to reach."
 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."

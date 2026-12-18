@@ -128,16 +128,49 @@ describe('org provider connections', () => {
     ).toMatchObject({ statusCode: 422, body: { code: 'ORG_SECRET_REQUIRED' } })
   })
 
-  it('refuses a custom URL that resolves to a private address', async () => {
-    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+  it('refuses a custom URL that resolves to loopback or the metadata address', async () => {
+    for (const address of ['127.0.0.1', '169.254.169.254']) {
+      const dnsLookup: DnsLookup = async () => [{ address, family: 4 }]
+      const error = await thrown(() =>
+        createOrgProviderConnection(
+          db,
+          { provider: 'custom', name: 'C', url: 'https://intranet.example.com/v1', actorId },
+          { dnsLookup },
+        ),
+      )
+      expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    }
+  })
+
+  it('refuses plain http to a public host', async () => {
+    const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
     const error = await thrown(() =>
       createOrgProviderConnection(
         db,
-        { provider: 'custom', name: 'C', url: 'https://intranet.example.com/v1', actorId },
-        { dnsLookup: privateDns },
+        { provider: 'custom', name: 'C', url: 'http://models.example.com/v1', actorId },
+        { dnsLookup: publicDns },
       ),
     )
     expect(error).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+  })
+
+  it('accepts a model server on a private network over plain http, and binds its key to that URL', async () => {
+    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+    const created = await createOrgProviderConnection(
+      db,
+      {
+        provider: 'custom',
+        name: 'Ollama',
+        url: 'http://llm.internal:11434/v1',
+        apiKey: 'sk-test-0123456789ab',
+        actorId,
+      },
+      { dnsLookup: privateDns },
+    )
+    expect(created.url).toBe('http://llm.internal:11434/v1')
+    expect(await db.select({ boundUrl: orgSecret.boundUrl }).from(orgSecret)).toEqual([
+      { boundUrl: 'http://llm.internal:11434/v1' },
+    ])
   })
 
   it('refuses a key that is too short or holds a space, without quoting it', async () => {
@@ -383,6 +416,113 @@ describe('org provider connections', () => {
     })
   })
 
+  describe('a private-network model server', () => {
+    const privateDns: DnsLookup = async () => [{ address: '192.168.1.10', family: 4 }]
+    const ollamaUrl = 'http://llm.internal:11434/v1'
+    const createOllama = () =>
+      createOrgProviderConnection(
+        db,
+        { provider: 'custom', name: 'Ollama', url: ollamaUrl, apiKey: key, actorId },
+        { dnsLookup: privateDns },
+      )
+    const dialled = () => {
+      const seen: string[] = []
+      const fetchFn = (async (input: Parameters<typeof fetch>[0]) => {
+        seen.push(String(input))
+        return Response.json({ data: [] })
+      }) as typeof fetch
+      return { seen, upstream: { fetchFn, dnsLookup: privateDns } }
+    }
+
+    it('is tested at its saved URL, which is allowed without any other step', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      expect(await testOrgProviderConnection(db, { provider: 'custom', connectionId: id }, upstream)).toEqual({
+        ok: true,
+      })
+      expect(
+        await testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models', 'http://192.168.1.10:11434/v1/models'])
+    })
+
+    it('tests a replacement key against the unchanged saved URL', async () => {
+      const { id } = await createOllama()
+      const { seen, upstream } = dialled()
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'custom', connectionId: id, url: ollamaUrl, apiKey: otherKey },
+          upstream,
+        ),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
+    })
+
+    it('can be tested before it is saved', async () => {
+      const { seen, upstream } = dialled()
+      expect(
+        await testOrgProviderConnection(db, { provider: 'custom', url: ollamaUrl, apiKey: key }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
+    })
+
+    it('still refuses a typed loopback or metadata address', async () => {
+      const { seen, upstream } = dialled()
+      const metadata = { ...upstream, dnsLookup: async () => [{ address: '169.254.169.254', family: 4 as const }] }
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'custom', url: 'http://llm.internal:11434/v1', apiKey: key },
+          metadata,
+        ),
+      ).toEqual({ ok: false, reason: 'blocked' })
+      expect(seen).toEqual([])
+    })
+
+    it('tests another URL against a saved connection that has no key', async () => {
+      const { id } = await createCustom()
+      const { seen, upstream } = dialled()
+      expect(
+        await testOrgProviderConnection(db, { provider: 'custom', connectionId: id, url: ollamaUrl }, upstream),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://192.168.1.10:11434/v1/models'])
+    })
+  })
+
+  describe('with ORG_PRIVATE_MODEL_URLS_ENABLED=false', () => {
+    beforeEach(() => {
+      process.env.ORG_PRIVATE_MODEL_URLS_ENABLED = 'false'
+      clearSettingsCache()
+    })
+
+    afterEach(() => {
+      delete process.env.ORG_PRIVATE_MODEL_URLS_ENABLED
+      clearSettingsCache()
+    })
+
+    it('refuses plain http and a private address for a model provider, as before', async () => {
+      expect(
+        await thrown(() =>
+          createOrgProviderConnection(
+            db,
+            { provider: 'custom', name: 'C', url: 'http://llm.internal:11434/v1', apiKey: key, actorId },
+            { dnsLookup: async () => [{ address: '192.168.1.10', family: 4 }] },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_INVALID' } })
+      expect(
+        await thrown(() =>
+          createOrgProviderConnection(
+            db,
+            { provider: 'custom', name: 'C', url: 'https://llm.internal:11434/v1', apiKey: key, actorId },
+            { dnsLookup: async () => [{ address: '192.168.1.10', family: 4 }] },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
+    })
+  })
+
   describe('deployment connections', () => {
     const plainUrl = 'http://llm.internal:8080/'
     const storedKey = (connectionId: string) =>
@@ -426,7 +566,7 @@ describe('org provider connections', () => {
 
     it('moves an imported plain-http row only to a URL the rules accept, with a new key', async () => {
       const id = await seedDeploymentConnection(db, { provider: 'anthropic', url: plainUrl, key: 'short1' })
-      expect(await thrown(() => update(id, { url: 'http://other.internal:8080', apiKey: otherKey }))).toMatchObject({
+      expect(await thrown(() => update(id, { url: 'ftp://other.internal:8080', apiKey: otherKey }))).toMatchObject({
         statusCode: 400,
         body: { code: 'ORG_URL_INVALID' },
       })
@@ -457,6 +597,24 @@ describe('org provider connections', () => {
 
       const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
       expect((await update(haystack, { apiKey: null })).credential).toEqual({ set: false })
+    })
+
+    it('keeps Haystack on the strict URL rules, since its pipeline calls go through the strict guard', async () => {
+      const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
+      expect(await thrown(() => update(haystack, { url: 'http://10.0.0.7:8080' }))).toMatchObject({
+        statusCode: 400,
+        body: { code: 'ORG_URL_INVALID' },
+      })
+      const privateDns: DnsLookup = async () => [{ address: '10.0.0.7', family: 4 }]
+      expect(
+        await thrown(() =>
+          updateOrgProviderConnection(
+            db,
+            { id: haystack, actorId, url: 'https://pipelines.example.com' },
+            { dnsLookup: privateDns },
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, body: { code: 'ORG_URL_BLOCKED' } })
     })
 
     it('removes a deployment connection like any other: key deleted, audited, never imported again', async () => {
@@ -741,6 +899,28 @@ describe('org provider connections', () => {
       expect(
         await thrown(() => testOrgProviderConnection(db, { provider: 'anthropic', connectionId: tinfoil }, upstream)),
       ).toMatchObject({ statusCode: 422, body: { code: 'ORG_INVALID_REQUEST' } })
+    })
+
+    it('tests a typed private http URL on a deployment row under the provider rules, as a save does', async () => {
+      const id = await seedDeploymentConnection(db, {
+        provider: 'anthropic',
+        url: 'https://anthropic.example.com/',
+        key,
+      })
+      const seen: string[] = []
+      const fetchFn = (async (input: Parameters<typeof fetch>[0]) => {
+        seen.push(String(input))
+        return Response.json({ data: [] })
+      }) as typeof fetch
+      const upstream = { fetchFn, dnsLookup: publicDns }
+      expect(
+        await testOrgProviderConnection(
+          db,
+          { provider: 'anthropic', connectionId: id, url: 'http://10.0.0.7:8080', apiKey: otherKey },
+          upstream,
+        ),
+      ).toEqual({ ok: true })
+      expect(seen).toEqual(['http://10.0.0.7:8080/v1/models'])
     })
 
     it('answers 409 testing a deployment row whose key was rebound to another URL meanwhile', async () => {

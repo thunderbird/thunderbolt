@@ -26,6 +26,7 @@ export const PagePanel = ({
   sessionId,
   mode = 'sidebar',
   onRestore,
+  onPicked,
   headerStart,
 }: {
   onClose: () => void
@@ -33,10 +34,11 @@ export const PagePanel = ({
   sessionId?: string
   mode?: 'sidebar' | 'expanded'
   onRestore?: () => void
+  onPicked?: () => void
   headerStart?: ReactNode
 }) => {
   const { t } = useLingui()
-  const state = usePagePanelState({ sessionId, mode, onClose, onRestore, hidden })
+  const state = usePagePanelState({ sessionId, mode, onClose, onRestore, onPicked, hidden })
   const session = state.session
   const latestDownload = session?.browser.downloads?.at(-1)
   if (hidden || !session) {

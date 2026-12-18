@@ -655,7 +655,9 @@ describe('createAgentRoutingFetch — connection status', () => {
         isAgentActive,
         getChatReasoningEffort: async () => undefined,
         getOrConnectAdapter: async () => adapter,
-        getAllSkills: (async () => [{ name: 'weather', instruction: 'WEATHER_BODY', enabled: 1 }]) as never,
+        getAllSkills: (async () => [
+          { id: 'weather', name: 'weather', instruction: 'WEATHER_BODY', enabled: 1 },
+        ]) as never,
         getDb: (() => ({})) as never,
       })
       await fetch('https://x', {

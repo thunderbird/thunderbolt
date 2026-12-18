@@ -4984,6 +4984,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tauri",
+ "tauri-plugin-deep-link",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
@@ -5215,7 +5216,7 @@ dependencies = [
 
 [[package]]
 name = "thunderbolt"
-version = "0.1.180"
+version = "0.1.181"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

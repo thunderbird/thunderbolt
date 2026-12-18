@@ -40,7 +40,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { dismissAutomaticSyncSetup, openSidebarOnMobile } from '../helpers'
+import { openSidebarOnMobile } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -86,6 +86,8 @@ const readStoredToken = (storageState: StorageState) => {
   return token
 }
 
+const signedInTimeoutMs = 30_000
+
 /** The backend refuses a second code for one address within 15 s; past that, it answers again. */
 export const otpCooldownMs = 15_250
 
@@ -94,7 +96,7 @@ export const otpCooldownMs = 15_250
  * address asked for a code moments ago (a worker restarted), wait out the backend's cooldown once.
  */
 export const signInByEmailCode = async (page: Page, email: string) => {
-  await dismissAutomaticSyncSetup(page)
+  await closeSyncSetupWhenItOpens(page)
   await page.goto('/sign-in/email-code')
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
   const requestCode = async () => {
@@ -107,7 +109,44 @@ export const signInByEmailCode = async (page: Page, email: string) => {
     expect(await requestCode()).toBe(200)
   }
   await page.locator('input[autocomplete="one-time-code"]').fill(e2eSignInCode)
-  await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+  await waitForChatPastSyncSetup(page)
+}
+
+/** The encrypted-sync setup wizard the app opens after sign-in. */
+const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+
+/**
+ * Close the "Set up encrypted sync" wizard whenever its Close button shows. No `times` limit, unlike
+ * `dismissAutomaticSyncSetup`: the app opens it after sign-in, possibly after the chat has rendered, and
+ * may reopen it, and no admin spec uses it on purpose. A handler only fires once Close is visible, so a
+ * wizard still preparing blocks actions until Close appears, then gets closed.
+ */
+const closeSyncSetupWhenItOpens = (page: Page) =>
+  page.addLocatorHandler(syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }), async (close) => {
+    await close.click()
+  })
+
+/** Wait for the chat `textarea` with the wizard gone. On failure the page state is attached. */
+const waitForChatPastSyncSetup = async (page: Page) => {
+  const deadline = Date.now() + signedInTimeoutMs
+  try {
+    await expect(page.locator('textarea')).toBeVisible({ timeout: signedInTimeoutMs })
+    await expect(syncSetupDialog(page)).toBeHidden({ timeout: Math.max(deadline - Date.now(), 1) })
+  } catch (error) {
+    // Best effort: a closed page or crashed browser must not replace the sign-in error.
+    await attachSignInState(page).catch(() => undefined)
+    throw error
+  }
+}
+
+/** Attach a screenshot and the body's aria snapshot, so a failed sign-in shows what covered the page. */
+const attachSignInState = async (page: Page) => {
+  const testInfo = base.info()
+  await testInfo.attach('sign-in-screenshot', { body: await page.screenshot(), contentType: 'image/png' })
+  await testInfo.attach('sign-in-aria-snapshot', {
+    body: await page.locator('body').ariaSnapshot(),
+    contentType: 'text/plain',
+  })
 }
 
 /**

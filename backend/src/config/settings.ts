@@ -373,6 +373,12 @@ const settingsSchema = z
         message: 'MIN_APP_VERSION must be empty or a semver string (e.g. "0.2.0")',
       }),
 
+    // Whether an org admin may point a model provider connection at a private-network address (RFC 1918,
+    // tailnet, IPv6 unique-local), over plain http there. On for self-hosting, where a model server on the
+    // organization's own network is the usual setup. Turn it off on a deployment whose admins are tenants,
+    // so no admin can make this server dial its own network. Read through `orgProviderUrlRules`.
+    orgPrivateModelUrlsEnabled: z.boolean().default(true),
+
     swaggerEnabled: z.boolean().default(false),
 
     // Rate limiting
@@ -779,6 +785,7 @@ const parseSettings = (): Settings => {
     cliDeviceRegistrationEnabled: process.env.CLI_DEVICE_REGISTRATION_ENABLED === 'true',
     confidentialApiKeysEnabled: process.env.CONFIDENTIAL_API_KEYS_ENABLED === 'true',
     minAppVersion: process.env.MIN_APP_VERSION || '',
+    orgPrivateModelUrlsEnabled: process.env.ORG_PRIVATE_MODEL_URLS_ENABLED !== 'false',
     swaggerEnabled: process.env.SWAGGER_ENABLED === 'true',
     rateLimitEnabled: process.env.RATE_LIMIT_ENABLED !== 'false',
     anonymousSignInRateLimitMax: process.env.ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX || undefined,

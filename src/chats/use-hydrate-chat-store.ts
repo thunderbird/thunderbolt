@@ -36,7 +36,9 @@ import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Model, SaveMessagesFunction, SaveStreamingMessageFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent } from '@/types/acp'
 import { useCallback, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
+import { v7 as uuidv7 } from 'uuid'
+import { wantsNewChatIfMissing } from '@/lib/desktop-chat-link'
 import { useChatStore } from './chat-store'
 import { endsWithEmptyReply } from './synced-messages'
 import { getOpeningPromptId } from './use-chat-automation'
@@ -82,6 +84,9 @@ const maybePrewarmBuiltInAgent = (agent: Agent, model: Model) => {
   }
 }
 
+/** How long a missing chat waits for a running sync before it counts as gone. Offline, the sync never lands. */
+const missingChatSyncWaitMs = 5000
+
 export const useHydrateChatStore = ({
   id,
   isNew,
@@ -92,6 +97,7 @@ export const useHydrateChatStore = ({
   const httpClient = useHttpClient()
   const getProxyFetch = useProxyFetchGetter()
   const navigate = useNavigate()
+  const newChatIfMissing = wantsNewChatIfMissing(useLocation().state)
 
   const [isReady, setIsReady] = useState(false)
 
@@ -182,6 +188,15 @@ export const useHydrateChatStore = ({
     useChatStore.getState().updateSession(id, { awaitingSyncedMessages: false })
   }
 
+  /** Re-reads the thread once a running sync lands, or after {@link missingChatSyncWaitMs}, whichever is first. */
+  const readThreadAfterSync = async (syncCatchUp: Promise<void> | null) => {
+    if (!syncCatchUp) {
+      return null
+    }
+    await Promise.race([syncCatchUp, new Promise((resolve) => setTimeout(resolve, missingChatSyncWaitMs))])
+    return getChatThread(db, id)
+  }
+
   const hydrateChatStore = async (signal?: AbortSignal) => {
     if (signal?.aborted) {
       return
@@ -245,6 +260,31 @@ export const useHydrateChatStore = ({
 
     // New IDs are minted locally and have no history. Read the selected model
     // directly, and start independent reads together instead of gating on settings.
+    const readHydrationData = () =>
+      Promise.all([
+        getSettings(db, { selected_model: String, selected_agent: String }),
+        isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
+        isNew ? null : getChatThread(db, id),
+        isNew ? [] : getChatMessages(db, id),
+        getAvailableModels(db),
+        isNew ? null : getTriggerPromptForThread(db, id),
+        getAllAgents(db),
+        getAllSystemAgents(db),
+        getAllOrgAgents(db),
+        getOrgPolicies(db),
+      ])
+    const firstRead = await readHydrationData()
+    if (signal?.aborted) {
+      return
+    }
+
+    // A missing chat may only be one this device has not synced yet: give a running sync a short
+    // chance to bring it before deciding it is gone. The thread's model, messages, trigger and the
+    // agent rows may have synced alongside it, so everything is read again rather than only the thread.
+    const syncedInLater = !isNew && !firstRead[2] && !!(await readThreadAfterSync(syncCatchUp))
+    if (signal?.aborted) {
+      return
+    }
     const [
       settings,
       defaultModel,
@@ -256,18 +296,7 @@ export const useHydrateChatStore = ({
       systemAgentRows,
       orgAgentRows,
       orgPolicies,
-    ] = await Promise.all([
-      getSettings(db, { selected_model: String, selected_agent: String }),
-      isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
-      isNew ? null : getChatThread(db, id),
-      isNew ? [] : getChatMessages(db, id),
-      getAvailableModels(db),
-      isNew ? null : getTriggerPromptForThread(db, id),
-      getAllAgents(db),
-      getAllSystemAgents(db),
-      getAllOrgAgents(db),
-      getOrgPolicies(db),
-    ])
+    ] = syncedInLater ? await readHydrationData() : firstRead
     if (signal?.aborted) {
       return
     }
@@ -318,9 +347,13 @@ export const useHydrateChatStore = ({
     const projectId = chatThread?.projectId ?? (isNew ? newChatProjectId : null)
     const miniAppId = chatThread?.miniAppId ?? null
 
-    // If chat doesn't exist and this isn't a new chat, redirect to 404
+    // If chat doesn't exist and this isn't a new chat, redirect to 404, or to a new chat when the
+    // desktop link that opened it asked for that.
     if (!chatThread && !isNew) {
-      navigate('/not-found', { replace: true })
+      navigate(newChatIfMissing ? '/chats/new' : '/not-found', {
+        replace: true,
+        state: newChatIfMissing ? { newChatRequestId: uuidv7() } : undefined,
+      })
       return
     }
 

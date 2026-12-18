@@ -127,9 +127,11 @@ const originOf = (url: string) => {
  * changes alter the address without replacing the document, and rejecting a valid request for that would only
  * force a retry. The cost is a same-origin load that starts and finishes between two reads going unseen: the
  * engine exposes no document id to compare.
+ *
+ * Pass `initial` when the page's state is already known, so the very next change is judged against it.
  */
-const createDocumentTracker = () => {
-  let last: NativeDocumentState | undefined
+const createDocumentTracker = (initial?: NativeDocumentState) => {
+  let last: NativeDocumentState | undefined = initial
   return ({ url, isLoading }: NativeDocumentState) => {
     const previous = last
     last = { url, isLoading }
@@ -146,16 +148,25 @@ export type NativePageSession = NativePageConnection & {
  * A page's requests across its documents: one connection per document, replaced when the page navigates or
  * reloads, so a request pending on the old document rejects instead of succeeding against the new one.
  */
-export const createNativePageSession = (
-  options: Parameters<typeof createNativePageConnection>[0],
-): NativePageSession => {
+export const createNativePageSession = ({
+  initialState,
+  ...options
+}: Parameters<typeof createNativePageConnection>[0] & {
+  /** The page's state when the session starts, so a replacement right after is not mistaken for the baseline. */
+  initialState?: NativeDocumentState
+}): NativePageSession => {
   let current = createNativePageConnection(options)
-  const replaced = createDocumentTracker()
+  let closed = false
+  const replaced = createDocumentTracker(initialState)
   return {
     request: (method, params, signal) => current.request(method, params, signal),
-    close: () => current.close(),
+    close: () => {
+      closed = true
+      current.close()
+    },
     observe: (state) => {
-      if (replaced(state)) {
+      // A closed session has no host left to serve, and a new connection would have nobody to close it.
+      if (!closed && replaced(state)) {
         current.close()
         current = createNativePageConnection(options)
       }

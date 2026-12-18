@@ -125,6 +125,7 @@ const powersyncSettings: Settings = {
   agentTimezone: 'UTC',
   allowAnonymousAgentDiscovery: false,
   minAppVersion: '',
+  orgPrivateModelUrlsEnabled: true,
 }
 
 describe('PowerSync API', () => {

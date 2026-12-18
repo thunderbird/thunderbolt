@@ -4,6 +4,7 @@
 
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
+import { defaultSkillWeather } from '@/defaults/skills'
 import { buildCreateSql } from './fts-setup'
 import { planSearchQuery } from './query-plan'
 import { buildSearchStatement } from './use-search'
@@ -34,6 +35,13 @@ describe('buildSearchStatement', () => {
     expect(statement.sql).toContain('ORDER BY id DESC')
     // Three snippet bindings of the first term, then two LIKE bindings per term.
     expect(statement.parameters).toEqual(['東京', '東京', '東京', '%東京%', '%東京%', '%天気%', '%天気%'])
+  })
+
+  it('keeps built-in skills this build does not ship out of every result path', () => {
+    for (const query of ['hello', '東京の天気']) {
+      const { sql } = buildSearchStatement(planSearchQuery(query))
+      expect(sql).toContain(`NOT (entity_type = 'skill' AND (substr(id, 1, 24) = '01996330-0000-7000-8000-'`)
+    }
   })
 
   it('stays valid SQL for an empty plan, which the hook never runs', () => {
@@ -79,6 +87,24 @@ describe('search statements end-to-end against real SQLite', () => {
     expect(ids(db, '天気')).toEqual(['05', '01'])
     expect(ids(db, '東京')).toEqual(['01'])
     expect(ids(db, 'キャンセル')).toEqual(['04'])
+    db.close()
+  })
+
+  it('hides an unshipped built-in skill but keeps shipped and user skills, on both result paths', () => {
+    const db = new Database(':memory:')
+    db.run(buildCreateSql())
+    const insert = db.prepare('INSERT INTO search_index(id, entity_type, parent_id, title, body) VALUES (?,?,?,?,?)')
+    insert.run('01996330-0000-7000-8000-000000000099', 'skill', null, 'Future guide', 'zebra 天気')
+    insert.run(defaultSkillWeather.id, 'skill', null, 'Weather', 'zebra 天気')
+    insert.run('0198aaaa-1111-7222-8333-444455556666', 'skill', null, 'Mine', 'zebra 天気')
+    for (const query of ['zebra', '天気']) {
+      expect(search(db, query).map((row) => row.title)).not.toContain('Future guide')
+      expect(
+        search(db, query)
+          .map((row) => row.title)
+          .sort(),
+      ).toEqual(['Mine', 'Weather'])
+    }
     db.close()
   })
 
@@ -197,7 +223,7 @@ describe('buildSearchStatement excluded types', () => {
   })
 
   it('leaves the statement alone when nothing is excluded', () => {
-    expect(buildSearchStatement(planSearchQuery('hello')).sql).not.toContain('NOT IN')
+    expect(buildSearchStatement(planSearchQuery('hello')).sql).not.toContain('entity_type NOT IN')
   })
 
   it('still returns the one visible match when more than the limit of hidden rows match', () => {

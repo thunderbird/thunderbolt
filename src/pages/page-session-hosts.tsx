@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { useShowPreview } from '@/content-view/context'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
@@ -47,6 +48,7 @@ const desktopCapabilities = {
 } as const
 
 const HtmlPageHost = ({ session }: { session: PageSession }) => {
+  const showPreview = useShowPreview()
   const source = session.page.source
   const unregister = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => unregister.current?.(), [])
@@ -63,7 +65,8 @@ const HtmlPageHost = ({ session }: { session: PageSession }) => {
         }
       }}
       onError={(error) => usePageStore.getState().update(session.id, { error })}
-      onOpenLink={(url) => openUrlPage(url)}
+      // An inline artifact has no navigation controls, so a link opens the browser panel on that page.
+      onOpenLink={(url) => (showPreview ?? openUrlPage)(url)}
       onRequestReady={(request) => {
         unregister.current?.()
         if (!request) {
@@ -103,6 +106,7 @@ type NativeHostProps = {
 }
 
 const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHostProps) => {
+  const showPreview = useShowPreview()
   const ref = useRef<HTMLDivElement>(null)
   const source = session.page.source
   const onLocalError = useCallback(
@@ -120,7 +124,8 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
     onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
-    onNewTab: (url) => openUrlPage(url),
+    // An artifact has no navigation controls, so its links open the browser panel; a browser tab is already in it.
+    onNewTab: (url) => (artifact !== null ? (showPreview ?? openUrlPage)(url) : openUrlPage(url)),
   })
   const label = browser.webview?.label
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser

@@ -20,6 +20,8 @@ export type PageSession = {
   /** Keep the live view hidden even where it would be drawn: it loads and measures, but the page shows a stand-in. */
   concealed: boolean
   chatThreadId: string | null
+  /** The address of a website page that turned out to be a file download: loading it again would download it again. */
+  downloadedUrl?: string
 }
 type PageStore = {
   sessions: PageSession[]
@@ -33,7 +35,10 @@ type PageStore = {
   update: (
     id: string,
     patch: Partial<
-      Pick<PageSession, 'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted' | 'concealed'>
+      Pick<
+        PageSession,
+        'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted' | 'concealed' | 'downloadedUrl'
+      >
     >,
   ) => void
 }

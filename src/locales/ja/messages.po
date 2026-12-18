@@ -9284,6 +9284,7 @@ msgid "Save your recovery phrase"
 msgstr "リカバリーフレーズを保存してください"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to Downloads."
 msgstr "{name} を「ダウンロード」に保存しました。"
 

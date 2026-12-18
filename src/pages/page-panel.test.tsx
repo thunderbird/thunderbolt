@@ -144,6 +144,20 @@ it('explains a download that could not be saved instead of leaving the raw engin
   expect(screen.getByText("This download couldn't be saved.")).toBeInTheDocument()
 })
 
+it('says where a download from the panel was saved', () => {
+  const id = usePageStore
+    .getState()
+    .ensure({ id: 'site', title: 'Site', source: { kind: 'url', url: 'https://example.com' } })
+  const { browser } = usePageStore.getState().sessions[0]
+  act(() =>
+    usePageStore
+      .getState()
+      .update(id, { browser: { ...browser, download: { name: 'report.pdf', saved: true, fromLoad: false } } }),
+  )
+  mount()
+  expect(screen.getByText('Saved report.pdf to Downloads.')).toBeInTheDocument()
+})
+
 it('opens desktop download tabs from the plus button and empty tab-strip double-click', () => {
   usePageStore.getState().ensure({ id: 'blank', title: '', source: { kind: 'url', url: 'about:blank' } })
   const { container } = mount()

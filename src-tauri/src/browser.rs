@@ -65,6 +65,8 @@ struct DownloadOutcome {
     /// The saved file's name.
     name: String,
     saved: bool,
+    /// It began before the page finished loading: the address itself was a file, which loading it again would fetch again.
+    from_load: bool,
 }
 
 #[derive(Default)]
@@ -77,6 +79,8 @@ struct BrowserMetadata {
     download_blocked: bool,
     /// The last download this tab finished, for the panel to report; cleared by the next navigation.
     last_download: Option<DownloadOutcome>,
+    /// A document has finished loading, so a later download came from something the user did on the page.
+    loaded_once: bool,
     /// The page is shown inline in the chat, where there are no navigation controls: a clicked link opens in the
     /// browser panel instead of replacing the page.
     inline_links: bool,
@@ -97,6 +101,7 @@ impl BrowserMetadata {
     fn page_loaded(&mut self, url: &Url, event: PageLoadEvent) {
         self.url = url.to_string();
         self.is_loading = matches!(event, PageLoadEvent::Started);
+        self.loaded_once |= event == PageLoadEvent::Finished;
         if self.is_loading {
             self.download_blocked = false;
             self.last_download = None;
@@ -573,7 +578,12 @@ async fn create_tab(
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned());
                     if let (Some(name), Ok(mut state)) = (name, download_metadata.lock()) {
-                        state.last_download = Some(DownloadOutcome { name, saved });
+                        let from_load = !state.loaded_once;
+                        state.last_download = Some(DownloadOutcome {
+                            name,
+                            saved,
+                            from_load,
+                        });
                     }
                 }
                 true

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useShowPreview } from '@/content-view/context'
+import { notifyMobileSave } from '@/lib/download'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
@@ -114,7 +115,15 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     [session.id],
   )
   const localPreview = useLocalAppUrl(source.kind === 'local-app' ? source.appId : undefined, onLocalError)
-  const url = source.kind === 'url' ? source.url : artifact === null ? localPreview.url : artifactAddress
+  // A website whose own address was a file download stays blank: loading it again would download it again.
+  const url =
+    source.kind === 'url'
+      ? session.downloadedUrl === source.url
+        ? 'about:blank'
+        : source.url
+      : artifact === null
+        ? localPreview.url
+        : artifactAddress
   // A restarted local server may reuse its port; recreate config to navigate to the new process.
   const config = useMemo(
     () => (url ? (artifact === null ? { url } : { url, html: artifact }) : null),
@@ -219,6 +228,21 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
+  const { download } = browser
+  const announcedDownload = useRef<string | null>(null)
+  useEffect(() => {
+    if (!download || announcedDownload.current === download.name) {
+      return
+    }
+    announcedDownload.current = download.name
+    if (download.fromLoad && source.kind === 'url') {
+      usePageStore.getState().update(session.id, { downloadedUrl: source.url })
+    }
+    // The panel reports its own downloads in place; an inline page has no panel, and its notice card is not covered.
+    if (download.saved && session.presentation === 'inline') {
+      notifyMobileSave({ name: download.name, platform: 'desktop' })
+    }
+  }, [download, source, session.id, session.presentation])
   // An inline page has no address bar or back button, so a link a user clicks opens the browser panel rather than
   // replacing it.
   useEffect(() => {

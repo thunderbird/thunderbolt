@@ -9304,6 +9304,7 @@ msgid "Save your recovery phrase"
 msgstr "Speichern Sie Ihre Wiederherstellungsphrase"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to Downloads."
 msgstr "{name} wurde in „Downloads“ gespeichert."
 

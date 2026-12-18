@@ -9316,6 +9316,7 @@ msgid "Save your recovery phrase"
 msgstr "Save your recovery phrase"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to Downloads."
 msgstr "Saved {name} to Downloads."
 

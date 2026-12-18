@@ -174,6 +174,9 @@ export const PagePanel = ({
         </div>
       )}
       <BrowserAgentStatus tabId={session.id} />
+      {session.browser.download?.saved && session.presentation !== 'inline' && !state.picker.error && (
+        <SavedDownloadNote name={session.browser.download.name} />
+      )}
       {(session.browser.downloadBlocked || session.browser.download?.saved === false) && !state.picker.error && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
           <Trans>This download couldn't be saved.</Trans>
@@ -215,3 +218,10 @@ export const PagePanel = ({
     </section>
   )
 }
+
+/** Where a download from this tab went. The browser view covers the app's notice card, so the panel says it itself. */
+const SavedDownloadNote = ({ name }: { name: string }) => (
+  <p role="status" className="shrink-0 truncate border-b px-3 py-2 text-sm text-muted-foreground">
+    <Trans>Saved {name} to Downloads.</Trans>
+  </p>
+)

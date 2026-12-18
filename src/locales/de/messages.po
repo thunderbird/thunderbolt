@@ -11488,7 +11488,7 @@ msgstr ""
 
 #: src/pages/page-panel.tsx
 msgid "This download couldn't be saved."
-msgstr ""
+msgstr "Dieser Download konnte nicht gespeichert werden."
 
 #: admin/api/error-messages.ts
 msgid "This event isn't in your organization's audit log."

@@ -3,25 +3,29 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { deleteModel, getAllModels, resetModelToDefault, updateModel, updateSettings } from '@/dal'
-import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { resetTestDatabase, seedModelsPayload, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import type { AnyColumn } from 'drizzle-orm'
 import type { AnySQLiteTable } from 'drizzle-orm/sqlite-core'
 import { SQLiteRemoteSession } from 'drizzle-orm/sqlite-proxy'
 import { modelProfilesTable, modelsTable, promptsTable, settingsTable, skillsTable, tasksTable } from '../db/tables'
 import { defaultAutomations, hashPrompt } from '../defaults/automations'
-import { defaultModelProfileOpus55, defaultModelProfiles, hashModelProfile } from '../defaults/model-profiles'
+import {
+  defaultModelProfileOpus55,
+  defaultModelProfiles,
+  defaultModelProfilesVersion,
+  hashModelProfile,
+} from '../defaults/model-profiles'
 import {
   defaultModelGlm53,
   defaultModelDeepSeekV41Flash,
   defaultModelOpus55,
   defaultModels,
   defaultModelsVersion,
-  hashModel,
-  type SharedModel,
 } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { defaultSettings, defaultSettingsVersion, hashSetting } from '../defaults/settings'
 import {
   defaultSkillOfficeXlsx,
@@ -38,11 +42,18 @@ import { hashValues } from './utils'
 import type { ModelsDefaults } from './pick-defaults'
 import {
   cleanupRemovedDefaults,
-  reconcileDefaults,
+  reconcileDefaults as reconcileDefaultsWith,
+  type ReconcileDefaultsOverrides,
   reconcileDefaultsForTable,
   versionMarkerKeys,
 } from './reconcile-defaults'
 import type { Model, ModelProfile, Prompt } from '@/types'
+
+/** The device ships no lineup, so these tests hand reconcile the seed lineup as the `/config` payload. */
+const reconcileDefaults = (
+  db: Parameters<typeof reconcileDefaultsWith>[0],
+  overrides: ReconcileDefaultsOverrides = {},
+) => reconcileDefaultsWith(db, { models: seedModelsPayload, ...overrides })
 
 /** A model id no current default uses — stands in for any retired default. */
 const retiredModelId = '019af08a-9836-783d-ab56-39b9fec48af1'
@@ -304,7 +315,7 @@ describe('cleanupRemovedDefaults', () => {
     await db.insert(modelsTable).values(buildRetiredModel())
     await db.insert(modelProfilesTable).values(buildRetiredProfile())
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
 
     const model = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     expect(model?.deletedAt).not.toBeNull()
@@ -325,7 +336,7 @@ describe('cleanupRemovedDefaults', () => {
     // changes that produced false-positive "modified" state on unedited rows.
     await db.insert(modelsTable).values({ ...buildRetiredModel(), name: 'User Renamed' })
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
 
     const model = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     expect(model?.deletedAt).not.toBeNull()
@@ -339,7 +350,7 @@ describe('cleanupRemovedDefaults', () => {
     await db.insert(modelsTable).values({ ...buildRetiredModel(), name: 'User Renamed' })
     await db.insert(modelProfilesTable).values(buildRetiredProfile())
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
 
     const profile = await db
       .select()
@@ -353,7 +364,7 @@ describe('cleanupRemovedDefaults', () => {
     const db = getDb()
     await reconcileDefaultsForTable(db, modelsTable, defaultModels, hashModel)
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
 
     for (const def of defaultModels) {
       const row = await db.select().from(modelsTable).where(eq(modelsTable.id, def.id)).get()
@@ -365,7 +376,7 @@ describe('cleanupRemovedDefaults', () => {
     const db = getDb()
     await db.insert(modelsTable).values({ ...buildRetiredModel(), isSystem: 0, defaultHash: null })
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
 
     const model = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     expect(model?.deletedAt).toBeNull()
@@ -373,7 +384,7 @@ describe('cleanupRemovedDefaults', () => {
 
   test('no-op when retired row is absent', async () => {
     const db = getDb()
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
     const model = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     expect(model).toBeUndefined()
   })
@@ -382,12 +393,12 @@ describe('cleanupRemovedDefaults', () => {
     const db = getDb()
     await db.insert(modelsTable).values(buildRetiredModel())
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
     const after1 = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     const firstDeletedAt = after1?.deletedAt
     expect(firstDeletedAt).not.toBeNull()
 
-    await cleanupRemovedDefaults(db)
+    await cleanupRemovedDefaults(db, true, defaultModels)
     const after2 = await db.select().from(modelsTable).where(eq(modelsTable.id, retiredModelId)).get()
     expect(after2?.deletedAt).toBe(firstDeletedAt!)
   })
@@ -1046,6 +1057,71 @@ describe('reconcileDefaults version gate (THU-637)', () => {
     expect(await readStoredModelsVersion()).toBe(defaultModelsVersion)
   })
 
+  describe('model profiles gate', () => {
+    const epoch = defaultModelsVersion + 1_000
+    const profile = defaultModelProfiles[0]
+    const staleProfile: ModelProfile = { ...profile, temperature: (profile.temperature ?? 0) + 0.5 }
+
+    const readMarker = async (key: string) => {
+      const row = await getDb().select().from(settingsTable).where(eq(settingsTable.key, key)).get()
+      return row?.value == null ? null : Number(row.value)
+    }
+    const readTemperature = async () =>
+      (await getDb().select().from(modelProfilesTable).where(eq(modelProfilesTable.modelId, profile.modelId)).get())
+        ?.temperature
+    const seedStaleProfile = (defaultHash: string = hashModelProfile(staleProfile)) =>
+      getDb()
+        .insert(modelProfilesTable)
+        .values({ ...staleProfile, defaultHash })
+    const seedMarker = (key: string, version: number) =>
+      getDb()
+        .insert(settingsTable)
+        .values({ key, value: String(version) })
+
+    test('fresh install stamps both markers', async () => {
+      await reconcileDefaults(getDb())
+
+      expect(await readMarker(versionMarkerKeys.models)).toBe(defaultModelsVersion)
+      expect(await readMarker(versionMarkerKeys.modelProfiles)).toBe(defaultModelProfilesVersion)
+    })
+
+    test('an epoch /config version does not stop a profile bump from landing', async () => {
+      await seedStaleProfile()
+      await seedMarker(versionMarkerKeys.models, epoch)
+      await seedMarker(versionMarkerKeys.modelProfiles, defaultModelProfilesVersion - 1)
+
+      await reconcileDefaults(getDb(), { models: { ...seedModelsPayload, version: epoch } })
+
+      expect(await readTemperature()).toBe(profile.temperature)
+      expect(await readMarker(versionMarkerKeys.modelProfiles)).toBe(defaultModelProfilesVersion)
+      expect(await readMarker(versionMarkerKeys.models)).toBe(epoch)
+    })
+
+    test('a closed profiles gate keeps unedited content even when the models version rose', async () => {
+      await seedStaleProfile()
+      await seedMarker(versionMarkerKeys.models, defaultModelsVersion)
+      await seedMarker(versionMarkerKeys.modelProfiles, defaultModelProfilesVersion)
+
+      await reconcileDefaults(getDb(), { models: { ...seedModelsPayload, version: epoch } })
+
+      expect(await readTemperature()).toBe(staleProfile.temperature)
+      expect(await readMarker(versionMarkerKeys.models)).toBe(epoch)
+    })
+
+    test('a user-edited profile does not strand the models marker or advance the profiles marker', async () => {
+      await seedStaleProfile('edited-by-user')
+      await getDb()
+        .delete(modelProfilesTable)
+        .where(sql`${modelProfilesTable.modelId} != ${profile.modelId}`)
+      await seedMarker(versionMarkerKeys.models, defaultModelsVersion)
+
+      await reconcileDefaults(getDb(), { models: { ...seedModelsPayload, version: epoch } })
+
+      expect(await readTemperature()).toBe(staleProfile.temperature)
+      expect(await readMarker(versionMarkerKeys.models)).toBe(epoch)
+    })
+  })
+
   test('older bundle does not downgrade rows authored by a newer version', async () => {
     const db = getDb()
 
@@ -1632,59 +1708,107 @@ describe('reconcileDefaults version gate (THU-637)', () => {
     expect(rowAgain?.defaultHash).toBe(hashModel(effectiveExpected))
   })
 
-  test('OTA models without a bundled profile are dropped and do not advance the marker', async () => {
+  test('an admin model with no bundled profile is inserted without one and advances the marker', async () => {
     const db = getDb()
-
-    // Simulate an OTA payload that includes a model whose id this client's
-    // bundle has no profile for (a genuine "new model" scenario the OTA
-    // channel can express but this bundle can't fully render because profiles
-    // aren't part of `/config`). The dropped id must not be inserted, and
-    // the marker must not advance to the OTA version — otherwise a later
-    // client with the fuller bundle would see `stored=OTA.version` and its
-    // canOverwrite would be closed, permanently blocking the missing insert.
-    const unknownId = '019fa11c-0000-7000-b000-abcdefabcdef'
-    const otaSource: ModelsDefaults = {
+    const adminId = '019fa11c-0000-7000-b000-abcdefabcdef'
+    const adminModel: SharedModel = {
+      ...defaultModelOpus55,
+      id: adminId,
+      name: 'Admin Model',
+      model: 'admin-model',
+      isSystem: 1,
+      defaultHash: null,
+    }
+    const payload: ModelsDefaults = {
       version: defaultModelsVersion + 1,
-      data: [
-        ...defaultModels,
-        {
-          id: unknownId,
-          name: 'Server-only Future Model',
-          provider: 'thunderbolt',
-          model: 'future-model',
-          isSystem: 1,
-          enabled: 1,
-          isConfidential: 0,
-          contextWindow: 100_000,
-          toolUsage: 1,
-          startWithReasoning: 0,
-          supportsParallelToolCalls: 0,
-          deletedAt: null,
-          url: null,
-          defaultHash: null,
-          vendor: null,
-          description: null,
-          userId: null,
-        },
-      ],
+      data: [...defaultModels, adminModel],
       imageSupport: {},
     }
 
-    await reconcileDefaults(db, { models: otaSource })
+    await reconcileDefaults(db, { models: payload })
 
-    const ghost = await db.select().from(modelsTable).where(eq(modelsTable.id, unknownId)).get()
-    expect(ghost).toBeUndefined()
+    expect((await db.select().from(modelsTable).where(eq(modelsTable.id, adminId)).get())?.name).toBe('Admin Model')
+    expect(
+      await db.select().from(modelProfilesTable).where(eq(modelProfilesTable.modelId, adminId)).get(),
+    ).toBeUndefined()
+    expect(await readStoredModelsVersion()).toBe(defaultModelsVersion + 1)
+  })
 
-    // Bundle-known models still applied.
-    for (const known of defaultModels) {
-      const row = await db.select().from(modelsTable).where(eq(modelsTable.id, known.id)).get()
-      expect(row).toBeDefined()
-    }
+  test('no payload leaves rows untouched and runs no cleanup', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    const before = await db.select().from(modelsTable)
 
-    // Marker did not advance to OTA version — no client is fully at that
-    // version yet, so peers with the fuller bundle should still be able to
-    // reach open canOverwrite on their next boot.
-    expect(await readStoredModelsVersion()).not.toBe(defaultModelsVersion + 1)
+    await reconcileDefaultsWith(db, { models: null })
+
+    expect(await db.select().from(modelsTable)).toEqual(before)
+  })
+
+  test('an admin-only payload is adopted and retires the seed rows', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    const adminModel: SharedModel = { ...defaultModelOpus55, id: 'admin-only', name: 'Admin Only', defaultHash: null }
+
+    await reconcileDefaults(db, {
+      models: { version: defaultModelsVersion + 1, data: [adminModel], imageSupport: {} },
+    })
+
+    const alive = await getAllModels(db)
+    expect(alive.map((m) => m.id)).toEqual(['admin-only'])
+  })
+
+  test('a re-added row comes back with the user edits after a cleanup', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    await updateModel(db, defaultModelOpus55.id, { name: 'My Opus' })
+    const without = defaultModels.filter((m) => m.id !== defaultModelOpus55.id)
+
+    await reconcileDefaults(db, { models: { version: defaultModelsVersion + 1, data: without, imageSupport: {} } })
+    expect(await db.select().from(modelsTable).where(eq(modelsTable.id, defaultModelOpus55.id)).get()).toMatchObject({
+      deletedAt: expect.any(String),
+    })
+
+    await reconcileDefaults(db, {
+      models: { version: defaultModelsVersion + 2, data: defaultModels, imageSupport: {} },
+    })
+
+    const row = await db.select().from(modelsTable).where(eq(modelsTable.id, defaultModelOpus55.id)).get()
+    expect(row?.deletedAt).toBeNull()
+    expect(row?.name).toBe('My Opus')
+  })
+
+  test('a repointed model overwrites an untouched row without marking it Customized', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    const repointed = defaultModels.map((m) => (m.id === defaultModelOpus55.id ? { ...m, model: 'opus-6' } : m))
+
+    await reconcileDefaults(db, { models: { version: defaultModelsVersion + 1, data: repointed, imageSupport: {} } })
+
+    const row = await db.select().from(modelsTable).where(eq(modelsTable.id, defaultModelOpus55.id)).get()
+    expect(row?.model).toBe('opus-6')
+    expect(hashModel(row as SharedModel)).toBe(row?.defaultHash!)
+  })
+
+  test('a payload older than the applied marker does not bring back a removed model', async () => {
+    const db = getDb()
+    await reconcileDefaults(db)
+    const without = defaultModels.filter((m) => m.id !== defaultModelOpus55.id)
+    await reconcileDefaults(db, { models: { version: defaultModelsVersion + 1, data: without, imageSupport: {} } })
+
+    await reconcileDefaults(db, { models: seedModelsPayload })
+
+    const row = await db.select().from(modelsTable).where(eq(modelsTable.id, defaultModelOpus55.id)).get()
+    expect(row?.deletedAt).toEqual(expect.any(String))
+  })
+
+  test('a payload older than the applied marker is a no-op', async () => {
+    const db = getDb()
+    await reconcileDefaults(db, { models: { ...seedModelsPayload, version: defaultModelsVersion + 1 } })
+    const before = await db.select().from(modelsTable)
+
+    await reconcileDefaults(db, { models: { ...seedModelsPayload, version: defaultModelsVersion } })
+
+    expect(await db.select().from(modelsTable)).toEqual(before)
   })
 })
 
@@ -2229,5 +2353,49 @@ describe('Saved memories ships no value (`memory_enabled`)', () => {
     await rewindSettingsMarker()
     await reconcileDefaults(getDb())
     expect((await storedRow('memory_enabled'))?.value).toBe(value)
+  })
+})
+
+describe('restoring a cleanup-deleted model', () => {
+  const deletedAt = '2026-01-01T00:00:00.000Z'
+  const reconcileNewer = (changed: SharedModel) =>
+    reconcileDefaults(getDb(), {
+      models: {
+        version: defaultModelsVersion + 1,
+        data: defaultModels.map((model) => (model.id === changed.id ? changed : model)),
+        imageSupport: {},
+      },
+    })
+  const readOpus = () => getDb().select().from(modelsTable).where(eq(modelsTable.id, defaultModelOpus55.id)).get()
+
+  beforeEach(async () => {
+    await getDb()
+      .insert(settingsTable)
+      .values({ key: versionMarkerKeys.models, value: String(defaultModelsVersion) })
+  })
+
+  test('applies the current default to an unedited row it brings back', async () => {
+    await getDb()
+      .insert(modelsTable)
+      .values({ ...defaultModelOpus55, deletedAt, defaultHash: hashModel(defaultModelOpus55) })
+    const changed = { ...defaultModelOpus55, contextWindow: 123_000 }
+
+    await reconcileNewer(changed)
+
+    expect(await readOpus()).toMatchObject({ deletedAt: null, contextWindow: 123_000, defaultHash: hashModel(changed) })
+  })
+
+  test('brings an edited row back as the user left it', async () => {
+    await getDb()
+      .insert(modelsTable)
+      .values({ ...defaultModelOpus55, name: 'My Opus', deletedAt, defaultHash: hashModel(defaultModelOpus55) })
+
+    await reconcileNewer({ ...defaultModelOpus55, contextWindow: 123_000 })
+
+    expect(await readOpus()).toMatchObject({
+      deletedAt: null,
+      name: 'My Opus',
+      contextWindow: defaultModelOpus55.contextWindow,
+    })
   })
 })

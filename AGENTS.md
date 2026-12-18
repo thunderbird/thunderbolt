@@ -2,22 +2,22 @@
 
 Each workspace below has its own dependencies and its own checks; there is no single command that builds or tests the lot.
 
-| Directory            | What it is                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/`               | The React app — chat, settings, PowerSync database layer, search, widgets.                                                                 |
+| Directory            | What it is                                                                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`               | The React app — chat, settings, PowerSync database layer, search, widgets.                                                                               |
 | `admin/`             | The org admin screens — members, invitations and link reviews, groups, sign-in methods, audit log. UNLICENSED (`admin/LICENSE`), lazy-loaded by the app. |
-| `shared/`            | Code imported by more than one workspace. `shared/agent-core` (the in-browser adapter around the npm Pi package) has its own test command. |
-| `backend/`           | The Elysia API and the admin server: auth, proxy, PowerSync tokens, transactional email, Drizzle schema and migrations.                    |
-| `cli/`               | The single-binary terminal coding agent. Its own `package.json` and `bun.lock`, released by `cli-release.yml`.                             |
-| `crates/`            | `thunderbolt-acp-client`, a relay-only iroh client compiled to wasm; the built artifact is committed at `src/acp/iroh/pkg`.                |
-| `src-tauri/`         | The Tauri (Rust) shell for the desktop and mobile builds.                                                                                  |
-| `web/`               | The public Astro site — landing, blog, and the Starlight docs.                                                                             |
-| `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                               |
-| `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                   |
-| `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                            |
-| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                          |
-| `docs/`              | Architecture and development docs.                                                                                                         |
-| `public/`            | Static assets served by Vite.                                                                                                              |
+| `shared/`            | Code imported by more than one workspace. `shared/agent-core` (the in-browser adapter around the npm Pi package) has its own test command.               |
+| `backend/`           | The Elysia API and the admin server: auth, proxy, PowerSync tokens, transactional email, Drizzle schema and migrations.                                  |
+| `cli/`               | The single-binary terminal coding agent. Its own `package.json` and `bun.lock`, released by `cli-release.yml`.                                           |
+| `crates/`            | `thunderbolt-acp-client`, a relay-only iroh client compiled to wasm; the built artifact is committed at `src/acp/iroh/pkg`.                              |
+| `src-tauri/`         | The Tauri (Rust) shell for the desktop and mobile builds.                                                                                                |
+| `web/`               | The public Astro site — landing, blog, and the Starlight docs.                                                                                           |
+| `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                                             |
+| `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                                 |
+| `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                                          |
+| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                                     |
+| `docs/`              | Architecture and development docs.                                                                                                                       |
+| `public/`            | Static assets served by Vite.                                                                                                                            |
 
 `cli`, `agent-core`, `wasm-artifact` and `rust` are separate path-gated jobs in `.github/workflows/ci.yml`, so a change in one of those trees is not covered by the frontend job. The `wasm-artifact` job requires crate input changes to include regenerated `src/acp/iroh/pkg`, checks current inputs against `SOURCES.txt`, and verifies artifacts against `CHECKSUMS.txt`. Rebuild with `crates/thunderbolt-acp-client/build.sh` and commit the output in the same change. For input-check failures and provenance limits, see the [CI guide](docs/internals/development/ci-and-previews.md#gates-that-surprise-people); build details live in the [crate README](crates/thunderbolt-acp-client/README.md).
 
@@ -118,19 +118,19 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 
 `bun run test` covers `src/`, `admin/` (via `bun run test:admin`) plus the `shared/` roots (`shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`), a few script tests, and the e2e unit tests (`e2e/db-diagnostic.test.ts`, `e2e/fake-provider.test.ts`, `e2e/helpers.test.ts`) — and nothing else. The other suites each need their own command:
 
-| Scope                                                    | Command                                                      |
-| -------------------------------------------------------- | ------------------------------------------------------------ |
-| `src/` + `shared/` roots                                 | `bun run test`                                               |
-| `admin/` (UNLICENSED admin screens, also in `bun run test`) | `bun run test:admin`                                      |
-| `shared/agent-core` (nested, outside frontend discovery) | `bun run test:agent-core`, `bun run test:agent-core:browser` |
-| `backend/`                                               | `bun run test:backend`                                       |
-| Public website (`web/`)                                  | `cd web && bun run test && bun run typecheck`                |
-| Demo recording/export helpers                           | `bun run test:demo-videos` (prepared Python/FFmpeg environment) |
-| `deploy/config/nginx.test.ts` (needs a local Docker)     | `bun run test:docker`                                        |
-| `cli/`                                                   | `cd cli && bun run test`                                     |
-| Playwright specs in `e2e/`                               | `bun run e2e`                                                |
-| Real Keycloak realms, SSO + SCIM (local stack only)      | `bun run test:keycloak` ([guide](docs/internals/development/keycloak-validation.md)) |
-| SCIM initial-sync load test (local, `TEST_POSTGRES_URL`) | `bun run test:scim-load`                                     |
+| Scope                                                       | Command                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/` + `shared/` roots                                    | `bun run test`                                                                       |
+| `admin/` (UNLICENSED admin screens, also in `bun run test`) | `bun run test:admin`                                                                 |
+| `shared/agent-core` (nested, outside frontend discovery)    | `bun run test:agent-core`, `bun run test:agent-core:browser`                         |
+| `backend/`                                                  | `bun run test:backend`                                                               |
+| Public website (`web/`)                                     | `cd web && bun run test && bun run typecheck`                                        |
+| Demo recording/export helpers                               | `bun run test:demo-videos` (prepared Python/FFmpeg environment)                      |
+| `deploy/config/nginx.test.ts` (needs a local Docker)        | `bun run test:docker`                                                                |
+| `cli/`                                                      | `cd cli && bun run test`                                                             |
+| Playwright specs in `e2e/`                                  | `bun run e2e`                                                                        |
+| Real Keycloak realms, SSO + SCIM (local stack only)         | `bun run test:keycloak` ([guide](docs/internals/development/keycloak-validation.md)) |
+| SCIM initial-sync load test (local, `TEST_POSTGRES_URL`)    | `bun run test:scim-load`                                                             |
 
 `cli` and `agent-core` are separate path-gated CI jobs, so a change there that you only exercised through `bun run test` has not been tested at all. The `backend-checks` job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` in a segregated step, apart from the `backend-tests` job (same-process WebSocket event delivery is flaky under 5× reruns); `bun run test:backend:ws` runs that pair locally. Full details in [docs/internals/development/testing.md](docs/internals/development/testing.md).
 
@@ -142,7 +142,7 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 
 ## Helm chart (`deploy/k8s/`)
 
-- The chart is covered by [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/*_test.yaml`. Before pushing a chart change run `helm unittest deploy/k8s` and `helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA==`; CI runs both whenever `deploy/k8s/**` changes. Setup and how to write a test: [docs/internals/development/testing.md](docs/internals/development/testing.md#helm-chart-tests).
+- The chart is covered by [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/*_test.yaml`. Before pushing a chart change run `helm unittest deploy/k8s` and `helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA== --set backend.secretsEncryptionKeyBase64=bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=`; CI runs both whenever `deploy/k8s/**` changes. Setup and how to write a test: [docs/internals/development/testing.md](docs/internals/development/testing.md#helm-chart-tests).
 - **Add or update a test with every chart change.** New template behaviour or value → a new test; changed behaviour → update the test that pinned it. Never loosen or delete an assertion to get green: a failing test means the template or the expectation is wrong, so work out which.
 - **A value added after a release must tolerate being absent.** `helm upgrade --reuse-values` replaces the chart's new defaults with the previous release's values, so a new `oidc` map read as `.Values.oidc.x` fails the render with a nil pointer, and a new default-true `keycloak.enabled` reads as false and silently drops Keycloak. Read new maps through `(.Values.name | default dict)` and default-true flags through a `hasKey` helper (see `thunderbolt.keycloakEnabled` in `templates/_helpers.tpl`; `default true` cannot work, it also rewrites an explicit `false`). Cover it with `set: { name: null }`, which Helm treats as deleting the key (see `tests/keycloak-toggle_test.yaml`).
 
@@ -154,7 +154,7 @@ See [docs/internals/architecture/powersync-sync-middleware.md](docs/internals/ar
 
 See [docs/internals/architecture/e2e-encryption.md](docs/internals/architecture/e2e-encryption.md) for: E2E encryption architecture, key hierarchy, device approval flows, encrypted columns configuration, API endpoints, and user flows.
 
-**Deploying new synced tables is a two-PR process, in this order:** PR 1 carries the backend schema, the Drizzle migration, `shared/powersync-tables.ts` and all three sync-rule configs, and is merged, migrated and rolled out to the Render `powersync` service first; PR 2 carries the frontend schema and everything else and merges only once PR 1's image is live. Merging the frontend first causes silent sync failure — the table works locally but won't replicate across devices. The full procedure (which configs, which sync bucket, the `user_id`-index-only rule, and how to remove a table) is in [docs/internals/architecture/powersync-account-devices.md](docs/internals/architecture/powersync-account-devices.md#pr-flow-for-adding-tables).
+**Deploying new synced tables is a two-PR process, in this order:** PR 1 carries the backend schema, the Drizzle migration, `shared/powersync-tables.ts` and all three sync-rule configs, and is merged, migrated and rolled out to the Render `beta-powersync` service and then the `powersync` service first; PR 2 carries the frontend schema and everything else and merges only once PR 1's image is live. Merging the frontend first causes silent sync failure — the table works locally but won't replicate across devices. The full procedure (which configs, which sync bucket, the `user_id`-index-only rule, and how to remove a table) is in [docs/internals/architecture/powersync-account-devices.md](docs/internals/architecture/powersync-account-devices.md#pr-flow-for-adding-tables).
 
 **Backend migrations checklist:** When adding a new migration, always verify that `backend/drizzle/meta/_journal.json` includes the new entry. Drizzle discovers pending migrations via the journal — if the SQL file and snapshot exist but the journal entry is missing, the migration will never run. This is easy to miss when cherry-picking migration files across branches. Every schema change must also follow the expand-then-contract rule in [docs/internals/development/release-owner.md](docs/internals/development/release-owner.md#migration-rule-expand-then-contract): it must work with the previous release's code, and a column is removed only after a release that no longer uses it, with `MIN_APP_VERSION` raised first.
 
@@ -174,12 +174,15 @@ Files that ship a version constant today:
 - `src/defaults/tasks.ts` — `defaultTasksVersion`
 - `src/defaults/skills.ts` — `defaultSkillsVersion`
 - `src/defaults/settings.ts` — `defaultSettingsVersion`
+- `src/defaults/model-profiles/index.ts` — `defaultModelProfilesVersion` (bump it on a profile change, not `defaultModelsVersion`; the snapshot test is `src/defaults/model-profiles.test.ts`)
 
-`src/defaults/model-profiles.ts` is also reconciled but does not carry its own version — profiles ride the models gate (`insertMissing: true`, `canOverwrite: modelsGate.canOverwrite`), so bumping `defaultModelsVersion` covers profile changes too.
+**When you change any default in one of these files, bump the version constant** (for models, see below for what the bump still does). A colocated snapshot test (e.g. `shared/defaults/models.test.ts`, `src/defaults/skills.test.ts`) fails on any content change without a matching version bump and tells you exactly what to update.
 
-**When you change any default in one of these files, bump the version constant.** A colocated snapshot test (e.g. `shared/defaults/models.test.ts`, `src/defaults/skills.test.ts`) fails on any content change without a matching version bump and tells you exactly what to update.
+**Models reach the app through one channel, `/config`.** `shared/defaults/models.ts` is seed source only: the backend inserts each slug into the org models table once at boot and never rewrites a row from code, and the app must not import the file (an ESLint rule enforces it). After that the table is the lineup, seeded and admin-added models alike, and `/config` ships the rows each caller may use (`getConfigModels`, per caller, `Cache-Control: private, no-store`). The payload's `version` is `defaultModelsVersion` while no admin has changed a model or a connection, and the epoch of the latest change after that (one higher for a member's read, so a signed-out read never overwrites what a member's device took). A seeded row ships its slug as `model`, an admin row its upstream id, and managed calls carry the row id in `X-Inference-Model-Id`.
 
-**Models have a second channel.** `shared/defaults/models.ts` is the floor, not the last word: `pickModelsDefaults` (`src/lib/pick-defaults.ts`) prefers the `defaults.models` payload cached from `/config` whenever its declared version is strictly higher than `defaultModelsVersion`, so the server can ship a lineup change without a client build — and a device whose cached config declares a higher version ignores a local bump. Rollback is monotonic: retract a bad server set by publishing a _higher_ version carrying the reverted content, never a lower one. A payload that shares no model id with `defaultModels` is rejected with a console warning, because `cleanupRemovedDefaults` would otherwise see every bundled row as retired and soft-delete the lot; an OTA set must keep at least one bundled id. `src/hooks/use-app-initialization.ts` feeds the picked value to both the returning-boot probe and `reconcileDefaults` so the two agree on the version this boot targets. The payload's `imageSupport` map (`defaultModelImageSupport`) rides the same version, so changing a model's image support needs a bump too.
+The device has no bundle: `pickModelsDefaults` (`src/lib/pick-defaults.ts`) returns the cached payload or `null`, and `null` makes reconcile skip models and their profiles, which is the state in Local mode and on an offline first launch. A failed read on the backend omits `defaults.models`, so a device keeps the lineup it has. `src/hooks/use-app-initialization.ts` feeds the same value to the returning-boot probe and `reconcileDefaults`, so the two agree on the version this boot targets. While the app is visible, `useConfigSync` (`src/hooks/use-config-sync.ts`) refetches `/config` when the app becomes visible, on reconnect, every five minutes and when the session changes, so an admin's change reaches open apps without a relaunch. The payload's `imageSupport` map is the only source of image support on the device. Rollback is monotonic: retract a bad set by publishing a _higher_ version carrying the reverted content, never a lower one.
+
+**What the `defaultModelsVersion` bump means now.** Bump it when you add a slug to the bundle: the seed inserts it at the next boot, and untouched deployments ship `defaultModelsVersion` on `/config`, so devices at the current marker insert it only if the version rose. A deployment where an admin already changed something picks the slug up without the bump. Editing or removing an existing slug reaches no running deployment, bump or not, because the seed never rewrites or retires a row; changing a running deployment's lineup is an Admin → Models action or a one-off backend data migration, and the PR should say so. Never change a bundled `model`: it is the seed key.
 
 ## CORS and API headers
 

@@ -59,8 +59,13 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    gives way to the first usable model, held in the session only. When no model is usable, the model stays and the composer
    holds the send with a notice until the model list changes: `setModels`
    (hydration, including a return to an existing session, and adding a model)
-   re-runs `resolveSessionModel` for every chat. Any chat can use any model,
-   whatever its legacy `isEncrypted` value.
+   re-runs `resolveSessionModel` for every chat. Any chat can
+   use any model, whatever its legacy `isEncrypted` value. There is one list, the
+   `models` table: the models `/config` shipped (seeded and admin-added alike) and
+   the ones the user added. A model an admin removes is soft-deleted at the next
+   `/config` read like any retired default, so a chat on it falls back to the first
+   usable model. With no model row at all, the model is the `noModelPlaceholder`
+   stand-in and the composer asks for a model.
 2. **Send.** `createChatInstance` overrides `instance.sendMessage`:
    `startNewTurn()` (cancel any pending auto-retry, mint a turn budget and
    telemetry, clear the Stop suppression), reject a built-in model that is no
@@ -166,6 +171,7 @@ Checked in this order:
 
 | Case                                                                               | Why not                                                                         |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `model-unavailable`, `model-setup` (an org model refused)                          | The org model is gone, or only an admin can fix it.                             |
 | `connection-lost`                                                                  | The agent may already have performed side effects; only the user may resubmit.  |
 | `tools-unsupported`                                                                | The model rejects tools on every retry; the error card offers to turn them off. |
 | Rate limit                                                                         | Retrying makes it worse.                                                        |

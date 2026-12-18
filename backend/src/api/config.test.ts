@@ -2,21 +2,47 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
+import { orgModel, orgProviderConnection } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { seedOrgModels } from '@/org/seed-models'
+import { createTestDb } from '@/test-utils/db'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { noBrandingAssets, type BrandingAssets } from '@/branding/assets'
 import type { BrandingFile } from '@/branding/download'
+import type { Auth } from '@/auth/auth'
+import { createAdminTestApp } from '@/test-utils/admin-app'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
+import { orgMembership } from '@/db/schema'
 import { createConfigRoutes } from './config'
 
+let env: Awaited<ReturnType<typeof createTestDb>>
+
+/** An auth with no session, as a signed-out caller meets it. */
+const signedOutAuth = {
+  api: { getSession: async () => null },
+  $context: Promise.resolve({}),
+} as unknown as Auth
+
 const fetchConfig = async (settings: Parameters<typeof createConfigRoutes>[0]) => {
-  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets))
+  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets, env.db, signedOutAuth))
   const response = await app.handle(new Request('http://localhost/config'))
   return { status: response.status, body: await response.json() }
 }
 
 describe('Config Routes', () => {
+  beforeEach(async () => {
+    env = await createTestDb()
+    await seedOrgModels(env.db)
+  })
+
+  afterEach(async () => {
+    await env.cleanup()
+  })
+
   describe('GET /config', () => {
     it.each([true, false])(
       'advertises open signup as %s without disclosing approved addresses',
@@ -159,6 +185,8 @@ describe('Config Routes', () => {
           createConfigRoutes(
             createTestSettings({ branding, appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test' }),
             brandingAssets,
+            env.db,
+            signedOutAuth,
           ),
         )
       const get = (app: ReturnType<typeof appWith>, path: string) => app.handle(new Request(`http://localhost${path}`))
@@ -214,7 +242,12 @@ describe('Config Routes', () => {
         // As if a server-only field were added to Branding later.
         const withServerOnlyField = { ...branding, debugTranscriptRecipient: 'Acme IT', secret: 'server-only' }
         const app = new Elysia().use(
-          createConfigRoutes(createTestSettings({ branding: withServerOnlyField }), noBrandingAssets),
+          createConfigRoutes(
+            createTestSettings({ branding: withServerOnlyField }),
+            noBrandingAssets,
+            env.db,
+            signedOutAuth,
+          ),
         )
         const config = await (await get(app, '/config')).json()
         expect(config.branding).toEqual({ appName: 'Acme AI', debugTranscriptRecipient: 'Acme IT' })
@@ -259,6 +292,22 @@ describe('Config Routes', () => {
       expect(body.defaults.models.data).toEqual(defaultModels)
     })
 
+    it('omits the models and keeps the other fields when the org models cannot be read', async () => {
+      const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+      const failing = {
+        select: () => {
+          throw new Error('database down')
+        },
+      } as unknown as Parameters<typeof createConfigRoutes>[2]
+      const app = new Elysia().use(createConfigRoutes(createTestSettings(), noBrandingAssets, failing, signedOutAuth))
+      const response = await app.handle(new Request('http://localhost/config'))
+      errorSpy.mockRestore()
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.defaults.models).toBeUndefined()
+      expect(body.authMode).toBe('consumer')
+    })
+
     it('ships the image-support declarations beside the models', async () => {
       const { body } = await fetchConfig(createTestSettings())
       expect(body.defaults.models.imageSupport).toEqual(defaultModelImageSupport)
@@ -272,6 +321,146 @@ describe('Config Routes', () => {
       const serialized = JSON.stringify(body.defaults.models)
       expect(serialized).not.toContain('"internalName"')
       expect(serialized).not.toContain('"price"')
+    })
+
+    describe('models read from the org models', () => {
+      let harness: TestAppHandle
+      const slug = defaultModels[1].model
+      const bundle = {
+        version: defaultModelsVersion,
+        defaultModelId,
+        data: defaultModels,
+        imageSupport: defaultModelImageSupport,
+      }
+      const request = (headers?: Record<string, string>) =>
+        harness.app.handle(new Request('http://localhost/v1/config', { headers }))
+      const models = async (headers?: Record<string, string>) => (await (await request(headers)).json()).defaults.models
+      const asMember = () => authHeaders(harness.bearerToken)
+      const edit = (set: Partial<typeof orgModel.$inferInsert>, modelSlug = slug) =>
+        harness.db.update(orgModel).set(set).where(eq(orgModel.catalogModel, modelSlug))
+      const addConnections = async () => {
+        await harness.db.insert(orgProviderConnection).values(
+          (['anthropic', 'tinfoil'] as const).map((provider) => ({
+            id: `conn-${provider}`,
+            orgId: getCurrentOrganizationId(),
+            provider,
+            name: provider,
+            url: `https://${provider}.example.test`,
+            origin: 'deployment' as const,
+          })),
+        )
+        await seedOrgModels(harness.db)
+      }
+      const slugsOf = (payload: { data: { model: string }[] }) => payload.data.map(({ model }) => model)
+
+      beforeEach(async () => {
+        harness = await createAdminTestApp()
+        await seedOrgModels(harness.db)
+      })
+
+      afterEach(async () => {
+        await harness.cleanup()
+      })
+
+      it('is private to the caller', async () => {
+        expect((await request()).headers.get('cache-control')).toBe('private, no-store')
+      })
+
+      it('ships rows equal to the bundle at its version while untouched, signed in or out, with or without keys', async () => {
+        expect(await models()).toEqual(bundle)
+        expect(await models(asMember())).toEqual(bundle)
+        await addConnections()
+        expect(await models()).toEqual(bundle)
+        expect(await models(asMember())).toEqual(bundle)
+      })
+
+      it('ships the epoch of the latest write after an edit, and one more to a member', async () => {
+        const at = new Date('2030-01-01T00:00:00Z')
+        await edit({ name: 'Renamed', updatedAt: at })
+        const anonymous = await models()
+        expect(anonymous.version).toBe(at.getTime())
+        expect(anonymous.data.find(({ model }: { model: string }) => model === slug).name).toBe('Renamed')
+        expect((await models(asMember())).version).toBe(at.getTime() + 1)
+
+        const later = new Date('2030-01-02T00:00:00Z')
+        await edit({ name: defaultModels[1].name, updatedAt: later })
+        expect((await models()).version).toBe(later.getTime())
+      })
+
+      it('counts a write to a bound connection as a change', async () => {
+        await addConnections()
+        const at = new Date('2030-03-01T00:00:00Z')
+        await harness.db
+          .update(orgProviderConnection)
+          .set({ enabled: false, updatedAt: at })
+          .where(eq(orgProviderConnection.provider, 'tinfoil'))
+        const payload = await models()
+        expect(payload.version).toBe(at.getTime())
+        expect(slugsOf(payload)).toEqual(
+          defaultModels.filter(({ provider }) => provider !== 'tinfoil').map((m) => m.model),
+        )
+      })
+
+      it('leaves out a removed or turned-off model', async () => {
+        await edit({ deletedAt: new Date(), updatedAt: new Date('2030-01-01T00:00:00Z') })
+        const expected = defaultModels.map(({ model }) => model).filter((model) => model !== slug)
+        expect(slugsOf(await models())).toEqual(expected)
+        await edit({ deletedAt: null, enabled: false })
+        expect(slugsOf(await models(asMember()))).toEqual(expected)
+      })
+
+      it('ships a members-only model to a member and not to a signed-out caller', async () => {
+        await edit({ visibility: 'members', updatedAt: new Date('2030-01-01T00:00:00Z') })
+        expect(slugsOf(await models())).not.toContain(slug)
+        expect(slugsOf(await models(asMember()))).toContain(slug)
+      })
+
+      it('treats a blocked member as signed out', async () => {
+        await edit({ visibility: 'members', updatedAt: new Date('2030-01-01T00:00:00Z') })
+        await harness.db.update(orgMembership).set({ blockedAt: new Date() })
+        expect(slugsOf(await models(asMember()))).not.toContain(slug)
+      })
+
+      it('ships an admin-added model on its upstream id, after the seeded ones, to those who may use it', async () => {
+        await addConnections()
+        const [connection] = await harness.db
+          .select()
+          .from(orgProviderConnection)
+          .where(eq(orgProviderConnection.provider, 'anthropic'))
+        await harness.db
+          .update(orgProviderConnection)
+          .set({ origin: 'admin' })
+          .where(eq(orgProviderConnection.id, connection.id))
+        await harness.db.insert(orgModel).values({
+          id: 'admin-model',
+          orgId: getCurrentOrganizationId(),
+          origin: 'admin',
+          providerConnectionId: connection.id,
+          model: 'claude-upstream-id',
+          name: 'Mine',
+          visibility: 'members',
+        })
+        const signedOut = await models()
+        expect(slugsOf(signedOut)).not.toContain('claude-upstream-id')
+        const member = await models(asMember())
+        expect(member.data.at(-1)).toMatchObject({ id: 'admin-model', name: 'Mine', model: 'claude-upstream-id' })
+      })
+
+      it('moves the default to the first model the caller can use when the coded one is not open to them', async () => {
+        const codedSlug = defaultModels.find(({ id }) => id === defaultModelId)!.model
+        const updatedAt = new Date('2030-01-01T00:00:00Z')
+        await edit({ visibility: 'members', updatedAt }, codedSlug)
+        const other = defaultModels.find(({ id }) => id !== defaultModelId)!.id
+        expect((await models()).defaultModelId).toBe(other)
+        expect((await models(asMember())).defaultModelId).toBe(defaultModelId)
+      })
+
+      it('falls back to the coded default when the caller can use nothing', async () => {
+        await harness.db.update(orgModel).set({ enabled: false, updatedAt: new Date('2030-01-01T00:00:00Z') })
+        const payload = await models()
+        expect(payload.data).toEqual([])
+        expect(payload.defaultModelId).toBe(defaultModelId)
+      })
     })
   })
 })

@@ -190,6 +190,31 @@ describe('Waitlist API', () => {
       expect(entries).toHaveLength(1)
     })
 
+    it('puts a removed address back to pending and sends the joined email, not the reminder', async () => {
+      await db.insert(waitlist).values({ id: crypto.randomUUID(), email: 'removed@example.com', status: 'removed' })
+      const sendJoinedEmail = mock(() => Promise.resolve())
+      const sendReminderEmail = mock(() => Promise.resolve())
+      const capturing = await createApp({
+        database: db,
+        otpCooldownMs: 0,
+        waitlistEmailService: { sendJoinedEmail, sendReminderEmail },
+      })
+
+      const response = await capturing.handle(
+        new Request('http://localhost/v1/waitlist/join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'removed@example.com' }),
+        }),
+      )
+
+      expect(response.status).toBe(200)
+      const [entry] = await db.select().from(waitlist).where(eq(waitlist.email, 'removed@example.com'))
+      expect(entry.status).toBe('pending')
+      expect(sendJoinedEmail).toHaveBeenCalledTimes(1)
+      expect(sendReminderEmail).not.toHaveBeenCalled()
+    })
+
     it('should reject invalid email format', async () => {
       const response = await app.handle(
         new Request('http://localhost/v1/waitlist/join', {

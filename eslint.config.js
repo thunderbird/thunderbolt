@@ -51,6 +51,16 @@ const chatDeletionImports = ['@/dal', '@/dal/chat-threads'].map((name) => ({
     'Delete chats with deleteChat / deleteNonProjectChats from @/chats/delete-chats, which also clear the device cache.',
 }))
 
+const adminImportPattern = {
+  group: ['**/admin', '**/admin/*'],
+  message: 'Load admin/ through src/lib/admin-module.ts.',
+}
+
+const bundledModelsPattern = {
+  group: ['@shared/defaults/models'],
+  message: 'The device lineup is the /config payload; read it from the config store.',
+}
+
 export default [
   // Global ignores (object with only `ignores` applies repo-wide). The generated
   // wasm-bindgen glue is a build artifact — never lint it.
@@ -108,7 +118,7 @@ export default [
         'error',
         {
           paths: [noDefaultReactImport],
-          patterns: [{ group: ['**/admin', '**/admin/*'], message: 'Load admin/ through src/lib/admin-module.ts.' }],
+          patterns: [adminImportPattern, bundledModelsPattern],
         },
       ],
       'no-restricted-syntax': ['error', ...frontendRestrictedSyntax, adminDynamicImport],
@@ -119,6 +129,19 @@ export default [
     files: ['src/chats/delete-chats.ts', 'src/dal/**', 'src/**/*.test.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-restricted-imports': 'off',
+    },
+  },
+  {
+    // The device has no model bundle: its lineup is the `/config` payload. Tests and the eval harness seed from it.
+    files: [
+      'src/**/*.test.{ts,tsx}',
+      'src/**/test-utils/**',
+      'src/**/test-utils.ts',
+      'src/**/testing-library.ts',
+      'src/ai/eval/**',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [noDefaultReactImport], patterns: [adminImportPattern] }],
     },
   },
   {

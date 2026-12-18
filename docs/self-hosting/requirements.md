@@ -104,20 +104,20 @@ Compose publishes the admin API on `127.0.0.1` only (`ADMIN_BIND` changes the in
 
 ## Outbound network access
 
-| Destination                                          | Who calls it | When                                        |
-| ---------------------------------------------------- | ------------ | ------------------------------------------- |
-| `ghcr.io`, `quay.io`, `registry-1.docker.io`         | Every node   | Pulling container images                    |
-| `api.anthropic.com`                                  | Backend      | `ANTHROPIC_API_KEY` is set                  |
-| `inference.tinfoil.sh`                               | Backend      | Confidential models are in use              |
-| `api.exa.ai`                                         | Backend      | `EXA_API_KEY` is set, for web search        |
-| `api.resend.com`                                     | Backend      | `RESEND_API_KEY` is set, for sign-in email |
-| `us.i.posthog.com`                                   | Backend, app | `POSTHOG_API_KEY` is set                    |
-| Your OTLP collector                                  | Backend      | `OTEL_EXPORTER_OTLP_ENDPOINT` is set        |
-| `api.open-meteo.com`, `geocoding-api.open-meteo.com` | App, backend | Weather and location results                |
-| `basemaps.cartocdn.com`                              | App          | Map tiles                                   |
-| `cdn.crabnebula.app`                                 | Desktop app  | Update checks, official desktop builds only |
-| `api.github.com`                                     | Website      | Optional: offering a desktop release newer than the one the website image was built with |
-| Public relay servers run by n0                       | App, CLI     | Connecting the command-line tool to the app |
+| Destination                                          | Who calls it | When                                                                                                                                    |
+| ---------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ghcr.io`, `quay.io`, `registry-1.docker.io`         | Every node   | Pulling container images                                                                                                                |
+| `api.anthropic.com`                                  | Backend      | `ANTHROPIC_API_KEY` was set at the first start that saw it, or the Anthropic connection is configured under **Admin → Connections**     |
+| `inference.tinfoil.sh`                               | Backend      | Confidential models are in use                                                                                                          |
+| `api.exa.ai`                                         | Backend      | `EXA_API_KEY` was set at the first start that saw it, or the Exa connection is configured under **Admin → Connections**, for web search |
+| `api.resend.com`                                     | Backend      | `RESEND_API_KEY` is set, for sign-in email                                                                                              |
+| `us.i.posthog.com`                                   | Backend, app | `POSTHOG_API_KEY` is set                                                                                                                |
+| Your OTLP collector                                  | Backend      | `OTEL_EXPORTER_OTLP_ENDPOINT` is set                                                                                                    |
+| `api.open-meteo.com`, `geocoding-api.open-meteo.com` | App, backend | Weather and location results                                                                                                            |
+| `basemaps.cartocdn.com`                              | App          | Map tiles                                                                                                                               |
+| `cdn.crabnebula.app`                                 | Desktop app  | Update checks, official desktop builds only                                                                                             |
+| `api.github.com`                                     | Website      | Optional: offering a desktop release newer than the one the website image was built with                                                |
+| Public relay servers run by n0                       | App, CLI     | Connecting the command-line tool to the app                                                                                             |
 
 Confidential models are the ones that run inside a hardware-isolated enclave, which the app verifies before it sends anything. See [Models and providers](./models.md) for what that means in practice.
 
@@ -147,7 +147,7 @@ http://localhost:17423
 
 ## Secrets to generate first
 
-`BETTER_AUTH_SECRET` signs sessions and bearer tokens. The server only checks that it is non-empty, so use 32 random characters or more by choice rather than by enforcement. `POWERSYNC_JWT_SECRET` is checked: at least 32 characters whenever `POWERSYNC_URL` is set, and identical on the backend and the PowerSync service. An AI provider key is not strictly required, but without one every user must add their own in-app.
+`BETTER_AUTH_SECRET` signs sessions and bearer tokens. The server only checks that it is non-empty, so use 32 random characters or more by choice rather than by enforcement. `POWERSYNC_JWT_SECRET` is checked: at least 32 characters whenever `POWERSYNC_URL` is set, and identical on the backend and the PowerSync service. `SECRETS_ENCRYPTION_KEY` is required and must be base64 of exactly 32 random bytes (`openssl rand -base64 32`); see [Secrets at rest](./configuration.md#secrets-at-rest). An AI provider key is not strictly required, but without one every user must add their own in-app.
 
 ```bash
 openssl rand -base64 32

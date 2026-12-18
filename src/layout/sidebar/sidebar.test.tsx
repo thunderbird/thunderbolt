@@ -24,13 +24,16 @@ import { v7 as uuidv7 } from 'uuid'
 import Sidebar from './index'
 import type { ReactNode } from 'react'
 
-// The admin sidebar's Link reviews badge reads the review queue; everything else gets an empty list.
+/** What each admin read the sidebar's Members badge makes answers: the review queue and the invitations held for review. */
+const adminReplies: Record<string, unknown> = {
+  '/admin/link-reviews': { reviews: [], nextCursor: null },
+  '/admin/invitations': { items: [], nextCursor: null },
+}
+
+// Everything else gets an empty list.
 const sidebarHttpClient = createClient({
   prefixUrl: 'http://test-api.local',
-  fetch: async (input) =>
-    Response.json(
-      new URL((input as Request).url).pathname === '/admin/link-reviews' ? { reviews: [], nextCursor: null } : [],
-    ),
+  fetch: async (input) => Response.json(adminReplies[new URL((input as Request).url).pathname] ?? []),
 })
 
 const adminSession = { user: { id: 'admin-1', email: 'admin@example.com', roles: ['member', 'admin'] } }

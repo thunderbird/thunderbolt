@@ -7,8 +7,9 @@ import type { RemoteAgentDescriptor } from '@shared/acp-types'
 
 /**
  * An agent provider contributes one or more {@link RemoteAgentDescriptor} entries
- * to the `GET /agents` response. The Haystack module calls {@link registerAgentProvider}
- * at startup with its provider; future managed agents follow the same shape.
+ * to the `GET /agents` response. The hosted agent calls {@link registerAgentProvider}
+ * at startup with its provider; future managed agents follow the same shape. Haystack
+ * pipelines are org agents, listed through `GET /org/resources` instead.
  */
 export type AgentProvider = {
   /** Stable identifier for the provider. Re-registering the same id is a no-op. */
@@ -20,7 +21,7 @@ export type AgentProvider = {
 }
 
 /**
- * Module-level registry. Side-effectful by design: `createHaystackRoutes()`
+ * Module-level registry. Side-effectful by design: `createHostedAgentRoutes()`
  * calls {@link registerAgentProvider} as part of its construction, and the
  * discovery route reads back via {@link getRegisteredProviders}. Idempotent on
  * `id` so HMR / repeated test setup doesn't double-register.

@@ -18,6 +18,7 @@ Hardcoded per-tier budgets, enforced by a Postgres-backed limiter in [backend/sr
 | `scim-auth-failure`        | 20 / minute   | client IP, 401s only     | `/v1/api/auth/scim/v2/*`                                                                              |
 | `scim-failure-record`      | 60 / hour     | SCIM credential          | audit rows for rejected SCIM requests; never refuses a request                                        |
 | `audit-admin-denied`       | 10 / hour     | user                     | the `admin.access_denied` audit event, not the request. Always on.                                    |
+| `audit-org-resource-denied` | 10 / hour   | user                     | the `org_resource.access_denied` audit event, not the request. Always on.                             |
 | `audit-client-event`       | 60 / hour     | user                     | `POST /v1/audit/client-events`. Always on.                                                            |
 | `admin-pass`               | 30 / minute   | user                     | `POST /v1/admin-pass`                                                                                 |
 
@@ -40,7 +41,7 @@ The first two answer with SCIM's error body (`application/scim+json`, `status: "
 
 ### Audit budgets
 
-Two tiers bound the audit log rather than the API, so they ignore `RATE_LIMIT_ENABLED`. `audit-admin-denied` caps the `admin.access_denied` events one user can cause, on the admin server and the pass mint together, through `createAuditBudget` ([identity/audit/write.ts](../src/identity/audit/write.ts)): past it the request still gets its 403, and only the event is skipped. `audit-client-event` caps the app's client-reported events at the route, with a 429.
+Three tiers bound the audit log rather than the API, so they ignore `RATE_LIMIT_ENABLED`. `audit-admin-denied` caps the `admin.access_denied` events one user can cause, on the admin server and the pass mint together, through `createAuditBudget` ([identity/audit/write.ts](../src/identity/audit/write.ts)): past it the request still gets its 403, and only the event is skipped. `audit-org-resource-denied` does the same for the `org_resource.access_denied` events of a member refused an org resource at use ([org/audit.ts](../src/org/audit.ts)). `audit-client-event` caps the app's client-reported events at the route, with a 429.
 
 ## How tiers map to buckets
 

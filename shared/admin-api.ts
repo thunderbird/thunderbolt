@@ -42,18 +42,20 @@ export type AdminErrorCode =
   | 'MEMBER_NOT_FOUND'
   | 'MEMBER_ROLE_NOT_FOUND'
   | 'MEMBER_LINK_NOT_FOUND'
-  | 'MEMBER_HAS_ACCESS'
+  | 'MEMBER_IDP_MANAGED'
   | 'MEMBER_SUSPENDED_BY_IDP'
   | 'BLOCK_SELF'
   | 'LAST_ADMIN'
   | 'DETACH_SELF'
   | 'PURGE_SELF'
   | 'FIELD_MANAGED_BY_IDP'
+  | 'MEMBER_EMAIL_TAKEN'
   | 'LINK_NOT_DETACHABLE'
   | 'LINK_SOURCE_ACTIVE'
   | 'LINK_SOURCE_SUSPENDED'
   // Groups
   | 'GROUP_NOT_FOUND'
+  | 'SCIM_GROUP_NOT_FOUND'
   | 'GROUP_NAME_TAKEN'
   | 'GROUP_MANAGED_BY_IDP'
   // Connections
@@ -82,17 +84,44 @@ export type AdminErrorCode =
   | 'SSO_MODE_REQUIRED'
   | 'ALREADY_MEMBER'
   | 'INVITATION_NOT_FOUND'
+  | 'INVITATION_MEMBER_UNAVAILABLE'
   | 'LINK_REVIEW_NOT_FOUND'
   | 'LINK_REVIEW_RESOLVED'
   | 'LINK_REVIEW_SELF'
   | 'LINK_REVIEW_RECORD_EXISTS'
   | 'WAITLIST_REQUEST_NOT_FOUND'
+  | 'WAITLIST_REQUEST_NOT_PENDING'
   | 'WAITLIST_APPROVAL_EMAIL_FAILED'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
   // Admin API keys
   | 'PASS_REQUIRED'
   | 'API_KEY_NOT_FOUND'
+  // Org resources
+  | 'ORG_URL_INVALID'
+  | 'ORG_SECRET_URL_CHANGED'
+  | 'ORG_INVALID_REQUEST'
+  | 'ORG_SECRET_INVALID'
+  | 'ORG_SKILL_NAME_TAKEN'
+  | 'ORG_SKILL_NAME_RESERVED'
+  | 'ORG_SKILL_NOT_FOUND'
+  | 'ORG_GRANT_EXISTS'
+  | 'ORG_URL_BLOCKED'
+  | 'ORG_AGENT_NOT_FOUND'
+  | 'ORG_AGENT_NAME_REQUIRED'
+  | 'ORG_AGENT_UNREACHABLE'
+  | 'ORG_AGENT_TIMEOUT'
+  | 'ORG_AGENT_NOT_ACP'
+  | 'ORG_AGENT_AUTH_REQUIRED'
+  | 'ORG_AGENT_CHANGED'
+  | 'ORG_CONNECTION_NOT_FOUND'
+  | 'ORG_MCP_SERVER_NOT_FOUND'
+  | 'ORG_SECRET_REQUIRED'
+  | 'ORG_MODEL_NOT_FOUND'
+  | 'ORG_CONNECTION_DISABLED'
+  | 'ORG_MODEL_TAKEN'
+  | 'ORG_MODEL_CONNECTION_DISABLED'
+  | 'ORG_MODEL_PRICE_REQUIRED'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in
@@ -176,9 +205,9 @@ export type AdminMember = {
 /** A role change that can take admin away also answers with a break-glass warning. */
 export type AdminMemberWithWarning = AdminMember & BreakGlassWarning
 
-export type ListMembersQuery = PageQuery & { q?: string }
+export type ListMembersQuery = PageQuery & { q?: string; role?: 'admin' }
 
-export type UpdateMemberBody = { name: string }
+export type UpdateMemberBody = { name?: string; email?: string }
 
 export type BlockMemberBody = { reason?: string }
 
@@ -344,11 +373,32 @@ export const scimBasePath = '/api/auth/scim/v2'
 
 // Invitations and domains
 
-export type InvitationStatus = 'pending' | 'accepted' | 'revoked'
+/** `in_review`: the person joined another way that can't vouch for the address, and an admin decides. */
+export type InvitationStatus = 'pending' | 'in_review' | 'accepted' | 'revoked'
+
+export type InvitationHoldReason = 'email_unverified' | 'domain_claimed_elsewhere' | 'domain_unclaimed'
 
 export type Invitation = {
   id: string
   email: string
+  /**
+   * Why it waits in review: the provider didn't confirm the address (`email_unverified`), another
+   * connection claims its domain (`domain_claimed_elsewhere`), or the connection, which has SCIM,
+   * doesn't claim it (`domain_unclaimed`). Null unless it was held.
+   */
+  heldReason: InvitationHoldReason | null
+  /** Who joined while it was pending, and how: set when it is held for review, and kept once it is applied or dismissed. */
+  joined: {
+    userId: string
+    name: string
+    email: string
+    via: MembershipSourceKind
+    connection: { id: string; name: string } | null
+  } | null
+  /** The name the person gets on acceptance when they have none. */
+  name: string | null
+  /** The local groups accepting adds them to. A group deleted since is gone from the list. */
+  groups: { id: string; name: string }[]
   status: InvitationStatus
   expiresAt: Timestamp
   idpOverride: boolean
@@ -356,16 +406,25 @@ export type Invitation = {
   createdAt: Timestamp
 }
 
-/** `expired` keeps only the invitations past (`true`) or before (`false`) their expiry. */
+/**
+ * `q` matches part of the email or name; `expired` keeps only the invitations past (`true`) or
+ * before (`false`) their expiry.
+ */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
-export type WaitlistStatus = 'pending' | 'approved'
+export type WaitlistStatus = 'pending' | 'approved' | 'removed'
 
 export type WaitlistRequest = { id: string; email: string; status: WaitlistStatus; createdAt: Timestamp }
 
 export type ListWaitlistQuery = PageQuery & { q?: string }
 
-export type CreateInvitationBody = { email: string; idpOverride?: boolean }
+export type CreateInvitationBody = {
+  email: string
+  idpOverride?: boolean
+  name?: string
+  /** Local groups of the org; any other id is refused with `GROUP_NOT_FOUND`. */
+  groupIds?: string[]
+}
 
 /** Why the last verification check failed. */
 export type DomainCheckError = 'TXT_RECORD_NOT_FOUND' | 'TXT_RECORD_MISMATCH' | 'DNS_LOOKUP_FAILED'
@@ -470,7 +529,9 @@ export const auditActions = [
   'invitation.accepted',
   'invitation.revoked',
   'invitation.override_used',
+  'invitation.held_for_review',
   'waitlist.approved',
+  'waitlist.removed',
   'domain.added',
   'domain.verified',
   'domain.removed',
@@ -504,6 +565,28 @@ export const auditActions = [
   'scim.request',
   // A user's own connections; changes that happen only on the device are client-reported
   ...connectionEventActions,
+  // Org resources
+  'org_policy.updated',
+  'org_connection.created',
+  'org_connection.updated',
+  'org_connection.deleted',
+  'org_connection.restored',
+  'org_connection.imported',
+  'org_mcp_server.created',
+  'org_mcp_server.updated',
+  'org_mcp_server.deleted',
+  'org_model.created',
+  'org_model.updated',
+  'org_model.deleted',
+  'org_skill.created',
+  'org_skill.updated',
+  'org_skill.deleted',
+  'org_agent.created',
+  'org_agent.updated',
+  'org_agent.deleted',
+  'org_resource_grant.created',
+  'org_resource_grant.deleted',
+  'org_resource.access_denied',
   // Audit administration
   'audit.read_bulk',
   'audit.exported',

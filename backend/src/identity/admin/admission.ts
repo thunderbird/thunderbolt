@@ -3,8 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { identityConnection, invitation, orgDomain } from '@/db/schema'
-import { and, asc, desc, eq, gt, ilike, lte } from 'drizzle-orm'
+import { identityConnection, invitation, invitationLocalGroup, localGroup, orgDomain, user } from '@/db/schema'
+import { and, asc, desc, eq, gt, ilike, inArray, lte, or } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { type DomainCheckError, verificationRecordName, verificationRecordValue } from '../domains'
 import { escapeLike } from './escape-like'
@@ -15,23 +15,87 @@ export type InvitationStatus = (typeof invitation.$inferSelect)['status']
 export type InvitationView = {
   id: string
   email: string
+  name: string | null
+  groups: { id: string; name: string }[]
   status: InvitationStatus
   expiresAt: Date
   idpOverride: boolean
   invitedBy: string | null
   createdAt: Date
+  /** Why it waits in review, while it does. */
+  heldReason: (typeof invitation.$inferSelect)['heldReason']
+  /** Who joined while it was pending, and how: set while it waits in review. Null once they're gone. */
+  joined: {
+    userId: string
+    name: string
+    email: string
+    via: NonNullable<(typeof invitation.$inferSelect)['joinedVia']>
+    connection: { id: string; name: string } | null
+  } | null
 }
 
-/** An invitation row as an admin sees it: never its token hash. */
-export const toInvitationView = (row: typeof invitation.$inferSelect): InvitationView => ({
-  id: row.id,
-  email: row.email,
-  status: row.status,
-  expiresAt: row.expiresAt,
-  idpOverride: row.idpOverride,
-  invitedBy: row.invitedBy,
-  createdAt: row.createdAt,
-})
+/** Invitation rows as an admin sees them, never with their token hash, with their groups by name. */
+export const toInvitationViews = async (
+  database: QueryableDatabase,
+  rows: (typeof invitation.$inferSelect)[],
+): Promise<InvitationView[]> => {
+  const groups =
+    rows.length === 0
+      ? []
+      : await database
+          .select({ invitationId: invitationLocalGroup.invitationId, id: localGroup.id, name: localGroup.name })
+          .from(invitationLocalGroup)
+          .innerJoin(localGroup, eq(localGroup.id, invitationLocalGroup.localGroupId))
+          .where(
+            inArray(
+              invitationLocalGroup.invitationId,
+              rows.map((row) => row.id),
+            ),
+          )
+          .orderBy(asc(localGroup.name), asc(localGroup.id))
+  const joinedIds = rows.flatMap((row) => (row.joinedUserId ? [row.joinedUserId] : []))
+  const connectionIds = rows.flatMap((row) => (row.joinedConnectionId ? [row.joinedConnectionId] : []))
+  const [joinedUsers, joinedConnections] = await Promise.all([
+    joinedIds.length === 0
+      ? []
+      : database
+          .select({ id: user.id, name: user.name, email: user.email })
+          .from(user)
+          .where(inArray(user.id, joinedIds)),
+    connectionIds.length === 0
+      ? []
+      : database
+          .select({ id: identityConnection.id, name: identityConnection.name })
+          .from(identityConnection)
+          .where(inArray(identityConnection.id, connectionIds)),
+  ])
+  const joinedOf = (row: typeof invitation.$inferSelect): InvitationView['joined'] => {
+    const joinedUser = joinedUsers.find((candidate) => candidate.id === row.joinedUserId)
+    if (!joinedUser || !row.joinedVia) {
+      return null
+    }
+    return {
+      userId: joinedUser.id,
+      name: joinedUser.name,
+      email: joinedUser.email,
+      via: row.joinedVia,
+      connection: joinedConnections.find((connection) => connection.id === row.joinedConnectionId) ?? null,
+    }
+  }
+  return rows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    groups: groups.filter((group) => group.invitationId === row.id).map(({ id, name }) => ({ id, name })),
+    status: row.status,
+    expiresAt: row.expiresAt,
+    idpOverride: row.idpOverride,
+    invitedBy: row.invitedBy,
+    createdAt: row.createdAt,
+    heldReason: row.heldReason,
+    joined: joinedOf(row),
+  }))
+}
 
 /** Invitations past their expiry (`true`), before it (`false`), or either (`undefined`). */
 const expiryFilter = (expired: boolean | undefined) => {
@@ -44,7 +108,7 @@ const expiryFilter = (expired: boolean | undefined) => {
 
 /**
  * The org's invitations in one status, newest first, one page at a time. `q` matches part of the
- * email; `expired` keeps only the ones past (`true`) or before (`false`) their expiry.
+ * email or the name; `expired` keeps only the ones past (`true`) or before (`false`) their expiry.
  */
 export const listInvitations = async (
   database: QueryableDatabase,
@@ -63,7 +127,7 @@ export const listInvitations = async (
       and(
         eq(invitation.orgId, getCurrentOrganizationId()),
         eq(invitation.status, status),
-        q ? ilike(invitation.email, `%${escapeLike(q)}%`) : undefined,
+        q ? or(ilike(invitation.email, `%${escapeLike(q)}%`), ilike(invitation.name, `%${escapeLike(q)}%`)) : undefined,
         expiryFilter(expired),
         after ? beforeTimestampCursor(invitation.createdAt, invitation.id, after) : undefined,
       ),
@@ -71,7 +135,13 @@ export const listInvitations = async (
     .orderBy(desc(invitation.createdAt), desc(invitation.id))
     .limit(limit + 1)
   const page = toPage(rows, limit, (row) => [row.cursorAt, row.invitation.id])
-  return { items: page.items.map((row) => toInvitationView(row.invitation)), nextCursor: page.nextCursor }
+  return {
+    items: await toInvitationViews(
+      database,
+      page.items.map((row) => row.invitation),
+    ),
+    nextCursor: page.nextCursor,
+  }
 }
 
 export type DomainView = {

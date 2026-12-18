@@ -11,6 +11,7 @@ import { createApp } from '@/index'
 import { auditEvent } from '@/db/schema'
 import { createInferenceRoutes } from '@/inference/routes'
 import { getSharedIsolatedTestDb } from '@/test-utils/db'
+import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test'
 import { eq } from 'drizzle-orm'
@@ -270,6 +271,7 @@ describe('API key authentication', () => {
     process.env.CLI_DEVICE_REGISTRATION_ENABLED = 'true'
     clearSettingsCache()
     harness = await createTestApp()
+    await seedManagedModels(harness.db)
   })
 
   afterEach(async () => {

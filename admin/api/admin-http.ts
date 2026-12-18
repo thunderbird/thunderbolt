@@ -2,6 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import type { QueryClient } from '@tanstack/react-query'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { appVersionHeader } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
@@ -14,6 +15,7 @@ import {
   type RequestOptions,
 } from '@/lib/http'
 import type { AdminPassSource } from './admin-pass'
+import { adminQueryKeys } from './query-keys'
 
 /** Why the admin server couldn't answer: there is none, it's unreachable, or the browser blocks it. */
 export type AdminServerProblem = 'not_configured' | 'unreachable' | 'local_network_access_denied'
@@ -28,6 +30,18 @@ export class AdminServerUnavailableError extends Error {
     this.name = 'AdminServerUnavailableError'
   }
 }
+
+/**
+ * The retry rule for admin reads: an admin server that never answered doesn't heal in seconds, and
+ * the list's error state offers Try again, so it isn't retried; other failures get TanStack's
+ * default of 3 retries.
+ */
+export const retryAdminQuery = (failureCount: number, error: Error) =>
+  !(error instanceof AdminServerUnavailableError) && failureCount < 3
+
+/** Applies the retry rule to every admin read (all keys start with `['admin']`) on this client. */
+export const setAdminQueryDefaults = (queryClient: QueryClient) =>
+  queryClient.setQueryDefaults(adminQueryKeys.all, { retry: retryAdminQuery })
 
 /**
  * Whether Chrome's Local Network Access permission is blocked for this site: a public page calling
@@ -54,6 +68,61 @@ type AdminHttpOptions = {
 type Method = keyof HttpClient
 
 /**
+ * How long an admin read waits for an answer before the server counts as unreachable. A healthy
+ * admin server answers in well under a second, so 20 s allows a slow query without leaving a
+ * dropped connection (VPN off) on the skeleton for the browser's own minute-plus timeout. Writes
+ * have none: aborting one mid-flight can leave it applied while the screen says it failed.
+ */
+export const adminReadTimeoutMs = 20_000
+
+/** A deadline of `ms` (none when undefined) joined with the caller's `signal`; `clear` stops the timer. */
+const startDeadline = (ms: number | undefined, signal: AbortSignal | undefined) => {
+  if (!ms) {
+    return { signal, clear: () => {}, timed: false }
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), ms)
+  return {
+    signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+    clear: () => clearTimeout(timer),
+    timed: true,
+  }
+}
+
+/**
+ * The deadline covers the body too: the timer stops only once the body is read, cancelled or fails,
+ * and an expiry mid-body surfaces through `mapError` like one before the headers.
+ */
+const keepDeadlineUntilBodyRead = (response: Response, clear: () => void, mapError: (error: unknown) => unknown) => {
+  if (!response.body) {
+    clear()
+    return response
+  }
+  const reader = response.body.getReader()
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          clear()
+          controller.close()
+          return
+        }
+        controller.enqueue(chunk.value)
+      } catch (error) {
+        clear()
+        controller.error(mapError(error))
+      }
+    },
+    cancel(reason) {
+      clear()
+      return reader.cancel(reason)
+    },
+  })
+  return new Response(body, response)
+}
+
+/**
  * An `HttpClient` for the admin server at `adminApiUrl`, taking paths relative to it. It is its own
  * client, not the app's: a request carries the admin pass, `X-App-Version` and `X-App-Language`,
  * and nothing else of the app's session (no cookie, no app token, no device headers), wherever
@@ -74,9 +143,25 @@ export const createAdminHttpClient = (
       'X-App-Language': getActiveLocale(),
       Authorization: `Bearer ${pass}`,
     }
+    const deadline = startDeadline(
+      options.timeout ?? (method === 'get' ? adminReadTimeoutMs : undefined),
+      options.signal,
+    )
+    // The client's own timeout aborts with a TimeoutError; a caller's cancellation does not.
+    const asUnreachable = (error: unknown) =>
+      error instanceof DOMException && error.name === 'TimeoutError' && !options.signal?.aborted
+        ? new AdminServerUnavailableError('unreachable', { cause: error })
+        : error
     try {
-      return await admin[method](path, { ...options, headers })
+      const response = await admin[method](path, { ...options, headers, timeout: undefined, signal: deadline.signal })
+      // A write has no deadline to keep, and a 204 has no body to re-wrap.
+      return deadline.timed ? keepDeadlineUntilBodyRead(response, deadline.clear, asUnreachable) : response
     } catch (error) {
+      deadline.clear()
+      const unreachable = asUnreachable(error)
+      if (unreachable !== error) {
+        throw unreachable
+      }
       if (error instanceof Error && isFetchNetworkError(error)) {
         const problem = (await localNetworkAccessDenied()) ? 'local_network_access_denied' : 'unreachable'
         throw new AdminServerUnavailableError(problem, { cause: error })

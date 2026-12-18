@@ -17,6 +17,7 @@ import type { AdminConnection, OrgDomain } from '@shared/admin-api'
 import { useConnections } from '../../api/use-connections'
 import { AdminPage } from '../../components/admin-page'
 import { InlineError } from '../../components/inline-error'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { StatusBadge } from '../../components/status-badge'
@@ -222,8 +223,17 @@ export const SignInMethodsPage = () => {
     if (connections.isPending || domains.isPending) {
       return <ListSkeleton />
     }
-    if (connections.error || domains.error) {
-      return <InlineError error={connections.error ?? domains.error} />
+    const unloaded = [connections, domains].find((list) => list.error && !list.data)
+    if (unloaded) {
+      return (
+        <ListErrorState
+          error={unloaded.error}
+          onRetry={() => {
+            void connections.refetch()
+            void domains.refetch()
+          }}
+        />
+      )
     }
     if (methods.length === 0) {
       return (
@@ -297,6 +307,7 @@ export const SignInMethodsPage = () => {
         panel={panel()}
         onClose={page.close}
       >
+        {connections.data && domains.data && <InlineError error={connections.error ?? domains.error} />}
         {body()}
       </AdminPage>
       {retiringScim && <RetireScimDialog connection={retiringScim} onClose={() => setRetiringScim(null)} />}

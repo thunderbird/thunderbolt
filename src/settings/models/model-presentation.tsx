@@ -9,6 +9,7 @@ import { SiAnthropic } from '@icons-pack/react-simple-icons'
 import { Server } from 'lucide-react'
 
 import openAiLogoSrc from '@/assets/openai.svg'
+import { providerCatalog } from '@/providers/catalog'
 import { AppLogo } from '@/components/app-logo'
 import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { IconTile } from '@/components/settings/icon-tile'
@@ -24,11 +25,11 @@ export const customProviderLabel = msg`Custom`
 // two are resolved by `getProviderLabel`; any other new provider must be added
 // here or `getProviderLabel` fails to compile.
 const providerBrandNames: Record<Exclude<Model['provider'], 'thunderbolt' | 'custom'>, string> = {
-  tinfoil: 'Tinfoil',
-  otari: 'Otari',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-  anthropic: 'Anthropic',
+  tinfoil: providerCatalog.tinfoil.name,
+  otari: providerCatalog.otari.name,
+  openai: providerCatalog.openai.name,
+  openrouter: providerCatalog.openrouter.name,
+  anthropic: providerCatalog.anthropic.name,
 }
 
 /** Every provider, in provider-picker menu order: managed models first, custom last. */
@@ -56,18 +57,14 @@ export const getProviderLabel = (i18n: I18n, provider: Model['provider'], appNam
   return providerBrandNames[provider]
 }
 
+type PresentedModel = Pick<Model, 'provider' | 'isSystem'>
+
 /** System-managed Tinfoil is a Thunderbolt product; Tinfoil is only its transport. */
-const isThunderboltManagedModel = (model: Pick<Model, 'provider' | 'isSystem'>): boolean =>
+const isThunderboltManagedModel = (model: PresentedModel): boolean =>
   model.provider === 'thunderbolt' || (model.provider === 'tinfoil' && model.isSystem === 1)
 
 /** Provider mark shared by compact model selectors and settings icon tiles. */
-export const ModelProviderIcon = ({
-  model,
-  className,
-}: {
-  model: Pick<Model, 'provider' | 'isSystem'>
-  className?: string
-}) => {
+export const ModelProviderIcon = ({ model, className }: { model: PresentedModel; className?: string }) => {
   if (isThunderboltManagedModel(model)) {
     return <AppLogo size={20} alt="" className={className} />
   }
@@ -90,14 +87,14 @@ export const ModelProviderIcon = ({
 }
 
 /** Provider logo in the standard settings icon tile (Thunderbolt-branded for managed models). */
-export const ModelProviderIconTile = ({ model }: { model: Pick<Model, 'provider' | 'isSystem'> }) => (
+export const ModelProviderIconTile = ({ model }: { model: PresentedModel }) => (
   <IconTile>
     <ModelProviderIcon model={model} />
   </IconTile>
 )
 
 /** Compact, labeled mark that distinguishes otherwise identically named models. */
-export const ModelProviderMark = ({ model }: { model: Pick<Model, 'provider' | 'isSystem' | 'connectionName'> }) => {
+export const ModelProviderMark = ({ model }: { model: PresentedModel & Pick<Model, 'connectionName'> }) => {
   const { i18n } = useLingui()
   const appName = useAppName()
   const label = getProviderDisplay(i18n, model, appName)
@@ -117,7 +114,7 @@ export const ModelProviderMark = ({ model }: { model: Pick<Model, 'provider' | '
  */
 export const getProviderDisplay = (
   i18n: I18n,
-  model: Pick<Model, 'provider' | 'isSystem' | 'connectionName'>,
+  model: PresentedModel & Pick<Model, 'connectionName'>,
   appName: string,
 ): string => {
   const provider = getProviderLabel(i18n, isThunderboltManagedModel(model) ? 'thunderbolt' : model.provider, appName)

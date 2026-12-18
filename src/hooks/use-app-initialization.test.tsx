@@ -607,6 +607,18 @@ describe('resolveInitialSyncStep', () => {
     expect(initialSyncOutcome).toBe('skipped_returning')
     expect(initialSyncCompleted).toBe(false)
   })
+
+  test('on the skip path syncSettled reports the background sync once it finishes', async () => {
+    expect(await (await resolveInitialSyncStep(makeGate('synced'), true)).syncSettled).toBe(true)
+    expect(await (await resolveInitialSyncStep(makeGate('timed_out'), true)).syncSettled).toBe(false)
+    const failing = { waitForInitialSync: async (): Promise<InitialSyncOutcome> => Promise.reject(new Error('boom')) }
+    expect(await (await resolveInitialSyncStep(failing, true)).syncSettled).toBe(false)
+  })
+
+  test('off the skip path syncSettled matches initialSyncCompleted', async () => {
+    const result = await resolveInitialSyncStep(makeGate('disabled'), false)
+    expect(await result.syncSettled).toBe(result.initialSyncCompleted)
+  })
 })
 
 describe('waitForDatabaseReady', () => {

@@ -10,10 +10,17 @@ type RpcRequest = {
   params?: { name?: string; arguments?: { message?: string } }
 }
 
-/** Minimal Streamable HTTP MCP server for the browser-to-proxy tool round trip. */
-export const createFakeMcpServer = (port: number) =>
+/**
+ * Minimal Streamable HTTP MCP server for the browser-to-proxy tool round trip. With `requiredBearer`
+ * it answers 401 to any request without `Authorization: Bearer <requiredBearer>`.
+ */
+export const createFakeMcpServer = (port: number, { requiredBearer }: { requiredBearer?: string } = {}) =>
   new Promise<ReturnType<typeof createServer>>((resolve) => {
     const server = createServer(async (request, response) => {
+      if (requiredBearer && request.headers.authorization !== `Bearer ${requiredBearer}`) {
+        response.writeHead(401).end()
+        return
+      }
       if (request.method !== 'POST' || request.url !== '/mcp') {
         response.writeHead(405).end()
         return

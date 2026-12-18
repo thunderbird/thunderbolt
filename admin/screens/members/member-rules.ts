@@ -29,6 +29,9 @@ export const canSignInWithoutIdp = (member: AdminMember) => member.access.allowe
 /** Whether an IdP mirrors the member's name, so it would overwrite an edit. */
 export const isNameIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('name') ?? false
 
+/** Whether an IdP mirrors the member's email, so it would overwrite an edit. */
+export const isEmailIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('email') ?? false
+
 /** Whether the member can be blocked: anyone but yourself. */
 export const getBlockState = (member: AdminMember, selfId: string | null): Availability =>
   member.userId === selfId ? unavailable(msg`You can't block yourself.`) : available
@@ -59,21 +62,33 @@ export const getDetachState = (
 }
 
 /**
- * Permanent deletion, for a member who has lost access. Null while they have access: the action
- * isn't offered at all. An IdP that only suspended them can still reactivate them.
+ * Permanent deletion: offered for anyone but yourself. Disabled while an identity provider could
+ * bring them back: it still vouches for them, or only suspended them and can reactivate them.
  */
-export const getPurgeState = (member: AdminMember, connectionStatusById: ConnectionStatusById): Availability | null => {
-  if (member.access.allowed) {
+export const getPurgeState = (
+  member: AdminMember,
+  selfId: string | null,
+  connectionStatusById: ConnectionStatusById,
+): Availability | null => {
+  if (member.userId === selfId) {
     return null
   }
-  const suspendedByIdp = member.sources.some(
-    (source) =>
-      source.kind === 'scim' &&
-      source.status === 'suspended' &&
-      source.connection !== null &&
-      (connectionStatusById.get(source.connection.id) ?? 'active') === 'active',
-  )
-  return suspendedByIdp
+  const scimSourceIs = (status: MemberSource['status']) =>
+    member.sources.some(
+      (source) =>
+        source.kind === 'scim' &&
+        source.status === status &&
+        source.connection !== null &&
+        (connectionStatusById.get(source.connection.id) ?? 'active') === 'active',
+    )
+  const stillVouches = unavailable(msg`The identity provider still vouches for them. Remove them there first.`)
+  if (scimSourceIs('active')) {
+    return stillVouches
+  }
+  if (member.access.allowed) {
+    return member.idpManaged ? stillVouches : available
+  }
+  return scimSourceIs('suspended')
     ? unavailable(msg`The identity provider can reactivate them. Delete the user there first.`)
     : available
 }

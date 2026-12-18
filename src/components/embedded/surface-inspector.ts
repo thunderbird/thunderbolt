@@ -23,10 +23,14 @@ export type EspTrafficEntry = {
   message: unknown
 }
 
-/** What the panel receives: an entry plus the order it was published in, so a replay and the live feed can be merged. */
-export type EspTrafficRecord = EspTrafficEntry & { seq: number }
+/**
+ * What the panel receives: an entry plus the order it was published in, and which load of the app published
+ * it. A reload restarts `seq`, so `seq` alone would let the panel mistake a new load's messages for old ones.
+ */
+export type EspTrafficRecord = EspTrafficEntry & { seq: number; pageLoad: string }
 
 let sequence = 0
+const pageLoad = crypto.randomUUID()
 
 /** A JSON copy of `value` with long strings cut, or null when it cannot be serialized. */
 const boundedCopy = (value: unknown): unknown => {
@@ -55,7 +59,7 @@ export const inspectEspTraffic = (entry: EspTrafficEntry) => {
   if (!import.meta.env.DEV || typeof window === 'undefined') {
     return
   }
-  const record: EspTrafficRecord = { ...entry, seq: ++sequence, message: boundedCopy(entry.message) }
+  const record: EspTrafficRecord = { ...entry, seq: ++sequence, pageLoad, message: boundedCopy(entry.message) }
   const buffer = ((window as unknown as Record<string, unknown>)[inspectorBufferKey] ??= []) as EspTrafficRecord[]
   buffer.push(record)
   if (buffer.length > inspectorBufferSize) {

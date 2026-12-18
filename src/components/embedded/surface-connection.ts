@@ -55,6 +55,8 @@ import {
 } from '@shared/embedded-surface-protocol'
 import { isRecord } from '@shared/lib/is-record'
 
+import { inspectEspTraffic } from './surface-inspector'
+
 /** Callbacks a transport delivers to. */
 export type SurfaceTransportListener = {
   /** An inbound payload from an already-authenticated sender. Unparsed. */
@@ -262,11 +264,16 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
 
   const send = (message: EspMessage) => {
     if (!lifetime.signal.aborted) {
+      inspect('host→guest', message)
       transport.send(message)
     }
   }
 
   const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId } as const
+
+  /** Feeds the dev-only devtools extension. Only traffic of this session is shown, so nothing unauthenticated is. */
+  const inspect = (direction: 'host→guest' | 'guest→host', message: unknown) =>
+    inspectEspTraffic({ direction, sessionId, surface: guest?.surface ?? null, at: Date.now(), message })
 
   const reply = (id: EspRequestId, result: unknown) => send({ ...envelope, id, result })
 
@@ -453,6 +460,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     if (!message) {
       return
     }
+    inspect('guest→host', data)
 
     switch (message.kind) {
       case 'request':

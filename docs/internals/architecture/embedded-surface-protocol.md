@@ -7,17 +7,17 @@ Throughout this page, **document** means the web page loaded in a surface, in th
 the artifact's HTML inside its sandbox, or the page in the desktop browser webview. It never means a file or a user's
 document. Each load of a page is a new document, so a navigation or reload ends one document and starts the next.
 
-**Status:** the RPC core has one caller, the artifact harness (`src/artifacts/connection.ts`). Browser pages come next
-and bring their own transport. The WebMCP tool layer described under [Tools](#tools) is not in the tree: it
+**Status:** the RPC core has two callers: the artifact harness (`src/artifacts/connection.ts`) and native browser
+pages (`src/browser/native-connection.ts`), each with its own transport. The WebMCP tool layer described under [Tools](#tools) is not in the tree: it
 depended on the WebMCP tool API, which the unified-pages work retired, and returns with whatever surface needs it.
 
 ## Where the code lives
 
-| Layer           | File                                            | Owns                                                                                          |
-| --------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Wire format     | `shared/embedded-surface-protocol.ts`           | Envelope, classification, handshake schema, capabilities, error codes, deadlines, size limits |
-| Host connection | `src/components/embedded/surface-connection.ts` | Handshake and version negotiation, session checks, correlation, dispatch, teardown            |
-| Transport       | One per surface                                 | Moving bytes and authenticating the sender. Artifacts: `src/artifacts/transport.ts`           |
+| Layer           | File                                            | Owns                                                                                                                                 |
+| --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Wire format     | `shared/embedded-surface-protocol.ts`           | Envelope, classification, handshake schema, capabilities, error codes, deadlines, size limits                                        |
+| Host connection | `src/components/embedded/surface-connection.ts` | Handshake and version negotiation, session checks, correlation, dispatch, teardown                                                   |
+| Transport       | One per surface                                 | Moving bytes and authenticating the sender. Artifacts: `src/artifacts/transport.ts`; native pages: `src/browser/native-transport.ts` |
 
 The connection never branches on which surface it is talking to. Anything that differs between surfaces belongs in the
 transport. The wire module imports `zod` at runtime, so only frontend and guest code may import it. The backend must not,
@@ -135,6 +135,34 @@ method of its own, `ui/notifications/size-changed` (`{ height }`), and its host 
 page-driver methods. Neither belongs to the core: a browser page has no frame to size, and `page/*` is the driver's
 vocabulary. The details, including how verification and the frame read the handshake, are in
 [artifacts.md](artifacts.md#the-harness-protocol).
+
+## The native browser page surface
+
+A native page (desktop webview, mobile webview) cannot send anything back: `page-driver.js` is evaluated into it by
+the privileged adapter and grants the page no IPC, no message channel and no listener the page could post to. That
+guarantee stays. So `createNativeTransport` makes the **TypeScript adapter the guest**: it opens the session with
+`ui/initialize` (surface `browser`, no capabilities), and answers each host `page/*` request by relaying it to a
+`NativePageRelay`. The desktop relay (`src/browser/native-relay.ts`) calls the Tauri commands that evaluate the
+driver; the mobile relay (`src/pages/adapters/mobile-relay.ts`) calls the pages plugin. Rust and the plugin hold the
+only expressions that ever run in the page.
+
+There is no sender to authenticate, because both ends are the app's own process and nothing the page writes reaches
+the transport. A relay failure becomes an `internalError` reply carrying its message; a method outside `page/*` is
+`methodNotFound`.
+
+Action tickets keep working because every relayed request gets an `AbortSignal`. `page/action` hands it to
+`invokeBrowserAction`, which holds the native input ticket. Stop aborts the caller's signal, which aborts the relay
+and revokes queued input while the caller is told at once; replacing the document closes the connection, which
+aborts every relay still running. A new document needs a new connection. The host deadline
+(`nativePageDeadlineMs`) is above `espDeadlinesMs.dom` because native work has budgets of its own.
+
+## Inspecting traffic
+
+In a dev build the connection records every message of its session, in both directions, in
+`src/components/embedded/surface-inspector.ts`. The tap is gated on `import.meta.env.DEV`, so a release build drops
+it. The last 500 messages sit in `window.__thunderboltEspTraffic`, and the Firefox and Chrome panel in
+[`devtools-extension/`](../../../devtools-extension/README.md) polls that buffer with `inspectedWindow.eval`. Long
+strings are cut in the tap's copy, and only authenticated, own-session messages are recorded.
 
 ## Bounds
 

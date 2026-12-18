@@ -165,7 +165,6 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
           TAG_NAME: ${{ steps.tag.outputs.tag_name }}
           VERSION: ${{ steps.version.outputs.new_version }}
-          VERSION_TYPE: ${{ steps.version.outputs.version_type }}
         run: |
           # Decode the changelog
           CHANGELOG=$(echo "$CHANGELOG_B64" | base64 -d)
@@ -177,18 +176,8 @@ jobs:
               --title "Release $TAG_NAME" \
               --notes "## Release $TAG_NAME
 
-          **Warning:** This is an automated build and may be unstable. Use at your own risk.
-
-          - Version: $VERSION
-          - Version type: $VERSION_TYPE
-
           ## Changelog
-          $CHANGELOG
-
-          ### Platform Builds
-          - ✅ Desktop: Building via CI
-          - ✅ iOS: Building and deploying to TestFlight
-          - ✅ Android: Building and deploying to Play Store (Internal)" \
+          $CHANGELOG" \
               --draft \
               --prerelease
           else
@@ -199,11 +188,8 @@ jobs:
 
           This is a release candidate for $PLATFORM platform.
 
-          **Warning:** This is an automated build and may be unstable. Use at your own risk.
-
           - Version: $VERSION
           - Platform: $PLATFORM
-          - Version type: $VERSION_TYPE
 
           ## Changelog
           $CHANGELOG

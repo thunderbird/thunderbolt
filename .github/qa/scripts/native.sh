@@ -42,6 +42,8 @@
 #
 # iOS uses $QA_IOS_DEVICE (a simulator UDID) when it is set, and otherwise an iPhone 17 Pro Max on the newest iOS
 # runtime. Android boots the AVD qa-android (an emulator needs KVM, so CI only) and reverses the stack's ports.
+# Its boot asks adb every $QA_ADB_POLL_SECONDS (2) until the emulator is online, booted and has storage; tests shorten
+# it.
 
 # shellcheck disable=SC2154 # backend_url, fake_google_url and frontend_env come from the eval below
 set -euo pipefail
@@ -54,6 +56,7 @@ eval "$(sed -n '/^backend_url=/p; /^fake_google_url=/p; /^frontend_env=(/,/^)/p'
 fixtures=.github/qa/fixtures
 # c7's CI PowerSync service, which the backend hands to the app through POWERSYNC_URL.
 powersync=localhost:18081
+adb_poll=${QA_ADB_POLL_SECONDS:-2}
 stack_ports="$QA_BACKEND_PORT $QA_PROVIDER_PORT $QA_MCP_PORT $QA_GOOGLE_PORT ${powersync#*:}"
 android_abi=x86_64
 case $(uname -m) in arm64 | aarch64) android_abi=arm64-v8a ;; esac
@@ -330,12 +333,12 @@ device_android() {
       die "the emulator $(cat "$status")"
     fi
     grep -qxF "$serial" <<< "$(online_emulators)" && break
-    sleep 2
+    sleep "$adb_poll"
   done
   grep -qxF "$serial" <<< "$(online_emulators)" || die "no emulator came online"
   for _ in $(seq 180); do
     [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
-    sleep 2
+    sleep "$adb_poll"
   done
   [ "$(adb -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || die "the emulator did not boot"
   hide_error_dialogs "$serial"
@@ -346,7 +349,7 @@ device_android() {
   # mkdir and push fail.
   for _ in $(seq 90); do
     adb -s "$serial" shell test -d /sdcard/Android && break
-    sleep 2
+    sleep "$adb_poll"
   done
   adb -s "$serial" shell test -d /sdcard/Android || die "the emulator's /sdcard never mounted"
   adb -s "$serial" shell mkdir -p /sdcard/Download

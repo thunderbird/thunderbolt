@@ -29,9 +29,11 @@ import type { SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
 import type { RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import type { ChatInit, ChatOnFinishCallback } from 'ai'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
 import { useChatStore } from './chat-store'
+import { noModelPlaceholder } from '@/dal/models'
 import {
   createAgentRoutingFetch as createRoutingFetch,
   createChatInstance,
@@ -225,10 +227,12 @@ const exhaustTurnBudget = (budget: TurnBudget) => {
 }
 
 describe('createAgentRoutingFetch — connection status', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await setupTestDatabase()
     resetStore()
     hydrate()
   })
+  afterEach(teardownTestDatabase)
 
   afterEach(() => {
     resetStore()
@@ -267,6 +271,20 @@ describe('createAgentRoutingFetch — connection status', () => {
       expect(fetchModel).toHaveBeenCalledTimes(1)
     },
   )
+
+  it('refuses a chat held on a model this device no longer lists, sending nothing', async () => {
+    const fetchModel = mock(async () => new Response('ok'))
+    useChatStore.getState().updateSession(sessionId, { selectedModel: noModelPlaceholder })
+    const fetch = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch: fetchModel }),
+    })
+    await expect(fetch('https://backend.test', { body: '{}' })).rejects.toMatchObject({
+      name: 'ModelAccessError',
+      isRetryable: false,
+    })
+    expect(fetchModel).not.toHaveBeenCalled()
+  })
 
   it('rechecks model access after awaiting the adapter before sending credentials', async () => {
     const connected = Promise.withResolvers<AgentAdapter>()
@@ -621,7 +639,9 @@ describe('createAgentRoutingFetch — connection status', () => {
         isAgentActive,
         getChatReasoningEffort: async () => undefined,
         getOrConnectAdapter: async () => adapter,
-        getAllSkills: (async () => [{ name: 'weather', instruction: 'WEATHER_BODY', enabled: 1 }]) as never,
+        getAllSkills: (async () => [
+          { id: 'weather', name: 'weather', instruction: 'WEATHER_BODY', enabled: 1 },
+        ]) as never,
         getDb: (() => ({})) as never,
       })
       await fetch('https://x', {
@@ -1319,6 +1339,26 @@ describe('createChatInstance — retry policy', () => {
       errorLog.mockRestore()
     }
   })
+
+  it.each(['ORG_MODEL_UNAVAILABLE', 'ORG_MODEL_UPSTREAM_AUTH'])(
+    'never auto-regenerates an org model refused with %s',
+    async (code) => {
+      const errorLog = spyOn(console, 'error').mockImplementation(() => {})
+      const { finishWithError, regenerate } = createRetryHarness()
+
+      try {
+        await finishWithError(new Error(`502 ${JSON.stringify({ error: { code } })}`))
+        await getClock().runAllAsync()
+
+        const session = useChatStore.getState().sessions.get(sessionId)!
+        expect(session.retryCount).toBe(0)
+        expect(session.retriesExhausted).toBe(true)
+        expect(regenerate).not.toHaveBeenCalled()
+      } finally {
+        errorLog.mockRestore()
+      }
+    },
+  )
 
   it('never auto-regenerates a pi-ai flattened JSON 429', async () => {
     const errorLog = spyOn(console, 'error').mockImplementation(() => {})

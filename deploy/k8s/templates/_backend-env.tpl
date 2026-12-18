@@ -84,6 +84,18 @@ Usage:
     secretKeyRef:
       name: thunderbolt-secrets
       key: better-auth-secret
+- name: SECRETS_ENCRYPTION_KEY
+  valueFrom:
+    secretKeyRef:
+      name: thunderbolt-secrets
+      key: secrets-encryption-key
+{{- with .Values.backend.secretsDecryptionKeysBase64 }}
+- name: SECRETS_DECRYPTION_KEYS
+  valueFrom:
+    secretKeyRef:
+      name: thunderbolt-secrets
+      key: secrets-decryption-keys
+{{- end }}
 - name: BETTER_AUTH_URL
   value: {{ .Values.appUrl }}
 - name: APP_URL
@@ -140,6 +152,9 @@ Usage:
   value: {{ .Values.backend.env.rateLimitEnabled | quote }}
 - name: MIN_APP_VERSION
   value: {{ .Values.backend.env.minAppVersion | quote }}
+{{- /* Default true, read with hasKey: absent on an install upgraded with --reuse-values, and `default true` would rewrite an explicit "false". */}}
+- name: ORG_PRIVATE_MODEL_URLS_ENABLED
+  value: {{ ternary .Values.backend.env.orgPrivateModelUrlsEnabled "true" (hasKey .Values.backend.env "orgPrivateModelUrlsEnabled") | quote }}
 - name: CLI_DEVICE_REGISTRATION_ENABLED
   value: {{ .Values.backend.env.cliDeviceRegistrationEnabled | quote }}
 - name: THUNDERBOLT_INFERENCE_URL

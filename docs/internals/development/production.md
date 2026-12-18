@@ -23,7 +23,7 @@ The admin server for the org admin screens is a separate Render service.
 - Build: `bun install; bun run build`, which compiles `./server`. Start: `bun run start`. There is no pre-deploy command.
 - **Migrations run when the server starts.** `runMigrations` (`backend/src/index.ts`) applies pending Drizzle migrations to Postgres before the server takes traffic, unless `SKIP_MIGRATIONS=true`, which production doesn't set. A new release with a migration changes the schema the moment it starts.
 - Logs stream to Better Stack.
-- Environment, from the linked environment group `Production`: `ANTHROPIC_API_KEY`, `APP_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGINS`, `DATABASE_DRIVER`, `DATABASE_URL`, `E2EE_ENABLED`, `EXA_API_KEY`, `FIREWORKS_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MISTRAL_API_KEY`, `MONITORING_TOKEN`, `NODE_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TOKEN`, `PASSKEY_ANDROID_ORIGINS`, `PASSKEY_ENABLED`, `POSTHOG_API_KEY`, `POSTHOG_HOST`, `POWERSYNC_JWT_KID`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_TOKEN_EXPIRY_SECONDS`, `POWERSYNC_URL`, `RESEND_API_KEY`, `THUNDERBOLT_INFERENCE_API_KEY`, `THUNDERBOLT_INFERENCE_URL`, `TRUSTED_ORIGINS`, `TRUSTED_PROXY`, `WAITLIST_AUTO_APPROVE_DOMAINS`, `WEB_CONCURRENCY`.
+- Environment, from the linked environment group `Production`: `ANTHROPIC_API_KEY`, `APP_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGINS`, `DATABASE_DRIVER`, `DATABASE_URL`, `E2EE_ENABLED`, `EXA_API_KEY`, `FIREWORKS_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MISTRAL_API_KEY`, `MONITORING_TOKEN`, `NODE_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TOKEN`, `PASSKEY_ANDROID_ORIGINS`, `PASSKEY_ENABLED`, `POSTHOG_API_KEY`, `POSTHOG_HOST`, `POWERSYNC_JWT_KID`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_TOKEN_EXPIRY_SECONDS`, `POWERSYNC_URL`, `RESEND_API_KEY`, `SECRETS_ENCRYPTION_KEY`, `THUNDERBOLT_INFERENCE_API_KEY`, `THUNDERBOLT_INFERENCE_URL`, `TRUSTED_ORIGINS`, `TRUSTED_PROXY`, `WAITLIST_AUTO_APPROVE_DOMAINS`, `WEB_CONCURRENCY`.
 - Environment, set on the service itself: `ADMIN_API_URL`, `BOOTSTRAP_ADMIN_EMAILS`, `BUN_VERSION`, `CLI_DEVICE_REGISTRATION_ENABLED`, `CONFIDENTIAL_API_KEYS_ENABLED`, `DEBUG_TRANSCRIPT_INTAKE_ENABLED`, `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, `DEBUG_TRANSCRIPT_UPSTREAM_URL`, the four `INFERENCE_QUOTA_*` limits, `MIN_APP_VERSION`, `RESEND_MONITORING_API_KEY`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`.
 
 What each setting does is in [Configuration](../../self-hosting/configuration.md); `backend/src/config/settings.ts` is the source of truth.
@@ -44,7 +44,7 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 ### `powersync`
 
 - Runs the published PowerSync image at a fixed tag. The sync rules are baked into the image, so the tag is what decides which sync rules production runs.
-- **It changes only by hand:** edit the image tag in the service's settings, or use **Manual Deploy → Deploy latest reference**. This is the manual roll in the two-PR rule for synced tables ([PR flow for adding tables](../architecture/powersync-account-devices.md#pr-flow-for-adding-tables)).
+- **It changes only by hand:** edit the image tag in the service's settings, or use **Manual Deploy → Deploy latest reference**. Roll `beta-powersync` first and check sync on beta (see [Beta](#beta)), then roll this service. This is the manual roll in the two-PR rule for synced tables ([PR flow for adding tables](../architecture/powersync-account-devices.md#pr-flow-for-adding-tables)).
 - Environment: `PS_JWT_KEY_BASE64`, `PS_JWT_KID`, `PS_PG_URI`, `PS_STORAGE_URI`, `PS_SYNC_CONFIG_VERSION`.
 
 ### `thunderbolt-postgres`
@@ -52,6 +52,21 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 - Postgres 18, plan `2c-8g` (2 CPU, 8 GB), 15 GB storage with autoscaling on.
 - Point-in-time recovery and manual exports are on the database's **Recovery** page; restoring is under [Rolling back](#rolling-back). How far back recovery reaches, and when to take an extra export, is in the team's internal planning docs.
 - Render schedules routine maintenance (up to 5 minutes unavailable) and emails reminders; it can be rescheduled within a window.
+
+## Beta
+
+A `Beta` environment sits beside production, also in Ohio. It is a production-like place to check a release before it reaches production. Its PowerSync is rolled by hand, like production's, and a PowerSync change goes to beta first. Beta recorded Dec 18, 2026.
+
+| Service                     | What it serves                                                                 | Built from                                                                           | Deploys                  |
+| --------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------ |
+| `thunderbolt-beta-api`      | The beta API at `api-beta.thunderbolt.io`                                      | Same as `thunderbolt-cloud`                                                          | On every merge to `main` |
+| `thunderbolt-beta`          | The beta web app at `beta.thunderbolt.io`                                      | Same as `thunderbolt`                                                                | On every merge to `main` |
+| `beta-powersync`            | Beta sync                                                                      | The same `thunderbolt-powersync` image as production, pinned to the same version tag | By hand only             |
+| `thunderbolt-beta-postgres` | The beta database, which also holds PowerSync's storage in a separate database | Render managed Postgres, with logical replication enabled                            | n/a                      |
+
+- The beta API reads the linked environment group `Beta`. Its PowerSync variables are `POWERSYNC_URL`, `POWERSYNC_JWT_SECRET`, `POWERSYNC_JWT_KID` and `POWERSYNC_TOKEN_EXPIRY_SECONDS`.
+- `beta-powersync` has the same variables as production's `powersync`, set on the service: `PS_PG_URI`, `PS_STORAGE_URI`, `PS_JWT_KEY_BASE64`, `PS_JWT_KID` and `PS_SYNC_CONFIG_VERSION`.
+- Beta's PowerSync uses a dedicated replication user and a separate storage user and database, so rotating the default database credential never breaks sync.
 
 ## Rolling back
 

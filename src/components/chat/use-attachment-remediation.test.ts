@@ -2,11 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { buildAttachmentPart, getAttachments } from '@/lib/attachments'
 import { getClock } from '@/testing-library'
+import { seedConfigModels } from '@/test-utils/config-models'
 import type { ThunderboltUIMessage } from '@/types'
 
 import { nextRemediationTarget, useAttachmentRemediation } from './use-attachment-remediation'
@@ -19,6 +20,9 @@ const agentInstructionsTooLarge = JSON.stringify({
 
 /** Ollama's rejection of a request with tools, as the Pi engine flattens it. */
 const toolSupportRejection = '400: {"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools"}}'
+
+let restoreConfig = () => {}
+afterEach(() => restoreConfig())
 
 describe('useAttachmentRemediation', () => {
   test.each([
@@ -110,6 +114,7 @@ describe('useAttachmentRemediation', () => {
   })
 
   test('skips rendering a file as images for a model known not to read them', async () => {
+    restoreConfig = seedConfigModels()
     const regenerate = mock(() => {})
     const glm53 = { provider: 'tinfoil', model: 'glm-5-3', url: null, vendor: 'zhipu' } as const
     const { result, rerender } = renderHook(

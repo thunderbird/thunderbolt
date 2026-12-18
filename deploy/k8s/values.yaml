@@ -92,6 +92,12 @@ backend:
   # -- Base64-encoded Better Auth secret (REQUIRED — no safe default)
   # Generate with: echo -n "your-secret" | base64
   betterAuthSecretBase64: ""
+  # -- Base64-encoded SECRETS_ENCRYPTION_KEY (REQUIRED — no safe default). The key itself is
+  # base64 of 32 random bytes. Back it up with the database: without it, stored secrets are lost.
+  # Generate with: openssl rand -base64 32 | tr -d '\n' | base64
+  secretsEncryptionKeyBase64: ""
+  # -- Optional base64 of a comma-separated list of retired keys (same format), read only, for rotation
+  secretsDecryptionKeysBase64: ""
   env:
     authMode: oidc
     waitlistEnabled: "false"
@@ -108,6 +114,9 @@ backend:
     # -- CLI rollout order: docs/self-hosting/configuration.md#command-line-client-rollout.
     # -- Minimum compatible app semver.
     minAppVersion: ""
+    # -- Let an org admin point a model provider connection at a private-network address (RFC 1918, tailnet,
+    # IPv6 unique-local), over plain http there. Set "false" when admins are tenants, not operators.
+    orgPrivateModelUrlsEnabled: "true"
     # -- Server-owned CLI device registration gate.
     cliDeviceRegistrationEnabled: "false"
     # -- Thunderbolt inference gateway URL (plaintext; empty disables the provider)

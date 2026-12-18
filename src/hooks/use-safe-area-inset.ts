@@ -54,7 +54,7 @@ export const useSafeAreaInset = (deps: SafeAreaInsetDeps = defaultDeps) => {
     createCSSVars({ bottom: 0, top: 0 })
 
     if (deps.isTauri()) {
-      // On Android, overwrite with real insets once the native call resolves.
+      // A null response keeps the CSS defaults. On Android 15+ the WebView already sits inside the system bars.
       ;(async () => {
         try {
           const insets = await deps.getInsets()

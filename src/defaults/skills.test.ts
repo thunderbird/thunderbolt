@@ -15,6 +15,9 @@ import { officeXlsxSkill } from '@/office/skills/xlsx'
 import { aboutThunderboltManualLength } from '@/about-thunderbolt'
 import { aboutThunderboltManual } from '@/about-thunderbolt/manual'
 import { stubAppServer } from '@/test-utils/app-server'
+import { validateSkillName } from '@/dal/skills'
+import { skillDisplayName } from '@/skills/display'
+import { isReservedSkillLabel, reservedSkillLabels, reservedSkillNames } from '@shared/defaults/skill-names'
 import {
   defaultSkillAboutThunderbolt,
   defaultSkillDailyBrief,
@@ -37,6 +40,7 @@ import {
   isOfficeSkillId,
   isWidgetSkillId,
   skillManual,
+  selectAgentManagedSkillRows,
   selectListedSkillRows,
   selectOfferedSkillRows,
   skillInstruction,
@@ -69,6 +73,39 @@ describe('defaultSkills version snapshot', () => {
       version: defaultSkillsVersion,
       hash: computeSnapshotHash(),
     }).toEqual(expectedSnapshot)
+  })
+})
+
+describe('built-ins this build does not ship (THU-1575)', () => {
+  const unknownBuiltIn = {
+    ...defaultSkillManageSkills,
+    id: '01996330-0000-7000-8000-000000000099',
+    name: 'future-guide',
+  }
+  const userSkill = { ...defaultSkillDailyBrief, id: '0198aaaa-1111-7222-8333-444455556666', name: 'mine' }
+  const userClash = { ...userSkill, id: '0198aaaa-1111-7222-8333-444455557777', name: 'future-guide' }
+  const rows = [defaultSkillWeather, unknownBuiltIn, userSkill, userClash]
+
+  it('hides an unknown built-in from every selector and keeps shipped, user and name-clashing user rows', () => {
+    const expected = [defaultSkillWeather, userSkill, userClash]
+    expect(selectListedSkillRows(rows, true)).toEqual(expected)
+    expect(selectOfferedSkillRows(rows)).toEqual(expected)
+    expect(selectAgentManagedSkillRows(selectListedSkillRows(rows, true))).toEqual(expected)
+  })
+})
+
+describe('reserved skill slugs and names', () => {
+  it('holds exactly the shipped default slugs, each a valid slug', () => {
+    expect(reservedSkillNames).toEqual(new Set(defaultSkills.map(({ name }) => name)))
+    for (const name of reservedSkillNames) {
+      expect(validateSkillName(name)).toBeNull()
+    }
+  })
+
+  it('reserves exactly the shipped display names, in any case', () => {
+    expect(reservedSkillLabels).toEqual(new Set(defaultSkills.map((skill) => skillDisplayName(skill).toLowerCase())))
+    expect(isReservedSkillLabel(' Daily BRIEF ')).toBe(true)
+    expect(isReservedSkillLabel('Daily Briefing')).toBe(false)
   })
 })
 

@@ -34,3 +34,6 @@ export * from './identity-schema'
 
 // Re-export the SCIM plugin's tables (server-only, not synced via PowerSync)
 export * from './scim-schema'
+
+// Re-export the org resources tables (server-only, not synced via PowerSync)
+export * from './org-schema'

@@ -47,19 +47,20 @@ The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file 
 
 `createApp` takes one optional `AppDeps` bag ([`src/types.ts`](../src/types.ts)) and resolves defaults internally. Every field is optional:
 
-| Field                  | Injected instead of                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------- |
-| `database`             | the real `db/client` singleton, imported lazily so tests/CI without `DATABASE_URL` can inject one |
-| `fetchFn`              | `globalThis.fetch` (which the preload booby-traps)                                                |
-| `auth`                 | the real Better Auth instance (see `src/test-utils/mock-auth.ts`)                                 |
-| `waitlistEmailService` | Resend sends from the waitlist routes                                                             |
-| `otpCooldownMs`        | the 15s per-email OTP cooldown; pass `0` to disable                                               |
-| `upstreamWsFactory`    | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
-| `proxyObservability`   | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
-| `dnsLookup`            | `dns.promises.lookup` in the SSRF validator                                                       |
-| `searchExaClient`      | the Exa client the `/search` route resolves from `EXA_API_KEY`                                    |
+| Field                   | Injected instead of                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `database`              | the real `db/client` singleton, imported lazily so tests/CI without `DATABASE_URL` can inject one |
+| `fetchFn`               | `globalThis.fetch` (which the preload booby-traps)                                                |
+| `auth`                  | the real Better Auth instance (see `src/test-utils/mock-auth.ts`)                                 |
+| `waitlistEmailService`  | Resend sends from the waitlist routes                                                             |
+| `otpCooldownMs`         | the 15s per-email OTP cooldown; pass `0` to disable                                               |
+| `upstreamWsFactory`     | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
+| `proxyObservability`    | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
+| `dnsLookup`             | `dns.promises.lookup` in the SSRF validator                                                       |
+| `searchExaClient`       | the Exa client the `/search` route builds from the stored Exa connection                          |
+| `deploymentConnections` | the deployment connection reader over `database` (see `src/test-utils/deployment-connections.ts`) |
 
-`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files.
+`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files. Provider keys come from deployment connections, not the env: pass `connectionsFrom({ … })` as `deploymentConnections`, or seed a row with `seedDeploymentConnection` and let the default reader find it.
 
 Route creators take an options object rather than positional dependencies (see `createWaitlistRoutes` in [`src/waitlist/routes.ts`](../src/waitlist/routes.ts)).
 

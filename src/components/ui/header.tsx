@@ -5,6 +5,7 @@
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { Trans } from '@lingui/react/macro'
 import { type ReactNode } from 'react'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 
 import { AgentSelector } from '@/components/ui/agent-selector'
 import { ProjectBadge } from '@/projects/project-badge'
@@ -24,13 +25,7 @@ import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
-import {
-  selectAllowCustomAgents,
-  selectBrandLogo,
-  selectConfigSettled,
-  selectMinimalMode,
-  useConfigStore,
-} from '@/api/config-store'
+import { selectBrandLogo, selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useLocation } from 'react-router'
 import { useHistoryCeiling } from '@/hooks/use-history-ceiling'
@@ -102,7 +97,7 @@ const HeaderAgentSelector = ({
         <div
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             mobileHeaderControlFillClass,
             // Clip a fixed-size surface; animating width would cause layout on every frame.
             collapsed
@@ -112,7 +107,7 @@ const HeaderAgentSelector = ({
         >
           <div
             className={cn(
-              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-300 motion-reduce:transition-none',
+              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-200 motion-reduce:transition-none',
               collapsed ? 'opacity-100' : 'opacity-0',
             )}
           />
@@ -130,14 +125,14 @@ const HeaderAgentSelector = ({
       <div
         {...mobile.dragProps}
         className={cn(
-          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
           projectControl ? 'right-[calc(0.5rem+var(--touch-height-lg))]' : 'right-2',
           collapsed ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div
           className={cn(
-            'flex w-max shrink-0 items-center transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'flex w-max shrink-0 items-center transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             collapsed ? 'translate-x-0' : 'translate-x-1/2',
           )}
         >
@@ -217,7 +212,7 @@ export const Header = () => {
   const location = useLocation()
   // Settings still lists a disabled agent so it can be turned back on; the chat picker leaves it out.
   const allAgents = useAllAgents().filter((agent) => agent.enabled === 1)
-  const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
+  const allowCustomAgents = usePersonalAgentsAllowed()
   const minimalMode = useConfigCapability(selectMinimalMode)
   const configSettled = useConfigStore(selectConfigSettled)
   // Derived outside the store selector: it returns a fresh object, which zustand would see as a changed snapshot every render.

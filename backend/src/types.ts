@@ -6,6 +6,7 @@ import type { BrandingAssets } from '@/branding/assets'
 import type { SearchExaClient } from '@/api/search'
 import type { Auth } from '@/auth/auth'
 import type { db } from '@/db/client'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import type { ObservabilityRecorder } from '@/proxy/observability'
 import type { DnsLookup } from '@/utils/url-validation'
 import type { WaitlistEmailService } from '@/waitlist/routes'
@@ -35,7 +36,7 @@ export type AppDeps = {
   dnsLookup?: DnsLookup
   /** Stubbed Exa client used by the /search route. Tests inject a fake to
    *  avoid `mock.module('exa-js')`, which leaks across files. Default:
-   *  resolved from EXA_API_KEY at request time. */
+   *  read from the stored Exa connection per request. */
   searchExaClient?: SearchExaClient | null
   /** Deadline for the /preview page fetch. Tests pass a short one to cover the timeout without waiting
    *  10s. Default: 10s. */
@@ -43,4 +44,6 @@ export type AppDeps = {
   /** Branding fonts and logos served under `/config`. `startServer` passes the
    *  instance it downloaded with; without one, `createApp` serves none. */
   brandingAssets?: BrandingAssets
+  /** The deployment's provider connections. Default: read from `database` on every request. */
+  deploymentConnections?: DeploymentConnectionReader
 }

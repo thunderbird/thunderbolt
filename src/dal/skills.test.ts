@@ -7,6 +7,7 @@ import { skillsTable } from '@/db/tables'
 import { defaultSkillDailyBrief, defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { orgSkillNameMaxLength, orgSkillNamePattern } from '@shared/org-skills'
 import {
   createSkill,
   getAllSkills,
@@ -15,6 +16,7 @@ import {
   getSkillByName,
   getSkillsByIds,
   maxPinnedSkills,
+  nextPinOrder,
   PinLimitExceededError,
   reorderPins,
   setEnabled,
@@ -95,6 +97,15 @@ describe('validateSkillName (AgentSkills spec)', () => {
   })
 })
 
+describe('orgSkillNamePattern', () => {
+  it('accepts exactly the slugs validateSkillName accepts', () => {
+    const pattern = new RegExp(orgSkillNamePattern)
+    for (const slug of ['', '-', 'a-', '-a', 'a--b', 'A', 'a_b', 'a', 'skill-1', 'a'.repeat(64), 'a'.repeat(65)]) {
+      expect(pattern.test(slug) && slug.length <= orgSkillNameMaxLength).toBe(validateSkillName(slug) === null)
+    }
+  })
+})
+
 describe('slugifySkillName', () => {
   it('lowercases letters and hyphenates spaces', () => {
     expect(slugifySkillName('Daily Brief')).toBe('daily-brief')
@@ -135,6 +146,14 @@ describe('slugifySkillName', () => {
     for (const input of ['Daily Brief', '  !!Weekly -- Review!!  ', 'café', 'a'.repeat(100)]) {
       expect(validateSkillName(slugifySkillName(input))).toBeNull()
     }
+  })
+})
+
+describe('nextPinOrder', () => {
+  it('goes one past the highest stored position, past gaps and hidden pins', () => {
+    expect(nextPinOrder([])).toBe(0)
+    expect(nextPinOrder([{ pinnedOrder: 1 }, { pinnedOrder: 2 }])).toBe(3)
+    expect(nextPinOrder([{ pinnedOrder: 5 }, { pinnedOrder: 0 }])).toBe(6)
   })
 })
 
@@ -335,6 +354,23 @@ describe('skills DAL', () => {
       }
       const overflow = await seed({ name: 'overflow' })
       await expect(setPinned(getDb(), overflow.id, maxPinnedSkills)).rejects.toBeInstanceOf(PinLimitExceededError)
+    })
+
+    it('does not count a pinned built-in this build does not ship against the cap', async () => {
+      await getDb()
+        .insert(skillsTable)
+        .values({
+          ...defaultSkillDailyBrief,
+          id: '01996330-0000-7000-8000-000000000099',
+          name: 'future',
+          pinnedOrder: 0,
+        })
+      for (let i = 0; i < maxPinnedSkills; i++) {
+        const s = await seed({ name: `vis-${i}` })
+        await setPinned(getDb(), s.id, i + 1)
+      }
+      const overflow = await seed({ name: 'overflow' })
+      await expect(setPinned(getDb(), overflow.id, maxPinnedSkills + 1)).rejects.toBeInstanceOf(PinLimitExceededError)
     })
 
     it('lets an already-pinned skill update its position without tripping the cap', async () => {

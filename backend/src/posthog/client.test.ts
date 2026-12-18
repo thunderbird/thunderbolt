@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { clearSettingsCache } from '@/config/settings'
-import { managedDirectRuntimes } from '@/inference/managed-models'
 import { isPosthogRequest } from '@/test-utils/posthog'
 import { OpenAI as PostHogOpenAI } from '@posthog/ai'
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from 'bun:test'
@@ -387,7 +386,7 @@ describe('PostHog AI error egress privacy', () => {
 
   it('keeps aggregate metrics without account, request, trace, or content data', async () => {
     phClient = client.getPostHogClient(mockFetch)
-    const model = Object.values(managedDirectRuntimes)[0].internalName
+    const model = 'claude-opus-5-5'
     const rawError = JSON.stringify({
       status: 400,
       code: 'context_length_exceeded',

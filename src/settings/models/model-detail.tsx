@@ -25,7 +25,8 @@ type ModelDetailProps = {
   model: Model
   onEdit: () => void
   onDelete: () => void
-  onReset: () => void
+  /** Absent when there is nothing to reset to (no `/config` payload), which hides the customization notice. */
+  onReset?: () => void
   onClose: () => void
 }
 
@@ -96,7 +97,7 @@ export const ModelDetail = ({ model, onEdit, onDelete, onReset, onClose }: Model
         </>
       )}
 
-      {isModelModified(model) && (
+      {onReset && isModelModified(model) && (
         <>
           <DetailDivider />
           <ModificationIndicator

@@ -46,3 +46,5 @@ Every schema change must work with the previous release's code, so rolling back 
 - **Before removing a column or field,** raise `MIN_APP_VERSION` above the last version that uses it. On mobile, that needs a store release first, so the store has a build that no longer depends on it.
 
 This applies on top of the [two-PR rule for synced tables](../architecture/powersync-account-devices.md#pr-flow-for-adding-tables).
+
+A new built-in that depends on new app code reaches older builds through sync as soon as a newer build runs, and web deploys from `main` ahead of the apps. Built-in skills are filtered automatically: a row with a reserved built-in id that is not in the build's `defaultSkills` is hidden everywhere and never edited or deleted (`selectListedSkillRows` in `src/defaults/skills.ts`). Other synced built-ins (tasks, models, agents) are not filtered yet, so flag any that depend on new app code in review.

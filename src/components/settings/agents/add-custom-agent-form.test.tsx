@@ -183,8 +183,8 @@ describe('AddCustomAgentForm — connection status', () => {
     expect(screen.getByText(/connection successful/i)).toBeInTheDocument()
   })
 
-  it('renders the error StatusCard with the probe error message on failure', async () => {
-    const probe = mock<TestAcpConnectionFn>(async () => ({ success: false, error: 'Could not reach agent' }))
+  it('renders the error StatusCard with the copy for the failure reason', async () => {
+    const probe = mock<TestAcpConnectionFn>(async () => ({ success: false, reason: 'unreachable' }))
     renderWithProbe(probe)
 
     fireEvent.change(screen.getByLabelText(/url/i), { target: { value: 'wss://example.com/ws' } })
@@ -194,11 +194,11 @@ describe('AddCustomAgentForm — connection status', () => {
     })
 
     expect(screen.getByText(/connection failed/i)).toBeInTheDocument()
-    expect(screen.getByText(/could not reach agent/i)).toBeInTheDocument()
+    expect(screen.getByText("Couldn't reach the agent. Check the URL and try again.")).toBeInTheDocument()
   })
 
   it('gates Add Agent on a successful connection test', async () => {
-    renderWithProbe(async () => ({ success: false, error: 'nope' }))
+    renderWithProbe(async () => ({ success: false, reason: 'failed' }))
 
     const submit = screen.getByRole('button', { name: /add agent/i })
     fillNameAndUrl()

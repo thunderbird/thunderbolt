@@ -24,7 +24,7 @@ The response contains the plaintext `key` once; store it as `THUNDERBOLT_TOKEN`.
 | Default lifetime  | `API_KEY_DEFAULT_EXPIRES_IN` seconds, default `7776000` (90 days) |
 | Per-key override  | `expiresIn` (seconds) on create, 1–365 days                       |
 | CLI transport     | read from `THUNDERBOLT_TOKEN`, sent as `x-api-key`                |
-| Managed inference | direct-only                                                       |
+| Managed inference | direct-only; also an org model (`org:<id>`), on the org's key     |
 | CLI device        | a PAT does not register one                                       |
 
 ## Confidential models and PATs

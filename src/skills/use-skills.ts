@@ -10,6 +10,7 @@ import {
   createSkill,
   getAllSkills,
   getPinnedSkills,
+  nextPinOrder,
   reorderPins,
   setSkillEnabled,
   setSkillPinned,
@@ -18,11 +19,13 @@ import {
   type CreateSkillInput,
   type UpdateSkillInput,
 } from '@/dal'
+import { getOrgSkills } from '@/dal/org-skills'
 import type { Skill } from '@/types'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { toLibrarySkill } from './org-skills'
 
 // `@powersync/tanstack-react-query` auto-invalidates this query whenever the
 // `skills` table fires a `tablesUpdated` event (Drizzle writes through
@@ -34,12 +37,14 @@ import { useMemo } from 'react'
 export const skillsQueryKey = ['skills']
 
 /**
- * Read-only subscription to all non-deleted skills a deployment lists (see `selectListedSkillRows`). Shared by
- * {@link useLibrarySkills} and {@link useEnabledSkills} so co-located callers
- * don't register duplicate `useMutation`s for create/update/remove they won't
- * use — React Query already deduplicates the underlying query by key.
+ * Read-only subscription to all non-deleted skills a deployment lists (see
+ * `selectListedSkillRows`), for callers that only read them:
+ * {@link useLibrarySkills}, {@link useEnabledSkills}, and the sent-message
+ * skill badges. Reading through this hook avoids registering `useMutation`s for
+ * create/update/remove a caller won't use — React Query already deduplicates the
+ * underlying query by key.
  */
-const useSkillsQuery = () => {
+export const useSkillsQuery = () => {
   const db = useDatabase()
   const {
     data = [],
@@ -104,7 +109,8 @@ export const usePinnedSkills = () => {
     queryKey: [...skillsQueryKey, 'pinned'],
     query: toCompilableQuery(getPinnedSkills(db)),
   })
-  const pinnedSkills = pinned as Skill[]
+  // A built-in this build does not ship stays out of the chips; the row itself is left as it is.
+  const pinnedSkills = useMemo(() => selectListedSkillRows(pinned as Skill[], true) as Skill[], [pinned])
 
   const pinnedSet = useMemo(() => new Set(pinnedSkills.map((s) => s.id)), [pinnedSkills])
 
@@ -118,7 +124,7 @@ export const usePinnedSkills = () => {
   })
 
   /**
-   * Toggle pin state. Pins land at the next available position (current count).
+   * Toggle pin state. A new pin lands after every stored pin, hidden built-ins included (see `nextPinOrder`).
    * Throws `PinLimitExceededError` if the cap is reached — callers should
    * surface this inline on the trigger control.
    */
@@ -126,7 +132,7 @@ export const usePinnedSkills = () => {
     if (pinnedSet.has(id)) {
       await pin.mutateAsync({ id, order: null })
     } else {
-      await pin.mutateAsync({ id, order: pinnedSkills.length })
+      await pin.mutateAsync({ id, order: nextPinOrder(pinned as Skill[]) })
     }
   }
 
@@ -166,4 +172,23 @@ export const useEnabledSkills = () => {
   const setEnabled = (id: string, next: boolean) => set.mutateAsync({ id, next })
 
   return { isEnabled, setEnabled }
+}
+
+const noOrgRows: Awaited<ReturnType<typeof getOrgSkills>> = []
+
+/**
+ * The org's skills, as read-only skill rows, and their ids. The org resources sync rewrites the
+ * local-only `org_skills` table through the same database, so the watch picks its changes up.
+ */
+export const useOrgSkills = () => {
+  const db = useDatabase()
+  const { data = noOrgRows, isLoading } = useQuery({
+    queryKey: ['org-skills'],
+    query: toCompilableQuery(getOrgSkills(db)),
+  })
+  return useMemo(() => {
+    const orgSkills = data.map(toLibrarySkill)
+    const orgSkillIds: ReadonlySet<string> = new Set(orgSkills.map(({ id }) => id))
+    return { orgSkills, orgSkillIds, isLoading }
+  }, [data, isLoading])
 }

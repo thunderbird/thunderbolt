@@ -208,6 +208,14 @@ msgid_plural "# models with their own address: {modelOrigins}"
 msgstr[0] "# model with its own address: {modelOrigins}"
 msgstr[1] "# models with their own address: {modelOrigins}"
 
+#. placeholder {0}: tabs.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+open+page%7D+other+%7B%23+open+pages%7D%7D&pluralize_on=0
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "# open page"
+msgid_plural "# open pages"
+msgstr[0] "# open page"
+msgstr[1] "# open pages"
+
 #. placeholder {0}: sensitive.providerConnections
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -1160,6 +1168,7 @@ msgid "Adding…"
 msgstr "Adding…"
 
 #: src/content-view/browser-address-bar.tsx
+#: src/pages/ios-browser/ios-address-pill.tsx
 msgid "Address"
 msgstr "Address"
 
@@ -1885,6 +1894,10 @@ msgstr "Browser"
 msgid "Browser control paused"
 msgstr "Browser control paused"
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
+msgid "Browser controls"
+msgstr "Browser controls"
+
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
 msgstr "Browser tabs"
@@ -2000,6 +2013,7 @@ msgstr "Can't reach the admin server. Connect to your organization's private net
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
 #: src/layout/sidebar/export-chat-notice.tsx
+#: src/pages/ios-browser/ios-select-element-bar.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -2018,6 +2032,7 @@ msgstr "Cancel"
 msgid "Cancel connection"
 msgstr "Cancel connection"
 
+#: src/pages/ios-browser/ios-select-element-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Cancel element selection"
 msgstr "Cancel element selection"
@@ -2231,6 +2246,10 @@ msgstr "Choose a model"
 #: src/components/ui/calendar.tsx
 msgid "Choose a month"
 msgstr "Choose a month"
+
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "Choose a page to switch to, or close the pages you are done with."
+msgstr "Choose a page to switch to, or close the pages you are done with."
 
 #: src/components/search-provider-setup/search-provider-setup.tsx
 msgid "Choose a provider"
@@ -2492,11 +2511,16 @@ msgstr "Clipboard unavailable. Please select the phrase above and copy it manual
 msgid "Close"
 msgstr "Close"
 
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "Close all"
+msgstr "Close all"
+
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
 msgstr "Close all tabs"
 
 #: src/components/ui/header.tsx
+#: src/pages/ios-browser/ios-browser-top-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Close browser"
 msgstr "Close browser"
@@ -2522,6 +2546,7 @@ msgstr "Close reorder"
 msgid "Close tab"
 msgstr "Close tab"
 
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
 msgstr "Close tab {title}"
@@ -4466,6 +4491,7 @@ msgstr "Donate anonymous usage data"
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
 #: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr "Done"
@@ -4584,6 +4610,10 @@ msgstr "Edge"
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Edit"
 msgstr "Edit"
+
+#: src/pages/ios-browser/ios-address-pill.tsx
+msgid "Edit address, currently {host}"
+msgstr "Edit address, currently {host}"
 
 #: admin/screens/identity-providers/connection-editor.tsx
 #~ msgid "Edit connection"
@@ -4798,6 +4828,7 @@ msgid "Enter a secure URL with no username, password, query or fragment."
 msgstr "Enter a secure URL with no username, password, query or fragment."
 
 #: src/content-view/browser-address-bar.tsx
+#: src/pages/ios-browser/ios-address-pill.tsx
 msgid "Enter a URL"
 msgstr "Enter a URL"
 
@@ -5359,12 +5390,14 @@ msgstr "Go"
 #: src/components/ui/back-button.tsx
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 msgid "Go back"
 msgstr "Go back"
 
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 msgid "Go forward"
 msgstr "Go forward"
@@ -6884,6 +6917,7 @@ msgstr "Modified model"
 
 #: src/components/settings/detail-actions-menu.tsx
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/saved-page-menu-item.tsx
 msgid "More"
 msgstr "More"
@@ -7055,6 +7089,10 @@ msgstr "New Model"
 msgid "New OIDC Connection"
 msgstr "New OIDC Connection"
 
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "New page"
+msgstr "New page"
+
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
 msgid "New project"
@@ -7090,6 +7128,7 @@ msgstr "New Skill"
 #: src/content-view/use-browser-shortcuts.ts
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
+#: src/pages/use-page-tab-title.ts
 msgid "New tab"
 msgstr "New tab"
 
@@ -8063,7 +8102,7 @@ msgid "Overcast"
 msgstr "Overcast"
 
 #: src/pages/page-message-part.tsx
-#: src/pages/page-tab-strip.tsx
+#: src/pages/use-page-tab-title.ts
 msgid "Page"
 msgstr "Page"
 
@@ -8236,12 +8275,14 @@ msgstr "Pie chart"
 msgid "Pie of pie chart"
 msgstr "Pie of pie chart"
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
 msgstr "Pin"
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Pin as app"
 msgstr "Pin as app"
@@ -8688,6 +8729,7 @@ msgid "Reload"
 msgstr "Reload"
 
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 msgid "Reload page"
 msgstr "Reload page"
@@ -8895,6 +8937,7 @@ msgid "Removing…"
 msgstr "Removing…"
 
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx
 msgid "Rename"
@@ -9712,10 +9755,15 @@ msgstr "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export.
 msgid "Select all that apply"
 msgstr "Select all that apply"
 
+#: src/pages/ios-browser/ios-select-element-bar.tsx
+msgid "Select an element"
+msgstr "Select an element"
+
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
 msgstr "Select conversation JSON files from one supported provider."
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 msgid "Select element on page"
 msgstr "Select element on page"
@@ -10506,6 +10554,7 @@ msgstr "Stop control"
 msgid "Stop generating"
 msgstr "Stop generating"
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 msgid "Stop loading"
 msgstr "Stop loading"
@@ -10670,6 +10719,10 @@ msgstr "Take a look at the weather forecast on screen."
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "Tap the code the new device shows. If none match, don't approve it."
+
+#: src/pages/ios-browser/ios-select-element-bar.tsx
+msgid "Tap to add it to the chat"
+msgstr "Tap to add it to the chat"
 
 #: src/settings/app-version-section.tsx
 msgid "Tap to check for updates."
@@ -12320,6 +12373,7 @@ msgstr "Unlock with passkey"
 msgid "Unlocking with this passkey now confirms your encryption keys."
 msgstr "Unlocking with this passkey now confirms your encryption keys."
 
+#: src/pages/ios-browser/ios-browser-toolbar.tsx
 #: src/pages/page-panel.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx

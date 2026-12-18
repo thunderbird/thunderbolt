@@ -20,6 +20,7 @@ import type { PageSession } from './page-store'
 import { canPinPage } from './page-display'
 import { PageIcon } from './page-icon'
 import type { SavedPage } from './saved-page'
+import { usePageTabTitle } from './use-page-tab-title'
 
 export const PageTabStrip = ({
   sessions,
@@ -50,6 +51,7 @@ export const PageTabStrip = ({
 }) => {
   const { t } = useLingui()
   const pinnedById = new Map(pinnedPages.map((page) => [page.id, page]))
+  const tabTitle = usePageTabTitle(new Map(pinnedPages.map((page) => [page.id, page.title])))
   const openingRename = useRef(false)
   const stripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -102,11 +104,7 @@ export const PageTabStrip = ({
       >
         {sessions.map((session) => {
           const pinned = pinnedById.get(session.page.id)
-          const title =
-            pinned?.title ??
-            (session.browser.url === 'about:blank'
-              ? t`New tab`
-              : session.browser.title || session.page.title || URL.parse(session.browser.url)?.hostname || t`Page`)
+          const title = tabTitle(session)
           const selected = session.id === activeId
           return (
             <ContextMenu key={session.id}>

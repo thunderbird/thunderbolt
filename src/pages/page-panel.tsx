@@ -10,7 +10,8 @@ import { BrowserAddressBar } from '@/content-view/browser-address-bar'
 import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
-import { isFramelessControlsPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { isFramelessControlsPlatform, isIosPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { IosBrowserToolbar, IosBrowserTopBar } from './ios-browser'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
 import { PageTabStrip } from './page-tab-strip'
@@ -49,6 +50,10 @@ export const PagePanel = ({
     (!isTauri() && session.page.source.kind !== 'html' && !blank) ||
     (session.page.source.kind === 'local-app' && !isTauriDesktop())
   const canPick = state.picker.canPick && !webFallback
+  // The native iOS browser has its own chrome: a top bar and a toolbar around the page, with no tab strip.
+  const iosBrowser = isTauri() && isIosPlatform() && session.chrome === 'browser' && session.page.source.kind === 'url'
+  const showAddressRow =
+    !iosBrowser && session.chrome === 'browser' && session.page.source.kind !== 'html' && !webFallback && isTauri()
   const actions = (
     <>
       <BrowserToolbarButton
@@ -83,7 +88,9 @@ export const PagePanel = ({
         className="shrink-0"
         style={isFramelessControlsPlatform() ? { paddingRight: 'var(--window-controls-width)' } : undefined}
       >
-        {session.chrome === 'browser' ? (
+        {iosBrowser ? (
+          <IosBrowserTopBar session={session} state={state} blank={blank} />
+        ) : session.chrome === 'browser' ? (
           <PageTabStrip
             sessions={state.tabs}
             activeId={session.id}
@@ -129,7 +136,7 @@ export const PagePanel = ({
           </div>
         )}
       </div>
-      {session.chrome === 'browser' && session.page.source.kind !== 'html' && !webFallback && isTauri() && (
+      {showAddressRow && (
         <div data-page-address-row className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
           <BrowserAddressBar
             key={session.id}
@@ -215,6 +222,7 @@ export const PagePanel = ({
           <PageSlot sessionId={session.id} mode={mode} />
         )}
       </div>
+      {iosBrowser && <IosBrowserToolbar session={session} state={state} blank={blank} canPick={canPick} />}
       {state.renamingPage && (
         <RenameSavedPageDialog page={state.renamingPage} onClose={() => state.setRenamingPage(null)} />
       )}

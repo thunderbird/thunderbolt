@@ -7980,6 +7980,7 @@ msgstr "Oder klicken Sie auf den Magic Link in Ihrer E-Mail"
 msgid "Or enter the 8-digit code"
 msgstr "Oder geben Sie den 8-stelligen Code ein"
 
+#: admin/admin-sidebar.tsx
 #: admin/api/audit-action-labels.ts
 #: src/skills/organization-badge.tsx
 #: src/skills/skills-list.tsx
@@ -8196,8 +8197,8 @@ msgid "Pending approvals"
 msgstr "Ausstehende Genehmigungen"
 
 #: admin/admin-sidebar.tsx
-msgid "People"
-msgstr ""
+#~ msgid "People"
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "People already sign in through this connection, so the match claim can't change."

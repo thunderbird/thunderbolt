@@ -14,8 +14,8 @@ import { adminPaths } from './admin-paths'
 /** The admin sidebar for a deployment named `appName`. Each entry matches a route in `admin-routes.tsx`. */
 export const adminNavGroups = (appName: string): SectionNavGroup[] => [
   {
-    id: 'people',
-    label: msg`People`,
+    id: 'organization',
+    label: msg`Organization`,
     items: [
       // The badge counts what waits on Members for an admin: identities to link and invitations held for review.
       { path: adminPaths.members, label: msg`Members`, icon: Users, useBadge: useMembersAttentionCount },

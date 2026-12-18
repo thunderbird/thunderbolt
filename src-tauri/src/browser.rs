@@ -27,6 +27,8 @@ struct BrowserMetadata {
     url: String,
     title: String,
     is_loading: bool,
+    /// The page tried to download a file, which browser tabs deny; cleared by the next navigation.
+    download_blocked: bool,
     /// An artifact is a fixed, offline document: it is never navigated and never shares the browser profile.
     artifact: bool,
     control_lock: Arc<tokio::sync::Mutex<()>>,
@@ -45,6 +47,7 @@ impl BrowserMetadata {
         self.url = url.to_string();
         self.is_loading = matches!(event, PageLoadEvent::Started);
         if self.is_loading {
+            self.download_blocked = false;
             // Prepared coordinates and element references belong to the previous document.
             self.operations.cancel_all();
         }
@@ -58,6 +61,7 @@ pub struct BrowserState {
     title: String,
     favicon_urls: Vec<String>,
     is_loading: bool,
+    download_blocked: bool,
     can_go_back: bool,
     can_go_forward: bool,
 }
@@ -336,9 +340,10 @@ async fn create_tab(
         entries.insert(label.clone(), metadata.clone());
     }
     let load_metadata = metadata.clone();
+    let download_metadata = metadata.clone();
     let popup_app = webview.app_handle().clone();
     let popup_label = label.clone();
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .disable_native_api()
         .incognito(true)
         .focused(false)
@@ -361,7 +366,15 @@ async fn create_tab(
             }
         })
         // Remote pages must never write files; deny every download, including forced attachments.
-        .on_download(|_, event| download_allowed(&event))
+        .on_download(move |_, event| {
+            let allowed = download_allowed(&event);
+            if !allowed {
+                if let Ok(mut state) = download_metadata.lock() {
+                    state.download_blocked = true;
+                }
+            }
+            allowed
+        })
         .on_page_load(move |_, payload| {
             if let Ok(mut state) = load_metadata.lock() {
                 if artifact {
@@ -610,9 +623,16 @@ pub async fn browser_get_state(
 ) -> Result<BrowserState, String> {
     let browser = browser(&webview, &label)?;
     let metadata = metadata(&registry, &label)?;
-    let artifact = metadata.lock().map_err(|error| error.to_string())?.artifact;
+    let (artifact, download_blocked) = {
+        let state = metadata.lock().map_err(|error| error.to_string())?;
+        (state.artifact, state.download_blocked)
+    };
     let url = if artifact {
         None
+    } else if download_blocked {
+        // A cancelled download can leave the engine mid-navigation, where reading the page fails with its raw error.
+        // Prefer the live address and fall back to the last known one only when that read fails.
+        browser_url(&browser).await.unwrap_or(None)
     } else {
         browser_url(&browser).await?
     };
@@ -629,6 +649,7 @@ pub async fn browser_get_state(
         title: metadata.title.clone(),
         favicon_urls,
         is_loading: native_loading.unwrap_or(metadata.is_loading),
+        download_blocked: metadata.download_blocked,
         can_go_back,
         can_go_forward,
     })

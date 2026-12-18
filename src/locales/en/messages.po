@@ -4533,6 +4533,10 @@ msgstr "Downloading update… {downloadProgress}%"
 msgid "Downloading…"
 msgstr "Downloading…"
 
+#: src/pages/page-panel.tsx
+msgid "Downloads aren't supported in the in-app browser."
+msgstr "Downloads aren't supported in the in-app browser."
+
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr "Drop"

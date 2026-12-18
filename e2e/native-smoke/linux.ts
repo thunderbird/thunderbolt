@@ -72,7 +72,8 @@ const exerciseArtifact = async () => {
       document.getElementById('document').textContent = 'Document ' + Math.random().toString(36).slice(2)
     </script>`
   // The same wrapper the app applies, so the offline policy under test is the shipped one.
-  const html = wrapArtifactHtml(source, crypto.randomUUID())
+  // The native document has no host connection, so its session id only has to be well-formed.
+  const html = wrapArtifactHtml(source, crypto.randomUUID(), 'native-artifact')
   await invokeNative('browser_create_artifact', { label, html, bounds, hidden: false })
   try {
     const observe = async () =>

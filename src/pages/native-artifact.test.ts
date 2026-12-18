@@ -11,6 +11,7 @@ import {
   applyArtifactMetrics,
   maxNativeArtifactBytes,
   nativeArtifactDocument,
+  nativeArtifactSessionId,
   shouldReadArtifact,
 } from './native-artifact'
 import { usePageStore } from './page-store'
@@ -19,7 +20,7 @@ describe('nativeArtifactDocument', () => {
   it('renders exactly the document verification ran, offline CSP included', () => {
     const html = '<html><head></head><body><p>hi</p></body></html>'
     const document = nativeArtifactDocument(html, 'nonce')
-    expect(document).toBe(wrapArtifactHtml(html, 'nonce'))
+    expect(document).toBe(wrapArtifactHtml(html, 'nonce', nativeArtifactSessionId))
     expect(document).toContain(artifactCsp)
   })
 

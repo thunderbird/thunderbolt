@@ -4509,6 +4509,10 @@ msgstr "更新をダウンロードしています… {downloadProgress}%"
 msgid "Downloading…"
 msgstr "ダウンロード中…"
 
+#: src/pages/page-panel.tsx
+msgid "Downloads aren't supported in the in-app browser."
+msgstr ""
+
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr "ドロップ"

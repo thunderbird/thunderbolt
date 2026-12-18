@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Thunderbolt ESP Inspector",
+  "version": "0.1.0",
+  "description": "Shows the Embedded Surface Protocol messages a Thunderbolt dev build exchanges with artifacts and browser pages.",
+  "devtools_page": "devtools.html",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "esp-inspector@thunderbolt.invalid",
+      "strict_min_version": "128.0"
+    }
+  }
+}

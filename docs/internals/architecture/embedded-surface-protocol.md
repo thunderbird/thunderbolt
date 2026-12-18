@@ -156,6 +156,14 @@ and revokes queued input while the caller is told at once; replacing the documen
 aborts every relay still running. A new document needs a new connection. The host deadline
 (`nativePageDeadlineMs`) is above `espDeadlinesMs.dom` because native work has budgets of its own.
 
+## Inspecting traffic
+
+In a dev build the connection records every message of its session, in both directions, in
+`src/components/embedded/surface-inspector.ts`. The tap is gated on `import.meta.env.DEV`, so a release build drops
+it. The last 500 messages sit in `window.__thunderboltEspTraffic`, and the Firefox and Chrome panel in
+[`devtools-extension/`](../../../devtools-extension/README.md) polls that buffer with `inspectedWindow.eval`. Long
+strings are cut in the tap's copy, and only authenticated, own-session messages are recorded.
+
 ## Bounds
 
 Untrusted text is **clamped, not rejected**: an over-long title or error message is cut to its limit, and the message

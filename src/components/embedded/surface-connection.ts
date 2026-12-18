@@ -232,6 +232,7 @@ const boundGuestError = ({ data, ...error }: EspError): EspError => {
   return bounded.status === 'ok' && bounded.value !== undefined ? { ...error, data: bounded.value } : error
 }
 
+/** A request outcome for a failure the host decided locally, in the same shape as an error the guest returned. */
 const errorOutcome = (code: EspErrorCode, message: string): SurfaceRequestOutcome<never> => ({
   status: 'error',
   error: { code, message },

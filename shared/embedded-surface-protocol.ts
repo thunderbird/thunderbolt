@@ -312,6 +312,7 @@ export type EspDomActionType = (typeof espDomActionTypes)[number]
  */
 const capabilityFlag = z.boolean().optional().catch(undefined)
 
+/** Narrows a guest-declared string to a DOM action this host knows. */
 const isDomActionType = (value: string): value is EspDomActionType =>
   (espDomActionTypes as readonly string[]).includes(value)
 

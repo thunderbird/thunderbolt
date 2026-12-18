@@ -124,7 +124,7 @@ export const usePinnedSkills = () => {
   })
 
   /**
-   * Toggle pin state. Pins land at the next available position (current count).
+   * Toggle pin state. A new pin lands after every stored pin, hidden built-ins included (see `nextPinOrder`).
    * Throws `PinLimitExceededError` if the cap is reached — callers should
    * surface this inline on the trigger control.
    */

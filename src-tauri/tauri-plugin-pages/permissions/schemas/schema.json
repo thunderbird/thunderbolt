@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the act command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-act",
+          "markdownDescription": "Enables the act command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the act command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-act",
+          "markdownDescription": "Denies the act command without any pre-configured scope."
+        },
+        {
           "description": "Enables the action command without any pre-configured scope.",
           "type": "string",
           "const": "allow-action",
@@ -451,10 +463,10 @@
           "markdownDescription": "Denies the state command without any pre-configured scope."
         },
         {
-          "description": "Manage isolated mobile page surfaces from the trusted main webview.\n#### This default permission set includes:\n\n- `allow-capabilities`\n- `allow-create`\n- `allow-create-artifact`\n- `allow-measure`\n- `allow-present`\n- `allow-navigate`\n- `allow-action`\n- `allow-state`\n- `allow-close`\n- `allow-snapshot`\n- `allow-set-picker`\n- `allow-poll-picker`\n- `allow-clear-data`",
+          "description": "Manage isolated mobile page surfaces from the trusted main webview.\n#### This default permission set includes:\n\n- `allow-capabilities`\n- `allow-create`\n- `allow-create-artifact`\n- `allow-measure`\n- `allow-present`\n- `allow-navigate`\n- `allow-action`\n- `allow-act`\n- `allow-state`\n- `allow-close`\n- `allow-snapshot`\n- `allow-set-picker`\n- `allow-poll-picker`\n- `allow-clear-data`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Manage isolated mobile page surfaces from the trusted main webview.\n#### This default permission set includes:\n\n- `allow-capabilities`\n- `allow-create`\n- `allow-create-artifact`\n- `allow-measure`\n- `allow-present`\n- `allow-navigate`\n- `allow-action`\n- `allow-state`\n- `allow-close`\n- `allow-snapshot`\n- `allow-set-picker`\n- `allow-poll-picker`\n- `allow-clear-data`"
+          "markdownDescription": "Manage isolated mobile page surfaces from the trusted main webview.\n#### This default permission set includes:\n\n- `allow-capabilities`\n- `allow-create`\n- `allow-create-artifact`\n- `allow-measure`\n- `allow-present`\n- `allow-navigate`\n- `allow-action`\n- `allow-act`\n- `allow-state`\n- `allow-close`\n- `allow-snapshot`\n- `allow-set-picker`\n- `allow-poll-picker`\n- `allow-clear-data`"
         }
       ]
     }

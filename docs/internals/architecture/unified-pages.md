@@ -6,11 +6,11 @@ Pages replace the separate browser/mini-app/artifact navigation models. A `PageD
 
 `shared/page-protocol.ts` defines sources, presentations, capabilities, observations and actions. `page-controller.ts` routes operations to an adapter registered for the exact session. The built-in agent receives `page_list`, `page_open`, `page_select`, `page_close`, `page_snapshot` and `page_navigate`; `page_action` is omitted on native mobile. `page_show_file` publishes a verified HTML snapshot from the selected execution environment. `render_html` remains available for direct creation.
 
-| Surface       | HTML                      | External URLs                  | Agent interaction                                                        |
-| ------------- | ------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
-| Web           | Sandboxed, offline iframe | Open in the user's browser     | Observation, element selection, synthetic HTML input                     |
-| Desktop       | Native artifact webview   | Native child webview           | Observation, selection, native input and screenshots for native pages    |
-| iOS / Android | Native artifact webview   | Isolated native mobile webview | Observation, navigation and element selection; no input/screenshot tools |
+| Surface       | HTML                      | External URLs                  | Agent interaction                                                                                                     |
+| ------------- | ------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Web           | Sandboxed, offline iframe | Open in the user's browser     | Observation, element selection, synthetic HTML input                                                                  |
+| Desktop       | Native artifact webview   | Native child webview           | Observation, selection, native input and screenshots for native pages                                                 |
+| iOS / Android | Native artifact webview   | Isolated native mobile webview | Observation, navigation, element selection and synthetic input on websites; artifacts and screenshots are not offered |
 
 This is an internal typed interface, not an exposed MCP server. It requires no automation port or unauthenticated localhost bridge. It can later be adapted to MCP without changing document identities or renderer lifetimes. Capability negotiation and distinct display modes follow the useful separation in [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview); adopting its entire server transport would not itself provide native browser control.
 
@@ -21,6 +21,8 @@ Tauri's child-webview API is desktop-only. The mobile adapter therefore uses a [
 Desktop and mobile render an HTML artifact in a native webview instead of an iframe: no Tauri bridge or capabilities, a non-persistent store separate from browser tabs, and a document that cannot navigate. It opens `about:blank?artifact` (a plain `about:blank` gets no navigation callbacks, so the host could never read the view) and writes the wrapped document (`wrapArtifactHtml`, the same wrapper verification uses) once the page commits; the view is transparent like the iframe, and the address reads `about:srcdoc`. Height and the first runtime error come back through a polled probe, because the harness has no parent to message. iOS and Android also block network loads in the engine; desktop relies on the offline CSP alone, which is why the CSP and harness are injected before any document content. Documents over 3 MiB, and platforms where the view cannot be created (Android without multi-profile WebView), fall back to the iframe. WebRTC egress from these views is not verified.
 
 Web URL fallback is intentional. The obstacles are website framing restrictions and cross-origin DOM isolation, not simply CORS. HTML frames retain an opaque origin (`sandbox="allow-scripts"` without `allow-same-origin`) and an offline CSP. The [iframe documentation](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe) describes these sandbox boundaries. Proxying arbitrary websites is not part of this implementation.
+
+Mobile websites take agent input through `plugin:pages|act`. The command accepts only a validated, structured action (click or move by element ref or viewport point, type, key, scroll). Rust serializes it to JSON and the fixed page driver's `act` replays it as DOM events, so neither platform's Swift or Kotlin code changes and no page script crosses the bridge. The events are synthetic (`isTrusted: false`): a site that checks for trusted input will not respond, file pickers and native `<select>` menus do not open, and cross-origin frames are unreachable. An element ref belongs to one document, so after navigation the call fails with a stale-ref error. Android could use real `MotionEvent` and `KeyEvent` later.
 
 ## Page lifetime and interaction
 

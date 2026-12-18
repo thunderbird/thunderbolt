@@ -11,6 +11,7 @@ Manage isolated mobile page surfaces from the trusted main webview.
 - `allow-present`
 - `allow-navigate`
 - `allow-action`
+- `allow-act`
 - `allow-state`
 - `allow-close`
 - `allow-snapshot`
@@ -26,6 +27,32 @@ Manage isolated mobile page surfaces from the trusted main webview.
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`pages:allow-act`
+
+</td>
+<td>
+
+Enables the act command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-act`
+
+</td>
+<td>
+
+Denies the act command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

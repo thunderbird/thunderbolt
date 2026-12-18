@@ -332,10 +332,12 @@ Keycloak reads `deploy/config/keycloak-realm.json` only when it first creates th
 change to the file never reaches the shared preview realm, and redeploying `previews-shared`
 does not help. Apply the same change by hand in the admin console at
 `auth.shared.preview.thunderbolt.io/admin/` (master realm, user `admin`) once the PR that
-changes the file is ready to merge, then rerun its preview smoke and merge. Every PR shares this
-realm, so a smoke assertion on the new setting fails, on that PR and every other, until the
-change is applied. Other open PRs see the new setting straight away, which is fine unless their
-code depends on the old one.
+changes the file is ready to merge, then rerun its preview smoke and merge. Each PR's smoke runs
+that PR's own spec, so until the change is applied only the PR that adds an assertion on the new
+setting fails. Every PR shares this realm, though, so other open PRs see the new setting straight
+away while still running `main`'s spec, which may assert the old one (for example the
+"Registration not allowed" check in `e2e/preview-smoke.spec.ts`). Their smoke can fail until
+they pick up the new `main`; rerun it after rebasing.
 
 The password is the `keycloakAdminPassword` output of the `previews-shared` stack and needs
 Pulumi Cloud access. Run this from `deploy/pulumi`. On macOS, this copies it without the

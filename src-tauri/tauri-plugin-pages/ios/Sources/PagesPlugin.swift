@@ -39,6 +39,7 @@ private struct PageArgs: Decodable {
     let bounds: PageBounds?
     let hidden: Bool?
     let visible: Bool?
+    let enabled: Bool?
     let action: String?
     let script: String?
 }
@@ -87,10 +88,14 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     let isArtifact: Bool
     private var documentLoaded = false
     private var newTabUrls: [String] = []
+    /// A tapped link opens the app's browser panel instead of loading here: for pages with no navigation controls of
+    /// their own (an artifact, or a website shown inline in a chat).
+    var opensLinks: Bool
 
     init(epoch: UInt64, url: URL, dataStore: WKWebsiteDataStore, rules: WKContentRuleList? = nil) {
         self.epoch = epoch
         isArtifact = rules != nil
+        opensLinks = rules != nil
         currentUrl = isArtifact ? artifactAddress : url.absoluteString
         container = UIView(frame: .zero)
         container.clipsToBounds = true
@@ -140,13 +145,32 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         container.removeFromSuperview()
     }
 
+    /// Records a tapped web link for the app to open in its browser panel. Downloads and in-page anchors stay with the
+    /// page, and a redirect or `location =` is not a link activation, so it never lands here.
+    private func openedInPanel(_ webView: WKWebView, _ action: WKNavigationAction) -> Bool {
+        guard opensLinks, action.navigationType == .linkActivated, action.targetFrame?.isMainFrame ?? true,
+              !action.shouldPerformDownload, let url = action.request.url, url.absoluteString != "about:blank",
+              allowedUrl(url.absoluteString) != nil else { return false }
+        if url.fragment != nil, let current = webView.url, current.absoluteString.split(separator: "#").first == url.absoluteString.split(separator: "#").first {
+            return false
+        }
+        if newTabUrls.count < 8 { newTabUrls.append(url.absoluteString) }
+        return true
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if isArtifact {
-            // The initial document is the only navigation an artifact gets: no links, redirects or `location =`.
+            // The initial document is the only navigation an artifact gets: a tapped link goes to the app's browser
+            // panel, and a redirect or `location =` goes nowhere.
             let initial = navigationAction.targetFrame?.isMainFrame == true && !documentLoaded
             documentLoaded = documentLoaded || initial
+            if !initial { _ = openedInPanel(webView, navigationAction) }
             decisionHandler(initial ? .allow : .cancel)
+            return
+        }
+        if openedInPanel(webView, navigationAction) {
+            decisionHandler(.cancel)
             return
         }
         // Nested frames remain normal website content; only top-level destinations
@@ -325,6 +349,14 @@ class PagesPlugin: Plugin {
             let page = try self.page(args)
             guard !page.isArtifact else { throw failure("An artifact cannot be navigated") }
             page.load(url)
+            invoke.resolve()
+        }
+    }
+
+    @objc public func setInlineLinks(_ invoke: Invoke) {
+        run(invoke) { args in
+            let page = try self.page(args)
+            page.opensLinks = page.isArtifact || args.enabled == true
             invoke.resolve()
         }
     }

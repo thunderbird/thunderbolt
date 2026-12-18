@@ -16,6 +16,7 @@ Manage isolated mobile page surfaces from the trusted main webview.
 - `allow-snapshot`
 - `allow-set-picker`
 - `allow-poll-picker`
+- `allow-set-inline-links`
 - `allow-clear-data`
 
 ## Permission Table
@@ -283,6 +284,32 @@ Enables the present command without any pre-configured scope.
 <td>
 
 Denies the present command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:allow-set-inline-links`
+
+</td>
+<td>
+
+Enables the set_inline_links command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`pages:deny-set-inline-links`
+
+</td>
+<td>
+
+Denies the set_inline_links command without any pre-configured scope.
 
 </td>
 </tr>

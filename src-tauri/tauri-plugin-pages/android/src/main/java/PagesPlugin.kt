@@ -62,6 +62,7 @@ class PageArgs {
     var bounds: PageBounds? = null
     var hidden: Boolean = false
     var visible: Boolean = false
+    var enabled: Boolean = false
     var action: String? = null
     var script: String? = null
 }
@@ -101,6 +102,11 @@ private class Page(
     var downloadBlocked = false
     var title = ""
     val newTabUrls = mutableListOf<String>()
+    /**
+     * A tapped link opens the app's browser panel instead of loading here: for pages with no navigation controls of
+     * their own (an artifact, or a website shown inline in a chat).
+     */
+    var opensLinks = artifact
 
     fun state(): JSObject {
         val urls = JSONArray(newTabUrls)
@@ -259,7 +265,7 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !allowedUrl(request.url.toString())
+                openInPanel(page, request) || (request.isForMainFrame && !allowedUrl(request.url.toString()))
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 page.currentUrl = url ?: page.currentUrl
@@ -358,7 +364,10 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         }
         view.webViewClient = object : WebViewClient() {
             // The initial document is not a navigation callback; links, redirects and `location =` all are.
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                openInPanel(page, request)
+                return true
+            }
 
             // Inline `data:` and `blob:` resources are the document's own; anything else is refused.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -389,6 +398,25 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
             page.close()
             throw error
         }
+    }
+
+    /**
+     * Records a tapped web link for the app to open in its browser panel. Only a user's tap counts: a redirect or
+     * `location =` has no gesture. In-page anchors never reach this callback.
+     */
+    private fun openInPanel(page: Page, request: WebResourceRequest): Boolean {
+        if (!page.opensLinks || !request.isForMainFrame || !request.hasGesture() || request.isRedirect) return false
+        val url = request.url.toString()
+        if (url == "about:blank" || !allowedUrl(url)) return false
+        if (page.newTabUrls.size < 8) page.newTabUrls.add(url)
+        return true
+    }
+
+    @Command
+    fun setInlineLinks(invoke: Invoke) = run(invoke) { args ->
+        val page = page(args)
+        page.opensLinks = page.artifact || args.enabled
+        invoke.resolve()
     }
 
     @Command

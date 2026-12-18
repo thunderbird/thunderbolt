@@ -424,6 +424,20 @@ async fn poll_picker<R: Runtime>(
         .await
 }
 
+/// Marks whether a tapped link in this page opens the app's browser panel instead of loading in the page itself.
+#[tauri::command]
+async fn set_inline_links<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+    enabled: bool,
+) -> Result<Value, String> {
+    target(&webview, &label)?;
+    pages
+        .call("setInlineLinks", json!({"label":label,"enabled":enabled}))
+        .await
+}
+
 /// Erases cookies and storage shared by every mobile page so the next account starts signed out.
 #[tauri::command]
 async fn clear_data<R: Runtime>(
@@ -450,6 +464,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             snapshot,
             set_picker,
             poll_picker,
+            set_inline_links,
             clear_data
         ])
         .setup(|app, _api| {

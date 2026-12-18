@@ -95,10 +95,13 @@ it to `net.thunderbird.thunderbolt.dev` so both coexist on a phone. Tauri's `gen
 single-identifier, so switching configs requires a re-init, which `make dev-android` does on
 every run. A following `make build-android` re-inits back to prod; that is normal.
 
-The re-init is destructive: `dev-android-init` runs `rm -rf src-tauri/gen/android` before
-`tauri android init`, and that tree is committed (44 tracked files) with hand-maintained
-sources in it (next section). Restore it before committing, or the diff drops those files
-and swaps the prod-identifier scaffold for the dev one:
+The re-init rebuilds the scaffold: `dev-android-init` (`scripts/android-dev-init.sh`) runs
+`rm -rf src-tauri/gen/android` before `tauri android init`, and that tree is committed (44
+tracked files) with hand-maintained sources in it (next section). The script carries
+`PlatformUtilsPlugin.kt`, the `MainActivity.kt` body and the manifest's voice-mode block into
+the fresh scaffold, so the dev build keeps them. Anything else you hand-edit under
+`gen/android` is lost; add it to the script. Restore the tree before committing, or the diff
+swaps the prod-identifier scaffold for the dev one:
 
 ```bash
 git checkout src-tauri/gen/android
@@ -152,8 +155,14 @@ returns after dismissing the keyboard, then opens Rename and cancels the edit.
 ### Common Android crashes
 
 - **`ClassNotFoundException: net.thunderbird.thunderbolt.PlatformUtilsPlugin`**:
-  `gen/android` was initialized for the wrong identifier. `make dev-android` re-inits each
-  run. After a direct `bun tauri:dev:android`, run `make dev-android-init` first.
+  `gen/android` was initialized for the wrong identifier, or re-initialized without carrying
+  the hand-maintained sources over (a bare `rm -rf src-tauri/gen/android && bun tauri android init`
+  drops `PlatformUtilsPlugin.kt`, and the app aborts about two seconds after launch with
+  `PluginInitialization("platform-utils", …)`). `make dev-android` re-inits through
+  `scripts/android-dev-init.sh` each run. After a direct `bun tauri:dev:android`, run
+  `make dev-android-init` first. If the file is already missing,
+  `git checkout -- src-tauri/gen/android/app/src/main/java/net/thunderbird/thunderbolt/PlatformUtilsPlugin.kt`
+  restores it.
 - **`No provider set` panic in dev**: fixed in `src-tauri/src/lib.rs` via
   `rustls::crypto::aws_lc_rs::default_provider().install_default()` before the devtools
   plugin loads. If it returns after a Tauri upgrade, upstream may have moved to a different

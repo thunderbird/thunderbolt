@@ -174,6 +174,11 @@ export const PagePanel = ({
         </div>
       )}
       <BrowserAgentStatus tabId={session.id} />
+      {session.browser.downloadBlocked && !state.picker.error && (
+        <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
+          <Trans>Downloads aren't supported in the in-app browser.</Trans>
+        </p>
+      )}
       {(state.error || session.error || state.picker.error) && (
         <p role="alert" className="shrink-0 border-b px-3 py-2 text-sm text-destructive">
           {state.picker.error ? (

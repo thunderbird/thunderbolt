@@ -4529,6 +4529,10 @@ msgstr ""
 msgid "Downloading…"
 msgstr ""
 
+#: src/pages/page-panel.tsx
+msgid "Downloads aren't supported in the in-app browser."
+msgstr ""
+
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr ""
@@ -9641,6 +9645,10 @@ msgstr ""
 
 #: src/lib/tool-metadata.ts
 msgid "Searching…"
+msgstr ""
+
+#: src/content-view/browser-address-bar.tsx
+msgid "Secure connection"
 msgstr ""
 
 #: src/settings/devices.tsx

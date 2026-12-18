@@ -4509,6 +4509,10 @@ msgstr "更新をダウンロードしています… {downloadProgress}%"
 msgid "Downloading…"
 msgstr "ダウンロード中…"
 
+#: src/pages/page-panel.tsx
+msgid "Downloads aren't supported in the in-app browser."
+msgstr ""
+
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr "ドロップ"
@@ -9622,6 +9626,10 @@ msgstr "「{query}」を検索中…"
 #: src/lib/tool-metadata.ts
 msgid "Searching…"
 msgstr "検索中…"
+
+#: src/content-view/browser-address-bar.tsx
+msgid "Secure connection"
+msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Securing…"

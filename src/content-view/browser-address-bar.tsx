@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { ArrowRight, Globe } from 'lucide-react'
+import { ArrowRight, Globe, Lock } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { Input } from '@/components/ui/input'
 import { BrowserToolbarButton } from './browser-toolbar-button'
@@ -22,6 +22,8 @@ export const BrowserAddressBar = ({ url, inputRef, disabled, onNavigate, navigat
   const { t } = useLingui()
   const [draft, setDraft] = useState<string | null>(null)
   const target = resolveBrowserInput(draft ?? url)
+  // Reflect the page that is actually loaded, never an unsubmitted draft.
+  const isSecure = url.startsWith('https://')
   const draftRevision = useRef(0)
   const selectAfterClick = useRef(false)
   const resetDraft = () => {
@@ -64,15 +66,26 @@ export const BrowserAddressBar = ({ url, inputRef, disabled, onNavigate, navigat
           }
           resetDraft()
         }}
-        className="relative flex h-full min-w-0 flex-1 items-center gap-1"
+        className="@container/address relative flex h-full min-w-0 flex-1 items-center gap-1"
       >
-        <Globe className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" aria-hidden="true" />
+        {isSecure ? (
+          <Lock
+            role="img"
+            aria-label={t`Secure connection`}
+            className="pointer-events-none absolute left-2.5 hidden size-3.5 text-muted-foreground @[9rem]/address:block"
+          />
+        ) : (
+          <Globe
+            className="pointer-events-none absolute left-2.5 hidden size-3.5 text-muted-foreground @[9rem]/address:block"
+            aria-hidden="true"
+          />
+        )}
         <Input
           ref={inputRef}
           aria-label={t`Address`}
           placeholder={t`Enter a URL`}
           inputSize="sm"
-          className="h-full rounded-md border-0 bg-transparent pl-8 pr-9 text-sm dark:bg-transparent"
+          className="h-full rounded-md border-0 bg-transparent px-2 text-sm @[9rem]/address:pl-8 @[9rem]/address:pr-9 dark:bg-transparent"
           value={draft ?? url}
           autoComplete="off"
           autoCapitalize="off"
@@ -112,7 +125,8 @@ export const BrowserAddressBar = ({ url, inputRef, disabled, onNavigate, navigat
             }
           }}
         />
-        <div className="absolute right-0 flex items-center">
+        {/* Enter still submits when the bar is too narrow for the button. */}
+        <div className="absolute right-0 hidden items-center @[9rem]/address:flex">
           <BrowserToolbarButton
             type="submit"
             className="size-7 rounded-md"

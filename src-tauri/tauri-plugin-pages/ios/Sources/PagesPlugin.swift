@@ -51,6 +51,7 @@ private struct PageState: Encodable {
     let canGoForward: Bool
     let faviconUrls: [String]
     let newTabUrls: [String]
+    let downloadBlocked: Bool
     let error: String?
 }
 
@@ -81,6 +82,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     let view: WKWebView
     var currentUrl: String
     var error: String?
+    /// The page tried to download a file, which browser pages deny; cleared by the next navigation.
+    var downloadBlocked = false
     let isArtifact: Bool
     private var documentLoaded = false
     private var newTabUrls: [String] = []
@@ -114,6 +117,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func load(_ url: URL) {
         error = nil
+        downloadBlocked = false
         currentUrl = url.absoluteString
         view.load(URLRequest(url: url))
     }
@@ -125,7 +129,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             url: isArtifact ? artifactAddress : (view.url?.absoluteString ?? currentUrl),
             title: view.title ?? "", isLoading: view.isLoading,
             canGoBack: view.canGoBack, canGoForward: view.canGoForward,
-            faviconUrls: [], newTabUrls: popups, error: error
+            faviconUrls: [], newTabUrls: popups, downloadBlocked: downloadBlocked, error: error
         )
     }
 
@@ -155,6 +159,24 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         decisionHandler(allowed ? .allow : .cancel)
     }
 
+    /// Browser pages never save files: an attachment or a type WebKit cannot render is cancelled and recorded, so the
+    /// panel can say so instead of showing WebKit's "Frame load interrupted".
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard !isArtifact, navigationResponse.isForMainFrame else {
+            decisionHandler(.allow)
+            return
+        }
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased()
+        if disposition?.hasPrefix("attachment") == true || !navigationResponse.canShowMIMEType {
+            downloadBlocked = true
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if !isArtifact, navigationAction.targetFrame == nil,
@@ -167,6 +189,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         error = nil
+        downloadBlocked = false
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError failure: Error) {
@@ -184,6 +207,9 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func record(_ failure: Error) {
         let native = failure as NSError
         if native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled { return }
+        // Refusing a download response surfaces as WebKit's "Frame load interrupted" (policy change, code 102);
+        // `downloadBlocked` already explains that one. Any other failure stays visible.
+        if downloadBlocked && native.domain == "WebKitErrorDomain" && native.code == 102 { return }
         error = failure.localizedDescription
     }
 }

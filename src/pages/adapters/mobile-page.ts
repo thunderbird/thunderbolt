@@ -16,6 +16,7 @@ const stateSchema = z.object({
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
   faviconUrls: z.array(z.string()).max(32),
+  downloadBlocked: z.boolean().optional(),
   error: z.string().nullable().optional(),
 })
 

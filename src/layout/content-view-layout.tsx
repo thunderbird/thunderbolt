@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { BrowserPermissionOverlay } from '@/components/chat/browser-permission-overlay'
 import { AppContentOverlayHost } from '@/components/app-content-overlay'
 import { Dialog } from '@/components/ui/dialog'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
@@ -119,7 +120,17 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
       {isMobile && (
         <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && close()}>
           <ResponsiveModalContentComposable className="gap-0 p-0" flush>
-            <ActiveContentView />
+            {state.type === 'preview' ? (
+              // The browser panel has no scroll container of its own, so it clears the pinned close button here.
+              <>
+                <div className="h-full pt-[var(--modal-top-inset)]">
+                  <ActiveContentView />
+                </div>
+                <BrowserPermissionOverlay />
+              </>
+            ) : (
+              <ActiveContentView />
+            )}
           </ResponsiveModalContentComposable>
         </Dialog>
       )}

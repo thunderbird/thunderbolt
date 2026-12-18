@@ -342,7 +342,7 @@ describe('unified page lifecycle and capabilities', () => {
   it('does not open a page after Stop or after its agent turn ends', async () => {
     const { activity } = setup()
     const finish = activity.startAgentTurn('turn')
-    const tools = createPageTools({ activity: activity.forAgentTurn('turn') })
+    const tools = createPageTools({ activity: activity.forAgentTurn('turn'), canOpenWebsites: () => true })
     const count = pageController.list().length
     activity.stop()
     await expect(
@@ -353,6 +353,14 @@ describe('unified page lifecycle and capabilities', () => {
     await expect(
       tools.page_open.execute!({ url: 'https://example.com' }, { toolCallId: 'late', messages: [] }),
     ).rejects.toThrow()
+    expect(pageController.list()).toHaveLength(count)
+  })
+  it('tells the agent to use the desktop or mobile app when the web build is asked to open a website', async () => {
+    const { activity } = setup()
+    const count = pageController.list().length
+    const tools = createPageTools({ activity, canOpenWebsites: () => false })
+    const result = await tools.page_open.execute!({ url: 'https://example.com' }, { toolCallId: 'web', messages: [] })
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining('desktop or mobile app') })
     expect(pageController.list()).toHaveLength(count)
   })
   it('sends screenshot bytes as image content, keeping text observations compact', () => {
@@ -388,8 +396,11 @@ describe('unified page lifecycle and capabilities', () => {
       },
     })
     disposals.push(first.activity.startAgentTurn('chat-a'), first.activity.startAgentTurn('chat-b'))
-    const firstTools = createPageTools({ activity: first.activity.forAgentTurn('chat-a') })
-    const secondTools = createPageTools({ activity: first.activity.forAgentTurn('chat-b') })
+    const firstTools = createPageTools({ activity: first.activity.forAgentTurn('chat-a'), canOpenWebsites: () => true })
+    const secondTools = createPageTools({
+      activity: first.activity.forAgentTurn('chat-b'),
+      canOpenWebsites: () => true,
+    })
     const firstAction = firstTools.page_action.execute!(
       { sessionId: first.id, type: 'click', x: 10, y: 20 },
       { toolCallId: 'a', messages: [] },
@@ -420,8 +431,8 @@ describe('unified page lifecycle and capabilities', () => {
       },
     })
     disposals.push(existing.activity.startAgentTurn('opener'), existing.activity.startAgentTurn('actor'))
-    const opener = createPageTools({ activity: existing.activity.forAgentTurn('opener') })
-    const actor = createPageTools({ activity: existing.activity.forAgentTurn('actor') })
+    const opener = createPageTools({ activity: existing.activity.forAgentTurn('opener'), canOpenWebsites: () => true })
+    const actor = createPageTools({ activity: existing.activity.forAgentTurn('actor'), canOpenWebsites: () => true })
     const claims: (string | null)[] = []
     disposals.push(existing.activity.subscribe(() => claims.push(existing.activity.getState().busyTabId)))
     const opening = opener.page_open.execute!({ url: 'https://example.com' }, { toolCallId: 'open', messages: [] })
@@ -453,8 +464,14 @@ describe('unified page lifecycle and capabilities', () => {
       const snapshot = mock(async () => observation)
       const second = setup({ capabilities: { ...capabilities, navigate: true }, navigate, snapshot })
       disposals.push(first.activity.startAgentTurn('chat-a'), first.activity.startAgentTurn('chat-b'))
-      const firstTools = createPageTools({ activity: first.activity.forAgentTurn('chat-a') })
-      const secondTools = createPageTools({ activity: first.activity.forAgentTurn('chat-b') })
+      const firstTools = createPageTools({
+        activity: first.activity.forAgentTurn('chat-a'),
+        canOpenWebsites: () => true,
+      })
+      const secondTools = createPageTools({
+        activity: first.activity.forAgentTurn('chat-b'),
+        canOpenWebsites: () => true,
+      })
       const firstAction = firstTools.page_action.execute!(
         { sessionId: first.id, type: 'click', x: 10, y: 20 },
         { toolCallId: 'a', messages: [] },

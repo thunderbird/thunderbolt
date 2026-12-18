@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useMemo, useReducer } from 'react'
 import { Navigate, useLocation } from 'react-router'
@@ -236,7 +235,6 @@ const ConnectionsPage = ({
   const isProxiedOrgServer = (serverId: string) =>
     orgServers.some((server) => server.id === serverId && server.viaProxy)
 
-  const { otariEnabled, isProviderVisible } = useProviderVisibility()
   // A provider panel for a connection this device isn't signed in to shows the reconnect form.
   const providerConnections = useAiProviderConnections({
     onReconnect: (id) => selectConnection({ kind: 'provider', id }),
@@ -542,7 +540,6 @@ const ConnectionsPage = ({
               clearDialogError()
               dispatch({ type: 'SELECTION_CHANGED', selection: { kind: 'add-memory-provider', id } })
             }}
-            otariEnabled={otariEnabled}
             onProvider={(id) => {
               const existing = aiProviders.find(
                 (connection) => connection.provider === id && connection.authMethod === 'oauth',
@@ -579,7 +576,7 @@ const ConnectionsPage = ({
         />
       )
     }
-    if (selected?.kind === 'add-provider' && isProviderVisible(selected.id)) {
+    if (selected?.kind === 'add-provider') {
       return (
         <DetailPanel title={providerDisplayName(i18n, getProviderDefinition(selected.id))} onClose={closePanel}>
           <ProviderConnectionForm

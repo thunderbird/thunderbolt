@@ -296,6 +296,9 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Use my own provider', exact: true }).click()
       const choices = page.getByRole('group', { name: 'AI provider' })
       await expect(choices.getByRole('radio', { name: 'Thunderbolt Cloud' })).toHaveCount(0)
+      for (const name of ['OpenRouter', 'Tinfoil', 'Otari', 'Other provider']) {
+        await expect(choices.getByRole('radio', { name, exact: true })).toBeVisible()
+      }
       const heights = await choices
         .locator('label')
         .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().height))

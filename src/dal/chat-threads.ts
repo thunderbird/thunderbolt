@@ -8,8 +8,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { chatMessagesTable, chatThreadsTable } from '../db/tables'
 import { clearNullableColumns, nowIso } from '../lib/utils'
-import { type ChatThread, type Model } from '@/types'
-import { getModel } from './models'
+import { type ChatThread } from '@/types'
 import type { DrizzleQueryWithPromise } from '@/types'
 import { getChatActivityQuery } from './chat-activity-query'
 
@@ -66,7 +65,6 @@ export const getChatThread = async (db: AnyDrizzleDatabase, id: string): Promise
 
 /**
  * Create a new chat thread
- * @param model - Resolved model (caller must fetch via getModel);
  *
  * `agentId` is optional on creation so the first message can persist the
  * user's currently-selected agent atomically. Without this, new threads were
@@ -77,7 +75,6 @@ export const createChatThread = async (
   db: AnyDrizzleDatabase,
   data: Pick<ChatThread, 'contextSize' | 'id' | 'title' | 'triggeredBy' | 'wasTriggeredByAutomation'> &
     ChatThreadOrigin & { agentId?: string | null; isEncrypted?: 0 | 1 },
-  _model: Model,
 ): Promise<void> => {
   await db.insert(chatThreadsTable).values({ ...data, isEncrypted: 0 })
 }
@@ -123,13 +120,15 @@ export const clearAcpSessionIdsForAgent = async (db: AnyDrizzleDatabase, agentId
  * The legacy isEncrypted column is retained for sync compatibility; new chats use 0.
  *
  * Origin fields are grouped rather than trailing positionally: they are all
- * optional and all nullable, so `(db, id, model, null, projectId)` gave no
+ * optional and all nullable, so `(db, id, null, projectId)` gave no
  * clue at the call site which null was which.
+ *
+ * No model is needed: a chat with an organization agent works when the
+ * organization has no models.
  */
 export const getOrCreateChatThread = async (
   db: AnyDrizzleDatabase,
   id: string,
-  modelId: string,
   {
     agentId = null,
     projectId = null,
@@ -143,26 +142,17 @@ export const getOrCreateChatThread = async (
     return thread
   }
 
-  const model = await getModel(db, modelId)
-  if (!model) {
-    throw new Error('No model found')
-  }
-
-  await createChatThread(
-    db,
-    {
-      id,
-      title: defaultChatTitle,
-      contextSize: null,
-      triggeredBy: null,
-      wasTriggeredByAutomation: 0,
-      agentId,
-      projectId,
-      miniAppId,
-      isEncrypted,
-    },
-    model,
-  )
+  await createChatThread(db, {
+    id,
+    title: defaultChatTitle,
+    contextSize: null,
+    triggeredBy: null,
+    wasTriggeredByAutomation: 0,
+    agentId,
+    projectId,
+    miniAppId,
+    isEncrypted,
+  })
 
   return (await getChatThread(db, id))! // We know the thread exists because we just created it
 }

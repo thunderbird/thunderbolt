@@ -80,11 +80,13 @@ describe('useContextTracking reactivity', () => {
       throw new Error('Model not found')
     }
 
-    await createChatThread(
-      db,
-      { id: threadId, title: 'Test', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-      model,
-    )
+    await createChatThread(db, {
+      id: threadId,
+      title: 'Test',
+      contextSize: null,
+      triggeredBy: null,
+      wasTriggeredByAutomation: 0,
+    })
 
     const { triggerChange } = renderWithReactivity(
       <TestContextTrackingComponent chatThreadId={threadId} model={model} />,
@@ -133,11 +135,13 @@ describe('useContextTracking reactivity', () => {
     }
 
     // 60 tokens already used in the thread.
-    await createChatThread(
-      db,
-      { id: threadId, title: 'Test', contextSize: 60, triggeredBy: null, wasTriggeredByAutomation: 0 },
-      model,
-    )
+    await createChatThread(db, {
+      id: threadId,
+      title: 'Test',
+      contextSize: 60,
+      triggeredBy: null,
+      wasTriggeredByAutomation: 0,
+    })
 
     // 60 (already used) + ~1 (user input) + 50 (skill instruction) = 111 > 100.
     renderWithReactivity(
@@ -169,11 +173,13 @@ describe('useContextTracking reactivity', () => {
     if (!model) {
       throw new Error('Model not found')
     }
-    await createChatThread(
-      db,
-      { id: threadId, title: 'Test', contextSize: 200, triggeredBy: null, wasTriggeredByAutomation: 0 },
-      model,
-    )
+    await createChatThread(db, {
+      id: threadId,
+      title: 'Test',
+      contextSize: 200,
+      triggeredBy: null,
+      wasTriggeredByAutomation: 0,
+    })
     renderWithReactivity(
       <TestOverflowComponent
         chatThreadId={threadId}

@@ -94,23 +94,15 @@ const createTestModel = async () => {
 /**
  * Helper function to create a test thread
  */
-const createTestThread = async (modelId: string, title: string = 'Test Thread') => {
-  const model = await getModel(getDb(), modelId)
-  if (!model) {
-    throw new Error('Test setup failed')
-  }
+const createTestThread = async (title: string = 'Test Thread') => {
   const threadId = uuidv7()
-  await createChatThread(
-    getDb(),
-    {
-      id: threadId,
-      title,
-      contextSize: null,
-      triggeredBy: null,
-      wasTriggeredByAutomation: 0,
-    },
-    model,
-  )
+  await createChatThread(getDb(), {
+    id: threadId,
+    title,
+    contextSize: null,
+    triggeredBy: null,
+    wasTriggeredByAutomation: 0,
+  })
   return threadId
 }
 
@@ -210,8 +202,8 @@ describe('useHydrateChatStore', () => {
 
   describe('isReady state', () => {
     it('should start with isReady as false', async () => {
-      const modelId = await createTestModel()
-      const threadId = await createTestThread(modelId)
+      await createTestModel()
+      const threadId = await createTestThread()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -221,8 +213,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should set isReady to true after hydrateChatStore completes', async () => {
-      const modelId = await createTestModel()
-      const threadId = await createTestThread(modelId)
+      await createTestModel()
+      const threadId = await createTestThread()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -394,8 +386,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should hydrate useChatStore with correct state', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId, 'My Test Thread')
+      await createSystemModel()
+      const threadId = await createTestThread('My Test Thread')
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -424,9 +416,9 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should reset store before hydrating', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId1 = await createTestThread(systemModelId, 'Thread 1')
-      const threadId2 = await createTestThread(systemModelId, 'Thread 2')
+      await createSystemModel()
+      const threadId1 = await createTestThread('Thread 1')
+      const threadId2 = await createTestThread('Thread 2')
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId1, isNew: false }), {
         wrapper: TestWrapper,
@@ -458,8 +450,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should hydrate store with messages when thread has messages', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId)
+      await createSystemModel()
+      const threadId = await createTestThread()
       const messages: ThunderboltUIMessage[] = [
         createTestMessage({ role: 'user', parts: [{ type: 'text', text: 'Hello' }] }),
         createTestMessage({ role: 'assistant', parts: [{ type: 'text', text: 'Hi there' }] }),
@@ -482,8 +474,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should hydrate store with empty messages when thread has no messages', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId)
+      await createSystemModel()
+      const threadId = await createTestThread()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -634,7 +626,8 @@ describe('useHydrateChatStore', () => {
 
     it('keeps a persisted thread with no agent of its own off the discovered default', async () => {
       // Automation runs and threads from before `agent_id` existed have none.
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       await seedDiscoveredDefault()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
@@ -719,7 +712,8 @@ describe('useHydrateChatStore', () => {
     const messageIds = () => getCurrentSession()?.chatInstance.messages.map((message) => message.id)
 
     it('shows the messages of a chat opened before they were downloaded', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const finishDownload = await openDuringDownload(threadId)
       expect(messageIds()).toEqual([])
 
@@ -731,7 +725,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('marks an empty chat as waiting for its messages until the download lands', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const finishDownload = await openDuringDownload(threadId)
       expect(getCurrentSession()?.awaitingSyncedMessages).toBe(true)
 
@@ -742,7 +737,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('does not mark a chat that already has messages as waiting', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       await saveMessagesWithContextUpdate(getDb(), threadId, [createTestMessage()])
       await openDuringDownload(threadId)
 
@@ -750,7 +746,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('appends the messages that arrived after the ones the chat opened with', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const opened = createTestMessage()
       await saveMessagesWithContextUpdate(getDb(), threadId, [opened])
       const finishDownload = await openDuringDownload(threadId)
@@ -763,7 +760,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('shows a synced failed turn as failed, like a chat opened after it landed', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const finishDownload = await openDuringDownload(threadId)
 
       await saveMessagesWithContextUpdate(getDb(), threadId, [
@@ -777,7 +775,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('keeps a message written before the history landed after the synced ones', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const finishDownload = await openDuringDownload(threadId)
       // The user wrote in the empty-looking chat before its history landed.
       const typed = createTestMessage()
@@ -792,7 +791,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('leaves a chat alone while its context is being compacted', async () => {
-      const threadId = await createTestThread(await createTestModel())
+      await createTestModel()
+      const threadId = await createTestThread()
       const finishDownload = await openDuringDownload(threadId)
       useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
 
@@ -893,8 +893,8 @@ describe('useHydrateChatStore', () => {
 
     it('ignores the URL project for a chat that already exists', async () => {
       // A persisted thread owns its project; a stale query string must not move it.
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId, 'Existing')
+      await createSystemModel()
+      const threadId = await createTestThread('Existing')
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false, projectId: 'project-b' }), {
         wrapper: TestWrapper,
@@ -912,8 +912,8 @@ describe('useHydrateChatStore', () => {
     it.each(['Original topic', ''])(
       'keeps title generation tied to the first prompt %j when saving only the tail',
       async (firstText) => {
-        const modelId = await createSystemModel()
-        const threadId = await createTestThread(modelId, defaultChatTitle)
+        await createSystemModel()
+        const threadId = await createTestThread(defaultChatTitle)
         const history = [
           createTestMessage({ parts: [{ type: 'text', text: firstText }] }),
           createTestMessage({ role: 'assistant', parts: [{ type: 'text', text: 'Previous reply' }] }),
@@ -934,8 +934,8 @@ describe('useHydrateChatStore', () => {
     )
 
     it('should save messages and update store state', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId)
+      await createSystemModel()
+      const threadId = await createTestThread()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -1163,8 +1163,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('should save messages when model is selected', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId)
+      await createSystemModel()
+      const threadId = await createTestThread()
 
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
@@ -1188,8 +1188,8 @@ describe('useHydrateChatStore', () => {
     })
 
     it('preserves current context for historical edits and updates it for ordinary saves', async () => {
-      const modelId = await createSystemModel()
-      const threadId = await createTestThread(modelId)
+      await createSystemModel()
+      const threadId = await createTestThread()
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
       })

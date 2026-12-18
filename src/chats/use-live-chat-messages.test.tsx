@@ -5,7 +5,6 @@
 import { act, cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type Mock } from 'bun:test'
 import { getOrCreateChatThread } from '@/dal/chat-threads'
-import { createModel } from '@/dal/models'
 import { saveMessagesWithContextUpdate, saveStreamingAssistantMessage } from '@/dal/chat-messages'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -54,8 +53,7 @@ describe('useLiveChatMessages', () => {
   beforeEach(async () => {
     await resetTestDatabase()
     resetStore()
-    await createModel(getDb(), { id: 'model-1', name: 'Model', provider: 'tinfoil', model: 'test', enabled: 1 })
-    await getOrCreateChatThread(getDb(), threadId, 'model-1')
+    await getOrCreateChatThread(getDb(), threadId)
     await saveMessagesWithContextUpdate(getDb(), threadId, [prompt])
   })
   afterEach(() => {

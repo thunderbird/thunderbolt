@@ -922,8 +922,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             </label>
             <p className="text-sm text-muted-foreground">
               <Trans>
-                Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s
-                backend. Local (loopback) models always connect directly.
+                Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations.
               </Trans>
             </p>
           </div>

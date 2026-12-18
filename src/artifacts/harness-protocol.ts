@@ -49,6 +49,8 @@ export const artifactTransportMessages = {
 export const artifactNotifications = {
   /** Guest to host: the content height changed. Params: `{ height }`. */
   sizeChanged: 'ui/notifications/size-changed',
+  /** Guest to host: the user clicked a web link the sandbox cannot follow. Params: `{ url }`. */
+  openLink: 'ui/notifications/open-link',
 } as const
 
 export type HarnessErrorReason = 'exception' | 'unhandled-rejection' | 'handler'
@@ -63,6 +65,9 @@ export const artifactRuntimeErrorParamsSchema = espRuntimeErrorParamsSchema.exte
 
 /** `ui/notifications/size-changed` params. Non-finite heights are rejected; the frame clamps the rest. */
 export const artifactSizeParamsSchema = z.object({ height: z.number().finite() })
+
+/** `ui/notifications/open-link` params. The host still checks the scheme: the guest is untrusted. */
+export const artifactOpenLinkParamsSchema = z.object({ url: z.string().max(2048) })
 
 /**
  * Content-Security-Policy applied to every rendered artifact via an injected
@@ -180,6 +185,22 @@ const harnessScript = (nonce: string, sessionId: string): string => `<script>
     // the reported height monotonic and leave dead space under short/collapsing artifacts.
     var h = document.body ? document.body.scrollHeight : (document.documentElement ? document.documentElement.scrollHeight : 0);
     notify(${JSON.stringify(artifactNotifications.sizeChanged)}, { height: h });
+  }
+  // The sandbox cannot follow a link, so a user's click on a web link goes to the host, which opens it in a
+  // browser tab. Only inside a frame: a top-level native webview has no host to hear it and navigates itself.
+  if (window.parent !== window) {
+    // Bubble phase: after the page's own handlers and the element picker, which cancels the click it consumes.
+    document.addEventListener('click', function (e) {
+      if (!e.isTrusted || e.defaultPrevented || e.button !== 0) { return; }
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
+      var el = e.target;
+      var a = el && el.closest ? el.closest('a[href]') : null;
+      if (!a || a.hasAttribute('download') || !/^https?:$/.test(a.protocol)) { return; }
+      // An in-page anchor stays in the page. Read the attribute: in a srcdoc frame the resolved href is the host's.
+      if ((a.getAttribute('href') || '').charAt(0) === '#') { return; }
+      e.preventDefault();
+      notify(${JSON.stringify(artifactNotifications.openLink)}, { url: a.href });
+    }, false);
   }
   var rafPending = false;
   function reportHeight() {
@@ -320,4 +341,11 @@ export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string,
  * live preview is bound by the same no-network policy and a streaming artifact
  * cannot beacon out via a subresource (`<img>`, CSS `url()`) before it's verified.
  */
-export const wrapArtifactPreviewHtml = (html: string): string => injectBeforeContent(html, cspMetaTag())
+/**
+ * A scripts-off preview has no script to hand a clicked link to the host, so its links are made inert instead of
+ * letting the frame navigate itself away. The rest of the frame still scrolls.
+ */
+const previewLinkStyle = '<style>a{pointer-events:none!important}</style>'
+
+export const wrapArtifactPreviewHtml = (html: string): string =>
+  injectBeforeContent(html, cspMetaTag() + previewLinkStyle)

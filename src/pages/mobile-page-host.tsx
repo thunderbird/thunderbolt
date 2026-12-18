@@ -13,7 +13,9 @@ import { waitForPageLoad } from './page-load'
 import { applyArtifactMetrics, artifactAddress, shouldReadArtifact, watchArtifactMetrics } from './native-artifact'
 import { isIosPlatform } from '@/lib/platform'
 import { pageObservationSchema } from './page-observation'
+import { useShowPreview } from '@/content-view/context'
 import { openUrlPage, usePageStore, type PageSession } from './page-store'
+import { useDownloadNotices } from './use-download-notices'
 
 const capabilities = {
   observe: true,
@@ -43,11 +45,27 @@ export const MobilePageHost = ({
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const updatePresentation = useRef<(() => void) | null>(null)
+  const updateInlineLinks = useRef<(() => void) | null>(null)
+  const showPreview = useShowPreview()
+  const showPreviewRef = useRef(showPreview)
+  showPreviewRef.current = showPreview
   // Moving between placements must never recreate the native view, so the effect reads this rather than depending on it.
   const presentationRef = useRef(session.presentation)
   presentationRef.current = session.presentation
   const source = session.page.source
   const initialUrl = source.kind === 'url' ? source.url : null
+  // A page whose own address was a file opens blank when its view is recreated, or it would download again. Read when
+  // the view is created, so noting the download does not recreate the view that just made it.
+  const downloadedUrl = useRef(session.downloadedUrl)
+  downloadedUrl.current = session.downloadedUrl
+  const viewGeneration = useRef(0)
+  useDownloadNotices({
+    session,
+    downloads: session.browser.downloads,
+    resetKey: viewGeneration.current,
+    inline: session.presentation === 'inline',
+    platform: isIosPlatform() ? 'ios' : 'android',
+  })
   const onUnavailableRef = useRef(onUnavailable)
   onUnavailableRef.current = onUnavailable
 
@@ -56,18 +74,19 @@ export const MobilePageHost = ({
       artifact !== null
         ? ({ kind: 'artifact', html: artifact } as const)
         : initialUrl !== null
-          ? ({ kind: 'url', url: initialUrl } as const)
+          ? ({ kind: 'url', url: downloadedUrl.current === initialUrl ? 'about:blank' : initialUrl } as const)
           : null
     if (!opening || !viewport.current) {
       usePageStore.getState().update(session.id, { error: 'Local apps are available on their owning desktop device.' })
       return
     }
     const element = viewport.current
+    viewGeneration.current += 1
     const label = `page-${crypto.randomUUID()}`
     let active = true
     let created = false
     let revision = 0
-    let blank = initialUrl === 'about:blank'
+    let blank = opening.kind === 'url' && opening.url === 'about:blank'
     let frame: number | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let unregister: (() => void) | undefined
@@ -106,6 +125,12 @@ export const MobilePageHost = ({
       })
     }
     updatePresentation.current = schedule
+    // A website's links open the panel only while it sits inline; an artifact's always do, natively.
+    updateInlineLinks.current = () => {
+      if (created && artifact === null) {
+        mobilePage.setInlineLinks(label, presentationRef.current === 'inline').catch(console.error)
+      }
+    }
     // The native error is only written when it changes, so a runtime error reported by the artifact's metrics
     // (which lands in the same session field) survives the next successful state read.
     let lastNativeError: string | null = null
@@ -161,7 +186,10 @@ export const MobilePageHost = ({
         }
         const off = await listen<{ label: string; url: string }>('browser-new-tab', (event) => {
           if (active && event.payload.label === label) {
-            openUrlPage(event.payload.url)
+            // An artifact or an inline page has no navigation controls, so its links open the browser panel; a panel
+            // tab is already in it.
+            const open = artifact !== null || presentationRef.current === 'inline' ? showPreviewRef.current : undefined
+            ;(open ?? openUrlPage)(event.payload.url)
           }
         })
         if (!active) {
@@ -173,6 +201,7 @@ export const MobilePageHost = ({
           ? mobilePage.createArtifact(label, opening.html, measureMobilePage(element), true)
           : mobilePage.create(label, opening.url, measureMobilePage(element), true))
         created = true
+        updateInlineLinks.current?.()
         if (!active) {
           await mobilePage.close(label)
           return
@@ -267,6 +296,7 @@ export const MobilePageHost = ({
       window.visualViewport?.removeEventListener('resize', schedule)
       window.visualViewport?.removeEventListener('scroll', schedule)
       updatePresentation.current = null
+      updateInlineLinks.current = null
       if (created) {
         void mobilePage.close(label).catch(console.error)
       }
@@ -276,5 +306,8 @@ export const MobilePageHost = ({
   useEffect(() => {
     updatePresentation.current?.()
   }, [visible])
+  useEffect(() => {
+    updateInlineLinks.current?.()
+  }, [session.presentation])
   return <div ref={viewport} className="h-full w-full" />
 }

@@ -23,10 +23,26 @@ export type SidebarBrowserState = {
   title: string
   faviconUrls?: string[]
   isLoading: boolean
-  /** The page tried to download a file; browser tabs deny every download. */
+  /** The page tried to download a file; it was refused (an artifact, or no usable Downloads folder). */
   downloadBlocked?: boolean
+  /** The downloads this tab finished, oldest first and numbered, so each is reported once: name, and whether it was saved. */
+  downloads?: SidebarDownload[]
+  /** Counts this tab's navigations, so a download's result can be told from one that belongs to an earlier page. */
+  navigation?: number
   canGoBack: boolean
   canGoForward: boolean
+}
+
+export type SidebarDownload = {
+  id: number
+  /** The address that was downloaded. */
+  url: string
+  name: string
+  saved: boolean
+  /** It began before the page finished loading, so the page's own address is a file. */
+  fromLoad: boolean
+  /** The navigation it ended on; once the tab has moved past it, its result is stale. */
+  navigation: number
 }
 
 type SidebarWebviewOptions = {
@@ -365,7 +381,8 @@ export const useSidebarWebview = (
 
   // A new chat link navigates the existing browser, preserving its native history.
   useEffect(() => {
-    if (config?.url && config.html === undefined) {
+    // A blank page is how a tab starts, not somewhere to navigate to: the native command takes web addresses only.
+    if (config?.url && config.url !== 'about:blank' && config.html === undefined) {
       void sessionRef.current?.navigate(config.url)
     }
   }, [config])

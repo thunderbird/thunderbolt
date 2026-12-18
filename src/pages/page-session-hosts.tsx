@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { useShowPreview } from '@/content-view/context'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
@@ -18,6 +19,7 @@ import { usePagePlacement } from './use-page-placement'
 import { pageObservationSchema } from './page-observation'
 import { useLocalAppUrl } from '@/local-apps/use-local-app-url'
 import { MobilePageHost } from './mobile-page-host'
+import { useDownloadNotices } from './use-download-notices'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
 import {
@@ -48,6 +50,7 @@ const desktopCapabilities = {
 } as const
 
 const HtmlPageHost = ({ session }: { session: PageSession }) => {
+  const showPreview = useShowPreview()
   const source = session.page.source
   const unregister = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => unregister.current?.(), [])
@@ -64,6 +67,8 @@ const HtmlPageHost = ({ session }: { session: PageSession }) => {
         }
       }}
       onError={(error) => usePageStore.getState().update(session.id, { error })}
+      // An inline artifact has no navigation controls, so a link opens the browser panel on that page.
+      onOpenLink={(url) => (showPreview ?? openUrlPage)(url)}
       onRequestReady={(request) => {
         unregister.current?.()
         if (!request) {
@@ -103,6 +108,7 @@ type NativeHostProps = {
 }
 
 const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHostProps) => {
+  const showPreview = useShowPreview()
   const ref = useRef<HTMLDivElement>(null)
   const source = session.page.source
   const onLocalError = useCallback(
@@ -110,13 +116,23 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     [session.id],
   )
   const localPreview = useLocalAppUrl(source.kind === 'local-app' ? source.appId : undefined, onLocalError)
-  const url = source.kind === 'url' ? source.url : artifact === null ? localPreview.url : artifactAddress
+  // A website whose own address was a file download stays blank: loading it again would download it again.
+  const url =
+    source.kind === 'url'
+      ? session.downloadedUrl === source.url
+        ? 'about:blank'
+        : source.url
+      : artifact === null
+        ? localPreview.url
+        : artifactAddress
   // A restarted local server may reuse its port; recreate config to navigate to the new process.
   const config = useMemo(
     () => (url ? (artifact === null ? { url } : { url, html: artifact }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [url, artifact, localPreview.generation],
   )
+  const inlineRef = useRef(session.presentation === 'inline')
+  inlineRef.current = session.presentation === 'inline'
   const pageSession = useRef<NativePageSession | null>(null)
   // The last state the webview itself reported. The store starts with a placeholder, so it cannot seed a baseline.
   const reportedState = useRef<NativeDocumentState | undefined>(undefined)
@@ -128,9 +144,12 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       pageSession.current?.observe(browser)
       usePageStore.getState().update(session.id, { browser })
     },
-    onNewTab: (url) => openUrlPage(url),
+    // An artifact or an inline page has no navigation controls, so its links open the browser panel; a panel tab is
+    // already in it.
+    onNewTab: (url) => (artifact !== null || inlineRef.current ? (showPreview ?? openUrlPage)(url) : openUrlPage(url)),
   })
   const label = browser.webview?.label
+  const isInline = session.presentation === 'inline'
   // A recreated webview has not reported yet, and the previous one's last state says nothing about it.
   const reportedLabel = useRef(label)
   if (reportedLabel.current !== label) {
@@ -139,8 +158,6 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
   }
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
   const isArtifact = artifact !== null
-  const inlineRef = useRef(session.presentation === 'inline')
-  inlineRef.current = session.presentation === 'inline'
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   useEffect(() => {
@@ -223,6 +240,21 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
+  useDownloadNotices({
+    session,
+    downloads: browser.downloads,
+    resetKey: label,
+    inline: isInline,
+    platform: 'desktop',
+  })
+  // An inline page has no address bar or back button, so a link a user clicks opens the browser panel rather than
+  // replacing it.
+  useEffect(() => {
+    if (!label || !isInitialized || isArtifact) {
+      return
+    }
+    invoke('browser_set_inline_links', { label, enabled: isInline }).catch(console.error)
+  }, [label, isInitialized, isArtifact, isInline])
   // Creation failed before the document ever showed: let the sandboxed iframe render it as it did before.
   useEffect(() => {
     if (isArtifact && browser.error && !isInitialized) {

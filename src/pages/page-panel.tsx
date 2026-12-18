@@ -10,7 +10,7 @@ import { BrowserAddressBar } from '@/content-view/browser-address-bar'
 import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
-import { isFramelessControlsPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { isFramelessControlsPlatform, isIosPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
 import { PageTabStrip } from './page-tab-strip'
@@ -40,6 +40,9 @@ export const PagePanel = ({
   const { t } = useLingui()
   const state = usePagePanelState({ sessionId, mode, onClose, onRestore, onPicked, hidden })
   const session = state.session
+  const latestDownload = session?.browser.downloads?.at(-1)
+  // What a download reports belongs to the page it ended on: the note goes once the tab navigates.
+  const downloadIsCurrent = latestDownload?.navigation === session?.browser.navigation
   if (hidden || !session) {
     return null
   }
@@ -176,9 +179,12 @@ export const PagePanel = ({
         </div>
       )}
       <BrowserAgentStatus tabId={session.id} />
-      {session.browser.downloadBlocked && !state.picker.error && (
+      {latestDownload?.saved && downloadIsCurrent && session.presentation !== 'inline' && !state.picker.error && (
+        <SavedDownloadNote name={latestDownload.name} />
+      )}
+      {(session.browser.downloadBlocked || latestDownload?.saved === false) && !state.picker.error && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
-          <Trans>Downloads aren't supported in the in-app browser.</Trans>
+          <Trans>This download couldn't be saved.</Trans>
         </p>
       )}
       {(state.error || session.error || state.picker.error) && (
@@ -217,3 +223,10 @@ export const PagePanel = ({
     </section>
   )
 }
+
+/** Where a download from this tab went. The browser view covers the app's notice card, so the panel says it itself. */
+const SavedDownloadNote = ({ name }: { name: string }) => (
+  <p role="status" className="shrink-0 truncate border-b px-3 py-2 text-sm text-muted-foreground">
+    {isIosPlatform() ? <Trans>Saved {name} to the Files app.</Trans> : <Trans>Saved {name} to Downloads.</Trans>}
+  </p>
+)

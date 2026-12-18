@@ -32,6 +32,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "browser_begin_agent_action",
     "browser_cancel_agent_action",
     "browser_set_picker",
+    "browser_set_inline_links",
     "browser_poll_picker",
     "browser_configure_shortcuts",
     "browser_resize_update",

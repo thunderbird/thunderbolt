@@ -13,11 +13,15 @@ import { espDeadlinesMs, espGuestNotifications, type EspHostContext } from '@sha
 
 import {
   artifactNotifications,
+  artifactOpenLinkParamsSchema,
   artifactRuntimeErrorParamsSchema,
   artifactSizeParamsSchema,
   type HarnessError,
 } from './harness-protocol'
 import { artifactDocumentChangedMessage, createArtifactTransport } from './transport'
+
+/** The least time between two links one artifact may open. */
+const openLinkIntervalMs = 1000
 
 export type ArtifactConnectionOptions = {
   getFrameWindow: () => Window | null
@@ -30,6 +34,8 @@ export type ArtifactConnectionOptions = {
   onRuntimeError?: (error: HarnessError) => void
   /** The page's content height changed. Unbounded: the caller clamps. */
   onSizeChanged?: (height: number) => void
+  /** The user clicked an `http(s)` link. The guest is untrusted, so the scheme is checked here. */
+  onOpenLink?: (url: string) => void
 }
 
 /**
@@ -46,8 +52,10 @@ export const createArtifactConnection = ({
   hostContext,
   onRuntimeError,
   onSizeChanged,
-}: ArtifactConnectionOptions): SurfaceConnection =>
-  createSurfaceConnection({
+  onOpenLink,
+}: ArtifactConnectionOptions): SurfaceConnection => {
+  let lastLinkAt = -Infinity
+  return createSurfaceConnection({
     transport: createArtifactTransport({ getFrameWindow, nonce }),
     sessionId,
     host: { name: 'Thunderbolt', capabilities: {}, context: hostContext },
@@ -60,8 +68,21 @@ export const createArtifactConnection = ({
         paramsSchema: artifactSizeParamsSchema,
         handle: ({ height }) => onSizeChanged?.(height),
       }),
+      [artifactNotifications.openLink]: defineSurfaceNotification({
+        paramsSchema: artifactOpenLinkParamsSchema,
+        handle: ({ url }) => {
+          // The guest is untrusted: a script can post this message without a click, so the host limits the rate too.
+          const now = performance.now()
+          if (now - lastLinkAt < openLinkIntervalMs || !URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
+            return
+          }
+          lastLinkAt = now
+          onOpenLink?.(url)
+        },
+      }),
     },
   })
+}
 
 /**
  * Sends one page-driver request (`page/*`) to the guest.

@@ -61,6 +61,14 @@ describe('SandboxedHtmlFrame', () => {
     expect(srcdoc).not.toContain('postMessage') // but no harness — scripts are off
     expect(iframe?.getAttribute('sandbox')).toBe('')
   })
+  it('makes links inert in a scripts-off preview while the rest of the frame still takes events', () => {
+    const preview = render(
+      <SandboxedHtmlFrame html="<a href='https://example.com'>x</a>" title="t" allowScripts={false} />,
+    )
+    const iframe = preview.container.querySelector('iframe')
+    expect(iframe?.getAttribute('srcdoc')).toContain('a{pointer-events:none!important}')
+    expect(iframe?.className).not.toContain('pointer-events-none')
+  })
   it('registers requests once per ready document and revokes them across reloads', async () => {
     type Request = (method: string, params: unknown) => Promise<unknown>
     const requests: (Request | null)[] = []

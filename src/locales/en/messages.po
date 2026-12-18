@@ -4534,8 +4534,8 @@ msgid "Downloading…"
 msgstr "Downloading…"
 
 #: src/pages/page-panel.tsx
-msgid "Downloads aren't supported in the in-app browser."
-msgstr "Downloads aren't supported in the in-app browser."
+#~ msgid "Downloads aren't supported in the in-app browser."
+#~ msgstr "Downloads aren't supported in the in-app browser."
 
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
@@ -9323,10 +9323,12 @@ msgid "Save your recovery phrase"
 msgstr "Save your recovery phrase"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to Downloads."
 msgstr "Saved {name} to Downloads."
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to the Files app."
 msgstr "Saved {name} to the Files app."
 
@@ -11504,6 +11506,10 @@ msgstr "This domain has already been added."
 #: admin/api/error-messages.ts
 msgid "This domain no longer exists."
 msgstr "This domain no longer exists."
+
+#: src/pages/page-panel.tsx
+msgid "This download couldn't be saved."
+msgstr "This download couldn't be saved."
 
 #: admin/api/error-messages.ts
 msgid "This event isn't in your organization's audit log."

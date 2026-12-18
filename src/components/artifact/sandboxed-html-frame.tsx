@@ -34,6 +34,8 @@ export type SandboxedHtmlFrameProps = {
   /** Fired once the page has completed the ESP handshake and loaded (its first size report). */
   onReady?: () => void
   onHeightChange?: (height: number) => void
+  /** The user clicked a web link; the sandbox cannot follow it, so the host decides where it opens. */
+  onOpenLink?: (url: string) => void
   onRequestReady?: (request: ((method: string, params: unknown) => Promise<unknown>) | null) => void
   /** Fired if the page reports a runtime error (including after load, during use). */
   onError?: (error: string) => void
@@ -57,6 +59,7 @@ export const SandboxedHtmlFrame = ({
   onHeightChange,
   onRequestReady,
   onError,
+  onOpenLink,
 }: SandboxedHtmlFrameProps) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   // WindowProxy identity survives iframe navigation. Rotate the nonce and the ESP session id with each
@@ -94,6 +97,8 @@ export const SandboxedHtmlFrame = ({
   onReadyRef.current = onReady
   const onErrorRef = useRef(onError)
   onErrorRef.current = onError
+  const onOpenLinkRef = useRef(onOpenLink)
+  onOpenLinkRef.current = onOpenLink
 
   // The first srcdoc script bootstraps its channel before load. Subscribe during
   // commit, before the browser can run that script, rather than in a passive effect.
@@ -108,6 +113,7 @@ export const SandboxedHtmlFrame = ({
       sessionId,
       hostContext: getArtifactHostContext(),
       onRuntimeError: (error) => onErrorRef.current?.(formatHarnessError(error)),
+      onOpenLink: (url) => onOpenLinkRef.current?.(url),
       onSizeChanged: (height) => {
         const next = clampArtifactHeight(height)
         heightCallback.current?.(next)

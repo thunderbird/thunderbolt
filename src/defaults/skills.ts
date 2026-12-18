@@ -439,7 +439,7 @@ export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
  * edited or deleted, so the newer device keeps it. The id marks a built-in, not `defaultHash`: an id is fixed when the
  * row is created, whereas the hash is cleared the moment a user edits a row.
  */
-const isUnshippedBuiltInSkillRow = ({ id }: Pick<Skill, 'id'>): boolean =>
+export const isUnshippedBuiltInSkillRow = ({ id }: Pick<Skill, 'id'>): boolean =>
   id.startsWith(builtInSkillIdPrefix) && !defaultSkills.some((skill) => skill.id === id)
 
 /**

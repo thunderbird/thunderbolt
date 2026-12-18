@@ -131,7 +131,8 @@ export const usePinnedSkills = () => {
     if (pinnedSet.has(id)) {
       await pin.mutateAsync({ id, order: null })
     } else {
-      await pin.mutateAsync({ id, order: pinnedSkills.length })
+      // After every stored pin, a hidden built-in's included, so the new one never shares its position.
+      await pin.mutateAsync({ id, order: pinned.length })
     }
   }
 

@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { skillsTable } from '../db/tables'
-import { isContractSkillId } from '../defaults/skills'
+import { isContractSkillId, isUnshippedBuiltInSkillRow } from '../defaults/skills'
 import { orgSkillNameMaxLength } from '@shared/org-skills'
 import type { DrizzleQueryWithPromise, Skill } from '../types'
 import { nowIso } from '../lib/utils'
@@ -139,6 +139,7 @@ const assertNameAvailable = async (db: AnyDrizzleDatabase, name: string, exclude
   }
 }
 
+/** Pins counted against the cap: a built-in this build does not ship is hidden, so it takes no slot. */
 const countPinned = async (db: AnyDrizzleDatabase, excludeId?: string): Promise<number> => {
   const rows = await db
     .select({ id: skillsTable.id })
@@ -148,7 +149,7 @@ const countPinned = async (db: AnyDrizzleDatabase, excludeId?: string): Promise<
         ? and(isNull(skillsTable.deletedAt), isNotNull(skillsTable.pinnedOrder), ne(skillsTable.id, excludeId))
         : and(isNull(skillsTable.deletedAt), isNotNull(skillsTable.pinnedOrder)),
     )
-  return rows.length
+  return rows.filter((row) => !isUnshippedBuiltInSkillRow(row)).length
 }
 
 export type CreateSkillInput = {

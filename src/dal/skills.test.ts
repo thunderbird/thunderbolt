@@ -347,6 +347,23 @@ describe('skills DAL', () => {
       await expect(setPinned(getDb(), overflow.id, maxPinnedSkills)).rejects.toBeInstanceOf(PinLimitExceededError)
     })
 
+    it('does not count a pinned built-in this build does not ship against the cap', async () => {
+      await getDb()
+        .insert(skillsTable)
+        .values({
+          ...defaultSkillDailyBrief,
+          id: '01996330-0000-7000-8000-000000000099',
+          name: 'future',
+          pinnedOrder: 0,
+        })
+      for (let i = 0; i < maxPinnedSkills; i++) {
+        const s = await seed({ name: `vis-${i}` })
+        await setPinned(getDb(), s.id, i + 1)
+      }
+      const overflow = await seed({ name: 'overflow' })
+      await expect(setPinned(getDb(), overflow.id, maxPinnedSkills + 1)).rejects.toBeInstanceOf(PinLimitExceededError)
+    })
+
     it('lets an already-pinned skill update its position without tripping the cap', async () => {
       const skills = []
       for (let i = 0; i < maxPinnedSkills; i++) {

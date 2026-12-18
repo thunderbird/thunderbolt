@@ -21,6 +21,7 @@ export const orgResourceTargetTypes = [
   'org_agent',
   'org_resource_grant',
   'org_policy',
+  'org_branding',
 ] as const
 
 export type OrgResourceTargetType = (typeof orgResourceTargetTypes)[number]

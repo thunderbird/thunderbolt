@@ -5,13 +5,14 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
-import { orgModel, orgProviderConnection } from '@/db/schema'
+import { orgBranding, orgModel, orgProviderConnection } from '@/db/schema'
+import { setCurrentBranding } from '@/branding/current'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { seedOrgModels } from '@/org/seed-models'
 import { createTestDb } from '@/test-utils/db'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
-import { noBrandingAssets, type BrandingAssets } from '@/branding/assets'
+import { createBrandingAssets, noBrandingAssets, type BrandingAssets } from '@/branding/assets'
 import type { BrandingFile } from '@/branding/download'
 import type { Auth } from '@/auth/auth'
 import { createAdminTestApp } from '@/test-utils/admin-app'
@@ -153,10 +154,23 @@ describe('Config Routes', () => {
       expect(body).not.toHaveProperty('branding')
     })
 
-    it('exposes branding when set', async () => {
+    it('exposes the stored branding', async () => {
       const branding = { appName: 'Acme AI', cssVars: { theme: { radius: '1rem' }, light: { brand: '#2563eb' } } }
-      const { body } = await fetchConfig(createTestSettings({ branding }))
+      const app = new Elysia().use(
+        createConfigRoutes(
+          createTestSettings(),
+          { ...noBrandingAssets, branding: () => branding },
+          env.db,
+          signedOutAuth,
+        ),
+      )
+      const body = await (await app.handle(new Request('http://localhost/config'))).json()
       expect(body.branding).toEqual(branding)
+    })
+
+    it('ships the env transcript recipient without a stored row', async () => {
+      const { body } = await fetchConfig(createTestSettings({ branding: { debugTranscriptRecipient: 'Acme IT' } }))
+      expect(body.branding).toEqual({ debugTranscriptRecipient: 'Acme IT' })
     })
 
     describe('branding files', () => {
@@ -169,6 +183,7 @@ describe('Config Routes', () => {
       }
       const light = { file: 'fedcba9876543210fedcba9876543210.png', type: 'image/png' as const }
       const dark = { file: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg', type: 'image/svg+xml' as const }
+      const branding = { appName: 'Acme AI' }
       const files: BrandingFile[] = [
         { name: face.file, bytes: new Uint8Array([1, 2, 3]), type: 'font/woff2' },
         { name: light.file, bytes: new TextEncoder().encode('PNG'), type: light.type },
@@ -178,12 +193,13 @@ describe('Config Routes', () => {
         fonts: () => [face],
         logo: () => ({ light, dark }),
         file: (name) => files.find((file) => file.name === name),
+        branding: () => branding,
+        refresh: async () => {},
       }
-      const branding = { appName: 'Acme AI', logo: { light: 'https://acme.test/light.png' } }
       const appWith = (brandingAssets: BrandingAssets) =>
         new Elysia().use(
           createConfigRoutes(
-            createTestSettings({ branding, appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test' }),
+            createTestSettings({ appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test' }),
             brandingAssets,
             env.db,
             signedOutAuth,
@@ -197,7 +213,7 @@ describe('Config Routes', () => {
       })
 
       it('omits fonts and logo until their downloads land', async () => {
-        const config = await (await get(appWith(noBrandingAssets), '/config')).json()
+        const config = await (await get(appWith({ ...noBrandingAssets, branding: () => branding }), '/config')).json()
         expect(config.branding).toEqual({ appName: 'Acme AI' })
       })
 
@@ -238,19 +254,53 @@ describe('Config Routes', () => {
         expect(await (await get(appWith(jpegAssets), '/config/branding/email-logo')).text()).toBe('JPG')
       })
 
-      it('publishes only the public fields, never the logo URLs or unknown extras', async () => {
-        // As if a server-only field were added to Branding later.
-        const withServerOnlyField = { ...branding, debugTranscriptRecipient: 'Acme IT', secret: 'server-only' }
-        const app = new Elysia().use(
-          createConfigRoutes(
-            createTestSettings({ branding: withServerOnlyField }),
-            noBrandingAssets,
-            env.db,
-            signedOutAuth,
-          ),
-        )
+      it('publishes only the public fields, never the stored logo bytes or unknown extras', async () => {
+        // As if a server-only field were added to the stored branding later.
+        const stored = { ...branding, logo: { light: { ...light, name: 'l.png', size: 3 } }, secret: 'server-only' }
+        const app = appWith({
+          ...noBrandingAssets,
+          branding: () => stored as typeof branding,
+        })
         const config = await (await get(app, '/config')).json()
-        expect(config.branding).toEqual({ appName: 'Acme AI', debugTranscriptRecipient: 'Acme IT' })
+        expect(config.branding).toEqual({ appName: 'Acme AI' })
+      })
+
+      it('answers from the last snapshot when the refresh fails', async () => {
+        const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+        const failing: BrandingAssets = {
+          ...assets,
+          refresh: async () => {
+            throw new Error('database down')
+          },
+        }
+        try {
+          const response = await get(appWith(failing), '/config')
+          expect(response.status).toBe(200)
+          expect((await response.json()).branding).toEqual({ appName: 'Acme AI', fonts: [face], logo: { light, dark } })
+        } finally {
+          errorSpy.mockRestore()
+        }
+      })
+
+      it('shares one branding read between concurrent requests, and reads again for the next one', async () => {
+        const reads: Array<() => void> = []
+        const counting: BrandingAssets = {
+          ...assets,
+          refresh: () => new Promise<void>((resolve) => reads.push(resolve)),
+        }
+        const app = appWith(counting)
+
+        const responses = Promise.all([get(app, '/config'), get(app, '/config'), get(app, '/config')])
+        await Bun.sleep(50)
+        expect(reads).toHaveLength(1)
+        reads[0]()
+        await responses
+
+        const next = get(app, '/config')
+        await Bun.sleep(50)
+        expect(reads).toHaveLength(2)
+        reads[1]()
+        await next
       })
 
       it('redirects emails to the bundled mark for an SVG logo or one still downloading', async () => {
@@ -261,6 +311,50 @@ describe('Config Routes', () => {
           expect(logo.headers.get('location')).toBe('https://app.acme.test/email-logo.png')
           expect(logo.headers.get('cache-control')).toBe('public, max-age=3600')
         }
+      })
+    })
+
+    describe('branding from the database', () => {
+      const pngName = 'fedcba9876543210fedcba9876543210.png'
+      const row = (appName: string, files: Record<string, { type: string; data: string }> = {}) => ({
+        orgId: getCurrentOrganizationId(),
+        value: {
+          appName,
+          logo: { light: { file: pngName, type: 'image/png' as const, name: 'l.png', size: 3 } },
+        },
+        files,
+      })
+      const appFor = () =>
+        new Elysia().use(createConfigRoutes(createTestSettings(), createBrandingAssets(env.db), env.db, signedOutAuth))
+      const get = (app: ReturnType<typeof appFor>, path: string) => app.handle(new Request(`http://localhost${path}`))
+
+      afterEach(() => setCurrentBranding(undefined))
+
+      it('serves the stored row and its files, and the next GET sees a later change', async () => {
+        await env.db.insert(orgBranding).values(row('Acme', { [pngName]: { type: 'image/png', data: 'UE5H' } }))
+        const app = appFor()
+
+        const config = await (await get(app, '/config')).json()
+        expect(config.branding).toEqual({ appName: 'Acme', logo: { light: { file: pngName, type: 'image/png' } } })
+        expect(await (await get(app, `/config/branding/${pngName}`)).text()).toBe('PNG')
+        expect(await (await get(app, '/config/branding/email-logo')).text()).toBe('PNG')
+
+        await env.db.update(orgBranding).set({ value: row('Renamed').value, updatedAt: new Date(Date.now() + 5_000) })
+        expect((await (await get(app, '/config')).json()).branding.appName).toBe('Renamed')
+      })
+
+      it('serves a file written after this instance last refreshed on the first request', async () => {
+        await env.db.insert(orgBranding).values(row('Acme'))
+        const app = appFor()
+        await get(app, '/config')
+        expect((await get(app, `/config/branding/${pngName}`)).status).toBe(404)
+
+        await env.db
+          .update(orgBranding)
+          .set({ files: { [pngName]: { type: 'image/png', data: 'UE5H' } }, updatedAt: new Date(Date.now() + 5_000) })
+        const response = await get(app, `/config/branding/${pngName}`)
+        expect(response.status).toBe(200)
+        expect(await response.text()).toBe('PNG')
       })
     })
 

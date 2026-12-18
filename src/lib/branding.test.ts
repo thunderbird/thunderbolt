@@ -4,12 +4,19 @@
 
 import { useConfigStore } from '@/api/config-store'
 import { brandingColorTokens, resolveBrandFill, type BrandingModeTokens, type PublicBranding } from '@shared/branding'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyBranding, buildBrandingCss, installBranding } from './branding'
-import { selectAppName, selectBranding, useBrandingLinks, useDebugTranscriptRecipient } from './branding-selectors'
+import * as brandingFonts from './branding-fonts'
+import {
+  selectAppName,
+  selectBranding,
+  useAppName,
+  useBrandingLinks,
+  useDebugTranscriptRecipient,
+} from './branding-selectors'
 
 /** The declarations of one rule, as a map, so assertions don't depend on order. */
 const declarationsOf = (css: string, selector: string): Record<string, string> => {
@@ -301,7 +308,7 @@ describe('useDebugTranscriptRecipient', () => {
 
 describe('installBranding', () => {
   afterEach(() => {
-    useConfigStore.setState({ config: {} })
+    useConfigStore.setState({ config: {}, brandingPreview: undefined })
     applyBranding(undefined)
   })
 
@@ -316,5 +323,84 @@ describe('installBranding', () => {
     unsubscribe()
     useConfigStore.setState({ config: { branding: { appName: 'Ignored' } } })
     expect(document.title).toBe('Fresh')
+  })
+
+  describe('with a preview', () => {
+    const styleText = () => document.getElementById('branding')?.textContent ?? ''
+    const saved = { appName: 'Saved', cssVars: { light: { brand: '#111111' } } }
+    const draft: PublicBranding = { appName: 'Draft', cssVars: { light: { brand: '#222222' } } }
+    let stop: (() => void) | undefined
+    let syncFonts: { mockRestore: () => void } | undefined
+
+    afterEach(() => {
+      stop?.()
+      stop = undefined
+      syncFonts?.mockRestore()
+      syncFonts = undefined
+    })
+
+    it('applies the preview CSS and title, and restores the saved ones when cleared', () => {
+      useConfigStore.setState({ config: { branding: saved } })
+      stop = installBranding()
+      expect(styleText()).toContain('#111111')
+
+      useConfigStore.getState().setBrandingPreview({ branding: draft, mode: 'light' })
+      expect(styleText()).toContain('#222222')
+      expect(styleText()).not.toContain('#111111')
+      expect(document.title).toBe('Draft')
+
+      useConfigStore.getState().setBrandingPreview(undefined)
+      expect(styleText()).toContain('#111111')
+      expect(document.title).toBe('Saved')
+    })
+
+    it('does not re-run font or logo sync for a preview', () => {
+      const spy = spyOn(brandingFonts, 'syncBrandingFonts').mockResolvedValue(undefined)
+      syncFonts = spy
+      useConfigStore.setState({ config: { branding: saved } })
+      stop = installBranding()
+      spy.mockClear()
+
+      useConfigStore.getState().setBrandingPreview({ branding: draft, mode: 'light' })
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('keeps the preview CSS when /config is refetched', () => {
+      useConfigStore.setState({ config: { branding: saved } })
+      stop = installBranding()
+      useConfigStore.getState().setBrandingPreview({ branding: draft, mode: 'light' })
+
+      useConfigStore.getState().updateConfig({ branding: { ...saved } })
+      expect(styleText()).toContain('#222222')
+      expect(document.title).toBe('Draft')
+    })
+  })
+})
+
+describe('branding preview in the selectors', () => {
+  afterEach(() => {
+    useConfigStore.setState({ config: {}, brandingPreview: undefined })
+  })
+
+  it('useAppName and useBrandingLinks return the draft while a preview is set', () => {
+    useConfigStore.setState({
+      config: { branding: { appName: 'Saved', links: { support: 'https://saved.test/help' } } },
+    })
+    const name = renderHook(() => useAppName())
+    const links = renderHook(() => useBrandingLinks())
+    expect(name.result.current).toBe('Saved')
+
+    act(() => {
+      useConfigStore.getState().setBrandingPreview({
+        branding: { appName: 'Draft', links: { support: 'https://draft.test/help' } },
+        mode: 'dark',
+      })
+    })
+    expect(name.result.current).toBe('Draft')
+    expect(links.result.current.support).toBe('https://draft.test/help')
+
+    act(() => useConfigStore.getState().setBrandingPreview(undefined))
+    expect(name.result.current).toBe('Saved')
+    expect(links.result.current.support).toBe('https://saved.test/help')
   })
 })

@@ -110,14 +110,17 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // A user who never picked a theme follows the operator's default, then the OS.
   const chosenTheme = useLocalSettingsStore((s) => s.theme)
   const defaultTheme = useConfigStore((s) => selectBranding(s.config)?.defaultThemeMode)
-  const theme = chosenTheme ?? defaultTheme ?? 'system'
+  const savedTheme = chosenTheme ?? defaultTheme ?? 'system'
+  // The admin's branding preview flips the mode on screen without touching the user's choice.
+  const previewMode = useConfigStore((s) => s.brandingPreview?.mode)
+  const theme = previewMode ?? savedTheme
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
   const setTheme = useCallback((newTheme: Theme) => setLocalSetting('theme', newTheme), [setLocalSetting])
 
   useEffect(() => {
-    persistThemeToNativeStore(theme).catch(() => {})
-  }, [theme])
+    persistThemeToNativeStore(savedTheme).catch(() => {})
+  }, [savedTheme])
 
   useEffect(() => {
     void syncMacWindowTheme(theme)

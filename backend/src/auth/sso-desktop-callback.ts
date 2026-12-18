@@ -4,6 +4,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
 import type { Settings } from '@/config/settings'
+import { currentBranding } from '@/branding/current'
 import { resolveAppName } from '@shared/branding'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { Elysia, t } from 'elysia'
@@ -73,7 +74,7 @@ export const createSsoDesktopCallbackRoutes = (settings: Settings, fetchFn: type
     return new Elysia({ prefix: '/api/auth/sso' })
   }
 
-  const errorPage = (message: string) => errorHtml(message, resolveAppName(settings.branding))
+  const errorPage = (message: string) => errorHtml(message, resolveAppName(currentBranding()))
 
   return (
     new Elysia({ prefix: '/api/auth/sso' })

@@ -35,7 +35,7 @@ Drizzle schema has every column its models write, and fails the call if not.
 
 The org's own resources live in server-only `org_*` tables, none synced through PowerSync:
 `org_policy`, `org_secret`, `org_provider_connection`, `org_mcp_server`, `org_model`, `org_skill`,
-`org_agent` and `org_resource_grant` ([org-schema.ts](../../../backend/src/db/org-schema.ts)). A member
+`org_agent`, `org_resource_grant` and `org_branding` ([org-schema.ts](../../../backend/src/db/org-schema.ts)). A member
 reads what applies to them from `GET /v1/org/resources`.
 
 Policies and skills are copied by a device: the app writes them into the local-only `org_policies` and

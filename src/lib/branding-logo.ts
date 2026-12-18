@@ -12,7 +12,7 @@ import { fetchBrandingFile } from './branding-files'
 import { selectBranding } from './branding-selectors'
 
 /** Downloaded logos as data URLs, keyed by file; `null` marks a failed download, retried on the next sync. */
-const useLogoSourceStore = create<{ sources: Record<string, string | null> }>(() => ({ sources: {} }))
+export const useLogoSourceStore = create<{ sources: Record<string, string | null> }>(() => ({ sources: {} }))
 
 // Downloads in flight, so overlapping syncs (cached config, then fresh) fetch each file once.
 const inFlight = new Map<string, Promise<void>>()

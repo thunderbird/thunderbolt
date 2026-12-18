@@ -22,6 +22,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 | `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack pipeline the deployment ships                   | Soft   |
 | `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                      | Hard   |
 | `org_policy`              | One policy override as text. A missing row reads as the default                                                               | Never  |
+| `org_branding`            | The org's branding, with its logo and font files and each font's download status. Replaced on save                            | Never  |
 
 - **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
   no sync rule reads them.

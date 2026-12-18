@@ -22,6 +22,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORIGIN_NOT_ALLOWED: msg`This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS.`,
   INVALID_CURSOR: msg`This list changed. Reload it and try again.`,
   LINK_REVIEW_INVALID_CURSOR: msg`This list changed. Reload it and try again.`,
+  BRANDING_INVALID: msg`Some branding values aren't valid. Fix them and save again.`,
   MEMBER_NOT_FOUND: msg`This member no longer exists.`,
   MEMBER_ROLE_NOT_FOUND: msg`This member doesn't hold that role.`,
   MEMBER_LINK_NOT_FOUND: msg`This member isn't linked to that identity provider.`,

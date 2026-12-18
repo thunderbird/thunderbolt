@@ -42,6 +42,7 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   org_mcp_server: 'orgResources',
   org_model: 'orgResources',
   org_skill: 'orgResources',
+  org_branding: 'orgResources',
   org_agent: 'orgResources',
   org_resource_grant: 'orgResources',
   org_resource: 'orgResources',

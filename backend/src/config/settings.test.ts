@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { setCurrentBranding } from '@/branding/current'
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -1195,11 +1196,11 @@ describe('Config Settings', () => {
 
   describe('getPasskeyRpName', () => {
     it('prefers PASSKEY_RP_NAME, then the branding app name, then Thunderbolt', () => {
-      expect(getPasskeyRpName({ passkeyRpName: 'Acme Passkeys', branding: { appName: 'Acme AI' } })).toBe(
-        'Acme Passkeys',
-      )
-      expect(getPasskeyRpName({ passkeyRpName: '', branding: { appName: 'Acme AI' } })).toBe('Acme AI')
-      expect(getPasskeyRpName({ passkeyRpName: '', branding: undefined })).toBe('Thunderbolt')
+      setCurrentBranding({ appName: 'Acme AI' })
+      expect(getPasskeyRpName({ passkeyRpName: 'Acme Passkeys' })).toBe('Acme Passkeys')
+      expect(getPasskeyRpName({ passkeyRpName: '' })).toBe('Acme AI')
+      setCurrentBranding(undefined)
+      expect(getPasskeyRpName({ passkeyRpName: '' })).toBe('Thunderbolt')
     })
   })
 

@@ -21,6 +21,7 @@ const resetStore = () => {
     configLoaded: false,
     forceUpgrade: undefined,
     forceUpgradeMinVersion: undefined,
+    brandingPreview: undefined,
   })
   localStorage.removeItem(storageKey)
 }
@@ -76,6 +77,15 @@ describe('config store', () => {
     expect(persisted.state.config).toEqual({ minAppVersion: '2.0.0' })
     expect(persisted.state.forceUpgrade).toBeUndefined()
     expect(persisted.state.forceUpgradeMinVersion).toBeUndefined()
+  })
+
+  it('never persists the branding preview', () => {
+    useConfigStore.getState().updateConfig({ minAppVersion: '2.0.0' })
+    useConfigStore.getState().setBrandingPreview({ branding: { appName: 'Draft' }, mode: 'dark' })
+
+    expect(useConfigStore.getState().brandingPreview?.mode).toBe('dark')
+    const persisted = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
+    expect(persisted.state.brandingPreview).toBeUndefined()
   })
 })
 

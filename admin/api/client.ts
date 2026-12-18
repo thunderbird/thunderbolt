@@ -50,6 +50,7 @@ import { createOrgConnectionsApi } from './org-connections'
 import { createOrgDeploymentAgentsApi } from './org-deployment-agents'
 import { createOrgMcpServersApi } from './org-mcp-servers'
 import { createOrgModelsApi } from './org-models'
+import { createOrgBrandingApi } from './org-branding'
 import { createOrgPoliciesApi } from './org-policies'
 import { createOrgSkillsApi } from './org-skills'
 
@@ -268,6 +269,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
+    orgBranding: createOrgBrandingApi(http, helpers),
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgConnections: createOrgConnectionsApi(http, helpers),
     orgMcpServers: createOrgMcpServersApi(http, helpers),

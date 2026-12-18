@@ -8,6 +8,7 @@
  * (`backend/src/identity/admin/api-contract.test.ts`) and the admin screens build on them.
  */
 
+import type { Branding, BrandingLogoFile } from './branding'
 import type { IdentityProviderVendor } from './identity-provider-vendor'
 
 /** An ISO 8601 timestamp, as JSON carries a `Date`. */
@@ -38,6 +39,7 @@ export type AdminErrorCode =
   | 'API_KEY_NOT_ALLOWED'
   | 'INVALID_CURSOR'
   | 'LINK_REVIEW_INVALID_CURSOR'
+  | 'BRANDING_INVALID'
   // Members
   | 'MEMBER_NOT_FOUND'
   | 'MEMBER_ROLE_NOT_FOUND'
@@ -567,6 +569,7 @@ export const auditActions = [
   ...connectionEventActions,
   // Org resources
   'org_policy.updated',
+  'org_branding.updated',
   'org_connection.created',
   'org_connection.updated',
   'org_connection.deleted',
@@ -656,3 +659,29 @@ export type AuditEventQuery = PageQuery & {
    */
   qActions?: AuditAction[]
 }
+
+/** Where a font's Google Fonts download stands; a family with no status is done or not on Google. */
+export type FontDownloadStatus = 'pending' | 'failed' | 'retrying'
+
+/** A stored logo: the served file plus the name and size the upload showed. */
+export type StoredLogo = BrandingLogoFile & { name: string; size: number }
+
+/** Branding as the dashboard stores it: `Branding` with the env-only recipient out and the logo as stored files. */
+export type StoredBranding = Omit<Branding, 'debugTranscriptRecipient' | 'logo'> & {
+  logo?: { light: StoredLogo; dark?: StoredLogo }
+}
+
+/** What `GET` and `PUT /admin/branding` answer: the stored branding and each font's download status. */
+export type BrandingResponse = { branding: StoredBranding; fontStatus: Record<string, FontDownloadStatus> }
+
+/** A logo in a save: a stored one kept by its file name, or a new upload as base64. */
+export type BrandingLogoInput = { file: string } | { name: string; type: string; data: string }
+
+/** The body of `PUT /admin/branding`. An empty `branding` and `logo` resets everything. */
+export type SaveBrandingBody = {
+  branding: Omit<StoredBranding, 'logo'>
+  logo: { light?: BrandingLogoInput; dark?: BrandingLogoInput }
+}
+
+/** The 422 body of a refused branding save: one issue per problem, by field path. */
+export type BrandingInvalidBody = { code: 'BRANDING_INVALID'; message: string; issues: string[] }

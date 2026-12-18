@@ -68,7 +68,7 @@ export const parseGoogleFontsCss = (css: string): ParsedFace[] =>
  *
  * @param branding - Validated branding.
  */
-export const familiesToLoad = (branding: Branding | undefined): string[] => {
+export const familiesToLoad = (branding: Pick<Branding, 'cssVars'> | undefined): string[] => {
   const names = Object.values(fontFamiliesBySlot(branding)).flatMap((list) => {
     const first = list.find((name) => !isGenericFontFamily(name))
     return first ? [first] : []

@@ -4,3 +4,4 @@
 
 export { IosBrowserToolbar } from './ios-browser-toolbar'
 export { IosBrowserTopBar } from './ios-browser-top-bar'
+export { useAgentBrowsing } from './use-agent-browsing'

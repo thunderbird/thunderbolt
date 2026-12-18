@@ -121,8 +121,8 @@ export const pageController = {
       presentation: session.presentation,
       capabilities: adapters.get(session.id)?.capabilities ?? null,
     })),
-  open: (page: PageDefinition) => {
-    const id = usePageStore.getState().ensure(page)
+  open: (page: PageDefinition, options?: { openedBy?: 'agent' }) => {
+    const id = usePageStore.getState().ensure(page, options)
     pageController.select(id)
     return id
   },
@@ -148,7 +148,7 @@ export const pageController = {
   /** Agent lifecycle operations share the input queue; user gestures keep the synchronous methods above. */
   openForAgent: (page: PageDefinition, options?: PageOperationOptions & { onOpen?: (id: string) => void }) =>
     enqueue(async () => {
-      const id = pageController.open(page)
+      const id = pageController.open(page, { openedBy: 'agent' })
       options?.onOpen?.(id)
       return id
     }, options),

@@ -1270,6 +1270,10 @@ msgstr ""
 msgid "Agent environment"
 msgstr ""
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Agent is browsing"
+msgstr ""
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr ""
@@ -7012,6 +7016,10 @@ msgstr ""
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr ""
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Navigating {label}"
+msgstr ""
+
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
 msgstr "Navegação"
@@ -7909,6 +7917,14 @@ msgstr ""
 msgid "OpenAI-compatible model provider"
 msgstr ""
 
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "Opened by agent"
+msgstr ""
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Opening {label}"
+msgstr ""
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr "Abrindo…"
@@ -8549,6 +8565,10 @@ msgstr "Ler, escrever e organizar seus e-mails."
 msgid "Reading {fileName}…"
 msgstr "Lendo {fileName}…"
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Reading {label}"
+msgstr ""
+
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
 #~ msgstr ""
@@ -9082,6 +9102,7 @@ msgid "Result"
 msgstr "Resultado"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/ios-browser/ios-agent-bar.tsx
 msgid "Resume"
 msgstr ""
 
@@ -10568,6 +10589,10 @@ msgstr "Parar a geração"
 msgid "Stop loading"
 msgstr ""
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Stop the agent"
+msgstr ""
+
 #: src/projects/use-project-move-feedback.ts
 msgid "Stop the current reply before moving this chat to another project."
 msgstr ""
@@ -10725,6 +10750,10 @@ msgstr "Veja o mapa na tela."
 msgid "Take a look at the weather forecast on screen."
 msgstr "Veja a previsão do tempo na tela."
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Take over"
+msgstr ""
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "Toque no código que aparece no novo dispositivo. Se nenhum conferir, não aprove."
@@ -10865,6 +10894,10 @@ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "The agent didn't answer within {probeSeconds} seconds."
+msgstr ""
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "The agent is paused"
 msgstr ""
 
 #: src/components/chat/error-message.tsx
@@ -13090,6 +13123,10 @@ msgstr "E-mail de trabalho"
 msgid "Work on this computer"
 msgstr ""
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Working on {label}"
+msgstr ""
+
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Workspace"
 msgstr ""
@@ -13175,6 +13212,10 @@ msgstr ""
 #: src/components/signed-out.tsx
 msgid "You have been signed out successfully."
 msgstr "Você saiu da sua conta."
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "You have control"
+msgstr ""
 
 #: src/hooks/use-sync-setup.ts
 #~ msgid "You have reached the maximum number of devices. Revoke an existing device to add a new one."

@@ -11,7 +11,8 @@ import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
 import { isFramelessControlsPlatform, isIosPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
-import { IosBrowserToolbar, IosBrowserTopBar } from './ios-browser'
+import { IosBrowserToolbar, IosBrowserTopBar, useAgentBrowsing } from './ios-browser'
+import { cn } from '@/lib/utils'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
 import { PageTabStrip } from './page-tab-strip'
@@ -41,6 +42,7 @@ export const PagePanel = ({
   const { t } = useLingui()
   const state = usePagePanelState({ sessionId, mode, onClose, onRestore, onPicked, hidden })
   const session = state.session
+  const agent = useAgentBrowsing(session?.id)
   const latestDownload = session?.browser.downloads?.at(-1)
   // What a download reports belongs to the page it ended on: the note goes once the tab navigates.
   const downloadIsCurrent = latestDownload?.navigation === session?.browser.navigation
@@ -82,7 +84,13 @@ export const PagePanel = ({
       id={`browser-tab-panel-${session.id}`}
       data-page-panel
       data-browser-tab-panel
-      className="flex h-full min-h-0 w-full flex-col bg-background"
+      data-agent-driving={(iosBrowser && agent.driving) || undefined}
+      className={cn(
+        'flex h-full min-h-0 w-full flex-col bg-background',
+        // The border is always there on iOS, so the page does not resize when the agent starts or stops.
+        iosBrowser && 'border-2 border-transparent transition-colors',
+        iosBrowser && agent.driving && 'border-brand',
+      )}
       aria-label={t`Browser`}
     >
       <div
@@ -185,7 +193,7 @@ export const PagePanel = ({
           <DesktopBrowserAddressBar key={session.id} url={blank ? '' : session.browser.url} />
         </div>
       )}
-      <BrowserAgentStatus tabId={session.id} />
+      {!iosBrowser && <BrowserAgentStatus tabId={session.id} />}
       {latestDownload?.saved && downloadIsCurrent && session.presentation !== 'inline' && !state.picker.error && (
         <SavedDownloadNote name={latestDownload.name} />
       )}
@@ -224,7 +232,9 @@ export const PagePanel = ({
           <PageSlot sessionId={session.id} mode={mode} />
         )}
       </div>
-      {iosBrowser && <IosBrowserToolbar session={session} state={state} blank={blank} canPick={canPick} />}
+      {iosBrowser && (
+        <IosBrowserToolbar session={session} state={state} blank={blank} canPick={canPick} agent={agent} />
+      )}
       {state.renamingPage && (
         <RenameSavedPageDialog page={state.renamingPage} onClose={() => state.setRenamingPage(null)} />
       )}

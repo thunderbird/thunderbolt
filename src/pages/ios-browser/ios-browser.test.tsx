@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, mock, spyOn } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -13,7 +13,8 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import * as platform from '@/lib/platform'
 import { getClock } from '@/testing-library'
-import { useChatStore } from '@/chats/chat-store'
+import { browserController, type AgentActivity } from '@/browser/browser-controller'
+import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { pageController } from '../page-controller'
 import { PagePanel } from '../page-panel'
 import { usePageStore } from '../page-store'
@@ -37,6 +38,13 @@ afterEach(() => {
 afterAll(() => {
   native.mockRestore()
   ios.mockRestore()
+})
+
+// The browser controller is shared by every test, so whatever an agent turn started is ended here.
+const agentTurns: (() => void)[] = []
+afterEach(() => {
+  agentTurns.splice(0).forEach((end) => end())
+  browserController.resume()
 })
 
 const mount = (onClose = mock(() => {})) => {
@@ -295,4 +303,166 @@ it('offers to pin an unpinned website from the menu', async () => {
   expect(await screen.findByRole('menuitem', { name: 'Pin' })).toBeInTheDocument()
   expect(screen.getByRole('menuitem', { name: 'Pin as app' })).toBeInTheDocument()
   expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+})
+
+/** An agent turn that can claim a page; the turn ends after the test. */
+const startAgent = (id: string) => {
+  const unregister = browserController.registerPanel({ listTabs: () => [{ id }] })
+  const finish = browserController.startAgentTurn('ios-test')
+  agentTurns.push(finish, unregister)
+  const agent = browserController.forAgentTurn('ios-test')
+  return {
+    claim: (activity?: AgentActivity) =>
+      act(async () => {
+        agent.claimPage(id, undefined, activity)
+      }),
+  }
+}
+
+it('swaps the toolbar for the agent bar, and draws the accent border, while an agent drives the page', async () => {
+  const id = openPage('northwind', 'https://northwind.example/plans', 'Plans and pricing')
+  const agent = startAgent(id)
+  const { container } = mount()
+  const panel = container.querySelector('[data-page-panel]')!
+  expect(panel).not.toHaveAttribute('data-agent-driving')
+  expect(screen.getByRole('toolbar', { name: 'Browser controls' })).toBeInTheDocument()
+
+  await agent.claim('reading')
+  expect(panel).toHaveAttribute('data-agent-driving', 'true')
+  expect(panel).toHaveClass('border-brand')
+  expect(screen.getByText('Agent is browsing')).toBeInTheDocument()
+  expect(screen.getByText('Reading Plans and pricing')).toBeInTheDocument()
+  expect(screen.queryByRole('toolbar')).toBeNull()
+  // The generic banner would say the same thing a second time.
+  expect(screen.queryByText('Agent is using this tab')).toBeNull()
+})
+
+it('keeps the border in place when the agent is idle, so the page never resizes', () => {
+  openPage('northwind', 'https://northwind.example')
+  const { container } = mount()
+  expect(container.querySelector('[data-page-panel]')).toHaveClass('border-2', 'border-transparent')
+})
+
+it.each([
+  ['opening', 'Opening Plans and pricing'],
+  ['reading', 'Reading Plans and pricing'],
+  ['navigating', 'Navigating Plans and pricing'],
+  ['acting', 'Working on Plans and pricing'],
+  [undefined, 'Working on Plans and pricing'],
+] as const)('says what the agent is doing (%s)', async (activity, status) => {
+  const id = openPage('northwind', 'https://northwind.example/plans', 'Plans and pricing')
+  const agent = startAgent(id)
+  mount()
+  await agent.claim(activity)
+  expect(screen.getByText(status)).toBeInTheDocument()
+})
+
+it('names the host when the page has no title yet', async () => {
+  const id = openPage('northwind', 'https://northwind.example/plans', '')
+  const agent = startAgent(id)
+  mount()
+  await agent.claim('reading')
+  expect(screen.getByText('Reading northwind.example')).toBeInTheDocument()
+})
+
+it('leaves the toolbar alone on a tab the agent is not working on', async () => {
+  const mine = openPage('one', 'https://one.example', 'One')
+  const other = openPage('two', 'https://two.example', 'Two')
+  usePageStore.getState().present(mine, 'sidebar')
+  const agent = startAgent(other)
+  const { container } = mount()
+  await agent.claim('reading')
+  expect(container.querySelector('[data-page-panel]')).not.toHaveAttribute('data-agent-driving')
+  expect(screen.getByRole('toolbar', { name: 'Browser controls' })).toBeInTheDocument()
+  expect(screen.queryByText('Agent is browsing')).toBeNull()
+})
+
+it('pauses the agent when the user takes over, and hands the page back on resume', async () => {
+  const id = openPage('northwind', 'https://northwind.example/plans', 'Plans and pricing')
+  const agent = startAgent(id)
+  const { container } = mount()
+  await agent.claim('reading')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Take over' }))
+  expect(browserController.getState().paused).toBe(true)
+  expect(screen.getByText('You have control')).toBeInTheDocument()
+  expect(screen.getByText('The agent is paused')).toBeInTheDocument()
+  expect(container.querySelector('[data-page-panel]')).not.toHaveAttribute('data-agent-driving')
+  expect(() => browserController.claimPage(id)).toThrow('stopped')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  expect(browserController.getState().paused).toBe(false)
+  expect(screen.getByRole('toolbar', { name: 'Browser controls' })).toBeInTheDocument()
+  expect(screen.queryByText('You have control')).toBeNull()
+})
+
+it('shows the paused bar on every tab, as the pause covers them all', () => {
+  const mine = openPage('one', 'https://one.example', 'One')
+  const other = openPage('two', 'https://two.example', 'Two')
+  usePageStore.getState().present(mine, 'sidebar')
+  startAgent(other)
+  browserController.stop()
+  mount()
+  expect(screen.getByText('You have control')).toBeInTheDocument()
+  expect(screen.queryByRole('toolbar')).toBeNull()
+})
+
+it('ends the agent’s reply from the stop button', async () => {
+  const stop = mock(async () => {})
+  const { currentSessionId, sessions } = useChatStore.getState()
+  useChatStore.setState({
+    currentSessionId: 'chat-one',
+    sessions: new Map([['chat-one', { chatInstance: { stop } } as unknown as ChatSession]]),
+  })
+  try {
+    const id = openPage('northwind', 'https://northwind.example')
+    const agent = startAgent(id)
+    mount()
+    await agent.claim('reading')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the agent' }))
+    expect(stop).toHaveBeenCalledTimes(1)
+  } finally {
+    useChatStore.setState({ currentSessionId, sessions })
+  }
+})
+
+it('keeps the standard agent banner on other platforms', async () => {
+  ios.mockReturnValue(false)
+  const id = openPage('northwind', 'https://northwind.example')
+  const agent = startAgent(id)
+  const { container } = mount()
+  await agent.claim('reading')
+  expect(screen.getByText('Agent is using this tab')).toBeInTheDocument()
+  expect(screen.queryByText('Agent is browsing')).toBeNull()
+  expect(container.querySelector('[data-page-panel]')).not.toHaveAttribute('data-agent-driving')
+})
+
+it('marks the pages an agent opened or produced in the sheet, and only those', async () => {
+  const store = usePageStore.getState()
+  const website = (id: string, title: string, openedBy?: 'agent') =>
+    store.ensure({ id, title, source: { kind: 'url', url: `https://${id}.example` } }, { openedBy })
+  const byAgent = website('agent', 'Agent page', 'agent')
+  const byUser = website('user', 'User page')
+  store.ensure(
+    {
+      id: 'artifact',
+      title: 'Artifact page',
+      source: { kind: 'html', html: '<p>hi</p>', artifact: { toolCallId: 'call', chatThreadId: 'chat' } },
+    },
+    { presentation: 'sidebar' },
+  )
+  for (const id of [byAgent, byUser]) {
+    const title = id === byAgent ? 'Agent page' : 'User page'
+    store.update(id, {
+      browser: { url: `https://${title}.example`, title, isLoading: false, canGoBack: false, canGoForward: false },
+    })
+  }
+  store.present(byUser, 'sidebar')
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: '3 open pages' }))
+  const card = (name: RegExp) => screen.getByRole('button', { name }).closest('li')!
+  expect(within(card(/^Opened by agent Agent page/)).getByText('Opened by agent')).toBeInTheDocument()
+  expect(within(card(/^Opened by agent Artifact page/)).getByText('Opened by agent')).toBeInTheDocument()
+  expect(within(card(/^User page/)).queryByText('Opened by agent')).toBeNull()
+  expect(screen.getAllByText('Opened by agent')).toHaveLength(2)
 })

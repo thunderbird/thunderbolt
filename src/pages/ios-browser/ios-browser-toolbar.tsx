@@ -25,23 +25,28 @@ import {
 import { canPinPage } from '../page-display'
 import type { PageSession } from '../page-store'
 import type { PagePanelState } from '../use-page-panel-state'
+import { IosAgentBar } from './ios-agent-bar'
 import { IosChromeButton } from './ios-chrome-button'
 import { IosSelectElementBar } from './ios-select-element-bar'
+import type { AgentBrowsing } from './use-agent-browsing'
 
 /**
  * Back, forward, reload, select an element and the page's menu, in one capsule at the foot of the screen.
- * Picking an element swaps the capsule for the picker's own bar, so the one thing to do is cancel it.
+ * Picking an element swaps the capsule for the picker's own bar, so the one thing to do is cancel it; an agent driving
+ * the page swaps it for the agent's bar.
  */
 export const IosBrowserToolbar = ({
   session,
   state,
   blank,
   canPick,
+  agent,
 }: {
   session: PageSession
   state: PagePanelState
   blank: boolean
   canPick: boolean
+  agent: AgentBrowsing
 }) => {
   const { t } = useLingui()
   const pinned = state.pinnedPages.find((page) => page.id === session.page.id)
@@ -52,6 +57,8 @@ export const IosBrowserToolbar = ({
       <div className="mx-auto max-w-md">
         {state.picker.isPicking ? (
           <IosSelectElementBar onCancel={state.picker.toggle} />
+        ) : agent.driving || agent.paused ? (
+          <IosAgentBar session={session} agent={agent} />
         ) : (
           <div
             role="toolbar"

@@ -1250,6 +1250,10 @@ msgstr "Agent deleted"
 msgid "Agent environment"
 msgstr "Agent environment"
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Agent is browsing"
+msgstr "Agent is browsing"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr "Agent is using this tab"
@@ -7004,6 +7008,10 @@ msgstr "name@example.com"
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr "Names this app to your identity provider and can't change later."
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Navigating {label}"
+msgstr "Navigating {label}"
+
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
 msgstr "Navigation"
@@ -7901,6 +7909,14 @@ msgstr "OpenAI-compatible"
 msgid "OpenAI-compatible model provider"
 msgstr "OpenAI-compatible model provider"
 
+#: src/pages/ios-browser/ios-open-pages-sheet.tsx
+msgid "Opened by agent"
+msgstr "Opened by agent"
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Opening {label}"
+msgstr "Opening {label}"
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr "Opening…"
@@ -8541,6 +8557,10 @@ msgstr "Read, compose, and organize your emails."
 msgid "Reading {fileName}…"
 msgstr "Reading {fileName}…"
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Reading {label}"
+msgstr "Reading {label}"
+
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
 #~ msgstr "Ready to continue"
@@ -9074,6 +9094,7 @@ msgid "Result"
 msgstr "Result"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/ios-browser/ios-agent-bar.tsx
 msgid "Resume"
 msgstr "Resume"
 
@@ -10560,6 +10581,10 @@ msgstr "Stop generating"
 msgid "Stop loading"
 msgstr "Stop loading"
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Stop the agent"
+msgstr "Stop the agent"
+
 #: src/projects/use-project-move-feedback.ts
 msgid "Stop the current reply before moving this chat to another project."
 msgstr "Stop the current reply before moving this chat to another project."
@@ -10717,6 +10742,10 @@ msgstr "Take a look at the map on screen."
 msgid "Take a look at the weather forecast on screen."
 msgstr "Take a look at the weather forecast on screen."
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Take over"
+msgstr "Take over"
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "Tap the code the new device shows. If none match, don't approve it."
@@ -10858,6 +10887,10 @@ msgstr "The agent didn't answer in time. Try again."
 #: admin/api/error-messages.ts
 msgid "The agent didn't answer within {probeSeconds} seconds."
 msgstr "The agent didn't answer within {probeSeconds} seconds."
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "The agent is paused"
+msgstr "The agent is paused"
 
 #: src/components/chat/error-message.tsx
 msgid "The agent is still finishing your previous message. Try again in a minute."
@@ -13082,6 +13115,10 @@ msgstr "Work email"
 msgid "Work on this computer"
 msgstr "Work on this computer"
 
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "Working on {label}"
+msgstr "Working on {label}"
+
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Workspace"
 msgstr "Workspace"
@@ -13167,6 +13204,10 @@ msgstr "You can't detach your own link."
 #: src/components/signed-out.tsx
 msgid "You have been signed out successfully."
 msgstr "You have been signed out successfully."
+
+#: src/pages/ios-browser/ios-agent-bar.tsx
+msgid "You have control"
+msgstr "You have control"
 
 #: src/hooks/use-sync-setup.ts
 #~ msgid "You have reached the maximum number of devices. Revoke an existing device to add a new one."

@@ -4,7 +4,7 @@
 
 import { beforeEach, expect, it } from 'bun:test'
 import type { PageDefinition } from '@shared/page-protocol'
-import { presentationAfterPick, returnChatArtifactsInline, usePageStore } from './page-store'
+import { isOpenedByAgent, presentationAfterPick, returnChatArtifactsInline, usePageStore } from './page-store'
 
 const artifact = (id: string): PageDefinition => ({
   id,
@@ -59,4 +59,22 @@ it('keeps any other page in the side panel after a pick', () => {
   usePageStore.getState().ensure(website, { presentation: 'expanded' })
   const session = usePageStore.getState().sessions[0]
   expect(presentationAfterPick(session, '/chats/chat')).toBe('sidebar')
+})
+
+it('knows a page an agent opened, and an artifact an agent produced, from one the user opened', () => {
+  const store = usePageStore.getState()
+  const byAgent = store.ensure({ ...website, id: 'agent-site' }, { openedBy: 'agent' })
+  const byUser = store.ensure({ ...website, id: 'user-site' })
+  const produced = store.ensure(artifact('produced'), { presentation: 'sidebar' })
+  const sessions = new Map(usePageStore.getState().sessions.map((session) => [session.id, session]))
+  expect(isOpenedByAgent(sessions.get(byAgent)!)).toBe(true)
+  expect(isOpenedByAgent(sessions.get(byUser)!)).toBe(false)
+  expect(isOpenedByAgent(sessions.get(produced)!)).toBe(true)
+})
+
+it('keeps who opened a page when it is asked for again', () => {
+  const store = usePageStore.getState()
+  const id = store.ensure({ ...website, id: 'again' })
+  expect(store.ensure({ ...website, id: 'again' }, { openedBy: 'agent' })).toBe(id)
+  expect(usePageStore.getState().sessions[0].openedBy).toBeUndefined()
 })

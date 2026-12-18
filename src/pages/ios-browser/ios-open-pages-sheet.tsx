@@ -18,7 +18,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-import type { PageSession } from '../page-store'
+import { isOpenedByAgent, type PageSession } from '../page-store'
 import { usePageTabTitle } from '../use-page-tab-title'
 
 /** The count of open pages; tapping it lists them as cards to switch between, close or add to. */
@@ -87,10 +87,17 @@ export const IosOpenPagesSheet = ({
                   onClick={dismissAfter(() => onSelect(tab.id))}
                   className="block w-full cursor-pointer text-left"
                 >
-                  <div aria-hidden="true" className="h-24 space-y-2 bg-muted/50 p-3">
-                    <div className="h-2 w-2/3 rounded-md bg-muted" />
-                    <div className="h-2 w-full rounded-md bg-muted" />
-                    <div className="h-2 w-1/2 rounded-md bg-muted" />
+                  <div className="relative h-24 bg-muted/50 p-3">
+                    <div aria-hidden="true" className="space-y-2">
+                      <div className="h-2 w-2/3 rounded-md bg-muted" />
+                      <div className="h-2 w-full rounded-md bg-muted" />
+                      <div className="h-2 w-1/2 rounded-md bg-muted" />
+                    </div>
+                    {isOpenedByAgent(tab) && (
+                      <span className="absolute bottom-2 left-2 rounded-full bg-brand/10 px-2 py-0.5 text-[length:var(--font-size-xs)] font-medium text-brand">
+                        <Trans>Opened by agent</Trans>
+                      </span>
+                    )}
                   </div>
                   <div className="min-w-0 border-t px-3 py-2">
                     <p className="truncate text-sm font-medium">{title}</p>

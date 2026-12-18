@@ -6,7 +6,7 @@ import { tool, type Tool } from 'ai'
 import { z } from 'zod'
 import type { PageDefinition, PageSnapshot } from '@shared/page-protocol'
 import { actionSchema, actionFromInput } from '@/browser/action-schema'
-import { browserController } from '@/browser/browser-controller'
+import { browserController, type AgentActivity } from '@/browser/browser-controller'
 import { isMobile, isTauri } from '@/lib/platform'
 import { pageController, type PageOperationOptions } from './page-controller'
 import { pageUrlSchema } from './page-schema'
@@ -74,12 +74,12 @@ export const createPageTools = ({
   canOpenWebsites = isTauri,
 }: PageToolOptions = {}): Record<string, Tool> => {
   /** Capture turn cancellation now; move its activity banner only when this queued operation starts. */
-  const operationOptions = (id: string, abortSignal?: AbortSignal): PageOperationOptions => {
+  const operationOptions = (id: string, abortSignal?: AbortSignal, kind?: AgentActivity): PageOperationOptions => {
     const signal = activity.assertControl(abortSignal)
     return {
       signal,
       onStart: () => {
-        activity.claimPage(id, signal)
+        activity.claimPage(id, signal, kind)
       },
     }
   }
@@ -108,7 +108,7 @@ export const createPageTools = ({
         const id = await controller.openForAgent(page, {
           signal,
           onOpen: (id) => {
-            activity.claimPage(id, signal)
+            activity.claimPage(id, signal, 'opening')
           },
         })
         return {
@@ -143,7 +143,7 @@ export const createPageTools = ({
       inputSchema: observationInput,
       toModelOutput: pageSnapshotModelOutput,
       execute: async ({ sessionId, screenshot }, { abortSignal }) => {
-        return controller.snapshot(sessionId, screenshot, operationOptions(sessionId, abortSignal))
+        return controller.snapshot(sessionId, screenshot, operationOptions(sessionId, abortSignal, 'reading'))
       },
     }),
     page_navigate: tool({
@@ -165,7 +165,7 @@ export const createPageTools = ({
         return controller.navigate(
           sessionId,
           action === 'navigate' ? { type: action, url: url! } : { type: action },
-          operationOptions(sessionId, abortSignal),
+          operationOptions(sessionId, abortSignal, 'navigating'),
         )
       },
     }),
@@ -180,7 +180,7 @@ export const createPageTools = ({
               return controller.act(
                 input.sessionId,
                 actionFromInput({ ...input, tabId: input.sessionId }),
-                operationOptions(input.sessionId, abortSignal),
+                operationOptions(input.sessionId, abortSignal, 'acting'),
               )
             },
           }),

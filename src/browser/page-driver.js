@@ -359,21 +359,39 @@
     while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement
     return element
   }
-  const nearestScrollable = (start) => {
+  // Whether an element can move further in the direction asked. Checked per axis from layout, not by reading the
+  // position after scrolling, because `scroll-behavior: smooth` animates instead of moving at once.
+  const canScroll = (element, dx, dy) => {
+    const room = (offset, client, scroll, delta) => (delta > 0 ? offset + client < scroll - 1 : delta < 0 && offset > 0)
+    const { overflowY, overflowX } = getComputedStyle(element)
+    return (
+      (dy !== 0 &&
+        /auto|scroll/.test(overflowY) &&
+        room(element.scrollTop, element.clientHeight, element.scrollHeight, dy)) ||
+      (dx !== 0 &&
+        /auto|scroll/.test(overflowX) &&
+        room(element.scrollLeft, element.clientWidth, element.scrollWidth, dx))
+    )
+  }
+  // The container under the point that can scroll the requested way (a horizontal carousel must not swallow a
+  // vertical scroll), else the page itself.
+  const scrollerFor = (start, dx, dy) => {
     for (
       let element = start;
-      element && element !== document.documentElement;
+      element && element !== document.documentElement && element !== document.body;
       element = element.parentElement || element.getRootNode()?.host
     ) {
-      const { overflowY, overflowX } = getComputedStyle(element)
-      const scrolls = (value, scroll, client) => /auto|scroll/.test(value) && scroll > client
-      if (
-        scrolls(overflowY, element.scrollHeight, element.clientHeight) ||
-        scrolls(overflowX, element.scrollWidth, element.clientWidth)
-      )
-        return element
+      if (canScroll(element, dx, dy)) return element
     }
-    return null
+    return window
+  }
+  const scrollBy = (target, dx, dy) => {
+    try {
+      target.scrollBy({ left: dx, top: dy, behavior: 'instant' })
+    } catch {
+      /* WebKit before 15.4 rejects the 'instant' behavior. */
+      target.scrollBy(dx, dy)
+    }
   }
   // Replace [start, end) with text the way typing would, using the prototype setter so a framework that
   // tracks `value` on the instance (React) still sees the change on the input event.
@@ -433,6 +451,15 @@
       shiftKey: flags.has('shift'),
     }
   }
+  // Default scrolling for keys on a page with nothing editable focused: [dx, dy] in CSS pixels.
+  const scrollKeys = {
+    ArrowDown: () => [0, 40],
+    ArrowUp: () => [0, -40],
+    PageDown: () => [0, innerHeight * 0.9],
+    PageUp: () => [0, -innerHeight * 0.9],
+    End: () => [0, 1],
+    Home: () => [0, -1],
+  }
   // A synthetic key event never triggers the browser's own key behavior, so the common defaults are done here.
   const keyDefault = (element, init, focus) => {
     const { key } = init
@@ -454,7 +481,14 @@
       } else element.closest('a[href],button,input,[role=button]')?.click()
     } else if (key === ' ' && !editable) element.closest('button,input,[role=button]')?.click()
     else if ((key === 'Backspace' || key === 'Delete') && editable) edit(element, '', { key })
-    else if (key === 'Tab') {
+    else if (!editable && scrollKeys[key]) {
+      const [dx, dy] = scrollKeys[key](init.shiftKey)
+      const target = scrollerFor(element, dx, dy)
+      if (key === 'Home' || key === 'End') {
+        const root = target === window ? document.scrollingElement : target
+        scrollBy(target, 0, (dy < 0 ? -1 : 1) * root.scrollHeight)
+      } else scrollBy(target, dx, dy)
+    } else if (key === 'Tab') {
       const order = focusables()
       const next = order[(order.indexOf(element) + (init.shiftKey ? -1 : 1) + order.length) % order.length]
       if (next) focus(next)
@@ -470,8 +504,8 @@
       return true
     }
     if (action.type === 'scroll') {
-      const target = nearestScrollable(elementAt(point.x, point.y)) || window
-      target.scrollBy({ left: action.deltaX || 0, top: action.deltaY, behavior: 'instant' })
+      const dx = action.deltaX || 0
+      scrollBy(scrollerFor(elementAt(point.x, point.y), dx, action.deltaY), dx, action.deltaY)
       return true
     }
     if (action.type === 'click') {

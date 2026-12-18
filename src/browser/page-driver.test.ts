@@ -555,5 +555,45 @@ describe('native browser page driver', () => {
       driver.act({ type: 'scroll', deltaY: 100 })
       expect(window.scrollBy).toHaveBeenCalledWith({ left: 0, top: 100, behavior: 'instant' })
     })
+    it('does not let a horizontal carousel under the point swallow a vertical scroll', () => {
+      const { driver, window } = page('<div id="carousel"><p>card</p></div>')
+      const carousel = window.document.getElementById('carousel') as unknown as HTMLElement
+      Object.defineProperty(carousel, 'scrollWidth', { value: 2000 })
+      Object.defineProperty(carousel, 'clientWidth', { value: 400 })
+      Object.defineProperty(carousel, 'scrollHeight', { value: 100 })
+      Object.defineProperty(carousel, 'clientHeight', { value: 100 })
+      carousel.style.overflowX = 'auto'
+      const carouselScroll = mock(() => {})
+      carousel.scrollBy = carouselScroll
+      window.scrollBy = mock(() => {}) as typeof window.scrollBy
+      window.document.elementFromPoint = () => window.document.querySelector('p')
+      driver.act({ type: 'scroll', x: 50, y: 50, deltaY: 300 })
+      expect(carouselScroll).not.toHaveBeenCalled()
+      expect(window.scrollBy).toHaveBeenCalledWith({ left: 0, top: 300, behavior: 'instant' })
+      driver.act({ type: 'scroll', x: 50, y: 50, deltaX: 200, deltaY: 0 })
+      expect(carouselScroll).toHaveBeenCalledWith({ left: 200, top: 0, behavior: 'instant' })
+    })
+
+    it('scrolls the page for End and Page Down when nothing editable has focus', () => {
+      const { driver, window } = page('<p>text</p>')
+      Object.defineProperty(window.document.scrollingElement!, 'scrollHeight', { value: 5000 })
+      window.scrollBy = mock(() => {}) as typeof window.scrollBy
+      driver.act({ type: 'key', key: 'End' })
+      expect(window.scrollBy).toHaveBeenLastCalledWith({ left: 0, top: 5000, behavior: 'instant' })
+      driver.act({ type: 'key', key: 'PageDown' })
+      expect(window.scrollBy).toHaveBeenLastCalledWith({ left: 0, top: 540, behavior: 'instant' })
+    })
+
+    it('falls back to the plain scrollBy signature where WebKit rejects the instant behavior', () => {
+      const { driver, window } = page('<p>text</p>')
+      const scrollBy = mock((...args: unknown[]) => {
+        if (typeof args[0] === 'object') {
+          throw new TypeError('Invalid behavior')
+        }
+      })
+      window.scrollBy = scrollBy as unknown as typeof window.scrollBy
+      driver.act({ type: 'scroll', deltaY: 100 })
+      expect(scrollBy).toHaveBeenLastCalledWith(0, 100)
+    })
   })
 })

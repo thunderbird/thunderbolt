@@ -16,6 +16,9 @@ import * as platform from '@/lib/platform'
 import { pageDefinitionForPin } from './page-display'
 import { pageReturnPath } from './page-path'
 import { usePageStore } from './page-store'
+import { pageController } from './page-controller'
+import { useChatStore } from '@/chats/chat-store'
+import { usePendingPromptStore } from '@/chats/pending-prompt-store'
 import { getSavedPagesQuery, savedPagesFromRows } from './saved-pages'
 import { restoreSavedPage } from './restore-saved-page'
 import { createSavedPage } from './saved-page'
@@ -248,4 +251,43 @@ it('never starts an imported HTML snapshot that fails verification or a cancelle
   )
   await expect(restoreSavedPage(url, abort.signal)).rejects.toThrow()
   expect(usePageStore.getState().sessions).toHaveLength(0)
+})
+
+it('closes the browser and focuses the composer once an element is picked', async () => {
+  const previousChat = useChatStore.getState().currentSessionId
+  useChatStore.setState({ currentSessionId: 'chat-one' })
+  usePendingPromptStore.setState({ promptsByThread: {} })
+  const id = usePageStore
+    .getState()
+    .ensure({ id: 'pickable', title: 'Page', source: { kind: 'html', html: '<button>Click</button>' } })
+  const dispose = pageController.register(id, {
+    capabilities: {
+      observe: true,
+      selectElement: true,
+      navigate: false,
+      screenshot: false,
+      declaredTools: false,
+      pointerInput: 'synthetic',
+      keyboardInput: 'synthetic',
+    },
+    snapshot: async () => {
+      throw new Error('Not used')
+    },
+    picker: async () => {},
+    pollPicker: async () => ({
+      url: 'https://example.com',
+      title: 'Example',
+      element: { id: 'doc:el', label: 'Button', text: 'Click', rect: { x: 0, y: 0, width: 10, height: 10 } },
+    }),
+  })
+  const { onClose } = mount()
+  expect(onClose).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Select element on page' }))
+  })
+  expect(onClose).toHaveBeenCalledTimes(1)
+  expect(usePendingPromptStore.getState().promptsByThread['chat-one']).toEqual({ text: '', focus: true })
+  dispose()
+  usePendingPromptStore.setState({ promptsByThread: {} })
+  useChatStore.setState({ currentSessionId: previousChat })
 })

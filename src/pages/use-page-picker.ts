@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { pageController } from './page-controller'
 import type { PageSession } from './page-store'
 import { useChatStore } from '@/chats/chat-store'
@@ -10,7 +10,11 @@ import { usePendingQuotesStore } from '@/chats/pending-quotes-store'
 import { parseBrowserPickerResult } from '@/content-view/browser-element-reference'
 
 /** Bind one user gesture to its original page, document and chat, cancelling late replies. */
-export const usePagePicker = (session: PageSession | undefined) => {
+export const usePagePicker = (
+  session: PageSession | undefined,
+  /** Runs once the picked element is in the chat's composer, with that chat's id. */
+  onPicked?: (chatId: string) => void,
+) => {
   const currentChatId = useChatStore((state) => state.currentSessionId)
   const chatId = currentChatId ?? session?.chatThreadId ?? null
   const scope = JSON.stringify([session?.id, session?.browser.url, chatId])
@@ -19,6 +23,7 @@ export const usePagePicker = (session: PageSession | undefined) => {
     requestId: null,
     error: false,
   })
+  const picked = useEffectEvent((id: string) => onPicked?.(id))
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const requestId = state.scope === scope ? state.requestId : null
@@ -69,6 +74,7 @@ export const usePagePicker = (session: PageSession | undefined) => {
           text: `${result.element.label}\n${result.element.text}\nPage reference: ${JSON.stringify(reference)}`,
         })
         finish(false)
+        picked(chatId)
       } catch {
         finish(true)
       }

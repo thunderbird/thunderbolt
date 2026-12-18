@@ -33,6 +33,39 @@ export const pageSlots = {
   },
   notify: () => listeners.forEach((listener) => listener()),
 }
+const returns = new Map<string, () => void>()
+/**
+ * Move a page back into its message when the route showing it is about to unmount. The message mounts its inline slot
+ * only once the session is inline, but the leaving slot's cleanup closes an inline session that has no slot. The
+ * return therefore holds the session until the message's slot registers, and closes it if none ever does.
+ */
+export const returnPageToMessage = (id: string, timeoutMs = 10_000) => {
+  returns.get(id)?.()
+  const release = () => {
+    unsubscribe()
+    clearTimeout(timer)
+    returns.delete(id)
+  }
+  const unsubscribe = pageSlots.subscribe(() => {
+    if (pageSlots.get(id, 'inline')) {
+      release()
+    }
+  })
+  const timer = setTimeout(() => {
+    release()
+    closeIfOrphaned(id)
+  }, timeoutMs)
+  returns.set(id, release)
+  usePageStore.getState().present(id, 'inline')
+}
+
+const closeIfOrphaned = (id: string) => {
+  const session = usePageStore.getState().sessions.find((item) => item.id === id)
+  if (session?.presentation === 'inline' && !slots.get(id)?.size && !returns.has(id)) {
+    usePageStore.getState().close(id)
+  }
+}
+
 /** A slot reserves layout space; the running renderer stays in its permanent host. */
 export const PageSlot = ({
   sessionId,
@@ -61,12 +94,7 @@ export const PageSlot = ({
       pageSlots.notify()
       // Allow a presentation transfer or Strict Mode remount to register its
       // replacement slot before disposing a document no longer in a transcript.
-      queueMicrotask(() => {
-        const session = usePageStore.getState().sessions.find((item) => item.id === sessionId)
-        if (session?.presentation === 'inline' && !slots.get(sessionId)?.size) {
-          usePageStore.getState().close(sessionId)
-        }
-      })
+      queueMicrotask(() => closeIfOrphaned(sessionId))
     }
   }, [sessionId, mode])
   return (

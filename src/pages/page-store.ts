@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import type { PageChrome, PageDefinition, PagePresentation } from '@shared/page-protocol'
 import type { SidebarBrowserState } from '@/content-view/use-sidebar-webview'
+import { isChatThreadPath } from './page-path'
 
 export type PageSession = {
   id: string
@@ -41,6 +42,17 @@ type PageStore = {
 /** An artifact produced in a chat has a home in that thread's transcript to return to. */
 export const isChatArtifact = (session: PageSession) =>
   session.page.source.kind === 'html' && session.page.source.artifact != null
+
+/**
+ * Where a page goes when a pick sends the user back to `destination`: a chat artifact returns into its message only
+ * when the destination is its own thread, where the message will mount a slot for it. Anywhere else nothing would
+ * ever hold it inline, so it stays in the side panel like any other page.
+ */
+export const presentationAfterPick = (session: PageSession, destination: string): 'inline' | 'sidebar' => {
+  const source = session.page.source
+  const threadId = source.kind === 'html' ? source.artifact?.chatThreadId : null
+  return threadId && isChatThreadPath(destination, threadId) ? 'inline' : 'sidebar'
+}
 
 /** Live documents outlive routes and display slots; only closing a page destroys its session. */
 export const usePageStore = create<PageStore>((set, get) => ({

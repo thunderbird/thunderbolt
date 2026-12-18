@@ -149,8 +149,11 @@ test('the same artifact keeps DOM state through inline, sidebar and expanded pre
   await expect(page.getByRole('button', { name: 'Cancel element selection' })).toBeVisible()
   await frame.getByRole('button', { name: 'Increment', exact: true }).click()
   await expect(page.getByTitle('View quote', { exact: true })).toBeVisible()
+  // A pick belongs in the message being written, so the panel closes and the artifact returns to its thread.
+  await expect(page.locator('[data-page-panel]')).toHaveCount(0)
   await expect(frame.locator('#count')).toHaveText('2')
   await page.getByRole('button', { name: 'Remove quote' }).click()
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click()
   await page.getByRole('button', { name: 'Expand page', exact: true }).click()
   await expect(page).toHaveURL(/\/pages\//)
   await expect(iframe).toBeVisible()

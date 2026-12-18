@@ -14,6 +14,7 @@ import { pageDefinitionForPin } from './page-display'
 import { pagePath } from './page-path'
 import type { SavedPage } from './saved-page'
 import { usePagePicker } from './use-page-picker'
+import { setPendingPrompt } from '@/chats/pending-prompt-store'
 
 /** Page panel state and handlers: tab selection, navigation, address entry, pinning and the element picker. */
 export const usePagePanelState = ({
@@ -21,12 +22,15 @@ export const usePagePanelState = ({
   mode = 'sidebar',
   onClose,
   onRestore,
+  onPicked,
   hidden = false,
 }: {
   sessionId?: string
   mode?: 'sidebar' | 'expanded'
   onClose: () => void
   onRestore?: () => void
+  /** Where a picked element sends the user; the panel's own close when omitted. */
+  onPicked?: () => void
   hidden?: boolean
 }) => {
   const sessions = usePageStore((state) => state.sessions)
@@ -37,7 +41,6 @@ export const usePagePanelState = ({
   const { pages } = useSavedPages()
   const pin = useSavePage()
   const [renamingPage, setRenamingPage] = useState<SavedPage | null>(null)
-  const picker = usePagePicker(session)
   const location = useLocation()
   const navigate = useNavigate()
   const select = (id: string) => {
@@ -136,6 +139,11 @@ export const usePagePanelState = ({
     returnChatArtifactsInline()
     onClose()
   }
+  // A picked element belongs in the message being written, so leave the browser for the composer.
+  const picker = usePagePicker(session, (chatId) => {
+    ;(onPicked ?? closePanel)()
+    setPendingPrompt(chatId, '', { focus: true })
+  })
   const expand = () => {
     if (session) {
       onClose()

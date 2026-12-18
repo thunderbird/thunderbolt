@@ -627,9 +627,12 @@ pub async fn browser_get_state(
         let state = metadata.lock().map_err(|error| error.to_string())?;
         (state.artifact, state.download_blocked)
     };
-    // A cancelled download leaves the engine mid-navigation, so reading the page would only report its raw error.
-    let url = if artifact || download_blocked {
+    let url = if artifact {
         None
+    } else if download_blocked {
+        // A cancelled download can leave the engine mid-navigation, where reading the page fails with its raw error.
+        // Prefer the live address and fall back to the last known one only when that read fails.
+        browser_url(&browser).await.unwrap_or(None)
     } else {
         browser_url(&browser).await?
     };

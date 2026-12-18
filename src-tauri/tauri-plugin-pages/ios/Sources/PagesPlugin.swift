@@ -207,8 +207,9 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func record(_ failure: Error) {
         let native = failure as NSError
         if native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled { return }
-        // A cancelled download surfaces as WebKit's "Frame load interrupted"; `downloadBlocked` already explains it.
-        if downloadBlocked { return }
+        // Refusing a download response surfaces as WebKit's "Frame load interrupted" (policy change, code 102);
+        // `downloadBlocked` already explains that one. Any other failure stays visible.
+        if downloadBlocked && native.domain == "WebKitErrorDomain" && native.code == 102 { return }
         error = failure.localizedDescription
     }
 }

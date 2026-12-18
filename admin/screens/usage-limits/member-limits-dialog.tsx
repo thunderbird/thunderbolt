@@ -19,6 +19,7 @@ import { useFormatters } from '@/i18n/use-formatters'
 import { usageLimitBulkMaxMembers, usageLimitMaxCents } from '@shared/usage-limits'
 import { FormGroup } from '../../components/form-field'
 import { InlineError } from '../../components/inline-error'
+import { LoadMoreFooter } from '../../components/load-more-footer'
 import { MembershipList } from '../../components/membership-list'
 import { LimitChoice, MonthlyAmountInput } from './usage-limit-control'
 import { useMemberLimitsDialogState } from './use-member-limits-dialog-state'
@@ -91,6 +92,9 @@ const MemberLimitsForm = ({ onClose }: { onClose: () => void }) => {
             placeholder={t`Add members`}
             searchPlaceholder={t`Search by name or email`}
             emptyMessage={t`No matching members.`}
+            footer={
+              <LoadMoreFooter hasMore={state.hasMore} isLoading={state.isLoadingMore} onLoadMore={state.loadMore} />
+            }
           />
           <InlineError error={state.searchError} />
           {pickedCount > 0 && (

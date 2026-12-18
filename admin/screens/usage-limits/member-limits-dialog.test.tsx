@@ -98,6 +98,24 @@ describe('MemberLimitsDialog', () => {
     expect(screen.getByRole('button', { name: 'Remove Ada Lovelace from the list' })).toBeEnabled()
   })
 
+  it('loads more matching members from the list, until the last page', async () => {
+    const carol = makeMember({ userId: 'user-3', email: 'carol@example.com', name: 'Carol' })
+    const harness = createAdminTestHarness(({ search }) => ({
+      body: search.get('cursor') ? { items: [carol], nextCursor: null } : { items: members, nextCursor: 'page-2' },
+    }))
+    render(<MemberLimitsDialog open onOpenChange={mock()} />, { wrapper: harness.wrapper })
+    await flush()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Add members' }))
+    await flush()
+    expect(screen.queryByRole('option', { name: /Carol/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await flush()
+    fireEvent.click(screen.getByRole('option', { name: /Carol/ }))
+    expect(screen.getByText('1 of 100 picked')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
   it('removes their own limits with null, and turns the amount off', async () => {
     const { saves } = renderDialog()
     await flush()

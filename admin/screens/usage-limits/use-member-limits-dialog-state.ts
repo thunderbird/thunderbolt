@@ -67,8 +67,9 @@ export const useMemberLimitsDialogState = ({ onSaved }: { onSaved: () => void })
   })
   // Until the results answer what is typed, the list still shows the previous search,
   // and picking from it would pick the wrong member. A paused (offline) fetch isn't fetching,
-  // so the placeholder flag is what catches it.
-  const isSettled = typed === debounced && !matches.isFetching && !matches.isPlaceholderData
+  // so the placeholder flag is what catches it. Loading the next page of the same search doesn't
+  // count: the options shown still answer what is typed.
+  const isSettled = typed === debounced && (!matches.isFetching || matches.isLoadingMore) && !matches.isPlaceholderData
   const cents = draft.mode === 'custom' ? parseDollarsToCents(draft.text) : null
   const isAmountInvalid = draft.mode === 'custom' && cents === null
   const isFull = draft.picked.length >= usageLimitBulkMaxMembers
@@ -92,6 +93,10 @@ export const useMemberLimitsDialogState = ({ onSaved }: { onSaved: () => void })
     matches: matches.items,
     isSearching: !isSettled,
     searchError: matches.error,
+    // Offered only once settled, so it never loads a page of a search the input has moved past.
+    hasMore: isSettled && matches.hasMore,
+    isLoadingMore: matches.isLoadingMore,
+    loadMore: matches.loadMore,
     isFull,
     /** Whether a member not yet picked can be picked now; picked members can always be unpicked. */
     canPick,

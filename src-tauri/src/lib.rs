@@ -111,6 +111,8 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
                 #[cfg(desktop)]
                 browser::browser_artifact_metrics,
                 #[cfg(desktop)]
+                browser::browser_set_inline_links,
+                #[cfg(desktop)]
                 browser::browser_navigate,
                 #[cfg(desktop)]
                 browser::browser_action,

@@ -121,17 +121,19 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [url, artifact, localPreview.generation],
   )
+  const inlineRef = useRef(session.presentation === 'inline')
+  inlineRef.current = session.presentation === 'inline'
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
     onStateChange: (browser) => usePageStore.getState().update(session.id, { browser }),
-    // An artifact has no navigation controls, so its links open the browser panel; a browser tab is already in it.
-    onNewTab: (url) => (artifact !== null ? (showPreview ?? openUrlPage)(url) : openUrlPage(url)),
+    // An artifact or an inline page has no navigation controls, so its links open the browser panel; a panel tab is
+    // already in it.
+    onNewTab: (url) => (artifact !== null || inlineRef.current ? (showPreview ?? openUrlPage)(url) : openUrlPage(url)),
   })
   const label = browser.webview?.label
+  const isInline = session.presentation === 'inline'
   const { isInitialized, navigate, goBack, goForward, reload, stop, present, readState } = browser
   const isArtifact = artifact !== null
-  const inlineRef = useRef(session.presentation === 'inline')
-  inlineRef.current = session.presentation === 'inline'
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const pageSession = useRef<NativePageSession | null>(null)
@@ -217,6 +219,14 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
+  // An inline page has no address bar or back button, so a link a user clicks opens the browser panel rather than
+  // replacing it.
+  useEffect(() => {
+    if (!label || !isInitialized || isArtifact) {
+      return
+    }
+    invoke('browser_set_inline_links', { label, enabled: isInline }).catch(console.error)
+  }, [label, isInitialized, isArtifact, isInline])
   // Creation failed before the document ever showed: let the sandboxed iframe render it as it did before.
   useEffect(() => {
     if (isArtifact && browser.error && !isInitialized) {

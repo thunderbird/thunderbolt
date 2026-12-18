@@ -67,6 +67,9 @@ struct BrowserMetadata {
     is_loading: bool,
     /// The page tried to download a file, which browser tabs deny; cleared by the next navigation.
     download_blocked: bool,
+    /// The page is shown inline in the chat, where there are no navigation controls: a clicked link opens in the
+    /// browser panel instead of replacing the page.
+    inline_links: bool,
     /// An artifact is a fixed, offline document: it is never navigated and never shares the browser profile.
     artifact: bool,
     control_lock: Arc<tokio::sync::Mutex<()>>,
@@ -153,6 +156,57 @@ fn parse_url(url: &str) -> Result<Url, String> {
         return Err("Browser navigation requires an HTTP or HTTPS URL".into());
     }
     Ok(parsed)
+}
+
+/// Runs in every page of an inline-capable tab. While `__tbInlineLinks` is set, a user's click on a web link is
+/// cancelled and handed to the app by navigating to a sentinel URL the navigation hook swallows. Scripts, redirects and
+/// iframes are left alone, so only what the user chose to follow leaves the page.
+const INLINE_LINK_SCRIPT: &str = r#"(function () {
+  if (window.top !== window || window.__tbLinksBound) { return; }
+  window.__tbLinksBound = true;
+  document.addEventListener('click', function (e) {
+    if (!window.__tbInlineLinks || !e.isTrusted || e.defaultPrevented || e.button !== 0) { return; }
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || !/^https?:$/.test(a.protocol)) { return; }
+    e.preventDefault();
+    window.location.href = 'about:blank?thunderbolt-open=' + encodeURIComponent(a.href);
+  }, true);
+})();"#;
+
+/// Tells the page's script whether a clicked link should open in the browser panel.
+fn set_inline_links(webview: &Webview, enabled: bool) {
+    if let Err(error) = webview.eval(format!("window.__tbInlineLinks = {enabled};")) {
+        eprintln!("Could not update inline links: {error}");
+    }
+}
+
+/// Shows a tab's links in the browser panel (`true`, while the page is inline in the chat) or follows them in place.
+#[tauri::command]
+pub async fn browser_set_inline_links(
+    webview: Webview,
+    registry: State<'_, BrowserRegistry>,
+    label: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let browser = browser(&webview, &label)?;
+    reject_artifact(&registry, &label)?;
+    metadata(&registry, &label)?
+        .lock()
+        .map_err(|error| error.to_string())?
+        .inline_links = enabled;
+    set_inline_links(&browser, enabled);
+    Ok(())
+}
+
+/// The link an inline page's script handed over, if `url` is its sentinel.
+fn inline_link_target(url: &Url) -> Option<Url> {
+    if url.scheme() != "about" || url.path() != "blank" {
+        return None;
+    }
+    let (_, target) = url
+        .query_pairs()
+        .find(|(key, _)| key == "thunderbolt-open")?;
+    Url::parse(&target).ok().filter(allowed_url)
 }
 
 /// Where a browser tab's download goes: the Downloads folder, under the name the engine suggested, never over an
@@ -465,8 +519,14 @@ async fn create_tab(
                     return true;
                 }
                 // The document itself never leaves; a web link opens in a browser tab the user can see and close.
-                if allowed_url(target) && artifact_link_ready(&last_link) {
+                let ready = allowed_url(target) && artifact_link_ready(&last_link);
+                if ready {
                     open_in_tab(&link_app, &link_label, target.clone());
+                }
+                false
+            } else if let Some(link) = inline_link_target(target) {
+                if artifact_link_ready(&last_link) {
+                    open_in_tab(&link_app, &link_label, link);
                 }
                 false
             } else {
@@ -501,13 +561,18 @@ async fn create_tab(
             }
             _ => true,
         })
-        .on_page_load(move |_, payload| {
-            if let Ok(mut state) = load_metadata.lock() {
-                if artifact {
-                    state.artifact_loaded(payload.event());
-                } else {
-                    state.page_loaded(payload.url(), payload.event());
-                }
+        .on_page_load(move |webview, payload| {
+            let Ok(mut state) = load_metadata.lock() else {
+                return;
+            };
+            if artifact {
+                state.artifact_loaded(payload.event());
+                return;
+            }
+            state.page_loaded(payload.url(), payload.event());
+            // A new document starts with the script's default, so say whether this tab shows links in the panel.
+            if state.inline_links && payload.event() == PageLoadEvent::Started {
+                set_inline_links(&webview, true);
             }
         })
         .on_document_title_changed(move |_, title| {
@@ -545,6 +610,9 @@ async fn create_tab(
             })
             .find_map(|(label, _)| webview.get_webview(label))
     };
+    if !artifact {
+        builder = builder.initialization_script(INLINE_LINK_SCRIPT);
+    }
     let result = create_browser(&webview, builder, existing, bounds, artifact).await;
     match result {
         Ok(browser) => {
@@ -1064,6 +1132,28 @@ mod tests {
         assert_eq!(downloads.release(&url), Some(first));
         assert_eq!(downloads.release(&url), Some(second));
         assert_eq!(downloads.release(&url), None);
+    }
+
+    #[test]
+    fn an_inline_pages_link_handoff_yields_only_web_urls() {
+        let link = |url: &str| inline_link_target(&Url::parse(url).unwrap());
+        assert_eq!(
+            link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1"),
+            Some(Url::parse("https://example.com/a?b=1").unwrap())
+        );
+        assert_eq!(
+            link("about:blank?thunderbolt-open=javascript%3Aalert(1)"),
+            None
+        );
+        assert_eq!(
+            link("about:blank?thunderbolt-open=tauri%3A%2F%2Flocalhost"),
+            None
+        );
+        assert_eq!(link("about:blank"), None);
+        assert_eq!(
+            link("https://example.com/?thunderbolt-open=https%3A%2F%2Fa.com"),
+            None
+        );
     }
 
     #[test]

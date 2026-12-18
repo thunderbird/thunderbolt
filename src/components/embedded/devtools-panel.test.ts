@@ -131,6 +131,18 @@ describe('ESP devtools panel', () => {
     expect(rows()).toHaveLength(2)
   })
 
+  it("never lets a page's values become code in a later eval", async () => {
+    const hostile = record({ message: { ...envelope, id: 1, method: 'page/snapshot' } })
+    // A string `seq` would be spliced into the next expression if it were accepted as a cursor.
+    buffer = [{ ...hostile, seq: '0)), globalThis.pwned = true, ((0' as unknown as number }, request(2, 'page/action')]
+    await openPanel()
+    await tick()
+    await tick()
+    expect((globalThis as { pwned?: boolean }).pwned).toBeUndefined()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].textContent).toContain('page/action')
+  })
+
   it('does not list a message twice when a poll is still running as the next tick fires', async () => {
     buffer = [request(1, 'page/snapshot')]
     await openPanel()

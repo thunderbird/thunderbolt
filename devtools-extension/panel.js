@@ -168,18 +168,36 @@ const evaluate = (expression) => {
 }
 
 /**
+ * Whether `record` has the fields the panel reads, with the types it relies on. The page wrote the record, so
+ * nothing about it is trusted, and in particular its `seq` and `pageLoad` become the next poll's cursor.
+ */
+const isRecord = (record) =>
+  typeof record === 'object' &&
+  record !== null &&
+  typeof record.pageLoad === 'string' &&
+  Number.isFinite(record.seq) &&
+  Number.isFinite(record.at) &&
+  typeof record.sessionId === 'string' &&
+  (record.direction === 'host→guest' || record.direction === 'guest→host')
+
+/**
  * Reads what the app published since `cursor` straight out of its own ring buffer, with `inspectedWindow.eval`.
  * Nothing runs inside the page for this, so it needs no content script and no host permission, and it works on
  * any address. A new load of the app has a new `pageLoad`, which returns that load's buffer from the start.
+ *
+ * The cursor is passed as one JSON literal, never spliced in piece by piece, and `isRecord` guarantees its parts
+ * are a string and a finite number. The panel outlives navigation, so a value taken from one site's page must
+ * never become code evaluated in the next.
  */
 const readNew = async () => {
-  const expression = `JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== ${JSON.stringify(cursor.pageLoad)} || record.seq > ${cursor.seq}))`
+  const expression = `((cursor) => JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== cursor.pageLoad || record.seq > cursor.seq)))(${JSON.stringify(cursor)})`
   const { result, exception } = await evaluate(expression)
   // An info object can accompany a success, so only a flagged exception counts as a failure.
   if (exception?.isException || exception?.isError || typeof result !== 'string') {
     return []
   }
-  return JSON.parse(result)
+  const parsed = JSON.parse(result)
+  return Array.isArray(parsed) ? parsed.filter(isRecord) : []
 }
 
 let polling = false

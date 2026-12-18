@@ -141,12 +141,25 @@
     element.id
       ? `#${CSS.escape(element.id)}`
       : `${element.localName}${element.getAttribute('name') ? `[name=${JSON.stringify(element.getAttribute('name'))}]` : ''}`
+  const selectionProperties = ['user-select', '-webkit-user-select', '-webkit-touch-callout']
+  /** What the page itself had set on its root, so ending a pick puts it back rather than clearing it. */
+  let heldSelection = null
   /** Holding a finger on text starts Android's text selection; while picking, a press must not select anything. */
   const holdSelection = (hold) => {
     const root = document.documentElement.style
-    for (const property of ['user-select', '-webkit-user-select', '-webkit-touch-callout']) {
-      if (hold) root.setProperty(property, 'none', 'important')
-      else root.removeProperty(property)
+    if (hold && !heldSelection) {
+      heldSelection = selectionProperties.map((property) => [
+        property,
+        root.getPropertyValue(property),
+        root.getPropertyPriority(property),
+      ])
+      for (const property of selectionProperties) root.setProperty(property, 'none', 'important')
+    } else if (!hold && heldSelection) {
+      for (const [property, value, priority] of heldSelection) {
+        if (value) root.setProperty(property, value, priority)
+        else root.removeProperty(property)
+      }
+      heldSelection = null
     }
   }
   const stopPicker = (confirmed = false) => {
@@ -334,6 +347,8 @@
       if (enabled) {
         picker = requestId
         picked = null
+        // A confirmed pick's delayed hide must not take down the box of the selection that follows it.
+        clearTimeout(highlightTimer)
         holdSelection(true)
         mount()
       } else if (picker === requestId) stopPicker()

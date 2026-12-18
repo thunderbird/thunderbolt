@@ -22,12 +22,15 @@ export const usePagePanelState = ({
   mode = 'sidebar',
   onClose,
   onRestore,
+  onPicked,
   hidden = false,
 }: {
   sessionId?: string
   mode?: 'sidebar' | 'expanded'
   onClose: () => void
   onRestore?: () => void
+  /** Where a picked element sends the user; the panel's own close when omitted. */
+  onPicked?: () => void
   hidden?: boolean
 }) => {
   const sessions = usePageStore((state) => state.sessions)
@@ -138,7 +141,7 @@ export const usePagePanelState = ({
   }
   // A picked element belongs in the message being written, so leave the browser for the composer.
   const picker = usePagePicker(session, (chatId) => {
-    closePanel()
+    ;(onPicked ?? closePanel)()
     setPendingPrompt(chatId, '', { focus: true })
   })
   const expand = () => {

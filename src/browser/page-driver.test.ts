@@ -121,6 +121,44 @@ describe('native browser page driver', () => {
     expect(start()).toBe(false)
   })
 
+  it("keeps the next selection's highlight when the previous pick's delayed hide comes due", async () => {
+    const window = new Window({ url: 'https://example.com/', width: 800, height: 600 })
+    windows.push(window)
+    const attachShadow = window.Element.prototype.attachShadow
+    window.Element.prototype.attachShadow = function (init) {
+      return attachShadow.call(this, { ...init, mode: 'open' })
+    }
+    window.document.body.innerHTML = '<a id="next" href="/next">Next page</a>'
+    const link = window.document.getElementById('next')!
+    link.getBoundingClientRect = () => new window.DOMRect(20, 30, 120, 40)
+    window.eval(source)
+    const driver = Reflect.get(window, '__thunderboltBrowserDriver') as Driver
+    const fire = (type: string) =>
+      link.dispatchEvent(new window.MouseEvent(type, { bubbles: true, composed: true, cancelable: true }))
+    driver.setPicker(true, 'first')
+    fire('pointerdown')
+    fire('click')
+    // The first pick's box would hide 600ms after it; a second selection starts well before that.
+    driver.setPicker(true, 'second')
+    fire('pointerdown')
+    await new Promise((resolve) => window.setTimeout(resolve, 700))
+    const highlight = window.document.querySelector('[data-thunderbolt-browser-overlay]')!.shadowRoot!
+      .firstElementChild as unknown as HTMLElement
+    expect(highlight.style.display).toBe('block')
+  })
+
+  it("puts the page's own selection styles back when picking ends", () => {
+    const { driver, window } = page('<p>Some words</p>')
+    const root = window.document.documentElement.style
+    root.setProperty('user-select', 'text', 'important')
+    driver.setPicker(true, 'styles')
+    expect(root.getPropertyValue('user-select')).toBe('none')
+    driver.setPicker(false, 'styles')
+    expect(root.getPropertyValue('user-select')).toBe('text')
+    expect(root.getPropertyPriority('user-select')).toBe('important')
+    expect(root.getPropertyValue('-webkit-touch-callout')).toBe('')
+  })
+
   it('rejects detached and previous-document refs rather than retargeting their replacement', () => {
     const first = page()
     const original = first.driver.snapshot().elements[0]

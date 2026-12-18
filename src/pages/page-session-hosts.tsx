@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
-import { createNativePageSession, type NativePageSession } from '@/browser/native-connection'
+import { createNativePageSession, type NativeDocumentState, type NativePageSession } from '@/browser/native-connection'
 import { createDesktopRelay } from '@/browser/native-relay'
 import { isMobile, isTauri, isTauriDesktop } from '@/lib/platform'
 import { pageController } from './page-controller'
@@ -117,10 +117,13 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     [url, artifact, localPreview.generation],
   )
   const pageSession = useRef<NativePageSession | null>(null)
+  // The last state the webview itself reported. The store starts with a placeholder, so it cannot seed a baseline.
+  const reportedState = useRef<NativeDocumentState | undefined>(undefined)
   const browser = useSidebarWebview(config, ref, !visible, {
     tabId: session.id,
     // Every state the webview reports reaches the tracker, so a load that React would batch away is still seen.
     onStateChange: (browser) => {
+      reportedState.current = { url: browser.url, isLoading: browser.isLoading }
       pageSession.current?.observe(browser)
       usePageStore.getState().update(session.id, { browser })
     },
@@ -137,6 +140,10 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
     usePageStore.getState().update(session.id, { nativeLabel: label })
   }, [session.id, label])
   useEffect(() => {
+    // A recreated webview has not reported yet, and the previous one's last state says nothing about it.
+    reportedState.current = undefined
+  }, [label])
+  useEffect(() => {
     if (!label || !isInitialized) {
       return
     }
@@ -146,8 +153,8 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       name: 'Browser page',
       relay: createDesktopRelay(label),
       hostContext: { theme: 'light', locale: 'en', platform: 'desktop' },
-      // A session created after the page loaded has no history of its own; the store holds the latest state.
-      initialState: usePageStore.getState().sessions.find((item) => item.id === session.id)?.browser,
+      // A session created after the page loaded has no history of its own; seed it with what the webview reported.
+      initialState: reportedState.current,
     })
     pageSession.current = page
     const unregister = pageController.register(session.id, {

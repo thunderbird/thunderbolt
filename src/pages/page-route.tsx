@@ -74,6 +74,13 @@ const PageRoute = () => {
     }
     navigate(pageReturnPath(location.state))
   }
+  // A picked element belongs in the chat: go back to it with the page kept alive, without reopening the browser.
+  const returnToChat = () => {
+    if (session && usePageStore.getState().sessions.some((item) => item.id === session.id)) {
+      usePageStore.getState().present(session.id, 'sidebar')
+    }
+    navigate(pageReturnPath(location.state))
+  }
   return (
     <div data-page-route className="flex h-full min-h-0 w-full flex-col pt-[var(--header-safe-area-top)]">
       {session ? (
@@ -81,6 +88,7 @@ const PageRoute = () => {
           sessionId={session.id}
           mode="expanded"
           onRestore={restore}
+          onPicked={returnToChat}
           onClose={restore}
           headerStart={<PageWindowNavigation />}
         />

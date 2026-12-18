@@ -33,7 +33,7 @@ afterEach(() => {
   clients.splice(0).forEach((client) => client.clear())
 })
 const Location = () => <output data-testid="location">{useLocation().pathname}</output>
-const mount = (onClose = mock(() => {})) => {
+const mount = (onClose = mock(() => {}), onPicked?: () => void) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   clients.push(client)
   const wrapper = ({ children }: PropsWithChildren) => (
@@ -48,7 +48,7 @@ const mount = (onClose = mock(() => {})) => {
       </PowerSyncMockProvider>
     </DatabaseProvider>
   )
-  return { ...render(<PagePanel onClose={onClose} />, { wrapper }), onClose }
+  return { ...render(<PagePanel onClose={onClose} onPicked={onPicked} />, { wrapper }), onClose }
 }
 
 it('expands the exact HTML session without mounting another renderer or creating a tab', () => {
@@ -253,7 +253,7 @@ it('never starts an imported HTML snapshot that fails verification or a cancelle
   expect(usePageStore.getState().sessions).toHaveLength(0)
 })
 
-it('closes the browser and focuses the composer once an element is picked', async () => {
+const pickFrom = async (onPicked?: () => void) => {
   const previousChat = useChatStore.getState().currentSessionId
   useChatStore.setState({ currentSessionId: 'chat-one' })
   usePendingPromptStore.setState({ promptsByThread: {} })
@@ -280,14 +280,28 @@ it('closes the browser and focuses the composer once an element is picked', asyn
       element: { id: 'doc:el', label: 'Button', text: 'Click', rect: { x: 0, y: 0, width: 10, height: 10 } },
     }),
   })
-  const { onClose } = mount()
+  const { onClose } = mount(undefined, onPicked)
   expect(onClose).not.toHaveBeenCalled()
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select element on page' }))
   })
-  expect(onClose).toHaveBeenCalledTimes(1)
-  expect(usePendingPromptStore.getState().promptsByThread['chat-one']).toEqual({ text: '', focus: true })
+  const prompt = usePendingPromptStore.getState().promptsByThread['chat-one']
   dispose()
   usePendingPromptStore.setState({ promptsByThread: {} })
   useChatStore.setState({ currentSessionId: previousChat })
+  return { onClose, prompt }
+}
+
+it('closes the browser and focuses the composer once an element is picked', async () => {
+  const { onClose, prompt } = await pickFrom()
+  expect(onClose).toHaveBeenCalledTimes(1)
+  expect(prompt).toEqual({ text: '', focus: true })
+})
+
+it('leaves through onPicked instead of the panel close, so an expanded page does not reopen the sidebar', async () => {
+  const onPicked = mock(() => {})
+  const { onClose, prompt } = await pickFrom(onPicked)
+  expect(onPicked).toHaveBeenCalledTimes(1)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(prompt).toEqual({ text: '', focus: true })
 })

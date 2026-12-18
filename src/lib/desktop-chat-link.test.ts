@@ -2,8 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
-import { buildDesktopChatLink, parseDesktopChatLink } from './desktop-chat-link'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { chatThreadsTable } from '@/db/tables'
+import { buildDesktopChatLink, parseDesktopChatLink, resolveDesktopChatPath } from './desktop-chat-link'
+
+beforeAll(setupTestDatabase)
+afterAll(teardownTestDatabase)
 
 const id = '0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b77'
 
@@ -47,5 +53,34 @@ describe('parseDesktopChatLink', () => {
     `otherscheme://chat/${id}`,
   ])('rejects the wrong path or scheme %s', (link) => {
     expect(parseDesktopChatLink(new URL(link))).toBeNull()
+  })
+})
+
+describe('resolveDesktopChatPath', () => {
+  const savedId = '0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b11'
+  const deletedId = '0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b22'
+
+  it('keeps a chat saved on this device', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: savedId })
+    expect(await resolveDesktopChatPath(getDb(), `/chats/${savedId}`)).toEqual({
+      path: `/chats/${savedId}`,
+      isNew: false,
+    })
+  })
+
+  it('falls back to the new chat screen for an unknown chat', async () => {
+    expect(await resolveDesktopChatPath(getDb(), '/chats/0197a8a2-5a3c-7b6e-9f41-2d8c0a1e4b33')).toEqual({
+      path: '/chats/new',
+      isNew: true,
+    })
+  })
+
+  it('falls back to the new chat screen for a deleted chat', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: deletedId, deletedAt: '2026-11-11' })
+    expect((await resolveDesktopChatPath(getDb(), `/chats/${deletedId}`)).path).toBe('/chats/new')
+  })
+
+  it('keeps the new chat route', async () => {
+    expect(await resolveDesktopChatPath(getDb(), '/chats/new')).toEqual({ path: '/chats/new', isNew: true })
   })
 })

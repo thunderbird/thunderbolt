@@ -10,7 +10,7 @@ import { BrowserAddressBar } from '@/content-view/browser-address-bar'
 import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
-import { isFramelessControlsPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { isFramelessControlsPlatform, isIosPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
 import { PageTabStrip } from './page-tab-strip'
@@ -227,6 +227,6 @@ export const PagePanel = ({
 /** Where a download from this tab went. The browser view covers the app's notice card, so the panel says it itself. */
 const SavedDownloadNote = ({ name }: { name: string }) => (
   <p role="status" className="shrink-0 truncate border-b px-3 py-2 text-sm text-muted-foreground">
-    <Trans>Saved {name} to Downloads.</Trans>
+    {isIosPlatform() ? <Trans>Saved {name} to the Files app.</Trans> : <Trans>Saved {name} to Downloads.</Trans>}
   </p>
 )

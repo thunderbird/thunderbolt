@@ -5,14 +5,18 @@
 package net.thunderbird.thunderbolt.pages
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -88,6 +92,9 @@ class PageContainer(activity: Activity) : FrameLayout(activity) {
         if (passThrough) false else super.dispatchTouchEvent(event)
 }
 
+/** A download handed to the system's DownloadManager that has not finished yet. */
+private class PendingDownload(val id: Long, val url: String, val fromLoad: Boolean)
+
 private class Page(
     val epoch: Long,
     val view: WebView,
@@ -98,8 +105,24 @@ private class Page(
     var alive = true
     var loading = false
     var error: String? = null
-    /** The page tried to download a file, which browser pages deny; cleared by the next navigation. */
+    /** A download could not be started or saved; cleared by the next navigation. */
     var downloadBlocked = false
+    val pendingDownloads = mutableListOf<PendingDownload>()
+    /** The most recent downloads this page finished, oldest first, for the app to report. */
+    val downloads = mutableListOf<JSONObject>()
+    /** Counts the page's navigations, so the app can tell a result that belongs to an earlier page. */
+    var navigations = 0
+    /** A document has finished loading, so a later download came from something the user did on the page. */
+    var loadedOnce = false
+
+    fun recordDownload(url: String, name: String, saved: Boolean, fromLoad: Boolean) {
+        val id = (downloads.lastOrNull()?.optInt("id") ?: 0) + 1
+        downloads.add(
+            JSONObject().put("id", id).put("url", url).put("name", name).put("saved", saved)
+                .put("fromLoad", fromLoad).put("navigation", navigations)
+        )
+        if (downloads.size > 8) downloads.removeAt(0)
+    }
     var title = ""
     val newTabUrls = mutableListOf<String>()
     /**
@@ -120,6 +143,8 @@ private class Page(
             .put("faviconUrls", JSONArray())
             .put("newTabUrls", urls)
             .put("downloadBlocked", downloadBlocked)
+            .put("downloads", JSONArray(downloads))
+            .put("navigation", navigations)
             .put("error", error ?: JSONObject.NULL)
     }
 
@@ -272,9 +297,13 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
                 page.loading = true
                 page.error = null
                 page.downloadBlocked = false
+                page.navigations += 1
             }
 
-            override fun onPageFinished(view: WebView, url: String?) { page.loading = false }
+            override fun onPageFinished(view: WebView, url: String?) {
+                page.loading = false
+                page.loadedOnce = true
+            }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
@@ -290,10 +319,9 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
                 return true
             }
         }
-        // Without a listener Android drops downloads silently; recording one lets the panel say why nothing happened.
-        view.setDownloadListener { _, _, _, _, _ ->
-            page.downloadBlocked = true
-            page.loading = false
+        // Without a listener Android drops downloads silently, so each one is handed to the system's DownloadManager.
+        view.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(page, url, userAgent, contentDisposition, mimeType)
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, title: String?) { page.title = title.orEmpty() }
@@ -455,8 +483,61 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /**
+     * Saves a download into the public Downloads folder through the DownloadManager, as the browser's own downloads do.
+     * The page's session cookies go with it, since the page lives in an isolated profile the manager cannot see.
+     */
+    private fun startDownload(page: Page, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        page.loading = false
+        // A `blob:` or `data:` address lives inside the page, where the manager cannot fetch it.
+        if (!allowedUrl(url) || url == "about:blank") {
+            page.downloadBlocked = true
+            return
+        }
+        try {
+            val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            if (mimeType != null) request.setMimeType(mimeType)
+            if (userAgent != null) request.addRequestHeader("User-Agent", userAgent)
+            val cookies = ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager.getCookie(url)
+            if (cookies != null) request.addRequestHeader("Cookie", cookies)
+            val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            page.pendingDownloads.add(PendingDownload(manager.enqueue(request), url, !page.loadedOnce))
+        } catch (error: Exception) {
+            page.downloadBlocked = true
+        }
+    }
+
+    /** Moves the downloads the DownloadManager has finished from `pendingDownloads` into the page's results. */
+    private fun settleDownloads(page: Page) {
+        if (page.pendingDownloads.isEmpty()) return
+        val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val finished = mutableListOf<PendingDownload>()
+        for (pending in page.pendingDownloads) {
+            val cursor = manager.query(DownloadManager.Query().setFilterById(pending.id))
+            val outcome = cursor.use {
+                if (!it.moveToFirst()) return@use Pair("", false)
+                val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return@use null
+                val local = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
+                val title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+                Pair(local?.let { uri -> Uri.parse(uri).lastPathSegment } ?: title, status == DownloadManager.STATUS_SUCCESSFUL)
+            } ?: continue
+            page.recordDownload(pending.url, outcome.first, outcome.second, pending.fromLoad)
+            finished.add(pending)
+        }
+        page.pendingDownloads.removeAll(finished)
+    }
+
     @Command
-    fun state(invoke: Invoke) = run(invoke) { args -> invoke.resolve(page(args).state()) }
+    fun state(invoke: Invoke) = run(invoke) { args ->
+        val page = page(args)
+        settleDownloads(page)
+        invoke.resolve(page.state())
+    }
 
     @Command
     fun close(invoke: Invoke) = run(invoke) { args ->

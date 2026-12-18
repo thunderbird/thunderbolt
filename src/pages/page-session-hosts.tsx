@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { useShowPreview } from '@/content-view/context'
-import { notifyMobileSave } from '@/lib/download'
 import { useSidebarWebview } from '@/content-view/use-sidebar-webview'
 import { SandboxedHtmlFrame } from '@/components/artifact/sandboxed-html-frame'
 import { browserController } from '@/browser/browser-controller'
@@ -20,6 +19,7 @@ import { usePagePlacement } from './use-page-placement'
 import { pageObservationSchema } from './page-observation'
 import { useLocalAppUrl } from '@/local-apps/use-local-app-url'
 import { MobilePageHost } from './mobile-page-host'
+import { useDownloadNotices } from './use-download-notices'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
 import {
@@ -240,30 +240,13 @@ const DesktopPageHost = ({ session, visible, artifact, onUnavailable }: NativeHo
       () => shouldReadArtifact(session.id, visibleRef.current),
     )
   }, [isArtifact, isInitialized, label, session.id])
-  const { downloads } = browser
-  const lastDownloadId = useRef(0)
-  // A recreated webview numbers its downloads from 1 again, so the old high-water mark would hide them.
-  const downloadsLabel = useRef(label)
-  if (downloadsLabel.current !== label) {
-    downloadsLabel.current = label
-    lastDownloadId.current = 0
-  }
-  useEffect(() => {
-    for (const download of downloads ?? []) {
-      if (download.id <= lastDownloadId.current) {
-        continue
-      }
-      lastDownloadId.current = download.id
-      // The page's own address was a file: loading it again would download it again.
-      if (source.kind === 'url' && (download.fromLoad || download.url === source.url)) {
-        usePageStore.getState().update(session.id, { downloadedUrl: source.url })
-      }
-      // The panel reports its own downloads in place; an inline page has no panel, and its notice card is not covered.
-      if (download.saved && inlineRef.current) {
-        notifyMobileSave({ name: download.name, platform: 'desktop' })
-      }
-    }
-  }, [downloads, source, session.id])
+  useDownloadNotices({
+    session,
+    downloads: browser.downloads,
+    resetKey: label,
+    inline: isInline,
+    platform: 'desktop',
+  })
   // An inline page has no address bar or back button, so a link a user clicks opens the browser panel rather than
   // replacing it.
   useEffect(() => {

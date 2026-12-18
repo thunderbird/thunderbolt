@@ -44,6 +44,22 @@ private struct PageArgs: Decodable {
     let script: String?
 }
 
+/// How a download a page started ended, as the app reports it.
+private struct DownloadOutcome: Encodable {
+    /// Counts up per page, so the app reports each outcome once however often it reads the state.
+    let id: Int
+    let url: String
+    let name: String
+    let saved: Bool
+    /// It began before the page finished loading, so the page's own address is a file.
+    let fromLoad: Bool
+    /// Which of the page's navigations it ended on, so the app can stop reporting it once the page moves on.
+    let navigation: Int
+}
+
+/// Destinations chosen for downloads still running, across pages, so two requests cannot take one name.
+private var reservedDestinations = Set<String>()
+
 private struct PageState: Encodable {
     let url: String
     let title: String
@@ -53,6 +69,8 @@ private struct PageState: Encodable {
     let faviconUrls: [String]
     let newTabUrls: [String]
     let downloadBlocked: Bool
+    let downloads: [DownloadOutcome]
+    let navigation: Int
     let error: String?
 }
 
@@ -77,14 +95,20 @@ private let artifactAddress = "about:srcdoc"
 
 /// Each page is an ordinary WKWebView. It never receives the host's Tauri scripts,
 /// message handlers, data store, custom schemes, or filesystem permissions.
-private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
+private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let epoch: UInt64
     let container: UIView
     let view: WKWebView
     var currentUrl: String
     var error: String?
-    /// The page tried to download a file, which browser pages deny; cleared by the next navigation.
+    /// A download could not be started or saved; cleared by the next navigation.
     var downloadBlocked = false
+    /// The most recent downloads this page finished, oldest first, for the app to report.
+    private var downloads: [DownloadOutcome] = []
+    private var activeDownloads: [WKDownload] = []
+    private var destinations: [ObjectIdentifier: (url: URL, fromLoad: Bool)] = [:]
+    private var navigations = 0
+    private var loadedOnce = false
     let isArtifact: Bool
     private var documentLoaded = false
     private var newTabUrls: [String] = []
@@ -134,11 +158,13 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             url: isArtifact ? artifactAddress : (view.url?.absoluteString ?? currentUrl),
             title: view.title ?? "", isLoading: view.isLoading,
             canGoBack: view.canGoBack, canGoForward: view.canGoForward,
-            faviconUrls: [], newTabUrls: popups, downloadBlocked: downloadBlocked, error: error
+            faviconUrls: [], newTabUrls: popups, downloadBlocked: downloadBlocked, downloads: downloads,
+            navigation: navigations, error: error
         )
     }
 
     func close() {
+        activeDownloads.forEach { $0.cancel() }
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
@@ -169,6 +195,11 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(initial ? .allow : .cancel)
             return
         }
+        // A link with a `download` attribute asks to be saved, not shown.
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
         if openedInPanel(webView, navigationAction) {
             decisionHandler(.cancel)
             return
@@ -183,8 +214,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         decisionHandler(allowed ? .allow : .cancel)
     }
 
-    /// Browser pages never save files: an attachment or a type WebKit cannot render is cancelled and recorded, so the
-    /// panel can say so instead of showing WebKit's "Frame load interrupted".
+    /// An attachment, or a type WebKit cannot render, is saved instead of shown.
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         guard !isArtifact, navigationResponse.isForMainFrame else {
@@ -193,12 +223,74 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased()
-        if disposition?.hasPrefix("attachment") == true || !navigationResponse.canShowMIMEType {
-            downloadBlocked = true
-            decisionHandler(.cancel)
+        let saves = disposition?.hasPrefix("attachment") == true || !navigationResponse.canShowMIMEType
+        decisionHandler(saves ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        adopt(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        adopt(download)
+    }
+
+    private func adopt(_ download: WKDownload) {
+        download.delegate = self
+        activeDownloads.append(download)
+    }
+
+    /// Files go to the app's Documents folder, which the Files app shows, under a name nothing else has.
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        guard let destination = reserveDestination(suggestedFilename) else {
+            completionHandler(nil)
             return
         }
-        decisionHandler(.allow)
+        destinations[ObjectIdentifier(download)] = (destination, !loadedOnce)
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        finish(download, saved: true)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        finish(download, saved: false)
+    }
+
+    private func finish(_ download: WKDownload, saved: Bool) {
+        activeDownloads.removeAll { $0 === download }
+        // A download that never got a destination had nowhere to go.
+        guard let file = destinations.removeValue(forKey: ObjectIdentifier(download)) else {
+            downloadBlocked = true
+            return
+        }
+        reservedDestinations.remove(file.url.path)
+        // A partial file is not a download the user can use.
+        if !saved { try? FileManager.default.removeItem(at: file.url) }
+        let id = (downloads.last?.id ?? 0) + 1
+        downloads.append(DownloadOutcome(
+            id: id, url: download.originalRequest?.url?.absoluteString ?? "", name: file.url.lastPathComponent,
+            saved: saved, fromLoad: file.fromLoad, navigation: navigations
+        ))
+        if downloads.count > 8 { downloads.removeFirst() }
+    }
+
+    private func reserveDestination(_ suggested: String) -> URL? {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let base = (suggested as NSString).lastPathComponent
+        let name = ["", ".", ".."].contains(base) ? "download" : base
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        for attempt in 0..<100 {
+            let candidate = attempt == 0 ? name : (ext.isEmpty ? "\(stem) (\(attempt))" : "\(stem) (\(attempt)).\(ext)")
+            let url = folder.appendingPathComponent(candidate)
+            if !FileManager.default.fileExists(atPath: url.path), reservedDestinations.insert(url.path).inserted {
+                return url
+            }
+        }
+        return nil
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -214,6 +306,11 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         error = nil
         downloadBlocked = false
+        navigations += 1
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadedOnce = true
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError failure: Error) {
@@ -231,9 +328,6 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func record(_ failure: Error) {
         let native = failure as NSError
         if native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled { return }
-        // Refusing a download response surfaces as WebKit's "Frame load interrupted" (policy change, code 102);
-        // `downloadBlocked` already explains that one. Any other failure stays visible.
-        if downloadBlocked && native.domain == "WebKitErrorDomain" && native.code == 102 { return }
         error = failure.localizedDescription
     }
 }

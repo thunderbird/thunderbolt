@@ -17,6 +17,20 @@ const stateSchema = z.object({
   canGoForward: z.boolean(),
   faviconUrls: z.array(z.string()).max(32),
   downloadBlocked: z.boolean().optional(),
+  navigation: z.number().optional(),
+  downloads: z
+    .array(
+      z.object({
+        id: z.number(),
+        url: z.string().max(8192),
+        name: z.string().max(500),
+        saved: z.boolean(),
+        fromLoad: z.boolean(),
+        navigation: z.number(),
+      }),
+    )
+    .max(8)
+    .optional(),
   error: z.string().nullable().optional(),
 })
 

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { fetchConfig } from '@/api/config'
-import { useConfigStore } from '@/api/config-store'
+import { type AppConfig, useConfigStore } from '@/api/config-store'
 import type { HttpClient } from '@/contexts'
 import { getSettings, hasCurrentDefaultsVersions } from '@/dal'
 import { getAuthToken } from '@/lib/auth-token'
@@ -33,6 +33,7 @@ import { runDataMigrations } from '@/lib/data-migrations'
 import { openLocalData } from '@/lib/local-data-owner'
 import { applyDeferredOnboardedMark } from '@/lib/returning-user-onboarding'
 import { reconcileDefaults, versionMarkerKeys, type VersionMarkerKey } from '@/lib/reconcile-defaults'
+import { defaultModelProfilesVersion } from '@/defaults/model-profiles'
 import { defaultSettingsVersion } from '@/defaults/settings'
 import { defaultSkillsVersion } from '@/defaults/skills'
 import { defaultTasksVersion } from '@/defaults/tasks'
@@ -55,12 +56,17 @@ export type InitTimingSyncOutcome = InitialSyncOutcome | 'skipped_returning'
 
 type SyncGate = { waitForInitialSync(): Promise<InitialSyncOutcome> }
 
+/** Whether an initial-sync outcome leaves the local rows a trustworthy view of the account. */
+export const isSyncCompleted = (outcome: InitialSyncOutcome) => outcome === 'synced' || outcome === 'disabled'
+
 /**
  * Resolves the step-3 sync-gate outcome. On the fast path (returning boot +
  * sync enabled) it fires `waitForInitialSync` in the background and returns
  * `'skipped_returning'` + `initialSyncCompleted: false` synchronously so
  * reconcile's version-gate stays closed against unsynced cloud state; on
  * every other path it awaits the outcome and derives `initialSyncCompleted`.
+ * `syncSettled` resolves to the same flag once the sync has finished, for work
+ * that can wait for it.
  *
  * Exported so the branch can be unit-tested directly — the containing hook
  * body isn't easily observable, and the two branches diverge on both return
@@ -69,18 +75,25 @@ type SyncGate = { waitForInitialSync(): Promise<InitialSyncOutcome> }
 export const resolveInitialSyncStep = async (
   database: SyncGate,
   canSkipSyncWait: boolean,
-): Promise<{ initialSyncOutcome: InitTimingSyncOutcome; initialSyncCompleted: boolean }> => {
+): Promise<{
+  initialSyncOutcome: InitTimingSyncOutcome
+  initialSyncCompleted: boolean
+  syncSettled: Promise<boolean>
+}> => {
   if (canSkipSyncWait) {
-    database.waitForInitialSync().catch((error) => {
-      console.warn('[init] Background waitForInitialSync failed:', error)
-    })
-    return { initialSyncOutcome: 'skipped_returning', initialSyncCompleted: false }
+    const syncSettled = (async () => {
+      try {
+        return isSyncCompleted(await database.waitForInitialSync())
+      } catch (error) {
+        console.warn('[init] Background waitForInitialSync failed:', error)
+        return false
+      }
+    })()
+    return { initialSyncOutcome: 'skipped_returning', initialSyncCompleted: false, syncSettled }
   }
   const outcome = await database.waitForInitialSync()
-  return {
-    initialSyncOutcome: outcome,
-    initialSyncCompleted: outcome === 'synced' || outcome === 'disabled',
-  }
+  const initialSyncCompleted = isSyncCompleted(outcome)
+  return { initialSyncOutcome: outcome, initialSyncCompleted, syncSettled: Promise.resolve(initialSyncCompleted) }
 }
 
 const createAppDirectory = async (): Promise<string> => {
@@ -112,6 +125,28 @@ export const dbReadyTimeoutMs = 30_000
 
 /** Offline session binding must not hold local storage ownership indefinitely. */
 export const sessionBindingTimeoutMs = 10_000
+
+/** How long a boot with no cached models waits for the first `/config` answer. */
+export const configFirstLaunchTimeoutMs = 5_000
+
+/**
+ * Applies the models of a `/config` answer that arrived after reconcile ran, when
+ * its version differs from the one reconciled, so an admin's change lands without
+ * waiting for the next launch. It waits for the initial sync, so a returning boot
+ * that skipped that wait still applies them once the account's rows are in.
+ */
+const reconcileFetchedModels = async (
+  configFetch: Promise<AppConfig | null>,
+  db: AnyDrizzleDatabase,
+  reconciledVersion: number | undefined,
+  syncSettled: Promise<boolean>,
+) => {
+  const fetched = pickModelsDefaults((await configFetch)?.defaults?.models)
+  if (!fetched || fetched.version === reconciledVersion) {
+    return
+  }
+  await reconcileDefaults(db, { models: fetched, initialSyncCompleted: await syncSettled })
+}
 
 export type DatabaseReadyResult =
   | { outcome: 'ready' }
@@ -228,13 +263,12 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   const totalStartedAt = performance.now()
   console.info('[init] start')
 
-  // Step 0: Fire-and-forget `/config` fetch. On success `fetchConfig` hydrates
-  // `useConfigStore` (persisted to localStorage), so subsequent boots read the
-  // last-known value synchronously — `pickModelsDefaults` below reads the
-  // cache directly and no downstream step awaits this fetch. Reconcile's
-  // version gate no-ops any OTA payload that isn't strictly newer than the
-  // stored marker, so a fresh OTA arriving mid-boot lands cleanly on the
-  // next boot without needing to gate this one.
+  // Step 0: `/config` fetch, with the session attached so the backend ships the
+  // models this caller may use (it starts once the client below exists). On success `fetchConfig` hydrates
+  // `useConfigStore` (persisted to localStorage), so returning boots read the
+  // last-known lineup synchronously and never wait for it. Only a boot with no
+  // cached models awaits it (see the models probe below). Reconcile's version
+  // gate no-ops any payload that isn't strictly newer than the stored marker.
   //
   // `.catch` consumes the promise so it can't float unhandled — `fetchConfig`
   // swallows errors internally today, but this guards the invariant against
@@ -242,25 +276,10 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // payload whenever the fetch completes before `trackEvent` fires; on
   // returning boots where init finishes quickly it may be absent, which is
   // the acceptable trade for not blocking every refresh on the network.
-  time('step0_fetch_config', () => fetchConfig(getLocalSetting('cloudUrl'), httpClient)).catch((error) => {
-    console.warn('[init] /config fetch failed:', error)
-  })
-
-  // Step 0.5: Storage pre-flight. IndexedDB is required by both the local
-  // PowerSync VFS (web) and the E2EE key store (all platforms). iOS Lockdown
-  // Mode disables it, which would otherwise hang the app on the loading spinner
-  // — detect it before the DB steps and surface a friendly screen. Kicked off
-  // after the config fetch so the network request overlaps the probe.
-  const storageAvailable = await time('step0_5_storage_check', () => isIndexedDbAvailable())
-  if (!storageAvailable) {
-    const storageError = createHandleError('STORAGE_UNAVAILABLE', 'Storage (IndexedDB) is unavailable')
-    trackError(storageError, { initialization_step: 'storage_check' })
-    return { success: false, error: storageError }
-  }
-
   const selectedServer = getLocalSetting('cloudUrl')
   const cloudUrl = normalizeBackendUrl(selectedServer)
-  // Step 6: HTTP client initialization (use provided client or create one)
+  // Step 6: HTTP client initialization (use provided client or create one). Built
+  // first because the `/config` fetch below sends its session.
   let client: HttpClient
 
   if (httpClient) {
@@ -282,6 +301,23 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
         error: httpClientError,
       }
     }
+  }
+
+  const configFetch = time('step0_fetch_config', () => fetchConfig(selectedServer, client)).catch((error) => {
+    console.warn('[init] /config fetch failed:', error)
+    return null
+  })
+
+  // Step 0.5: Storage pre-flight. IndexedDB is required by both the local
+  // PowerSync VFS (web) and the E2EE key store (all platforms). iOS Lockdown
+  // Mode disables it, which would otherwise hang the app on the loading spinner
+  // — detect it before the DB steps and surface a friendly screen. Kicked off
+  // after the config fetch so the network request overlaps the probe.
+  const storageAvailable = await time('step0_5_storage_check', () => isIndexedDbAvailable())
+  if (!storageAvailable) {
+    const storageError = createHandleError('STORAGE_UNAVAILABLE', 'Storage (IndexedDB) is unavailable')
+    trackError(storageError, { initialization_step: 'storage_check' })
+    return { success: false, error: storageError }
   }
 
   // Binding can run alongside local storage setup. Sync credentials require it,
@@ -385,19 +421,24 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
     })
   }
 
-  // Read the persisted `/config` cache once, up front. `pickModelsDefaults`
-  // returns whichever of (bundled models, OTA models) declares the higher
-  // version — reconcile uses this at step 4, and the returning-boot probe
-  // below needs the same value so a device sitting behind a cached OTA
-  // bump correctly takes the fresh-await path.
+  // A boot with no cached models (fresh install) waits for the in-flight
+  // `/config` fetch, bounded, so the lineup is on first paint. Returning boots
+  // read the persisted cache and never wait.
+  if (!useConfigStore.getState().config.defaults?.models) {
+    await time('step2c_await_first_config', () =>
+      withTimeout(configFetch, configFirstLaunchTimeoutMs, 'fetchFirstConfig'),
+    )
+  }
+  // `pickModelsDefaults` returns the cached payload or null; reconcile at step
+  // 4 and the returning-boot probe below must see the same value.
   const modelsDefaults = pickModelsDefaults(useConfigStore.getState().config.defaults?.models)
 
   // Step 2c: Returning-boot detection via `hasCurrentDefaultsVersions`.
   // Every `defaults_version.*` marker must exist AND meet-or-exceed the
   // version reconcile would pick this boot — that's the bundled version
-  // for tasks/skills/settings and the OTA-or-bundle picked version
+  // for tasks/skills/settings and the cached `/config` payload's version
   // for models. This is stricter than a "marker exists" probe on purpose:
-  // a client upgrade that bumped any bundled version OR a fresh OTA
+  // a client upgrade that bumped any bundled version OR a fresh models
   // payload needs the fresh-await path so reconcile can apply it. Nothing
   // re-runs reconcile when the background `waitForInitialSync()` later
   // resolves, so an outstanding bump on the fast path would be stranded
@@ -407,8 +448,11 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // runs at step 4 and correctly advances the marker on the fresh-await
   // path even for existing-user upgrades where rows already hash to target
   // (see `everyBundleRowAtTarget` in `reconcileDefaultsForTable`).
-  const defaultsTargets: Record<VersionMarkerKey, number> = {
-    [versionMarkerKeys.models]: modelsDefaults.version,
+  const defaultsTargets: Partial<Record<VersionMarkerKey, number>> = {
+    ...(modelsDefaults && {
+      [versionMarkerKeys.models]: modelsDefaults.version,
+      [versionMarkerKeys.modelProfiles]: defaultModelProfilesVersion,
+    }),
     [versionMarkerKeys.tasks]: defaultTasksVersion,
     [versionMarkerKeys.skills]: defaultSkillsVersion,
     [versionMarkerKeys.settings]: defaultSettingsVersion,
@@ -438,12 +482,12 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // The outcome ('synced' / 'timed_out' / 'failed' / 'disabled' /
   // 'skipped_returning') is reported in the app_init_timing event below.
   const canSkipSyncWait = bundleVersionsCurrent && !!cloudUrl && getLocalSetting('syncEnabled')
-  const { initialSyncOutcome, initialSyncCompleted } = await time('step3_wait_for_initial_sync', () =>
+  const { initialSyncOutcome, initialSyncCompleted, syncSettled } = await time('step3_wait_for_initial_sync', () =>
     resolveInitialSyncStep(database, canSkipSyncWait),
   )
 
   // Step 4: Reconcile defaults (uses `modelsDefaults` picked above step 2c
-  // so both the returning-boot probe and reconcile see the same OTA payload).
+  // so both the returning-boot probe and reconcile see the same payload).
   try {
     await time('step4_reconcile_defaults', () =>
       reconcileDefaults(db, { models: modelsDefaults, initialSyncCompleted }),
@@ -464,6 +508,9 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // failures itself (logging each one), so it never throws and never blocks
   // initialization — each migration retries on the next launch.
   await time('step4b_run_data_migrations', () => runDataMigrations(db))
+  reconcileFetchedModels(configFetch, db, modelsDefaults?.version, syncSettled).catch((error) => {
+    console.warn('[init] reconciling the fetched models failed:', error)
+  })
   // After reconcile, which seeds the `false` this overwrites.
   await applyDeferredOnboardedMark(db)
 

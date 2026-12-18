@@ -152,6 +152,30 @@ The release that adds the admin server moves the organization admin API (`/v1/ad
 
 The admin API stays public until the API itself runs this release: an old API still serves `/v1/admin/*` to anyone who reaches it. Upgrade the API, not only add the admin server.
 
+## Provider keys move into the database
+
+The release that adds admin-managed connections reads the provider variables once. On its first start, the API imports each one that is set (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`, `FIREWORKS_API_KEY`, `EXA_API_KEY`, the `HAYSTACK_*` settings and each `HAYSTACK_PIPELINES` entry) into a deployment connection, and serves from the database from then on. Nothing changes for users, and a deployment that sets none of them changes nothing at all.
+
+What changes for you:
+
+- **Rotating a key through the environment stops working.** A new value in Helm values, a Pulumi secret, Compose's `.env` or `backend/.env` is ignored. Change the key under **Admin → Connections** instead. That needs an admin, so set `BOOTSTRAP_ADMIN_EMAILS` before you upgrade if nobody holds the role (see [Organizations and provisioning](#organizations-and-provisioning)).
+- **Removing a variable doesn't turn the provider off.** Turn its connection off, or remove it, under **Admin → Connections**; a removed connection is never imported again, and an admin can add it back with a key.
+- **Watch the startup log** for `deployment_env_ignored` (a variable differs from the stored connection), `deployment_env_outside_org_rules` (an imported value an admin couldn't have saved, such as a plain `http` URL; it keeps working) and `deployment_env_invalid` (a value that couldn't be imported). They name the variable, never its value. See [Configuration](./configuration.md#models-and-inference).
+- **Haystack pipelines leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A pipeline keeps its id, so open chats keep their agent.
+- **The built-in models become rows in Admin → Models.** The first start seeds the four, visible to everyone, and from then on that list is the lineup: the defaults in a later release are read only for a slug that has no row. Every model, the built-ins included, is now priced and counted against the spend limits, and company models are no longer exempt. A model an admin never touches behaves as before.
+- **The hosted agent's boot check changes.** The API refuses to start only when the agent's provider has no deployment connection at all. One that is turned off lets the API start, and each reply gets `503 AGENT_PROVIDER_UNAVAILABLE`.
+
+Rolling back to an earlier release reads the environment again, so keep the variables set until you no longer need that option.
+
+## Stored secrets are encrypted
+
+The release that encrypts stored secrets needs `SECRETS_ENCRYPTION_KEY`, and the API refuses to start without it. **Set it before you upgrade**: generate one with `openssl rand -base64 32`, put it in `deploy/.env`, the Helm value `backend.secretsEncryptionKeyBase64` or the Pulumi stack, and keep a copy beside your database backups. See [Secrets at rest](./configuration.md#secrets-at-rest).
+
+- On its first start the API seals every organization provider key and OIDC provider configuration that an older release stored in plain text. Nothing changes for users.
+- **Stop the old API and admin server before the new ones start.** An older instance still serving during a rolling upgrade reads a sealed value as if it were the key or client secret, so its provider calls and SSO sign-ins fail until it is replaced. Docker Compose already replaces containers rather than overlapping them. On Kubernetes, run `kubectl -n thunderbolt scale deployment backend admin --replicas=0` before `helm upgrade`, which scales them back up.
+- **Do not roll back past this release.** An earlier release reads a sealed value as if it were the key or client secret, so provider calls and SSO sign-in fail until you restore a database backup taken before the upgrade.
+- OAuth access and refresh tokens for linked accounts are now encrypted by Better Auth. Existing rows stay plain until the user next signs in.
+
 ## Order of upgrade
 
 Within a single version, apply in this order:
@@ -298,6 +322,8 @@ helm rollback thunderbolt <revision> -n thunderbolt
 pulumi config set version 0.1.132 -s <stack-name>
 pulumi up -s <stack-name>
 ```
+
+> Don't roll back past the release that encrypts stored secrets (see [Stored secrets are encrypted](#stored-secrets-are-encrypted)) without also restoring a pre-upgrade database backup.
 
 > Check whether the release you are leaving included a migration. If it did, restore the database from your pre-upgrade backup at the same time, or the older API meets a schema it does not expect.
 

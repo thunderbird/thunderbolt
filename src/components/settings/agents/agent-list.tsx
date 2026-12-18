@@ -3,8 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
+import type { ReactNode } from 'react'
 import type { Agent } from '@/types/acp'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
+import { isAdminOrgAgent } from '@/dal/org-agents'
 import { canManageAgent } from './agent-permissions'
 import { AgentRow } from './agent-row'
 
@@ -18,14 +20,25 @@ type AgentListProps = {
   selectedId?: string | null
   /** Opens the detail panel for the given agent. */
   onOpenAgent: (agent: Agent) => void
+  /** Rows of the user's own that aren't agents in the list, such as the CLI, shown last under "Your agents". */
+  yourAgentsExtra?: ReactNode
 }
+
+/** One labeled group of agent rows. */
+const AgentSection = ({ testId, label, children }: { testId: string; label: ReactNode; children: ReactNode }) => (
+  <section className="flex flex-col gap-2" data-testid={testId}>
+    <SettingsSectionLabel>{label}</SettingsSectionLabel>
+    <div className="flex flex-col gap-4">{children}</div>
+  </section>
+)
 
 /**
  * The agents list: read-only rows that each open a slide-in detail panel.
- * When system agents exist the list splits into two labeled sections —
- * "Your agents" (the built-in Thunderbolt agent + the user's own connected
- * agents) and "System agents" (provided by the deployment). With no system
- * agents the labels are noise, so the rows render as one flat list.
+ * The list splits into labeled sections — "Your agents" (the built-in
+ * Thunderbolt agent + the user's own connected agents), "Organization agents"
+ * (registered by the org's admin) and "System agents" (provided by the
+ * deployment) — whenever more than one has rows. Otherwise the labels are
+ * noise, so the rows render as one flat list.
  */
 export const AgentList = ({
   agents,
@@ -34,10 +47,14 @@ export const AgentList = ({
   currentUserId = null,
   onEditAgent,
   onRemoveAgent,
+  yourAgentsExtra,
 }: AgentListProps) => {
-  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1)
   const yourAgents = agents.filter((a) => a.type === 'built-in' || a.isSystem !== 1)
-  const showSections = systemAgents.length > 0 && yourAgents.length > 0
+  const organizationAgents = agents.filter(isAdminOrgAgent)
+  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isAdminOrgAgent(a))
+  const hasYourAgents = yourAgents.length > 0 || Boolean(yourAgentsExtra)
+  const showSections =
+    [hasYourAgents, organizationAgents.length > 0, systemAgents.length > 0].filter(Boolean).length > 1
 
   const rows = (list: Agent[]) =>
     list.map((agent) => (
@@ -62,24 +79,29 @@ export const AgentList = ({
     return (
       <div className="flex flex-col gap-4" data-testid="agent-list">
         {rows(agents)}
+        {yourAgentsExtra}
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-6" data-testid="agent-list">
-      <section className="flex flex-col gap-2" data-testid="agent-section-yours">
-        <SettingsSectionLabel>
-          <Trans>Your agents</Trans>
-        </SettingsSectionLabel>
-        <div className="flex flex-col gap-4">{rows(yourAgents)}</div>
-      </section>
-      <section className="flex flex-col gap-2" data-testid="agent-section-system">
-        <SettingsSectionLabel>
-          <Trans>System agents</Trans>
-        </SettingsSectionLabel>
-        <div className="flex flex-col gap-4">{rows(systemAgents)}</div>
-      </section>
+      {hasYourAgents && (
+        <AgentSection testId="agent-section-yours" label={<Trans>Your agents</Trans>}>
+          {rows(yourAgents)}
+          {yourAgentsExtra}
+        </AgentSection>
+      )}
+      {organizationAgents.length > 0 && (
+        <AgentSection testId="agent-section-organization" label={<Trans>Organization agents</Trans>}>
+          {rows(organizationAgents)}
+        </AgentSection>
+      )}
+      {systemAgents.length > 0 && (
+        <AgentSection testId="agent-section-system" label={<Trans>System agents</Trans>}>
+          {rows(systemAgents)}
+        </AgentSection>
+      )}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { v7 as uuidv7 } from 'uuid'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { skillsTable } from '../db/tables'
 import { isContractSkillId } from '../defaults/skills'
+import { orgSkillNameMaxLength } from '@shared/org-skills'
 import type { DrizzleQueryWithPromise, Skill } from '../types'
 import { nowIso } from '../lib/utils'
 
@@ -37,7 +38,7 @@ export class PinLimitExceededError extends Error {
   }
 }
 
-const maxSkillNameLength = 64
+const maxSkillNameLength = orgSkillNameMaxLength
 
 /**
  * Validate a skill slug against the [AgentSkills spec](https://agentskills.io/specification#name-field):

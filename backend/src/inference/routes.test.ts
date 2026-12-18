@@ -7,14 +7,14 @@ import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createTestDb } from '@/test-utils/db'
+import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai'
 import type { InferenceLogger, InferenceProxyLatencyLog } from './client'
-import { managedDirectRuntimes } from './managed-models'
-import { maxTextTokens } from './managed-request'
+import { maxPromptTokens, maxTextTokens } from './managed-request'
 import { createInferenceRoutes } from './routes'
 import { calculateMaxInferenceCost, loadInferencePrice } from './usage-ledger'
 
@@ -75,6 +75,7 @@ describe('Inference Routes', () => {
     database = testDb.db
     cleanup = testDb.cleanup
     await insertUser(database, 'test-user')
+    await seedManagedModels(database)
     app = new Elysia().use(
       createTestInferenceRoutes({
         auth: mockAuth,
@@ -226,19 +227,6 @@ describe('Inference Routes', () => {
         }),
         { signal: expect.any(AbortSignal) },
       )
-    })
-
-    it('declares stream-usage support for the direct model', () => {
-      expect(managedDirectRuntimes).toEqual({
-        'opus-5-5': {
-          provider: 'anthropic',
-          internalName: 'claude-opus-5-5',
-          omitTemperature: true,
-          supportsStreamUsage: true,
-          maxOutputTokens: 128_000,
-          contextWindow: 1_000_000,
-        },
-      })
     })
 
     it('should handle request with tools and tool_choice', async () => {
@@ -844,6 +832,41 @@ describe('Inference Routes', () => {
           costNanoUsd: calculateMaxInferenceCost(price!, 1_000_000, 128_000),
         }),
       ])
+      providerHeld.resolve()
+      await (await pending).text()
+    })
+
+    it.each([
+      ['max_completion_tokens', 8_192, 8_192],
+      ['max_tokens', 8_192, 8_192],
+      ['max_completion_tokens', 500_000, 128_000],
+    ])('forwards %s %d bounded to the model limit and holds that much', async (field, requested, sent) => {
+      const providerReached = Promise.withResolvers<void>()
+      const providerHeld = Promise.withResolvers<void>()
+      mockCreateCompletion.mockImplementation(async () => {
+        providerReached.resolve()
+        await providerHeld.promise
+        return createMockStream([{ choices: [], usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } }])
+      })
+      const bodyText = JSON.stringify({ ...validRequestBody, [field]: requested })
+
+      const pending = app.handle(
+        new Request('http://localhost/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyText,
+        }),
+      )
+      await providerReached.promise
+
+      expect(mockCreateCompletion).toHaveBeenCalledWith(expect.objectContaining({ [field]: sent }), {
+        signal: expect.any(AbortSignal),
+      })
+      const price = await loadInferencePrice(database, { provider: 'anthropic', model: 'claude-opus-5-5' })
+      const [hold] = await database.select().from(inferenceUsage)
+      expect(hold?.costNanoUsd).toBe(
+        calculateMaxInferenceCost(price!, maxPromptTokens(bodyText, bodyText, 1_000_000), sent),
+      )
       providerHeld.resolve()
       await (await pending).text()
     })

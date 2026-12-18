@@ -5,9 +5,12 @@
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   identityConnection,
+  invitation,
+  invitationLocalGroup,
   localGroup,
   localGroupMember,
   orgMembership,
+  orgResourceGrant,
   scimGroup,
   scimGroupMember,
   scimUser,
@@ -50,7 +53,7 @@ const liveScimConnection = () =>
   )
 
 /** The local group, else a 404; a synced group's id is a 409, since only its IdP can change it. */
-const findGroup = async (database: QueryableDatabase, groupId: string) => {
+export const findGroup = async (database: QueryableDatabase, groupId: string) => {
   const [row] = await database
     .select()
     .from(localGroup)
@@ -264,21 +267,41 @@ export const updateLocalGroup = async (
     return updated
   })
 
-/** Delete a local group; its memberships go with it. */
+/**
+ * Delete a local group; its members, org agent grants and place in invitations go with it, and the
+ * group's event lists the agents it was granted and the invitations, pending or waiting in review,
+ * that carried it.
+ */
 export const deleteLocalGroup = async (
   database: typeof DbType,
   { groupId, actorId }: { groupId: string; actorId: string },
 ) =>
   database.transaction(async (tx) => {
+    // Locked, so a grant added meanwhile waits for the delete instead of being cascaded unrecorded.
+    await tx.select({ id: localGroup.id }).from(localGroup).where(eq(localGroup.id, groupId)).for('update')
     await findGroup(tx, groupId)
     const group = await getGroup(tx, groupId)
+    const agentGrants = await tx
+      .select({ resourceId: orgResourceGrant.resourceId })
+      .from(orgResourceGrant)
+      .where(and(eq(orgResourceGrant.localGroupId, groupId), eq(orgResourceGrant.resourceType, 'agent')))
+    const pendingInvitations = await tx
+      .select({ id: invitation.id })
+      .from(invitationLocalGroup)
+      .innerJoin(invitation, eq(invitation.id, invitationLocalGroup.invitationId))
+      .where(and(eq(invitationLocalGroup.localGroupId, groupId), inArray(invitation.status, ['pending', 'in_review'])))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     await insertAuditEvent(tx, {
       action: 'local_group.deleted',
       outcome: 'success',
       actor: { type: 'user', id: actorId },
       target: { type: 'local_group', id: groupId },
-      metadata: { name: group.name, memberCount: group.memberCount },
+      metadata: {
+        name: group.name,
+        memberCount: group.memberCount,
+        orgAgentGrants: agentGrants.map((grant) => grant.resourceId),
+        pendingInvitationIds: pendingInvitations.map((row) => row.id),
+      },
     })
   })
 

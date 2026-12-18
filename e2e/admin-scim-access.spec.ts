@@ -10,6 +10,8 @@ import {
   signInStatus,
   createScimClient,
   e2eSignInCode,
+  choosePanelAction,
+  panelMenu,
   openMember,
   otpCooldownMs,
   requestEmailCodeSignIn,
@@ -124,4 +126,28 @@ test('a SCIM-only member signs in by email code, and an SSO side makes them sign
   await expect(viaSso.page).toHaveURL(/\/chats\//)
   await viaSso.close()
   expect((await adminApi.findMember(email)).email).toBe(email)
+})
+
+test("a SCIM-managed member's email is read-only in the edit form", async ({ page, adminApi, request }) => {
+  const { connection, token } = await adminApi.seedScimConnection()
+  seeded.push(connection.id)
+  const email = uniqueEmail('scim')
+  await createScimClient(request, token).createUser(email)
+
+  await openMember(page, email)
+  await choosePanelAction(page, 'Edit')
+
+  await expect(page.getByLabel('Email', { exact: true })).toBeDisabled()
+})
+
+test('Delete is disabled for a member an active SCIM connection manages', async ({ page, adminApi, request }) => {
+  const { connection, token } = await adminApi.seedScimConnection()
+  seeded.push(connection.id)
+  const email = uniqueEmail('scim')
+  await createScimClient(request, token).createUser(email)
+
+  await openMember(page, email)
+  await panelMenu(page).click()
+
+  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeDisabled()
 })

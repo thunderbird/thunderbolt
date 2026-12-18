@@ -76,6 +76,7 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
     prompt: async () => assistantMessage(),
     compact: async () => null,
     onCompactionStatus: () => () => {},
+    contextUsage: async () => ({ used: 0, size: 128_000 }),
     abort: async () => {},
     currentProviderId: () => 'thunderbolt',
     switchBinding: async () => {},
@@ -1129,6 +1130,64 @@ describe('runTuiRepl', () => {
     terminal.send('\x03')
 
     await running
+  })
+
+  describe('double Esc clears the editor', () => {
+    /** Starts the TUI on a harness that records each submitted prompt's text. */
+    const runPromptCapture = (terminal: MemoryTerminal) => {
+      const prompts: string[] = []
+      const events = tuiHarness({
+        prompt: async (text) => {
+          prompts.push(text)
+          return assistantMessage()
+        },
+      })
+      return { prompts, running: runHarnessTui(terminal, events.harness) }
+    }
+
+    /** Presses Enter and waits for the TUI to settle, so the submitted prompt is recorded. */
+    const submit = async (terminal: MemoryTerminal): Promise<void> => {
+      terminal.send('\r')
+      await settleTuiSetup()
+    }
+
+    test('first Esc arms the footer, the second clears the draft and Up recalls it', async () => {
+      const terminal = new MemoryTerminal()
+      const { prompts, running } = runPromptCapture(terminal)
+      await settleTuiSetup()
+
+      terminal.send('draft')
+      terminal.send('\x1b')
+      await terminal.waitForOutput('esc again to clear')
+      terminal.send('\x1b')
+      terminal.send('fresh')
+      await submit(terminal)
+      expect(prompts).toEqual(['fresh'])
+
+      terminal.send('\x1b[A')
+      terminal.send('\x1b[A')
+      await submit(terminal)
+      expect(prompts).toEqual(['fresh', 'draft'])
+
+      terminal.send('\x04')
+      await running
+    })
+
+    test('a single Esc, or typing between presses, keeps the draft', async () => {
+      const terminal = new MemoryTerminal()
+      const { prompts, running } = runPromptCapture(terminal)
+      await settleTuiSetup()
+
+      terminal.send('keep')
+      terminal.send('\x1b')
+      terminal.send('s')
+      terminal.send('\x1b')
+      await submit(terminal)
+      expect(prompts).toEqual(['keeps'])
+
+      terminal.send('\x04')
+      await running
+    })
   })
 
   test.each([

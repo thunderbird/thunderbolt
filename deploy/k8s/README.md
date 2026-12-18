@@ -42,14 +42,17 @@ helm upgrade --install traefik traefik \
   -f deploy/config/traefik-values.yaml
 ```
 
-### 3. Generate the required secret
+### 3. Generate the required secrets
 
-`backend.betterAuthSecretBase64` is the only required value with no default —
-the chart fails to template without it. Generate one:
+`backend.betterAuthSecretBase64` and `backend.secretsEncryptionKeyBase64` are the only required
+values with no default — the chart fails to template without them. Generate them:
 
 ```bash
 BETTER_AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n' | base64)
+SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n' | base64)
 ```
+
+Keep `SECRETS_ENCRYPTION_KEY` with your database backups: without it, stored secrets cannot be read.
 
 ### 4. Install Thunderbolt
 
@@ -58,7 +61,8 @@ helm install thunderbolt deploy/k8s \
   -n thunderbolt --create-namespace \
   --set ingress.className=traefik-nginx \
   --set appUrl=http://localhost:8080 \
-  --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET"
+  --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
+  --set backend.secretsEncryptionKeyBase64="$SECRETS_ENCRYPTION_KEY"
 ```
 
 The chart's default image repos point at the public images at
@@ -111,6 +115,8 @@ See [values.yaml](values.yaml) for all configurable options. Key values:
 | Value                                      | Default                                                 | Description                                                                                                                                                                                                                                          |
 | ------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `backend.betterAuthSecretBase64`           | `""` (REQUIRED)                                         | Base64-encoded auth signing secret                                                                                                                                                                                                                   |
+| `backend.secretsEncryptionKeyBase64`       | `""` (REQUIRED)                                         | Base64 of the `SECRETS_ENCRYPTION_KEY` (itself base64 of 32 random bytes)                                                                                                                                                                            |
+| `backend.secretsDecryptionKeysBase64`      | `""`                                                    | Optional base64 of comma-separated retired keys, read only, for rotation                                                                                                                                                                             |
 | `appUrl`                                   | `http://localhost`                                      | Base URL for CORS, auth callbacks, redirects                                                                                                                                                                                                         |
 | `frontend.image.repository`                | `ghcr.io/thunderbird/thunderbolt/thunderbolt-frontend`  | Frontend image                                                                                                                                                                                                                                       |
 | `backend.image.repository`                 | `ghcr.io/thunderbird/thunderbolt/thunderbolt-backend`   | Backend image                                                                                                                                                                                                                                        |
@@ -281,7 +287,7 @@ process list.
 ## Testing the chart
 
 ```bash
-helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA==
+helm lint deploy/k8s --set backend.betterAuthSecretBase64=dGVzdA== --set backend.secretsEncryptionKeyBase64=bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=
 helm unittest deploy/k8s
 ```
 

@@ -2,8 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { SharedModel } from '../../../shared/defaults/models.ts'
+import type { SharedModel } from '../../../shared/models.ts'
+import { buildAnthropicModel, isKnownAnthropicModel } from '../../../shared/agent-core/anthropic-model.ts'
 import { buildOpenAiCompatModel } from '../../../shared/agent-core/openai-compat-model.ts'
+import { defaultModels } from '../../../shared/defaults/models.ts'
+import { inferenceModelIdHeader } from '../../../shared/inference-usage.ts'
 import type { CredentialedFetch, CredentialResponseObserver } from '../agent/credentialed-fetch.ts'
 import { createCredentialedFetch, getUncredentialedFetch } from '../agent/credentialed-fetch.ts'
 import { apiBaseUrl, backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
@@ -24,6 +27,10 @@ type DirectBindingError = Error & ProviderRuntimeError
 
 const providerId = 'thunderbolt'
 const sdkPlaceholderCredential = 'thunderbolt-account-credential'
+const bundledModelIds = new Set(defaultModels.map(({ id }) => id))
+
+/** Whether a row is an admin's model on an Anthropic connection, which the backend serves only over Messages. */
+const isOrgAnthropicModel = (model: SharedModel): boolean => model.vendor === 'anthropic' && !bundledModelIds.has(model.id)
 
 /** Create a stable preparation error without exposing account credentials. */
 const createDirectBindingError = (
@@ -40,13 +47,14 @@ const resolveDirectBaseUrl = (backendUrl: string): string => {
   )
 }
 
-/** Replace every SDK auth header with exactly the resolved account credential. */
+/** Replace every SDK auth header with exactly the resolved account credential, and name the row the call is for. */
 const authenticatedFetch =
-  (credential: ResolvedAccountCredential, request: CredentialedFetch): CredentialedFetch =>
+  (credential: ResolvedAccountCredential, modelId: string, request: CredentialedFetch): CredentialedFetch =>
   async (input, init) => {
     const headers = backendHeaders(init?.headers)
     headers.delete('authorization')
     headers.delete('x-api-key')
+    headers.set(inferenceModelIdHeader, modelId)
     if (credential.type === 'session') {
       headers.set('authorization', `Bearer ${credential.bearer}`)
     } else {
@@ -69,20 +77,30 @@ export const createManagedDirectBinding = async (options: ManagedDirectBindingOp
   const request: CredentialedFetch = options.fetchFn ?? getUncredentialedFetch()
   const fetch = createCredentialedFetch(
     baseUrl,
-    authenticatedFetch(options.credential, request),
+    authenticatedFetch(options.credential, options.model.id, request),
     options.observeResponse,
   )
-  const built = buildOpenAiCompatModel({
-    providerId,
-    modelId: options.model.model,
-    baseURL: baseUrl,
-    apiKey: sdkPlaceholderCredential,
-    fetch,
-    // The catalog has no per-model reasoning flag yet (THU-863).
-    reasoning: true,
-    contextWindow: options.model.contextWindow ?? undefined,
-    supportsImages: options.supportsImages,
-  })
+  const built = isOrgAnthropicModel(options.model)
+    ? buildAnthropicModel({
+        providerId,
+        modelId: options.model.model,
+        baseURL: `${baseUrl}/chat`,
+        apiKey: sdkPlaceholderCredential,
+        fetch,
+        contextWindow: options.model.contextWindow ?? undefined,
+        ...(!isKnownAnthropicModel(options.model.model) && { synthetic: { supportsImages: options.supportsImages } }),
+      })
+    : buildOpenAiCompatModel({
+        providerId,
+        modelId: options.model.model,
+        baseURL: baseUrl,
+        apiKey: sdkPlaceholderCredential,
+        fetch,
+        // The catalog has no per-model reasoning flag yet (THU-863).
+        reasoning: true,
+        contextWindow: options.model.contextWindow ?? undefined,
+        supportsImages: options.supportsImages,
+      })
   const provider = built.models.getProvider(providerId)
   if (!provider) throw new Error('Managed direct provider construction failed')
 

@@ -14,7 +14,7 @@ import { useDatabase } from '@/contexts'
 import { useLocalProviders } from '@/hooks/use-local-providers'
 import { deleteModel, getAllModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
 import { useChatStore } from '@/chats/chat-store'
-import { defaultModels } from '@shared/defaults/models'
+import { useConfigStore } from '@/api/config-store'
 import type { EditModelSubmission } from './edit-model-form'
 import { initialModelsPageState, modelsPageReducer, type ModelPanel, type ModelsPageAction } from './page-state'
 import { modelRequiresServer } from './model-policy'
@@ -39,6 +39,7 @@ export const useModelsPageState = () => {
   )
   const activeModel = models.find((model) => model.id === activeModelId)
   const editingModel = panel?.kind === 'edit' ? activeModel : undefined
+  const hasModelsPayload = useConfigStore((state) => Boolean(state.config.defaults?.models))
   const clearMutationError = useCallback(() => dispatch({ type: 'MUTATION_STARTED' }), [])
 
   const reportFailure = (action: Extract<ModelsPageAction, { type: 'MUTATION_FAILED' }>) => {
@@ -49,14 +50,17 @@ export const useModelsPageState = () => {
   const failMutation = (message: string) => () => reportFailure({ type: 'MUTATION_FAILED', error: message })
   const refreshModels = async () => useChatStore.getState().setModels(await getAvailableModels(db))
   const toggleMutation = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      updateModel(db, id, { enabled: enabled ? 1 : 0 }),
+    mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
+      await updateModel(db, id, { enabled: enabled ? 1 : 0 })
+    },
     onMutate: clearMutationError,
     onSuccess: refreshModels,
     onError: failMutation(t`Failed to update the model.`),
   })
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteModel(db, id),
+    mutationFn: async (id: string) => {
+      await deleteModel(db, id)
+    },
     onMutate: clearMutationError,
     onSuccess: async (_result, modelId) => {
       await refreshModels()
@@ -74,7 +78,9 @@ export const useModelsPageState = () => {
   })
   const resetMutation = useMutation({
     mutationFn: async (id: string) => {
-      const defaultModel = defaultModels.find((candidate) => candidate.id === id)
+      const defaultModel = useConfigStore
+        .getState()
+        .config.defaults?.models?.data.find((candidate) => candidate.id === id)
       if (!defaultModel) {
         await deleteModel(db, id)
         return
@@ -136,6 +142,7 @@ export const useModelsPageState = () => {
     panel,
     deleteConfirmId,
     models,
+    hasModelsPayload,
     activeModelId,
     activeModel,
     editingModel,

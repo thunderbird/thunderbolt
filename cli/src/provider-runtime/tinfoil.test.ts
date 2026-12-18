@@ -6,7 +6,8 @@ import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { createModels } from '@earendil-works/pi-ai'
 import { AttestationError } from '@tinfoilsh/verifier'
 import { SecureClient } from 'tinfoil'
-import { defaultModelGlm53, defaultModelDeepSeekV41Flash, type SharedModel } from '../../../shared/defaults/models.ts'
+import { defaultModelGlm53, defaultModelDeepSeekV41Flash } from '../../../shared/defaults/models.ts'
+import { type SharedModel } from '../../../shared/models.ts'
 import { inferenceModelHeader } from '../../../shared/inference-usage.ts'
 import { noReasoningEffort, type ReasoningCapabilities } from '../../../shared/reasoning-effort.ts'
 import { parseTinfoilReasoningCatalog } from '../../../shared/reasoning-effort-catalog.ts'
@@ -380,6 +381,16 @@ describe('createTinfoilBinding', () => {
       code: 'config-invalid',
       message: 'Managed model "unknown-model" has no Pi compatibility metadata.',
     })
+  })
+
+  test('builds a model with no vendor as a generic chat model', async () => {
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      model: { ...confidentialModel, model: 'admin-added-model', vendor: null },
+      createSecureClient: secureClientFactory(() => successfulCompletion()),
+    })
+
+    expect(binding.piModel).toMatchObject({ id: 'admin-added-model', compat: undefined, thinkingLevelMap: undefined })
   })
 
   test('preserves a real Tinfoil stream attestation failure instead of Pi Connection error', async () => {

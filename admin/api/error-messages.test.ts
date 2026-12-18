@@ -28,6 +28,18 @@ describe('getAdminErrorMessage', () => {
     )
   })
 
+  it('explains a member an identity provider still manages', () => {
+    expect(getAdminErrorMessage(new AdminApiError(409, 'MEMBER_IDP_MANAGED', {}))).toBe(
+      adminErrorMessages.MEMBER_IDP_MANAGED,
+    )
+  })
+
+  it('explains an email another member already uses', () => {
+    expect(getAdminErrorMessage(new AdminApiError(409, 'MEMBER_EMAIL_TAKEN', {}))).toBe(
+      adminErrorMessages.MEMBER_EMAIL_TAKEN,
+    )
+  })
+
   it('does not take an inherited property name for a code', () => {
     const generic = getAdminErrorMessage(new Error('boom'))
     for (const code of ['toString', 'constructor', '__proto__']) {

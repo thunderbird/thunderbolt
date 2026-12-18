@@ -3,16 +3,28 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type Browser, type Page, type ViewportSize } from '@playwright/test'
+import { seedOrgAgent } from './admin/agents'
 import {
   adminAppUrl,
   adminTest as test,
   choosePanelAction,
+  createScimClient,
   e2eSignInCode,
   readInviteUrl,
+  retireConnection,
   searchMembers,
+  signInThroughConnection,
   uniqueEmail,
   closePanel,
 } from './admin/helpers'
+
+const seededConnections: string[] = []
+
+test.afterEach(async ({ adminApi }) => {
+  for (const connectionId of seededConnections.splice(0)) {
+    await retireConnection(adminApi, connectionId)
+  }
+})
 
 /** Invite `email` from the Members screen. */
 const invite = async (page: Page, email: string) => {
@@ -23,9 +35,9 @@ const invite = async (page: Page, email: string) => {
   await expect(page.getByRole('heading', { name: email, exact: true })).toBeVisible()
 }
 
-/** The Members row for `email`: an invitation or, once they sign in, the member. */
-const row = (page: Page, email: string) =>
-  page.locator('[data-slot="card"]', { has: page.getByRole('button', { name: `Open ${email}`, exact: true }) })
+/** The Members row titled `title` (a name, or else the email): an invitation or, once they sign in, the member. */
+const row = (page: Page, title: string) =>
+  page.locator('[data-slot="card"]', { has: page.getByRole('button', { name: `Open ${title}`, exact: true }) })
 
 /** A page signed in as nobody, in this project's viewport. */
 const openSignedOut = async (browser: Browser, viewport: ViewportSize | null) => {
@@ -84,6 +96,48 @@ test('an invitation shows in Members as invited, and its link signs the person i
   await expect(row(page, email)).not.toContainText('Invited')
 })
 
+test('an invitation carries a name and a group, and accepting it grants them', async ({
+  page,
+  browser,
+  viewport,
+  adminApi,
+}) => {
+  const email = uniqueEmail('carried')
+  const name = `Invitee ${crypto.randomUUID().slice(0, 8)}`
+  const group = await adminApi.seedGroup()
+  const agent = await seedOrgAgent(adminApi, [{ localGroupId: group.id }])
+  try {
+    await page.goto('/admin/members')
+    await page.getByRole('button', { name: 'Invite Member' }).click()
+    await page.getByLabel('Name', { exact: true }).fill(name)
+    await page.getByLabel('Email', { exact: true }).fill(email)
+    await page.getByRole('combobox', { name: 'Add group', exact: true }).click()
+    await page.getByPlaceholder('Search groups').fill(group.name)
+    await page.getByRole('option').filter({ hasText: group.name }).click()
+    // The group's agent shows in the preview before anything is sent.
+    await expect(page.getByRole('link', { name: agent.name, exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Invite', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: group.name, exact: true })).toBeVisible()
+    await closePanel(page)
+    await expect(row(page, name)).toContainText(email)
+
+    const invitee = await openSignedOut(browser, viewport)
+    await invitee.page.goto(await readInviteUrl(email))
+    await invitee.page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await invitee.page.locator('input[data-input-otp]').fill(e2eSignInCode)
+    await expect(invitee.page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+    await invitee.close()
+
+    const member = await adminApi.findMember(email)
+    expect(member.name).toBe(name)
+    expect(member.groups).toEqual([{ id: group.id, name: group.name, source: { kind: 'local' } }])
+  } finally {
+    await adminApi.request('DELETE', `admin/org-agents/${agent.id}`)
+  }
+})
+
 test('a revoked invitation link is refused', async ({ page, browser, viewport }) => {
   const email = uniqueEmail('revoked')
   await page.goto('/admin/members')
@@ -112,4 +166,57 @@ test('Members opens the invite form in place', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/admin\/members$/)
   await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible()
+})
+
+test('an invitation applies by itself when its person signs in through SSO with a verified email', async ({
+  browser,
+  viewport,
+  adminApi,
+}) => {
+  const email = uniqueEmail('sso-invitee')
+  const group = await adminApi.seedGroup()
+  await adminApi.request('POST', 'admin/invitations', { email, groupIds: [group.id] })
+  const connection = await adminApi.seedOidcConnection()
+  seededConnections.push(connection.id)
+
+  const signIn = await signInThroughConnection(browser, viewport, connection.name, {
+    sub: `e2e-sub-${crypto.randomUUID()}`,
+    email,
+  })
+  await expect(signIn.page).toHaveURL(/\/chats\//)
+  await signIn.close()
+
+  expect((await adminApi.findMember(email)).groups).toEqual([
+    { id: group.id, name: group.name, source: { kind: 'local' } },
+  ])
+})
+
+test('an invitation waits for review when SCIM provisions its person, and an admin applies it', async ({
+  page,
+  adminApi,
+  request,
+}) => {
+  const email = uniqueEmail('scim-invitee')
+  const group = await adminApi.seedGroup()
+  await adminApi.request('POST', 'admin/invitations', { email, groupIds: [group.id] })
+  const { connection, token } = await adminApi.seedScimConnection()
+  seededConnections.push(connection.id)
+
+  await createScimClient(request, token).createUser(email)
+  expect((await adminApi.findMember(email)).groups).toEqual([])
+
+  await searchMembers(page, email)
+  const held = row(page, email).filter({ hasText: 'Review pending' })
+  await expect(held).toContainText(`joined through ${connection.name}.`)
+  await held.getByRole('button', { name: `Open ${email}`, exact: true }).click()
+  await choosePanelAction(page, 'Apply')
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText(group.name)
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+
+  await expect
+    .poll(async () => (await adminApi.findMember(email)).groups)
+    .toEqual([{ id: group.id, name: group.name, source: { kind: 'local' } }])
+  await expect(row(page, email).filter({ hasText: 'Review pending' })).toHaveCount(0)
 })

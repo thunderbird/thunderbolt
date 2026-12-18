@@ -42,7 +42,7 @@ export type BuildConfidentialModelOptions = {
   readonly providerId: string
   /** Catalog model identifier used to resolve Pi compatibility metadata and sent unchanged on the wire. */
   readonly modelId: string
-  /** Catalog vendor used to resolve Pi compatibility metadata; null fails construction. */
+  /** Catalog vendor used to resolve Pi compatibility metadata; null builds a generic chat model. */
   readonly vendor: string | null
   readonly baseURL: string
   readonly apiKey: string
@@ -233,7 +233,9 @@ const confidentialMaxTokens = 32_768
 export const buildConfidentialModel = (
   options: BuildConfidentialModelOptions,
 ): ReturnType<typeof buildOpenAiCompatModel> => {
-  const compatible = resolveConfidentialModelCompatibility(options)
+  // A model an admin added carries no vendor, so Pi has no metadata for it: it runs as a generic
+  // OpenAI-compatible chat model. A seeded one always names its vendor, and a missing match there fails loudly.
+  const compatible = options.vendor === null ? null : resolveConfidentialModelCompatibility(options)
   let attestationFailure: ConfidentialModelError<'attestation-failed'> | null = null
   const fetch: OpenAiCompatFetch = async (input, init) => {
     try {
@@ -259,8 +261,8 @@ export const buildConfidentialModel = (
     supportsImages: options.supportsImages,
     getReasoningEffort: options.getReasoningEffort,
     effortFormat: 'tinfoil',
-    compat: compatible.compat,
-    thinkingLevelMap: options.thinkingLevelMap ?? compatible.thinkingLevelMap,
+    compat: compatible?.compat,
+    thinkingLevelMap: options.thinkingLevelMap ?? compatible?.thinkingLevelMap,
   })
   const sourceProvider = built.models.getProvider(options.providerId)
   if (!sourceProvider) {

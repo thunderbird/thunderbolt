@@ -9,26 +9,21 @@ import { challengeTokenHeader, testSignInOtp } from '@/auth/otp-constants'
 import * as settingsModule from '@/config/settings'
 import type { Settings } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
-import * as schema from '@/db/schema'
 import { auditEvent, identityConnection, membershipSource, orgMembership, ssoProvider, user } from '@/db/schema'
 import { createFakeOidcIdps, type FakeOidcIdps, fakeOidcClientId } from '@/test-utils/fake-oidc'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
-import { postgresTestUrl } from '@/test-utils/postgres'
+import { type FreshDatabase, migrationsFolder, migrationsUpTo, upgradeTestDatabases } from '@/test-utils/migrations'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultKeyHasher } from '@better-auth/api-key'
-import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { createHmac } from 'crypto'
 import { eq, sql } from 'drizzle-orm'
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
-import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js'
-import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator'
 import { Elysia } from 'elysia'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import postgres from 'postgres'
+import { rm } from 'fs/promises'
+import { reencryptStoredSecrets } from '@/db/reencrypt-secrets'
+import { resultRows } from '@/db/result-rows'
+import { readOrgSecretForUrl } from '@/org/secrets'
+import { implicitOrganizationId } from './current-organization'
 import { ensureImplicitOrganization } from './organization'
 import { ensureEnvSsoConnection, envSsoConnectionId, envSsoProviderId } from './sso-connections'
 
@@ -40,63 +35,6 @@ import { ensureEnvSsoConnection, envSsoConnectionId, envSsoProviderId } from './
 
 /** The last migration of the release before organizations. */
 const lastOldMigration = '0046_passkey-continuity'
-
-const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
-
-/** A temporary copy of the migrations that stops at `tag`, as the older release shipped them. */
-const migrationsUpTo = async (tag: string) => {
-  const folder = await mkdtemp(join(tmpdir(), 'migrations-'))
-  await cp(migrationsFolder, folder, { recursive: true })
-  const journalPath = join(folder, 'meta', '_journal.json')
-  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as { entries: { tag: string }[] }
-  const last = journal.entries.findIndex((entry) => entry.tag === tag)
-  if (last === -1) {
-    throw new Error(`No migration ${tag}`)
-  }
-  journal.entries = journal.entries.slice(0, last + 1)
-  await writeFile(journalPath, JSON.stringify(journal))
-  return folder
-}
-
-type FreshDatabase = {
-  db: typeof DbType
-  migrate: (folder: string) => Promise<void>
-  close: () => Promise<void>
-}
-
-const openPglite = async (): Promise<FreshDatabase> => {
-  const client = new PGlite()
-  const db = drizzlePglite({ client, schema })
-  return {
-    db: db as unknown as typeof DbType,
-    migrate: (folder) => migratePglite(db, { migrationsFolder: folder }),
-    close: () => client.close(),
-  }
-}
-
-const openPostgres = async (): Promise<FreshDatabase> => {
-  const name = `test_${crypto.randomUUID().replaceAll('-', '')}`
-  const admin = postgres(postgresTestUrl!, { max: 1, onnotice: () => {} })
-  await admin.unsafe(`create database "${name}"`)
-  const url = new URL(postgresTestUrl!)
-  url.pathname = `/${name}`
-  const client = postgres(url.toString(), { onnotice: () => {} })
-  const db = drizzlePostgres({ client, schema })
-  return {
-    db: db as unknown as typeof DbType,
-    migrate: (folder) => migratePostgres(db, { migrationsFolder: folder }),
-    close: async () => {
-      await client.end()
-      await admin.unsafe(`drop database "${name}" with (force)`)
-      await admin.end()
-    },
-  }
-}
-
-const databases = [
-  { name: 'PGlite', skip: false, open: openPglite },
-  { name: 'Postgres', skip: !postgresTestUrl, open: openPostgres },
-]
 
 const envIssuer = 'https://legacy.idp.test'
 
@@ -119,7 +57,7 @@ const oldEnvSettings: Settings = createTestSettings({
 const signed = (token: string) =>
   `${token}.${createHmac('sha256', oldEnvSettings.betterAuthSecret).update(token).digest('base64')}`
 
-describe.each(databases)('upgrading an existing deployment on $name', ({ skip, open }) => {
+describe.each(upgradeTestDatabases)('upgrading an existing deployment on $name', ({ skip, open }) => {
   if (skip) {
     it.skip('needs TEST_POSTGRES_URL', () => {})
     return
@@ -132,6 +70,8 @@ describe.each(databases)('upgrading an existing deployment on $name', ({ skip, o
   let idps: FakeOidcIdps
   let settingsSpy: ReturnType<typeof spyOn>
   let oldMigrations: string
+
+  const oldOrgSecret = { id: 'old-org-secret', value: 'sk-old-0123456789wxyz', url: 'https://api.openai.com/v1' }
 
   /** What the previous release wrote, keyed by who each row stands for. */
   const old = {
@@ -185,8 +125,10 @@ describe.each(databases)('upgrading an existing deployment on $name', ({ skip, o
   }
 
   /** What the new release does at boot, after its migrations. */
-  const boot = async () => {
+  const boot = async ({ afterOrganization }: { afterOrganization?: () => Promise<void> } = {}) => {
     await ensureImplicitOrganization(db)
+    await afterOrganization?.()
+    await reencryptStoredSecrets(db, { info: () => {} })
     await ensureEnvSsoConnection(db, oldEnvSettings)
   }
 
@@ -199,7 +141,16 @@ describe.each(databases)('upgrading an existing deployment on $name', ({ skip, o
     await seedOldRelease()
 
     await database.migrate(migrationsFolder)
-    await boot()
+    // Organization keys arrived after the previous release; this is one an instance of this release
+    // wrote before the sweep existed, as plaintext.
+    await boot({
+      afterOrganization: async () => {
+        await db.execute(sql`
+          insert into org_secret (id, org_id, value, last4, bound_url)
+          values (${oldOrgSecret.id}, ${implicitOrganizationId}, ${oldOrgSecret.value}, 'wxyz', ${oldOrgSecret.url})
+        `)
+      },
+    })
 
     idps = await createFakeOidcIdps([envIssuer, 'https://stale.idp.test'])
     await idps.withIdps(async () => {
@@ -237,6 +188,20 @@ describe.each(databases)('upgrading an existing deployment on $name', ({ skip, o
     expect(connection).toMatchObject({ status: 'active', matchClaim: 'sub', scimConnectionId: null })
     expect(connection.ssoProviderId).toBe(provider.id)
     expect(provider.issuer).toBe(envIssuer)
+  })
+
+  it('seals the plaintext secrets the previous release left, and they still work', async () => {
+    const [counts] = resultRows<{ secrets: number; providers: number }>(
+      await db.execute(sql`
+        select (select count(*) from org_secret where not starts_with(value, '$tbs1$'))::int as secrets,
+               (select count(*) from sso_provider
+                 where oidc_config is not null and not starts_with(oidc_config, '$tbs1$'))::int as providers
+      `),
+    )
+    expect(counts).toEqual({ secrets: 0, providers: 0 })
+    expect(await readOrgSecretForUrl(db, oldOrgSecret.id, oldOrgSecret.url)).toBe(oldOrgSecret.value)
+    const [stale] = await db.select().from(ssoProvider).where(eq(ssoProvider.providerId, 'stale-idp'))
+    expect(JSON.parse(stale.oidcConfig!)).toMatchObject({ clientSecret: 'stale' })
   })
 
   it('puts every existing user in the implicit org, with the source they most likely came by', async () => {

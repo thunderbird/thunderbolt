@@ -26,6 +26,7 @@ import {
   type MembershipSourceRow,
   requiresSso,
 } from '../access'
+import { normalizeEmail } from '@/lib/email'
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
 import { adminRole, type assignableRoles } from '../roles'
@@ -187,15 +188,24 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
   })
 }
 
-/** The org's members by email, one page at a time. `q` matches part of the email or name. */
+/** The org's members by email, one page at a time. `q` matches part of the email or name; `role: 'admin'` keeps those with an admin grant. */
 export const listMembers = async (
   database: QueryableDatabase,
-  { q, after, limit }: { q?: string; after?: string; limit: number },
+  { q, role, after, limit }: { q?: string; role?: 'admin'; after?: string; limit: number },
 ): Promise<Page<MemberView>> => {
   const pattern = q ? `%${escapeLike(q)}%` : null
   const rows = await selectMemberships(
     database,
     pattern ? or(ilike(user.email, pattern), ilike(user.name, pattern)) : undefined,
+    role
+      ? inArray(
+          orgMembership.id,
+          database
+            .select({ id: memberRoleGrant.membershipId })
+            .from(memberRoleGrant)
+            .where(and(eq(memberRoleGrant.orgId, getCurrentOrganizationId()), eq(memberRoleGrant.role, adminRole))),
+        )
+      : undefined,
     after ? gt(user.email, after) : undefined,
   )
     .orderBy(asc(user.email))
@@ -256,11 +266,11 @@ export const breakGlassWarning = async (database: QueryableDatabase) =>
  * Take a transaction-scoped lock on the org's admin set, so two changes that each leave the other
  * admin standing can't both commit. Take it before reading the admins.
  */
-const lockAdminSet = (tx: QueryableDatabase) =>
+export const lockAdminSet = (tx: QueryableDatabase) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`admin-set:${getCurrentOrganizationId()}`}))`)
 
 /** Refuse a change that would take away the only admin who can still act: 409 `LAST_ADMIN`. */
-const assertNotLastAdmin = async (tx: QueryableDatabase, userId: string) => {
+export const assertNotLastAdmin = async (tx: QueryableDatabase, userId: string) => {
   const admins = await listAdmins(tx)
   if (admins.length === 1 && admins[0].userId === userId) {
     throw new APIError('CONFLICT', { message: 'The organization needs at least one admin', code: 'LAST_ADMIN' })
@@ -406,32 +416,50 @@ export const revokeMemberRole = async (
   })
 }
 
-/** Rename a member. Refused while an IdP manages them: it mirrors their name, and would overwrite the edit. */
+/**
+ * Change a member's name, email or both. Refused while an IdP manages them: it mirrors both, and
+ * would overwrite the edit. A new email is stored normalized and unverified, so the member proves
+ * it at their next email-code sign-in.
+ */
 export const updateMemberProfile = async (
   database: typeof DbType,
-  { userId, name, actorId }: { userId: string; name: string; actorId: string },
+  { userId, name, email, actorId }: { userId: string; name?: string; email?: string; actorId: string },
 ) => {
   await database.transaction(async (tx) => {
+    // Locked before the old email is read, so concurrent edits each record the address they replaced.
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
     const membership = await findMembership(tx, userId)
     const [view] = await toMemberViews(tx, [membership])
-    if (view.idpManaged) {
+    const newEmail = email === undefined ? undefined : normalizeEmail(email)
+    const changes = {
+      ...(name !== undefined && name !== membership.name && { name }),
+      ...(newEmail !== undefined && newEmail !== membership.email && { email: newEmail }),
+    }
+    const fields = Object.keys(changes)
+    // The IdP guard looks at what the request supplied; the no-op check below, at what changed.
+    const suppliesIdpField = name !== undefined || email !== undefined
+    if (view.idpManaged && suppliesIdpField) {
       throw new APIError('CONFLICT', {
         message: 'An identity provider manages this field; change it there',
         code: 'FIELD_MANAGED_BY_IDP',
-        field: 'name',
+        field: name !== undefined ? 'name' : 'email',
         managedBy: view.idpManaged.connections.map((connection) => connection.id),
       })
     }
-    if (membership.name === name) {
+    if (fields.length === 0) {
       return
     }
-    await tx.update(user).set({ name }).where(eq(user.id, userId))
+    await tx
+      .update(user)
+      .set({ ...changes, ...(changes.email && { emailVerified: false }) })
+      .where(eq(user.id, userId))
     await insertAuditEvent(tx, {
       action: 'member.updated',
       outcome: 'success',
       actor: { type: 'user', id: actorId },
       target: { type: 'user', id: userId },
-      metadata: { fields: ['name'] },
+      metadata: { fields },
+      ...(changes.email && { changes: { email: { from: membership.email, to: changes.email } } }),
     })
   })
 }

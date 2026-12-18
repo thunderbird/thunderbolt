@@ -148,6 +148,45 @@ export const isLocalNetworkAddress = (address: ParsedIpAddress): boolean => {
   )
 }
 
+const privateNetworkIpv4Ranges: readonly IpRange[] = [
+  { cidr: '10.0.0.0/8', network: 0x0a000000n, prefixLength: 8 },
+  { cidr: '100.64.0.0/10', network: 0x64400000n, prefixLength: 10 },
+  { cidr: '172.16.0.0/12', network: 0xac100000n, prefixLength: 12 },
+  { cidr: '192.168.0.0/16', network: 0xc0a80000n, prefixLength: 16 },
+]
+
+/**
+ * Cloud metadata services that sit inside the private ranges below, so they need their own exceptions:
+ * Alibaba Cloud's 100.100.100.200 (inside the tailnet range 100.64.0.0/10) and AWS Nitro's IPv6 IMDS,
+ * fd00:ec2::/32 (inside fc00::/7). The other providers' metadata addresses are link-local or in 192.0.0.0/24,
+ * which are not private-network addresses to begin with. Only the one Alibaba host is carved out, since
+ * blocking more of 100.64.0.0/10 would take tailnet addresses with it.
+ */
+const metadataIpv4Addresses: readonly bigint[] = [0x646464c8n]
+const awsImdsIpv6Network = 0xfd000ec2000000000000000000000000n
+
+/**
+ * True for an address on a private network an operator may run services on: RFC 1918, the shared
+ * address space tailnets use (100.64.0.0/10) and IPv6 unique-local (fc00::/7), including an IPv4-mapped
+ * form of those, minus the metadata services inside them. Unlike `isLocalNetworkAddress`, loopback,
+ * link-local (cloud metadata at 169.254.169.254), unspecified and every other reserved range are false.
+ */
+export const isPrivateNetworkAddress = (address: ParsedIpAddress): boolean => {
+  if (address.version === 4) {
+    return (
+      !metadataIpv4Addresses.includes(address.value) &&
+      privateNetworkIpv4Ranges.some(({ network, prefixLength }) => isInCidr(address.value, network, prefixLength, 32))
+    )
+  }
+  if (isInCidr(address.value, ipv4MappedNetwork, 96, 128)) {
+    return isPrivateNetworkAddress({ version: 4, value: address.value & ipv4Mask })
+  }
+  return (
+    isInCidr(address.value, 0xfc000000000000000000000000000000n, 7, 128) &&
+    !isInCidr(address.value, awsImdsIpv6Network, 32, 128)
+  )
+}
+
 /** True for a hostname on this device or the local network: a local-network IP literal,
  *  `localhost`/`*.localhost`, mDNS `*.local`, or Docker's `host.docker.internal`. */
 export const isLocalNetworkHost = (hostname: string): boolean => {

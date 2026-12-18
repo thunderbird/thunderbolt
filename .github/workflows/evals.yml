@@ -67,6 +67,7 @@ jobs:
           AUTH_ALLOW_ANONYMOUS: 'true'
           BETTER_AUTH_URL: http://localhost:8000
           BETTER_AUTH_SECRET: eval-ci-secret-at-least-32-characters
+          SECRETS_ENCRYPTION_KEY: ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY=
           APP_URL: http://localhost:1420
           CORS_ORIGINS: http://localhost:1420
           TRUSTED_ORIGINS: http://localhost:1420,http://localhost:8000
@@ -192,6 +193,7 @@ jobs:
           AUTH_ALLOW_ANONYMOUS: 'true'
           BETTER_AUTH_URL: http://localhost:8000
           BETTER_AUTH_SECRET: eval-ci-secret-at-least-32-characters
+          SECRETS_ENCRYPTION_KEY: ZTJlLXNlY3JldHMta2V5LTAxMjM0NTY3ODlhYmNkZWY=
           APP_URL: http://localhost:1420
           CORS_ORIGINS: http://localhost:1420
           TRUSTED_ORIGINS: http://localhost:1420,http://localhost:8000

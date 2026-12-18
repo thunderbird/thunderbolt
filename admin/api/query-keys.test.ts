@@ -19,12 +19,34 @@ describe('adminQueryKeys', () => {
     expect(startsWith(adminQueryKeys.waitlist.list({ q: 'ada' }), adminQueryKeys.waitlist.all)).toBe(true)
     expect(startsWith(adminQueryKeys.waitlist.all, adminQueryKeys.all)).toBe(true)
     expect(startsWith(adminQueryKeys.members.detail('u1'), adminQueryKeys.all)).toBe(true)
+    expect(startsWith(adminQueryKeys.members.list('ada', 'admin'), adminQueryKeys.members.all)).toBe(true)
+    expect(adminQueryKeys.members.list('ada', 'admin')).not.toEqual(adminQueryKeys.members.list('ada'))
   })
 
   it("keeps an audit event's own read out of the lists an open panel takes its placeholder from", () => {
     expect(startsWith(adminQueryKeys.auditEvents.list({}), adminQueryKeys.auditEvents.lists)).toBe(true)
     expect(startsWith(adminQueryKeys.auditEvents.detail('e1'), adminQueryKeys.auditEvents.lists)).toBe(false)
     expect(startsWith(adminQueryKeys.auditEvents.detail('e1'), adminQueryKeys.auditEvents.all)).toBe(true)
+  })
+
+  it('puts every org resource key under admin', () => {
+    const keys = [
+      adminQueryKeys.orgPolicies,
+      adminQueryKeys.orgConnections.list(),
+      adminQueryKeys.orgMcpServers.list(),
+      adminQueryKeys.orgMcpServers.test('s1', '2026-11-30T12:00:00.000Z'),
+      adminQueryKeys.orgModels.list(),
+      adminQueryKeys.orgSkills.list(),
+      adminQueryKeys.orgAgents.list(),
+      adminQueryKeys.orgGrants.forMember('u1'),
+      adminQueryKeys.orgGrants.openAccess,
+      adminQueryKeys.orgGrants.forLocalGroup('g1'),
+      adminQueryKeys.orgGrants.forConnection('c1'),
+    ]
+    for (const key of keys) {
+      expect(startsWith(key, adminQueryKeys.all)).toBe(true)
+    }
+    expect(startsWith(adminQueryKeys.orgGrants.forConnection('c1'), adminQueryKeys.orgGrants.all)).toBe(true)
   })
 
   it('keys a list on its whole query', () => {

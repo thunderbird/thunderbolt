@@ -169,10 +169,11 @@ type ConnectionState = {
    * Counts the guest's `tools-changed` notifications for the current document.
    *
    * Drives re-discovery, and doubles as the reason to discover at all: an app
-   * that registers its tools with `document.modelContext.registerTool()` does it
-   * in an effect, which runs after the handshake that would have declared the
-   * `tools` capability. A non-zero epoch is the app telling us it has tools
-   * after the fact, so it opens the same gate the declaration does.
+   * on an older SDK that registers its tools in an effect does so after the
+   * handshake that would have declared the `tools` capability. A non-zero epoch
+   * is the app telling us it has tools after the fact, so it opens the same gate
+   * the declaration does. Current SDKs always declare `tools`, so for them this
+   * is only a fallback.
    *
    * Reset per document, like everything else keyed on a handshake.
    */
@@ -628,9 +629,9 @@ export const useMiniAppBridge = ({ app, onChatOpen }: UseMiniAppBridgeOptions) =
 
       if (message.method === miniAppGuestMethods.toolsChanged) {
         // No gate on the `tools` capability: this notification *is* the
-        // declaration. An app registering through `document.modelContext` has
-        // nothing to declare at handshake time, because the registry is still
-        // empty when the handshake goes out.
+        // declaration for an older SDK, which registers through an effect and so
+        // has nothing to declare at handshake time. A current SDK always
+        // declares `tools`.
         dispatch({ type: 'TOOLS_CHANGED' })
         return
       }
@@ -809,10 +810,11 @@ export const useMiniAppBridge = ({ app, onChatOpen }: UseMiniAppBridgeOptions) =
       const result = await request(miniAppHostMethods.toolsCall, { name, arguments: args }, toolCallTimeoutMs)
       const parsed = toolsCallResultSchema.safeParse(result)
       if (!parsed.success) {
-        // The model reads this, so say what happened rather than throwing — a
-        // thrown tool error reads to the model as "the app is broken", when the
-        // likely truth is "the app took too long".
-        return { content: `The ${name} tool did not return a usable result. It may have timed out.`, isError: true }
+        // An error with no text of its own, rather than a sentence of ours: the
+        // result is fenced as the app's words, and `fenceToolResult` already tells
+        // the model the call may have taken effect, which is the likely truth
+        // ("the app took too long") and reads better than a thrown tool error.
+        return { content: '', isError: true }
       }
       return parsed.data
     },
@@ -846,9 +848,9 @@ export const useMiniAppBridge = ({ app, onChatOpen }: UseMiniAppBridgeOptions) =
    * connect, and the host would have no way to tell "no tools" from "not answering".
    *
    * Re-runs on `toolsEpoch`, which the guest bumps when its registry moves. That
-   * is not a refinement — it is what makes `document.modelContext.registerTool()`
-   * work at all, since the canonical place to call it is an effect that runs
-   * after the handshake. A declaration the app could not yet have made is the
+   * is not a refinement — it is what makes `window.toolManager.registerTool()`
+   * work at all, since the usual place to call it is an effect that runs after
+   * the handshake. A declaration the app could not yet have made is the
    * same gate, arriving late.
    */
   useEffect(() => {

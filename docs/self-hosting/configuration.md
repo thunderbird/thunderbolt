@@ -2,15 +2,51 @@
 
 Thunderbolt's API is configured entirely through environment variables, read once at startup, so **restart the API after any change**. A missing or invalid required value stops the process at startup, with a message naming the setting.
 
+The provider keys are the exception: they are imported once into the database, and admins manage them under **Admin → Connections** from then on (see [Models and inference](#models-and-inference)).
+
 ## Start here: the minimum
 
-| Variable               | What it is                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `BETTER_AUTH_SECRET`   | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                           |
-| `DATABASE_URL`         | PostgreSQL connection string.                                                                                                        |
-| One model provider key | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`. Without one the deployment-provided models fail on send, and users must add their own key. |
+| Variable                 | What it is                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BETTER_AUTH_SECRET`     | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                                                                     |
+| `SECRETS_ENCRYPTION_KEY` | Seals stored provider keys and SSO client secrets. Base64 of 32 random bytes: `openssl rand -base64 32`. See [Secrets at rest](#secrets-at-rest).                              |
+| `DATABASE_URL`           | PostgreSQL connection string.                                                                                                                                                  |
+| One model provider key   | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`, imported at the first start that sees it. Without one the deployment-provided models fail on send, and users must add their own key. |
 
 Add `POWERSYNC_URL` and `POWERSYNC_JWT_SECRET` if you want conversations to sync between a user's devices. Everything else below has a working default.
+
+## Secrets at rest
+
+Organization provider keys (`org_secret.value`) and each OIDC provider's configuration, client secret included (`sso_provider.oidc_config`), are sealed before they reach the database. Each value gets its own ML-KEM-768 key encapsulation, and the shared secret becomes an AES-256-GCM key. The key pair is derived from `SECRETS_ENCRYPTION_KEY`, so the secrecy of that variable is what protects the values. SAML provider configuration (`saml_config`) holds an issuer, an entry point and a certificate, none of them secret, and is not sealed.
+
+| Variable                  | What it does                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `SECRETS_ENCRYPTION_KEY`  | Required. Seals new values and opens them. Base64 of exactly 32 random bytes: `openssl rand -base64 32`. |
+| `SECRETS_DECRYPTION_KEYS` | Optional, comma-separated, same format. Retired keys that can still open values until they are resealed. |
+
+**What it protects.** A database dump, a backup or a read-only SQL leak shows envelopes, not keys. **What it does not.** Anyone with the variable or with a shell in the running API can read every secret, because the API has to. Back the key up with your database ([Backup and restore](./backup-and-restore.md)). A lost key cannot be recovered and the sealed values cannot be read without it: the API refuses to start until you [clear them](#lost-key).
+
+**Rotate the key.**
+
+1. Add the new key to `SECRETS_DECRYPTION_KEYS`, on both the API and the admin server, and restart every instance. Each one can now open values sealed under either key.
+2. Swap them: the new key in `SECRETS_ENCRYPTION_KEY`, the old one in `SECRETS_DECRYPTION_KEYS`, then restart again. Skipping step 1 leaves instances that still run the old key unable to read what the restarted ones reseal.
+3. At boot, and hourly, the API reseals every value under the new key. Look for `secrets_reencrypted` in the log.
+4. Once a later restart finds nothing left to reseal, remove the old key from `SECRETS_DECRYPTION_KEYS`.
+
+The API refuses to start, naming the column, the row id and the key id, when a stored value is sealed under a key that is in neither variable. If you still have that key, add it to `SECRETS_DECRYPTION_KEYS`. The Pulumi stacks generate the key and have no input for retired keys, so they cannot rotate it yet.
+
+<a id="lost-key"></a>
+
+**If the key is lost.** The sealed values cannot be recovered, and the API will not start while a row sealed under the lost key remains, so the admin screens are unreachable. The error names the key id (`<kid>`). With database access, remove what that key sealed, then start the API with the key you now have:
+
+```sql
+DELETE FROM org_secret WHERE starts_with(value, '$tbs1$<kid>$');
+UPDATE sso_provider SET oidc_config = NULL WHERE starts_with(oidc_config, '$tbs1$<kid>$');
+```
+
+Connections and MCP servers keep their rows and show no key, so an admin enters each key again. A sign-in provider defined by environment variables is rewritten from them at the next start. One an admin created lost its client secret and can't be edited back, so retire it under **Admin → Sign In** and create another; [Removing access](../admin/users-and-access.md#removing-access) says what retiring does to the members it admitted.
+
+**Sign-in tokens are separate.** OAuth access and refresh tokens that Better Auth stores for linked accounts are encrypted with a key derived from `BETTER_AUTH_SECRET`; rotating that secret leaves old ones unreadable, which is harmless. The ID token is stored as issued: a signed JWT with the user's identity claims. Token rows written before this release stay plain until the user next signs in. To upgrade, see [Stored secrets are encrypted](./upgrading.md#stored-secrets-are-encrypted).
 
 ## Core URLs and server
 
@@ -28,7 +64,7 @@ Get `APP_URL` and `BETTER_AUTH_URL` wrong and sign-in redirects land on the wron
 
 ## Admin server
 
-The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
+The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SECRETS_ENCRYPTION_KEY`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
 
 | Variable        | Default | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,6 +138,8 @@ Open sign-up skips domains an identity provider claims: people there sign in thr
 | Variable                 | Default | What it does                                                                                                                            |
 | ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `BOOTSTRAP_ADMIN_EMAILS` | empty   | Comma-separated emails that get the admin role once, at their first verified sign-in by email code or SSO. They also skip the waitlist. |
+
+Set this before the first start if you set provider keys: once imported, a key can only be changed under **Admin → Connections**, so until someone holds the admin role nobody can rotate it.
 
 Each address is granted once. Removing the role later, deleting the account, or removing the email and restarting does not bring it back; adding a new email grants that address at its next sign-in. A listed address that signs in again after its account was deleted joins as a plain member, so remove it from the list when its owner leaves. On SSO, the grant trusts the email your IdP sends, unless an OIDC provider says the address is unverified (`email_verified: false`), in which case that sign-in grants nothing.
 
@@ -197,14 +235,29 @@ Lets users sign in with a passkey, and unlock sync on a new device with it inste
 
 Set a key for each provider you want to fund. The shipped models are listed either way: without the matching key they look selectable and fail when a message is sent. See [Models](./models.md).
 
-| Variable              | Default                           | Provider                                                                                                               |
-| --------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`   | none                              | Anthropic (Claude)                                                                                                     |
-| `ANTHROPIC_BASE_URL`  | `https://api.anthropic.com`       | Anthropic API root, without `/v1`. Leave it alone unless you are pointing the API at a stand-in during testing.        |
-| `FIREWORKS_API_KEY`   | none                              | Fireworks. Only the hosted agent uses it, when `AGENT_MODEL` names a Fireworks model.                                  |
-| `TINFOIL_API_KEY`     | none                              | Tinfoil, a confidential tier that runs models inside verified secure hardware, so the provider cannot read the request |
-| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | Tinfoil endpoint. Keep the `/v1` suffix.                                                                               |
-| `EXA_API_KEY`         | none                              | Exa, used for web search                                                                                               |
+These variables seed the deployment's connections and are read only until then. On the first start that sees a provider's key, the API imports the key and URL into a deployment connection, once, and every API worker and replica agrees on one copy. After that the connection is the source of truth and the variable is ignored: change the key, change the URL, or turn the provider off under **Admin → Connections**. A deployment connection can also be removed, and a removed one is never imported again from the variables; add it back under **Admin → Connections** with a key, and it returns with its models. A provider whose variable was never set is imported the first time it is. The keys are sealed with `SECRETS_ENCRYPTION_KEY` before they reach the database (see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys)).
+
+Each start compares the variables with what is stored and logs, by name only, never the value:
+
+| Log event                          | Meaning                                                                                                                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployment_env_ignored`           | A variable differs from the stored connection, or names one that was removed. The stored one stays; change it in the admin app.                                                              |
+| `deployment_env_outside_org_rules` | A value breaks a rule admins must follow (`https`, `url` for credentials, a query or a fragment, `key_length`, `key_characters`). It is used as it is; an admin change must follow the rule. |
+| `deployment_env_invalid`           | A URL that doesn't parse, or a key under 4 characters. That provider is not imported.                                                                                                        |
+| `deployment_import_failed`         | The import of one provider failed. The log names only the provider. The next start tries again.                                                                                              |
+
+An imported value is kept as it is, even where an admin couldn't save it: a plain `http` URL on a private network keeps working, and its key can be rotated. Only a change of URL has to meet the admin rules (`https`, except to `localhost` in development).
+
+| Variable              | Default                           | Provider                                                                                                                                    |
+| --------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`   | none                              | Anthropic (Claude)                                                                                                                          |
+| `ANTHROPIC_BASE_URL`  | `https://api.anthropic.com`       | Anthropic API root, without `/v1`. Leave it alone unless you are pointing the API at a stand-in during testing. Admins can change it later. |
+| `FIREWORKS_API_KEY`   | none                              | Fireworks. Only the hosted agent uses it, when `AGENT_MODEL` names a Fireworks model.                                                       |
+| `TINFOIL_API_KEY`     | none                              | Tinfoil, a confidential tier that runs models inside verified secure hardware, so the provider cannot read the request                      |
+| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | Tinfoil endpoint. Keep the `/v1` suffix. Admins can change it later.                                                                        |
+| `EXA_API_KEY`         | none                              | Exa, used for web search                                                                                                                    |
+
+Turning a connection off stops everything that runs on it: the Anthropic connection stops Opus 5.5, the Tinfoil connection the confidential models and the built-in voice engine, the Exa connection web search and page fetches, and the hosted agent's provider stops the agent. Removing a connection stops the same things. Admins can also turn off or remove each built-in model, and set its visibility and prices, under **Admin → Models** (see [Models](./models.md#managing-the-built-in-models)).
 
 There is no server setting for a custom OpenAI-compatible endpoint. Users add those themselves in the app, including a local Ollama or llama.cpp server, and those keys stay on the user's device.
 
@@ -268,12 +321,12 @@ Off by default. When on, every encryption setup, key rotation and v1 to v2 upgra
 
 An agent is the assistant behind a conversation. Thunderbolt ships a built-in one and can offer others alongside it, including ones you run yourself.
 
-| Variable                 | Default | What it does                                                                                       |
-| ------------------------ | ------- | -------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them.                 |
-| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                 |
-| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own. |
-| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                              |
+| Variable                 | Default | What it does                                                                                                                                                                                 |
+| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them. Not imported, so it keeps filtering every request, Haystack pipelines included; a change needs a restart. |
+| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                                                                                                           |
+| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own.                                                                                           |
+| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                                                                                                                        |
 
 `MINIMAL_MODE=true` hides the Settings section, the header's agent name (replaced by your logo when one is set, see below), the starter skill chips, Projects, the account control, the add menu's Connections action, the voice mode button and the palette's theme commands, and turns off slash-command skills, so `/` is ordinary text in the composer.
 
@@ -291,9 +344,9 @@ A `data:image/` URL is the form that works everywhere, so it is the recommended 
 
 ### Hosted agent
 
-`AGENT_ENABLED=true` mounts `POST /v1/agent/chat`, a stateless agent that runs inside the API: the client sends the whole conversation each turn and the server keeps nothing between requests. It needs a session (anonymous sessions are allowed), shares the `inference` rate limit and the [spending limits](#spending-limits), runs one reply at a time per user, and calls one model upstream. `AGENT_MODEL` takes one of two shapes: a Fireworks serverless id, `accounts/fireworks/models/<name>`, which runs on Fireworks with `FIREWORKS_API_KEY`, or a bare Anthropic id, which runs on Anthropic with `ANTHROPIC_API_KEY`. The API refuses to start on an id it does not support or when the provider's key is unset; Fireworks models in other accounts are not supported yet. Each supported id also needs a row in the inference price table, otherwise requests fail with `503 INFERENCE_PRICE_UNAVAILABLE`. The supported ids and their seeded prices are listed under [Model prices](./models.md#model-prices). The agent can call read-only tools on the MCP servers in `AGENT_MCP_SERVERS` (see [Tools](#hosted-agent-tools) below).
+`AGENT_ENABLED=true` mounts `POST /v1/agent/chat`, a stateless agent that runs inside the API: the client sends the whole conversation each turn and the server keeps nothing between requests. It needs a session (anonymous sessions are allowed), shares the `inference` rate limit and the [spending limits](#spending-limits), runs one reply at a time per user, and calls one model upstream. `AGENT_MODEL` takes one of two shapes: a Fireworks serverless id, `accounts/fireworks/models/<name>`, which runs on Fireworks with `FIREWORKS_API_KEY`, or a bare Anthropic id, which runs on Anthropic with `ANTHROPIC_API_KEY`. The API refuses to start on an id it does not support, or when the provider has no deployment connection at all; Fireworks models in other accounts are not supported yet. A connection that is off or has no key still lets the API start, and each reply then gets `503 AGENT_PROVIDER_UNAVAILABLE` before it is admitted, so it is never charged. The agent reads its provider's connection for every reply, so a key an admin changes applies to the next one. Each supported id also needs a row in the inference price table, otherwise requests fail with `503 INFERENCE_PRICE_UNAVAILABLE`. The supported ids and their seeded prices are listed under [Model prices](./models.md#model-prices). The agent can call read-only tools on the MCP servers in `AGENT_MCP_SERVERS` (see [Tools](#hosted-agent-tools) below).
 
-The agent is also offered through agent discovery, and the discovery response names it as the default agent unless `ENABLED_AGENTS` excludes it. Excluding `hosted-agent` there hides it from discovery but does not unmount the route, the same as the Haystack route. A brand-new chat opens on it unless the user has already chosen: an agent picked before (the remembered choice syncs across their devices), or a model, which counts as choosing the built-in agent. Existing chats keep their agent, and a user can switch from the chat header at any time.
+The agent is also offered through agent discovery, and the discovery response names it as the default agent unless `ENABLED_AGENTS` excludes it. Excluding `hosted-agent` there hides it from discovery but does not unmount the route. A brand-new chat opens on it unless the user has already chosen: an agent picked before (the remembered choice syncs across their devices), or a model, which counts as choosing the built-in agent. Existing chats keep their agent, and a user can switch from the chat header at any time.
 
 A request may carry at most 2 MB and 200 messages (`413` and `400` beyond that), and at most 50,000 UTF-16 code units (50,000 characters of most text) of project and skill instructions (`400 AGENT_INSTRUCTIONS_TOO_LARGE` beyond that), which the agent appends after `AGENT_SYSTEM_PROMPT`, and after the rules for tool results when the reply has tools, under a header telling the model to follow them unless they conflict with what comes before. Each model step stops at 8,192 output tokens, and the whole reply, its tool calls included, stops after 2 minutes or when the client goes away (the user presses Stop or the connection drops). The last two abort the reply upstream, and the user's next message goes through at once. A reply whose later step fails upstream is billed at what its finished steps reported. An aborted reply usually ends before the provider reports its token usage, so it is billed against the [spending limits](#spending-limits) at what its finished steps reported, plus an estimate for the step it was in, counting the system prompt, the tool definitions (except on the last step, which is sent none), the conversation and earlier tool calls and results sent, plus the text and tool calls streamed so far: one token per Chinese, Japanese or Korean character, one per three characters of any other text, and no cache discount. The estimate errs high on purpose, and the usage row does not mark it as an estimate; the API logs `agent_usage_estimated` with both counts for each one. The agent takes text only, whatever the model: a request carrying a file attachment is refused with `400 AGENT_FILES_UNSUPPORTED`.
 
@@ -343,6 +396,10 @@ With `AGENT_ENABLED=true`, the API refuses to start on a malformed value, an unk
 ### Deepset (Haystack) pipelines
 
 These four settings are optional. They add Deepset Cloud pipelines, which answer from your own document collections, to the agents users can pick.
+
+Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports the Haystack connection once, with `HAYSTACK_API_KEY` (optional) and `HAYSTACK_WORKSPACE`; after that, its key and URL change under **Admin → Connections**, and the workspace stays as imported. Each entry of `HAYSTACK_PIPELINES` is imported on its own, keyed by its `id`, as an organization agent that every member can use, switched on. A pipeline added to the list later is imported on the next start. A changed or removed entry leaves the stored pipeline as it is, with a `deployment_pipeline_ignored` warning for a changed one. Admins turn each pipeline on or off in the Haystack connection's **Pipelines** section, and `ENABLED_AGENTS` still hides any pipeline it leaves out.
+
+Pipelines reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack pipelines; set `MIN_APP_VERSION` if your users depend on them.
 
 | Variable             | What it is                                                                                                                                |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -406,7 +463,7 @@ When you set `background` or `foreground`, Thunderbolt uses those colors for car
 
 **Fonts**: `font-sans` (all body text), `font-heading` (display headings), `font-mono` (code) and `font-serif` each take a font list such as `"DM Sans", sans-serif`; put them in `theme`. A slot you leave out keeps the default: the system font for body text and code, Mozilla Headline for headings. At startup the API downloads each list's first named font from Google Fonts (Latin and Latin Extended characters) and serves the files itself, so users' browsers never contact Google; the API needs outbound access to `fonts.googleapis.com` and `fonts.gstatic.com`. A name Google does not host, such as Georgia, is left to the fonts installed on each device. Every list is followed by the system and Japanese fallback fonts, so other scripts keep rendering. A returning user sees the system font for a moment on launch before the brand font swaps in.
 
-**Downloads**: the API waits up to 15 seconds for the font and logo downloads before it starts taking requests, so a new instance serves them from its first response, and logs a warning if they are still running when it starts. Each font and each logo downloads on its own over https only, from public addresses only (a logo on a private or internal host is refused). A download that fails for a reason that can clear up (a network error, a timeout, a 5xx, a 408 or 429) is logged and retried in the background, after 30 seconds, then doubling up to every 15 minutes, until it succeeds. One no retry can fix (any other 4xx such as a 404, a wrong file type, a file over the limit, a redirect loop, a refused address) is logged once as an error; fix `BRANDING` and restart. Anything served by Google Fonts is always retried, since it comes from Google rather than from `BRANDING`. The app shows the default until a download lands. Each API instance downloads on its own, so behind a load balancer instances can briefly disagree while one is still retrying; a client that misses a file shows the default and picks it up on its next launch.
+**Downloads**: the API waits up to 15 seconds for the font and logo downloads before it starts taking requests, so a new instance serves them from its first response, and logs a warning if they are still running when it starts. Each font and each logo downloads on its own over https only, from public addresses only (a logo on a private or internal host is refused). A download that fails for a reason that can clear up (a network error, a timeout, a 5xx, a 408 or 429) is logged and retried in the background, after 30 seconds, then doubling up to every 15 minutes, until it succeeds. One no retry can fix (any other 4xx such as a 404, a wrong file type, a file over the limit, a redirect loop, a refused address) is logged once as an error; fix `BRANDING` and restart. Anything served by Google Fonts is always retried, since it comes from Google rather than from `BRANDING`. The app shows the default until a download lands. Each API instance downloads on its own, so behind a load balancer instances can briefly disagree while one is still retrying; a client that misses a file shows the default and picks it up the next time it reads the config: at launch, when the app becomes visible, or within five minutes.
 
 Keys that theme exports carry but Thunderbolt does not apply are accepted and ignored: `spacing`, the `tracking-*` set and the precomputed `shadow-*` sizes. Any other unknown key is an error, which catches typos.
 
@@ -484,14 +541,14 @@ The symptom is many users getting `429` at the same moment, most often when a te
 
 Apart from anonymous sign-in, the limits are not configurable:
 
-| Request group                                                                    | Limit          |
-| -------------------------------------------------------------------------------- | -------------- |
-| Standard-tier chat responses                                                     | 60 per minute  |
-| Managed Private models, the bring-your-own-key relay, tools, search, previews    | 100 per minute |
-| Sign-in                                                                          | 10 per minute  |
-| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
-| Debug transcript upload                                                          | 10 per hour    |
-| Google and Microsoft integration token exchange                                  | 30 per minute  |
+| Request group                                                                 | Limit          |
+| ----------------------------------------------------------------------------- | -------------- |
+| Standard-tier chat responses                                                  | 60 per minute  |
+| Managed Private models, the bring-your-own-key relay, tools, search, previews | 100 per minute |
+| Sign-in                                                                       | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                | 60 per minute  |
+| Debug transcript upload                                                       | 10 per hour    |
+| Google and Microsoft integration token exchange                               | 30 per minute  |
 
 The second row is one shared bucket per user, not one per group. A Private model on a user's own Tinfoil key goes straight to the enclave and is not counted. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 
@@ -606,14 +663,16 @@ Several further settings are read when the app is built but are not offered as b
 
 ## Common startup errors
 
-| What it reports                                       | Fix                                                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `BETTER_AUTH_SECRET` is empty                         | Set it. `openssl rand -hex 32`.                                                            |
-| The sync signing secret is shorter than 32 characters | Generate a longer `POWERSYNC_JWT_SECRET`, and update the sync service to match.            |
-| `AUTH_MODE` is not a recognised value                 | Must be `consumer`, `oidc`, or `saml`.                                                     |
-| `MIN_APP_VERSION` is not a version number             | Use a semver string, for example `0.2.0`, or clear it.                                     |
-| `DATABASE_URL` is required with the `postgres` driver | Set a connection string, or set `DATABASE_DRIVER=pglite` for evaluation.                   |
-| The debug transcript URL and key must be set together | Set both `DEBUG_TRANSCRIPT_UPSTREAM_URL` and `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, or neither.  |
-| `ALTCHA_SECRET` must be at least 32 characters        | Generate one with `openssl rand -hex 32`, or leave `CAPTCHA_PROVIDER` unset.               |
-| `BRANDING` must be valid JSON                         | In a `.env` file, wrap the whole value in single quotes; an unquoted `#` starts a comment. |
-| `BRANDING` is invalid, followed by keys               | Correct each listed key; [Branding](#branding) gives what each one accepts.                |
+| What it reports                                               | Fix                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET` is empty                                 | Set it. `openssl rand -hex 32`.                                                                   |
+| `SECRETS_ENCRYPTION_KEY` is missing or not base64 of 32 bytes | Set it. `openssl rand -base64 32`.                                                                |
+| A stored secret is sealed under key `<id>`                    | Put the key that sealed it in `SECRETS_DECRYPTION_KEYS`; see [Secrets at rest](#secrets-at-rest). |
+| The sync signing secret is shorter than 32 characters         | Generate a longer `POWERSYNC_JWT_SECRET`, and update the sync service to match.                   |
+| `AUTH_MODE` is not a recognised value                         | Must be `consumer`, `oidc`, or `saml`.                                                            |
+| `MIN_APP_VERSION` is not a version number                     | Use a semver string, for example `0.2.0`, or clear it.                                            |
+| `DATABASE_URL` is required with the `postgres` driver         | Set a connection string, or set `DATABASE_DRIVER=pglite` for evaluation.                          |
+| The debug transcript URL and key must be set together         | Set both `DEBUG_TRANSCRIPT_UPSTREAM_URL` and `DEBUG_TRANSCRIPT_UPSTREAM_KEY`, or neither.         |
+| `ALTCHA_SECRET` must be at least 32 characters                | Generate one with `openssl rand -hex 32`, or leave `CAPTCHA_PROVIDER` unset.                      |
+| `BRANDING` must be valid JSON                                 | In a `.env` file, wrap the whole value in single quotes; an unquoted `#` starts a comment.        |
+| `BRANDING` is invalid, followed by keys                       | Correct each listed key; [Branding](#branding) gives what each one accepts.                       |

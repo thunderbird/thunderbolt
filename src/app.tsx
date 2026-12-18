@@ -36,6 +36,7 @@ import { usePageTracking } from '@/hooks/use-analytics'
 import { useAnalyticsConsent } from '@/hooks/use-analytics-consent'
 import { useAppLanguage } from '@/hooks/use-app-language'
 import { useUnitDefaults } from '@/hooks/use-unit-defaults'
+import { useConfigSync } from '@/hooks/use-config-sync'
 import { useDeepLinkListener } from '@/hooks/use-deep-link-listener'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useViewportLock } from '@/hooks/use-viewport-lock'
@@ -43,6 +44,7 @@ import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
 import { useLegacyGoogleMigration } from '@/integrations/google-mcp/use-legacy-google-migration'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
+import { useOrgResourcesSync } from '@/org/use-org-resources-sync'
 import { PostHogProvider } from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
 import { AppErrorScreen } from './components/app-error-screen'
@@ -166,6 +168,8 @@ const AppContent = ({ initData }: { initData: InitData }) => {
   useMcpSync()
   useLegacyGoogleMigration()
   useBootstrapSystemAgents()
+  useOrgResourcesSync()
+  useConfigSync()
   useAppLanguage()
   useAnalyticsConsent()
   useUnitDefaults()

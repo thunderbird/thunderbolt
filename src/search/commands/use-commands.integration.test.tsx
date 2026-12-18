@@ -11,6 +11,7 @@ import { useConfigStore } from '@/api/config-store'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { isMinimalModeHiddenPath } from '@/search/registry'
 import { useCommands } from './use-commands'
 
 const TestProvider = createTestProvider()
@@ -26,7 +27,7 @@ const renderCommands = () =>
   renderHook(() => useCommands({ onSignOut: () => {}, onClearAllChats: () => {} }), { wrapper: Wrapper })
 
 const settingsCommandIds = (commands: ReturnType<typeof useCommands>) =>
-  commands.filter((command) => 'to' in command && command.to.startsWith('/settings/')).map((command) => command.id)
+  commands.filter((command) => 'to' in command && isMinimalModeHiddenPath(command.to)).map((command) => command.id)
 
 /** Wires the real hook to the config store, which `buildCommands` tests bypass. */
 describe('useCommands config wiring', () => {

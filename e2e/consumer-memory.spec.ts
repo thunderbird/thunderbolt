@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test'
 import { maxMemoryBytes } from '../src/memory/limits'
 import { memoryMcpProviders } from '../src/memory/providers'
 import { expect, test } from './test'
-import { collectPageErrors, loginViaEmailCode } from './helpers'
+import { collectPageErrors, loginViaEmailCode, settingsDialog } from './helpers'
 import { fakeProviderReply } from './fake-provider'
 import { importBackup } from './import-backup'
 
@@ -21,15 +21,20 @@ const editFromAside = async (page: Page, aside: Locator) => {
 /** Below 768px a detail panel opens as a full-screen dialog; wider screens slide it in as an aside. */
 const isPhoneWidth = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768
 
-/** The open detail panel, in whichever surface the current width uses. */
-const detailPanel = (page: Page) =>
-  isPhoneWidth(page) ? page.getByRole('dialog') : page.locator('aside[data-slot="slide-in-panel"][aria-hidden="false"]')
+/**
+ * Built-in memory's item page. A phone floats the page's header buttons (Back, More) in the Settings
+ * dialog's own header, outside the page, so there the dialog is the scope.
+ */
+const memoryPage = (page: Page) =>
+  isPhoneWidth(page) ? settingsDialog(page) : page.getByRole('region', { name: 'Built-in memory', exact: true })
 
-/** The dialog's close control is named Close; the aside's is Close details. */
-const closeDetails = (page: Page) =>
-  detailPanel(page)
-    .getByRole('button', { name: isPhoneWidth(page) ? 'Close' : 'Close details', exact: true })
-    .click()
+const memoryPageHeading = (page: Page) => page.getByRole('heading', { name: 'Built-in memory', exact: true })
+
+/** Leave built-in memory's page for the Memory list. */
+const backToMemory = async (page: Page) => {
+  await page.getByRole('button', { name: 'Back to Memory', exact: true }).click()
+  await expect(memoryPageHeading(page)).toHaveCount(0)
+}
 
 for (const width of [1280, 390]) {
   test.describe(`compaction comparison at ${width}px`, () => {
@@ -127,129 +132,7 @@ for (const width of [1280, 390]) {
   })
 }
 
-test('cold and warm memory asides animate continuously through opening, closing, and reopening', async ({
-  page,
-}, testInfo) => {
-  test.skip(isPhoneWidth(page), 'Phones open the memory document in a full-screen dialog, which has no slide-in motion')
-  const errors = collectPageErrors(page)
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const requested = new Set<string>()
-  const hostGate = Promise.withResolvers<void>()
-  const panelGate = Promise.withResolvers<void>()
-  await page.route(/\/create-item-host[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
-    requested.add('host')
-    await hostGate.promise
-    await route.continue()
-  })
-  await page.route(/\/memory-document-panel[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
-    requested.add('panel')
-    await panelGate.promise
-    await route.continue()
-  })
-  try {
-    await loginViaEmailCode(page)
-    await page.goto('/settings/memory')
-    await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
-    const view = page.getByRole('button', { name: 'View full memory', exact: true })
-    const surface = page.locator('aside[data-slot="slide-in-panel"]')
-    const fullMemory = page.getByRole('document', { name: 'Memory text', exact: true })
-    const trace = await page.evaluateHandle(() => {
-      const elements: Element[] = []
-      const state = {
-        running: true,
-        phase: 'cold',
-        samples: [] as { phase: string; width: number; identity: number }[],
-      }
-      const sample = () => {
-        if (!state.running) {
-          return
-        }
-        const element = document.querySelector('aside[data-slot="slide-in-panel"]')
-        if (element) {
-          if (!elements.includes(element)) {
-            elements.push(element)
-          }
-          state.samples.push({
-            phase: state.phase,
-            width: element.getBoundingClientRect().width,
-            identity: elements.indexOf(element),
-          })
-        }
-        requestAnimationFrame(sample)
-      }
-      requestAnimationFrame(sample)
-      return state
-    })
-    // Let the provider's opening frames elapse while each lazy layer is still blocked.
-    const advancePaints = () =>
-      page.evaluate(async () => {
-        for (const frame of [0, 1, 2, 3]) {
-          await new Promise<number>((resolve) => requestAnimationFrame(() => resolve(frame)))
-        }
-      })
-    const waitForMotion = () =>
-      expect
-        .poll(() =>
-          surface.evaluate(
-            (element) => element.getAnimations().filter((animation) => animation.playState === 'running').length,
-          ),
-        )
-        .toBe(0)
-    await view.click()
-    await expect.poll(() => requested.has('host')).toBe(true)
-    await advancePaints()
-    await expect(surface).toHaveCount(0)
-    hostGate.resolve()
-    await expect.poll(() => requested.has('panel')).toBe(true)
-    await advancePaints()
-    await expect(surface).toHaveCount(0)
-    panelGate.resolve()
-    await expect(fullMemory).toBeVisible()
-    await waitForMotion()
-    const fullWidth = (await surface.boundingBox())!.width
-    await trace.evaluate((state) => {
-      state.phase = 'closing'
-    })
-    await surface.getByRole('button', { name: 'Close details', exact: true }).click()
-    await expect(surface).toHaveCount(0)
-    await trace.evaluate((state) => {
-      state.phase = 'warm'
-    })
-    await view.click()
-    await expect(fullMemory).toBeVisible()
-    await waitForMotion()
-    const samples = await trace.evaluate((state) => {
-      state.running = false
-      return state.samples
-    })
-    await testInfo.attach('memory-aside-motion.json', {
-      body: JSON.stringify(samples),
-      contentType: 'application/json',
-    })
-    for (const phase of ['cold', 'warm', 'closing']) {
-      const frames = samples.filter((sample) => sample.phase === phase)
-      expect(new Set(frames.map((sample) => sample.identity)).size).toBe(1)
-      expect(frames.filter(({ width }) => width > 1 && width < fullWidth - 1).length).toBeGreaterThanOrEqual(2)
-      for (const [index, frame] of frames.entries()) {
-        const previous = frames[index - 1]
-        if (!previous) {
-          continue
-        }
-        if (phase === 'closing') {
-          expect(frame.width).toBeLessThanOrEqual(previous.width + 1)
-        } else {
-          expect(frame.width).toBeGreaterThanOrEqual(previous.width - 1)
-        }
-      }
-    }
-    expect(errors).toEqual([])
-  } finally {
-    hostGate.resolve()
-    panelGate.resolve()
-  }
-})
-
-test('built-in preview opens a full memory aside for Markdown, editing, copy, cancel, and clear', async ({
+test('built-in preview opens the full memory page for Markdown, editing, copy, cancel, and clear', async ({
   page,
   context,
   browserName,
@@ -260,7 +143,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   const text = page.getByRole('textbox', { name: 'Memory text', exact: true })
   const memoryDocument = page.getByRole('document', { name: 'Memory text', exact: true })
   const providerSection = page.getByRole('region', { name: 'Memory provider', exact: true })
-  const aside = detailPanel(page)
+  const aside = memoryPage(page)
   const memoryToggle = page.getByRole('switch', { name: 'Saved memories', exact: true })
   const historyToggle = page.getByRole('switch', { name: 'Reference earlier chats', exact: true })
   const view = providerSection.getByRole('button', { name: 'View full memory', exact: true })
@@ -300,7 +183,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await memoryToggle.click()
   await expect(memoryToggle).toBeChecked()
   await builtIn.click()
-  await expect(aside).toHaveCount(0)
+  await expect(memoryPageHeading(page)).toHaveCount(0)
   await expect(providerSection.getByRole('button', { name: 'Compact', exact: true })).toHaveCount(0)
   await view.click()
   await expect(aside.getByRole('heading', { name: 'Built-in memory', exact: true })).toBeVisible()
@@ -316,7 +199,12 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(text).toBeEditable()
   await expect(memoryDocument).toHaveCount(0)
   await expect(aside.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
-  expect(await text.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(380)
+  // The editor takes every pixel the page spares beyond its header, counter and footer (~340px of
+  // chrome), whatever height the Settings modal gives the page.
+  const asideHeight = (await aside.boundingBox())!.height
+  expect(await text.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(
+    asideHeight - 340,
+  )
   const save = aside.getByRole('button', { name: 'Save', exact: true })
   const cancel = aside.getByRole('button', { name: 'Cancel', exact: true })
   const saveBounds = (await save.boundingBox())!
@@ -382,8 +270,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
     await expect(aside.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content)
   }
-  await closeDetails(page)
-  await expect(aside).toHaveCount(0)
+  await backToMemory(page)
   const preview = providerSection.getByRole('heading', { name: 'QA preferences', exact: true })
   await expect(preview).toBeVisible()
   expect(
@@ -401,28 +288,9 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(memoryDocument.locator('strong')).toHaveText('Celsius')
   await editFromAside(page, aside)
   await text.fill('Discard when closing')
-  await closeDetails(page)
-  await expect(aside).toHaveCount(0)
+  await backToMemory(page)
   await edit.click()
   await expect(text).toHaveValue(content)
-  // The phone dialog covers the page's switches, so only the aside can turn memory off mid-edit.
-  if (!isPhoneWidth(page)) {
-    await text.fill('Keep this draft while memory is off')
-    await memoryToggle.click()
-    await expect(memoryToggle).not.toBeChecked()
-    await expect(text).toBeDisabled()
-    await expect(text).toHaveValue('Keep this draft while memory is off')
-    for (const name of ['Save', 'Cancel', 'Copy']) {
-      await expect(aside.getByRole('button', { name, exact: true })).toBeDisabled()
-    }
-    await expect(view).toBeDisabled()
-    await expect(builtIn).toBeDisabled()
-    await historyToggle.click()
-    await expect(historyToggle).toBeChecked()
-    await memoryToggle.click()
-    await expect(text).toBeEditable()
-    await expect(text).toHaveValue('Keep this draft while memory is off')
-  }
   await cancel.click()
   await expect(memoryDocument.locator('strong')).toHaveText('Celsius')
   await editFromAside(page, aside)
@@ -431,15 +299,14 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(text).toHaveCount(0)
   await expect(memoryDocument).toBeVisible()
   await expect(aside.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()
-  await closeDetails(page)
-  await expect(aside).toHaveCount(0)
+  await backToMemory(page)
   await page.reload()
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileAdd = page.getByRole('button', { name: 'Add connection', exact: true })
   await expect(mobileAdd).toHaveText('')
   expect(await mobileAdd.evaluate((element) => getComputedStyle(element).position)).not.toBe('fixed')
   await edit.click()
-  const mobilePanel = page.getByRole('dialog')
+  const mobilePanel = memoryPage(page)
   await expect(mobilePanel).toBeVisible()
   await expect(text).toHaveValue('')
   expect(await text.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(380)
@@ -467,7 +334,7 @@ test('one memory provider stays selected across reloads while its built-in previ
   const builtIn = group.getByRole('radio', { name: 'Built-in', exact: true })
   const text = page.getByRole('textbox', { name: 'Memory text', exact: true })
   const memoryDocument = page.getByRole('document', { name: 'Memory text', exact: true })
-  const aside = detailPanel(page)
+  const aside = memoryPage(page)
   await expect(builtIn).toBeChecked()
   await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
   await group.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -475,7 +342,7 @@ test('one memory provider stays selected across reloads while its built-in previ
   await text.fill(content)
   await aside.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(memoryDocument).toBeVisible()
-  await closeDetails(page)
+  await backToMemory(page)
   // Import an unavailable connection through the real UI without starting OAuth or provider requests.
   await page.goto('/settings/connections')
   await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
@@ -495,7 +362,7 @@ test('one memory provider stays selected across reloads while its built-in previ
   await expect(page.getByRole('button', { name: 'Enable connection', exact: true })).toBeEnabled()
   await expect(page.getByText('Server URL', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Transport: HTTP', { exact: true })).toHaveCount(0)
-  await closeDetails(page)
+  await page.getByRole('button', { name: 'Back to Memory', exact: true }).click()
   const external = group.getByRole('radio', { name: 'QA Mem0 memory', exact: true })
   await external.click()
   await expect(external).toBeChecked()
@@ -524,8 +391,8 @@ test('one memory provider stays selected across reloads while its built-in previ
   await editFromAside(page, aside)
   await expect(text).toHaveValue(content)
   await aside.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await closeDetails(page)
-  // Checked after closing, since the phone dialog hides the radios while it is open.
+  await backToMemory(page)
+  // Checked after leaving, since the memory page takes the list's place while it is open.
   await expect(external).toBeChecked()
   await builtIn.click()
   await expect(builtIn).toBeChecked()
@@ -629,7 +496,7 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   const footerBounds = (await continueButton.boundingBox())!
   expect(connectBounds.y + connectBounds.height).toBeLessThan(footerBounds.y)
   await expect(page.getByRole('link', { name: 'Setup instructions', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Go back', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to New Connection', exact: true }).click()
   await page.getByRole('button', { name: 'Hindsight Cloud Memory', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Hindsight Cloud', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
@@ -638,6 +505,6 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   await expect(page.getByRole('button', { name: 'Connect Hindsight Cloud', exact: true })).toBeDisabled()
   await page.getByRole('textbox', { name: 'Memory bank ID', exact: true }).fill('qa-memory-bank')
   await expect(page.getByRole('button', { name: 'Connect Hindsight Cloud', exact: true })).toBeEnabled()
-  await expect(page).toHaveURL(/\/settings\/memory$/)
+  await expect(page).toHaveURL(/\/settings\/memory\/new$/)
   expect(errors).toEqual([])
 })

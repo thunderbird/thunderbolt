@@ -80,11 +80,7 @@ export const SkillTokenPopover = (props: SkillTokenPopoverProps) => {
             {actionLabel}
           </button>
         ) : (
-          <Link
-            to="/settings/skills"
-            state={props.state}
-            className="underline underline-offset-2 hover:text-foreground"
-          >
+          <Link to="/skills" state={props.state} className="underline underline-offset-2 hover:text-foreground">
             {actionLabel}
           </Link>
         )}

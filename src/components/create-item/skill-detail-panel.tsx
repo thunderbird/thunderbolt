@@ -227,7 +227,7 @@ export const SkillDetailPanel = ({
 
   return (
     <>
-      <DetailPanelSurface open={open} onClose={close} onCloseComplete={onCloseComplete} topInset>
+      <DetailPanelSurface open={open} onClose={close} onCloseComplete={onCloseComplete}>
         {renderBody()}
       </DetailPanelSurface>
       {skill && (

@@ -48,7 +48,6 @@ import { Combobox } from '@/components/ui/combobox'
 import { PageHeader } from '@/components/ui/page-header'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SectionCard } from '@/components/ui/section-card'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePostHogClient } from '@/lib/posthog'
@@ -62,7 +61,13 @@ import type { AppLocale } from '@shared/i18n/locales'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
-import { SettingsPageShell } from '@/components/settings/settings-list'
+import {
+  SettingRow,
+  SettingsGroup,
+  SettingsPageShell,
+  SettingsSection,
+  SettingsSections,
+} from '@/components/settings/settings-list'
 
 type PreferencesState = {
   isResetting: boolean
@@ -458,430 +463,406 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const currencyDisplayValue = currency.value ? unitLabels.currency(currency.value) : ''
 
   return (
-    <SettingsPageShell className="gap-6 md:pb-12">
+    <SettingsPageShell>
       <PageHeader title={t`Preferences`} />
-      <RecoveryContinuityStatusCard />
+      <SettingsSections>
+        <RecoveryContinuityStatusCard />
 
-      <SectionCard title={t`User Experience`}>
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium">
-              <Trans>Theme</Trans>
-            </label>
-            <ThemeToggleGroup />
-          </div>
+        <SettingsSection title={t`User Experience`}>
+          <SettingsGroup>
+            <SettingRow label={<Trans>Theme</Trans>} wide>
+              <ThemeToggleGroup />
+            </SettingRow>
 
-          <div className="h-px bg-border -mx-6" />
-
-          <div className="flex flex-col gap-2">
-            <ModificationIndicator
-              as="label"
-              className="text-sm font-medium"
-              hasModifications={externalLinkBehavior !== initialLocalSettings.externalLinkBehavior}
-              onReset={() => setLocalSetting('externalLinkBehavior', initialLocalSettings.externalLinkBehavior)}
-            >
-              <Trans>External Links</Trans>
-            </ModificationIndicator>
-            <ExternalLinkToggleGroup />
-            <p className="text-sm text-muted-foreground">
-              <Trans>Where links in chats open</Trans>
-            </p>
-          </div>
-
-          <div className="h-px bg-border -mx-6" />
-
-          <div className="flex-row flex items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={thinkingTextEnabled !== initialLocalSettings.thinkingTextEnabled}
-                onReset={() => setLocalSetting('thinkingTextEnabled', initialLocalSettings.thinkingTextEnabled)}
-              >
-                <Trans>Show Thinking</Trans>
-              </ModificationIndicator>
-              <p className="text-sm text-muted-foreground">
-                <Trans>Stream the model's reasoning text while it works</Trans>
-              </p>
-            </div>
-            <Switch
-              checked={thinkingTextEnabled}
-              onCheckedChange={(value) => setLocalSetting('thinkingTextEnabled', value)}
-              aria-label={t`Show Thinking`}
-            />
-          </div>
-
-          <div className="h-px bg-border -mx-6" />
-
-          <div className="flex-row flex items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={hapticsEnabled !== initialLocalSettings.hapticsEnabled}
-                onReset={() => setLocalSetting('hapticsEnabled', initialLocalSettings.hapticsEnabled)}
-              >
-                <Trans>Haptic Feedback</Trans>
-              </ModificationIndicator>
-              <p className="text-sm text-muted-foreground">
-                <Trans>Vibrate on tap</Trans>
-              </p>
-            </div>
-            <Switch
-              checked={hapticsEnabled}
-              onCheckedChange={(value) => setLocalSetting('hapticsEnabled', value)}
-              aria-label={t`Haptic Feedback`}
-            />
-          </div>
-        </div>
-      </SectionCard>
-
-      <div className="h-6" />
-
-      <SectionCard title={t`Personalization`}>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <ModificationIndicator
-              as="label"
-              className="text-sm font-medium"
-              hasModifications={preferredName.isModified}
-              onReset={async () => {
-                await preferredName.reset()
-                setNameInput('')
-              }}
-            >
-              <Trans>Preferred Name</Trans>
-            </ModificationIndicator>
-            <form onSubmit={blurOnSubmit}>
-              <Input
-                placeholder={t`Your name`}
-                className="rounded-lg"
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                onBlur={async (e) => {
-                  const value = e.target.value
-                  const wasSet = !!preferredName.value
-                  await preferredName.setValue(value || null)
-                  if (value.trim()) {
-                    trackEvent(wasSet ? 'settings_name_update' : 'settings_name_set')
-                  } else {
-                    trackEvent('settings_name_clear')
-                  }
-                }}
-              />
-            </form>
-            <p className="text-sm text-muted-foreground">
-              <Trans>How {appName} salutes you</Trans>
-            </p>
-          </div>
-        </div>
-      </SectionCard>
-
-      <div className="h-6" />
-
-      <SectionCard title={t`Localization`}>
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <ModificationIndicator
-              as="label"
-              id="localization-location-label"
-              className="text-sm font-medium"
-              // `locationNameDisplay` is deliberately absent: it is derived from
-              // the keys above rather than set by the user, so it has nothing
-              // of its own to report as modified. It still resets with them.
-              hasModifications={
-                locationName.isModified ||
-                locationLat.isModified ||
-                locationLng.isModified ||
-                locationCountryCode.isModified ||
-                locationId.isModified
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={externalLinkBehavior !== initialLocalSettings.externalLinkBehavior}
+                  onReset={() => setLocalSetting('externalLinkBehavior', initialLocalSettings.externalLinkBehavior)}
+                >
+                  <Trans>External Links</Trans>
+                </ModificationIndicator>
               }
-              onReset={handleResetLocation}
+              description={<Trans>Where links in chats open</Trans>}
+              wide
             >
-              <Trans>Location</Trans>
-            </ModificationIndicator>
-            {backendAuthenticated ? (
-              <LocationSearchCombobox
-                value={localizedLocationName}
-                onSelect={handleSelectLocation}
-                id="localization-location-trigger"
-                aria-labelledby="localization-location-label localization-location-trigger"
+              <ExternalLinkToggleGroup />
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={thinkingTextEnabled !== initialLocalSettings.thinkingTextEnabled}
+                  onReset={() => setLocalSetting('thinkingTextEnabled', initialLocalSettings.thinkingTextEnabled)}
+                >
+                  <Trans>Show Thinking</Trans>
+                </ModificationIndicator>
+              }
+              description={<Trans>Stream the model's reasoning text while it works</Trans>}
+            >
+              <Switch
+                checked={thinkingTextEnabled}
+                onCheckedChange={(value) => setLocalSetting('thinkingTextEnabled', value)}
+                aria-label={t`Show Thinking`}
               />
-            ) : (
-              <form onSubmit={blurOnSubmit}>
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={hapticsEnabled !== initialLocalSettings.hapticsEnabled}
+                  onReset={() => setLocalSetting('hapticsEnabled', initialLocalSettings.hapticsEnabled)}
+                >
+                  <Trans>Haptic Feedback</Trans>
+                </ModificationIndicator>
+              }
+              description={<Trans>Vibrate on tap</Trans>}
+            >
+              <Switch
+                checked={hapticsEnabled}
+                onCheckedChange={(value) => setLocalSetting('hapticsEnabled', value)}
+                aria-label={t`Haptic Feedback`}
+              />
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
+
+        <SettingsSection title={t`Personalization`}>
+          <SettingsGroup>
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={preferredName.isModified}
+                  onReset={async () => {
+                    await preferredName.reset()
+                    setNameInput('')
+                  }}
+                >
+                  <Trans>Preferred Name</Trans>
+                </ModificationIndicator>
+              }
+              description={<Trans>How {appName} salutes you</Trans>}
+              wide
+            >
+              <form onSubmit={blurOnSubmit} className="w-full">
                 <Input
-                  key={locationName.value}
-                  defaultValue={locationName.value}
-                  placeholder={t`City or region`}
-                  aria-labelledby="localization-location-label"
-                  onBlur={async (event) => {
-                    await updateSettings(db, {
-                      location_name: event.target.value.trim(),
-                      location_name_display: '',
-                      location_id: '',
-                      location_lat: '',
-                      location_lng: '',
-                      location_country_code: '',
-                    })
-                    trackEvent('settings_location_update')
+                  placeholder={t`Your name`}
+                  className="rounded-lg"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  onBlur={async (e) => {
+                    const value = e.target.value
+                    const wasSet = !!preferredName.value
+                    await preferredName.setValue(value || null)
+                    if (value.trim()) {
+                      trackEvent(wasSet ? 'settings_name_update' : 'settings_name_set')
+                    } else {
+                      trackEvent('settings_name_clear')
+                    }
                   }}
                 />
               </form>
-            )}
-            <p className="text-sm text-muted-foreground">
-              <Trans>Enables location-based responses</Trans>
-            </p>
-          </div>
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
 
-          <div className="h-px bg-border -mx-6" />
-
-          {/* Language */}
-          <div className="flex flex-row items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={language.isModified}
-                onReset={async () => {
-                  await resetLanguage()
-                  trackEvent('settings_localization_reset')
-                }}
-              >
-                <Trans>Language</Trans>
-              </ModificationIndicator>
-            </div>
-            <Select
-              value={activeLanguage}
-              onValueChange={async (v) => {
-                await setLanguage(v)
-                trackEvent('settings_localization_update')
-              }}
-            >
-              <SelectTrigger className="w-auto rounded-lg" aria-label={t`Language`} data-testid="language">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {languageOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Distance */}
-          <div className="flex flex-row items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={distanceUnit.isModified}
-                onReset={() => handleResetLocalizationSetting('distance')}
-              >
-                <Trans>Distance</Trans>
-              </ModificationIndicator>
-            </div>
-            <Select
-              value={distanceUnit.value}
-              onValueChange={async (v) => {
-                await distanceUnit.setValue(v)
-                trackEvent('settings_localization_update')
-              }}
-            >
-              <SelectTrigger className="w-auto rounded-lg" aria-label={t`Distance unit`} data-testid="distance-unit">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {distanceUnitOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {unitLabels.distance(option)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Temperature */}
-          <div className="flex flex-row items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={temperatureUnit.isModified}
-                onReset={() => handleResetLocalizationSetting('temperature')}
-              >
-                <Trans>Temperature</Trans>
-              </ModificationIndicator>
-            </div>
-            <Select
-              value={temperatureUnit.value}
-              onValueChange={async (v) => {
-                await temperatureUnit.setValue(v)
-                trackEvent('settings_localization_update')
-              }}
-            >
-              <SelectTrigger
-                className="w-auto rounded-lg"
-                aria-label={t`Temperature unit`}
-                data-testid="temperature-unit"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {temperatureUnitOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {unitLabels.temperature(option)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Time Format */}
-          <div className="flex flex-row items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={timeFormat.isModified}
-                onReset={() => handleResetLocalizationSetting('time')}
-              >
-                <Trans>Time Format</Trans>
-              </ModificationIndicator>
-            </div>
-            <Select
-              value={timeFormat.value}
-              onValueChange={async (v) => {
-                await timeFormat.setValue(v)
-                trackEvent('settings_localization_update')
-              }}
-            >
-              <SelectTrigger className="w-auto rounded-lg" aria-label={t`Time format`} data-testid="time-format">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {timeFormatOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {unitLabels.timeFormat(option)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Currency - searchable, uses Combobox */}
-          <div className="flex flex-row items-center gap-4">
-            <div className="flex-1">
-              <ModificationIndicator
-                as="label"
-                id="localization-currency-label"
-                className="text-sm font-medium"
-                hasModifications={currency.isModified}
-                onReset={() => handleResetLocalizationSetting('currency')}
-              >
-                <Trans>Currency</Trans>
-              </ModificationIndicator>
-            </div>
-            <Combobox
-              items={currencyItems}
-              value={currency.value}
-              onValueChange={async (v) => {
-                await currency.setValue(v)
-                trackEvent('settings_localization_update')
-              }}
-              displayValue={currencyDisplayValue || undefined}
-              id="localization-currency-trigger"
-              data-testid="currency"
-              aria-labelledby="localization-currency-label localization-currency-trigger"
-              searchPlaceholder={t`Search currencies…`}
-              className="w-auto"
-              contentClassName="w-[300px]"
-              align="end"
-            />
-          </div>
-        </div>
-      </SectionCard>
-
-      <div className="h-6" />
-
-      <SectionCard title={t`Help ${appName} Improve`}>
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-4">
-            <label className="text-sm font-medium">
-              <Trans>Preview Features</Trans>
-            </label>
-
-            <div className="flex-row flex items-center gap-4">
-              <div className="flex-1">
+        <SettingsSection title={t`Localization`}>
+          <SettingsGroup>
+            <SettingRow
+              label={
                 <ModificationIndicator
                   as="label"
-                  className="text-sm font-medium"
+                  id="localization-location-label"
+                  // `locationNameDisplay` is deliberately absent: it is derived from
+                  // the keys above rather than set by the user, so it has nothing
+                  // of its own to report as modified. It still resets with them.
+                  hasModifications={
+                    locationName.isModified ||
+                    locationLat.isModified ||
+                    locationLng.isModified ||
+                    locationCountryCode.isModified ||
+                    locationId.isModified
+                  }
+                  onReset={handleResetLocation}
+                >
+                  <Trans>Location</Trans>
+                </ModificationIndicator>
+              }
+              description={<Trans>Enables location-based responses</Trans>}
+              wide
+            >
+              {backendAuthenticated ? (
+                <LocationSearchCombobox
+                  value={localizedLocationName}
+                  onSelect={handleSelectLocation}
+                  id="localization-location-trigger"
+                  aria-labelledby="localization-location-label localization-location-trigger"
+                  className="w-full"
+                />
+              ) : (
+                <form onSubmit={blurOnSubmit} className="w-full">
+                  <Input
+                    key={locationName.value}
+                    defaultValue={locationName.value}
+                    placeholder={t`City or region`}
+                    aria-labelledby="localization-location-label"
+                    onBlur={async (event) => {
+                      await updateSettings(db, {
+                        location_name: event.target.value.trim(),
+                        location_name_display: '',
+                        location_id: '',
+                        location_lat: '',
+                        location_lng: '',
+                        location_country_code: '',
+                      })
+                      trackEvent('settings_location_update')
+                    }}
+                  />
+                </form>
+              )}
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={language.isModified}
+                  onReset={async () => {
+                    await resetLanguage()
+                    trackEvent('settings_localization_reset')
+                  }}
+                >
+                  <Trans>Language</Trans>
+                </ModificationIndicator>
+              }
+            >
+              <Select
+                value={activeLanguage}
+                onValueChange={async (v) => {
+                  await setLanguage(v)
+                  trackEvent('settings_localization_update')
+                }}
+              >
+                <SelectTrigger className="w-auto rounded-lg" aria-label={t`Language`} data-testid="language">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {languageOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={distanceUnit.isModified}
+                  onReset={() => handleResetLocalizationSetting('distance')}
+                >
+                  <Trans>Distance</Trans>
+                </ModificationIndicator>
+              }
+            >
+              <Select
+                value={distanceUnit.value}
+                onValueChange={async (v) => {
+                  await distanceUnit.setValue(v)
+                  trackEvent('settings_localization_update')
+                }}
+              >
+                <SelectTrigger className="w-auto rounded-lg" aria-label={t`Distance unit`} data-testid="distance-unit">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {distanceUnitOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {unitLabels.distance(option)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={temperatureUnit.isModified}
+                  onReset={() => handleResetLocalizationSetting('temperature')}
+                >
+                  <Trans>Temperature</Trans>
+                </ModificationIndicator>
+              }
+            >
+              <Select
+                value={temperatureUnit.value}
+                onValueChange={async (v) => {
+                  await temperatureUnit.setValue(v)
+                  trackEvent('settings_localization_update')
+                }}
+              >
+                <SelectTrigger
+                  className="w-auto rounded-lg"
+                  aria-label={t`Temperature unit`}
+                  data-testid="temperature-unit"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {temperatureUnitOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {unitLabels.temperature(option)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingRow>
+
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={timeFormat.isModified}
+                  onReset={() => handleResetLocalizationSetting('time')}
+                >
+                  <Trans>Time Format</Trans>
+                </ModificationIndicator>
+              }
+            >
+              <Select
+                value={timeFormat.value}
+                onValueChange={async (v) => {
+                  await timeFormat.setValue(v)
+                  trackEvent('settings_localization_update')
+                }}
+              >
+                <SelectTrigger className="w-auto rounded-lg" aria-label={t`Time format`} data-testid="time-format">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {timeFormatOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {unitLabels.timeFormat(option)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingRow>
+
+            {/* Currency - searchable, uses Combobox */}
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  id="localization-currency-label"
+                  hasModifications={currency.isModified}
+                  onReset={() => handleResetLocalizationSetting('currency')}
+                >
+                  <Trans>Currency</Trans>
+                </ModificationIndicator>
+              }
+            >
+              <Combobox
+                items={currencyItems}
+                value={currency.value}
+                onValueChange={async (v) => {
+                  await currency.setValue(v)
+                  trackEvent('settings_localization_update')
+                }}
+                displayValue={currencyDisplayValue || undefined}
+                id="localization-currency-trigger"
+                data-testid="currency"
+                aria-labelledby="localization-currency-label localization-currency-trigger"
+                searchPlaceholder={t`Search currencies…`}
+                className="w-auto"
+                contentClassName="w-[300px]"
+                align="end"
+              />
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
+
+        <SettingsSection title={t`Help ${appName} Improve`}>
+          <label className="text-sm font-medium text-muted-foreground">
+            <Trans>Preview Features</Trans>
+          </label>
+          <SettingsGroup>
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
                   hasModifications={experimentalFeatureTasks.isModified}
                   onReset={experimentalFeatureTasks.reset}
                 >
                   <Trans>Tasks</Trans>
                 </ModificationIndicator>
-              </div>
+              }
+            >
               <Switch
                 checked={experimentalFeatureTasks.value}
                 onCheckedChange={handleExperimentalFeaturesToggle}
                 aria-label={t`Tasks`}
               />
-            </div>
+            </SettingRow>
 
-            <div className="flex-row flex items-center gap-4">
-              <div className="flex-1">
+            <SettingRow
+              label={
                 <ModificationIndicator
                   as="label"
-                  className="text-sm font-medium"
                   hasModifications={experimentalFeatureVoice.isModified}
                   onReset={experimentalFeatureVoice.reset}
                 >
                   <Trans>Custom voice provider</Trans>
                 </ModificationIndicator>
-              </div>
+              }
+            >
               <Switch
                 checked={experimentalFeatureVoice.value}
                 onCheckedChange={(value) => experimentalFeatureVoice.setValue(value)}
                 aria-label={t`Custom voice provider`}
               />
-            </div>
-            <div className="flex flex-row items-center gap-4">
-              <div className="flex-1">
+            </SettingRow>
+
+            <SettingRow
+              label={
                 <ModificationIndicator
                   as="label"
-                  className="text-sm font-medium"
                   hasModifications={experimentalFeatureOtari.isModified}
                   onReset={experimentalFeatureOtari.reset}
                 >
                   <Trans>Otari</Trans>
                 </ModificationIndicator>
-              </div>
+              }
+            >
               <Switch
                 checked={experimentalFeatureOtari.value}
                 onCheckedChange={(value) => experimentalFeatureOtari.setValue(value)}
                 aria-label={t`Otari`}
               />
-            </div>
-          </div>
+            </SettingRow>
+          </SettingsGroup>
 
-          <div className="h-px bg-border -mx-6" />
-
-          <div className="flex-row flex items-center gap-4">
-            <div className="flex-1">
-              <div className="mb-2">
+          <SettingsGroup className="mt-3">
+            <SettingRow
+              label={
                 <ModificationIndicator
                   as="label"
-                  className="text-sm font-medium"
                   hasModifications={dataCollection.isModified}
                   onReset={dataCollection.reset}
                 >
                   <Trans>Anonymous Usage Data</Trans>
                 </ModificationIndicator>
-              </div>
-              {telemetryAvailable ? (
-                <p className="text-sm text-muted-foreground">
+              }
+              description={
+                telemetryAvailable ? (
                   <Trans>
                     Help us improve the app by sending anonymous usage info such as crashes, performance, and usage.
                     Read more about our{' '}
@@ -895,141 +876,138 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                     </a>
                     .
                   </Trans>
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
+                ) : (
                   <Trans>Telemetry isn't configured for this organization, so no usage data is being collected.</Trans>
-                </p>
-              )}
-            </div>
-            <Switch
-              checked={telemetryAvailable && dataCollection.value}
-              onCheckedChange={handleDataCollectionToggle}
-              disabled={!telemetryAvailable}
-              aria-label={t`Anonymous Usage Data`}
-            />
-          </div>
-        </div>
-      </SectionCard>
-
-      <div className="h-6" />
-
-      <SectionCard title={t`Network`}>
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <label className="text-sm font-medium">
-              <Trans>Use Cloud Proxy</Trans>
-            </label>
-            <p className="text-sm text-muted-foreground">
-              <Trans>
-                Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s
-                backend. Local (loopback) models always connect directly.
-              </Trans>
-            </p>
-          </div>
-          <Tooltip open={proxyDisabled && tooltipOpen} onOpenChange={setTooltipOpen}>
-            <TooltipTrigger asChild>
-              <span
-                tabIndex={proxyDisabled ? 0 : undefined}
-                aria-label={proxyDisabled ? proxyTooltipReason : undefined}
-              >
-                <Switch
-                  checked={!!cloudUrl && effectiveProxyEnabled}
-                  onCheckedChange={(checked) => {
-                    if (!cloudUrl) {
-                      openSignInModal()
-                      return
-                    }
-                    setProxyEnabledStr(checked ? 'true' : 'false')
-                  }}
-                  disabled={proxyDisabled}
-                  aria-label={t`Use Cloud Proxy`}
-                  className={proxyDisabled ? 'pointer-events-none' : undefined}
-                />
-              </span>
-            </TooltipTrigger>
-            {proxyDisabled && (
-              <TooltipContent side="top">
-                <p>{proxyTooltipReason}</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
-        </div>
-      </SectionCard>
-
-      <div className="h-6" />
-
-      <SectionCard title={t`Data`}>
-        <div className="flex flex-col gap-6">
-          {isFullUser ? (
-            <div className="flex-row flex items-center gap-4 justify-between">
-              <div>
-                <label className="text-sm font-medium">
-                  <Trans>Sync This Device With Cloud</Trans>
-                </label>
-              </div>
+                )
+              }
+            >
               <Switch
-                checked={syncEnabled}
-                onCheckedChange={handleSyncToggle}
-                disabled={isConnecting}
-                aria-label={t`Sync This Device With Cloud`}
+                checked={telemetryAvailable && dataCollection.value}
+                onCheckedChange={handleDataCollectionToggle}
+                disabled={!telemetryAvailable}
+                aria-label={t`Anonymous Usage Data`}
               />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium">
-                <Trans>Sync This Device With Cloud</Trans>
-              </label>
-              <Button onClick={openSignInModal}>
-                <Trans>Sign In</Trans>
-              </Button>
-            </div>
-          )}
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
 
-          {isFullUser && <PasskeySection />}
-
-          {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
-
-          <DataTransferSection />
-
-          {!isFullUser && (
-            <>
-              <div className="h-px bg-border -mx-6" />
-
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium">
-                  <Trans>Delete All Local Data</Trans>
+        <SettingsSection title={t`Network`}>
+          <SettingsGroup>
+            <SettingRow
+              label={
+                <label>
+                  <Trans>Use Cloud Proxy</Trans>
                 </label>
-                <Button
-                  variant="secondary"
-                  disabled={isResetting}
-                  onClick={() => dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: true })}
-                >
-                  {isResetting ? t`Resetting…` : t`Reset Database`}
-                </Button>
-                <ConfirmActionDialog
-                  open={resetDialogOpen}
-                  title={t`Reset Local Database?`}
-                  description={t`This will permanently delete all of your local data including settings, chat history, and cached information. This action cannot be undone.`}
-                  confirmLabel={t`Reset Database`}
-                  isPending={isResetting}
-                  onConfirm={() => {
-                    dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: false })
-                    void handleResetDatabase()
-                  }}
-                  onCancel={() => dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: false })}
-                />
-              </div>
-            </>
-          )}
+              }
+              description={
+                <Trans>
+                  Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s
+                  backend. Local (loopback) models always connect directly.
+                </Trans>
+              }
+            >
+              <Tooltip open={proxyDisabled && tooltipOpen} onOpenChange={setTooltipOpen}>
+                <TooltipTrigger asChild>
+                  <span
+                    tabIndex={proxyDisabled ? 0 : undefined}
+                    aria-label={proxyDisabled ? proxyTooltipReason : undefined}
+                  >
+                    <Switch
+                      checked={!!cloudUrl && effectiveProxyEnabled}
+                      onCheckedChange={(checked) => {
+                        if (!cloudUrl) {
+                          openSignInModal()
+                          return
+                        }
+                        setProxyEnabledStr(checked ? 'true' : 'false')
+                      }}
+                      disabled={proxyDisabled}
+                      aria-label={t`Use Cloud Proxy`}
+                      className={proxyDisabled ? 'pointer-events-none' : undefined}
+                    />
+                  </span>
+                </TooltipTrigger>
+                {proxyDisabled && (
+                  <TooltipContent side="top">
+                    <p>{proxyTooltipReason}</p>
+                  </TooltipContent>
+                )}
+              </Tooltip>
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
 
-          {isFullUser && <DeleteAccountSection />}
-        </div>
-      </SectionCard>
+        <SettingsSection title={t`Data`}>
+          <SettingsGroup>
+            {/* One padded block rather than divided rows: the account and encryption sections below render
+              their own full-width hairlines, and gap-4 around them matches SettingRow's py-4 rhythm. */}
+            <div className="flex flex-col gap-4 px-5 py-4">
+              <SettingRow
+                className="min-h-0 p-0"
+                label={
+                  <label>
+                    <Trans>Sync This Device With Cloud</Trans>
+                  </label>
+                }
+              >
+                {isFullUser ? (
+                  <Switch
+                    checked={syncEnabled}
+                    onCheckedChange={handleSyncToggle}
+                    disabled={isConnecting}
+                    aria-label={t`Sync This Device With Cloud`}
+                  />
+                ) : (
+                  <Button onClick={openSignInModal}>
+                    <Trans>Sign In</Trans>
+                  </Button>
+                )}
+              </SettingRow>
 
-      <div className="h-6" />
+              {isFullUser && <PasskeySection />}
 
-      <AppVersionSection />
+              {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
+
+              <DataTransferSection />
+
+              {!isFullUser && (
+                <>
+                  <div className="h-px bg-border -mx-6" />
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-medium">
+                      <Trans>Delete All Local Data</Trans>
+                    </label>
+                    <Button
+                      variant="secondary"
+                      disabled={isResetting}
+                      onClick={() => dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: true })}
+                    >
+                      {isResetting ? t`Resetting…` : t`Reset Database`}
+                    </Button>
+                    <ConfirmActionDialog
+                      open={resetDialogOpen}
+                      title={t`Reset Local Database?`}
+                      description={t`This will permanently delete all of your local data including settings, chat history, and cached information. This action cannot be undone.`}
+                      confirmLabel={t`Reset Database`}
+                      isPending={isResetting}
+                      onConfirm={() => {
+                        dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: false })
+                        void handleResetDatabase()
+                      }}
+                      onCancel={() => dispatch({ type: 'SET_RESET_DIALOG_OPEN', payload: false })}
+                    />
+                  </div>
+                </>
+              )}
+
+              {isFullUser && <DeleteAccountSection />}
+            </div>
+          </SettingsGroup>
+        </SettingsSection>
+
+        <AppVersionSection />
+      </SettingsSections>
 
       <SyncSetupModal open={syncSetupOpen} onOpenChange={setSyncSetupOpen} onComplete={handleSyncSetupComplete} />
 

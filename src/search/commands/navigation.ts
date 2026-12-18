@@ -38,7 +38,7 @@ export type NavigationCommand = {
 
 /**
  * The palette's navigation manifest: every settings/app route reachable from
- * the sidebar (`settings-sidebar.tsx` navGroups) plus the top-level routes in
+ * the Settings modal (`settings-sections.ts`), the sidebar plus the top-level routes in
  * `app.tsx`. Gated entries are dropped by {@link useCommands} when their flag
  * is off — the manifest itself stays a static, testable list.
  *
@@ -46,8 +46,8 @@ export type NavigationCommand = {
  * same navigation surface.
  */
 export const navigationCommands: NavigationCommand[] = [
-  { id: 'agents', title: msg`All agents`, icon: Bot, to: '/settings/agents', keywords: ['agents'] },
-  { id: 'skills', title: msg`Skills`, icon: Zap, to: '/settings/skills' },
+  { id: 'agents', title: msg`All agents`, icon: Bot, to: '/agents', keywords: ['agents'] },
+  { id: 'skills', title: msg`Skills`, icon: Zap, to: '/skills' },
   {
     id: 'connections',
     title: msg`Connections`,
@@ -81,5 +81,11 @@ export const navigationCommands: NavigationCommand[] = [
   { id: 'devices', title: msg`Devices`, icon: Smartphone, to: '/settings/devices', keywords: ['sync'] },
   { id: 'tasks', title: msg`Tasks`, icon: CheckSquare, to: '/tasks', keywords: ['todo'], gate: 'tasks' },
   { id: 'dev-settings', title: msg`Dev Settings`, icon: Terminal, to: '/settings/dev-settings', gate: 'dev' },
-  { id: 'message-simulator', title: msg`Message Simulator`, icon: Terminal, to: '/message-simulator', gate: 'dev' },
+  {
+    id: 'message-simulator',
+    title: msg`Message Simulator`,
+    icon: Terminal,
+    to: '/settings/message-simulator',
+    gate: 'dev',
+  },
 ]

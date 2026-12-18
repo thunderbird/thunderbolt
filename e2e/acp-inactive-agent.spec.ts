@@ -100,13 +100,13 @@ const chatWithNewAgent = async (page: Page) => {
   await expect(page).toHaveURL(/\/chats\/[^/]+$/)
 }
 
-/** Open the agent's detail panel in Settings without reloading the page. */
+/** Open the agent's detail panel on the Agents page without reloading the page. */
 const openAgentSettings = async (page: Page) => {
   await page.keyboard.press('ControlOrMeta+k')
   const search = page.getByRole('dialog', { name: 'Search', exact: true })
   await search.getByRole('combobox').fill('All agents')
   await search.getByRole('option').filter({ hasText: 'All agents' }).first().click()
-  await expect(page).toHaveURL(/\/settings\/agents$/)
+  await expect(page).toHaveURL(/\/agents$/)
   await page.getByRole('button', { name: `Open ${agentName}` }).click()
 }
 

@@ -114,7 +114,7 @@ test("the search finds events by their target's name, keeps the filters, and liv
 
   await page.goto('/admin/audit-log?action=local_group.created')
   await expectListed(page)
-  // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
+  // The page's search toggle.
   await page.getByRole('button', { name: 'Search', exact: true }).last().click()
   await page.getByPlaceholder(searchPlaceholder).fill(group.name)
 

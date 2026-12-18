@@ -6,26 +6,22 @@ import { describe, expect, it } from 'bun:test'
 import { initialModelsPageState, modelsPageReducer } from './page-state'
 
 describe('modelsPageReducer', () => {
-  it('represents add, detail, and edit as one panel state', () => {
-    const detail = modelsPageReducer(initialModelsPageState, {
-      type: 'PANEL_CHANGED',
-      panel: { kind: 'detail', modelId: 'model-1' },
-    })
-    const edit = modelsPageReducer(detail, {
-      type: 'PANEL_CHANGED',
-      panel: { kind: 'edit', modelId: 'model-1' },
-    })
-    expect(edit.panel).toEqual({ kind: 'edit', modelId: 'model-1' })
-    expect(modelsPageReducer(edit, { type: 'PANEL_CHANGED', panel: null }).panel).toBeNull()
-  })
-
-  it('clears a stale mutation error when the panel or delete confirmation changes', () => {
+  it('clears a stale mutation error when the delete confirmation changes or a mutation starts', () => {
     const failed = modelsPageReducer(initialModelsPageState, { type: 'MUTATION_FAILED', error: 'Failed to add.' })
     expect(failed.mutationError).toBe('Failed to add.')
 
-    expect(modelsPageReducer(failed, { type: 'PANEL_CHANGED', panel: null }).mutationError).toBeNull()
     expect(modelsPageReducer(failed, { type: 'DELETE_REQUESTED', modelId: 'model-1' }).mutationError).toBeNull()
     expect(modelsPageReducer(failed, { type: 'DELETE_DISMISSED' }).mutationError).toBeNull()
     expect(modelsPageReducer(failed, { type: 'MUTATION_STARTED' }).mutationError).toBeNull()
+  })
+
+  it('ignores a delete failure for a confirmation the user has already moved past', () => {
+    const confirming = modelsPageReducer(initialModelsPageState, { type: 'DELETE_REQUESTED', modelId: 'model-2' })
+    const stale = modelsPageReducer(confirming, {
+      type: 'MUTATION_FAILED',
+      error: 'Failed to delete.',
+      expectedDeleteId: 'model-1',
+    })
+    expect(stale.mutationError).toBeNull()
   })
 })

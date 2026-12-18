@@ -208,13 +208,10 @@ export const AuditEventList = ({ filters, renderDetails, empty, selection }: Aud
           <EventSummary event={event} />
           <OutcomeBadge event={event} />
         </p>
-        <EventTime
-          event={event}
-          className="shrink-0 text-[length:var(--font-size-xs)] font-normal text-muted-foreground"
-        />
+        <EventTime event={event} className="shrink-0 text-xs font-normal text-muted-foreground" />
       </div>
       {hasDetails(event) && (
-        <p className="flex min-w-0 items-center gap-x-2 truncate text-[length:var(--font-size-xs)] text-muted-foreground">
+        <p className="flex min-w-0 items-center gap-x-2 truncate text-xs text-muted-foreground">
           <EventDetails event={event} />
         </p>
       )}

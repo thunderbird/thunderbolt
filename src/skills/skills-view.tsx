@@ -5,7 +5,7 @@
 import { useLingui } from '@lingui/react/macro'
 import { useCallback, useMemo, useReducer } from 'react'
 
-import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import { DetailPanel, DetailPanelSurface, ListDetailLayout } from '@/components/detail-panel'
 import { isContractSkillId, skillManual } from '@/defaults/skills'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useConsumeNavState } from '@/hooks/use-consume-nav-state'
@@ -311,8 +311,8 @@ export const SkillsView = () => {
   }
 
   return (
-    <div className="relative flex h-full">
-      <div className="min-w-0 flex-1 overflow-hidden">
+    <ListDetailLayout
+      list={
         <SkillsList
           skills={skills}
           orgSkills={orgSkills}
@@ -325,7 +325,8 @@ export const SkillsView = () => {
           onEditSkill={onEdit}
           onDeleteSkill={onDelete}
         />
-      </div>
+      }
+    >
       <DetailPanelSurface open={panelOpen} onClose={closePanel}>
         {panel}
       </DetailPanelSurface>
@@ -373,6 +374,6 @@ export const SkillsView = () => {
         title={mode === 'edit' ? t`Leave without saving?` : t`Leave without creating?`}
         description={mode === 'edit' ? t`Your changes won't be saved.` : t`You'll lose what you've added so far.`}
       />
-    </div>
+    </ListDetailLayout>
   )
 }

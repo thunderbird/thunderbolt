@@ -4,20 +4,19 @@
 
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { selectMinimalMode } from '@/api/config-store'
-import { SectionLayout } from '@/layout/section-layout'
+import { SettingsModal } from '@/layout/settings-modal'
 import { Navigate } from 'react-router'
 
 /**
- * Chrome around the settings pages. In minimal mode (see `selectMinimalMode`)
- * Settings is hidden and the sidebar offers no way in, so a deep link returns
- * to the chat home.
+ * The Settings modal's route element. In minimal mode (see `selectMinimalMode`) Settings is
+ * hidden and nothing offers a way in, so a deep link returns to the chat home.
  */
 const SettingsLayout = () => {
   const minimalMode = useConfigCapability(selectMinimalMode)
   if (minimalMode) {
     return <Navigate to="/chats/new" replace />
   }
-  return <SectionLayout />
+  return <SettingsModal />
 }
 
 export default SettingsLayout

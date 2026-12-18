@@ -19,10 +19,7 @@ const toneClasses: Record<StatusTone, string> = {
 export const StatusBadge = ({ tone, children }: { tone: StatusTone; children: ReactNode }) => (
   <span
     data-tone={tone}
-    className={cn(
-      'inline-flex shrink-0 items-center rounded-lg px-2 py-0.5 text-[length:var(--font-size-xs)] font-medium',
-      toneClasses[tone],
-    )}
+    className={cn('inline-flex shrink-0 items-center rounded-lg px-2 py-0.5 text-xs font-medium', toneClasses[tone])}
   >
     {children}
   </span>

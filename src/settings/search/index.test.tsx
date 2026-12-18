@@ -78,7 +78,7 @@ it.each(['not_configured', 'workspace_disabled', 'unknown'] as const)(
     spyOn(otariCapabilities, 'loadOtariWebCapabilities').mockResolvedValue({ search: status, fetch: 'available' })
     await save('exa', 'Working search')
     renderPage()
-    await waitForElement(() => screen.queryByRole('switch', { name: 'Use Working search' }))
+    await waitForElement(() => screen.queryByRole('radio', { name: 'Use Working search' }))
     await act(async () => {
       await getClock().tickAsync(100)
     })
@@ -95,14 +95,14 @@ it('checks each Otari instance separately and discovers search enabled later wit
     fetch: 'available',
   }))
   const view = renderPage()
-  await waitForElement(() => screen.queryByRole('switch', { name: 'Use Search enabled' }))
+  await waitForElement(() => screen.queryByRole('radio', { name: 'Use Search enabled' }))
   expect(screen.queryByRole('button', { name: 'Open No search' })).toBeNull()
-  fireEvent.click(screen.getByRole('switch', { name: 'Use Search enabled' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Use Search enabled' }))
   expect(useSearchProviderStore.getState().connectionId).toBe(available)
   view.unmount()
   discover.mockResolvedValue({ search: 'available', fetch: 'available' })
   renderPage()
-  expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Use No search' }))).toBeVisible()
+  expect(await waitForElement(() => screen.queryByRole('radio', { name: 'Use No search' }))).toBeVisible()
 })
 
 it('lists named connections without models or inline credential fields and preserves each credential when switching', async () => {
@@ -110,8 +110,8 @@ it('lists named connections without models or inline credential fields and prese
   const personal = await save('exa', 'Personal search')
   useSearchProviderStore.getState().selectSearchConnection(work)
   renderPage()
-  await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work search' }))
-  fireEvent.click(screen.getByRole('switch', { name: 'Use Personal search' }))
+  expect(await waitForElement(() => screen.queryByRole('radio', { name: 'Use Work search' }))).toBeChecked()
+  fireEvent.click(screen.getByRole('radio', { name: 'Use Personal search' }))
   expect(useSearchProviderStore.getState().connectionId).toBe(personal)
   expect((await getProviderCredentials(getDb(), work))?.apiKey).toBe('secret-Work search')
   expect((await getProviderCredentials(getDb(), personal))?.apiKey).toBe('secret-Personal search')
@@ -149,12 +149,15 @@ it.each(['tinfoil', 'otari'] as const)('selects and disables %s search independe
   const id = await save(provider, 'My provider')
   useSearchProviderStore.getState().configureProviderSearch(id, 'available')
   renderPage()
-  const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Disable My provider' }))
+  expect(await waitForElement(() => screen.queryByRole('radio', { name: 'Use My provider' }))).toBeChecked()
   expect(screen.queryByText('Private') !== null).toBe(provider === 'tinfoil')
-  fireEvent.click(toggle)
+  const webSearch = screen.getByRole('switch', { name: 'Web search' })
+  expect(webSearch).toBeChecked()
+  fireEvent.click(webSearch)
   expect(useSearchProviderStore.getState().selection).toBe('none')
+  expect(screen.getByRole('radio', { name: 'Use My provider' })).not.toBeChecked()
   expect((await getProviderCredentials(getDb(), id))?.apiKey).toBeTruthy()
-  fireEvent.click(screen.getByRole('switch', { name: 'Use My provider' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Use My provider' }))
   expect(useSearchProviderStore.getState().connectionId).toBe(id)
 })
 it.each(['disabled', 'disconnected'] as const)(
@@ -163,7 +166,7 @@ it.each(['disabled', 'disconnected'] as const)(
     const id = await save('tinfoil', 'Private search')
     useSearchProviderStore.getState().selectSearchConnection(id)
     const { triggerChange } = renderPage()
-    await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Private search' }))
+    expect(await waitForElement(() => screen.queryByRole('radio', { name: 'Use Private search' }))).toBeChecked()
     await act(async () => {
       if (change === 'disabled') {
         await updateProviderConnection(getDb(), id, { enabled: false })
@@ -172,9 +175,9 @@ it.each(['disabled', 'disconnected'] as const)(
       }
       triggerChange(['provider_connections', 'provider_connection_secrets'])
     })
-    await waitForElement(() => screen.queryByRole('switch', { name: 'Use Private search' }))
+    await waitForElement(() => screen.queryByRole('radio', { name: 'Use Private search', checked: false }))
     expect(useSearchProviderStore.getState().connectionId).toBe(id)
-    fireEvent.click(screen.getByRole('switch', { name: 'Use Private search' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Use Private search' }))
     expect(await openManageMenu()).toBeTruthy()
   },
 )
@@ -185,7 +188,7 @@ it('offers adding a connection when none exists', async () => {
   expect(screen.getByRole('link', { name: 'Manage all connections' })).toHaveAttribute('href', '/settings/connections')
   fireEvent.click(screen.getByRole('button', { name: 'Exa Search' }))
   expect(screen.getByRole('button', { name: 'Connect Exa' })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back to New Search Connection' }))
   expect(screen.getByRole('link', { name: 'Manage all connections' })).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Exa Search' }))
   fireEvent.click(screen.getByRole('button', { name: 'Use API Key instead' }))
@@ -219,38 +222,37 @@ it('continues an existing Otari connection to its search availability details', 
   expect(screen.getByRole('heading', { name: 'Inference only' })).toBeVisible()
 })
 
-it.each(['New Search Connection', 'Open Existing search', 'Edit', 'Remove'])(
-  'cancels pending Otari authorization when navigating to %s',
-  async (destination) => {
-    await save('exa', 'Existing search')
-    spyOn(platform, 'isTauri').mockReturnValue(false)
-    const start = spyOn(otariBrowser, 'startOtariBrowserConnection').mockResolvedValue()
-    renderPage()
-    await waitForElement(() => screen.queryByRole('button', { name: 'Open Existing search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New Search Connection' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Otari Models and search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
-    await act(async () => getClock().runAllAsync())
-    expect(start).toHaveBeenCalledTimes(1)
-    const signal = start.mock.calls[0][2]
-    expect(signal.aborted).toBe(false)
-    if (destination === 'Edit' || destination === 'Remove') {
-      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Existing search' }))
-      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: destination })))
-    } else {
-      fireEvent.click(screen.getByRole('button', { name: destination }))
-    }
-    expect(signal.aborted).toBe(true)
-    expect(screen.queryByRole('button', { name: 'Cancel connection' })).not.toBeInTheDocument()
-  },
-)
+// The connect page replaces the list, so every other destination is reached through Back.
+it('cancels pending Otari authorization when leaving the connect page', async () => {
+  await save('exa', 'Existing search')
+  spyOn(platform, 'isTauri').mockReturnValue(false)
+  const start = spyOn(otariBrowser, 'startOtariBrowserConnection').mockResolvedValue()
+  renderPage()
+  await waitForElement(() => screen.queryByRole('button', { name: 'Open Existing search' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New Search Connection' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Otari Models and search' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
+  await act(async () => getClock().runAllAsync())
+  expect(start).toHaveBeenCalledTimes(1)
+  const signal = start.mock.calls[0][2]
+  expect(signal.aborted).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to New Search Connection' }))
+  expect(signal.aborted).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Cancel connection' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Search' }))
+  expect(screen.getByRole('button', { name: 'Open Existing search' })).toBeVisible()
+})
 it.each([true, false])('keeps Cloud visible while its integration is enabled: %s', async (enabled) => {
   useLocalSettingsStore.setState({ cloudUrl: 'https://server.example/v1', localMode: false })
   setAuthToken('session')
   await updateSettings(getDb(), { integrations_pro_is_enabled: enabled })
   renderPage()
-  const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Use Thunderbolt' }))
-  expect(toggle.getAttribute('aria-checked')).toBe(String(enabled))
+  const toggle = await waitForElement(() => screen.queryByRole('radio', { name: 'Use Thunderbolt' }))
+  if (enabled) {
+    expect(toggle).toBeChecked()
+  } else {
+    expect(toggle).not.toBeChecked()
+  }
   if (!enabled) {
     fireEvent.click(toggle)
     expect(await openManageMenu()).toBeTruthy()

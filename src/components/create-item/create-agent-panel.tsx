@@ -15,7 +15,7 @@ type CreateAgentPanelProps = {
  *  Thin surface wrapper only — the panel body (`CreateAgentDetailPanel`) is
  *  shared with the settings/agents route, so don't inline the form here. */
 export const CreateAgentPanel = ({ open, onClose, onCloseComplete }: CreateAgentPanelProps) => (
-  <DetailPanelSurface open={open} onClose={onClose} onCloseComplete={onCloseComplete} topInset>
+  <DetailPanelSurface open={open} onClose={onClose} onCloseComplete={onCloseComplete}>
     <CreateAgentDetailPanel onClose={onClose} />
   </DetailPanelSurface>
 )

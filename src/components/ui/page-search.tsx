@@ -5,7 +5,7 @@
 import { useLingui } from '@lingui/react/macro'
 import { createContext, useContext, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Search } from 'lucide-react'
+import { Filter } from 'lucide-react'
 import { Button, mutedIconButtonClass } from './button'
 import { useMobileForegroundPortalTarget } from './mobile-foreground-portal'
 import { mobileHeaderControlFillClass } from './modal-styles'
@@ -68,7 +68,10 @@ export const PageSearch = ({ onSearch, defaultValue = '', children }: PageSearch
   }
 
   return (
-    <PageSearchContext value={{ open, toggle, inputRef, searchValue, setSearchValue }}>{children}</PageSearchContext>
+    <PageSearchContext value={{ open, toggle, inputRef, searchValue, setSearchValue }}>
+      {/* One flex child for header and field, so a collapsed field adds no gap to the page's rhythm. */}
+      <div className="flex flex-col">{children}</div>
+    </PageSearchContext>
   )
 }
 
@@ -99,7 +102,7 @@ const PageSearchButton = () => {
         style={{ top: 'var(--header-control-top)' }}
         onClick={toggle}
       >
-        <Search />
+        <Filter />
       </Button>,
       portalTarget,
     )
@@ -113,7 +116,7 @@ const PageSearchButton = () => {
       className={cn('rounded-lg hover:bg-accent', open && 'bg-accent')}
       onClick={toggle}
     >
-      <Search className="h-4 w-4" />
+      <Filter className="h-4 w-4" />
     </Button>
   )
 }
@@ -142,7 +145,7 @@ const PageSearchInput = ({
       aria-hidden={!open}
       className={cn(
         'transition-all duration-300 ease-in-out flex-shrink-0',
-        open ? 'max-h-16 pb-2 opacity-100' : 'max-h-0 pb-0 opacity-0 overflow-hidden',
+        open ? 'max-h-20 pt-3 opacity-100' : 'max-h-0 pt-0 opacity-0 overflow-hidden',
         wrapperClassName,
       )}
     >

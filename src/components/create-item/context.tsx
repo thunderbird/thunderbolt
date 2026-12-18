@@ -17,7 +17,6 @@ type CreateItemRequestInput =
   | { kind: 'skill-detail'; skillName: string; skillId?: string }
   | { kind: 'agent' }
   | { kind: 'model' }
-  | { kind: 'memory'; initialEditContent?: string }
   | {
       kind: 'connection'
       connectionId?: string
@@ -38,7 +37,6 @@ export const createItemTitles: Record<CreateItemRequest['kind'], MessageDescript
   agent: msg`Add Agent`,
   model: msg`Add Model`,
   connection: msg`New Connection`,
-  memory: msg`Built-in memory`,
 }
 
 /** Title for the skill panel's edit mode, which the kind map can't express. */

@@ -395,7 +395,7 @@ msgid "{browserName} on {osName}"
 msgstr "{browserName} on {osName}"
 
 #. js-lingui:icu=%7Bbytes%2C+plural%2C+one+%7B%7Bformatted%7D+byte+of+6+KiB%7D+other+%7B%7Bformatted%7D+bytes+of+6+KiB%7D%7D&pluralize_on=bytes
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "{formatted} byte of 6 KiB"
 msgid_plural "{formatted} bytes of 6 KiB"
 msgstr[0] "{formatted} byte of 6 KiB"
@@ -1091,7 +1091,7 @@ msgstr "Add Server"
 msgid "Add summary instructions (optional)"
 msgstr "Add summary instructions (optional)"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Add things you want your agent to remember."
 msgstr "Add things you want your agent to remember."
 
@@ -1162,7 +1162,6 @@ msgstr "Adding…"
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
-#: src/layout/sidebar/nav-toggle.tsx
 msgid "Admin"
 msgstr "Admin"
 
@@ -1181,6 +1180,10 @@ msgstr "Admin API key revoked"
 #: admin/screens/members/member-rules.ts
 #~ msgid "Admin comes from a group. Change the group to take it away."
 #~ msgstr "Admin comes from a group. Change the group to take it away."
+
+#: src/components/sidebar-footer.tsx
+msgid "Admin console"
+msgstr "Admin console"
 
 #: admin/components/role-mapping-control.tsx
 #: admin/screens/groups/group-form-panel.tsx
@@ -1250,7 +1253,7 @@ msgstr "Agent updated"
 
 #: admin/admin-sidebar.tsx
 #: admin/screens/agents/agents-page.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/sidebar/chat-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
 #: src/search/palette/entity-meta.ts
 msgid "Agents"
@@ -1279,7 +1282,6 @@ msgstr "AI that <0>you</0> control."
 msgid "AI usage limit reached"
 msgstr "AI usage limit reached"
 
-#: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 msgid "All agents"
 msgstr "All agents"
@@ -1292,6 +1294,10 @@ msgstr "All agents"
 #: src/projects/index.tsx
 #~ msgid "All projects"
 #~ msgstr "All projects"
+
+#: src/layout/settings-modal/settings-modal.tsx
+msgid "All settings"
+msgstr "All settings"
 
 #: src/components/chat/chat-skills-bar.tsx
 msgid "All skills are pinned"
@@ -1521,7 +1527,7 @@ msgstr "App Version"
 
 #: admin/screens/members/invitation-apply-dialog.tsx
 #: admin/screens/members/member-actions.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Apply"
 msgstr "Apply"
 
@@ -1738,6 +1744,14 @@ msgstr "Available tools:"
 msgid "Back"
 msgstr "Back"
 
+#: src/layout/sidebar/section-sidebar.tsx
+msgid "Back to {appName}"
+msgstr "Back to {appName}"
+
+#: src/components/detail-panel.tsx
+msgid "Back to {backLabel}"
+msgstr "Back to {backLabel}"
+
 #: src/components/account-deleted.tsx
 #: src/components/device-revoked.tsx
 #: src/components/not-found.tsx
@@ -1763,6 +1777,10 @@ msgstr "Base URL"
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Bearer token or API key"
 msgstr "Bearer token or API key"
+
+#: src/settings/memory/index.tsx
+msgid "Behavior"
+msgstr "Behavior"
 
 #: admin/screens/members/member-actions.tsx
 msgid "Block"
@@ -1855,8 +1873,7 @@ msgstr "Built-in · Everyone"
 msgid "Built-in {builtInAgentName} agent"
 msgstr "Built-in {builtInAgentName} agent"
 
-#: src/components/create-item/context.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Built-in memory"
 msgstr "Built-in memory"
 
@@ -1947,7 +1964,7 @@ msgstr "Can't reach the admin server. Connect to your organization's private net
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/data-transfer/import-confirm-step.tsx
 #: src/settings/encryption/passkey-section.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
 #: src/skills/dependents-dialog.tsx
@@ -2005,7 +2022,7 @@ msgstr "Changes"
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr "Changes were saved, but reconnecting failed. Please retry."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Characters like angle brackets take extra space."
 msgstr "Characters like angle brackets take extra space."
 
@@ -2037,7 +2054,6 @@ msgstr "Chat name"
 msgid "ChatGPT sign-in is available in the desktop app. You can use an OpenAI API key here."
 msgstr "ChatGPT sign-in is available in the desktop app. You can use an OpenAI API key here."
 
-#: src/layout/sidebar/nav-toggle.tsx
 #: src/search/palette/entity-meta.ts
 #: src/settings/data-transfer/conversation-import-summary.tsx
 #: src/settings/data-transfer/import-done-step.tsx
@@ -2415,6 +2431,10 @@ msgstr "Close navigation"
 msgid "Close reorder"
 msgstr "Close reorder"
 
+#: src/layout/settings-modal/settings-modal.tsx
+msgid "Close settings"
+msgstr "Close settings"
+
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Close this window"
 #~ msgstr "Close this window"
@@ -2432,8 +2452,8 @@ msgstr "Closed to enrollment"
 #~ msgstr "Cloud (Waitlist)"
 
 #: src/components/sidebar-footer.tsx
-msgid "Cloud Sync"
-msgstr "Cloud Sync"
+#~ msgid "Cloud Sync"
+#~ msgstr "Cloud Sync"
 
 #: src/components/device-approval.tsx
 msgid "Code"
@@ -2481,7 +2501,7 @@ msgstr "Command Palette"
 msgid "Command result"
 msgstr "Command result"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Compact"
 msgstr "Compact"
 
@@ -2501,12 +2521,12 @@ msgstr "Compacted"
 msgid "Compacting context…"
 msgstr "Compacting context…"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Compacting memory. This can take a few minutes."
 msgstr "Compacting memory. This can take a few minutes."
 
 #: src/components/context-usage/compaction-notice.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Compacting…"
 msgstr "Compacting…"
 
@@ -2844,6 +2864,7 @@ msgstr "Connecting…"
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/model-detail.tsx
+#: src/settings/voice.tsx
 msgid "Connection"
 msgstr "Connection"
 
@@ -2951,10 +2972,11 @@ msgstr "Connection: {connectionLabel}"
 #: admin/screens/audit-log/audit-filter-options.ts
 #: src/components/chat/chat-add-menu.tsx
 #: src/components/settings/agents/agent-detail.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
 #: src/settings/connections/connections-list.tsx
+#: src/settings/connections/index.tsx
 msgid "Connections"
 msgstr "Connections"
 
@@ -3058,12 +3080,12 @@ msgstr "Conversations imported"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Copied"
 msgstr "Copied"
 
 #: src/components/chat/mobile-user-message.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Copy"
 msgstr "Copy"
 
@@ -3705,7 +3727,7 @@ msgstr "Currency"
 msgid "Current credentials keep working until you revoke them."
 msgstr "Current credentials keep working until you revoke them."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Current memory"
 msgstr "Current memory"
 
@@ -3765,6 +3787,14 @@ msgstr "Data"
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
 msgstr "Debug transcript sharing is turned off on this server."
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "debug, developer, flags"
+msgstr "debug, developer, flags"
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "debug, developer, sse, stream"
+msgstr "debug, developer, sse, stream"
 
 #: admin/screens/members/link-review-panel.tsx
 #~ msgid "Decided {decidedAt}"
@@ -4041,9 +4071,14 @@ msgid "Details"
 msgstr "Details"
 
 #: src/components/sidebar-footer.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 msgid "Dev Settings"
 msgstr "Dev Settings"
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "Developer"
+msgstr "Developer"
 
 #: admin/api/audit-action-labels.ts
 msgid "Device"
@@ -4062,17 +4097,15 @@ msgstr "Device fingerprint"
 msgid "Device pairing QR code"
 msgstr "Device pairing QR code"
 
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
 #: src/settings/devices.tsx
 msgid "Devices"
 msgstr "Devices"
 
-#. placeholder {0}: connection.name
 #. placeholder {0}: provider.name
 #: src/settings/connections/connections-list.tsx
-#: src/settings/search/index.tsx
 msgid "Disable {0}"
 msgstr "Disable {0}"
 
@@ -4404,7 +4437,7 @@ msgstr "Edge"
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
 #: src/settings/memory-connections/built-in-memory-card.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -4593,6 +4626,7 @@ msgid "Encryption is set up on this device, but the 24-word recovery phrase was 
 msgstr "Encryption is set up on this device, but the 24-word recovery phrase was not confirmed. Without it you cannot recover your data if you lose access to this device. The previous phrase cannot be shown again — generate a new one now."
 
 #: src/components/settings/agents/agent-detail.tsx
+#: src/settings/voice.tsx
 msgid "Endpoint"
 msgstr "Endpoint"
 
@@ -4765,6 +4799,10 @@ msgstr "Existing account"
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Exit voice mode"
 msgstr "Exit voice mode"
+
+#: src/layout/sidebar/sidebar-header.tsx
+msgid "Expand sidebar"
+msgstr "Expand sidebar"
 
 #: src/components/ui/header.tsx
 msgid "Expand Sidebar"
@@ -5612,6 +5650,10 @@ msgstr "Integration"
 #~ msgid "Integrations"
 #~ msgstr "Integrations"
 
+#: src/layout/settings-modal/settings-sections.ts
+msgid "integrations, mcp, servers, google, microsoft, tools"
+msgstr "integrations, mcp, servers, google, microsoft, tools"
+
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
 msgstr "Invalid code. Please try again."
@@ -6014,6 +6056,10 @@ msgstr "Let agents search and read relevant parts of your other chats when usefu
 #~ msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
 #~ msgstr "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
 
+#: src/settings/search/index.tsx
+msgid "Let agents search the web for current information."
+msgstr "Let agents search the web for current information."
+
 #: admin/screens/agents/agent-policy.tsx
 msgid "Let members connect their own ACP agents."
 msgstr "Let members connect their own ACP agents."
@@ -6115,7 +6161,7 @@ msgid "Loading emoji…"
 msgstr "Loading emoji…"
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Loading memory…"
 msgstr "Loading memory…"
 
@@ -6458,7 +6504,7 @@ msgstr "Membership source removed"
 msgid "Membership source suspended"
 msgstr "Membership source suspended"
 
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/settings/connections/new-connection-picker.tsx
 #: src/settings/memory/index.tsx
 msgid "Memory"
@@ -6476,7 +6522,7 @@ msgstr "Memory changed while you were editing. Copy your changes, cancel, and ed
 #~ msgid "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
 #~ msgstr "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Memory is over the limit."
 msgstr "Memory is over the limit."
 
@@ -6492,11 +6538,11 @@ msgstr "Memory is over the limit."
 #~ msgid "Memory is over the limit. To shorten it, use Edit in Settings → Memory."
 #~ msgstr "Memory is over the limit. To shorten it, use Edit in Settings → Memory."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Memory is over the limit. Use Compact or Edit to shorten it."
 msgstr "Memory is over the limit. Use Compact or Edit to shorten it."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Memory is over the limit. Use Edit to shorten it."
 msgstr "Memory is over the limit. Use Edit to shorten it."
 
@@ -6504,7 +6550,7 @@ msgstr "Memory is over the limit. Use Edit to shorten it."
 msgid "Memory is over the limit. You can shorten it in Settings → Memory."
 msgstr "Memory is over the limit. You can shorten it in Settings → Memory."
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory is too long. Shorten it before saving."
 msgstr "Memory is too long. Shorten it before saving."
@@ -6521,11 +6567,12 @@ msgstr "Memory provider"
 msgid "Memory settings"
 msgstr "Memory settings"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Memory text"
 msgstr "Memory text"
 
 #: src/components/sidebar-footer.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 msgid "Message Simulator"
 msgstr "Message Simulator"
@@ -6610,6 +6657,10 @@ msgstr "Model settings"
 msgid "Model updated"
 msgstr "Model updated"
 
+#: src/layout/settings-modal/settings-sections.ts
+msgid "model, provider, api key, default"
+msgstr "model, provider, api key, default"
+
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Model: {modelName}"
 msgstr "Model: {modelName}"
@@ -6622,7 +6673,7 @@ msgstr "Model: {modelName}. Reasoning effort: {effortName}"
 #: admin/screens/agents/agent-capabilities.tsx
 #: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: admin/screens/org-models/org-models-page.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
 #: src/settings/connections/new-connection-picker.tsx
@@ -6953,12 +7004,12 @@ msgid "No credentials."
 msgstr "No credentials."
 
 #: src/settings/devices.tsx
-#~ msgid "No devices yet"
-#~ msgstr "No devices yet"
+msgid "No devices yet"
+msgstr "No devices yet"
 
 #: src/settings/devices.tsx
-msgid "No devices yet. Sign in with sync to see devices here."
-msgstr "No devices yet. Sign in with sync to see devices here."
+#~ msgid "No devices yet. Sign in with sync to see devices here."
+#~ msgstr "No devices yet. Sign in with sync to see devices here."
 
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "No domains yet"
@@ -7121,7 +7172,7 @@ msgid "No members yet"
 msgstr "No members yet"
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "No memory yet. Click Edit or ask your agent to remember something."
 msgstr "No memory yet. Click Edit or ask your agent to remember something."
 
@@ -7204,6 +7255,10 @@ msgstr "No results found."
 #: src/settings/search/index.tsx
 msgid "No search connections available"
 msgstr "No search connections available"
+
+#: src/layout/settings-modal/settings-nav.tsx
+msgid "No settings match “{query}”."
+msgstr "No settings match “{query}”."
 
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "No sign-in"
@@ -7345,6 +7400,10 @@ msgstr "Nothing completed the handshake at {0}. Check that the app is running, a
 #: src/mini-apps/mini-app-frame.tsx
 #~ msgid "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 #~ msgstr "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
+
+#: src/layout/sidebar/section-sidebar.tsx
+msgid "Nothing matches “{query}”."
+msgstr "Nothing matches “{query}”."
 
 #: src/components/embedded/surface-selection-bar.tsx
 #~ msgid "Nothing to ask about there. Try covering some content."
@@ -8023,7 +8082,7 @@ msgstr "Policy"
 msgid "Policy updated"
 msgstr "Policy updated"
 
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 #: src/settings/preferences.tsx
 msgid "Preferences"
@@ -8112,7 +8171,7 @@ msgstr "Project settings"
 msgid "Projects"
 msgstr "Projects"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Proposed memory"
 msgstr "Proposed memory"
 
@@ -8129,6 +8188,7 @@ msgstr "Provided by your deployment. Its environment variable is no longer read.
 #~ msgstr "Provided by your server"
 
 #: src/settings/models/add-model-form.tsx
+#: src/settings/search/index.tsx
 #: src/settings/voice.tsx
 msgid "Provider"
 msgstr "Provider"
@@ -8394,6 +8454,10 @@ msgstr "Release the claim before removing this domain."
 #: src/components/upgrade-required.tsx
 msgid "Reload"
 msgstr "Reload"
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "remember, facts, notes"
+msgstr "remember, facts, notes"
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Remembers context across a session"
@@ -8806,7 +8870,7 @@ msgstr "Return to Thunderbolt"
 #~ msgid "Review break-glass access"
 #~ msgstr "Review break-glass access"
 
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 msgid "Review compacted memory"
 msgstr "Review compacted memory"
 
@@ -8956,7 +9020,7 @@ msgstr "SAML single sign-on"
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/mini-apps/mini-app-download-prompt.tsx
-#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/memory-document-page.tsx
 #: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Save"
@@ -9183,7 +9247,8 @@ msgid "Sealed agents run only what they came with. Extensible agents can also us
 msgstr "Sealed agents run only what they came with. Extensible agents can also use members' enabled library skills."
 
 #: src/components/ui/page-search.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
+#: src/layout/sidebar/chat-sidebar.tsx
 #: src/layout/sidebar/sidebar-header-actions.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/search-palette.tsx
@@ -9195,6 +9260,10 @@ msgstr "Search"
 #: src/search/palette/search-palette.tsx
 msgid "Search across chats, models, skills, agents, and more"
 msgstr "Search across chats, models, skills, agents, and more"
+
+#: admin/admin-sidebar.tsx
+msgid "Search admin console"
+msgstr "Search admin console"
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/ui/agent-selector/agent-selector.tsx
@@ -9306,9 +9375,9 @@ msgstr "Search provider"
 #~ msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
 #~ msgstr "Search provider changed or was disconnected. Start a new turn to use the current provider."
 
-#: src/settings/connections/provider-connection-detail.tsx
-#~ msgid "Search settings"
-#~ msgstr "Search settings"
+#: src/layout/settings-modal/settings-nav.tsx
+msgid "Search settings"
+msgstr "Search settings"
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Search sign-in methods"
@@ -9588,14 +9657,19 @@ msgstr "Set up sync"
 #~ msgid "Setting up…"
 #~ msgstr "Setting up…"
 
-#: src/layout/sidebar/nav-toggle.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/components/sidebar-footer.tsx
+#: src/layout/settings-modal/settings-modal.tsx
+#: src/layout/settings-modal/settings-nav.tsx
 msgid "Settings"
 msgstr "Settings"
 
+#: src/layout/settings-modal/settings-nav.tsx
+msgid "Settings sections"
+msgstr "Settings sections"
+
 #: src/layout/sidebar/nav-toggle.tsx
-msgid "Settings, action needed"
-msgstr "Settings, action needed"
+#~ msgid "Settings, action needed"
+#~ msgstr "Settings, action needed"
 
 #: src/settings/memory-connections/memory-connection-status.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
@@ -9710,8 +9784,8 @@ msgid "Sidebar"
 msgstr "Sidebar"
 
 #: src/layout/sidebar/nav-toggle.tsx
-msgid "Sidebar sections"
-msgstr "Sidebar sections"
+#~ msgid "Sidebar sections"
+#~ msgstr "Sidebar sections"
 
 #: src/components/signed-out.tsx
 msgid "Sign back in"
@@ -9814,6 +9888,10 @@ msgstr "Sign in with passkey"
 #: src/settings/devices.tsx
 #~ msgid "Sign in with sync to see devices here."
 #~ msgstr "Sign in with sync to see devices here."
+
+#: src/settings/devices.tsx
+msgid "Sign in with sync to see your devices here."
+msgstr "Sign in with sync to see your devices here."
 
 #: src/components/device-approval.tsx
 msgid "Sign in with your {appName} account to approve this CLI request."
@@ -9972,7 +10050,7 @@ msgstr "Skill updated"
 #: admin/screens/agents/agent-capabilities.tsx
 #: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/sidebar/chat-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
 #: src/skills/skills-list.tsx
@@ -10086,6 +10164,10 @@ msgstr "Speaking"
 #: src/settings/voice.tsx
 msgid "Speech-to-text and text-to-speech run in Thunderbolt’s confidential enclave."
 msgstr "Speech-to-text and text-to-speech run in Thunderbolt’s confidential enclave."
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "speech, dictation, audio"
+msgstr "speech, dictation, audio"
 
 #: admin/screens/org-connections/use-org-mcp-server-form.ts
 msgid "SSE servers can't use a key."
@@ -10267,6 +10349,10 @@ msgstr "Sync setup progress"
 #: src/settings/preferences.tsx
 msgid "Sync This Device With Cloud"
 msgstr "Sync This Device With Cloud"
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "sync, devices, approve, revoke, encryption"
+msgstr "sync, devices, approve, revoke, encryption"
 
 #: src/components/sidebar-footer.tsx
 msgid "Synced {relative}"
@@ -10850,6 +10936,10 @@ msgstr "Their other sign-in methods then decide their access."
 #: src/settings/preferences.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "theme, appearance, language, units, time, distance, temperature, currency, location, recovery, passkeys, export, import, delete account, privacy, network"
+msgstr "theme, appearance, language, units, time, distance, temperature, currency, location, recovery, passkeys, export, import, delete account, privacy, network"
 
 #: src/lib/download.ts
 msgid "There is not enough free space on this device."
@@ -12358,7 +12448,7 @@ msgstr "Violent rain showers"
 msgid "Visibility"
 msgstr "Visibility"
 
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 #: src/search/commands/navigation.ts
 #: src/settings/voice.tsx
 msgid "Voice"
@@ -12496,6 +12586,10 @@ msgstr "We'll send a sign-in code to your email address."
 msgid "Weather data provided by Open-Meteo.com"
 msgstr "Weather data provided by Open-Meteo.com"
 
+#: src/settings/search/index.tsx
+msgid "Web search"
+msgstr "Web search"
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Web search is disabled in this Otari workspace."
 msgstr "Web search is disabled in this Otari workspace."
@@ -12507,6 +12601,10 @@ msgstr "Web search isn’t set up in this Otari workspace."
 #: admin/screens/org-connections/org-connections-page.tsx
 msgid "Web search stops."
 msgstr "Web search stops."
+
+#: src/layout/settings-modal/settings-sections.ts
+msgid "web search, browse, provider"
+msgstr "web search, browse, provider"
 
 #: src/integrations/standalone-search/api.ts
 #~ msgid "Web tools can only fetch public HTTP or HTTPS pages without embedded credentials."
@@ -12532,7 +12630,7 @@ msgstr "Welcome, {displayName}!"
 msgid "Welcome!"
 msgstr "Welcome!"
 
-#: src/layout/sidebar/settings-sidebar.tsx
+#: src/layout/settings-modal/settings-sections.ts
 msgid "What agents use"
 msgstr "What agents use"
 
@@ -12653,6 +12751,7 @@ msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws or paste an iroh ticket"
 
 #: src/components/context-usage/retained-context-message.tsx
+#: src/layout/settings-modal/settings-sections.ts
 msgid "You"
 msgstr "You"
 
@@ -13045,6 +13144,10 @@ msgstr "Your phrase was created before a security update. Replace it so recovery
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Your phrase was created before a security update. This device isn't approved yet, so it can't create a new one. Open Thunderbolt on an approved device and update it there."
 msgstr "Your phrase was created before a security update. This device isn't approved yet, so it can't create a new one. Open Thunderbolt on an approved device and update it there."
+
+#: src/layout/settings-modal/settings-modal.tsx
+msgid "Your preferences and the resources agents use."
+msgstr "Your preferences and the resources agents use."
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Your private AI assistant"

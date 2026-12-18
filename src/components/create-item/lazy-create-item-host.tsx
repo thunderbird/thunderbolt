@@ -6,6 +6,7 @@ import { lazy, Suspense, useRef } from 'react'
 import { useLocation } from 'react-router'
 
 import { useCreateItem } from './context'
+import { resumesConnectionOAuthInPlace } from '@/lib/oauth-return-route'
 
 const CreateItemHost = lazy(() => import('./create-item-host').then((module) => ({ default: module.CreateItemHost })))
 
@@ -19,7 +20,7 @@ export const LazyCreateItemHost = () => {
   const location = useLocation()
   const hasOpenedRef = useRef(false)
 
-  const returningToAside = location.state?.connectionOAuthReturn && location.pathname !== '/settings/connections'
+  const returningToAside = location.state?.connectionOAuthReturn && !resumesConnectionOAuthInPlace(location.pathname)
   if (request || returningToAside) {
     hasOpenedRef.current = true
   }

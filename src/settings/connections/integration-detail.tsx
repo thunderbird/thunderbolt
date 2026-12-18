@@ -124,8 +124,7 @@ export const IntegrationDetail = ({
               <ul className="flex flex-col gap-1">
                 {integration.productErrors.map(({ title, message }) => (
                   <li key={title}>
-                    <Trans>{title} could not connect.</Trans>{' '}
-                    <span className="break-words text-[length:var(--font-size-xs)]">{message}</span>
+                    <Trans>{title} could not connect.</Trans> <span className="break-words text-xs">{message}</span>
                   </li>
                 ))}
               </ul>
@@ -144,7 +143,7 @@ export const IntegrationDetail = ({
       <div className="flex flex-col gap-2">
         <AvailableTools tools={tools} />
         {!integration.isConnected && (
-          <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             <Trans>Connect your account to make these tools available to agents.</Trans>
           </p>
         )}

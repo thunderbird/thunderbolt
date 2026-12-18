@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from './test'
 import { importBackup } from './import-backup'
-import { loginViaEmailCode } from './helpers'
+import { collectPageErrors, loginViaEmailCode } from './helpers'
 
 /** Import an isolated connection whose catalog is fulfilled locally, without provider credentials. */
 const prepareCatalog = async (page: Page, count: number, savedCount = 0) => {
@@ -71,7 +71,8 @@ for (const viewport of [
           await page.getByRole('button', { name: 'New Model', exact: true }).click()
         }
         const connection = page.getByRole('combobox', { name: 'Connection', exact: true })
-        if (viewport.width >= 768) {
+        // Only chat's quick-create uses the side panel; Settings opens the form as a page.
+        if (entry === 'chat' && viewport.width >= 768) {
           // Native macOS vibrancy must not make a panel reveal the chat beneath it.
           await page.evaluate(() => document.documentElement.classList.add('mac-vibrancy'))
           const surface = page.locator('aside[data-slot="slide-in-panel"] .bg-panel')
@@ -176,3 +177,127 @@ for (const viewport of [
     })
   })
 }
+
+// Chat's Add Model is a quick-create panel: its host and body load lazily the first time.
+test('cold and warm quick-create panels animate continuously through opening, closing, and reopening', async ({
+  page,
+}, testInfo) => {
+  const errors = collectPageErrors(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const requested = new Set<string>()
+  const hostGate = Promise.withResolvers<void>()
+  const panelGate = Promise.withResolvers<void>()
+  await page.route(/\/create-item-host[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
+    requested.add('host')
+    await hostGate.promise
+    await route.continue()
+  })
+  await page.route(/\/create-model-panel[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
+    requested.add('panel')
+    await panelGate.promise
+    await route.continue()
+  })
+  try {
+    await loginViaEmailCode(page)
+    await page.goto('/chats/new')
+    const openAddModel = async () => {
+      await page.getByTestId('model-selector-trigger').click()
+      await page.getByRole('button', { name: 'Add Model', exact: true }).click()
+    }
+    const surface = page.locator('aside[data-slot="slide-in-panel"]')
+    const panelBody = surface.getByRole('combobox', { name: 'Connection', exact: true })
+    const trace = await page.evaluateHandle(() => {
+      const elements: Element[] = []
+      const state = {
+        running: true,
+        phase: 'cold',
+        samples: [] as { phase: string; width: number; identity: number }[],
+      }
+      const sample = () => {
+        if (!state.running) {
+          return
+        }
+        const element = document.querySelector('aside[data-slot="slide-in-panel"]')
+        if (element) {
+          if (!elements.includes(element)) {
+            elements.push(element)
+          }
+          state.samples.push({
+            phase: state.phase,
+            width: element.getBoundingClientRect().width,
+            identity: elements.indexOf(element),
+          })
+        }
+        requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+      return state
+    })
+    // Let the provider's opening frames elapse while each lazy layer is still blocked.
+    const advancePaints = () =>
+      page.evaluate(async () => {
+        for (const frame of [0, 1, 2, 3]) {
+          await new Promise<number>((resolve) => requestAnimationFrame(() => resolve(frame)))
+        }
+      })
+    const waitForMotion = () =>
+      expect
+        .poll(() =>
+          surface.evaluate(
+            (element) => element.getAnimations().filter((animation) => animation.playState === 'running').length,
+          ),
+        )
+        .toBe(0)
+    await openAddModel()
+    await expect.poll(() => requested.has('host')).toBe(true)
+    await advancePaints()
+    await expect(surface).toHaveCount(0)
+    hostGate.resolve()
+    await expect.poll(() => requested.has('panel')).toBe(true)
+    await advancePaints()
+    await expect(surface).toHaveCount(0)
+    panelGate.resolve()
+    await expect(panelBody).toBeVisible()
+    await waitForMotion()
+    const fullWidth = (await surface.boundingBox())!.width
+    await trace.evaluate((state) => {
+      state.phase = 'closing'
+    })
+    await surface.getByRole('button', { name: 'Close details', exact: true }).click()
+    await expect(surface).toHaveCount(0)
+    await trace.evaluate((state) => {
+      state.phase = 'warm'
+    })
+    await openAddModel()
+    await expect(panelBody).toBeVisible()
+    await waitForMotion()
+    const samples = await trace.evaluate((state) => {
+      state.running = false
+      return state.samples
+    })
+    await testInfo.attach('quick-create-motion.json', {
+      body: JSON.stringify(samples),
+      contentType: 'application/json',
+    })
+    for (const phase of ['cold', 'warm', 'closing']) {
+      const frames = samples.filter((sample) => sample.phase === phase)
+      expect(new Set(frames.map((sample) => sample.identity)).size).toBe(1)
+      expect(frames.filter(({ width }) => width > 1 && width < fullWidth - 1).length).toBeGreaterThanOrEqual(2)
+      for (const [index, frame] of frames.entries()) {
+        const previous = frames[index - 1]
+        if (!previous) {
+          continue
+        }
+        if (phase === 'closing') {
+          expect(frame.width).toBeLessThanOrEqual(previous.width + 1)
+        } else {
+          expect(frame.width).toBeGreaterThanOrEqual(previous.width - 1)
+        }
+      }
+    }
+    expect(errors).toEqual([])
+  } finally {
+    hostGate.resolve()
+    panelGate.resolve()
+  }
+})

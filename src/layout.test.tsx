@@ -17,7 +17,12 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { SettingsLocationProvider, useSettingsLocations } from '@/layout/settings-modal'
 import Layout from './layout'
+
+const WithSettingsLocations = ({ children }: { children: ReactNode }) => (
+  <SettingsLocationProvider value={useSettingsLocations()}>{children}</SettingsLocationProvider>
+)
 
 describe('Layout sidebar preference', () => {
   const clients: QueryClient[] = []
@@ -58,11 +63,13 @@ describe('Layout sidebar preference', () => {
       </QueryClientProvider>
     )
     const { container, triggerChange } = renderWithReactivity(
-      <Routes>
-        <Route path="/" element={<Layout initialSidebarOpen={false} />}>
-          <Route index element={<p>Chat content</p>} />
-        </Route>
-      </Routes>,
+      <WithSettingsLocations>
+        <Routes>
+          <Route path="/" element={<Layout initialSidebarOpen={false} />}>
+            <Route index element={<p>Chat content</p>} />
+          </Route>
+        </Routes>
+      </WithSettingsLocations>,
       { wrapper: Wrapper, tables: ['settings'] },
     )
     const sidebar = () => container.querySelector('[data-state][data-collapsible]')

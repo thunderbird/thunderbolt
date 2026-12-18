@@ -83,7 +83,7 @@ export const searchEntities: SearchEntityConfig[] = [
     bodyFields: ['description', 'instruction', 'name'],
     parentIdField: null,
     icon: Zap,
-    route: () => '/settings/skills',
+    route: () => '/skills',
   },
   {
     type: 'agent',
@@ -92,7 +92,7 @@ export const searchEntities: SearchEntityConfig[] = [
     bodyFields: ['description'],
     parentIdField: null,
     icon: Bot,
-    route: () => '/settings/agents',
+    route: () => '/agents',
   },
   {
     type: 'mcp',
@@ -132,9 +132,12 @@ export const searchEntities: SearchEntityConfig[] = [
   },
 ]
 
-/** Whether a route belongs to a section minimal mode hides: Settings or Projects. */
+const minimalModeHiddenSections = ['/projects', '/agents', '/skills']
+
+/** Whether a route belongs to a section minimal mode hides: Settings, Projects, Agents or Skills. */
 export const isMinimalModeHiddenPath = (path: string): boolean =>
-  path.startsWith('/settings/') || path === '/projects' || path.startsWith('/projects/')
+  path.startsWith('/settings/') ||
+  minimalModeHiddenSections.some((section) => path === section || path.startsWith(`${section}/`))
 
 /** Entity types whose result route minimal mode hides (see {@link isMinimalModeHiddenPath}). */
 export const minimalModeHiddenEntityTypes: ReadonlySet<SearchEntityType> = new Set(

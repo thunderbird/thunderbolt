@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { testAcpConnection } from '@/acp'
 import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 import { useChatStore } from '@/chats/chat-store'
-import { DetailPanelSurface } from '@/components/detail-panel'
+import { DetailPanelSurface, ListDetailLayout } from '@/components/detail-panel'
 import { AgentDetail } from '@/components/settings/agents/agent-detail'
 import { AgentList } from '@/components/settings/agents/agent-list'
 import { CreateAgentDetailPanel } from '@/components/settings/agents/create-agent-detail-panel'
@@ -119,13 +119,13 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
   }
 
   return (
-    <div className="relative flex h-full">
-      <div className="min-w-0 flex-1 overflow-hidden">
-        {/* The pane's md:min-w keeps the rows readable when the detail panel
-            is open on a narrow window: the list stops shrinking and slides
-            under the panel (the column's overflow-hidden clips it at the
-            panel edge). */}
-        <SettingsListPane className="gap-6">
+    <ListDetailLayout
+      list={
+        // The pane's md:min-w keeps the rows readable when the detail panel
+        // is open on a narrow window: the list stops shrinking and slides
+        // under the panel (the column's overflow-hidden clips it at the
+        // panel edge).
+        <SettingsListPane>
           <PageHeader title={t`Agents`}>
             {allowCustomAgents && <PageCreateAction label={t`New Agent`} onClick={openAddPanel} />}
           </PageHeader>
@@ -151,12 +151,12 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
             />
           </SettingsListBody>
         </SettingsListPane>
-      </div>
-
+      }
+    >
       <DetailPanelSurface open={panelOpen} onClose={closePanel}>
         {renderPanel()}
       </DetailPanelSurface>
-    </div>
+    </ListDetailLayout>
   )
 }
 

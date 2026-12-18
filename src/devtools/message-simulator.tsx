@@ -5,7 +5,17 @@
 import { createMockToolSet, createSimulatedFetch, parseEnhancedSseFile, parseSseLog } from '@/ai/streaming/util'
 import { AssistantMessage } from '@/components/chat/assistant-message'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
+import {
+  SettingRow,
+  SettingsGroup,
+  SettingsPageShell,
+  SettingsSection,
+  SettingsSections,
+  settingsRowBoxClass,
+  settingsRowDescriptionClass,
+} from '@/components/settings/settings-list'
+import { cn } from '@/lib/utils'
 import { Combobox } from '@/components/ui/combobox'
 import { Textarea } from '@/components/ui/textarea'
 import { useSettings } from '@/hooks/use-settings'
@@ -185,54 +195,37 @@ const SimulatorChat = ({ sseContent, onStop, stopRef }: SimulatorChatProps) => {
   // Expose the stop function to parent via ref
   stopRef.current = handleStop
 
+  const assistantMessages = messages.filter((msg) => msg.role === 'assistant')
+
   return (
     <>
-      {/* Bottom Grid: Chat Output and JSON Debug */}
       {messages.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Simulated Chat Output */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Simulated Chat Output</CardTitle>
-              <CardDescription>This shows the UIMessage as it's being built from the SSE log.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="border rounded-md p-4">
-                {messages
-                  .filter((msg) => msg.role === 'assistant')
-                  .map((message) => (
-                    <AssistantMessage
-                      key={message.id}
-                      message={message as any}
-                      isStreaming={isLoading && messages[messages.length - 1]?.id === message.id}
-                    />
-                  ))}
-                {messages.filter((msg) => msg.role === 'assistant').length === 0 && (
-                  <div className="text-muted-foreground">No assistant response yet...</div>
+        <>
+          <SettingsSection title="Output">
+            <SettingsGroup>
+              <div className={settingsRowBoxClass}>
+                {assistantMessages.map((message) => (
+                  <AssistantMessage
+                    key={message.id}
+                    message={message as any}
+                    isStreaming={isLoading && messages[messages.length - 1]?.id === message.id}
+                  />
+                ))}
+                {assistantMessages.length === 0 && (
+                  <p className={settingsRowDescriptionClass}>No assistant response yet...</p>
                 )}
               </div>
-            </CardContent>
-          </Card>
+            </SettingsGroup>
+          </SettingsSection>
 
-          {/* Real-time JSON Debug */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Parsed Message (Real-time)</CardTitle>
-              <CardDescription>JSON structure updates in real-time as the SSE log is processed.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <pre className="p-3 bg-muted rounded-md text-xs whitespace-pre-wrap word-break-all min-h-[200px] max-h-[400px] overflow-y-auto">
-                {messages.length > 0
-                  ? JSON.stringify(
-                      messages.filter((msg) => msg.role === 'assistant'),
-                      null,
-                      2,
-                    )
-                  : 'No message data yet...'}
+          <SettingsSection title="Parsed message">
+            <SettingsGroup>
+              <pre className="max-h-[400px] min-h-[200px] overflow-y-auto whitespace-pre-wrap break-all px-5 py-4 font-mono text-xs">
+                {JSON.stringify(assistantMessages, null, 2)}
               </pre>
-            </CardContent>
-          </Card>
-        </div>
+            </SettingsGroup>
+          </SettingsSection>
+        </>
       )}
     </>
   )
@@ -306,26 +299,17 @@ const SimulatorContent = () => {
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-auto pt-[var(--header-inset)]">
-        <div className="flex flex-col gap-6 p-6 w-full">
-          <div>
-            <h1 className="text-3xl font-bold">Message Simulator</h1>
-          </div>
-
-          {/* SSE Log Input Section - Full Width */}
-          <Card>
-            <CardHeader>
-              <CardTitle>SSE Log Input</CardTitle>
-              <CardDescription>
-                You can select a predefined SSE log or paste your own SSE log here to recreate the message streaming
-                process.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* SSE Log Selection Combobox */}
-              <div className="flex flex-col space-y-2">
-                <label className="text-sm font-medium">Select SSE Log:</label>
+    <SettingsPageShell>
+      <PageHeader title="Message Simulator" />
+      <SettingsSections>
+        <SettingsSection title="SSE log">
+          <SettingsGroup>
+            <SettingRow
+              label="Scenario"
+              description="Replay a recorded log, or paste your own below, through the real streamText pipeline."
+              wide
+            >
+              <div className="w-full">
                 <Combobox
                   items={sseComboboxItems}
                   value={selectedSse || undefined}
@@ -336,86 +320,64 @@ const SimulatorContent = () => {
                   disabled={isRunning}
                 />
               </div>
+            </SettingRow>
 
-              {/* Scenario Metadata */}
-              {Object.keys(metadata).length > 0 && (
-                <div className="rounded-md border p-4 bg-muted/50">
-                  <h4 className="font-medium mb-3">Scenario Properties</h4>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-                    {(metadata as any).description && (
-                      <>
-                        <dt className="font-medium text-muted-foreground">Description:</dt>
-                        <dd className="text-foreground">{(metadata as any).description}</dd>
-                      </>
-                    )}
-                    {typeof (metadata as any).start_with_reasoning === 'boolean' && (
-                      <>
-                        <dt className="font-medium text-muted-foreground">Start with Reasoning:</dt>
-                        <dd className="text-foreground">{(metadata as any).start_with_reasoning ? 'Yes' : 'No'}</dd>
-                      </>
-                    )}
-                    {typeof (metadata as any).responsesCount === 'number' && (
-                      <>
-                        <dt className="font-medium text-muted-foreground">Steps:</dt>
-                        <dd className="text-foreground">{(metadata as any).responsesCount}</dd>
-                      </>
-                    )}
-                  </dl>
-                </div>
-              )}
+            {Object.keys(metadata).length > 0 && (
+              <dl className={cn('grid grid-cols-[auto_1fr] content-center gap-x-6 gap-y-2', settingsRowBoxClass)}>
+                {(metadata as any).description && (
+                  <>
+                    <dt className={settingsRowDescriptionClass}>Description</dt>
+                    <dd className="text-sm">{(metadata as any).description}</dd>
+                  </>
+                )}
+                {typeof (metadata as any).start_with_reasoning === 'boolean' && (
+                  <>
+                    <dt className={settingsRowDescriptionClass}>Starts with reasoning</dt>
+                    <dd className="text-sm">{(metadata as any).start_with_reasoning ? 'Yes' : 'No'}</dd>
+                  </>
+                )}
+                {typeof (metadata as any).responsesCount === 'number' && (
+                  <>
+                    <dt className={settingsRowDescriptionClass}>Steps</dt>
+                    <dd className="text-sm">{(metadata as any).responsesCount}</dd>
+                  </>
+                )}
+              </dl>
+            )}
 
+            <div className={cn('flex flex-col gap-3', settingsRowBoxClass)}>
               <Textarea
                 placeholder="SSE content will be processed by the actual streamText function..."
                 value={sseContent}
                 onChange={(e) => setSseContent(e.target.value)}
-                className="min-h-[200px] font-mono text-xs rounded-lg"
+                className="max-h-72 min-h-[200px] overflow-y-auto font-mono text-xs"
+                aria-label="SSE log"
                 disabled={isRunning}
               />
-
-              <div className="flex gap-2">
-                <Button
-                  onClick={isRunning ? stopSimulation : startSimulation}
-                  disabled={!sseContent.trim()}
-                  className="flex items-center gap-2"
-                >
-                  {isRunning ? (
-                    <>
-                      <Square size={16} />
-                      Stop
-                    </>
-                  ) : (
-                    <>
-                      <Play size={16} />
-                      Run
-                    </>
-                  )}
-                </Button>
-
-                <Button
-                  onClick={resetSimulation}
-                  variant="outline"
-                  className="flex items-center gap-2"
-                  disabled={isRunning}
-                >
-                  <RotateCcw size={16} />
+              <div className="flex justify-end gap-2">
+                <Button onClick={resetSimulation} variant="outline" disabled={isRunning}>
+                  <RotateCcw />
                   Clear
                 </Button>
+                <Button onClick={isRunning ? stopSimulation : startSimulation} disabled={!sseContent.trim()}>
+                  {isRunning ? <Square /> : <Play />}
+                  {isRunning ? 'Stop' : 'Run'}
+                </Button>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </SettingsGroup>
+        </SettingsSection>
 
-          {/* Simulation Output */}
-          {simulationKey && (
-            <SimulatorChat
-              key={simulationKey}
-              sseContent={sseContent}
-              onStop={onSimulationFinished}
-              stopRef={stopFunctionRef}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+        {simulationKey && (
+          <SimulatorChat
+            key={simulationKey}
+            sseContent={sseContent}
+            onStop={onSimulationFinished}
+            stopRef={stopFunctionRef}
+          />
+        )}
+      </SettingsSections>
+    </SettingsPageShell>
   )
 }
 

@@ -7,6 +7,7 @@ import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useReducer } from 'react'
+import { useParams } from 'react-router'
 import { useLingui } from '@lingui/react/macro'
 
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
@@ -17,9 +18,14 @@ import { useChatStore } from '@/chats/chat-store'
 import { useConfigStore } from '@/api/config-store'
 import type { EditModelSubmission } from './edit-model-form'
 import { initialModelsPageState, modelsPageReducer, type ModelPanel, type ModelsPageAction } from './page-state'
+import { modelPanelPath, parseModelPanel } from './model-paths'
+import { useSettingsItemNavigation } from '@/layout/settings-modal'
 import { modelRequiresServer } from './model-policy'
 
-/** Owns saved-model selection and mutations; each aside owns its form state. */
+/**
+ * Owns saved-model selection and mutations; each item page owns its form state. The open item page
+ * is the URL (`/settings/models/new`, `/:id`, `/:id/edit`), read from the `models/*` route's splat.
+ */
 export const useModelsPageState = () => {
   const { t } = useLingui()
   const db = useDatabase()
@@ -27,7 +33,9 @@ export const useModelsPageState = () => {
   const localProviders = useLocalProviders()
   const editing = useAsyncAttempt()
   const [state, dispatch] = useReducer(modelsPageReducer, initialModelsPageState)
-  const { panel, deleteConfirmId, mutationError } = state
+  const { deleteConfirmId, mutationError } = state
+  const goToItem = useSettingsItemNavigation()
+  const panel = parseModelPanel(useParams()['*'] ?? '')
   const isAddPanelOpen = panel?.kind === 'add'
   const activeModelId = panel?.kind === 'detail' || panel?.kind === 'edit' ? panel.modelId : null
   const { data: allModels = [] } = useQuery({
@@ -65,6 +73,9 @@ export const useModelsPageState = () => {
     onSuccess: async (_result, modelId) => {
       await refreshModels()
       dispatch({ type: 'DELETE_COMPLETED', modelId })
+      if (activeModelId === modelId) {
+        changePanel(null)
+      }
     },
     onError: (_error, modelId) =>
       reportFailure({ type: 'MUTATION_FAILED', error: t`Failed to delete the model.`, expectedDeleteId: modelId }),
@@ -92,21 +103,13 @@ export const useModelsPageState = () => {
     onError: failMutation(t`Failed to reset the model.`),
   })
 
-  const openAddPanel = () => {
-    editing.cancel()
-    dispatch({ type: 'PANEL_CHANGED', panel: { kind: 'add' } })
-  }
   const changePanel = (nextPanel: ModelPanel) => {
     editing.cancel()
-    dispatch({ type: 'PANEL_CHANGED', panel: nextPanel })
+    clearMutationError()
+    goToItem(modelPanelPath(nextPanel))
   }
-  const closePanel = () => {
-    editing.cancel()
-    dispatch({
-      type: 'PANEL_CHANGED',
-      panel: panel?.kind === 'edit' ? { kind: 'detail', modelId: panel.modelId } : null,
-    })
-  }
+  const openAddPanel = () => changePanel({ kind: 'add' })
+  const closePanel = () => changePanel(panel?.kind === 'edit' ? { kind: 'detail', modelId: panel.modelId } : null)
 
   /** A model whose connection is unusable here can't be turned on; open its detail, which shows the connection. */
   const toggleModel = (id: string, enabled: boolean) => {

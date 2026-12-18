@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import type { ReactNode } from 'react'
-import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
+import { CreateItemProvider } from '@/components/create-item/context'
 import { createMcpServer } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -51,10 +51,6 @@ const LiveCount = () => {
   const { servers } = useMCP()
   return <p>{servers.filter((server) => server.isConnected).length} live clients</p>
 }
-const Selection = () => {
-  const { request } = useCreateItem()
-  return <output aria-label="Selected connection">{JSON.stringify(request)}</output>
-}
 
 test('lists shared MCP records alongside built-in and allows choosing or managing a provider', async () => {
   await createMcpServer(getDb(), {
@@ -72,20 +68,21 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
     enabled: 1,
   })
   const select = mock(() => {})
+  const add = mock(() => {})
+  const manage = mock((_mcpServerId: string) => {})
   renderWithReactivity(
-    <>
-      <MemoryConnections
-        selectedProvider="builtin"
-        onSelect={select}
-        builtinMemory={{
-          content: 'Keep the saved preview',
-          isLoading: false,
-          onView: mock(() => {}),
-          onEdit: mock(() => {}),
-        }}
-      />
-      <Selection />
-    </>,
+    <MemoryConnections
+      selectedProvider="builtin"
+      onSelect={select}
+      onAdd={add}
+      onManage={manage}
+      builtinMemory={{
+        content: 'Keep the saved preview',
+        isLoading: false,
+        onView: mock(() => {}),
+        onEdit: mock(() => {}),
+      }}
+    />,
     { tables: ['mcp_servers'], wrapper: Wrapper },
   )
   await waitForElement(() => screen.queryByText('Shared work notes'))
@@ -99,13 +96,13 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   )
   expect(screen.queryByText('No connections yet.')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Manage Shared work notes' }))
-  expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"mcpServerId":"memory-one"')
-  const add = screen.getByRole('button', { name: 'Add connection' })
-  expect(add).toBeEnabled()
-  expect(add.textContent).toBe('')
-  expect(add).toHaveAttribute('title', 'Add connection')
-  fireEvent.click(add)
-  expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"memoryOnly":true')
+  expect(manage).toHaveBeenCalledWith('memory-one')
+  const addButton = screen.getByRole('button', { name: 'Add connection' })
+  expect(addButton).toBeEnabled()
+  expect(addButton.textContent).toBe('')
+  expect(addButton).toHaveAttribute('title', 'Add connection')
+  fireEvent.click(addButton)
+  expect(add).toHaveBeenCalledTimes(1)
 })
 
 test('shows one card per address with the connection the chat uses for it', async () => {
@@ -129,12 +126,18 @@ test('shows one card per address with the connection the chat uses for it', asyn
   const older: MCPClient = { tools: async () => ({}), close: () => {} }
   bindMcpClientEndpoint(older, 'https://api.hindsight.vectorize.io/mcp/pre-edit/')
   const newer: MCPClient = { tools: async () => ({}), close: () => {} }
+  const manageNewer = mock((_mcpServerId: string) => {})
   renderWithReactivity(
     <>
       <McpSync />
       <LiveCount />
-      <MemoryConnections selectedProvider={`mcp:${url}`} onSelect={() => {}} builtinMemory={builtinMemory} />
-      <Selection />
+      <MemoryConnections
+        selectedProvider={`mcp:${url}`}
+        onSelect={() => {}}
+        builtinMemory={builtinMemory}
+        onAdd={() => {}}
+        onManage={manageNewer}
+      />
     </>,
     {
       tables: ['mcp_servers'],
@@ -147,9 +150,9 @@ test('shows one card per address with the connection the chat uses for it', asyn
   expect(screen.getByRole('radio', { name: 'Newer notes' })).toBeChecked()
   expect(screen.queryByText('Older notes')).toBeNull()
   expect(screen.getByText('Unset notes').closest('label')).toHaveTextContent('Disabled')
-  expect(screen.getAllByRole('status')).toEqual([screen.getByLabelText('Selected connection')])
+  expect(screen.queryByRole('status')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Manage Newer notes' }))
-  expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"mcpServerId":"newer"')
+  expect(manageNewer).toHaveBeenCalledWith('newer')
   const live = getDialedMcpClients([
     { id: 'older', url: url.replace(/\/$/, ''), client: older },
     { id: 'newer', url, client: newer },
@@ -170,6 +173,8 @@ test('reports a provider chosen on another device that has no connection here', 
       selectedProvider="mcp:https://api.hindsight.vectorize.io/mcp/work-notes/"
       onSelect={() => {}}
       builtinMemory={builtinMemory}
+      onAdd={() => {}}
+      onManage={() => {}}
     />,
     { tables: ['mcp_servers'], wrapper: Wrapper },
   )
@@ -194,6 +199,8 @@ test.each([
       selectedProvider="mcp:https://mcp.mem0.ai/mcp"
       onSelect={select}
       builtinMemory={builtinMemory}
+      onAdd={() => {}}
+      onManage={() => {}}
     />,
     { tables: ['mcp_servers'], wrapper: Wrapper },
   )
@@ -219,6 +226,8 @@ test('shows a connection saved without the trailing slash as the selected provid
       selectedProvider="mcp:https://mcp.mem0.ai/mcp/"
       onSelect={() => {}}
       builtinMemory={builtinMemory}
+      onAdd={() => {}}
+      onManage={() => {}}
     />,
     { tables: ['mcp_servers'], wrapper: Wrapper },
   )

@@ -35,7 +35,7 @@ for (const viewport of [
           ],
         },
       })
-      await page.goto('/settings/agents')
+      await page.goto('/agents')
       await page.getByRole('button', { name: 'Open Imported local agent', exact: true }).click()
       await page.getByLabel('Name', { exact: true }).fill('Renamed imported agent')
       await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -67,7 +67,7 @@ for (const viewport of [
         })
       })
 
-      await page.goto('/settings/agents')
+      await page.goto('/agents')
       const add = page.getByRole('button', { name: 'New Agent', exact: true })
       await expect(add).toBeEnabled()
       await add.click()

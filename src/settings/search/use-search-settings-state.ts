@@ -30,11 +30,27 @@ export const useSearchSettingsState = () => {
     cloudVisible,
     cloud,
     selectedId: selected === 'connection' ? stored.connectionId : selected,
-    toggle: (id: string, enabled: boolean) => {
+    /** Web search is on when the selection resolves to a provider that can search. */
+    isEnabled: selected !== null,
+    /** Something could serve search if it were turned on. */
+    canEnable: cloud || availability.connections.some(canSupplySearch),
+    /** Turning on picks the default order: Thunderbolt, then the first connection that can search. */
+    setEnabled: (enabled: boolean) => {
       if (!enabled) {
         stored.selectSearchProvider('none')
         return
       }
+      if (cloud) {
+        stored.selectSearchProvider('cloud')
+        return
+      }
+      const first = availability.connections.find(canSupplySearch)
+      if (first) {
+        stored.selectSearchConnection(first.id)
+      }
+    },
+    /** Choose a provider, which turns search on; one that can't search yet opens its page instead. */
+    select: (id: string) => {
       if (id === 'cloud' && cloud) {
         stored.selectSearchProvider('cloud')
         return

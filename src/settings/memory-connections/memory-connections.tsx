@@ -7,6 +7,7 @@ import { Plus } from 'lucide-react'
 import { isSelectedMemoryProvider, memoryProviderForUrl } from '@/memory/selection'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 import { Button } from '@/components/ui/button'
+import { settingsGroupClass } from '@/components/settings/settings-list'
 import { MemoryProviderOption } from './memory-provider-option'
 import { BuiltInMemoryCard, type BuiltInMemoryCardContent } from './built-in-memory-card'
 import { useMemoryConnectionsState } from './use-memory-connections-state'
@@ -17,6 +18,10 @@ type MemoryConnectionsProps = {
   onSelect: (id: string) => void
   disabled?: boolean
   builtinMemory: BuiltInMemoryCardContent
+  /** Open the connection picker, limited to memory providers. */
+  onAdd: () => void
+  /** Open a provider's connection. */
+  onManage: (mcpServerId: string) => void
 }
 
 /** One provider owns memory; connections continue to use the shared OAuth setup surface. */
@@ -25,15 +30,17 @@ export const MemoryConnections = ({
   onSelect,
   disabled = false,
   builtinMemory,
+  onAdd,
+  onManage,
 }: MemoryConnectionsProps) => {
   const { t, i18n } = useLingui()
   const state = useMemoryConnectionsState()
   const selectedConnection = state.connections.find(({ url }) => isSelectedMemoryProvider(selectedProvider, url))
   const unavailableNoteId = state.providersUnavailable ? 'memory-providers-unavailable' : undefined
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="memory-provider-heading">
+    <section className="flex flex-col gap-3" aria-labelledby="memory-provider-heading">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="memory-provider-heading" className="text-lg font-semibold">
+        <h2 id="memory-provider-heading" className="text-base font-medium">
           <Trans>Memory provider</Trans>
         </h2>
         <Button
@@ -45,7 +52,7 @@ export const MemoryConnections = ({
           title={t`Add connection`}
           disabled={disabled || state.providersUnavailable}
           aria-describedby={unavailableNoteId}
-          onClick={state.add}
+          onClick={onAdd}
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -59,7 +66,7 @@ export const MemoryConnections = ({
         role="radiogroup"
         aria-labelledby="memory-provider-heading"
         aria-describedby={unavailableNoteId}
-        className="divide-y overflow-hidden rounded-xl border"
+        className={settingsGroupClass}
       >
         <BuiltInMemoryCard
           memory={builtinMemory}
@@ -73,11 +80,11 @@ export const MemoryConnections = ({
             id={memoryProviderForUrl(server.url)}
             name={server.name}
             subtitle={!server.enabled ? t`Disabled` : server.connected ? t`Connected` : t`Not connected`}
-            icon={<MemoryProviderLogo provider={server.providerId} />}
+            icon={<MemoryProviderLogo provider={server.providerId} className="size-5" />}
             selected={isSelectedMemoryProvider(selectedProvider, server.url)}
             disabled={disabled || state.providersUnavailable}
             onSelect={onSelect}
-            onManage={() => state.manage(server.id)}
+            onManage={() => onManage(server.id)}
           />
         ))}
       </div>

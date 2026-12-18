@@ -33,12 +33,12 @@ export const entityActions: Partial<Record<SearchEntityType, EntityActionConfig>
     supports: { create: true, edit: true, remove: true },
   },
   skill: {
-    page: '/settings/skills',
+    page: '/skills',
     stateKey: 'skillsAction',
     supports: { create: true, edit: true, remove: true },
   },
   agent: {
-    page: '/settings/agents',
+    page: '/agents',
     stateKey: 'agentsAction',
     supports: { create: true, edit: true },
   },

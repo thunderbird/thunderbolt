@@ -8,7 +8,6 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
-import { finishDetailPanelClose } from '@/test-utils/detail-panel'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
@@ -251,11 +250,10 @@ describe('ConnectionsPage list', () => {
       await getClock().runAllAsync()
     })
     triggerChange(['provider_connections', 'provider_connection_secrets'])
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
     const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
-    finishDetailPanelClose()
     expect(screen.queryByLabelText('API key')).toBeNull()
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
@@ -285,6 +283,7 @@ describe('ConnectionsPage list', () => {
     })
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 0, connected: true })
     triggerChange(['provider_connections', 'provider_connection_secrets'])
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
     expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))).toHaveAttribute(
       'aria-checked',
       'false',
@@ -344,14 +343,14 @@ describe('ConnectionsPage list', () => {
     renderWithReactivity(<ConnectionsPage />, { wrapper: McpProviderWrapper })
     fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'New Connection' })))
     fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name })))
-    expect(await waitForElement(() => screen.queryByRole('button', { name: 'Go back' }))).toBeVisible()
+    expect(await waitForElement(() => screen.queryByRole('button', { name: 'Back to New Connection' }))).toBeVisible()
     if (name !== 'MCP server') {
       expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to New Connection' }))
     expect(screen.getByRole('heading', { name: 'New Connection' })).toBeVisible()
     expect(await waitForElement(() => screen.queryByRole('button', { name: 'Otari Models and search' }))).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Back to New Connection' })).toBeNull()
   })
 
   it('continues after saving an API key and finishes setup without changing existing-detail navigation', async () => {
@@ -364,13 +363,13 @@ describe('ConnectionsPage list', () => {
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-key' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await waitForElement(() => screen.queryByRole('button', { name: 'Disconnect this device' }))
-    expect(screen.getByRole('button', { name: 'Go back' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Back to New Connection' })).toBeVisible()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     })
     expect(Boolean(screen.queryByRole('button', { name: 'Close details' }))).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Open OpenAI' }))
-    expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Back to New Connection' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
   })
 
@@ -542,14 +541,12 @@ describe('ConnectionsPage list', () => {
       wrapper: McpProviderWrapper,
       tables: ['provider_connections', 'provider_connection_secrets'],
     })
-    const row = await waitForElement(() => screen.queryByRole('button', { name: 'Open Work Exa' }))
-    fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
-    fireEvent.click(screen.getByRole('button', { name: 'MCP server' }))
-    expect(screen.getByRole('heading', { name: 'Add MCP Server' })).toBeVisible()
-    fireEvent.contextMenu(row)
+    fireEvent.contextMenu(await waitForElement(() => screen.queryByRole('button', { name: 'Open Work Exa' })))
     fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Edit' })))
     expect(await waitForElement(() => screen.queryByLabelText('Name'))).toHaveValue('Work Exa')
-    fireEvent.contextMenu(row)
+    // The edit page replaces the list, so the next row action starts from Back.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
+    fireEvent.contextMenu(await waitForElement(() => screen.queryByRole('button', { name: 'Open Work Exa' })))
     fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Remove' })))
     expect(await waitForElement(() => screen.queryByRole('alertdialog'))).toHaveTextContent('Remove Work Exa?')
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ deletedAt: null })
@@ -557,36 +554,35 @@ describe('ConnectionsPage list', () => {
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ deletedAt: null })
   })
 
-  it.each(['Edit', 'Remove'] as const)(
-    'cancels provider authorization when a context menu chooses %s',
-    async (action) => {
-      await saveProviderConnection(getDb(), {
-        provider: 'exa',
-        name: 'Saved search',
-        authMethod: 'api_key',
-        credentials: { apiKey: 'test' },
-      })
-      spyOn(platform, 'isTauri').mockReturnValue(false)
-      const start = spyOn(otariBrowser, 'startOtariBrowserConnection').mockResolvedValue()
-      renderWithReactivity(<ConnectionsPage />, {
-        wrapper: McpProviderWrapper,
-        tables: ['provider_connections', 'provider_connection_secrets'],
-      })
-      const row = await waitForElement(() => screen.queryByRole('button', { name: 'Open Saved search' }))
-      fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Otari Models and search' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-      expect(start).toHaveBeenCalledTimes(1)
-      const signal = start.mock.calls[0][2]
-      expect(signal.aborted).toBe(false)
-      fireEvent.contextMenu(row)
-      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: action })))
-      expect(signal.aborted).toBe(true)
-    },
-  )
+  // The connect page replaces the list, so every other destination is reached through Back.
+  it('cancels provider authorization when leaving the connect page', async () => {
+    await saveProviderConnection(getDb(), {
+      provider: 'exa',
+      name: 'Saved search',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'test' },
+    })
+    spyOn(platform, 'isTauri').mockReturnValue(false)
+    const start = spyOn(otariBrowser, 'startOtariBrowserConnection').mockResolvedValue()
+    renderWithReactivity(<ConnectionsPage />, {
+      wrapper: McpProviderWrapper,
+      tables: ['provider_connections', 'provider_connection_secrets'],
+    })
+    await waitForElement(() => screen.queryByRole('button', { name: 'Open Saved search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Otari Models and search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(start).toHaveBeenCalledTimes(1)
+    const signal = start.mock.calls[0][2]
+    expect(signal.aborted).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to New Connection' }))
+    expect(signal.aborted).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
+    expect(screen.getByRole('button', { name: 'Open Saved search' })).toBeVisible()
+  })
 
   it('cancels an account switch when adding a separate API-key connection', async () => {
     await getDb().transaction((tx) =>
@@ -733,12 +729,20 @@ describe('ConnectionsPage list', () => {
       for (const name of ['Thunderbolt Search', 'Google Productivity', 'Microsoft Productivity']) {
         expect(screen.getByRole('button', { name })).toBeVisible()
       }
-      expect(screen.getByRole('button', { name: 'Open Thunderbolt' })).toBeVisible()
       act(() => clearAuthToken())
       expect(screen.queryByRole('button', { name: 'Thunderbolt Search' })).toBeNull()
       for (const name of ['Google Productivity', 'Microsoft Productivity']) {
         expect(screen.getByRole('button', { name })).toBeVisible()
       }
+      // The picker page replaces the list, so check the list's Thunderbolt row from it.
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
+      expect(screen.queryByRole('button', { name: 'Open Thunderbolt' })).toBeNull()
+      await act(async () => {
+        setAuthToken('cloud-session')
+        await getClock().runAllAsync()
+      })
+      expect(screen.getByRole('button', { name: 'Open Thunderbolt' })).toBeVisible()
+      act(() => clearAuthToken())
       expect(screen.queryByRole('button', { name: 'Open Thunderbolt' })).toBeNull()
     },
   )
@@ -762,13 +766,12 @@ describe('ConnectionsPage list', () => {
 
     expect(screen.queryByText('Google')).not.toBeInTheDocument()
     expect(screen.queryByText('Microsoft')).not.toBeInTheDocument()
+    expect(await waitForElement(() => screen.queryByText('First Server'))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
     expect(screen.getByRole('button', { name: 'Google Productivity' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Microsoft Productivity' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Thunderbolt Search' })).toBeInTheDocument()
-
-    await waitForElement(() => screen.queryByText('First Server'))
-    expect(screen.getByText('First Server')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
 
     await createMcpServer(db, {
       id: uuidv7(),
@@ -1027,7 +1030,6 @@ describe('ConnectionsPage Add & Authorize', () => {
     })
 
     // The form is gone — no lingering needs-oauth UI to trigger a duplicate add.
-    finishDetailPanelClose()
     expect(screen.queryByPlaceholderText('http://localhost:8000/mcp/')).not.toBeInTheDocument()
   })
 })
@@ -1167,7 +1169,6 @@ describe('ConnectionsPage iroh add flow', () => {
 
     const created = await getAllMcpServers(db)
     expect(created).toHaveLength(1)
-    finishDetailPanelClose()
     expect(screen.queryByText('Add MCP Server')).not.toBeInTheDocument()
   })
 })
@@ -1336,7 +1337,7 @@ describe('ConnectionsPage probe lifecycle', () => {
     await renderAddForm({ probeMcpServerTools }, { url: 'https://late.example.com/mcp' })
     // Leave the form before the 700ms debounce fires.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Back to New Connection' }))
     })
     await flushAutoProbe()
 
@@ -1697,6 +1698,7 @@ describe('ConnectionsPage org MCP servers', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('The server refused the connection.')).not.toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Connections' }))
     await openServerDetail('Open')
     expect(await waitForElement(() => screen.queryByText('The server refused the connection.'))).toBeInTheDocument()
     expect(

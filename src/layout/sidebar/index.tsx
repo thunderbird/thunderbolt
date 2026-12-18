@@ -25,9 +25,6 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { ChatSidebarContent } from './chat-sidebar'
 import { ExportChatNotice } from './export-chat-notice'
 import { useExportChat } from './use-export-chat'
-import { SettingsSidebarContent } from './settings-sidebar'
-import { useSidebarSection } from './use-sidebar-section'
-import { useVisibleSections } from './use-visible-sections'
 import { loadAdminModule } from '@/lib/admin-module'
 import { PageFallback } from '@/loading'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
@@ -35,7 +32,8 @@ import { toCompilableQuery } from '@powersync/drizzle-driver'
 const AdminSidebar = lazy(async () => ({ default: (await loadAdminModule()).AdminSidebar }))
 
 /**
- * Main sidebar component that orchestrates between chat and settings sidebars
+ * The app sidebar. It has one job everywhere in the app — chats and the destinations beside
+ * them — except in the admin console, which swaps in its own navigation.
  */
 export default function Sidebar() {
   const db = useDatabase()
@@ -55,13 +53,7 @@ export default function Sidebar() {
   // Only use collapsed icon view on desktop, not mobile
   const isCollapsed = !isMobile && state === 'collapsed'
 
-  const { activeSection: routeSection, setActiveSection } = useSidebarSection(location.pathname)
-  // Subscribed here rather than in `ChatSidebarContent`, which is unmounted
-  // while another section is open: a `/config` or session answer that lands
-  // then must still pull the sidebar back to chats. Minimal mode drops
-  // Settings; Admin stays for admins.
-  const visibleSections = useVisibleSections()
-  const activeSection = visibleSections.includes(routeSection) ? routeSection : 'chats'
+  const inAdminConsole = location.pathname === '/admin' || location.pathname.startsWith('/admin/')
 
   const { experimentalFeatureTasks } = useSettings({
     experimental_feature_tasks: false,
@@ -173,22 +165,10 @@ export default function Sidebar() {
   return (
     <SidebarRoot collapsible={isMobile ? 'offcanvas' : 'icon'}>
       <TooltipProvider>
-        {activeSection === 'admin' ? (
+        {inAdminConsole ? (
           <Suspense fallback={<PageFallback />}>
-            <AdminSidebar
-              isCollapsed={isCollapsed}
-              onSectionChange={setActiveSection}
-              onNavigate={handleNavigate}
-              onSearchClick={openSearchPalette}
-            />
+            <AdminSidebar isCollapsed={isCollapsed} onNavigate={handleNavigate} />
           </Suspense>
-        ) : activeSection === 'settings' ? (
-          <SettingsSidebarContent
-            isCollapsed={isCollapsed}
-            onSectionChange={setActiveSection}
-            onSettingsNavigate={handleNavigate}
-            onSearchClick={openSearchPalette}
-          />
         ) : (
           <ChatSidebarContent
             isMobile={isMobile}
@@ -204,9 +184,8 @@ export default function Sidebar() {
             // Web and desktop only, gated on viewport to match `MiniAppPage`
             // (which explains itself if a deep link lands here anyway).
             showMiniApps={!isMobile}
-            activeSection={activeSection}
-            onSectionChange={setActiveSection}
             onCreateNewChat={createNewChat}
+            onNavigate={handleNavigate}
             onTasksClick={() => handleNavigate('/tasks')}
             onMiniAppClick={(appId) => handleNavigate(miniAppPath(appId))}
             onRename={handleRename}

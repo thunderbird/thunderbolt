@@ -6,7 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { AlertTriangle, Cpu, Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { SettingsSelectableRow } from '@/components/settings/settings-list'
+import { SettingsGroup, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { isModelUsable, needsApiKey } from './model-policy'
@@ -50,6 +50,8 @@ type ModelsListProps = {
   emptyDescription?: string | null
   /** False while the rows are loading or failed to load, so no empty state shows. */
   isLoaded?: boolean
+  /** Draw the rows as one divided card (Settings) rather than separate cards (the admin console). */
+  grouped?: boolean
 }
 
 /** Presentational list of configured models with enable toggles and the add affordance. The caller supplies the scroll body. */
@@ -67,64 +69,61 @@ export const ModelsList = ({
   showKeyWarning = true,
   emptyDescription,
   isLoaded = true,
+  grouped = false,
 }: ModelsListProps) => {
   const { i18n, t } = useLingui()
   const appName = useAppName()
 
+  const rows = models.map((model) => {
+    const isEnabled = isModelUsable(model)
+    const modelName = model.name
+    const lockedReason = getToggleLockedReason?.(model)
+    return (
+      <SettingsSelectableRow
+        key={model.id}
+        contextMenu={model.isSystem === 1 ? {} : { onEdit: () => onEdit(model.id), onRemove: () => onRemove(model.id) }}
+        onSelect={() => onSelect(model.id)}
+        ariaLabel={t`Open ${modelName}`}
+        isSelected={activeModelId === model.id}
+        leading={renderLeading ? renderLeading(model) : isDeviceRow(model) && <ModelProviderIconTile model={model} />}
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            {showKeyWarning && isDeviceRow(model) && needsApiKey(model) && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    <p>
+                      <Trans>API key not configured</Trans>
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+            <span className="truncate">{model.name}</span>
+            {!!model.isConfidential && <PrivateBadge />}
+          </span>
+        }
+        subtitle={getSubtitle ? getSubtitle(model) : isDeviceRow(model) ? getProviderDisplay(i18n, model, appName) : ''}
+        trailing={
+          <Switch
+            checked={isEnabled}
+            onCheckedChange={(checked) => onToggle(model.id, checked)}
+            disabled={Boolean(lockedReason)}
+            title={lockedReason}
+            className="cursor-pointer"
+            aria-label={isEnabled ? t`Disable ${modelName}` : t`Enable ${modelName}`}
+          />
+        }
+      />
+    )
+  })
+
   return (
     <div className="flex flex-col gap-4">
-      {models.map((model) => {
-        const isEnabled = isModelUsable(model)
-        const modelName = model.name
-        const lockedReason = getToggleLockedReason?.(model)
-        return (
-          <SettingsSelectableRow
-            key={model.id}
-            contextMenu={
-              model.isSystem === 1 ? {} : { onEdit: () => onEdit(model.id), onRemove: () => onRemove(model.id) }
-            }
-            onSelect={() => onSelect(model.id)}
-            ariaLabel={t`Open ${modelName}`}
-            isSelected={activeModelId === model.id}
-            leading={
-              renderLeading ? renderLeading(model) : isDeviceRow(model) && <ModelProviderIconTile model={model} />
-            }
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                {showKeyWarning && isDeviceRow(model) && needsApiKey(model) && (
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom">
-                        <p>
-                          <Trans>API key not configured</Trans>
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
-                <span className="truncate">{model.name}</span>
-                {!!model.isConfidential && <PrivateBadge />}
-              </span>
-            }
-            subtitle={
-              getSubtitle ? getSubtitle(model) : isDeviceRow(model) ? getProviderDisplay(i18n, model, appName) : ''
-            }
-            trailing={
-              <Switch
-                checked={isEnabled}
-                onCheckedChange={(checked) => onToggle(model.id, checked)}
-                disabled={Boolean(lockedReason)}
-                title={lockedReason}
-                className="cursor-pointer"
-                aria-label={isEnabled ? t`Disable ${modelName}` : t`Enable ${modelName}`}
-              />
-            }
-          />
-        )
-      })}
+      {rows.length > 0 && (grouped ? <SettingsGroup>{rows}</SettingsGroup> : rows)}
       {isLoaded && models.length === 0 && (
         <EmptyState
           icon={Cpu}

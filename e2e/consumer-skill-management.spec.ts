@@ -17,7 +17,7 @@ const chooseFakeModel = async (page: Page) => {
 
 /**
  * The fake provider plays a model that calls `create_skill`. The DAL write, the skill panel over the chat and the
- * Settings list are the real app.
+ * Skills list are the real app.
  */
 test('a skill the agent creates is saved at once and opens for review, where the user can edit it', async ({
   page,
@@ -27,7 +27,7 @@ test('a skill the agent creates is saved at once and opens for review, where the
   await chooseFakeModel(page)
 
   await sendChatPrompt(page, createSkillPrompt)
-  // The saved skill opens read-only, as Settings → Skills shows it.
+  // The saved skill opens read-only, as the Skills page shows it.
   const panelTitle = page.getByRole('heading', { name: createdSkill.label })
   await expect(panelTitle).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(createdSkill.instruction, { exact: true })).toBeVisible()
@@ -49,7 +49,7 @@ test('a skill the agent creates is saved at once and opens for review, where the
   await surface.getByRole('button', { name: phoneWidth ? 'Close' : 'Close details', exact: true }).click()
   await expect(panelTitle).toHaveCount(0)
 
-  await page.goto('/settings/skills')
+  await page.goto('/skills')
   await expect(page.getByText(createdSkill.label, { exact: true })).toHaveCount(1)
 
   expect(errors).toEqual([])

@@ -12,7 +12,14 @@ import { CreateItemProvider } from '@/components/create-item/context'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { SettingsLocationProvider, useSettingsLocations } from '@/layout/settings-modal'
+import type { ReactNode } from 'react'
 import SettingsLayout from './layout'
+
+/** The router-root split the app performs, so the modal can find the page it sits over. */
+const WithSettingsLocations = ({ children }: { children: ReactNode }) => (
+  <SettingsLocationProvider value={useSettingsLocations()}>{children}</SettingsLocationProvider>
+)
 
 const LocationProbe = () => <output data-testid="location">{useLocation().pathname}</output>
 
@@ -23,12 +30,14 @@ const renderAt = (path: string) => {
       <SidebarProvider>
         <CreateItemProvider>
           <MemoryRouter initialEntries={[path]}>
-            <Routes>
-              <Route path="/chats/new" element={<LocationProbe />} />
-              <Route path="/settings" element={<SettingsLayout />}>
-                <Route path="models" element={<div>Models page</div>} />
-              </Route>
-            </Routes>
+            <WithSettingsLocations>
+              <Routes>
+                <Route path="/chats/new" element={<LocationProbe />} />
+                <Route path="/settings" element={<SettingsLayout />}>
+                  <Route path="models" element={<div>Models page</div>} />
+                </Route>
+              </Routes>
+            </WithSettingsLocations>
           </MemoryRouter>
         </CreateItemProvider>
       </SidebarProvider>

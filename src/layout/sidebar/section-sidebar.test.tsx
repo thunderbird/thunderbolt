@@ -12,7 +12,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { Inbox } from 'lucide-react'
 import { MemoryRouter } from 'react-router'
-import { SectionSidebar, type SectionNavGroup } from './section-sidebar'
+import { i18n } from '@lingui/core'
+import { filterNavGroups, SectionSidebar, type SectionNavGroup } from './section-sidebar'
 
 const renderWithBadge = (count: number | null) => {
   const groups: SectionNavGroup[] = [
@@ -32,9 +33,8 @@ const renderWithBadge = (count: number | null) => {
           <SidebarProvider>
             <SectionSidebar
               isCollapsed={false}
-              activeSection="settings"
               groups={groups}
-              onSectionChange={() => {}}
+              searchPlaceholder="Search"
               onNavigate={() => {}}
               footer={null}
             />
@@ -68,5 +68,21 @@ describe('SectionSidebar badge', () => {
   it('caps the count at 99+', () => {
     renderWithBadge(150)
     expect(badge()).toHaveTextContent(/^99\+$/)
+  })
+})
+
+describe('filterNavGroups', () => {
+  const label = (text: string) => text as unknown as SectionNavGroup['label']
+  const groups: SectionNavGroup[] = [
+    { id: 'people', label: label('People'), items: [{ path: '/members', label: label('Members'), icon: Inbox }] },
+    { id: 'security', label: label('Security'), items: [{ path: '/audit', label: label('Audit Log'), icon: Inbox }] },
+  ]
+
+  it('returns the groups unchanged for a blank query', () => {
+    expect(filterNavGroups(groups, ' ', i18n)).toBe(groups)
+  })
+
+  it('keeps only the groups with a matching item', () => {
+    expect(filterNavGroups(groups, 'audit', i18n).map((group) => group.id)).toEqual(['security'])
   })
 })

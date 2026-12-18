@@ -14,6 +14,7 @@ import { useAiProviderConnections } from '@/settings/connections/use-ai-provider
 import { useSearchProviderAvailability } from '@/integrations/standalone-search/use-search-provider-availability'
 import { useOnboardingModelState } from '@/components/onboarding/use-onboarding-model-state'
 import * as capabilities from '@/integrations/otari-search/capabilities'
+import { createRouteWrapper } from '@/test-utils/route'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import { addProviderModels } from './models'
@@ -46,7 +47,7 @@ it('hides saved Otari data by default and reactively reveals it across all provi
       search: useSearchProviderAvailability(),
       onboarding: useOnboardingModelState(),
     }),
-    { wrapper: createTestProvider() },
+    { wrapper: createRouteWrapper('/settings/models/*', createTestProvider()) },
   )
   const settle = () =>
     act(async () => {

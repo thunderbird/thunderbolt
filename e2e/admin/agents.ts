@@ -37,9 +37,9 @@ export const adminReadReply = (page: Page, pathname: string, search: Record<stri
     )
   })
 
-/** The member's settings list, once it has rendered. */
+/** The member's Agents page, once it has rendered. */
 export const openMemberAgents = async (page: Page) => {
-  await page.goto('/settings/agents')
+  await page.goto('/agents')
   await expect(page.getByTestId('agent-list')).toBeVisible()
 }
 

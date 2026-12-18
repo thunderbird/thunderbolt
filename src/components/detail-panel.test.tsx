@@ -61,11 +61,11 @@ describe('DetailPanelSurface', () => {
     expect(scrollArea).not.toContainElement(screen.getByRole('heading', { name: 'MCP server' }))
   })
 
-  it('takes desktop row width so the current content shrinks, with an optional top inset', () => {
+  it('takes desktop row width so the current content shrinks, running flush to the edges of its container', () => {
     const { container } = render(
       <div className="flex">
         <main>Current screen</main>
-        <DetailPanelSurface open onClose={() => undefined} topInset>
+        <DetailPanelSurface open onClose={() => undefined}>
           <p>Create form</p>
         </DetailPanelSurface>
       </div>,
@@ -74,7 +74,7 @@ describe('DetailPanelSurface', () => {
     const surface = container.querySelector('[data-slot="slide-in-panel"]')
     expect(surface).toHaveClass('relative', 'shrink-0', 'overflow-hidden', 'transition-[width]', 'duration-200')
     expect(surface).not.toHaveClass('absolute')
-    expect(surface?.firstElementChild?.firstElementChild).toHaveClass('pt-12', 'pb-12')
+    expect(surface?.firstElementChild?.firstElementChild).toHaveClass('h-full', 'border-l')
     expect(screen.getByText('Current screen')).toBeInTheDocument()
   })
 
@@ -191,12 +191,8 @@ describe('DetailPanelSurface', () => {
     expect(document.querySelector('[data-slot="responsive-modal-content"]')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Close details' })).toBeInTheDocument()
     const surface = screen.getByText('Detail body').closest('.bg-panel')
-    expect(surface?.closest('[data-slot="slide-in-panel"]')).toHaveClass(
-      '[filter:drop-shadow(var(--shadow-glow-strong))]',
-    )
-    expect(surface?.parentElement).toHaveClass('pb-12')
-    expect(surface?.parentElement).not.toHaveClass('pt-3')
-    expect(surface?.parentElement).not.toHaveClass('pl-4')
+    expect(surface).toHaveClass('h-full', 'border-l')
+    expect(surface).not.toHaveClass('rounded-l-2xl')
   })
 
   it('keeps the desktop footer in view on the surface background while the body scrolls', () => {

@@ -176,7 +176,7 @@ export const ThunderboltCliDetail = ({
                 </p>
                 {!state.result.onPath && state.result.pathHint && (
                   <div className="flex flex-col gap-2">
-                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       <Trans>
                         Add <code className="font-mono">~/.local/bin</code> to your PATH, then restart your shell:
                       </Trans>
@@ -195,7 +195,7 @@ export const ThunderboltCliDetail = ({
                 </p>
                 {state.showManualBuild && (
                   <div className="flex flex-col gap-2">
-                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       <Trans>Build it from source instead (requires Bun):</Trans>
                     </p>
                     <CopyCommandRow command={manualBuildCommand} label={t`Copy build command`} />

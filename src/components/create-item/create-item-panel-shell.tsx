@@ -37,7 +37,7 @@ export const CreateItemPanelShell = ({
   const { i18n } = useLingui()
 
   return (
-    <DetailPanelSurface open={open} onClose={onClose} onCloseComplete={onCloseComplete} topInset>
+    <DetailPanelSurface open={open} onClose={onClose} onCloseComplete={onCloseComplete}>
       <DetailPanel title={i18n._(title)} onClose={onClose} bodyLayout={bodyLayout}>
         {children}
       </DetailPanel>

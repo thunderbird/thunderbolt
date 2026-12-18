@@ -5,7 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Check, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { BackButton } from '@/components/ui/back-button'
+import { DetailStepBack } from '@/components/detail-panel'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
@@ -299,7 +299,7 @@ export const ProviderConnectionFormView = ({
             type="button"
             variant="link"
             size="sm"
-            className="px-0 text-xs font-normal text-muted-foreground"
+            className="px-0 text-sm font-normal text-muted-foreground"
             disabled={state.busy}
             onClick={() => state.dispatch({ field: 'customUrl', value: true })}
           >
@@ -313,7 +313,7 @@ export const ProviderConnectionFormView = ({
               type="button"
               variant="link"
               size="sm"
-              className="px-0 text-xs font-normal text-muted-foreground"
+              className="px-0 text-sm font-normal text-muted-foreground"
               disabled={state.busy}
               onClick={connection ? onAddApiKey : toggleAuthMethod}
             >
@@ -333,9 +333,9 @@ export const ProviderConnectionFormView = ({
         </p>
       )}
       {(!oauthConnect || onBack) && (
-        <FormFooter className={cn('items-center self-stretch', onBack && 'justify-between')}>
+        <FormFooter className="items-center self-stretch">
           {onBack ? (
-            <BackButton onClick={onBack} disabled={state.busy && !oauthConnect} />
+            <DetailStepBack onClick={onBack} disabled={state.busy && !oauthConnect} />
           ) : (
             <Button type="button" variant="outline" onClick={onCancel} disabled={state.busy}>
               <Trans>Cancel</Trans>

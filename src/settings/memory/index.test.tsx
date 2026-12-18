@@ -56,7 +56,13 @@ const memoryScreen = (
     <CreateItemHost />
   </>
 )
-const mount = (screen = memoryScreen) =>
+// The page reads its item page (`built-in`) from the `memory/*` route's splat, as in the app.
+const memoryRoutes = (
+  <Routes>
+    <Route path="/settings/memory/*" element={memoryScreen} />
+  </Routes>
+)
+const mount = (screen = memoryRoutes) =>
   renderWithReactivity(screen, {
     route: '/settings/memory',
     tables: ['settings', 'models', 'mcp_servers', 'mcp_secrets'],
@@ -67,7 +73,7 @@ const editor = () => screen.getByRole('textbox', { name: 'Memory text' })
 const document = () => screen.getByRole('document', { name: 'Memory text' })
 const panel = () => screen.getByRole('heading', { name: 'Built-in memory' }).closest('section')!
 const panelButton = (name: string) => within(panel()).getByRole('button', { name })
-/** Open the production lazy aside and wait for its requestAnimationFrame transition. */
+/** Open built-in memory's page in its editor, from the page's More menu or the list's Edit button. */
 const startEditing = async () => {
   const openPanel = screen.queryByRole('heading', { name: 'Built-in memory' })
   if (openPanel) {
@@ -85,11 +91,15 @@ const viewMemory = async () => {
   await flush()
 }
 const closeMemory = async () => {
-  const aside = panel().closest('aside')!
-  fireEvent.click(panelButton('Close details'))
-  fireEvent(aside, Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: 'width' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Memory' }))
   await flush()
-  expect(aside).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Built-in memory' })).toBeNull()
+}
+/** Another tab or a synced device writes Saved memories; this page only sees the store change. */
+const setMemoryElsewhere = async (triggerChange: (tables: string[]) => void, enabled: boolean) => {
+  await updateSettings(getDb(), { memory_enabled: enabled })
+  triggerChange(['settings'])
+  await flush()
 }
 /** Exercise consent before controls that are intentionally disabled for existing users. */
 const enableMemory = async () => {
@@ -362,12 +372,12 @@ describe('Memory settings document', () => {
       enabled: 1,
     })
     await updateSettings(getDb(), { memory_content: 'Allergic to penicillin. '.repeat(300), selected_model: 'rewrite' })
-    mount()
+    const { triggerChange } = mount()
     await flush()
     await enableMemory()
     await viewMemory()
-    // Turning memory off disables Edit and Compact in the menu.
-    await enableMemory()
+    // Turning memory off (from another tab or device: the page covers the switch) disables Edit and Compact.
+    await setMemoryElsewhere(triggerChange, false)
     expect(within(panel()).getByRole('status').textContent).toBe('Memory is over the limit.')
   })
 
@@ -391,28 +401,21 @@ describe('Memory settings document', () => {
     expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).toBeEnabled()
   })
 
-  it('disables provider and document controls without losing an open draft, then restores editing', async () => {
+  it('disables document controls without losing an open draft when memory is turned off elsewhere', async () => {
     await seed('Saved before disabling')
-    mount()
+    const { triggerChange } = mount()
     await flush()
     await enableMemory()
     await startEditing()
     fireEvent.change(editor(), { target: { value: 'Keep this unfinished draft' } })
-    fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
-    await flush()
+    await setMemoryElsewhere(triggerChange, false)
     expect(editor()).toHaveValue('Keep this unfinished draft')
     expect(editor()).toBeDisabled()
-    for (const name of ['Save', 'Cancel', 'Copy', 'Add connection']) {
+    for (const name of ['Save', 'Cancel', 'Copy']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
-    expect(screen.getByRole('radio', { name: 'Built-in' })).toBeDisabled()
-    const history = screen.getByRole('switch', { name: 'Reference earlier chats' })
-    expect(history).toBeEnabled()
-    fireEvent.click(history)
-    await flush()
-    expect(history).toBeChecked()
     expect((await getMemoryDocument(getDb())).content).toBe('Saved before disabling')
-    await enableMemory()
+    await setMemoryElsewhere(triggerChange, true)
     expect(editor()).toBeEnabled()
     expect(editor()).toHaveValue('Keep this unfinished draft')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -739,7 +742,7 @@ describe('Memory settings document', () => {
     try {
       fireEvent.click(panelButton('Save'))
       await flush()
-      fireEvent.click(panelButton('Close details'))
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Memory' }))
       await flush()
       expect(editor()).toHaveValue('Edited memory')
     } finally {
@@ -787,7 +790,7 @@ describe('Memory settings document', () => {
         <>
           <Link to="/">Leave memory</Link>
           <Routes>
-            <Route path="/settings/memory" element={memoryScreen} />
+            <Route path="/settings/memory/*" element={memoryScreen} />
             <Route path="/" element={<h1>Chat</h1>} />
           </Routes>
         </>,

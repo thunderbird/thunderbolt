@@ -259,7 +259,7 @@ describe('DevicesSettingsPage reactivity', () => {
     renderDevicesPage()
 
     await waitForElement(() => screen.queryByText('Home Bridge'))
-    const bridgeCard = screen.getByText('Home Bridge').closest<HTMLElement>('[data-slot="card"]')
+    const bridgeCard = screen.getByText('Home Bridge').closest<HTMLElement>('[data-slot="device-row"]')
     expect(bridgeCard).not.toBeNull()
     expect(within(bridgeCard!).getByText('Bridge')).toBeInTheDocument()
     expect(within(bridgeCard!).getByText('Accepts connections from your devices')).toBeInTheDocument()
@@ -333,7 +333,7 @@ describe('DevicesSettingsPage reactivity', () => {
     renderDevicesPage(httpClient)
 
     await waitForElement(() => screen.queryByText('Terminal CLI'))
-    const activeCard = screen.getByText('Terminal CLI').closest<HTMLElement>('[data-slot="card"]')
+    const activeCard = screen.getByText('Terminal CLI').closest<HTMLElement>('[data-slot="device-row"]')
 
     expect(activeCard).not.toBeNull()
     expect(within(activeCard!).getByText('CLI')).toBeInTheDocument()
@@ -374,7 +374,7 @@ describe('DevicesSettingsPage reactivity', () => {
     renderDevicesPage()
 
     await waitForElement(() => screen.queryByText('Revoked CLI'))
-    const revokedCard = screen.getByText('Revoked CLI').closest<HTMLElement>('[data-slot="card"]')
+    const revokedCard = screen.getByText('Revoked CLI').closest<HTMLElement>('[data-slot="device-row"]')
 
     expect(revokedCard).not.toBeNull()
     expect(within(revokedCard!).getByText('CLI')).toBeInTheDocument()
@@ -400,7 +400,7 @@ describe('DevicesSettingsPage reactivity', () => {
     renderDevicesPage()
 
     await waitForElement(() => screen.queryByText('Future Device'))
-    const card = screen.getByText('Future Device').closest<HTMLElement>('[data-slot="card"]')
+    const card = screen.getByText('Future Device').closest<HTMLElement>('[data-slot="device-row"]')
 
     expect(card).not.toBeNull()
     expect(within(card!).getByText(/^Last seen /)).toBeInTheDocument()
@@ -452,10 +452,10 @@ describe('DevicesSettingsPage reactivity', () => {
 
     await waitForElement(() => screen.queryByText('Revoked Bridge'))
 
-    const revokedBridgeCard = screen.getByText('Revoked Bridge').closest<HTMLElement>('[data-slot="card"]')
-    const activeBridgeCard = screen.getByText('Active Bridge').closest<HTMLElement>('[data-slot="card"]')
-    const revokedNormalCard = screen.getByText('Revoked Normal Device').closest<HTMLElement>('[data-slot="card"]')
-    const activeNormalCard = screen.getByText('Active Normal Device').closest<HTMLElement>('[data-slot="card"]')
+    const revokedBridgeCard = screen.getByText('Revoked Bridge').closest<HTMLElement>('[data-slot="device-row"]')
+    const activeBridgeCard = screen.getByText('Active Bridge').closest<HTMLElement>('[data-slot="device-row"]')
+    const revokedNormalCard = screen.getByText('Revoked Normal Device').closest<HTMLElement>('[data-slot="device-row"]')
+    const activeNormalCard = screen.getByText('Active Normal Device').closest<HTMLElement>('[data-slot="device-row"]')
 
     expect(revokedBridgeCard).not.toBeNull()
     expect(activeBridgeCard).not.toBeNull()

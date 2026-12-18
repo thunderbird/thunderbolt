@@ -14,6 +14,7 @@ import { getClock } from '@/testing-library'
 import { renderWithReactivity } from '@/test-utils/powersync-reactivity-test'
 import { defaultModels } from '@shared/defaults/models'
 import * as dal from '@/dal'
+import { createRouteWrapper, InRoute } from '@/test-utils/route'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { deleteProviderConnection, saveProviderConnection } from '@/dal/provider-connections'
 import { addProviderModels } from '@/providers/models'
@@ -73,7 +74,9 @@ describe('model settings update active chat availability', () => {
     const [modelId] = await addProviderModels(getDb(), connectionId, [{ id: 'work-model' }])
     await updateModel(getDb(), modelId, { enabled: 0 })
     await deleteProviderConnection(getDb(), connectionId)
-    const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
+    const { result } = renderHook(useModelsPageState, {
+      wrapper: createRouteWrapper('/settings/models/*', createTestProvider()),
+    })
     await act(async () => {
       await getClock().runAllAsync()
     })
@@ -99,7 +102,9 @@ describe('model settings update active chat availability', () => {
         }
         return update(...args)
       })
-      const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
+      const { result } = renderHook(useModelsPageState, {
+        wrapper: createRouteWrapper('/settings/models/*', createTestProvider()),
+      })
       act(() => result.current.openEditPanel('editable'))
       act(() => {
         void result.current.submitEdit({ id: 'editable', name: 'Saved', model: 'old-model', toolUsage: 1 })
@@ -130,7 +135,9 @@ describe('model settings update active chat availability', () => {
         }
         return remove(...args)
       })
-      const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
+      const { result } = renderHook(useModelsPageState, {
+        wrapper: createRouteWrapper('/settings/models/*', createTestProvider()),
+      })
       act(() => result.current.requestDelete('editable'))
       act(() => result.current.confirmDelete())
       await started.promise
@@ -146,7 +153,12 @@ describe('model settings update active chat availability', () => {
   )
 
   it('removes disabled models immediately and restores them when enabled', async () => {
-    renderWithReactivity(<MutationHarness id="editable" />, { tables: ['models'] })
+    renderWithReactivity(
+      <InRoute path="/settings/models/*">
+        <MutationHarness id="editable" />
+      </InRoute>,
+      { tables: ['models'] },
+    )
     await click('disable')
     expect(useChatStore.getState().models).toEqual([])
     await click('enable')
@@ -154,7 +166,12 @@ describe('model settings update active chat availability', () => {
   })
 
   it('refreshes model and tool preferences without changing provider credentials', async () => {
-    renderWithReactivity(<MutationHarness id="editable" />, { tables: ['models'] })
+    renderWithReactivity(
+      <InRoute path="/settings/models/*">
+        <MutationHarness id="editable" />
+      </InRoute>,
+      { tables: ['models'] },
+    )
     await click('edit')
     expect(useChatStore.getState().models[0]).toMatchObject({
       id: 'editable',
@@ -166,7 +183,12 @@ describe('model settings update active chat availability', () => {
   })
 
   it('does not log bound credentials from a failed edit query', async () => {
-    renderWithReactivity(<MutationHarness id="editable" />, { tables: ['models'] })
+    renderWithReactivity(
+      <InRoute path="/settings/models/*">
+        <MutationHarness id="editable" />
+      </InRoute>,
+      { tables: ['models'] },
+    )
     const consoleError = spyOn(console, 'error').mockImplementation(() => {})
     const transaction = spyOn(getDb(), 'transaction').mockImplementation(() => {
       throw new Error('Failed query: update models_secrets; params: new-key')
@@ -183,7 +205,12 @@ describe('model settings update active chat availability', () => {
   })
 
   it('removes soft-deleted models from active chat choices', async () => {
-    renderWithReactivity(<MutationHarness id="editable" />, { tables: ['models'] })
+    renderWithReactivity(
+      <InRoute path="/settings/models/*">
+        <MutationHarness id="editable" />
+      </InRoute>,
+      { tables: ['models'] },
+    )
     await click('delete')
     await click('confirm')
     expect(useChatStore.getState().models).toEqual([])
@@ -195,7 +222,12 @@ describe('model settings update active chat availability', () => {
     try {
       await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
       useChatStore.getState().setModels(await getAvailableModels(getDb()))
-      renderWithReactivity(<MutationHarness id={model.id} />, { tables: ['models'] })
+      renderWithReactivity(
+        <InRoute path="/settings/models/*">
+          <MutationHarness id={model.id} />
+        </InRoute>,
+        { tables: ['models'] },
+      )
       await click('reset')
       expect(useChatStore.getState().models.find((row) => row.id === model.id)).toMatchObject({
         name: model.name,

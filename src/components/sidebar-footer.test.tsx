@@ -96,6 +96,11 @@ describe('SidebarFooter', () => {
       expect(button.className).toContain('w-[var(--touch-height-lg)]')
     })
 
+    it('puts Settings in the sidebar, since there is no account menu to hold it', () => {
+      renderWithProviders(createMockAuthClient({ session: null }))
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
+    })
+
     it('does NOT leak the synthetic anonymous email into the UI', () => {
       const authClient = createMockAuthClient({
         session: { user: { id: 'anon-1', email: 'temp@anon.com', name: 'Anonymous', isAnonymous: true } },
@@ -123,6 +128,7 @@ describe('SidebarFooter', () => {
       renderWithProviders(authClient)
       expect(screen.getByText('Real User')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
     })
 
     it('falls back to the email when the account has no display name', () => {
@@ -131,6 +137,14 @@ describe('SidebarFooter', () => {
       })
       renderWithProviders(authClient)
       expect(screen.getByText('noname@example.com')).toBeInTheDocument()
+    })
+
+    it('falls back to the email when the display name is blank', () => {
+      const authClient = createMockAuthClient({
+        session: { user: { id: 'real-4', email: 'blank@example.com', name: '  ', isAnonymous: false } },
+      })
+      renderWithProviders(authClient)
+      expect(screen.getByText('blank@example.com')).toBeInTheDocument()
     })
 
     it('collapses to an icon-only perfect circle when the display label is blank', () => {
@@ -197,7 +211,7 @@ describe('SidebarFooter', () => {
       renderWithProviders(createMockAuthClient({ session }))
       fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
       await act(async () => getClock().runAllAsync())
-      expect(screen.getByText('Cloud Sync')).toBeInTheDocument()
+      expect(screen.getByText('Settings')).toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Enable cloud sync' })).toBeNull()
       expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
     })
@@ -223,7 +237,7 @@ describe('SidebarFooter', () => {
       expect(screen.queryByRole('button', { name: 'Account menu' })).toBeNull()
       expect(screen.queryByText('Real')).toBeNull()
       expect(screen.queryByText('real@example.com')).toBeNull()
-      expect(screen.queryByText('Cloud Sync')).toBeNull()
+      expect(screen.queryByText('Log out')).toBeNull()
     })
 
     it('renders no footer on desktop', () => {
@@ -372,7 +386,7 @@ describe('sync retry flow', () => {
 
   const openAccountMenu = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
-    await screen.findByText('Cloud Sync')
+    await screen.findByText('Log out')
   }
 
   it('explains the browser requirement for a returning encrypted account instead of suggesting Retry', async () => {

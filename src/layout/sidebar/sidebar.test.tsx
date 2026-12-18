@@ -134,7 +134,7 @@ describe('Sidebar reactivity', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
   })
 
-  describe('section toggle', () => {
+  describe('navigation', () => {
     const minimalConfig = { config: { minimalMode: true }, configLoaded: true }
 
     beforeEach(() => {
@@ -167,11 +167,30 @@ describe('Sidebar reactivity', () => {
       expect(screen.queryByText('Waiting for project')).toBeNull()
     })
 
-    it('offers the Settings section by default', () => {
+    const libraryLinks = () => [
+      screen.queryByRole('button', { name: 'Agents' }),
+      screen.queryByRole('button', { name: 'Skills' }),
+    ]
+
+    it('offers Search, Agents and Skills by default', () => {
       useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
       renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
 
-      expect(screen.getByLabelText('Settings')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+      for (const link of libraryLinks()) {
+        expect(link).toBeInTheDocument()
+      }
+    })
+
+    it('has no section toggle', () => {
+      useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
+      renderWithReactivity(<Sidebar />, {
+        tables: ['chat_threads'],
+        wrapper: createSidebarWrapper({ session: adminSession }),
+      })
+
+      expect(screen.queryByLabelText('Sidebar sections')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Admin')).not.toBeInTheDocument()
     })
 
     it('offers Projects outside minimal mode and hides it in minimal mode', async () => {
@@ -224,7 +243,7 @@ describe('Sidebar reactivity', () => {
         useConfigStore.setState({ config: { minimalMode: minimal }, configLoaded: false })
         renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
 
-        expect(screen.queryByLabelText('Settings') !== null).toBe(!minimal)
+        expect(screen.queryByRole('button', { name: 'Agents' }) !== null).toBe(!minimal)
         if (!minimal) {
           await waitForElement(() => screen.queryByText('Projects'))
         }
@@ -232,29 +251,47 @@ describe('Sidebar reactivity', () => {
       },
     )
 
-    it('shows the toggle once the first-ever fetch answers', () => {
+    it('shows Agents and Skills once the first-ever fetch answers', () => {
       renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Agents' })).not.toBeInTheDocument()
 
       act(() => useConfigStore.getState().updateConfig({ minimalMode: false }))
 
-      expect(screen.getByLabelText('Settings')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Agents' })).toBeInTheDocument()
     })
 
-    it('offers Admin to admins only', () => {
-      useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
+    it('hides Agents and Skills in minimal mode', () => {
+      useConfigStore.setState(minimalConfig)
       renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-      expect(screen.queryByLabelText('Admin')).not.toBeInTheDocument()
 
-      cleanup()
+      for (const link of libraryLinks()) {
+        expect(link).not.toBeInTheDocument()
+      }
+      expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+    })
+
+    it('keeps Search on the collapsed rail in minimal mode', () => {
+      useConfigStore.setState(minimalConfig)
       renderWithReactivity(<Sidebar />, {
         tables: ['chat_threads'],
-        wrapper: createSidebarWrapper({ session: adminSession }),
+        wrapper: createSidebarWrapper({ defaultOpen: false }),
       })
-      expect(screen.getByLabelText('Admin')).toBeInTheDocument()
+
+      expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Agents' })).not.toBeInTheDocument()
     })
 
-    it('keeps Admin, without Settings, for admins in minimal mode', async () => {
+    it('puts Search in the mobile header', () => {
+      forceMobileViewport()
+      useConfigStore.setState(minimalConfig)
+      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
+
+      const mobileHeader = document.querySelector<HTMLElement>('[data-slot="mobile-sidebar-header"]')
+      expect(mobileHeader).toBeInTheDocument()
+      expect(mobileHeader).toContainElement(screen.getByRole('button', { name: 'Search' }))
+    })
+
+    it('swaps in the admin console navigation, with a way back, under /admin', async () => {
       useConfigStore.setState(minimalConfig)
       renderWithReactivity(<Sidebar />, {
         tables: ['chat_threads'],
@@ -262,69 +299,19 @@ describe('Sidebar reactivity', () => {
       })
 
       expect(await waitForElement(() => screen.queryByRole('button', { name: 'Audit Log' }))).toBeInTheDocument()
-      expect(screen.getByLabelText('Admin')).toBeInTheDocument()
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Back to / })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'New Chat' })).not.toBeInTheDocument()
     })
 
-    it('shows no section toggle until the config has loaded', () => {
-      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
-    })
-
-    it('leaves the toggle slot empty in minimal mode', () => {
-      useConfigStore.setState(minimalConfig)
-      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
-      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-    })
-
-    it('leaves the collapsed rail without a toggle in minimal mode', () => {
-      useConfigStore.setState(minimalConfig)
-      renderWithReactivity(<Sidebar />, {
-        tables: ['chat_threads'],
-        wrapper: createSidebarWrapper({ defaultOpen: false }),
-      })
-
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
-      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-    })
-
-    it('leaves the mobile header without a toggle in minimal mode', () => {
-      forceMobileViewport()
-      useConfigStore.setState(minimalConfig)
-      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-
-      const mobileHeader = document.querySelector<HTMLElement>('[data-slot="mobile-sidebar-header"]')
-      expect(mobileHeader).toBeInTheDocument()
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
-      expect(mobileHeader).toContainElement(screen.getByRole('button', { name: 'Search' }))
-    })
-
-    it('pulls an open Settings section back to chats when minimal mode arrives', () => {
+    it('keeps the chats navigation under a settings URL, where Settings is a modal', () => {
+      useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
       renderWithReactivity(<Sidebar />, {
         tables: ['chat_threads'],
         wrapper: createSidebarWrapper({ path: '/settings/models' }),
       })
-      expect(screen.getByText('Preferences')).toBeInTheDocument()
 
-      act(() => useConfigStore.getState().updateConfig({ minimalMode: true }))
-
+      expect(screen.getByRole('button', { name: 'New Chat' })).toBeInTheDocument()
       expect(screen.queryByText('Preferences')).not.toBeInTheDocument()
-      expect(screen.queryByLabelText('Chats')).not.toBeInTheDocument()
-    })
-
-    it('keeps the Settings section open when the loaded config is not minimal', () => {
-      renderWithReactivity(<Sidebar />, {
-        tables: ['chat_threads'],
-        wrapper: createSidebarWrapper({ path: '/settings/models' }),
-      })
-
-      act(() => useConfigStore.getState().updateConfig({ minimalMode: false }))
-
-      // Settings-only navigation, absent from the chats sidebar.
-      expect(screen.getByText('Preferences')).toBeInTheDocument()
     })
   })
 })

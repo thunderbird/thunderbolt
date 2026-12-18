@@ -57,8 +57,11 @@ export const PageHeader = ({ title, children, actionsClassName }: PageHeaderProp
   }
 
   return (
-    <div className="flex min-h-[var(--touch-height-xl)] items-center justify-between">
-      <h1 className="text-2xl font-bold tracking-tight text-primary">{title}</h1>
+    // In the Settings modal the row hugs its buttons rather than reserving a full touch-xl height.
+    <div className="flex min-h-[var(--touch-height-xl)] items-center justify-between in-settings:min-h-9">
+      <h1 className="text-2xl font-bold tracking-tight text-primary in-settings:text-xl in-settings:font-semibold in-settings:tracking-normal in-settings:text-foreground">
+        {title}
+      </h1>
       {/* pr-2 pulls the actions in so icon buttons center-align with list rows'
           trailing controls (rows carry their own horizontal inset) and sit at
           the same x across settings pages. */}

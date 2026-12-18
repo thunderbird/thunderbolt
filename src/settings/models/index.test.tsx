@@ -14,7 +14,7 @@ import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
-import { MemoryRouter } from 'react-router'
+import { InRoute } from '@/test-utils/route'
 import ModelsPage from './index'
 import { systemModelMenuMessage } from './model-detail'
 import { http } from '@/lib/http'
@@ -28,9 +28,9 @@ import * as modelsList from './models-list'
 // it must render inside a router.
 const renderModelsPage = () =>
   renderWithReactivity(
-    <MemoryRouter>
+    <InRoute path="/settings/models/*">
       <ModelsPage />
-    </MemoryRouter>,
+    </InRoute>,
     { tables: ['models'] },
   )
 
@@ -94,6 +94,30 @@ describe('ModelsPage reactivity', () => {
     expect(screen.getByRole('button', { name: 'Open Other assistant' })).toBeVisible()
   })
 
+  it('opens an item page from its URL and returns to the list', async () => {
+    const id = 'linked-model'
+    await createModel(getDb(), {
+      id,
+      name: 'Linked model',
+      provider: 'openai',
+      model: 'test-model',
+      apiKey: 'test',
+      enabled: 1,
+      isSystem: 0,
+    })
+    renderWithReactivity(
+      <InRoute path="/settings/models/*" initialEntry={`/settings/models/${id}/edit`}>
+        <ModelsPage />
+      </InRoute>,
+      { tables: ['models'] },
+    )
+    expect(await waitForElement(() => screen.queryByRole('heading', { name: 'Edit Model' }))).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Linked model' }))
+    expect(await waitForElement(() => screen.queryByRole('heading', { name: 'Linked model' }))).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+    expect(await waitForElement(() => screen.queryByRole('button', { name: 'Open Linked model' }))).toBeVisible()
+  })
+
   it('edits from the context menu and confirms removal before soft deleting', async () => {
     const id = 'context-model'
     await createModel(getDb(), {
@@ -110,7 +134,10 @@ describe('ModelsPage reactivity', () => {
     fireEvent.contextMenu(row)
     fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Edit' })))
     expect(await waitForElement(() => screen.queryByRole('heading', { name: 'Edit Model' }))).toBeVisible()
-    fireEvent.contextMenu(row)
+    // Edit is a page under the model's page, which is a page under the list: back out twice.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Menu model' }))
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Back to Models' })))
+    fireEvent.contextMenu(await waitForElement(() => screen.queryByRole('button', { name: 'Open Menu model' })))
     fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Remove' })))
     expect(await waitForElement(() => screen.queryByRole('alertdialog'))).toHaveTextContent('Delete Model')
     expect((await getModel(getDb(), id))?.deletedAt).toBeNull()
@@ -230,7 +257,7 @@ describe('add model form', () => {
     cleanup()
   })
 
-  it('keeps catalog search and selection updates inside the aside', async () => {
+  it('keeps catalog search and selection updates inside the add page', async () => {
     const id = await saveProviderConnection(getDb(), {
       provider: 'openai',
       name: 'Catalog account',
@@ -265,10 +292,11 @@ describe('add model form', () => {
       expect(screen.getByRole('option', { name: /Second model/ }).querySelector('svg')).not.toBeNull()
       expect(list).not.toHaveBeenCalled()
       expect(fetch).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole('button', { name: 'Open Saved model' })).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'Open Saved model' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+      fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Open Saved model' })))
       expect(screen.queryByRole('combobox', { name: 'Models' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: 'New Model' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }))
+      fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'New Model' })))
       fireEvent.click(await waitForElement(() => screen.queryByRole('combobox', { name: 'Connection' })))
       fireEvent.click(await waitForElement(() => screen.queryByRole('option', { name: /Catalog account/ })))
       await waitForElement(() => screen.queryByRole('combobox', { name: 'Models' }))
@@ -292,9 +320,7 @@ describe('add model form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Model' }))
     await waitForElement(() => screen.queryByRole('heading', { name: 'Add Model' }))
 
-    // Scope to the aside — the empty-state card renders its own "Add Model"
-    // button on the page behind the panel.
-    const panel = screen.getByRole('complementary')
+    const panel = screen.getByRole('region', { name: 'Add Model' })
     expect(within(panel).getByRole('button', { name: 'Add models' })).toBeDisabled()
     expect(within(panel).queryByRole('button', { name: 'Refresh model catalog' })).not.toBeInTheDocument()
   })
@@ -305,7 +331,7 @@ describe('add model form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Model' }))
     await waitForElement(() => screen.queryByRole('heading', { name: 'Add Model' }))
 
-    const panel = screen.getByRole('complementary')
+    const panel = screen.getByRole('region', { name: 'Add Model' })
     expect(within(panel).getByRole('combobox', { name: 'Connection' })).toBeInTheDocument()
   })
 })
@@ -591,9 +617,9 @@ describe('ModelsPage when the org turns personal models off', () => {
 
   const renderPage = () =>
     renderWithReactivity(
-      <MemoryRouter>
+      <InRoute path="/settings/models/*">
         <ModelsPage />
-      </MemoryRouter>,
+      </InRoute>,
       { tables: ['models', 'org_policies'] },
     )
 

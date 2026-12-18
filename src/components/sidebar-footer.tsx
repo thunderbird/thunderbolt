@@ -14,10 +14,13 @@ import {
   LogOut,
   MessageCirclePlus,
   RefreshCw,
+  ChevronDown,
+  Settings,
+  ShieldCheck,
   Terminal,
-  UserRound,
 } from 'lucide-react'
 import { type ReactNode, useRef, useState, useTransition } from 'react'
+import { useNavigate } from 'react-router'
 import { flushSync } from 'react-dom'
 
 import type { User } from '@shared/types/auth'
@@ -30,12 +33,22 @@ import { mobileCardMenuItemClass } from '@/components/ui/mobile-card-menu'
 import { NavLink } from '@/components/ui/nav-link'
 import { ResponsivePopover } from '@/components/ui/responsive-popover'
 import { MobileSidebarScrim } from '@/components/ui/scrim'
-import { SidebarFooter as ShadcnSidebarFooter, useSidebar } from '@/components/ui/sidebar'
+import {
+  SidebarFooter as ShadcnSidebarFooter,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from '@/components/ui/sidebar'
 import { useAuth, useSignInModal } from '@/contexts'
 import { useE2eeReady } from '@/hooks/use-e2ee-ready'
 import { supportsKeyStoreLock } from '@/crypto/key-store-lock'
 import { encryptedSyncUpgradeMessage } from '@/lib/encrypted-sync-support'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
+import { useIsAdmin } from '@/hooks/use-is-admin'
+import { useOpenSettings } from '@/layout/settings-modal'
+import { shortcutLabel } from '@/lib/shortcut-label'
+import { navTooltip } from '@/layout/sidebar/nav-tooltip'
 import { useHaptics } from '@/hooks/use-haptics'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
@@ -44,6 +57,7 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
 import { isWebDesktopPlatform, isTauri } from '@/lib/platform'
+import { accountInitials } from '@/lib/account-initials'
 import { cn } from '@/lib/utils'
 
 const showAppDownloads = import.meta.env.VITE_SHOW_APP_DOWNLOADS === 'true'
@@ -57,32 +71,56 @@ type SidebarFooterProps = {
 type AccountMenuItem = {
   icon: ReactNode
   label: string
+  /** A keyboard shortcut shown right-aligned, e.g. `⌘,`. */
+  shortcut?: string
   onClick?: () => void
   to?: string
   onNavigate?: () => void
 }
 
-const AccountMenuItemButton = ({ icon, label, onClick, to, onNavigate }: AccountMenuItem) => {
+const AccountMenuItemButton = ({ icon, label, shortcut, onClick, to, onNavigate }: AccountMenuItem) => {
   const className = cn(mobileCardMenuItemClass, 'py-2')
+  const content = (
+    <>
+      {icon}
+      <span className="flex-1 text-left">{label}</span>
+      {shortcut && (
+        <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground max-md:hidden">
+          {shortcut}
+        </kbd>
+      )}
+    </>
+  )
 
   if (to) {
     return (
       <NavLink to={to} className={className} onClick={onNavigate}>
-        {icon}
-        <span>{label}</span>
+        {content}
       </NavLink>
     )
   }
 
   return (
     <button type="button" onClick={onClick} className={className}>
-      {icon}
-      <span>{label}</span>
+      {content}
     </button>
   )
 }
 
 const iconSize = 'size-[var(--icon-size-default)]'
+
+/** The account's initials in a circle — the account button's and the menu header's avatar. */
+const AccountAvatar = ({ initials, className }: { initials: string; className?: string }) => (
+  <span
+    aria-hidden="true"
+    className={cn(
+      'flex shrink-0 items-center justify-center rounded-full bg-sidebar-accent font-medium text-sidebar-accent-foreground',
+      className,
+    )}
+  >
+    {initials}
+  </span>
+)
 
 /** Lucide's Cloud outline drawn with the brand gradient stroke — the healthy
  *  "sync connected" state. */
@@ -173,6 +211,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const accountTriggerRef = useRef<HTMLButtonElement>(null)
   const [isReconnecting, startReconnect] = useTransition()
   const { triggerImpact } = useHaptics()
+  const navigate = useNavigate()
 
   const handleMenuOpenChange = (open: boolean) => {
     triggerImpact('light')
@@ -197,6 +236,8 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const e2eeReady = useE2eeReady()
   const syncUnsupported = syncEnabled && e2eeReady && !supportsKeyStoreLock()
   const createNewChat = useCreateNewChat()
+  const openSettings = useOpenSettings()
+  const isAdmin = useIsAdmin()
 
   // Close the drawer before navigating, like the chats rail's own "New chat"
   // row: the drawer traps focus while it animates out, so navigating first
@@ -228,6 +269,13 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     action()
   }
 
+  // Close the menu and, on a phone, the drawer before going somewhere else (see `handleNewChat`).
+  const leaveMenuTo = async (go: () => void) => {
+    closeMenu()
+    await closeMobileSidebar()
+    go()
+  }
+
   const handleRetry = () => {
     startReconnect(async () => {
       await reconnectSync()
@@ -236,8 +284,10 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const stateIcon = <SyncStateIcon isLoggedIn={!!user} syncEnabled={syncEnabled} connectionStatus={connectionStatus} />
 
-  // Accounts without a name/email label collapse to an icon-only perfect circle.
-  const accountLabel = (displayName ?? displayEmail ?? '').trim()
+  // Accounts without a name/email label collapse to an icon-only perfect circle. A blank name
+  // (an account created with an empty one) falls through to the email, like a missing one.
+  const accountLabel = displayName?.trim() || displayEmail?.trim() || ''
+  const initials = accountInitials(displayName, displayEmail)
 
   // Full-radius and sized to hug its content on the left edge of the footer.
   const pillClassName = (hasLabel: boolean) =>
@@ -249,6 +299,14 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
       menuOpen && 'bg-sidebar-accent text-sidebar-accent-foreground',
     )
 
+  // The expanded desktop account button: a full-width row, like the sidebar's own rows.
+  const accountRowClassName = cn(
+    'flex h-[var(--touch-height-default)] w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5',
+    'text-[length:var(--font-size-body)] transition-colors',
+    'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring',
+    menuOpen && 'bg-sidebar-accent text-sidebar-accent-foreground',
+  )
+
   const collapsedButtonClass =
     'flex size-[var(--touch-height-default)] cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-sidebar-accent focus-visible:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring'
 
@@ -259,45 +317,60 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const accountMenuContent = (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
-      <div className="flex items-center gap-2 px-3 pt-3 pb-1 text-[length:var(--font-size-body)]">
-        <div className="flex size-[var(--touch-height-sm)] shrink-0 items-center justify-center rounded-lg border border-border">
-          <UserRound className={cn(iconSize, 'text-muted-foreground')} />
-        </div>
-        <div className="flex flex-1 flex-col justify-center text-left leading-tight min-w-0">
-          {displayName && <span className="truncate font-semibold">{displayName}</span>}
-          <span className="truncate text-xs text-muted-foreground">{displayEmail}</span>
+      <div className="flex items-center gap-3 px-3 pt-3 pb-1 text-[length:var(--font-size-body)]">
+        <AccountAvatar initials={initials} className="size-10 text-[length:var(--font-size-sm)]" />
+        <div className="flex min-w-0 flex-1 flex-col justify-center text-left leading-tight">
+          {displayName?.trim() && <span className="truncate font-medium">{displayName}</span>}
+          <span className="truncate text-[length:var(--font-size-sm)] text-muted-foreground">{displayEmail}</span>
         </div>
       </div>
 
       <div className="h-px bg-border" />
 
-      <div className="flex flex-col gap-1 px-3 py-1">
-        <p className="text-[length:var(--font-size-body)] font-medium">
-          <Trans>Cloud Sync</Trans>
-        </p>
-        <div className="flex items-center justify-between gap-2">
-          <p className={cn('text-xs text-muted-foreground', syncNeedsAttention && 'text-warning')}>
-            {syncUnsupported
-              ? i18n._(encryptedSyncUpgradeMessage)
-              : syncStatusText(i18n, formatters, syncEnabled, connectionStatus, hasSynced, lastSyncedAt)}
-          </p>
-          {syncNeedsAttention && !syncUnsupported && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 shrink-0 px-2.5 text-xs"
-              disabled={isReconnecting}
-              onClick={handleRetry}
-            >
-              {isReconnecting ? (
-                <Loader2 className="mr-1 size-3 animate-spin" />
-              ) : (
-                <RefreshCw className="mr-1 size-3" />
-              )}
-              <Trans>Retry</Trans>
-            </Button>
+      {/* Settings opens as a modal over the current page; the admin console is a full page. */}
+      <div className="flex flex-col gap-1 px-2">
+        <AccountMenuItemButton
+          icon={<Settings className={iconSize} />}
+          label={t`Settings`}
+          shortcut={shortcutLabel(',')}
+          onClick={() => void leaveMenuTo(openSettings)}
+        />
+        {isAdmin && (
+          <AccountMenuItemButton
+            icon={<ShieldCheck className={iconSize} />}
+            label={t`Admin console`}
+            onClick={() => void leaveMenuTo(() => navigate('/admin'))}
+          />
+        )}
+      </div>
+
+      <div className="h-px bg-border" />
+
+      {/* Sync status, one quiet line. Retry appears only while sync is on but not connected. */}
+      <div className="flex items-center gap-2 px-3 py-1">
+        {stateIcon}
+        <p
+          className={cn(
+            'min-w-0 flex-1 text-[length:var(--font-size-sm)] text-muted-foreground',
+            syncNeedsAttention && 'text-warning',
           )}
-        </div>
+        >
+          {syncUnsupported
+            ? i18n._(encryptedSyncUpgradeMessage)
+            : syncStatusText(i18n, formatters, syncEnabled, connectionStatus, hasSynced, lastSyncedAt)}
+        </p>
+        {syncNeedsAttention && !syncUnsupported && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            disabled={isReconnecting}
+            onClick={handleRetry}
+          >
+            {isReconnecting ? <Loader2 className="mr-1 size-3 animate-spin" /> : <RefreshCw className="mr-1 size-3" />}
+            <Trans>Retry</Trans>
+          </Button>
+        )}
       </div>
 
       {showDownloadAppButton && (
@@ -328,7 +401,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
             <AccountMenuItemButton
               icon={<Terminal className={iconSize} />}
               label={t`Message Simulator`}
-              to="/message-simulator"
+              to="/settings/message-simulator"
               onNavigate={closeMenu}
             />
           </div>
@@ -376,7 +449,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     }
     const showLabel = !iconOnly && accountLabel.length > 0
     const controlClass = cn(
-      collapsed ? collapsedButtonClass : pillClassName(showLabel),
+      collapsed ? collapsedButtonClass : showLabel ? accountRowClassName : pillClassName(false),
       isMobile && 'bg-sidebar-accent',
     )
     if (!user) {
@@ -407,8 +480,16 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
             aria-label={t`Account menu`}
             className={cn(controlClass, collapsed && menuOpen && 'bg-sidebar-accent')}
           >
-            {stateIcon}
-            {showLabel && <span className="truncate">{accountLabel}</span>}
+            {/* The expanded row reads avatar · name · sync state · chevron; the rail and the
+                phone pill show the avatar alone, or the sync state when there is no initial. */}
+            {initials ? <AccountAvatar initials={initials} className="size-7 text-xs" /> : stateIcon}
+            {showLabel && (
+              <>
+                <span className="min-w-0 flex-1 truncate text-left">{accountLabel}</span>
+                {stateIcon}
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+              </>
+            )}
           </button>
         }
       >
@@ -436,7 +517,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
         </div>
       )
     }
-    return <div className="min-w-0">{renderAccountControl()}</div>
+    return <div className="w-full min-w-0">{renderAccountControl()}</div>
   })()
 
   // Minimal mode has no account or cloud control, and with it goes the dev menu;
@@ -474,7 +555,26 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     >
       {isMobile && <MobileSidebarScrim data-slot="mobile-sidebar-footer-scrim" edge="bottom" />}
       {/* z-10 lifts the controls above the mobile footer scrim. */}
-      <div className="relative z-10">{footerControl}</div>
+      <div className="relative z-10">
+        {/* Signed out there is no account menu, so Settings sits in the sidebar itself. */}
+        {!isPending && !user && (
+          <SidebarMenu className={cn('pb-1', isDesktopCollapsed && 'items-center py-1')}>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => leaveMenuTo(openSettings)}
+                tooltip={navTooltip(t`Settings`, shortcutLabel(','))}
+                className="cursor-pointer"
+              >
+                <Settings className="size-[var(--icon-size-default)]" />
+                <span>
+                  <Trans>Settings</Trans>
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        )}
+        {footerControl}
+      </div>
       <LogoutModal open={logoutModalOpen} onOpenChange={setLogoutModalOpen} onCloseAutoFocus={restoreAccountFocus} />
     </ShadcnSidebarFooter>
   )

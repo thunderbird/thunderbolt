@@ -207,7 +207,7 @@ export const McpServerDetail = ({
                 {isCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               </Button>
             </div>
-            <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               <Trans>Transport: {transportLabel}</Trans>
             </p>
           </div>

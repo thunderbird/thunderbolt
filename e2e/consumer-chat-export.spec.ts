@@ -6,7 +6,14 @@ import { readFile } from 'node:fs/promises'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
-import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
+import {
+  closeSettings,
+  collectPageErrors,
+  loginViaEmailCode,
+  openSettings,
+  openSidebarOnMobile,
+  sendChatPrompt,
+} from './helpers'
 import { closeImportResult, importResult, resultCount, type ImportFile } from './import-backup'
 import { expect, isolateProviderRequests, test, type Page } from './test'
 
@@ -29,18 +36,17 @@ const exportChatFromMenu = async (page: Page, title: string) => {
 }
 
 /**
- * Opens the given sidebar section and leaves the page as it is. Navigation stays in-app: a private WebKit context
- * has no OPFS, so its database lives in memory, and a page load empties it unless sync has restored it.
+ * Closes the Settings modal and shows the chat list. Navigation stays in-app: a private WebKit context has no OPFS,
+ * so its database lives in memory, and a page load empties it unless sync has restored it.
  */
-const openSidebarSection = async (page: Page, section: 'Chats' | 'Settings') => {
+const backToChats = async (page: Page) => {
+  await closeSettings(page)
   await openSidebarOnMobile(page)
-  await page.getByRole('navigation', { name: 'Sidebar sections' }).getByRole('button', { name: section }).click()
 }
 
 /** Picks the file in Settings → Preferences → Data → Import Data and confirms the single-chat dialog. */
 const importChatFile = async (page: Page, file: ImportFile, fromEmail: string) => {
-  await openSidebarSection(page, 'Settings')
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click()
+  await openSettings(page, 'Preferences')
   await page.getByTestId('import-data-file').setInputFiles(file)
   const dialog = page.getByRole('alertdialog', { name: 'Import this chat?' })
   await expect(
@@ -109,7 +115,7 @@ test('a chat exported from its menu imports into another account as a copy, once
     await expect(resultCount(pageB, 'Files restored')).toHaveText('1')
     await expect(resultCount(pageB, 'Messages')).toHaveText(String(file.tables.chat_messages.length))
     await closeImportResult(pageB)
-    await openSidebarSection(pageB, 'Chats')
+    await backToChats(pageB)
     await pageB.getByRole('button', { name: title, exact: true }).click()
     await expect(pageB.locator('[data-message-id]').getByText(title, { exact: true })).toBeVisible()
     await expect(pageB.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
@@ -126,7 +132,7 @@ test('a chat exported from its menu imports into another account as a copy, once
     await expect(resultCount(pageB, 'Files restored')).toHaveText('0')
     await expect(pageB.getByRole('alertdialog').getByText(/in the backup/)).toHaveCount(0)
     await closeImportResult(pageB)
-    await openSidebarSection(pageB, 'Chats')
+    await backToChats(pageB)
     await expect(pageB.getByRole('button', { name: title, exact: true })).toHaveCount(1)
     expect(errorsB).toEqual([])
   } finally {
@@ -158,7 +164,7 @@ test('a chat file in the older JSON format still imports as a copy', async ({ pa
   )
   await expect(importResult(page)).toHaveText(`Imported a copy of the chat “${title}”.`)
   await closeImportResult(page)
-  await openSidebarSection(page, 'Chats')
+  await backToChats(page)
   await expect(page.getByRole('button', { name: title, exact: true })).toHaveCount(1)
   expect(errors).toEqual([])
 })

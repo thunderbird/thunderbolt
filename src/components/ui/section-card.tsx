@@ -13,11 +13,11 @@ type SectionCardProps = {
 
 export const SectionCard = ({ title, children, className }: SectionCardProps) => {
   return (
-    <>
-      <h3 className="text-lg font-semibold -mb-2">{title}</h3>
+    <section className="flex flex-col gap-3">
+      <h3 className="text-lg font-semibold in-settings:text-base in-settings:font-medium">{title}</h3>
       <Card className={className}>
         <CardContent>{children}</CardContent>
       </Card>
-    </>
+    </section>
   )
 }

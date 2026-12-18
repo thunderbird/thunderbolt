@@ -8,15 +8,20 @@ import { CreateItemProvider } from '@/components/create-item/context'
 import { useSettings } from '@/hooks/use-settings'
 import { SearchPaletteProvider } from '@/search/search-palette-context'
 import SidebarComponent from '@/layout/sidebar'
-import { Outlet, useLocation } from 'react-router'
+import { useSettingsLocationContext, useSettingsShortcut } from '@/layout/settings-modal'
+import type { ReactNode } from 'react'
+import { Outlet } from 'react-router'
 import './index.css'
 
-const LayoutContent = () => {
+const LayoutContent = ({ overlay }: { overlay?: ReactNode }) => {
   const { isMobile, openMobile, setOpenMobile, notifyMobileSidebarCloseSettled } = useSidebar()
-  const { pathname } = useLocation()
+  const { appLocation, settingsLocation } = useSettingsLocationContext()
+  useSettingsShortcut()
 
+  // Key create panels on the URL actually showing, not the page behind Settings: opening
+  // Settings, or switching its section, retires a panel the page underneath had open.
   return (
-    <CreateItemProvider pathname={pathname}>
+    <CreateItemProvider pathname={(settingsLocation ?? appLocation).pathname}>
       <MobileSidebar
         enabled={isMobile}
         open={openMobile}
@@ -29,11 +34,16 @@ const LayoutContent = () => {
           <Outlet />
         </div>
       </MobileSidebar>
+      {overlay}
     </CreateItemProvider>
   )
 }
 
-const Layout = ({ initialSidebarOpen }: { initialSidebarOpen: boolean }) => {
+/**
+ * The authenticated app shell. `overlay` renders inside the shell's providers but outside the
+ * page outlet — the Settings modal, which sits over whatever page is open.
+ */
+const Layout = ({ initialSidebarOpen, overlay }: { initialSidebarOpen: boolean; overlay?: ReactNode }) => {
   const { sidebarState } = useSettings({
     sidebar_state: true,
   })
@@ -49,7 +59,7 @@ const Layout = ({ initialSidebarOpen }: { initialSidebarOpen: boolean }) => {
           call the real `useSidebar().toggleSidebar()` (mobile drawer + desktop
           collapse). The palette's only opener lives in this sidebar too. */}
       <SearchPaletteProvider>
-        <LayoutContent />
+        <LayoutContent overlay={overlay} />
       </SearchPaletteProvider>
     </SidebarProvider>
   )

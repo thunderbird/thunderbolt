@@ -226,7 +226,7 @@ const BuiltInBody = () => {
           <div className="flex flex-col gap-1">
             <FieldLabel>{t`Skills`}</FieldLabel>
             <Link
-              to="/settings/skills"
+              to="/skills"
               className="w-fit text-base text-primary underline underline-offset-4 transition-colors hover:text-foreground"
             >
               <Plural value={enabledSkills} one="# skill" other="# skills" />

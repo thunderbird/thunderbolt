@@ -7,7 +7,7 @@ import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Button } from '@/components/ui/button'
-import { SectionCard } from '@/components/ui/section-card'
+import { SettingRow, SettingsGroup, SettingsSection } from '@/components/settings/settings-list'
 import {
   desktopUpdateActionLabel,
   useDesktopUpdate,
@@ -84,46 +84,38 @@ export const AppVersionSection = () => {
   }
 
   return (
-    <SectionCard title={t`App Version`}>
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-row items-center justify-between gap-4">
-          <div>
-            <label className="text-sm font-medium">
-              <Trans>Current version</Trans>
-            </label>
-            <p className="text-sm text-muted-foreground">{appVersion}</p>
-          </div>
-        </div>
-
+    <SettingsSection title={t`App Version`}>
+      <SettingsGroup>
+        <SettingRow label={<Trans>Current version</Trans>}>
+          <span className="text-sm text-muted-foreground">{appVersion}</span>
+        </SettingRow>
         {showCheckButton && (
-          <>
-            <div className="h-px bg-border -mx-6" />
-
-            <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium">
-                <Trans>Updates</Trans>
-              </label>
-              <p className="text-sm text-muted-foreground">
-                {desktop
-                  ? desktopStatusText(status, update?.version, downloadProgress, error, errorPhase)
-                  : t`Open the store to check for updates.`}
-              </p>
+          <SettingRow
+            label={<Trans>Updates</Trans>}
+            description={
+              desktop
+                ? desktopStatusText(status, update?.version, downloadProgress, error, errorPhase)
+                : t`Open the store to check for updates.`
+            }
+          >
+            <div className="flex items-center gap-2">
+              {desktop && (status === 'available' || (status === 'error' && errorPhase === 'download')) && (
+                <Button variant="ghost" size="sm" onClick={() => void checkForUpdates()}>
+                  <Trans>Check for updates</Trans>
+                </Button>
+              )}
               <Button
                 variant="secondary"
+                size="sm"
                 disabled={checkDisabled}
                 onClick={desktop ? handleDesktopCheck : handleMobileCheck}
               >
                 {desktop ? i18n._(desktopUpdateActionLabel[status]) : <Trans>Check for updates</Trans>}
               </Button>
-              {desktop && (status === 'available' || (status === 'error' && errorPhase === 'download')) && (
-                <Button variant="ghost" onClick={() => void checkForUpdates()}>
-                  <Trans>Check for updates</Trans>
-                </Button>
-              )}
             </div>
-          </>
+          </SettingRow>
         )}
-      </div>
-    </SectionCard>
+      </SettingsGroup>
+    </SettingsSection>
   )
 }

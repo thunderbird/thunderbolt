@@ -6,7 +6,7 @@ import { useDebouncedCallback } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 import { useLingui } from '@lingui/react/macro'
 import { Search, X } from 'lucide-react'
-import { forwardRef, useState, type ChangeEvent } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState, type ChangeEvent } from 'react'
 import { Input, type InputProps } from './input'
 
 export type SearchInputProps = InputProps & {
@@ -32,6 +32,9 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
     ref,
   ) => {
     const { t } = useLingui()
+    // Our own handle on the input, so Clear works whether or not the caller passes a ref.
+    const inputRef = useRef<HTMLInputElement>(null)
+    useImperativeHandle(ref, () => inputRef.current as HTMLInputElement)
     const [internalValue, setInternalValue] = useState(defaultValue?.toString() || '')
     const isControlled = value !== undefined
     const displayValue = isControlled ? value : internalValue
@@ -55,14 +58,15 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
       if (!isControlled) {
         setInternalValue('')
       }
-      if (onChange && ref && 'current' in ref && ref.current) {
-        // Create a proper synthetic event by setting the input value and triggering change
-        ref.current.value = ''
+      const input = inputRef.current
+      if (onChange && input) {
+        input.value = ''
         const event = new Event('change', { bubbles: true }) as unknown as ChangeEvent<HTMLInputElement>
-        Object.defineProperty(event, 'target', { value: ref.current, enumerable: true })
+        Object.defineProperty(event, 'target', { value: input, enumerable: true })
         onChange(event)
       }
       debouncedOnChange?.('')
+      input?.focus()
     }
 
     const hasValue = displayValue && displayValue.toString().length > 0
@@ -71,7 +75,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
       <div className={cn('relative', containerClassName)}>
         {showIcon && <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />}
         <Input
-          ref={ref}
+          ref={inputRef}
           value={displayValue}
           className={cn(showIcon ? 'pl-9' : '', hasValue ? 'pr-9' : '', className)}
           onChange={handleChange}

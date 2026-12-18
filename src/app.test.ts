@@ -6,7 +6,7 @@ import { readFileSync } from 'fs'
 import { describe, expect, it } from 'bun:test'
 
 /**
- * Dev-only routes (/message-simulator, /settings/dev-settings) must be
+ * Dev-only routes (/settings/message-simulator and its old /message-simulator redirect, /settings/dev-settings) must be
  * guarded by `import.meta.env.DEV` so Vite eliminates them from
  * production builds. These tests read the source to catch regressions.
  */

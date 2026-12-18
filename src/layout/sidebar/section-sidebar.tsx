@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { SidebarFooter } from '@/components/sidebar-footer'
+import { SearchInput } from '@/components/ui/search-input'
 import {
   SidebarContent,
   SidebarGroup,
@@ -15,18 +16,15 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useFormatters } from '@/i18n/use-formatters'
+import { useAppName } from '@/lib/branding-selectors'
 import { cn } from '@/lib/utils'
-import type { MessageDescriptor } from '@lingui/core'
-import { useLingui } from '@lingui/react/macro'
-import type { LucideIcon } from 'lucide-react'
-import { Fragment, type ReactNode } from 'react'
+import type { I18n, MessageDescriptor } from '@lingui/core'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { ArrowLeft, type LucideIcon } from 'lucide-react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
-import { SidebarNavToggle } from './nav-toggle'
-import { useVisibleSections } from './use-visible-sections'
 import { RailDivider } from './rail-divider'
 import { SidebarHeader } from './sidebar-header'
-import { SidebarHeaderActions } from './sidebar-header-actions'
-import type { SidebarSection } from './types'
 
 export type SectionNavItem = {
   path: string
@@ -55,78 +53,94 @@ const NavItemBadge = ({ useBadge }: { useBadge: () => number | null }) => {
   return <SidebarMenuBadge>{count > 99 ? `${formatters.number(99)}+` : formatters.number(count)}</SidebarMenuBadge>
 }
 
-/** The shared sidebar frame for settings and optional application sections. */
+/** The groups whose items' labels contain the query, case-insensitively; empty groups drop out. */
+export const filterNavGroups = (groups: SectionNavGroup[], query: string, i18n: I18n): SectionNavGroup[] => {
+  const needle = query.trim().toLocaleLowerCase()
+  if (!needle) {
+    return groups
+  }
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => i18n._(item.label).toLocaleLowerCase().includes(needle)),
+    }))
+    .filter((group) => group.items.length > 0)
+}
+
+/**
+ * The sidebar of a full-page console (the admin console): a way back to the app, a search box
+ * over its sections, then the sections by group. It replaces the app sidebar rather than nesting
+ * inside it, so the console never shares names with the app's own navigation.
+ */
 export const SectionSidebar = ({
   isCollapsed,
-  onSectionChange,
   onNavigate,
-  onSearchClick,
-  activeSection,
   groups,
+  searchPlaceholder,
   footer = <SidebarFooter />,
 }: {
   isCollapsed: boolean
-  onSectionChange: (section: SidebarSection) => void
   onNavigate: (path: string) => void
-  onSearchClick?: () => void
-  activeSection: SidebarSection
   groups: SectionNavGroup[]
+  searchPlaceholder: string
   footer?: ReactNode
 }) => {
-  const { i18n } = useLingui()
+  const { i18n, t } = useLingui()
   const { isMobile, toggleSidebar } = useSidebar()
-  const sections = useVisibleSections()
+  const appName = useAppName()
   const location = useLocation()
-  const headerControls = (
-    <SidebarHeaderActions onSearchClick={onSearchClick}>
-      <SidebarNavToggle activeSection={activeSection} onSectionChange={onSectionChange} sections={sections} />
-    </SidebarHeaderActions>
-  )
+  const [query, setQuery] = useState('')
+  const visibleGroups = isCollapsed ? groups : filterNavGroups(groups, query, i18n)
   const isItemActive = ({ path, matchPrefix }: SectionNavItem) =>
     matchPrefix ? location.pathname.startsWith(path) : location.pathname === path
 
   return (
     <SidebarContent className="flex flex-col h-full">
-      <SidebarHeader onToggle={toggleSidebar} navToggle={headerControls} />
+      <SidebarHeader onToggle={toggleSidebar} />
 
-      {isCollapsed && (
-        // pb-0: the next group's own top padding provides the 8px gap,
-        // matching the toggle→New Chat spacing on the chats rail. pt-2 gives
-        // the toggle the same 8px above as the rail leaves on its sides.
-        <SidebarGroup className="pt-2 pb-0">
-          <SidebarGroupContent>
-            <SidebarHeaderActions vertical onSearchClick={onSearchClick}>
-              <SidebarNavToggle
-                vertical
-                activeSection={activeSection}
-                onSectionChange={onSectionChange}
-                sections={sections}
-              />
-            </SidebarHeaderActions>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      )}
+      <SidebarGroup
+        className={cn(isCollapsed ? 'pt-2 pb-0' : 'pb-0', isMobile && 'pt-[calc(var(--header-safe-area-top)+0.5rem)]')}
+      >
+        <SidebarGroupContent className="flex flex-col gap-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => onNavigate('/chats/new')}
+                tooltip={t`Back to ${appName}`}
+                className="cursor-pointer text-muted-foreground"
+              >
+                <ArrowLeft className="size-4" />
+                <span>
+                  <Trans>Back to {appName}</Trans>
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          {!isCollapsed && (
+            <SearchInput
+              showIcon
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              className="h-[var(--touch-height-sm)] text-[length:var(--font-size-sm)]"
+            />
+          )}
+        </SidebarGroupContent>
+      </SidebarGroup>
 
-      {groups.map((group, index) => (
+      {visibleGroups.map((group, index) => (
         <Fragment key={group.id}>
           {/* Collapsed rail: the group labels are hidden, so a hairline
               divider takes over as the section boundary. */}
-          {index > 0 && isCollapsed && <RailDivider />}
+          {isCollapsed && <RailDivider />}
           {/* Collapsed: SidebarContent's gap-2 alone spaces the groups and
               their dividers, so the groups' own vertical padding would double
               it. The last group keeps its bottom padding against the footer. */}
           <SidebarGroup
-            className={cn(
-              isCollapsed ? (index === groups.length - 1 ? 'pt-0' : 'py-0') : undefined,
-              isMobile && index === 0 && 'pt-[calc(var(--header-safe-area-top)+0.5rem)]',
-            )}
+            className={cn(isCollapsed ? (index === visibleGroups.length - 1 ? 'pt-0' : 'py-0') : undefined)}
           >
-            {isMobile && index === 0 && (
-              <div className="flex h-[var(--touch-height-lg)] items-center">{headerControls}</div>
-            )}
-            <SidebarGroupLabel className={isMobile && index === 0 ? 'mt-1' : undefined}>
-              {i18n._(group.label)}
-            </SidebarGroupLabel>
+            <SidebarGroupLabel>{i18n._(group.label)}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {group.items.map((item) => (
@@ -149,6 +163,12 @@ export const SectionSidebar = ({
           </SidebarGroup>
         </Fragment>
       ))}
+
+      {!isCollapsed && query && visibleGroups.length === 0 && (
+        <p className="px-4 text-[length:var(--font-size-sm)] text-muted-foreground">
+          <Trans>Nothing matches “{query}”.</Trans>
+        </p>
+      )}
 
       <div className="flex-1" />
 

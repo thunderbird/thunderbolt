@@ -13,7 +13,7 @@ import { collectPageErrors, loginViaOidc } from './helpers'
  * `GET {cloudUrl}/agents` once there is a session, anonymous or not. We
  * intercept that call with a synthetic Haystack entry and verify that:
  *
- * 1. The row materialises in `/settings/agents` with the system provenance line.
+ * 1. The row materialises in `/agents` with the system provenance line.
  * 2. Its detail panel is read-only — no management (⋯) menu, since system
  *    agents are managed by the backend, not the user.
  *
@@ -52,7 +52,7 @@ test.describe('ACP system agent discovery', () => {
 
     await loginViaOidc(page)
 
-    await page.goto('/settings/agents')
+    await page.goto('/agents')
     await expect(page.getByTestId('agent-list')).toBeVisible({ timeout: 10_000 })
 
     // The discovery endpoint should have been called at least once during

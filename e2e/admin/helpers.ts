@@ -40,7 +40,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { dismissAutomaticSyncSetup, openSidebarOnMobile } from '../helpers'
+import { dismissAutomaticSyncSetup, openAccountMenu } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -450,7 +450,7 @@ export const searchMembers = async (page: Page, q: string) => {
   await page.goto('/admin/members')
   // Wait for the page itself: a toggle clicked while it is still mounting can miss.
   await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible()
-  // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
+  // The page's search toggle.
   await page.getByRole('button', { name: 'Search', exact: true }).last().click()
   await page.getByPlaceholder('Search members').fill(q)
 }
@@ -483,9 +483,11 @@ export const choosePanelAction = async (page: Page, item: string) => {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-export const openAdminSection = async (page: Page) => {
-  await openSidebarOnMobile(page)
-  await page.getByRole('navigation', { name: 'Sidebar sections' }).getByRole('button', { name: 'Admin' }).click()
+/** Open the admin console from the account menu; its sidebar replaces the app's, led by a way back. */
+export const openAdminConsole = async (page: Page) => {
+  const menu = await openAccountMenu(page)
+  await menu.getByRole('button', { name: 'Admin console', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin(\/|$)/)
 }
 
 /**

@@ -12,7 +12,7 @@ import type { EntityActionIntent } from '@/search/actions/types'
 import '@testing-library/jest-dom'
 import { act, cleanup, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { MemoryRouter } from 'react-router'
+import { InRoute } from '@/test-utils/route'
 import { v7 as uuidv7 } from 'uuid'
 import ModelsPage from './index'
 
@@ -21,9 +21,12 @@ import ModelsPage from './index'
 // the page with that state and assert the existing panel/dialog handler fired.
 const renderWithIntent = (intent: EntityActionIntent) =>
   renderWithReactivity(
-    <MemoryRouter initialEntries={[{ pathname: '/settings/models', state: { modelsAction: JSON.stringify(intent) } }]}>
+    <InRoute
+      path="/settings/models/*"
+      initialEntry={{ pathname: '/settings/models', state: { modelsAction: JSON.stringify(intent) } }}
+    >
       <ModelsPage />
-    </MemoryRouter>,
+    </InRoute>,
     { tables: ['models'] },
   )
 

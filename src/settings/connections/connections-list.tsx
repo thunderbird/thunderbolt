@@ -9,11 +9,17 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 import { getMemoryMcpProvider } from '@/memory/providers'
-import { SettingsListBody, SettingsListPane, SettingsSelectableRow } from '@/components/settings/settings-list'
+import {
+  SettingsListBody,
+  SettingsListPane,
+  SettingsSelectableRow,
+  settingsGroupClass,
+} from '@/components/settings/settings-list'
 import { StatusIndicator, type StatusState } from '@/components/status-indicator'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageCreateAction } from '@/components/ui/page-create-action'
+import { IconTile } from '@/components/settings/icon-tile'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageSearch } from '@/components/ui/page-search'
 import { Switch } from '@/components/ui/switch'
@@ -60,7 +66,11 @@ const ConnectionRow = ({
     <SettingsSelectableRow
       contextMenu={contextMenu}
       title={title}
-      leading={<span className="flex size-5 items-center justify-center">{leading}</span>}
+      leading={
+        <IconTile>
+          <span className="flex size-5 items-center justify-center">{leading}</span>
+        </IconTile>
+      }
       isSelected={isActive}
       isDimmed={isDimmed}
       onSelect={onSelect}
@@ -314,7 +324,7 @@ export const ConnectionsList = ({
         )}
         {loadError}
         {!nothingMatches && (
-          <ul className="flex flex-col gap-4">
+          <ul data-slot="settings-group" className={settingsGroupClass}>
             {[
               ...filteredIntegrations.map((integration) => ({
                 name: integration.name,

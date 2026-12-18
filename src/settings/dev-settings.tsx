@@ -6,8 +6,14 @@ import { ModificationIndicator } from '@/components/modification-indicator'
 import { ServerConnectionForm } from '@/components/server-connection'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
-import { SectionCard } from '@/components/ui/section-card'
-import { SettingsPageShell } from '@/components/settings/settings-list'
+import {
+  SettingRow,
+  SettingsGroup,
+  SettingsPageShell,
+  SettingsSection,
+  SettingsSections,
+  settingsRowBoxClass,
+} from '@/components/settings/settings-list'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -33,85 +39,88 @@ export default function DevSettingsPage() {
     setLocalSetting(key, initialLocalSettings[key])
 
   return (
-    <SettingsPageShell className="gap-6">
+    <SettingsPageShell>
       <PageHeader title="Developer Settings" />
-
-      <SectionCard title="Network">
-        <div className="flex flex-col gap-8">
-          <div className="space-y-2">
+      <SettingsSections>
+        <SettingsSection title="Network">
+          <SettingsGroup>
             {cloudUrl ? (
-              <>
-                <label className="block text-sm font-medium" htmlFor="developer-cloud-url">
-                  <Trans>Thunderbolt Server</Trans>
-                </label>
+              <SettingRow
+                label={
+                  <label htmlFor="developer-cloud-url">
+                    <Trans>Thunderbolt Server</Trans>
+                  </label>
+                }
+                description={
+                  <Trans>
+                    Reset local data before choosing a different server so account credentials and data stay separate.
+                  </Trans>
+                }
+                wide
+              >
                 <Input
                   id="developer-cloud-url"
                   type="url"
                   value={cloudUrl}
                   readOnly
                   aria-label={t`Thunderbolt Server`}
+                  className="w-full"
                 />
-                <p className="text-sm text-muted-foreground">
-                  <Trans>
-                    Reset local data before choosing a different server so account credentials and data stay separate.
-                  </Trans>
-                </p>
-              </>
+              </SettingRow>
             ) : (
-              <ServerConnectionForm />
+              <div className={settingsRowBoxClass}>
+                <ServerConnectionForm />
+              </div>
             )}
-          </div>
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={isModified('isNativeFetchEnabled')}
+                  onReset={() => resetSetting('isNativeFetchEnabled')}
+                >
+                  Use Native Fetch
+                </ModificationIndicator>
+              }
+              description="Proxy HTTP requests through Tauri to bypass CORS"
+            >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span>
+                    <Switch
+                      checked={isNativeFetchEnabled}
+                      onCheckedChange={(value) => setLocalSetting('isNativeFetchEnabled', value)}
+                      disabled={!isTauri()}
+                    />
+                  </span>
+                </TooltipTrigger>
+                {!isTauri() && (
+                  <TooltipContent sideOffset={4}>Native HTTP is only available in the Tauri app.</TooltipContent>
+                )}
+              </Tooltip>
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
 
-          {/* Divider between settings */}
-          <div className="border-t -mx-6" />
-
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={isModified('isNativeFetchEnabled')}
-                onReset={() => resetSetting('isNativeFetchEnabled')}
-              >
-                Use Native Fetch
-              </ModificationIndicator>
-              <p className="text-sm text-muted-foreground">Proxy HTTP requests through Tauri to bypass CORS</p>
-            </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span>
-                  <Switch
-                    checked={isNativeFetchEnabled}
-                    onCheckedChange={(value) => setLocalSetting('isNativeFetchEnabled', value)}
-                    disabled={!isTauri()}
-                  />
-                </span>
-              </TooltipTrigger>
-              {!isTauri() && (
-                <TooltipContent sideOffset={4}>Native HTTP is only available in the Tauri app.</TooltipContent>
-              )}
-            </Tooltip>
-          </div>
-
-          {/* Divider between settings */}
-          <div className="border-t -mx-6" />
-
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-1">
-              <ModificationIndicator
-                as="label"
-                className="text-sm font-medium"
-                hasModifications={isModified('debugPosthog')}
-                onReset={() => resetSetting('debugPosthog')}
-              >
-                Debug PostHog
-              </ModificationIndicator>
-              <p className="text-sm text-muted-foreground">Enable verbose analytics logging in the console</p>
-            </div>
-            <Switch checked={debugPosthog} onCheckedChange={(value) => setLocalSetting('debugPosthog', value)} />
-          </div>
-        </div>
-      </SectionCard>
+        <SettingsSection title="Analytics">
+          <SettingsGroup>
+            <SettingRow
+              label={
+                <ModificationIndicator
+                  as="label"
+                  hasModifications={isModified('debugPosthog')}
+                  onReset={() => resetSetting('debugPosthog')}
+                >
+                  Debug PostHog
+                </ModificationIndicator>
+              }
+              description="Enable verbose analytics logging in the console"
+            >
+              <Switch checked={debugPosthog} onCheckedChange={(value) => setLocalSetting('debugPosthog', value)} />
+            </SettingRow>
+          </SettingsGroup>
+        </SettingsSection>
+      </SettingsSections>
     </SettingsPageShell>
   )
 }

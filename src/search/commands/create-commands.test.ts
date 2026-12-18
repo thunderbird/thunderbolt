@@ -31,11 +31,11 @@ describe('buildCreateCommands', () => {
     expect(model.state).toEqual({ modelsAction: JSON.stringify({ type: 'create' }) })
 
     const skill = navOf(byId(buildCreateCommands(i18n), 'create-skill'))
-    expect(skill.to).toBe('/settings/skills')
+    expect(skill.to).toBe('/skills')
     expect(skill.state).toEqual({ skillsAction: JSON.stringify({ type: 'create' }) })
 
     const agent = navOf(byId(buildCreateCommands(i18n), 'create-agent'))
-    expect(agent.to).toBe('/settings/agents')
+    expect(agent.to).toBe('/agents')
     expect(agent.state).toEqual({ agentsAction: JSON.stringify({ type: 'create' }) })
   })
 

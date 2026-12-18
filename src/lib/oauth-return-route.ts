@@ -27,3 +27,11 @@ export const oauthReturnPath = (path: unknown): `/${string}` => parseOAuthReturn
 /** Capture the current route before leaving the app for authorization. */
 export const currentOAuthReturnPath = () =>
   oauthReturnPath(`${window.location.pathname}${window.location.search}${window.location.hash}`)
+
+/**
+ * Whether the page at `pathname` resumes a returning connection OAuth flow itself: Connections, and
+ * Memory's item pages, which draw the connection flow in place. Everywhere else the create-item host
+ * reopens the flow in its panel.
+ */
+export const resumesConnectionOAuthInPlace = (pathname: string) =>
+  pathname === '/settings/connections' || pathname.startsWith('/settings/memory/')

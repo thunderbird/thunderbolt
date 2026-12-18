@@ -10,7 +10,7 @@ import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 
 import { IrohPairingPanel } from '@/components/settings/iroh-pairing-panel'
 import { Button } from '@/components/ui/button'
-import { BackButton } from '@/components/ui/back-button'
+import { DetailStepBack } from '@/components/detail-panel'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -303,10 +303,10 @@ export const McpServerForm = ({
                 spellCheck={false}
               />
               {urlValidation?.ok === false && (
-                <p className="text-[length:var(--font-size-xs)] text-destructive">{i18n._(urlValidation.reason)}</p>
+                <p className="text-xs text-destructive">{i18n._(urlValidation.reason)}</p>
               )}
               {!urlTooltip && (
-                <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   <Trans>
                     A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works
                     only if the peer is discoverable).
@@ -338,9 +338,7 @@ export const McpServerForm = ({
                       <SelectItem value="sse">SSE</SelectItem>
                     </SelectContent>
                   </Select>
-                  {transportHint && (
-                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">{transportHint}</p>
-                  )}
+                  {transportHint && <p className="text-xs text-muted-foreground">{transportHint}</p>}
                 </div>
 
                 {!hideTokenField && (
@@ -370,7 +368,7 @@ export const McpServerForm = ({
                       </Button>
                     )}
                     {form.isStoredCredentialLeftBehind && (
-                      <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {form.isOAuthEdit ? (
                           <Trans>
                             The saved authorization only works with the previous URL. Authorize again after saving.
@@ -436,14 +434,14 @@ export const McpServerForm = ({
               </Label>
               <Textarea
                 id="json-config"
-                className="font-mono text-[length:var(--font-size-xs)] min-h-48 max-h-[40vh] overflow-y-auto resize-none"
+                className="font-mono text-xs min-h-48 max-h-[40vh] overflow-y-auto resize-none"
                 placeholder={
                   '{\n  "mcpServers": {\n    "example": {\n      "url": "https://example.com/mcp"\n    }\n  }\n}'
                 }
                 value={jsonText}
                 onChange={(e) => onJsonTextChange(e.target.value)}
               />
-              <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 <Trans>
                   Paste an <code>mcpServers</code> config. Only remote (http/sse) servers are supported; non-Bearer auth
                   headers are ignored.
@@ -462,9 +460,9 @@ export const McpServerForm = ({
         )}
       </div>
 
-      <FormFooter className={onBack ? 'items-center justify-between' : undefined}>
+      <FormFooter className={onBack ? 'items-center' : undefined}>
         {onBack ? (
-          <BackButton onClick={onBack} disabled={isSavePending} />
+          <DetailStepBack onClick={onBack} disabled={isSavePending} />
         ) : (
           <ResponsiveModalCancel onClick={onCancel}>
             <Trans>Cancel</Trans>

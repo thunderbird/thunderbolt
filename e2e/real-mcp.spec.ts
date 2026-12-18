@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { defaultModelOpus55 } from '../shared/defaults/models'
-import { collectPageErrors, loginViaOidc, sendChatPrompt } from './helpers'
+import { closeSettings, collectPageErrors, loginViaOidc, sendChatPrompt } from './helpers'
 import { expect, test } from './test'
 
 test.slow()
@@ -37,7 +37,7 @@ test('the model calls an MCP tool through the proxy and displays its result', as
   await expect(page.getByText('Connected', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Available Tools/ }).click()
   await expect(page.getByText('echo', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Chats', exact: true }).click()
+  await closeSettings(page)
   await page.getByRole('button', { name: 'New Chat', exact: true }).click()
   await expect(page.locator('textarea')).toBeVisible()
   await page.getByTestId('model-selector-trigger').click()

@@ -5,6 +5,7 @@
 import '@/testing-library'
 import * as modelsDal from '@/dal/models'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { createRouteWrapper } from '@/test-utils/route'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import { act, cleanup, renderHook } from '@testing-library/react'
@@ -20,7 +21,9 @@ it.each(['resolve', 'reject'] as const)('keeps a newly selected model when an ab
   const pending = Promise.withResolvers<void>()
   const update = spyOn(modelsDal, 'updateModel').mockImplementation(() => pending.promise)
   try {
-    const { result } = renderHook(() => useModelsPageState(), { wrapper: createTestProvider() })
+    const { result } = renderHook(() => useModelsPageState(), {
+      wrapper: createRouteWrapper('/settings/models/*', createTestProvider()),
+    })
     act(() => result.current.openEditPanel('old'))
     const values = { id: 'old', name: 'Old', model: 'model', url: '', apiKey: undefined, toolUsage: 1 as const }
     const first = result.current.submitEdit(values)

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { Trans } from '@lingui/react/macro'
+import { Trans, useLingui } from '@lingui/react/macro'
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -16,16 +16,15 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { isMacDesktop } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { PanelLeftRounded } from '@/components/icons/panel-left-rounded'
-import type { ReactNode } from 'react'
+import { shortcutLabel } from '@/lib/shortcut-label'
+import { navTooltip } from './nav-tooltip'
 
 type SidebarHeaderProps = {
   onToggle: () => void
-  /** Chats/Settings pill, right-aligned in the desktop header while expanded.
-   *  Mobile renders the pill in the sidebar content instead. */
-  navToggle?: ReactNode
 }
 
-export const SidebarHeader = ({ onToggle, navToggle }: SidebarHeaderProps) => {
+export const SidebarHeader = ({ onToggle }: SidebarHeaderProps) => {
+  const { t } = useLingui()
   const { isMobile } = useIsMobile()
   const { state } = useSidebar()
 
@@ -52,8 +51,7 @@ export const SidebarHeader = ({ onToggle, navToggle }: SidebarHeaderProps) => {
         <div data-tauri-drag-region className="h-[var(--touch-height-xl)] flex-shrink-0 flex items-center gap-2 px-2">
           {/* Same spot as the collapsed state's toggle in the main Header (and
               the mobile-layout burger): just right of the macOS traffic
-              lights, so the button doesn't jump when the sidebar toggles. The
-              nav pill right-aligns opposite it. */}
+              lights, so the button doesn't jump when the sidebar toggles. */}
           <Button
             variant="ghost"
             size="icon"
@@ -68,11 +66,6 @@ export const SidebarHeader = ({ onToggle, navToggle }: SidebarHeaderProps) => {
               <Trans>Collapse Sidebar</Trans>
             </span>
           </Button>
-          {navToggle && (
-            <div data-tauri-drag-region className="flex flex-1 items-center justify-end">
-              {navToggle}
-            </div>
-          )}
         </div>
       )}
       {/* Collapsed rail: the strip stays a pure drag region and blends into
@@ -100,9 +93,6 @@ export const SidebarHeader = ({ onToggle, navToggle }: SidebarHeaderProps) => {
           tapping outside, and its section toggle lives in the content. */}
       {!showChromeStrip && !isMobile && (
         <div className="h-[var(--touch-height-xl)] relative flex items-center justify-between px-2 flex-shrink-0">
-          {/* Desktop web right-aligns the nav pill opposite the toggle,
-              matching the desktop-app strip. */}
-          {isExpanded && navToggle && <div className="absolute right-2 z-10">{navToggle}</div>}
           <div className="flex items-center h-8 relative flex-1 min-w-0">
             {/* Desktop web: the toggle lives in the same left slot whether the
                 sidebar is expanded or collapsed, so the mouse never has to
@@ -113,6 +103,7 @@ export const SidebarHeader = ({ onToggle, navToggle }: SidebarHeaderProps) => {
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       onClick={onToggle}
+                      tooltip={navTooltip(t`Expand sidebar`, shortcutLabel('B'))}
                       className="cursor-pointer size-8 justify-center text-muted-foreground"
                     >
                       <PanelLeftRounded className="size-[var(--icon-size-default)]" />

@@ -67,7 +67,7 @@ test.describe.serial('THU-870 — agents plaintext', () => {
     await completeFirstDeviceSetup(page)
 
     // Create a custom agent with marked user content.
-    await page.goto('/settings/agents')
+    await page.goto('/agents')
     await expect(page.getByTestId('agent-list')).toBeVisible({ timeout: 10_000 })
     await page.getByRole('button', { name: 'New Agent' }).click()
     const panel = page.getByRole('complementary').filter({ hasText: 'Add Agent' })

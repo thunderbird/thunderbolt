@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
-import { BackButton } from '@/components/ui/back-button'
+import { DetailStepBack } from '@/components/detail-panel'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 
@@ -17,8 +17,8 @@ export const ConnectionSetupFooter = ({
   onContinue: () => void
   ready: boolean
 }) => (
-  <FormFooter className="items-center justify-between">
-    <BackButton onClick={onBack} />
+  <FormFooter className="items-center">
+    <DetailStepBack onClick={onBack} />
     <Button onClick={onContinue} disabled={!ready}>
       <Trans>Continue</Trans>
     </Button>

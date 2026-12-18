@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
+import { closeSettings, collectPageErrors, loginViaEmailCode, openSidebarOnMobile, settingsDialog } from './helpers'
 import { expect, test } from './test'
 
 for (const viewport of [
@@ -31,6 +31,9 @@ for (const viewport of [
       await expect(menu.getByText(email, { exact: true })).toBeVisible()
       await expect(menu.getByRole('switch', { name: 'Enable cloud sync' })).toHaveCount(0)
       await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
+      await expect(menu.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+      // A member's menu has no way into the admin console.
+      await expect(menu.getByRole('button', { name: 'Admin console', exact: true })).toHaveCount(0)
 
       if (viewport.width < 768) {
         await expect(menu).toHaveAttribute('data-slot', 'drawer-content')
@@ -56,7 +59,10 @@ for (const viewport of [
         expect(bounds!.x).toBe(0)
         expect(bounds!.width).toBe(viewport.width)
         expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-        for (const row of await menu.getByRole('link').all()) {
+        for (const row of [
+          menu.getByRole('button', { name: 'Settings', exact: true }),
+          ...(await menu.getByRole('link').all()),
+        ]) {
           expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
         }
         expect(
@@ -83,6 +89,16 @@ for (const viewport of [
       await expect(confirmation).toBeHidden()
       await expect(trigger).toBeFocused()
 
+      // Settings opens as a modal over the page, and closing it returns there.
+      await trigger.click()
+      await menu.getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(menu).toBeHidden()
+      await expect(settingsDialog(page)).toBeVisible()
+      await expect(page).toHaveURL(/\/settings\/preferences$/)
+      await closeSettings(page)
+      await expect(page).toHaveURL(/\/chats\/new$/)
+
+      await openSidebarOnMobile(page)
       await trigger.click()
       await menu.getByRole('link', { name: 'Dev Settings', exact: true }).click()
       await expect(page).toHaveURL(/\/settings\/dev-settings$/)

@@ -18,6 +18,8 @@ import { getIdentitySignal } from '@/lib/identity-lifetime'
 
 import { irohClientNodeId } from '@/acp/iroh/iroh-transport'
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import { DetailParentScope } from '@/components/detail-presentation'
+import { SettingsDrillIn } from '@/components/settings/settings-drill-in'
 import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { useAppNodeId } from '@/components/settings/iroh-pairing-panel'
 import {
@@ -97,18 +99,29 @@ export type ConnectionsPageDeps = {
   enrollIroh?: () => Promise<void>
 }
 
-type ConnectionSurfaceProps = {
+/** Which connection the flow opens on; with none of these it opens on the new-connection picker. */
+type ConnectionFlowTarget = {
   connectionId?: string
   mcpServerId?: string
+  /** Limit the picker to memory providers. */
   memoryOnly?: boolean
   initialAction?: 'edit' | 'remove'
-  open: boolean
-  onClose: () => void
-  onCloseComplete: () => void
 }
+
+type ConnectionSurfaceProps = ConnectionFlowTarget &
+  (
+    | { presentation?: 'panel'; open: boolean; onClose: () => void; onCloseComplete: () => void }
+    /** Drawn as an item page inside another Settings section's `SettingsDrillIn`. */
+    | { presentation: 'page'; onClose: () => void }
+  )
 
 /** Opens the same connection flow over the current route. */
 export const CreateConnectionPanel = (surface: ConnectionSurfaceProps) => <ConnectionsPage surface={surface} />
+
+/** The connection flow as an item page of another Settings section (Memory's providers); `onClose` drills back up. */
+export const ConnectionFlowPage = (props: ConnectionFlowTarget & { onClose: () => void }) => (
+  <ConnectionsPage surface={{ ...props, presentation: 'page' }} />
+)
 
 const ConnectionsPage = ({
   deps = {},
@@ -696,53 +709,67 @@ const ConnectionsPage = ({
     }
   }
 
-  const panel = renderPanel()
+  // A step reached from the new-connection picker: drawn as a page, its back link returns to the picker.
+  const isPickerStep =
+    selected?.kind === 'add-memory-provider' ||
+    selected?.kind === 'add-provider' ||
+    (form.isAddFormOpen && !form.editingServerId) ||
+    ((selected?.kind === 'provider' || selected?.kind === 'integration') && Boolean(selected.fromPicker))
+  const step = renderPanel()
+  const panel =
+    step && isPickerStep ? (
+      <DetailParentScope label={t`New Connection`} onBack={backToPicker}>
+        {step}
+      </DetailParentScope>
+    ) : (
+      step
+    )
   const panelOpen = panel !== null
 
   const content = (
     <>
       {!surface && (
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <ConnectionsList
-            aiProviders={aiProviders}
-            areProvidersReady={providerConnections.ready}
-            isProviderTogglePending={providerConnections.pending}
-            providerError={providerConnections.error ?? authorization.error}
-            onToggleProvider={providerConnections.toggle}
-            onEditProvider={(id) => selectConnection({ kind: 'provider', id, action: 'edit' })}
-            onRemoveProvider={(id) => selectConnection({ kind: 'provider', id, action: 'remove' })}
-            onRemoveIntegration={(id) => selectConnection({ kind: 'integration', id, action: 'remove' })}
-            onSelectProvider={(id) => selectConnection({ kind: 'provider', id }, true)}
-            integrations={integrationsController.integrations.filter((integration) => integration.isConnected)}
-            areIntegrationsReady={integrationsController.areIntegrationsReady}
-            servers={servers}
-            orgServers={orgServers}
-            areOrgServersReady={areOrgServersReady}
-            areServersReady={areServersReady}
-            serverStatus={rowStatus}
-            activeKey={panelOpen && selected && !form.isAddFormOpen ? `${selected.kind}:${selected.id}` : null}
-            onAdd={() => {
-              authorization.cancel()
-              formController.cancel()
-              dispatch({ type: 'SELECTION_CHANGED', selection: { kind: 'new', id: '' } })
-            }}
-            onSelectIntegration={(id) => selectConnection({ kind: 'integration', id }, true)}
-            onSelectServer={(id) => selectConnection({ kind: 'server', id }, true)}
-            onToggleIntegration={integrationsController.toggle}
-            onToggleServer={(id, enabled) => formController.toggleMutation.mutate({ id, enabled })}
-            onEditServer={(id) => withServer(id, formController.edit)}
-            onDeleteServer={(id) => withServer(id, (server) => dispatch({ type: 'DELETE_REQUESTED', server }))}
-          />
-        </div>
+        <SettingsDrillIn backLabel={t`Connections`} detail={panel}>
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <ConnectionsList
+              aiProviders={aiProviders}
+              areProvidersReady={providerConnections.ready}
+              isProviderTogglePending={providerConnections.pending}
+              providerError={providerConnections.error ?? authorization.error}
+              onToggleProvider={providerConnections.toggle}
+              onEditProvider={(id) => selectConnection({ kind: 'provider', id, action: 'edit' })}
+              onRemoveProvider={(id) => selectConnection({ kind: 'provider', id, action: 'remove' })}
+              onRemoveIntegration={(id) => selectConnection({ kind: 'integration', id, action: 'remove' })}
+              onSelectProvider={(id) => selectConnection({ kind: 'provider', id }, true)}
+              integrations={integrationsController.integrations.filter((integration) => integration.isConnected)}
+              areIntegrationsReady={integrationsController.areIntegrationsReady}
+              servers={servers}
+              orgServers={orgServers}
+              areOrgServersReady={areOrgServersReady}
+              areServersReady={areServersReady}
+              serverStatus={rowStatus}
+              activeKey={panelOpen && selected && !form.isAddFormOpen ? `${selected.kind}:${selected.id}` : null}
+              onAdd={() => {
+                authorization.cancel()
+                formController.cancel()
+                dispatch({ type: 'SELECTION_CHANGED', selection: { kind: 'new', id: '' } })
+              }}
+              onSelectIntegration={(id) => selectConnection({ kind: 'integration', id }, true)}
+              onSelectServer={(id) => selectConnection({ kind: 'server', id }, true)}
+              onToggleIntegration={integrationsController.toggle}
+              onToggleServer={(id, enabled) => formController.toggleMutation.mutate({ id, enabled })}
+              onEditServer={(id) => withServer(id, formController.edit)}
+              onDeleteServer={(id) => withServer(id, (server) => dispatch({ type: 'DELETE_REQUESTED', server }))}
+            />
+          </div>
+        </SettingsDrillIn>
       )}
-      <DetailPanelSurface
-        open={surface ? surface.open : panelOpen}
-        onClose={closePanel}
-        onCloseComplete={surface?.onCloseComplete}
-        topInset={Boolean(surface)}
-      >
-        {panel}
-      </DetailPanelSurface>
+      {surface?.presentation === 'page' && panel}
+      {surface && surface.presentation !== 'page' && (
+        <DetailPanelSurface open={surface.open} onClose={closePanel} onCloseComplete={surface.onCloseComplete}>
+          {panel}
+        </DetailPanelSurface>
+      )}
       {providerConnections.pendingDisable && (
         <ConfirmActionDialog
           open

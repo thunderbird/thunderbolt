@@ -37,11 +37,7 @@ export const MembershipList = ({ items, onRemove, removeLabel, disabled }: Membe
         <li key={item.id} className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 py-1.5">
           <span className="min-w-0">
             <span className="block truncate text-[length:var(--font-size-body)]">{item.label}</span>
-            {item.detail && (
-              <span className="block truncate text-[length:var(--font-size-xs)] text-muted-foreground">
-                {item.detail}
-              </span>
-            )}
+            {item.detail && <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>}
           </span>
           <span className="flex shrink-0 items-center gap-2">
             {item.badge}

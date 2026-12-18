@@ -2,10 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { IconTile } from '@/components/settings/icon-tile'
+import { Radio } from '@/components/ui/radio'
+import {
+  settingsRowBoxClass,
+  settingsRowDescriptionClass,
+  settingsRowTitleClass,
+} from '@/components/settings/settings-list'
 
 type MemoryProviderOptionProps = {
   id: string
@@ -29,45 +36,50 @@ export const MemoryProviderOption = ({
   onManage,
 }: MemoryProviderOptionProps) => {
   const { t } = useLingui()
+  const radioId = useId()
+  // The radio trails the row, the app's convention (see Search). The row body and the radio's lane both
+  // label it, so the whole row selects; Manage sits between them.
   return (
-    <div className={cn('flex items-center pr-3', selected && 'bg-accent/40')}>
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 p-4 has-[:disabled]:cursor-default">
-        <span className="relative size-4 shrink-0">
-          <input
-            type="radio"
-            name="memory-provider"
-            value={id}
-            checked={selected}
-            disabled={disabled}
-            onChange={() => onSelect(id)}
-            aria-label={name}
-            className="m-0 block size-4 cursor-pointer appearance-none rounded-full border border-border-strong bg-background checked:border-transparent checked:bg-brand checked:bg-origin-border checked:[background-image:var(--gradient-brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed forced-colors:appearance-auto"
-          />
-          {selected && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-foreground forced-colors:hidden"
-            />
-          )}
-        </span>
-        <span className="flex size-8 shrink-0 items-center justify-center">{icon}</span>
+    <div className="flex items-stretch">
+      <label
+        htmlFor={radioId}
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-3',
+          disabled ? 'cursor-default' : 'cursor-pointer',
+          settingsRowBoxClass,
+        )}
+      >
+        <IconTile>{icon}</IconTile>
         <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{name}</span>
-          <span className="block text-xs text-muted-foreground">{subtitle}</span>
+          <span className={cn('block truncate', settingsRowTitleClass)}>{name}</span>
+          <span className={cn('block', settingsRowDescriptionClass)}>{subtitle}</span>
         </span>
       </label>
       {onManage && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={t`Manage ${name}`}
-          onClick={onManage}
-          disabled={disabled}
-        >
-          <Trans>Manage</Trans>
-        </Button>
+        <div className="flex items-center">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t`Manage ${name}`}
+            onClick={onManage}
+            disabled={disabled}
+          >
+            <Trans>Manage</Trans>
+          </Button>
+        </div>
       )}
+      <label className={cn('flex items-center pr-5 pl-4', disabled ? 'cursor-default' : 'cursor-pointer')}>
+        <Radio
+          id={radioId}
+          name="memory-provider"
+          value={id}
+          checked={selected}
+          disabled={disabled}
+          onChange={() => onSelect(id)}
+          aria-label={name}
+        />
+      </label>
     </div>
   )
 }

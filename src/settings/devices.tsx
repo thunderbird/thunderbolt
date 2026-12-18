@@ -12,7 +12,6 @@ import { ApproveDeviceDialog } from '@/components/approve-device'
 import { RevokeDeviceDialog } from '@/components/revoke-device-dialog'
 import { RemoveBridgeDialog } from '@/components/remove-bridge-dialog'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { Formatters } from '@/i18n/format'
 import { useFormatters } from '@/i18n/use-formatters'
@@ -30,7 +29,16 @@ import { useRemoveDevice } from '@/hooks/use-remove-device'
 import { useSetDeviceNodeId } from '@/hooks/use-set-device-node-id'
 import { useDevicePairing } from '@/hooks/use-device-pairing'
 import { encodePairingTicket } from '@/lib/pairing-ticket'
-import { SettingsPageShell, SettingsSectionLabel } from '@/components/settings/settings-list'
+import {
+  SettingsPageShell,
+  SettingsSection,
+  SettingsSections,
+  settingsGroupClass,
+  settingsRowBoxClass,
+  settingsRowDescriptionClass,
+  settingsRowTitleClass,
+} from '@/components/settings/settings-list'
+import { cn } from '@/lib/utils'
 
 const DeviceQrCode = lazy(() => import('@/components/device-qr-code'))
 const SetNodeIdDialog = lazy(() => import('@/components/set-node-id-dialog'))
@@ -39,11 +47,23 @@ type ConfirmationTarget = ({ action: 'approve'; device: Device } | { action: 'de
   deviceId: string
 }
 
-/** Compact card shell shared by the pending and trusted device rows. */
-const DeviceCard = ({ children }: { children: ReactNode }) => (
-  <Card className="gap-0 border-border py-0">
-    <CardContent className="px-4 py-3">{children}</CardContent>
-  </Card>
+/** One device inside a settings group; the group draws the card and the dividers between rows. */
+const DeviceRow = ({ children }: { children: ReactNode }) => (
+  <li data-slot="device-row" className={cn('flex flex-col justify-center gap-3', settingsRowBoxClass)}>
+    {children}
+  </li>
+)
+
+/** An inset panel under a device's main line, for its pairing identity or a warning. */
+const DeviceInset = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cn('flex flex-col gap-3 rounded-md bg-muted/50 p-3', className)}>{children}</div>
+)
+
+/** The list of device rows, drawn as one card divided by hairlines. */
+const DeviceGroup = ({ children }: { children: ReactNode }) => (
+  <ul data-slot="settings-group" className={settingsGroupClass}>
+    {children}
+  </ul>
 )
 
 /** Muted status pill next to a device name (Bridge / This device / Revoked). */
@@ -89,15 +109,15 @@ const PendingDeviceRow = ({
   const blockedReasonId = `approve-blocked-${device.id}`
 
   return (
-    <DeviceCard>
+    <DeviceRow>
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{device.name}</p>
-          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+          <p className={cn('truncate', settingsRowTitleClass)}>{device.name}</p>
+          <p className={settingsRowDescriptionClass}>
             <Trans>Waiting for approval</Trans>
           </p>
           {approveBlocked && (
-            <p id={blockedReasonId} className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <p id={blockedReasonId} className={cn('mt-1', settingsRowDescriptionClass)}>
               <Trans>
                 This device can't approve other devices because its encryption keys couldn't be verified. Approve from a
                 device that was trusted before.
@@ -130,7 +150,7 @@ const PendingDeviceRow = ({
           </Button>
         </div>
       </div>
-    </DeviceCard>
+    </DeviceRow>
   )
 }
 
@@ -179,11 +199,11 @@ const TrustedDeviceRow = ({
   const supportsPairing = device.deviceType === null || device.deviceType === 'normal' || isBridge
   const pairingPanelId = `device-pairing-${device.id}`
   return (
-    <DeviceCard>
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+    <DeviceRow>
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="min-w-0 truncate font-medium">{device.name}</p>
+            <p className={cn('min-w-0 truncate', settingsRowTitleClass)}>{device.name}</p>
             {isBridge && (
               <DeviceBadge>
                 <Trans>Bridge</Trans>
@@ -210,7 +230,7 @@ const TrustedDeviceRow = ({
               </DeviceBadge>
             )}
           </div>
-          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+          <p className={settingsRowDescriptionClass}>
             {isRevoked && isBridge
               ? t`No longer accepts device connections`
               : isBridge
@@ -255,8 +275,8 @@ const TrustedDeviceRow = ({
         derives it rather than the client that failed remembering it.
       */}
       {isAwaitingLockout && (
-        <div className="mt-3 flex flex-col gap-2 border-t pt-3">
-          <p className="text-[length:var(--font-size-sm)] text-destructive" role="alert">
+        <DeviceInset className="bg-destructive/10">
+          <p className="text-sm text-destructive" role="alert">
             <Trans>
               This device lost access, but your account key was not replaced — so it can still read data it already has,
               and anything written since. Finish securing your account to lock it out.
@@ -275,44 +295,46 @@ const TrustedDeviceRow = ({
               <Trans>Finish securing</Trans>
             </Button>
           </div>
-        </div>
+        </DeviceInset>
       )}
 
       {!isRevoked && supportsPairing && (
-        <div className="mt-3 flex flex-col gap-2 border-t pt-3">
-          <p className="text-[length:var(--font-size-xs)] font-medium uppercase tracking-wide text-muted-foreground">
-            <Trans>Pairing identity</Trans>
-          </p>
-          <p className="break-all font-mono text-[length:var(--font-size-xs)] text-muted-foreground">
-            {device.nodeId ?? t`Not configured`}
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:justify-end">
-            {device.nodeId && (
+        <DeviceInset>
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-xs font-medium text-foreground">
+                <Trans>Pairing identity</Trans>
+              </p>
+              <p className="break-all font-mono text-xs text-muted-foreground">{device.nodeId ?? t`Not configured`}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:shrink-0">
+              {device.nodeId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={isQrVisible ? t`Hide QR code for ${deviceName}` : t`Show QR code for ${deviceName}`}
+                  aria-expanded={isQrVisible}
+                  aria-controls={pairingPanelId}
+                  onClick={onToggleQr}
+                >
+                  {isQrVisible ? <Trans>Hide QR</Trans> : <Trans>Show QR</Trans>}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
-                aria-label={isQrVisible ? t`Hide QR code for ${deviceName}` : t`Show QR code for ${deviceName}`}
-                aria-expanded={isQrVisible}
-                aria-controls={pairingPanelId}
-                onClick={onToggleQr}
+                aria-label={device.nodeId ? t`Update pairing for ${deviceName}` : t`Set up pairing for ${deviceName}`}
+                onClick={onOpenPairingDialog}
               >
-                {isQrVisible ? <Trans>Hide QR</Trans> : <Trans>Show QR</Trans>}
+                {device.nodeId ? <Trans>Update pairing</Trans> : <Trans>Set up pairing</Trans>}
               </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={device.nodeId ? t`Update pairing for ${deviceName}` : t`Set up pairing for ${deviceName}`}
-              onClick={onOpenPairingDialog}
-            >
-              {device.nodeId ? <Trans>Update pairing</Trans> : <Trans>Set up pairing</Trans>}
-            </Button>
+            </div>
           </div>
           {device.nodeId && isQrVisible && (
-            <div id={pairingPanelId} className="flex justify-center pt-2 md:justify-start">
+            <div id={pairingPanelId} className="flex justify-center md:justify-start">
               <Suspense
                 fallback={
-                  <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     <Trans>Loading code…</Trans>
                   </p>
                 }
@@ -321,9 +343,22 @@ const TrustedDeviceRow = ({
               </Suspense>
             </div>
           )}
-        </div>
+        </DeviceInset>
       )}
-    </DeviceCard>
+    </DeviceRow>
+  )
+}
+
+/** The trusted-device list; titled only when pending approvals sit above it and the two need telling apart. */
+const TrustedDevicesSection = ({ showTitle, children }: { showTitle: boolean; children: ReactNode }) => {
+  const { t } = useLingui()
+  if (!showTitle) {
+    return <DeviceGroup>{children}</DeviceGroup>
+  }
+  return (
+    <SettingsSection title={t`Trusted devices`}>
+      <DeviceGroup>{children}</DeviceGroup>
+    </SettingsSection>
   )
 }
 
@@ -440,39 +475,36 @@ export default function DevicesSettingsPage() {
       : null
 
   return (
-    <SettingsPageShell className="gap-6 md:pb-12">
+    <SettingsPageShell>
       <PageHeader title={t`Devices`} />
+      <SettingsSections>
+        {removeMutation.error && (
+          <p className="text-sm text-destructive" role="alert">
+            {removeMutation.error.message}
+          </p>
+        )}
 
-      {removeMutation.error && (
-        <p className="text-sm text-destructive" role="alert">
-          {removeMutation.error.message}
-        </p>
-      )}
-
-      {/* Without this, a failed fetch is indistinguishable from "nothing owed"
+        {/* Without this, a failed fetch is indistinguishable from "nothing owed"
           — the page would quietly claim every revoked device is locked out. */}
-      {awaitingLockout.error && (
-        <p className="text-sm text-destructive" role="alert">
-          <Trans>Could not check whether a removed device still holds your account key. Reload to try again.</Trans>
-        </p>
-      )}
+        {awaitingLockout.error && (
+          <p className="text-sm text-destructive" role="alert">
+            <Trans>Could not check whether a removed device still holds your account key. Reload to try again.</Trans>
+          </p>
+        )}
 
-      {/* The lockout retry has no dialog of its own, so its failure surfaces here. */}
-      {finishLockoutMutation.error && (
-        <p className="text-sm text-destructive" role="alert">
-          {i18n._(describeRevokeFailure(finishLockoutMutation.error).message)}
-        </p>
-      )}
+        {/* The lockout retry has no dialog of its own, so its failure surfaces here. */}
+        {finishLockoutMutation.error && (
+          <p className="text-sm text-destructive" role="alert">
+            {i18n._(describeRevokeFailure(finishLockoutMutation.error).message)}
+          </p>
+        )}
 
-      {hasPendingDevices && (
-        <section className="flex flex-col gap-2">
-          <SettingsSectionLabel>
-            <Trans>Pending approvals</Trans>
-          </SettingsSectionLabel>
-          <ul className="flex flex-col gap-4">
-            {pendingDevices.map((device) => (
-              <li key={device.id}>
+        {hasPendingDevices && (
+          <SettingsSection title={t`Pending approvals`}>
+            <DeviceGroup>
+              {pendingDevices.map((device) => (
                 <PendingDeviceRow
+                  key={device.id}
                   device={device}
                   isApprovePending={approveMutation.isPending}
                   isApprovingThisDevice={
@@ -486,49 +518,45 @@ export default function DevicesSettingsPage() {
                   }
                   onDeny={() => setConfirmationTarget({ action: 'deny', deviceId: device.id })}
                 />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+              ))}
+            </DeviceGroup>
+          </SettingsSection>
+        )}
 
-      {isLoading ? (
-        <p className="text-muted-foreground py-4">
-          <Trans>Loading devices…</Trans>
-        </p>
-      ) : visibleDevices.length === 0 ? (
-        <EmptyState icon={Smartphone} title={t`No devices yet. Sign in with sync to see devices here.`} />
-      ) : (
-        <section className="flex flex-col gap-2">
-          {hasPendingDevices && (
-            <SettingsSectionLabel>
-              <Trans>Trusted devices</Trans>
-            </SettingsSectionLabel>
-          )}
-          <ul className="flex flex-col gap-4">
+        {isLoading ? (
+          <p className="text-muted-foreground py-4">
+            <Trans>Loading devices…</Trans>
+          </p>
+        ) : visibleDevices.length === 0 ? (
+          <EmptyState
+            icon={Smartphone}
+            title={t`No devices yet`}
+            description={t`Sign in with sync to see your devices here.`}
+          />
+        ) : (
+          <TrustedDevicesSection showTitle={hasPendingDevices}>
             {visibleDevices.map((device) => (
-              <li key={device.id}>
-                <TrustedDeviceRow
-                  device={device}
-                  isCurrent={device.id === currentDeviceId}
-                  isQrVisible={pairing.qrFor === device.id}
-                  isRevokePending={revokeMutation.isPending}
-                  isRevokingThisDevice={isMutatingDevice(revokeMutation, device.id)}
-                  isRemovePending={removeMutation.isPending}
-                  isRemovingThisDevice={isMutatingDevice(removeMutation, device.id)}
-                  isAwaitingLockout={awaitingLockout.deviceIds.has(device.id)}
-                  isFinishingLockout={finishLockoutMutation.isPending}
-                  onRevoke={() => setConfirmationTarget({ action: 'revoke', deviceId: device.id })}
-                  onRemove={() => setConfirmationTarget({ action: 'remove', deviceId: device.id })}
-                  onFinishLockout={() => finishLockoutMutation.mutate()}
-                  onToggleQr={() => pairing.toggleQr(device.id)}
-                  onOpenPairingDialog={() => pairing.openDialog(device.id)}
-                />
-              </li>
+              <TrustedDeviceRow
+                key={device.id}
+                device={device}
+                isCurrent={device.id === currentDeviceId}
+                isQrVisible={pairing.qrFor === device.id}
+                isRevokePending={revokeMutation.isPending}
+                isRevokingThisDevice={isMutatingDevice(revokeMutation, device.id)}
+                isRemovePending={removeMutation.isPending}
+                isRemovingThisDevice={isMutatingDevice(removeMutation, device.id)}
+                isAwaitingLockout={awaitingLockout.deviceIds.has(device.id)}
+                isFinishingLockout={finishLockoutMutation.isPending}
+                onRevoke={() => setConfirmationTarget({ action: 'revoke', deviceId: device.id })}
+                onRemove={() => setConfirmationTarget({ action: 'remove', deviceId: device.id })}
+                onFinishLockout={() => finishLockoutMutation.mutate()}
+                onToggleQr={() => pairing.toggleQr(device.id)}
+                onOpenPairingDialog={() => pairing.openDialog(device.id)}
+              />
             ))}
-          </ul>
-        </section>
-      )}
+          </TrustedDevicesSection>
+        )}
+      </SettingsSections>
 
       <ApproveDeviceDialog
         device={confirmationTarget?.action === 'approve' ? confirmationTarget.device : null}
@@ -577,11 +605,11 @@ export default function DevicesSettingsPage() {
                 <Trans>Refresh keys and retry</Trans>
               </Button>
               {refreshKeysMutation.error && (
-                <p className="text-[length:var(--font-size-xs)] text-destructive" role="alert">
+                <p className="text-xs text-destructive" role="alert">
                   {refreshKeysMutation.error.message}
                 </p>
               )}
-              <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 <Trans>
                   Another device changed the account keys. Refreshing fetches the current key, then the revoke runs
                   again.
@@ -599,7 +627,7 @@ export default function DevicesSettingsPage() {
                   <Trans>Change recovery phrase</Trans>
                 </Link>
               </Button>
-              <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 <Trans>
                   This replaces your 24-word phrase. The one you have now will stop working, and you will need to save
                   the new one.

@@ -183,7 +183,7 @@ export const EditModelFormView = ({
                   />
                 </FormControl>
                 {credentials.isStoredApiKeyLeftBehind && (
-                  <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     <Trans>
                       The saved API key is only sent to the URL it was saved for. Enter it again to use this URL.
                     </Trans>

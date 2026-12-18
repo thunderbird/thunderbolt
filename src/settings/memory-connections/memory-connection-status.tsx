@@ -98,7 +98,7 @@ export const MemoryConnectionStatus = ({
         href={provider.documentationUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
       >
         <Trans>Setup instructions</Trans>
       </a>

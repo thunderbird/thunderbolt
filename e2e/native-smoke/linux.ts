@@ -290,9 +290,15 @@ try {
       await site.stop()
     }
   }
-  const settings = await browser.$('nav[aria-label="Sidebar sections"] button[aria-label^="Settings"]')
-  await settings.waitForClickable({ timeout: 30_000 })
-  await settings.click()
+  // Ctrl+, opens the Settings modal in both setups, signed in (account menu) or not (sidebar Settings row).
+  // Pressed until it lands, since the app shell may still be mounting; once open, the shortcut does nothing.
+  await browser.waitUntil(
+    async () => {
+      await browser.keys([Key.Ctrl, ','])
+      return (await browser.$('nav[aria-label="Settings sections"]')).isDisplayed()
+    },
+    { timeout: 30_000, interval: 1_000, timeoutMsg: 'Ctrl+, never opened Settings' },
+  )
   await clickButton(browser, 'Preferences')
   const ask = await browser.$('[role="radio"][aria-label="Always ask"]')
   await ask.waitForDisplayed({ timeout: 30_000 })

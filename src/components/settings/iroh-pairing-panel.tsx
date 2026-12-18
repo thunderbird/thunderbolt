@@ -75,7 +75,7 @@ export const IrohPairingPanel = ({ appNodeId }: { appNodeId: AppNodeIdState }) =
       <p className="text-[length:var(--font-size-sm)] font-medium">
         <Trans>Authorize this app on your bridge</Trans>
       </p>
-      <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         <Trans>
           Run this on the machine hosting the bridge, then add it — the connection is verified on first use.
         </Trans>
@@ -83,11 +83,11 @@ export const IrohPairingPanel = ({ appNodeId }: { appNodeId: AppNodeIdState }) =
       {appNodeId.status === 'ready' ? (
         <CopyCommandRow command={`thunderbolt iroh allow ${appNodeId.nodeId}`} label={t`Copy allow command`} />
       ) : appNodeId.status === 'error' ? (
-        <p className="text-[length:var(--font-size-xs)] text-destructive">
+        <p className="text-xs text-destructive">
           <Trans>Couldn&apos;t load this app&apos;s pairing identity: {error}</Trans>
         </p>
       ) : (
-        <span className="flex items-center gap-2 text-[length:var(--font-size-xs)] text-muted-foreground">
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
           <Trans>Loading this app&apos;s pairing identity…</Trans>
         </span>

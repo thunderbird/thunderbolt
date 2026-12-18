@@ -123,8 +123,9 @@ test('pins generic connections before alphabetical provider choices', () => {
     .filter((button) => button.getAttribute('aria-label') !== 'Filter by type')
   expect(mcp).toHaveTextContent('MCP server')
   expect(custom).toHaveTextContent('OpenAI-compatible model provider')
-  expect(custom.nextElementSibling).toBe(screen.getByRole('separator'))
-  expect(screen.getByRole('separator').nextElementSibling).toBe(buttons[0])
+  const genericGroup = mcp.closest('[data-slot="settings-group"]')
+  expect(custom.closest('[data-slot="settings-group"]')).toBe(genericGroup)
+  expect(buttons[0].closest('[data-slot="settings-group"]')).not.toBe(genericGroup)
   expect(buttons.map((button) => button.textContent)).toEqual(
     [...buttons]
       .map((button) => button.textContent)

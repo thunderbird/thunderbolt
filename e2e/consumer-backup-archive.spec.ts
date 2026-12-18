@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { buildArchive, readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
-import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
+import { collectPageErrors, loginViaEmailCode, openSettings, openSidebarOnMobile, sendChatPrompt } from './helpers'
 import { closeImportResult, importResult, resultCount, type ImportFile } from './import-backup'
 import { expect, isolateProviderRequests, resetOriginStorage, test, type Page } from './test'
 
@@ -53,9 +53,7 @@ test('a full backup carries its attachments into another browser', async ({
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0)
 
-  await openSidebarOnMobile(page)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click()
+  await openSettings(page, 'Preferences')
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), startSettingsExport(page)])
   expect(download.suggestedFilename()).toMatch(/^thunderbolt-export-\d{4}-\d{2}-\d{2}\.zip$/)
   const exported = page.getByRole('alertdialog', { name: 'Export saved' })

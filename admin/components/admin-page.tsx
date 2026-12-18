@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { ReactNode } from 'react'
-import { DetailPanelSurface } from '@/components/detail-panel'
+import { DetailPanelSurface, ListDetailLayout } from '@/components/detail-panel'
 import { SettingsListBody, SettingsListPane } from '@/components/settings/settings-list'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageSearch } from '@/components/ui/page-search'
@@ -41,9 +41,9 @@ export const AdminPage = ({
     </PageHeader>
   )
   return (
-    <div className="relative flex h-full">
-      <div className="min-w-0 flex-1 overflow-hidden">
-        {/* The Skills page's shell, spacing included. */}
+    <ListDetailLayout
+      list={
+        // The Skills page's shell, spacing included.
         <SettingsListPane>
           {search ? (
             <PageSearch onSearch={search.onSearch} defaultValue={search.defaultValue}>
@@ -55,12 +55,13 @@ export const AdminPage = ({
           )}
           <SettingsListBody>{children}</SettingsListBody>
         </SettingsListPane>
-      </div>
+      }
+    >
       {onClose && (
         <DetailPanelSurface open={!!panel} onClose={onClose}>
           {panel}
         </DetailPanelSurface>
       )}
-    </div>
+    </ListDetailLayout>
   )
 }

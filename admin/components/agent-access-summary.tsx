@@ -100,7 +100,7 @@ export const AgentAccessSummary = ({ items, error, empty }: AgentAccessSummaryPr
                 {sources.map((source) => (
                   <span
                     key={sourceKey(source)}
-                    className="rounded-md bg-muted px-1.5 py-0.5 text-[length:var(--font-size-xs)] text-muted-foreground"
+                    className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                   >
                     {sourceLabel(source)}
                   </span>

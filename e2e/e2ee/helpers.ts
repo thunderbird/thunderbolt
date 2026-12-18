@@ -30,6 +30,7 @@ import {
   sealRecoveryContinuity,
 } from '../../src/crypto/recovery-key'
 import { initialKeyId, kdfSaltLength } from '../../shared/e2ee-types'
+import { dialogOverSettings, openAccountMenu } from '../helpers'
 import {
   getCurrentOtp,
   getServerSetting,
@@ -227,7 +228,7 @@ export const completeFirstDeviceSetup = async (
   await expect(syncSwitch).toBeVisible()
   await syncSwitch.click()
 
-  const dialog = page.getByRole('dialog')
+  const dialog = dialogOverSettings(page)
   await expect(dialog.getByText('Set up sync', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Continue' }).click()
 
@@ -252,13 +253,13 @@ export const startAdditionalDeviceSetup = async (page: Page): Promise<Locator> =
   await expect(syncSwitch).toBeVisible()
   await syncSwitch.click()
 
-  const dialog = page.getByRole('dialog')
+  const dialog = dialogOverSettings(page)
   await expect(dialog.getByText('Approve this device', { exact: true })).toBeVisible({ timeout: 30_000 })
   return dialog
 }
 
 export const finishAdditionalDeviceSetup = async (page: Page): Promise<void> => {
-  const dialog = page.getByRole('dialog')
+  const dialog = dialogOverSettings(page)
   await expect(dialog.getByText('Sync is on', { exact: true })).toBeVisible({ timeout: 30_000 })
   await dialog.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toBeHidden()
@@ -451,8 +452,8 @@ export const editTask = async (page: Page, currentText: string, newText: string)
 }
 
 export const signOutKeepingData = async (page: Page): Promise<void> => {
-  await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('button', { name: 'Log out' }).click()
+  const menu = await openAccountMenu(page)
+  await menu.getByRole('button', { name: 'Log out' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'Log out' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Log out' }).click()
@@ -643,7 +644,7 @@ export const registerDeviceOnly = async (page: Page): Promise<void> => {
   await expect(syncSwitch).toBeVisible()
   await syncSwitch.click()
 
-  const dialog = page.getByRole('dialog')
+  const dialog = dialogOverSettings(page)
   await expect(dialog.getByText('Set up sync', { exact: true })).toBeVisible()
   // Registration and bootstrap now share one user action. Stop at the metadata request
   // (after registration, before key generation) to seed the pre-upgrade fixture.
@@ -697,8 +698,7 @@ export const runSeamlessMigration = async (page: Page): Promise<string> => {
     // init can finish (tearing the wizard down and opening the phrase dialog
     // over it) at any point between them.
     await syncSwitch.click({ timeout: 15_000 }).catch(() => {})
-    await page
-      .getByRole('dialog')
+    await dialogOverSettings(page)
       .getByRole('button', { name: 'Continue' })
       .click({ timeout: 15_000 })
       .catch(() => {})
@@ -1088,8 +1088,8 @@ export const addVirtualPasskeyAuthenticator = async (page: Page): Promise<void> 
 
 /** Log out from the account menu, choosing "Delete data from device". */
 export const signOutDeletingData = async (page: Page): Promise<void> => {
-  await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('button', { name: 'Log out' }).click()
+  const menu = await openAccountMenu(page)
+  await menu.getByRole('button', { name: 'Log out' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'Log out' })).toBeVisible()
   await dialog.getByText('Delete data from device', { exact: true }).click()

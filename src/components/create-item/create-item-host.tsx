@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { lazy, Suspense, useState } from 'react'
 
 import { type CreateItemRequest, useCreateItem } from './context'
+import { resumesConnectionOAuthInPlace } from '@/lib/oauth-return-route'
 
 const CreateSkillPanel = lazy(() =>
   import('./create-skill-panel').then((module) => ({ default: module.CreateSkillPanel })),
@@ -18,10 +19,6 @@ const CreateAgentPanel = lazy(() =>
 )
 const CreateModelPanel = lazy(() =>
   import('./create-model-panel').then((module) => ({ default: module.CreateModelPanel })),
-)
-
-const MemoryDocumentPanel = lazy(() =>
-  import('@/settings/memory/memory-document-panel').then((module) => ({ default: module.MemoryDocumentPanel })),
 )
 
 const CreateConnectionPanel = lazy(() =>
@@ -43,7 +40,7 @@ export const CreateItemHost = () => {
   }
 
   // Callback state owns this surface until it is dismissed; no redirect to Settings is needed.
-  if (location.state?.connectionOAuthReturn && location.pathname !== '/settings/connections') {
+  if (location.state?.connectionOAuthReturn && !resumesConnectionOAuthInPlace(location.pathname)) {
     const close = () => {
       closeCreateItem()
       navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
@@ -106,8 +103,6 @@ export const CreateItemHost = () => {
             initialAction={renderedRequest.action}
           />
         )
-      case 'memory':
-        return <MemoryDocumentPanel {...sharedProps} initialEditContent={renderedRequest.initialEditContent} />
       case 'model':
         return <CreateModelPanel {...sharedProps} />
       default:

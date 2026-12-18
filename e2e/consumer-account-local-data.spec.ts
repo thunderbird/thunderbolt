@@ -6,7 +6,14 @@ import { defaultModelOpus55 } from '../shared/defaults/models'
 import { readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
 import { expect, test as baseTest, type Page } from './test'
-import { collectPageErrors, enterEmailCode, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
+import {
+  collectPageErrors,
+  enterEmailCode,
+  loginViaEmailCode,
+  openAccountMenu,
+  openSettings,
+  sendChatPrompt,
+} from './helpers'
 
 // THU-963: data left on the device by one account must never reach another account in the same profile.
 
@@ -87,9 +94,8 @@ const importMcpBearer = async (page: Page, token: string) => {
 }
 
 const logOut = async (page: Page, option: 'keep' | 'delete') => {
-  await openSidebarOnMobile(page)
-  await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('button', { name: 'Log out' }).click()
+  const menu = await openAccountMenu(page)
+  await menu.getByRole('button', { name: 'Log out' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Leave data on device', { exact: true })).toBeVisible()
   if (option === 'delete') {
@@ -103,9 +109,7 @@ const logOut = async (page: Page, option: 'keep' | 'delete') => {
 /** Runs "Export My Data" and parses the file. The file holds the bearer, so it is read here and not kept. */
 const exportData = async (page: Page): Promise<{ payload: Export; raw: string }> => {
   // In-app navigation: a page load would itself move a stale tab onto the signed-in account's slot.
-  await openSidebarOnMobile(page)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Preferences', exact: true }).click()
+  await openSettings(page, 'Preferences')
   const download = page.waitForEvent('download', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Export Your Data' }).click()
   await page

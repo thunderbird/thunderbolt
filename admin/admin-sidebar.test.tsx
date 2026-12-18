@@ -22,7 +22,7 @@ const renderSidebar = (path: string, onNavigate: (path: string) => void = () => 
       <SignInModalProvider>
         <MemoryRouter initialEntries={[path]}>
           <SidebarProvider>
-            <AdminSidebar isCollapsed={false} onSectionChange={() => {}} onNavigate={onNavigate} footer={null} />
+            <AdminSidebar isCollapsed={false} onNavigate={onNavigate} footer={null} />
           </SidebarProvider>
         </MemoryRouter>
       </SignInModalProvider>

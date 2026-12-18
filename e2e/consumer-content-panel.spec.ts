@@ -4,7 +4,7 @@
 
 import { importBackup } from './import-backup'
 import { expect, test } from './test'
-import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
+import { collectPageErrors, loginViaEmailCode, openSettings } from './helpers'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { prepare } from '../scripts/performance/scenarios'
 import { openLongChat } from '../scripts/performance/journeys'
@@ -22,9 +22,7 @@ for (const viewport of [
 
       // Establish a forward-history destination for mobile, where the create
       // panel covers the sidebar but browser navigation remains available.
-      await openSidebarOnMobile(page)
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await page.getByRole('button', { name: 'Models', exact: true }).click()
+      await openSettings(page, 'Models')
       await expect(page.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
       await page.goBack()
       await expect(page).toHaveURL(/\/chats\/new$/)
@@ -38,8 +36,7 @@ for (const viewport of [
       if (viewport.width < 768) {
         await page.goForward()
       } else {
-        await page.getByRole('button', { name: 'Settings', exact: true }).click()
-        await page.getByRole('button', { name: 'Models', exact: true }).click()
+        await openSettings(page, 'Models')
       }
       await expect(page).toHaveURL(/\/settings\/models$/)
       await expect(addModelHeading).toHaveCount(0)

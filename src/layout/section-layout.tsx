@@ -32,7 +32,8 @@ export const SectionLayout = () => {
               }
             >
               <FloatingHeader />
-              <div className="flex-1 overflow-auto md:pt-[var(--header-inset)]">
+              {/* A list-and-panel page takes the full height so its panel reaches the top edge; it insets the list itself. */}
+              <div className="flex-1 overflow-auto md:pt-[var(--header-inset)] md:has-[[data-slot=list-detail]]:pt-0">
                 <Suspense fallback={<PageFallback />}>
                   <Outlet />
                 </Suspense>

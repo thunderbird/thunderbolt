@@ -6,7 +6,7 @@ import { test, expect } from './test'
 import { collectPageErrors, loginViaOidc } from './helpers'
 
 /**
- * E2E for the "Add custom agent" CRUD path on `/settings/agents`.
+ * E2E for the "Add custom agent" CRUD path on `/agents`.
  *
  * Since #933, "Add agent" is gated behind a successful "Test connection": the
  * form opens a WebSocket to the entered URL and runs the ACP `initialize`
@@ -41,7 +41,7 @@ test.describe('ACP add custom agent', () => {
 
     await loginViaOidc(page)
 
-    await page.goto('/settings/agents')
+    await page.goto('/agents')
     await expect(page.getByTestId('agent-list')).toBeVisible({ timeout: 10_000 })
 
     await page.getByRole('button', { name: 'New Agent' }).click()

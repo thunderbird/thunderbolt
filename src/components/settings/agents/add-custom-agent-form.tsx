@@ -210,7 +210,7 @@ export const AddCustomAgentForm = ({
             autoCorrect="off"
             spellCheck={false}
           />
-          <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             <Trans>
               A WebSocket endpoint, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare
               NodeId works only if the peer is discoverable).

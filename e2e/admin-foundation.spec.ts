@@ -4,31 +4,34 @@
 
 import { expect, type Page } from '@playwright/test'
 import type { AdminPassResponse } from '../shared/admin-api'
-import { openSidebarOnMobile } from './helpers'
+import { openAccountMenu, openSidebarOnMobile } from './helpers'
 import {
   adminApiBaseUrl,
   adminServerApiUrl,
   adminTest as test,
   mintAdminPass,
-  openAdminSection,
+  openAdminConsole,
   readInviteUrl,
   uniqueEmail,
 } from './admin/helpers'
 
 const screens = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log']
 
-const sectionToggle = (page: Page) => page.getByRole('navigation', { name: 'Sidebar sections' })
-
-/** The toggle is up (the mount signal), and offers Admin or not. */
+/** The account menu is up (the mount signal), and offers the admin console or not. */
 const expectAdminEntry = async (page: Page, visible: boolean) => {
-  await openSidebarOnMobile(page)
-  await expect(sectionToggle(page).getByRole('button', { name: 'Chats' })).toBeVisible()
-  await expect(sectionToggle(page).getByRole('button', { name: 'Admin' })).toHaveCount(visible ? 1 : 0)
+  const menu = await openAccountMenu(page)
+  await expect(menu.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Admin console', exact: true })).toHaveCount(visible ? 1 : 0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
 }
 
 test('a bootstrap admin reaches every admin screen from the sidebar', async ({ page }) => {
   await page.goto('/')
-  await openAdminSection(page)
+  // Wait out the redirect from / so the account menu doesn't remount under the click.
+  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
+  await openAdminConsole(page)
+  await expect(page).toHaveURL(/\/admin\/members$/)
 
   for (const screen of screens) {
     await openSidebarOnMobile(page)
@@ -38,19 +41,20 @@ test('a bootstrap admin reaches every admin screen from the sidebar', async ({ p
   await expect(page).toHaveURL(/\/admin\/audit-log$/)
 })
 
-test('Admin picked before the redirect from / lands stays open on /chats/new', async ({ page, browserName }) => {
-  // CPU throttling is Chromium-only (CDP). At phone width the drawer opens from the chat header,
-  // which renders only after the redirect.
-  test.skip(browserName !== 'chromium' || (page.viewportSize()?.width ?? 768) < 768, 'needs Chromium at desktop width')
-  // A slow CPU holds `/` while the chat page loads, as on CI, so the click lands before the redirect.
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
-  await page.goto('/')
-  await openAdminSection(page)
+test('the admin sidebar filters its sections and leads back to the app', async ({ page }) => {
+  await page.goto('/admin/members')
+  await openSidebarOnMobile(page)
+  const menuButton = (name: string) => page.locator('[data-sidebar="menu-button"]', { hasText: name })
 
-  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Search admin console', exact: true }).fill('audit')
+  await expect(menuButton('Audit Log')).toBeVisible()
+  await expect(menuButton('Members')).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Search admin console', exact: true }).fill('')
+  await expect(menuButton('Members')).toBeVisible()
+
+  await page.getByRole('button', { name: /^Back to / }).click()
   await expect(page).toHaveURL(/\/chats\/new$/)
-  await expect(page.locator('[data-sidebar="menu-button"]', { hasText: 'Members' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
 })
 
 test('a member sees no admin entry, is sent home from /admin, and gets no admin pass', async ({

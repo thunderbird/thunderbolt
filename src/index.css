@@ -49,6 +49,12 @@
   }
 }
 
+/* Inside the Settings modal's content area. Its pages share the page header and list shells with the
+   full-page screens (Agents, Skills, Tasks), but sit in a smaller frame with a quieter type scale, so
+   the difference is keyed on the container rather than threaded through props. :is() rather than
+   :where() so an in-settings utility outranks the base one it refines. */
+@custom-variant in-settings (&:is([data-slot='settings-content'] *));
+
 @theme {
   /* Mozilla brand font for display headings (e.g. the empty-chat greeting).
      The brand font is Latin-only; CSS falls back per character, so CJK text

@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useState, useTransition } from 'react'
-import { BackButton } from '@/components/ui/back-button'
+import { DetailStepBack } from '@/components/detail-panel'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
@@ -102,12 +102,12 @@ export const MemoryProviderForm = ({
         href={provider.documentationUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+        className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
       >
         <Trans>Setup instructions</Trans>
       </a>
-      <FormFooter className="w-full items-center justify-between">
-        <BackButton
+      <FormFooter className="w-full items-center">
+        <DetailStepBack
           onClick={() => {
             onCancel?.()
             onBack()

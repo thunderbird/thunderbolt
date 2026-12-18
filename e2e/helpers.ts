@@ -130,6 +130,90 @@ export const openSidebarOnMobile = async (page: Page) => {
   await expect(openDrawer).toBeVisible()
 }
 
+/** The Settings modal's screen-reader description, present at every width (unlike its close button). */
+const settingsDescription = 'Your preferences and the resources agents use.'
+
+/** The Settings modal, rendered over the page it was opened from. */
+export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true })
+
+/**
+ * Any open dialog except the Settings modal: a Settings page opens its own (the sync wizard, a
+ * phone-width detail panel) over it, and the modal stays open once that one closes.
+ */
+export const dialogOverSettings = (page: Page) =>
+  page.getByRole('dialog').filter({ hasNot: page.getByText(settingsDescription, { exact: true }) })
+
+/**
+ * Whether the URL is a Settings one, i.e. the modal is (or is about to be) open. Read from the URL
+ * rather than the dialog: a dialog opened over Settings, or one still closing, hides it from role queries.
+ */
+const isSettingsUrl = (page: Page) => /^\/settings(\/|$)/.test(new URL(page.url()).pathname)
+
+/**
+ * Close the Settings modal, back to the page underneath. A phone-width section page has no close
+ * button (its back button returns to the list), so Escape closes it there.
+ */
+export const closeSettings = async (page: Page) => {
+  const dialog = settingsDialog(page)
+  const closeButton = dialog.getByRole('button', { name: 'Close settings', exact: true })
+  if (await closeButton.isVisible()) {
+    await closeButton.click()
+  } else {
+    await page.keyboard.press('Escape')
+  }
+  await expect(dialog).toBeHidden()
+}
+
+/**
+ * Open the sidebar footer's account menu and return it. The Settings modal covers the sidebar, so
+ * an open one is closed first; at phone width the drawer is opened.
+ */
+export const openAccountMenu = async (page: Page) => {
+  if (isSettingsUrl(page)) {
+    await closeSettings(page)
+  }
+  await openSidebarOnMobile(page)
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+  const menu = page.getByRole('dialog', { name: 'Account menu', exact: true })
+  await expect(menu).toBeVisible()
+  return menu
+}
+
+export type SettingsSectionName = 'Preferences' | 'Devices' | 'Models' | 'Connections' | 'Memory' | 'Search' | 'Voice'
+
+/**
+ * A section button in the Settings modal's navigation. Preferences can carry an sr-only
+ * "Action needed" after its label when the recovery phrase needs attention.
+ */
+export const settingsSectionButton = (page: Page, section: SettingsSectionName) =>
+  settingsDialog(page)
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: new RegExp(`^${section}( Action needed)?$`) })
+
+/**
+ * Open Settings in-app through the account menu (or use the open modal), then `section` if given.
+ * In-app on purpose: a page load empties a WebKit private context's in-memory database.
+ */
+export const openSettings = async (page: Page, section?: SettingsSectionName) => {
+  const dialog = settingsDialog(page)
+  if (!isSettingsUrl(page)) {
+    const menu = await openAccountMenu(page)
+    await menu.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(dialog).toBeVisible()
+  }
+  if (!section) {
+    return dialog
+  }
+  // At phone width a section page hides the list; its back button returns to it.
+  await expect(dialog).toBeVisible()
+  const allSettings = dialog.getByRole('button', { name: 'All settings', exact: true })
+  if (await allSettings.isVisible()) {
+    await allSettings.click()
+  }
+  await settingsSectionButton(page, section).click()
+  return dialog
+}
+
 /**
  * Open the account menu, click "Log out", confirm in the modal, and wait
  * for the signed-out landing page to appear.
@@ -137,10 +221,8 @@ export const openSidebarOnMobile = async (page: Page) => {
  * Expects the caller to have already authenticated (e.g. via loginViaOidc / loginViaSaml).
  */
 export const logoutViaSidebar = async (page: Page, option: 'keep' | 'delete' = 'keep') => {
-  await openSidebarOnMobile(page)
-  const accountTrigger = page.locator('[data-sidebar="footer"]').getByRole('button').first()
-  await accountTrigger.click()
-  await page.getByText('Log out', { exact: true }).click()
+  const menu = await openAccountMenu(page)
+  await menu.getByText('Log out', { exact: true }).click()
 
   // Pick the data option if "delete" is requested (default is "keep")
   if (option === 'delete') {

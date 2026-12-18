@@ -77,7 +77,7 @@ export const FormField = ({ id, label, hint, tooltip, error, className, children
     </FormLabel>
     {children}
     {hint && (
-      <p id={`${id}-hint`} className="text-[length:var(--font-size-xs)] text-muted-foreground">
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
         {hint}
       </p>
     )}

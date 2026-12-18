@@ -10,7 +10,9 @@ import { PageSearch } from '@/components/ui/page-search'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { getProviderDisplay } from './model-presentation'
 
-import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import { DetailPanel } from '@/components/detail-panel'
+import { DetailPageScope } from '@/components/detail-presentation'
+import { SettingsDrillIn } from '@/components/settings/settings-drill-in'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import {
   AlertDialog,
@@ -73,21 +75,24 @@ const ModelsPage = () => {
       return <AddProviderModelsPanel onClose={page.closePanel} />
     }
     if (activeModel && editingModel) {
+      // Edit sits under the model's own page, so its back link returns there rather than to the list.
       return (
-        <DetailPanel
-          title={t`Edit Model`}
-          subtitle={editingModel.name}
-          onClose={() => page.closeEditPanel(editingModel.id)}
-        >
-          <EditModelForm
-            key={editingModel.id}
-            model={editingModel}
-            onCancel={() => page.closeEditPanel(editingModel.id)}
-            onSubmit={page.submitEdit}
-            isPending={page.isEditPending}
-            submitError={page.mutationError}
-          />
-        </DetailPanel>
+        <DetailPageScope backLabel={editingModel.name}>
+          <DetailPanel
+            title={t`Edit Model`}
+            subtitle={editingModel.name}
+            onClose={() => page.closeEditPanel(editingModel.id)}
+          >
+            <EditModelForm
+              key={editingModel.id}
+              model={editingModel}
+              onCancel={() => page.closeEditPanel(editingModel.id)}
+              onSubmit={page.submitEdit}
+              isPending={page.isEditPending}
+              submitError={page.mutationError}
+            />
+          </DetailPanel>
+        </DetailPageScope>
       )
     }
     if (activeModel) {
@@ -106,45 +111,44 @@ const ModelsPage = () => {
 
   return (
     <div className="relative flex h-full">
-      <div className="min-w-0 flex-1 overflow-hidden">
-        <SettingsListPane className="gap-6 md:pb-12">
-          <PageSearch onSearch={setSearch}>
-            <PageHeader title={t`Models`}>
-              <PageSearch.Button />
-              {personalModelsAllowed && <PageCreateAction label={t`New Model`} onClick={page.openAddPanel} />}
-            </PageHeader>
-            <PageSearch.Input placeholder={t`Search models`} onSearch={setSearch} />
-          </PageSearch>
-          {showPageLevelError && (
-            <StatusCard
-              icon={<X className="h-4 w-4 text-destructive" />}
-              title={t`Something went wrong`}
-              description={page.mutationError}
-            />
-          )}
-          {query && filteredModels.length === 0 ? (
-            <SettingsNoResults>
-              <Trans>No matching models.</Trans>
-            </SettingsNoResults>
-          ) : (
-            <SettingsListBody className={settingsListBodyRowsClass}>
-              <ModelsList
-                models={filteredModels}
-                activeModelId={page.activeModelId}
-                onSelect={page.selectActiveModel}
-                onToggle={page.toggleModel}
-                onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
-                onEdit={page.openEditPanel}
-                onRemove={page.requestDelete}
+      <SettingsDrillIn backLabel={t`Models`} detail={renderPanel()}>
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <SettingsListPane className="md:pb-12">
+            <PageSearch onSearch={setSearch}>
+              <PageHeader title={t`Models`}>
+                <PageSearch.Button />
+                {personalModelsAllowed && <PageCreateAction label={t`New Model`} onClick={page.openAddPanel} />}
+              </PageHeader>
+              <PageSearch.Input placeholder={t`Search models`} onSearch={setSearch} />
+            </PageSearch>
+            {showPageLevelError && (
+              <StatusCard
+                icon={<X className="h-4 w-4 text-destructive" />}
+                title={t`Something went wrong`}
+                description={page.mutationError}
               />
-            </SettingsListBody>
-          )}
-        </SettingsListPane>
-      </div>
-
-      <DetailPanelSurface open={page.isAddPanelOpen || activeModel !== undefined} onClose={page.closePanel}>
-        {renderPanel()}
-      </DetailPanelSurface>
+            )}
+            {query && filteredModels.length === 0 ? (
+              <SettingsNoResults>
+                <Trans>No matching models.</Trans>
+              </SettingsNoResults>
+            ) : (
+              <SettingsListBody className={settingsListBodyRowsClass}>
+                <ModelsList
+                  grouped
+                  models={filteredModels}
+                  activeModelId={page.activeModelId}
+                  onSelect={page.selectActiveModel}
+                  onToggle={page.toggleModel}
+                  onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
+                  onEdit={page.openEditPanel}
+                  onRemove={page.requestDelete}
+                />
+              </SettingsListBody>
+            )}
+          </SettingsListPane>
+        </div>
+      </SettingsDrillIn>
 
       <AlertDialog open={Boolean(page.deleteConfirmId)} onOpenChange={(open) => !open && page.requestDelete(null)}>
         <AlertDialogContent>

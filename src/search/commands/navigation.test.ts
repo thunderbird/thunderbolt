@@ -9,8 +9,8 @@ describe('navigationCommands', () => {
   it('covers every sidebar + top-level route the palette should jump to', () => {
     const routes = navigationCommands.map((command) => command.to)
     expect(routes).toEqual([
-      '/settings/agents',
-      '/settings/skills',
+      '/agents',
+      '/skills',
       '/settings/connections',
       '/settings/models',
       '/settings/search',
@@ -19,7 +19,7 @@ describe('navigationCommands', () => {
       '/settings/devices',
       '/tasks',
       '/settings/dev-settings',
-      '/message-simulator',
+      '/settings/message-simulator',
     ])
   })
 
@@ -28,8 +28,8 @@ describe('navigationCommands', () => {
     expect(gateFor('/settings/voice')).toBe('voice')
     expect(gateFor('/tasks')).toBe('tasks')
     expect(gateFor('/settings/dev-settings')).toBe('dev')
-    expect(gateFor('/message-simulator')).toBe('dev')
-    expect(gateFor('/settings/agents')).toBeUndefined()
+    expect(gateFor('/settings/message-simulator')).toBe('dev')
+    expect(gateFor('/agents')).toBeUndefined()
     expect(gateFor('/settings/preferences')).toBeUndefined()
   })
 

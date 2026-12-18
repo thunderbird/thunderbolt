@@ -84,9 +84,7 @@ describe('buildCommands, minimal mode', () => {
 
   it('keeps the routes and actions that are not Settings pages', () => {
     const ids = buildCommands(makeDeps({ flags: allFlags, minimalMode: true })).map((command) => command.id)
-    expect(ids).toEqual(
-      expect.arrayContaining(['tasks', 'message-simulator', 'new-chat', 'clear-all-chats', 'toggle-sidebar']),
-    )
+    expect(ids).toEqual(expect.arrayContaining(['tasks', 'new-chat', 'clear-all-chats', 'toggle-sidebar']))
   })
 })
 

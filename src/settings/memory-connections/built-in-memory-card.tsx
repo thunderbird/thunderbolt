@@ -8,6 +8,9 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import { AppLogo } from '@/components/app-logo'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { IconTile } from '@/components/settings/icon-tile'
+import { settingsRowDescriptionClass, settingsRowTitleClass } from '@/components/settings/settings-list'
+import { Radio } from '@/components/ui/radio'
 
 export type BuiltInMemoryCardContent = {
   content: string
@@ -34,39 +37,35 @@ export const BuiltInMemoryCard = ({ memory, selected, disabled, onSelect }: Buil
   const { t } = useLingui()
   const unavailable = disabled || memory.isLoading
   return (
-    <div
-      className={cn('relative p-4 transition-colors', selected && 'bg-accent/40', !disabled && 'hover:bg-accent/30')}
-    >
-      <div className="pointer-events-none relative flex items-center gap-3">
-        <span className="pointer-events-auto relative z-10 size-4 shrink-0">
-          <input
-            type="radio"
+    <div className={cn('relative px-5 py-3 transition-colors', !disabled && 'hover:bg-secondary/50')}>
+      <div className="pointer-events-none relative flex min-h-12 items-center gap-3">
+        <IconTile>
+          <AppLogo size={20} alt="" />
+        </IconTile>
+        <span className="min-w-0 flex-1">
+          <span className={cn('block', settingsRowTitleClass)}>
+            <Trans>Built-in</Trans>
+          </span>
+          <span className={cn('block', settingsRowDescriptionClass)}>
+            <Trans>Synced across your devices</Trans>
+          </span>
+        </span>
+        {/* Trails the row like every radio in the app, in a lane wide enough to hit easily. */}
+        <label
+          className={cn(
+            'pointer-events-auto relative z-10 -mr-5 flex items-center self-stretch pr-5 pl-4',
+            disabled ? 'cursor-default' : 'cursor-pointer',
+          )}
+        >
+          <Radio
             name="memory-provider"
             value="builtin"
             checked={selected}
             disabled={disabled}
             onChange={() => onSelect('builtin')}
             aria-label={t`Built-in`}
-            className="m-0 block size-4 cursor-pointer appearance-none rounded-full border border-border-strong bg-background checked:border-transparent checked:bg-brand checked:bg-origin-border checked:[background-image:var(--gradient-brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed forced-colors:appearance-auto"
           />
-          {selected && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-foreground forced-colors:hidden"
-            />
-          )}
-        </span>
-        <span className="flex size-8 shrink-0 items-center justify-center">
-          <AppLogo size={24} alt="" />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">
-            <Trans>Built-in</Trans>
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            <Trans>Synced across your devices</Trans>
-          </span>
-        </span>
+        </label>
       </div>
       <button
         type="button"
@@ -75,7 +74,7 @@ export const BuiltInMemoryCard = ({ memory, selected, disabled, onSelect }: Buil
         disabled={unavailable}
         className="absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
       />
-      <div className="pointer-events-none relative -mx-4 my-4 h-px bg-border/60" />
+      <div className="pointer-events-none relative -mx-5 my-3 h-px bg-border/60" />
       <div className="pointer-events-none relative max-h-28 overflow-hidden break-words text-sm leading-6 text-muted-foreground/80 [&_:is(h1,h2,h3,h4,h5,h6)]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-1 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:pl-5">
         {memory.isLoading ? (
           <span role="status">
@@ -89,10 +88,10 @@ export const BuiltInMemoryCard = ({ memory, selected, disabled, onSelect }: Buil
           </p>
         )}
       </div>
-      <div className="pointer-events-none relative mt-4 flex flex-wrap items-center justify-between gap-2">
-        <span aria-hidden="true" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+      <div className="pointer-events-none relative mt-3 mb-1 flex flex-wrap items-center justify-between gap-2">
+        <span aria-hidden="true" className="inline-flex items-center gap-1 text-sm text-muted-foreground">
           <Trans>View full memory</Trans>
-          <ArrowUpRight className="size-3" />
+          <ArrowUpRight className="size-3.5" />
         </span>
         <div className="pointer-events-auto relative z-10 flex items-center gap-1">
           <Button

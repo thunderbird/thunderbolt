@@ -29,6 +29,13 @@ import SettingsLayout from '@/settings/layout'
 import { AccountEntryLayout, AccountEntryPage } from '@/account-entry'
 import { SectionLayout } from '@/layout/section-layout'
 import { AdminRoute } from '@/layout/admin-route'
+import {
+  SettingsIndex,
+  SettingsLocationProvider,
+  settingsHomePath,
+  useSettingsLocationContext,
+  useSettingsLocations,
+} from '@/layout/settings-modal'
 import { loadAdminModule } from '@/lib/admin-module'
 import { HapticsProvider } from '@/hooks/use-haptics'
 import { AuthProvider, DatabaseProvider, HttpClientProvider, SignInModalProvider } from '@/contexts'
@@ -76,7 +83,7 @@ import { useSettings } from './hooks/use-settings'
 import { isSsoMode } from './lib/auth-mode'
 import { isTauri } from './lib/platform'
 import { getPowerSyncInstance } from './db/powersync/sync-state'
-import { type ComponentProps, Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, type ReactNode, Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { isCurrentServer, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createAuthenticatedClient } from '@/lib/http'
 import { getAuthToken } from '@/lib/auth-token'
@@ -102,7 +109,6 @@ const loadMotionFeatures = () => import('@/lib/motion-features').then((mod) => m
 const routeChunkLoaders = {
   tasks: () => import('@/tasks'),
   miniApp: () => import('@/mini-apps/mini-app-page'),
-  settings: () => import('@/settings/index'),
   preferences: () => import('@/settings/preferences'),
   models: () => import('@/settings/models'),
   search: () => import('@/settings/search'),
@@ -120,7 +126,6 @@ const routeChunkLoaders = {
 
 const TasksPage = lazy(routeChunkLoaders.tasks)
 const MiniAppPage = lazy(routeChunkLoaders.miniApp)
-const Settings = lazy(routeChunkLoaders.settings)
 const PreferencesSettingsPage = lazy(routeChunkLoaders.preferences)
 const ModelsPage = lazy(routeChunkLoaders.models)
 const SearchSettingsPage = lazy(routeChunkLoaders.search)
@@ -210,16 +215,51 @@ const AppContent = ({ initData }: { initData: InitData }) => {
  * URL (see `device-approval-return.ts`) so the approval page reopens pre-filled.
  * Read once on mount via a lazy initializer, so normal landings are a no-op.
  */
-const HomeShell = ({ sidebarOpen }: { sidebarOpen: boolean }) => {
+const HomeShell = ({ sidebarOpen, overlay }: { sidebarOpen: boolean; overlay: ReactNode }) => {
   const [deviceReturn] = useState(takeDeviceApprovalReturn)
   if (deviceReturn) {
     return <Navigate to={deviceReturn} replace />
   }
   return (
     <MemoryDefaultNoticeProvider>
-      <Layout initialSidebarOpen={sidebarOpen} />
+      <Layout initialSidebarOpen={sidebarOpen} overlay={overlay} />
       <OnboardingDialog />
     </MemoryDefaultNoticeProvider>
+  )
+}
+
+/**
+ * The Settings modal's routes. They match the real URL while the app routes render the page
+ * underneath (see `useSettingsLocations`), so opening Settings never unmounts the open chat.
+ */
+const SettingsRoutes = ({ showVoice }: { showVoice: boolean }) => {
+  const { settingsLocation } = useSettingsLocationContext()
+  if (!settingsLocation) {
+    return null
+  }
+  return (
+    <Routes location={settingsLocation}>
+      <Route path="settings" element={<SettingsLayout />}>
+        <Route index element={<SettingsIndex />} />
+        <Route path="preferences" element={<PreferencesSettingsPage />} />
+        {/* Item pages (/new, /:id, /:id/edit) are read from the splat by the page itself. */}
+        <Route path="models/*" element={<ModelsPage />} />
+        <Route path="search" element={<SearchSettingsPage />} />
+        <Route path="memory/*" element={<MemorySettingsPage />} />
+        {showVoice && <Route path="voice" element={<VoiceSettingsPage />} />}
+        <Route path="devices" element={<DevicesSettingsPage />} />
+        <Route path="connections" element={<ConnectionsPage />} />
+        {/* Legacy paths: MCP servers and integrations merged into Connections; Agents and
+            Skills moved out of Settings into the main sidebar. */}
+        <Route path="mcp-servers" element={<Navigate to="/settings/connections" replace />} />
+        <Route path="integrations" element={<Navigate to="/settings/connections" replace />} />
+        <Route path="agents" element={<Navigate to="/agents" replace />} />
+        <Route path="skills" element={<Navigate to="/skills" replace />} />
+        {import.meta.env.DEV && <Route path="dev-settings" element={<DevSettingsPage />} />}
+        {import.meta.env.DEV && <Route path="message-simulator" element={<MessageSimulatorPage />} />}
+        <Route path="*" element={<Navigate to={settingsHomePath} replace />} />
+      </Route>
+    </Routes>
   )
 }
 
@@ -233,88 +273,91 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
   })
 
   const ssoMode = isSsoMode()
+  const settingsLocations = useSettingsLocations()
 
   return (
-    <Suspense fallback={<Loading />}>
-      <Routes>
-        {/* Auth flow routes - NO guards (must work during auth) */}
-        <Route path="/oauth/callback" element={<OAuthCallback />} />
-        <Route path="/oauth/otari" element={<OtariCallback />} />
-        <Route path="/oauth/openrouter/:flowId" element={<OpenRouterCallback />} />
-        <Route path="/oauth/tinfoil" element={<TinfoilCallback />} />
-        <Route path="/auth/verify" element={<MagicLinkVerify />} />
-        <Route path="/device" element={<DeviceApproval />} />
-        <Route path="/invite/:token" element={<InviteAcceptPage />} />
+    <SettingsLocationProvider value={settingsLocations}>
+      <Suspense fallback={<Loading />}>
+        <Routes location={settingsLocations.appLocation}>
+          {/* Auth flow routes - NO guards (must work during auth) */}
+          <Route path="/oauth/callback" element={<OAuthCallback />} />
+          <Route path="/oauth/otari" element={<OtariCallback />} />
+          <Route path="/oauth/openrouter/:flowId" element={<OpenRouterCallback />} />
+          <Route path="/oauth/tinfoil" element={<TinfoilCallback />} />
+          <Route path="/auth/verify" element={<MagicLinkVerify />} />
+          <Route path="/device" element={<DeviceApproval />} />
+          <Route path="/invite/:token" element={<InviteAcceptPage />} />
 
-        {/* SSO redirect route — no guard, only in OIDC/SAML mode */}
-        {ssoMode && <Route path="/sso-redirect" element={<SsoRedirect />} />}
-        {ssoMode && <Route path="/sso-error" element={<SsoError />} />}
-        {ssoMode && <Route path={ssoEmailCodePath} element={<SsoEmailCodePage />} />}
+          {/* SSO redirect route — no guard, only in OIDC/SAML mode */}
+          {ssoMode && <Route path="/sso-redirect" element={<SsoRedirect />} />}
+          {ssoMode && <Route path="/sso-error" element={<SsoError />} />}
+          {ssoMode && <Route path={ssoEmailCodePath} element={<SsoEmailCodePage />} />}
 
-        {/* Account entry remains available even when anonymous access bypasses the waitlist. */}
-        {!ssoMode && (
-          <Route element={<AuthGate require="unauthenticated" />}>
-            <Route path="sign-in" element={<AccountEntryLayout />}>
-              <Route index element={<AccountEntryPage />} />
-            </Route>
-          </Route>
-        )}
-        {/* Preserve existing bookmarks without keeping a second sign-in surface. */}
-        <Route path="waitlist" element={<Navigate to={ssoMode ? '/sso-redirect' : '/sign-in'} replace />} />
-
-        {/* Main app routes - authenticated only. The gate decides redirect
-            targets internally from VITE_AUTH_MODE + VITE_AUTH_ENABLE_ANONYMOUS. */}
-        <Route element={<AuthGate require="authenticated" />}>
-          {/* Each child layout wraps its main column in `CreateItemLayout`;
-              without it, quick-create panels can't open on its routes. */}
-          <Route path="/" element={<HomeShell sidebarOpen={initData.sidebarOpen} />}>
-            {/* Home routes with HomeLayout */}
-            <Route element={<ChatLayout />}>
-              <Route index element={<Navigate to="/chats/new" replace />} />
-              <Route path="chats/:chatThreadId" element={<ChatDetailPage />} />
-              {experimentalFeatureTasks.value && <Route path="tasks" element={<TasksPage />} />}
-              {/* Preserve existing project links after moving projects into the sidebar. */}
-              <Route path="projects" element={<ProjectRedirect />} />
-              <Route path="projects/:projectId" element={<ProjectRedirect />} />
-              <Route path="apps/:appId" element={<MiniAppPage />} />
-              {import.meta.env.DEV && <Route path="message-simulator" element={<MessageSimulatorPage />} />}
-            </Route>
-
-            {/* Admin keeps its chrome in minimal mode, unlike Settings, so a minimal deployment can be administered. */}
-            <Route element={<AdminRoute />}>
-              <Route path="admin" element={<SectionLayout />}>
-                <Route path="*" element={<AdminApp />} />
+          {/* Account entry remains available even when anonymous access bypasses the waitlist. */}
+          {!ssoMode && (
+            <Route element={<AuthGate require="unauthenticated" />}>
+              <Route path="sign-in" element={<AccountEntryLayout />}>
+                <Route index element={<AccountEntryPage />} />
               </Route>
             </Route>
+          )}
+          {/* Preserve existing bookmarks without keeping a second sign-in surface. */}
+          <Route path="waitlist" element={<Navigate to={ssoMode ? '/sso-redirect' : '/sign-in'} replace />} />
 
-            {/* Settings routes with SettingsLayout */}
-            <Route path="settings" element={<SettingsLayout />}>
-              <Route index element={<Settings />} />
-              <Route path="preferences" element={<PreferencesSettingsPage />} />
-              <Route path="models" element={<ModelsPage />} />
-              <Route path="search" element={<SearchSettingsPage />} />
-              <Route path="memory" element={<MemorySettingsPage />} />
-              {experimentalFeatureVoice.value && <Route path="voice" element={<VoiceSettingsPage />} />}
-              <Route path="devices" element={<DevicesSettingsPage />} />
-              <Route path="connections" element={<ConnectionsPage />} />
-              {/* Legacy routes — MCP servers and integrations merged into Connections. */}
-              <Route path="mcp-servers" element={<Navigate to="/settings/connections" replace />} />
-              <Route path="integrations" element={<Navigate to="/settings/connections" replace />} />
-              <Route path="skills" element={<SkillsPage />} />
-              <Route path="agents" element={<AgentsSettingsPage />} />
-              {import.meta.env.DEV && <Route path="dev-settings" element={<DevSettingsPage />} />}
+          {/* Main app routes - authenticated only. The gate decides redirect
+            targets internally from VITE_AUTH_MODE + VITE_AUTH_ENABLE_ANONYMOUS. */}
+          <Route element={<AuthGate require="authenticated" />}>
+            {/* Each child layout wraps its main column in `CreateItemLayout`;
+              without it, quick-create panels can't open on its routes. */}
+            <Route
+              path="/"
+              element={
+                <HomeShell
+                  sidebarOpen={initData.sidebarOpen}
+                  overlay={<SettingsRoutes showVoice={experimentalFeatureVoice.value} />}
+                />
+              }
+            >
+              {/* Home routes with HomeLayout */}
+              <Route element={<ChatLayout />}>
+                <Route index element={<Navigate to="/chats/new" replace />} />
+                <Route path="chats/:chatThreadId" element={<ChatDetailPage />} />
+                {experimentalFeatureTasks.value && <Route path="tasks" element={<TasksPage />} />}
+                {/* Preserve existing project links after moving projects into the sidebar. */}
+                <Route path="projects" element={<ProjectRedirect />} />
+                <Route path="projects/:projectId" element={<ProjectRedirect />} />
+                <Route path="apps/:appId" element={<MiniAppPage />} />
+                {/* The simulator moved into Settings; keep the old dev URL working. */}
+                {import.meta.env.DEV && (
+                  <Route path="message-simulator" element={<Navigate to="/settings/message-simulator" replace />} />
+                )}
+              </Route>
+
+              {/* Admin keeps its chrome in minimal mode, unlike Settings, so a minimal deployment can be administered. */}
+              <Route element={<AdminRoute />}>
+                <Route path="admin" element={<SectionLayout />}>
+                  <Route index element={<AdminApp />} />
+                  <Route path="*" element={<AdminApp />} />
+                </Route>
+              </Route>
+
+              {/* Agents and Skills: main-sidebar destinations, in the same page chrome as admin. */}
+              <Route element={<SectionLayout />}>
+                <Route path="agents" element={<AgentsSettingsPage />} />
+                <Route path="skills" element={<SkillsPage />} />
+              </Route>
             </Route>
           </Route>
-        </Route>
 
-        {/* Fallback routes - no guards */}
-        <Route path="/signed-out" element={ssoMode ? <SignedOut /> : <Navigate to="/sign-in" replace />} />
-        <Route path="/account-deleted" element={<AccountDeleted />} />
-        <Route path="/device-revoked" element={<DeviceRevoked />} />
-        <Route path="/not-found" element={<NotFound />} />
-        <Route path="*" element={<Navigate to="/not-found" replace />} />
-      </Routes>
-    </Suspense>
+          {/* Fallback routes - no guards */}
+          <Route path="/signed-out" element={ssoMode ? <SignedOut /> : <Navigate to="/sign-in" replace />} />
+          <Route path="/account-deleted" element={<AccountDeleted />} />
+          <Route path="/device-revoked" element={<DeviceRevoked />} />
+          <Route path="/not-found" element={<NotFound />} />
+          <Route path="*" element={<Navigate to="/not-found" replace />} />
+        </Routes>
+      </Suspense>
+    </SettingsLocationProvider>
   )
 }
 

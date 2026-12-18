@@ -4,7 +4,6 @@
 
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
-import { useCreateItem } from '@/components/create-item/context'
 import { useDatabase } from '@/contexts'
 import { getRemoteMcpServers } from '@/dal'
 import { getDialedMcpClients } from '@/lib/mcp-client-identity'
@@ -16,7 +15,6 @@ import { useMemoryProvidersUnavailable } from './use-memory-providers-unavailabl
 /** Read shared connection records without creating a second MCP sync owner. */
 export const useMemoryConnectionsState = () => {
   const db = useDatabase()
-  const { openCreateItem } = useCreateItem()
   // Read during render, so a reconnect still in flight shows here only once the provider commits its result.
   const { getEnabledClients } = useMCP()
   const providersUnavailable = useMemoryProvidersUnavailable()
@@ -49,7 +47,5 @@ export const useMemoryConnectionsState = () => {
     connections,
     isLoading,
     providersUnavailable,
-    add: () => openCreateItem({ kind: 'connection', memoryOnly: true }),
-    manage: (mcpServerId: string) => openCreateItem({ kind: 'connection', mcpServerId }),
   }
 }

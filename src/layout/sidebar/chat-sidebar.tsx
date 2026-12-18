@@ -22,9 +22,10 @@ import {
 } from '@/components/ui/sidebar'
 import type { DeleteAllChatsMutationType, DeleteChatMutationType } from '@/layout/sidebar/types'
 import { cn } from '@/lib/utils'
-import { CheckSquare, MessageCirclePlus } from 'lucide-react'
+import { Bot, CheckSquare, MessageCirclePlus, Search, Zap } from 'lucide-react'
 import { lazy, Suspense, type RefObject } from 'react'
 import { useLocation } from 'react-router'
+import { shortcutLabel } from '@/lib/shortcut-label'
 import {
   DndContext,
   DragOverlay,
@@ -44,11 +45,10 @@ import { resolveChatDrop, type ChatDragData } from '@/projects/chat-drop'
 import { MoveChatToProjectDialog } from '@/projects/move-chat-to-project-dialog'
 import { useMoveChatToProject } from '@/projects/use-move-chat-to-project'
 import { ChatList } from './chat-list'
-import { SidebarNavToggle } from './nav-toggle'
-import { useVisibleSections } from './use-visible-sections'
+import { navTooltip } from './nav-tooltip'
 import { SidebarHeader } from './sidebar-header'
 import { SidebarHeaderActions } from './sidebar-header-actions'
-import type { ChatThread, SidebarSection } from './types'
+import type { ChatThread } from './types'
 
 const ProjectTree = lazy(async () => {
   const module = await import('./project-tree')
@@ -67,9 +67,8 @@ type ChatSidebarContentProps = {
   threadIdRef: RefObject<string | null>
   showTasks: boolean
   showMiniApps: boolean
-  activeSection: SidebarSection
-  onSectionChange: (section: SidebarSection) => void
   onCreateNewChat: () => void
+  onNavigate: (path: string) => void
   onTasksClick: () => void
   onMiniAppClick: (appId: string) => void
   onChatClick: (threadId: string, miniAppId: string | null) => void
@@ -95,6 +94,44 @@ const TasksMenuItem = ({ isActive, onClick }: TasksMenuItemProps) => {
         </span>
       </SidebarMenuButton>
     </SidebarMenuItem>
+  )
+}
+
+/**
+ * Agents and Skills: the libraries that used to sit inside Settings, now destinations of their
+ * own. Hidden in minimal mode along with the rest of the configuration surface.
+ */
+const LibraryMenuItems = ({ pathname, onNavigate }: { pathname: string; onNavigate: (path: string) => void }) => {
+  const { t } = useLingui()
+  return (
+    <>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          onClick={() => onNavigate('/agents')}
+          tooltip={t`Agents`}
+          className="cursor-pointer"
+          isActive={pathname.startsWith('/agents')}
+        >
+          <Bot className="size-[var(--icon-size-default)]" />
+          <span>
+            <Trans>Agents</Trans>
+          </span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          onClick={() => onNavigate('/skills')}
+          tooltip={t`Skills`}
+          className="cursor-pointer"
+          isActive={pathname.startsWith('/skills')}
+        >
+          <Zap className="size-[var(--icon-size-default)]" />
+          <span>
+            <Trans>Skills</Trans>
+          </span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </>
   )
 }
 
@@ -135,9 +172,8 @@ export const ChatSidebarContent = ({
   threadIdRef,
   showTasks,
   showMiniApps,
-  activeSection,
-  onSectionChange,
   onCreateNewChat,
+  onNavigate,
   onTasksClick,
   onMiniAppClick,
   onChatClick,
@@ -153,7 +189,7 @@ export const ChatSidebarContent = ({
   const configLoaded = useConfigStore(selectConfigSettled)
   // Projects wait for `/config` like the section toggle, so they never paint and vanish.
   const showProjects = configLoaded && !minimalMode
-  const sections = useVisibleSections()
+  const showLibrary = configLoaded && !minimalMode
   const { projects, isLoading: projectsLoading } = useProjectsState()
   const projectIds = new Set(projects.map((project) => project.id))
   const sharedScrollRef = useRef<HTMLDivElement>(null)
@@ -170,24 +206,8 @@ export const ChatSidebarContent = ({
   // long-press all still fire (same constraint the tasks list uses).
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
-  // Minimal mode has no Settings section to switch to (see `selectMinimalMode`),
-  // so the toggle's slots stay empty unless the user is an admin. They also stay
-  // empty until `/config` answers, rather than showing a control that then disappears.
-  const sectionControl = (vertical = false) =>
-    configLoaded && sections.length > 1 ? (
-      <SidebarNavToggle
-        vertical={vertical}
-        activeSection={activeSection}
-        onSectionChange={onSectionChange}
-        sections={sections}
-      />
-    ) : null
-
-  const headerControls = !isCollapsed ? (
-    <SidebarHeaderActions onSearchClick={onSearchClick}>{sectionControl()}</SidebarHeaderActions>
-  ) : (
-    sectionControl()
-  )
+  // Phone only: the drawer has no Search row, so search sits in the header beside the title.
+  const mobileHeaderControls = <SidebarHeaderActions onSearchClick={onSearchClick}>{null}</SidebarHeaderActions>
 
   const handleDragStart = ({ active }: DragStartEvent) => {
     setDraggingChat((active.data.current as ChatDragData | undefined) ?? { title: null, projectId: null })
@@ -249,7 +269,7 @@ export const ChatSidebarContent = ({
       onDragEnd={handleDragEnd}
     >
       <SidebarContent className="relative flex h-full flex-col gap-0 overflow-hidden md:gap-2">
-        <SidebarHeader onToggle={toggleSidebar} navToggle={headerControls} />
+        <SidebarHeader onToggle={toggleSidebar} />
         <div
           ref={sharedScrollRef}
           data-slot="sidebar-navigation-scroll"
@@ -264,11 +284,6 @@ export const ChatSidebarContent = ({
             {!isMobile && (
               <SidebarGroup className={cn('flex-shrink-0', isCollapsed && 'pt-2 pb-0')}>
                 <SidebarGroupContent className="flex flex-col gap-2">
-                  {isCollapsed && (
-                    <SidebarHeaderActions vertical onSearchClick={onSearchClick}>
-                      {sectionControl(true)}
-                    </SidebarHeaderActions>
-                  )}
                   <SidebarMenu>
                     <SidebarMenuItem>
                       <SidebarMenuButton
@@ -283,6 +298,19 @@ export const ChatSidebarContent = ({
                         </span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        onClick={onSearchClick}
+                        tooltip={navTooltip(t`Search`, shortcutLabel('K'))}
+                        className="cursor-pointer"
+                      >
+                        <Search className="size-[var(--icon-size-default)]" />
+                        <span>
+                          <Trans>Search</Trans>
+                        </span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                    {showLibrary && <LibraryMenuItems pathname={location.pathname} onNavigate={onNavigate} />}
                     {showTasks && (
                       <TasksMenuItem isActive={location.pathname.startsWith('/tasks')} onClick={onTasksClick} />
                     )}
@@ -310,9 +338,10 @@ export const ChatSidebarContent = ({
               deleteAllChatsDialogRef={deleteAllChatsDialogRef}
               deleteChatDialogRef={deleteChatDialogRef}
               threadIdRef={threadIdRef}
-              mobileNavToggle={headerControls}
+              mobileNavToggle={mobileHeaderControls}
               mobileSecondaryNavigation={
                 <SidebarMenu className="mt-2 flex-shrink-0">
+                  {showLibrary && <LibraryMenuItems pathname={location.pathname} onNavigate={onNavigate} />}
                   {showProjects && <SidebarMenuItem>{projectTree}</SidebarMenuItem>}
                   {showTasks && (
                     <TasksMenuItem isActive={location.pathname.startsWith('/tasks')} onClick={onTasksClick} />

@@ -9,5 +9,5 @@ import { wrapArtifactHtml as wrapWithDrivers } from './harness-protocol'
 export * from './harness-protocol'
 
 /** Browser asset loading stays separate from the transport/pure HTML wrapper. */
-export const wrapArtifactHtml = (html: string, nonce: string): string =>
-  wrapWithDrivers(html, nonce, `${browserPageDriver}\n${iframePageDriver}`)
+export const wrapArtifactHtml = (html: string, nonce: string, sessionId: string): string =>
+  wrapWithDrivers(html, nonce, sessionId, `${browserPageDriver}\n${iframePageDriver}`)

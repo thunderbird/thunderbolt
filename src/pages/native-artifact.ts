@@ -10,6 +10,12 @@ import { usePageStore, type PageSession } from './page-store'
 /** Largest wrapped document the native renderers accept: the page schema's 2 MiB plus the harness and drivers. */
 export const maxNativeArtifactBytes = 3_145_728
 
+/**
+ * The session id baked into a native document. Its harness posts an ESP handshake to a port no host connection
+ * ever reads (the host reads `native-metrics.js` instead), so the value only has to be well-formed.
+ */
+export const nativeArtifactSessionId = 'native-artifact'
+
 /** What an artifact's address reads as everywhere: the iframe's own, so every renderer reports the same one. */
 export const artifactAddress = 'about:srcdoc'
 
@@ -21,7 +27,7 @@ const maxBackoffMs = 5_000
  * Returns `null` when the document is too large to hand over, so the sandboxed iframe renders it instead.
  */
 export const nativeArtifactDocument = (html: string, nonce: string): string | null => {
-  const wrapped = wrapArtifactHtml(html, nonce)
+  const wrapped = wrapArtifactHtml(html, nonce, nativeArtifactSessionId)
   return new TextEncoder().encode(wrapped).byteLength <= maxNativeArtifactBytes ? wrapped : null
 }
 

@@ -110,17 +110,30 @@ export const createNativePageConnection = ({
 /** A page's address and load state, as the host reads them. */
 export type NativeDocumentState = { url: string; isLoading: boolean }
 
+/** The origin of an address, or the address itself when it has none (`about:blank`, a malformed value). */
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin
+  } catch {
+    return url
+  }
+}
+
 /**
- * Reads a stream of page states and says when the document was replaced: the address changed, or a new load
- * began. The first state only sets the baseline. A reload that finishes between two reads is not seen, because
- * the engine exposes no document id to compare.
+ * Reads a stream of page states and says when the document was replaced: a new load began, or the page moved
+ * to another origin. The first state only sets the baseline.
+ *
+ * A same-origin address change alone is not taken as a replacement, because `history.pushState` and hash
+ * changes alter the address without replacing the document, and rejecting a valid request for that would only
+ * force a retry. The cost is a same-origin load that starts and finishes between two reads going unseen: the
+ * engine exposes no document id to compare.
  */
 const createDocumentTracker = () => {
   let last: NativeDocumentState | undefined
   return ({ url, isLoading }: NativeDocumentState) => {
     const previous = last
     last = { url, isLoading }
-    return previous !== undefined && (previous.url !== url || (isLoading && !previous.isLoading))
+    return previous !== undefined && ((isLoading && !previous.isLoading) || originOf(previous.url) !== originOf(url))
   }
 }
 

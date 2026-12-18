@@ -214,12 +214,12 @@ test.describe('artifact harness (real browser)', () => {
       )
     const linkEvents = (page: import('@playwright/test').Page) =>
       page.evaluate(() => (Reflect.get(window, 'artifactEvents') as ArtifactEvent[]).filter((e) => e.type === 'link'))
-    const page_html =
+    const pageHtml =
       '<a id="web" href="https://example.com/a">web</a><a id="file" href="https://example.com/f.zip" download>file</a>' +
       '<a id="anchor" href="#section">anchor</a><a id="mail" href="mailto:a@example.com">mail</a><h1 id="section">s</h1>'
 
     test('a click on a web link goes to the host and the frame stays put', async ({ page }) => {
-      await open(page, page_html, 'nonce-link')
+      await open(page, pageHtml, 'nonce-link')
       const frame = page.frameLocator('iframe')
       await frame.locator('#web').click()
       await expect.poll(() => linkEvents(page)).toEqual([{ type: 'link', url: 'https://example.com/a' }])
@@ -227,7 +227,7 @@ test.describe('artifact harness (real browser)', () => {
     })
 
     test('modifier clicks, download links and non-web links are left to the browser', async ({ page }) => {
-      await open(page, page_html, 'nonce-skip')
+      await open(page, pageHtml, 'nonce-skip')
       const frame = page.frameLocator('iframe')
       await frame.locator('#web').click({ modifiers: ['Shift'] })
       await frame.locator('#mail').click()

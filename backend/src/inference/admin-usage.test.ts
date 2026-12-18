@@ -16,14 +16,14 @@ import {
 } from '@/db/schema'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup } from '@/test-utils/org-groups'
-import { encodeCursor } from '@/identity/admin/pagination'
+import { decodeCursor, encodeCursor } from '@/identity/admin/pagination'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createAdminTestApp, harnessUserId } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import type { UsageEventPage, UsageMemberPage, UsageReport, UsageTotals } from '@shared/admin-api'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { eq, type SQL, sql } from 'drizzle-orm'
-import { agentUsageProvider, getInferenceQuotaLimits, recordAgentUsage } from './usage-ledger'
+import { agentUsageProvider, getInferenceQuotaLimits, recordAgentUsage, retainInferenceHold } from './usage-ledger'
 
 const dayMs = 24 * 60 * 60 * 1000
 const daysAgo = (days: number) => new Date(Date.now() - days * dayMs)
@@ -511,12 +511,12 @@ describe('admin usage API', () => {
       }
 
       /** Every page of the members list, following `nextCursor`; `between` runs before each later page. */
-      const allMemberPages = async (query: string, between: () => void = () => {}) => {
+      const allMemberPages = async (query: string, between: () => void | Promise<void> = () => {}) => {
         const pages: string[][] = []
         let cursor: string | null = null
         do {
           if (cursor) {
-            between()
+            await between()
           }
           const page: UsageMemberPage = await members(`${query}${cursor ? `&cursor=${cursor}` : ''}`)
           pages.push(page.members.map((row) => row.member.id))
@@ -620,17 +620,69 @@ describe('admin usage API', () => {
           await addUsage({ userId: member.id, createdAt: nearCutoff })
         }
 
-        const pages = await allMemberPages('?limit=2', () => setSystemTime(new Date(firstRequest.getTime() + 2000)))
+        const pages = await allMemberPages('?limit=2', () => {
+          setSystemTime(new Date(firstRequest.getTime() + 2000))
+        })
 
         expect(pages.flat().sort()).toEqual(added.map(({ member }) => member.id).sort())
       })
 
-      it('refuses a cursor that is not a members cursor', async () => {
-        const now = '2026-03-01 00:00:00.000'
-        for (const cursor of ['nope', encodeCursor(['2026-03-01 00:00:00', 'u1', now]), encodeCursor(['1', 'u1'])]) {
-          expect((await get(`usage-members?cursor=${cursor}`)).status).toBe(400)
+      /** Three members at 3000, 2000 and 1000, paged one at a time, highest cost first. */
+      const addRankedMembers = async () => {
+        const added = await Promise.all(['Ana', 'Bruno', 'Carla'].map(addMember))
+        for (const [index, { member }] of added.entries()) {
+          await addUsage({ userId: member.id, costNanoUsd: BigInt(3000 - index * 1000) })
         }
-        expect((await get(`usage-members?cursor=${encodeCursor(['1000', 'u1', now])}`)).status).toBe(200)
+        return added.map(({ member }) => member.id)
+      }
+
+      it('refuses the next page when a hold settles and lifts an unseen member past the cursor', async () => {
+        const [ana, , carla] = await addRankedMembers()
+        const hold = await addUsage({ userId: carla, costNanoUsd: 5000n, settled: false })
+        const first = await members('?limit=1')
+        expect(first.members.map((row) => row.member.id)).toEqual([ana])
+
+        await retainInferenceHold(harness.db, hold)
+        const res = await get(`usage-members?limit=1&cursor=${first.nextCursor}`)
+
+        expect(res.status).toBe(400)
+        expect(await res.json()).toMatchObject({ code: 'INVALID_CURSOR' })
+      })
+
+      it('lists every member once when a hold settles without crossing the cursor', async () => {
+        const ranked = await addRankedMembers()
+        const hold = await addUsage({ userId: ranked[2], costNanoUsd: 500n, settled: false })
+
+        const pages = await allMemberPages('?limit=1', () => retainInferenceHold(harness.db, hold))
+
+        expect(pages.flat()).toEqual(ranked)
+      })
+
+      it('lists every member once when a member already shown costs more by the next page', async () => {
+        const ranked = await addRankedMembers()
+        const hold = await addUsage({ userId: ranked[0], costNanoUsd: 5000n, settled: false })
+
+        const pages = await allMemberPages('?limit=1', () => retainInferenceHold(harness.db, hold))
+
+        expect(pages.flat()).toEqual(ranked)
+      })
+
+      it('refuses a cursor that is not a members cursor', async () => {
+        await addRankedMembers()
+        const { nextCursor } = await members('?limit=1')
+        const [cost = '', id = '', now = ''] = decodeCursor(`${nextCursor}`, 4) ?? []
+        for (const cursor of [
+          'nope',
+          encodeCursor(['2026-03-01 00:00:00', id, now, '1']),
+          encodeCursor([cost, id]),
+          encodeCursor([cost, id, now]),
+          ...['', '-1', '1.5', 'one', '2'].map((delivered) => encodeCursor([cost, id, now, delivered])),
+        ]) {
+          const res = await get(`usage-members?limit=1&cursor=${cursor}`)
+          expect(res.status).toBe(400)
+          expect(await res.json()).toMatchObject({ code: 'INVALID_CURSOR' })
+        }
+        expect((await get(`usage-members?limit=1&cursor=${encodeCursor([cost, id, now, '1'])}`)).status).toBe(200)
       })
 
       it('returns one member even without usage, and a 404 for someone who is not a member', async () => {

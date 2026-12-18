@@ -29,7 +29,7 @@ import {
   type UsageTotals,
 } from '@shared/admin-api'
 import { isTimestampBound, usageUserIdMaxLength } from '@shared/timestamp-bounds'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, not, type SQLWrapper, sql } from 'drizzle-orm'
 import { t } from 'elysia'
 import { agentUsageProvider, getInferenceQuotaLimits, loadMemberUsageLimit, readInferenceSpend } from './usage-ledger'
 
@@ -139,13 +139,13 @@ const usageSums = () => ({
 /** Where a page starts: after the previous page's last row, in the window of the first page's clock. */
 type UsagePosition = { after?: [string, string]; now: string }
 
-/** A usage cursor packs `[key, id, now]`: `key` is an event's time, or what `isKey` accepts. One not ours is a 400. */
-const decodeUsageCursor = (cursor: string | undefined, isKey = isExactTimestamp): UsagePosition => {
+/** An events cursor packs `[at, id, now]`: the last event's time and id, and the first page's clock. One not ours is a 400. */
+const decodeUsageCursor = (cursor: string | undefined): UsagePosition => {
   if (cursor === undefined) {
     return { now: utcNow() }
   }
   const [at, id, now] = decodeCursor(cursor, 3) ?? []
-  if (!at || !id || !now || !isKey(at) || !isExactTimestamp(now)) {
+  if (!at || !id || !now || !isExactTimestamp(at) || !isExactTimestamp(now)) {
     throw invalidCursor()
   }
   return { after: [at, id], now }
@@ -310,42 +310,89 @@ export type UsageMemberRowView = {
 /** A member's cost in the window: the members list's sort key, which its cursor carries. */
 const memberCost = sql`sum(${inferenceUsage.costNanoUsd})`
 
-/** A members cursor's key: the page's last cost, a whole number of nano-dollars as `numeric` text. */
-const isCostKey = (cost: string) => /^\d+$/.test(cost)
+/** A members cursor's cost or delivered count: a whole number, as `numeric` text for the cost. */
+const isWholeNumber = (value: string) => /^\d+$/.test(value)
+
+/** Where a members page starts, and how many members the earlier pages delivered. */
+type MembersPosition = UsagePosition & { delivered: number }
+
+/** A members cursor packs `[cost, id, now, delivered]`. One not ours is a 400. */
+const decodeMembersCursor = (cursor: string | undefined): MembersPosition => {
+  if (cursor === undefined) {
+    return { now: utcNow(), delivered: 0 }
+  }
+  const [cost = '', id, now = '', delivered = ''] = decodeCursor(cursor, 4) ?? []
+  if (!id || !isWholeNumber(cost) || !isExactTimestamp(now) || !isWholeNumber(delivered)) {
+    throw invalidCursor()
+  }
+  return { after: [cost, id], now, delivered: Number(delivered) }
+}
+
+/** A member ranked at or before the cursor's `[cost, id]`, which puts them on an earlier page. */
+const rankedAtOrBefore = (cost: SQLWrapper, id: SQLWrapper, [atCost, atId]: [string, string]) =>
+  sql`(${cost} > ${atCost}::numeric or (${cost} = ${atCost}::numeric and ${id} <= ${atId}))`
 
 /**
  * One page of each member's usage in the window, their limits, and their spend this UTC month and in the rolling
  * windows, holds included as enforcement counts them. Without `userId`, the members with usage in the window, highest
  * cost first; with it, that member alone, or a 404 when not a member. The limit and spend reads run for the page's
  * members only.
+ *
+ * A hold settles after its `created_at`, so between pages an unseen member's cost can rise past the cursor and land on
+ * no page. A later page therefore counts the members ranked at or before the cursor, in the same statement, and is a
+ * 400 `INVALID_CURSOR` when that differs from what the earlier pages delivered. Costs never fall, so a seen member
+ * stays counted.
  */
 export const listUsageMembers = async (
   database: QueryableDatabase,
   adapter: AuthAdapter,
-  { after, now, limit, ...filter }: UsageFilter & UsagePosition & { limit: number },
+  { after, now, delivered, limit, ...filter }: UsageFilter & MembersPosition & { limit: number },
 ): Promise<{ members: UsageMemberRowView[]; nextCursor: string | null }> => {
-  const usage = await database
+  const sums = usageSums()
+  // Postgres refuses an aggregate in a window's FILTER, hence the sum of a cast.
+  const earlier = after ? rankedAtOrBefore(memberCost, user.id, after) : sql`false`
+  const grouped = database
     .select({
-      member: { id: user.id, name: user.name, email: user.email },
-      membershipId: orgMembership.id,
-      ...usageSums(),
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      membershipId: sql<string>`${orgMembership.id}`.as('membership_id'),
+      turns: sums.turns.as('turns'),
+      inputTokens: sums.inputTokens.as('input_tokens'),
+      outputTokens: sums.outputTokens.as('output_tokens'),
+      costNanoUsd: sums.costNanoUsd.as('cost_nano_usd'),
+      cost: memberCost.as('cost'),
+      ranked: sql<number>`sum((${earlier})::int) over ()`.mapWith(Number).as('ranked'),
     })
     .from(inferenceUsage)
     .innerJoin(orgMembership, isOrgMember())
     .innerJoin(user, eq(user.id, inferenceUsage.userId))
     .where(and(...usageFilters(filter, now)))
     .groupBy(user.id, user.name, user.email, orgMembership.id)
-    .having(
-      after
-        ? sql`(${memberCost} < ${after[0]}::numeric or (${memberCost} = ${after[0]}::numeric and ${user.id} > ${after[1]}))`
-        : undefined,
-    )
-    .orderBy(desc(memberCost), user.id)
+    .as('grouped')
+  const usage = await database
+    .select({
+      member: { id: grouped.id, name: grouped.name, email: grouped.email },
+      membershipId: grouped.membershipId,
+      turns: grouped.turns,
+      inputTokens: grouped.inputTokens,
+      outputTokens: grouped.outputTokens,
+      costNanoUsd: grouped.costNanoUsd,
+      ranked: grouped.ranked,
+    })
+    .from(grouped)
+    .where(after ? not(rankedAtOrBefore(grouped.cost, grouped.id, after)) : undefined)
+    .orderBy(desc(grouped.cost), grouped.id)
     .limit(limit + 1)
-  const page = toPage(usage, limit, (row) => [row.costNanoUsd, row.member.id, now])
+  // A cursor is only handed out with a member after it, and costs never fall, so an empty later page means the list
+  // changed too.
+  if (after && usage[0]?.ranked !== delivered) {
+    throw invalidCursor()
+  }
+  const page = toPage(usage, limit, (row) => [row.costNanoUsd, row.member.id, now, String(delivered + limit)])
   const rows =
     filter.userId === undefined || after || usage.length > 0
-      ? page.items
+      ? page.items.map(({ ranked: _, ...row }) => row)
       : [await memberWithoutUsage(database, filter.userId)]
   if (rows.length === 0) {
     return { members: [], nextCursor: null }
@@ -399,7 +446,7 @@ export const createUsageAdminRoutes = (auth: Auth, database: typeof DbType) =>
       async ({ query: { cursor, limit, ...filter } }) =>
         listUsageMembers(database, (await auth.$context).adapter, {
           ...filter,
-          ...decodeUsageCursor(cursor, isCostKey),
+          ...decodeMembersCursor(cursor),
           limit: limit ?? adminPageSize,
         }),
       { query: t.Object({ ...pageQuery, ...usageQuery }) },

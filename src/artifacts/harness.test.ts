@@ -127,7 +127,7 @@ const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId: 'sess
 /** Run the injected guest script against fake browser globals and return its port. */
 const runGuestScript = (handlers: Record<string, (params: unknown) => unknown>) => {
   const wrapped = wrapArtifactHtml('<p>x</p>', 'nonce-1', 'session-1')
-  const source = /<script>([\s\S]*?)<\/script>/.exec(wrapped)![1]
+  const source = /<script>([\s\S]*?)<\/script\s*>/i.exec(wrapped)![1]
   const port1: FakePort = { onmessage: null, sent: [], closed: false }
   const port1Api = {
     get onmessage() {

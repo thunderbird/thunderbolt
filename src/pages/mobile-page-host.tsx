@@ -106,6 +106,9 @@ export const MobilePageHost = ({
       })
     }
     updatePresentation.current = schedule
+    // The native error is only written when it changes, so a runtime error reported by the artifact's metrics
+    // (which lands in the same session field) survives the next successful state read.
+    let lastNativeError: string | null = null
     const refresh = async () => {
       const requestedRevision = ++revision
       const { error, ...browser } = await mobilePage.state(label)
@@ -115,7 +118,11 @@ export const MobilePageHost = ({
       const wasBlank = blank
       blank = browser.url === 'about:blank'
       pageSession?.observe(browser)
-      usePageStore.getState().update(session.id, { browser, error: error ?? null })
+      const nativeError = error ?? null
+      usePageStore
+        .getState()
+        .update(session.id, nativeError === lastNativeError ? { browser } : { browser, error: nativeError })
+      lastNativeError = nativeError
       if (wasBlank !== blank) {
         await present()
       }

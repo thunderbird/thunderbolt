@@ -180,6 +180,10 @@ const isRecord = (record) =>
   typeof record.sessionId === 'string' &&
   (record.direction === 'host→guest' || record.direction === 'guest→host')
 
+/** JSON that is also safe inside evaluated code: the characters that can end a script or a string early are escaped. */
+const jsLiteral = (value) =>
+  JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
 /**
  * Reads what the app published since `cursor` straight out of its own ring buffer, with `inspectedWindow.eval`.
  * Nothing runs inside the page for this, so it needs no content script and no host permission, and it works on
@@ -190,7 +194,7 @@ const isRecord = (record) =>
  * never become code evaluated in the next.
  */
 const readNew = async () => {
-  const expression = `((cursor) => JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== cursor.pageLoad || record.seq > cursor.seq)))(${JSON.stringify(cursor)})`
+  const expression = `((cursor) => JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== cursor.pageLoad || record.seq > cursor.seq)))(${jsLiteral(cursor)})`
   const { result, exception } = await evaluate(expression)
   // An info object can accompany a success, so only a flagged exception counts as a failure.
   if (exception?.isException || exception?.isError || typeof result !== 'string') {

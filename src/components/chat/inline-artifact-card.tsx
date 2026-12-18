@@ -12,7 +12,7 @@ import { useOnScreen } from '@/hooks/use-on-screen'
 import { cn } from '@/lib/utils'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { AppWindow, PanelRight } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useReducer, useRef } from 'react'
 import type { PageDefinition } from '@shared/page-protocol'
 import { InlinePage } from '@/pages/inline-page'
 import { usePageStore } from '@/pages/page-store'
@@ -49,6 +49,25 @@ type InlineArtifactCardProps = {
   onOpenInPanel?: () => void
 }
 
+type CardState = {
+  open: boolean
+  /** Only the user's own collapse animates. The first reveal is instant: the thread scrolls to follow the reply, and a
+   * card growing over 200ms makes it chase a moving target. */
+  animateToggle: boolean
+  runtimeError: string | null
+}
+
+type CardAction = { type: 'toggle' } | { type: 'reload' }
+
+const cardReducer = (state: CardState, action: CardAction): CardState => {
+  switch (action.type) {
+    case 'toggle':
+      return { ...state, open: !state.open, animateToggle: true }
+    case 'reload':
+      return { ...state, runtimeError: null }
+  }
+}
+
 /**
  * A verified HTML artifact rendered inline in the chat transcript as its own
  * card. It shows the page background like the tool accordions (same hover), set
@@ -73,11 +92,11 @@ export const InlineArtifactCard = ({
   // in that window lands at a stale position, so the release waits for the layout to stop moving.
   const holdLive = useHeldFor(holdLiveNow, releaseDelayMs)
   const { t } = useLingui()
-  const [open, setOpen] = useState(true)
-  // Only the user's own collapse animates. The first reveal is instant: the thread scrolls to follow the reply, and a
-  // card growing over 200ms makes it chase a moving target.
-  const [animateToggle, setAnimateToggle] = useState(false)
-  const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  const [{ open, animateToggle, runtimeError }, dispatch] = useReducer(cardReducer, {
+    open: true,
+    animateToggle: false,
+    runtimeError: null,
+  })
   const containerRef = useRef<HTMLDivElement>(null)
   const settled = useAppSettled()
   const onScreen = useOnScreen(containerRef)
@@ -109,15 +128,12 @@ export const InlineArtifactCard = ({
   const lastHtmlRef = useRef(html)
   if (lastHtmlRef.current !== html) {
     lastHtmlRef.current = html
-    setRuntimeError(null)
+    dispatch({ type: 'reload' })
   }
 
   // While generating the header is inert: no collapse, no hover, not focusable.
   const interactive = !streaming
-  const toggle = () => {
-    setAnimateToggle(true)
-    setOpen((prev) => !prev)
-  }
+  const toggle = () => dispatch({ type: 'toggle' })
 
   const titleLabel = (
     <>

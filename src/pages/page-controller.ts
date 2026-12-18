@@ -157,6 +157,11 @@ export const pageController = {
   closeForAgent: (id: string, options?: PageOperationOptions) => enqueue(async () => pageController.close(id), options),
   activate: (id: string) => {
     const session = requireSession(id)
+    // The agent is about to observe or act on this page, so a card that hid it while the reply streamed must show
+    // it: an operation waits for the page to be visible and would otherwise fail on the card's own concealment.
+    if (session.concealed) {
+      usePageStore.getState().update(id, { concealed: false })
+    }
     const slot = pageSlots.get(id, session.presentation)?.element
     if (!slot?.isConnected || !slot.getClientRects().length) {
       pageController.select(id)

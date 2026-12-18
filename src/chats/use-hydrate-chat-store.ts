@@ -260,10 +260,35 @@ export const useHydrateChatStore = ({
 
     // New IDs are minted locally and have no history. Read the selected model
     // directly, and start independent reads together instead of gating on settings.
+    const readHydrationData = () =>
+      Promise.all([
+        getSettings(db, { selected_model: String, selected_agent: String }),
+        isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
+        isNew ? null : getChatThread(db, id),
+        isNew ? [] : getChatMessages(db, id),
+        getAvailableModels(db),
+        isNew ? null : getTriggerPromptForThread(db, id),
+        getAllAgents(db),
+        getAllSystemAgents(db),
+        getAllOrgAgents(db),
+        getOrgPolicies(db),
+      ])
+    const firstRead = await readHydrationData()
+    if (signal?.aborted) {
+      return
+    }
+
+    // A missing chat may only be one this device has not synced yet: give a running sync a short
+    // chance to bring it before deciding it is gone. The thread's model, messages, trigger and the
+    // agent rows may have synced alongside it, so everything is read again rather than only the thread.
+    const syncedInLater = !isNew && !firstRead[2] && !!(await readThreadAfterSync(syncCatchUp))
+    if (signal?.aborted) {
+      return
+    }
     const [
       settings,
       defaultModel,
-      localChatThread,
+      chatThread,
       initialMessages,
       models,
       triggerData,
@@ -271,25 +296,7 @@ export const useHydrateChatStore = ({
       systemAgentRows,
       orgAgentRows,
       orgPolicies,
-    ] = await Promise.all([
-      getSettings(db, { selected_model: String, selected_agent: String }),
-      isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
-      isNew ? null : getChatThread(db, id),
-      isNew ? [] : getChatMessages(db, id),
-      getAvailableModels(db),
-      isNew ? null : getTriggerPromptForThread(db, id),
-      getAllAgents(db),
-      getAllSystemAgents(db),
-      getAllOrgAgents(db),
-      getOrgPolicies(db),
-    ])
-    if (signal?.aborted) {
-      return
-    }
-
-    // A missing chat may only be one this device has not synced yet: give a running sync a short
-    // chance to bring it before deciding it is gone.
-    const chatThread = localChatThread ?? (isNew ? null : await readThreadAfterSync(syncCatchUp))
+    ] = syncedInLater ? await readHydrationData() : firstRead
     if (signal?.aborted) {
       return
     }

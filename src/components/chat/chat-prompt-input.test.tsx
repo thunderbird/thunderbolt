@@ -2132,10 +2132,13 @@ describe('ChatPromptInput', () => {
       expect(navigate).toHaveBeenCalledWith('/chats/new', { replace: true, state: {} })
     })
 
-    it('keeps the current project query and fragment when consuming its request', () => {
+    it('keeps the current project query and fragment when consuming its request', async () => {
       setBrowserUrl('https://example.com/chats/new?projectId=project#draft')
       const { textarea, navigate } = renderWithState({ focusComposer: true })
-      act(() => getClock().tick(20))
+      // Focus waits on the drawer closing, which resolves a microtask later.
+      await act(async () => {
+        await getClock().tickAsync(20)
+      })
       expect(textarea).toHaveFocus()
       expect(navigate).toHaveBeenCalledWith('/chats/new?projectId=project#draft', { replace: true, state: {} })
     })

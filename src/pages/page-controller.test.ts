@@ -186,6 +186,13 @@ describe('unified page lifecycle and capabilities', () => {
     expect(act).toHaveBeenCalledTimes(1)
     expect(snapshot).toHaveBeenCalledTimes(1)
   })
+  it('shows a page its card concealed while the reply streamed before the agent operates on it', async () => {
+    const present = mock(async () => undefined)
+    const { id } = setup({ present })
+    usePageStore.getState().update(id, { concealed: true })
+    await pageController.snapshot(id)
+    expect(usePageStore.getState().sessions.find((session) => session.id === id)?.concealed).toBe(false)
+  })
   it('does not dispatch input when Stop occurs while the native surface is being presented', async () => {
     const ready = Promise.withResolvers<void>()
     const entered = Promise.withResolvers<void>()

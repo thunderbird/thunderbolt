@@ -36,6 +36,7 @@ const describe = (message) => {
   return { kind: 'invalid', label: '' }
 }
 
+/** A one-line preview of a reply's `result`: its value, its length, or the first few keys of an object. */
 const summarize = (result) => {
   if (result === null || typeof result !== 'object') {
     return String(result)
@@ -57,11 +58,13 @@ const takenMs = (record) => {
   return request ? record.at - request.at : null
 }
 
+/** A timestamp as `HH:MM:SS.mmm` in the user's locale, since adjacent messages differ by milliseconds. */
 const clock = (at) => {
   const date = new Date(at)
   return `${date.toLocaleTimeString([], { hour12: false })}.${String(date.getMilliseconds()).padStart(3, '0')}`
 }
 
+/** Appends a `td` to `row`. The text goes in as text, never markup, because payloads are untrusted. */
 const cell = (row, text, className) => {
   const td = document.createElement('td')
   td.textContent = text
@@ -71,6 +74,7 @@ const cell = (row, text, className) => {
   row.append(td)
 }
 
+/** Whether a record passes the filter box: a case-insensitive match on its label, id or JSON. */
 const matches = (record, label) => {
   const query = filter.value.trim().toLowerCase()
   return (
@@ -78,6 +82,7 @@ const matches = (record, label) => {
   )
 }
 
+/** Rebuilds the table from `records`, applying the filter. */
 const render = () => {
   rows.replaceChildren()
   let shown = 0
@@ -107,11 +112,13 @@ const render = () => {
   document.getElementById('count').textContent = `${shown} / ${records.length}`
 }
 
+/** The round trip of a reply record, or null for anything that is not a reply. */
 const replyTime = (record) => {
   const { kind } = describe(record.message)
   return kind === 'success' || kind === 'failure' ? takenMs(record) : null
 }
 
+/** Keeps a record, timing it, and drops the oldest past `maxRecords`. */
 const add = (record) => {
   // Measured here, not at render: rendering must not search the history for every reply.
   record.took = replyTime(record)
@@ -146,23 +153,34 @@ document.getElementById('pause').addEventListener('click', (event) => {
 })
 filter.addEventListener('input', render)
 
+/** Runs `expression` in the inspected page and settles with `{ result, exception }` in either browser's API form. */
+const evaluate = (expression) => {
+  // Firefox's `browser` namespace returns a Promise of [result, exceptionInfo]; Chrome's takes a callback.
+  if (api === globalThis.browser) {
+    return api.devtools.inspectedWindow.eval(expression).then(
+      ([result, exception]) => ({ result, exception }),
+      (exception) => ({ result: undefined, exception }),
+    )
+  }
+  return new Promise((resolve) =>
+    api.devtools.inspectedWindow.eval(expression, (result, exception) => resolve({ result, exception })),
+  )
+}
+
 /**
  * Reads what the app published since `cursor` straight out of its own ring buffer, with `inspectedWindow.eval`.
  * Nothing runs inside the page for this, so it needs no content script and no host permission, and it works on
  * any address. A new load of the app has a new `pageLoad`, which returns that load's buffer from the start.
  */
-const readNew = () =>
-  new Promise((resolve) => {
-    const expression = `JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== ${JSON.stringify(cursor.pageLoad)} || record.seq > ${cursor.seq}))`
-    api.devtools.inspectedWindow.eval(expression, (result, exception) => {
-      // Firefox may pass an object on success, so only a flagged exception counts as one.
-      if (exception?.isException || exception?.isError || typeof result !== 'string') {
-        resolve([])
-        return
-      }
-      resolve(JSON.parse(result))
-    })
-  })
+const readNew = async () => {
+  const expression = `JSON.stringify((window.${bufferKey} ?? []).filter((record) => record.pageLoad !== ${JSON.stringify(cursor.pageLoad)} || record.seq > ${cursor.seq}))`
+  const { result, exception } = await evaluate(expression)
+  // An info object can accompany a success, so only a flagged exception counts as a failure.
+  if (exception?.isException || exception?.isError || typeof result !== 'string') {
+    return []
+  }
+  return JSON.parse(result)
+}
 
 let polling = false
 const poll = async () => {

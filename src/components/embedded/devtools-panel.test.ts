@@ -15,6 +15,10 @@ const envelope = { jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface' }
 let buffer: EspTrafficRecord[]
 let tick: () => Promise<void>
 let exceptionInfo: unknown
+const original = {
+  requestAnimationFrame: globalThis.requestAnimationFrame,
+  setInterval: globalThis.setInterval,
+}
 
 let seq = 0
 const record = (overrides: Partial<EspTrafficRecord> & { message: unknown }): EspTrafficRecord => ({
@@ -31,13 +35,34 @@ const request = (id: number, method: string, at = 1_000) =>
 const reply = (id: number, at: number) =>
   record({ direction: 'guest→host', at, message: { ...envelope, id, result: { ok: true } } })
 
+/** Evaluates the panel's expression against a stand-in `window` holding `buffer`, so the cursor filter is the real one. */
+const evaluateInPage = (expression: string) =>
+  new Function('window', `return ${expression}`)({ __thunderboltEspTraffic: buffer })
+
+/** `inspectedWindow.eval` in Firefox's form (a Promise of `[result, exception]`) or Chrome's (a callback). */
+const devtoolsApi = (promises: boolean) => ({
+  devtools: {
+    inspectedWindow: {
+      eval: (expression: string, done?: (result: unknown, exception?: unknown) => void) => {
+        const result = evaluateInPage(expression)
+        if (promises) {
+          return Promise.resolve([result, exceptionInfo])
+        }
+        done?.(result, exceptionInfo)
+      },
+    },
+  },
+})
+
 /**
  * Loads the real panel page and script against a stubbed extension API, as devtools would. `eval` evaluates the
  * panel's expression against a stand-in `window` holding `buffer`, so the cursor filter is the real one.
  */
-const openPanel = async () => {
-  const html = readFileSync(join(extension, 'panel.html'), 'utf8')
-  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))
+const openPanel = async ({ promiseApi = false } = {}) => {
+  // The page's markup without its scripts: the test loads panel.js itself, against the stubbed API.
+  const page = new DOMParser().parseFromString(readFileSync(join(extension, 'panel.html'), 'utf8'), 'text/html')
+  page.querySelectorAll('script').forEach((script) => script.remove())
+  document.body.innerHTML = page.body.innerHTML
   let intervalCallback: () => unknown = () => {}
   Object.assign(globalThis, {
     requestAnimationFrame: (callback: () => void) => {
@@ -48,16 +73,7 @@ const openPanel = async () => {
       intervalCallback = callback
       return 0
     },
-    browser: {
-      devtools: {
-        inspectedWindow: {
-          eval: (expression: string, done: (result: unknown, exception?: unknown) => void) => {
-            const result = new Function('window', `return ${expression}`)({ __thunderboltEspTraffic: buffer })
-            done(result, exceptionInfo)
-          },
-        },
-      },
-    },
+    ...(promiseApi ? { browser: devtoolsApi(true) } : { browser: undefined, chrome: devtoolsApi(false) }),
   })
   new Function(readFileSync(join(extension, 'panel.js'), 'utf8'))()
   tick = async () => {
@@ -88,6 +104,8 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = ''
   Reflect.deleteProperty(globalThis, 'browser')
+  Reflect.deleteProperty(globalThis, 'chrome')
+  Object.assign(globalThis, original)
 })
 
 describe('ESP devtools panel', () => {
@@ -100,6 +118,17 @@ describe('ESP devtools panel', () => {
     await publish(request(2, 'page/snapshot'))
     expect(rows()).toHaveLength(2)
     expect(rows()[1].textContent).toContain('page/snapshot')
+  })
+
+  it("reads the buffer through Firefox's promise form of eval", async () => {
+    buffer = [request(1, 'ui/initialize')]
+    await openPanel({ promiseApi: true })
+    expect(rows()).toHaveLength(1)
+    await publish(request(2, 'page/snapshot'))
+    expect(rows()).toHaveLength(2)
+    exceptionInfo = { isException: true }
+    await publish(request(3, 'page/action'))
+    expect(rows()).toHaveLength(2)
   })
 
   it('does not list a message twice when a poll is still running as the next tick fires', async () => {

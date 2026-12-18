@@ -301,25 +301,21 @@ describe('admin usage limits API', () => {
       const userIds = members.map(({ userId }) => userId)
       const reversed = [...userIds].sort().reverse()
       const lockedIds: string[] = []
+      // The test database runs a transaction's queries through the shared client, so the spy sees the locks. It is
+      // restored even when the call fails: a spy left on the shared client would wrap itself on the next run.
       const client = harness.db.$client as PGlite
-      const transaction = client.transaction.bind(client)
-      const transactionSpy = spyOn(client, 'transaction').mockImplementation((callback) =>
-        transaction((tx) => {
-          const query = tx.query.bind(tx)
-          spyOn(tx, 'query').mockImplementation((statement, params, options) => {
-            if (statement.includes('pg_advisory_xact_lock')) {
-              lockedIds.push(String(params?.[0]).split(':').at(-1) ?? '')
-            }
-            return query(statement, params, options)
-          })
-          return callback(tx)
-        }),
-      )
+      const query = client.query.bind(client)
+      const querySpy = spyOn(client, 'query').mockImplementation((statement, params, options) => {
+        if (statement.includes('pg_advisory_xact_lock')) {
+          lockedIds.push(String(params?.[0]).split(':').at(-1) ?? '')
+        }
+        return query(statement, params, options)
+      })
 
       try {
         await setMembers({ userIds: reversed, monthlyLimitCents: 300 })
       } finally {
-        transactionSpy.mockRestore()
+        querySpy.mockRestore()
       }
 
       expect(lockedIds).toEqual([...userIds].sort())

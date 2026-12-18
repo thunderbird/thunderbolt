@@ -1241,6 +1241,10 @@ msgstr ""
 msgid "Agent environment"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Agent is browsing"
+msgstr ""
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr ""
@@ -1882,7 +1886,12 @@ msgid "Browser"
 msgstr "Browser"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Browser control paused"
+msgstr ""
+
+#: src/pages/mobile-browser/mobile-browser-menu-sheet.tsx
+msgid "Browser menu"
 msgstr ""
 
 #: src/pages/page-tab-strip.tsx
@@ -1996,6 +2005,7 @@ msgstr ""
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
 #: src/layout/sidebar/export-chat-notice.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -2014,6 +2024,7 @@ msgstr "Abbrechen"
 msgid "Cancel connection"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Cancel element selection"
 msgstr ""
@@ -2488,11 +2499,13 @@ msgstr "Zwischenablage nicht verfügbar. Bitte markieren Sie die Phrase oben und
 msgid "Close"
 msgstr "Schließen"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
 msgstr ""
 
 #: src/components/ui/header.tsx
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Close browser"
 msgstr ""
@@ -2518,6 +2531,7 @@ msgstr "Sortierung schließen"
 msgid "Close tab"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
 msgstr ""
@@ -4581,6 +4595,10 @@ msgstr ""
 msgid "Edit"
 msgstr "Bearbeiten"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Edit address"
+msgstr ""
+
 #: admin/screens/identity-providers/connection-editor.tsx
 #~ msgid "Edit connection"
 #~ msgstr ""
@@ -5355,12 +5373,14 @@ msgstr ""
 #: src/components/ui/back-button.tsx
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go back"
 msgstr "Zurück"
 
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go forward"
 msgstr "Vorwärts"
@@ -6884,6 +6904,10 @@ msgstr "Geändertes Modell"
 msgid "More"
 msgstr "Mehr"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "More options"
+msgstr ""
+
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
 #: src/projects/project-badge.tsx
@@ -7076,6 +7100,8 @@ msgstr "Neuer Skill"
 
 #: src/components/external-link-toggle-group.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "New tab"
@@ -8050,6 +8076,8 @@ msgstr ""
 msgid "Overcast"
 msgstr "Bedeckt"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Page"
@@ -8224,12 +8252,14 @@ msgstr "Kreisdiagramm"
 msgid "Pie of pie chart"
 msgstr "Kreis-aus-Kreis-Diagramm"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Pin as app"
 msgstr ""
@@ -8676,6 +8706,7 @@ msgid "Reload"
 msgstr "Neu laden"
 
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Reload page"
 msgstr ""
@@ -8883,6 +8914,7 @@ msgid "Removing…"
 msgstr "Wird entfernt…"
 
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx
 msgid "Rename"
@@ -9019,6 +9051,7 @@ msgid "Result"
 msgstr "Ergebnis"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Resume"
 msgstr ""
 
@@ -9700,10 +9733,15 @@ msgstr ""
 msgid "Select all that apply"
 msgstr "Alles Passende auswählen"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Select an element"
+msgstr ""
+
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Select element on page"
 msgstr ""
@@ -10011,6 +10049,10 @@ msgstr "QR-Code für {deviceName} anzeigen"
 #: admin/screens/members/members-page.tsx
 #~ msgid "Show revoked invitations"
 #~ msgstr ""
+
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Show tabs"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
@@ -10486,6 +10528,10 @@ msgstr "Kursdiagramm"
 msgid "Stop"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Stop agent"
+msgstr ""
+
 #: src/browser/browser-agent-status.tsx
 msgid "Stop control"
 msgstr ""
@@ -10494,6 +10540,7 @@ msgstr ""
 msgid "Stop generating"
 msgstr "Generierung stoppen"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Stop loading"
 msgstr ""
@@ -10647,6 +10694,10 @@ msgstr "Systemagenten"
 msgid "System theme"
 msgstr "Systemdesign"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "Tabs"
+msgstr ""
+
 #: src/voice/speakable.ts
 msgid "Take a look at the map on screen."
 msgstr "Sehen Sie sich die Karte auf dem Bildschirm an."
@@ -10655,9 +10706,17 @@ msgstr "Sehen Sie sich die Karte auf dem Bildschirm an."
 msgid "Take a look at the weather forecast on screen."
 msgstr "Sehen Sie sich die Wettervorhersage auf dem Bildschirm an."
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Take over"
+msgstr ""
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "Tippen Sie auf den Code, den das neue Gerät anzeigt. Wenn keiner übereinstimmt, genehmigen Sie es nicht."
+
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Tap to add it to the chat"
+msgstr ""
 
 #: src/settings/app-version-section.tsx
 msgid "Tap to check for updates."
@@ -12308,6 +12367,7 @@ msgstr "Mit Passkey entsperren"
 msgid "Unlocking with this passkey now confirms your encryption keys."
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx

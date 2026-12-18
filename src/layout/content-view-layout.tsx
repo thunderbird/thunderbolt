@@ -12,6 +12,8 @@ import { ActiveContentView } from '@/content-view/active-content-view'
 import { useContentView } from '@/content-view/context'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSettings } from '@/hooks/use-settings'
+import { cn } from '@/lib/utils'
+import { usesMobileBrowserChrome } from '@/pages/mobile-browser'
 import { AnimatePresence, m } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
@@ -119,11 +121,21 @@ export const ContentViewLayout = ({ children }: { children: ReactNode }) => {
       </TopBannerColumn>
       {isMobile && (
         <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && close()}>
-          <ResponsiveModalContentComposable className="gap-0 p-0" flush>
+          <ResponsiveModalContentComposable
+            className="gap-0 p-0"
+            flush
+            // The Android browser's top bar carries its own close button, so the pinned one would double it.
+            showCloseButton={!(state.type === 'preview' && usesMobileBrowserChrome())}
+          >
             {state.type === 'preview' ? (
               // The browser panel has no scroll container of its own, so it clears the pinned close button here.
               <>
-                <div className="h-full pt-[var(--modal-top-inset)]">
+                <div
+                  className={cn(
+                    'h-full',
+                    usesMobileBrowserChrome() ? 'pt-[var(--header-safe-area-top)]' : 'pt-[var(--modal-top-inset)]',
+                  )}
+                >
                   <ActiveContentView />
                 </div>
                 <BrowserPermissionOverlay />

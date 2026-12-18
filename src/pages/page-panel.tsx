@@ -10,7 +10,9 @@ import { BrowserAddressBar } from '@/content-view/browser-address-bar'
 import { BrowserNewTab } from '@/content-view/browser-new-tab'
 import { BrowserToolbarButton } from '@/content-view/browser-toolbar-button'
 import { BrowserAgentStatus } from '@/browser/browser-agent-status'
+import { useAgentControl } from '@/browser/use-agent-control'
 import { isFramelessControlsPlatform, isTauri, isTauriDesktop } from '@/lib/platform'
+import { MobileBrowserChrome, MobileBrowserViewport, usesMobileBrowserChrome } from './mobile-browser'
 import { usePageStore } from './page-store'
 import { PageSlot } from './page-slot'
 import { PageTabStrip } from './page-tab-strip'
@@ -40,6 +42,7 @@ export const PagePanel = ({
   const { t } = useLingui()
   const state = usePagePanelState({ sessionId, mode, onClose, onRestore, onPicked, hidden })
   const session = state.session
+  const agent = useAgentControl(session?.id ?? '')
   const latestDownload = session?.browser.downloads?.at(-1)
   if (hidden || !session) {
     return null
@@ -49,6 +52,8 @@ export const PagePanel = ({
     (!isTauri() && session.page.source.kind !== 'html' && !blank) ||
     (session.page.source.kind === 'local-app' && !isTauriDesktop())
   const canPick = state.picker.canPick && !webFallback
+  // Pinned apps keep their compact header; the touch layout is for pages shown as a browser.
+  const mobileChrome = usesMobileBrowserChrome() && session.chrome === 'browser'
   const actions = (
     <>
       <BrowserToolbarButton
@@ -83,7 +88,16 @@ export const PagePanel = ({
         className="shrink-0"
         style={isFramelessControlsPlatform() ? { paddingRight: 'var(--window-controls-width)' } : undefined}
       >
-        {session.chrome === 'browser' ? (
+        {mobileChrome ? (
+          <MobileBrowserChrome
+            state={state}
+            session={session}
+            blank={blank}
+            canNavigate={session.page.source.kind !== 'html' && !webFallback && isTauri()}
+            canPick={canPick}
+            agent={agent}
+          />
+        ) : session.chrome === 'browser' ? (
           <PageTabStrip
             sessions={state.tabs}
             activeId={session.id}
@@ -129,54 +143,58 @@ export const PagePanel = ({
           </div>
         )}
       </div>
-      {session.chrome === 'browser' && session.page.source.kind !== 'html' && !webFallback && isTauri() && (
-        <div data-page-address-row className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
-          <BrowserAddressBar
-            key={session.id}
-            url={blank ? '' : session.browser.url}
-            inputRef={state.addressRef}
-            disabled={state.busy}
-            onNavigate={(url) => state.runNavigation({ type: 'navigate', url })}
-            navigation={
-              <>
-                <BrowserToolbarButton
-                  label={t`Go back`}
-                  disabled={!session.browser.canGoBack || state.busy}
-                  onClick={() => {
-                    void state.runNavigation({ type: 'back' })
-                  }}
-                >
-                  <ArrowLeft className="size-4" />
-                </BrowserToolbarButton>
-                <BrowserToolbarButton
-                  label={t`Go forward`}
-                  disabled={!session.browser.canGoForward || state.busy}
-                  onClick={() => {
-                    void state.runNavigation({ type: 'forward' })
-                  }}
-                >
-                  <ArrowRight className="size-4" />
-                </BrowserToolbarButton>
-                <BrowserToolbarButton
-                  label={session.browser.isLoading ? t`Stop loading` : t`Reload page`}
-                  disabled={blank || webFallback || state.busy}
-                  onClick={() => {
-                    void state.runNavigation({ type: session.browser.isLoading ? 'stop' : 'reload' })
-                  }}
-                >
-                  {session.browser.isLoading ? <X className="size-4" /> : <RotateCw className="size-4" />}
-                </BrowserToolbarButton>
-              </>
-            }
-          />
-        </div>
-      )}
-      {session.chrome === 'browser' && !isTauri() && session.page.source.kind === 'url' && (
+      {!mobileChrome &&
+        session.chrome === 'browser' &&
+        session.page.source.kind !== 'html' &&
+        !webFallback &&
+        isTauri() && (
+          <div data-page-address-row className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
+            <BrowserAddressBar
+              key={session.id}
+              url={blank ? '' : session.browser.url}
+              inputRef={state.addressRef}
+              disabled={state.busy}
+              onNavigate={(url) => state.runNavigation({ type: 'navigate', url })}
+              navigation={
+                <>
+                  <BrowserToolbarButton
+                    label={t`Go back`}
+                    disabled={!session.browser.canGoBack || state.busy}
+                    onClick={() => {
+                      void state.runNavigation({ type: 'back' })
+                    }}
+                  >
+                    <ArrowLeft className="size-4" />
+                  </BrowserToolbarButton>
+                  <BrowserToolbarButton
+                    label={t`Go forward`}
+                    disabled={!session.browser.canGoForward || state.busy}
+                    onClick={() => {
+                      void state.runNavigation({ type: 'forward' })
+                    }}
+                  >
+                    <ArrowRight className="size-4" />
+                  </BrowserToolbarButton>
+                  <BrowserToolbarButton
+                    label={session.browser.isLoading ? t`Stop loading` : t`Reload page`}
+                    disabled={blank || webFallback || state.busy}
+                    onClick={() => {
+                      void state.runNavigation({ type: session.browser.isLoading ? 'stop' : 'reload' })
+                    }}
+                  >
+                    {session.browser.isLoading ? <X className="size-4" /> : <RotateCw className="size-4" />}
+                  </BrowserToolbarButton>
+                </>
+              }
+            />
+          </div>
+        )}
+      {!mobileChrome && session.chrome === 'browser' && !isTauri() && session.page.source.kind === 'url' && (
         <div data-page-address-row className="flex shrink-0 items-center gap-1 border-b px-2 py-2">
           <DesktopBrowserAddressBar key={session.id} url={blank ? '' : session.browser.url} />
         </div>
       )}
-      <BrowserAgentStatus tabId={session.id} />
+      {!mobileChrome && <BrowserAgentStatus tabId={session.id} />}
       {latestDownload?.saved && session.presentation !== 'inline' && !state.picker.error && (
         <SavedDownloadNote name={latestDownload.name} />
       )}
@@ -211,6 +229,14 @@ export const PagePanel = ({
               </p>
             </div>
           )
+        ) : mobileChrome ? (
+          <MobileBrowserViewport
+            session={session}
+            mode={mode}
+            picking={state.picker.isPicking}
+            agent={agent}
+            onCancelPick={state.picker.toggle}
+          />
         ) : (
           <PageSlot sessionId={session.id} mode={mode} />
         )}

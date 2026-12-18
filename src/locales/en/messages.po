@@ -1241,6 +1241,10 @@ msgstr "Agent deleted"
 msgid "Agent environment"
 msgstr "Agent environment"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Agent is browsing"
+msgstr "Agent is browsing"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr "Agent is using this tab"
@@ -1882,8 +1886,13 @@ msgid "Browser"
 msgstr "Browser"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Browser control paused"
 msgstr "Browser control paused"
+
+#: src/pages/mobile-browser/mobile-browser-menu-sheet.tsx
+msgid "Browser menu"
+msgstr "Browser menu"
 
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
@@ -2000,6 +2009,7 @@ msgstr "Can't reach the admin server. Connect to your organization's private net
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
 #: src/layout/sidebar/export-chat-notice.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -2018,6 +2028,7 @@ msgstr "Cancel"
 msgid "Cancel connection"
 msgstr "Cancel connection"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Cancel element selection"
 msgstr "Cancel element selection"
@@ -2492,11 +2503,13 @@ msgstr "Clipboard unavailable. Please select the phrase above and copy it manual
 msgid "Close"
 msgstr "Close"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
 msgstr "Close all tabs"
 
 #: src/components/ui/header.tsx
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Close browser"
 msgstr "Close browser"
@@ -2522,6 +2535,7 @@ msgstr "Close reorder"
 msgid "Close tab"
 msgstr "Close tab"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
 msgstr "Close tab {title}"
@@ -4585,6 +4599,10 @@ msgstr "Edge"
 msgid "Edit"
 msgstr "Edit"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Edit address"
+msgstr "Edit address"
+
 #: admin/screens/identity-providers/connection-editor.tsx
 #~ msgid "Edit connection"
 #~ msgstr "Edit connection"
@@ -5359,12 +5377,14 @@ msgstr "Go"
 #: src/components/ui/back-button.tsx
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go back"
 msgstr "Go back"
 
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go forward"
 msgstr "Go forward"
@@ -6896,6 +6916,10 @@ msgstr "More"
 #~ msgid "More filters ({moreCount})"
 #~ msgstr "More filters ({moreCount})"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "More options"
+msgstr "More options"
+
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
 #: src/projects/project-badge.tsx
@@ -7088,6 +7112,8 @@ msgstr "New Skill"
 
 #: src/components/external-link-toggle-group.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "New tab"
@@ -8062,6 +8088,8 @@ msgstr "Output price"
 msgid "Overcast"
 msgstr "Overcast"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Page"
@@ -8236,12 +8264,14 @@ msgstr "Pie chart"
 msgid "Pie of pie chart"
 msgstr "Pie of pie chart"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
 msgstr "Pin"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Pin as app"
 msgstr "Pin as app"
@@ -8688,6 +8718,7 @@ msgid "Reload"
 msgstr "Reload"
 
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Reload page"
 msgstr "Reload page"
@@ -8895,6 +8926,7 @@ msgid "Removing…"
 msgstr "Removing…"
 
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx
 msgid "Rename"
@@ -9031,6 +9063,7 @@ msgid "Result"
 msgstr "Result"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Resume"
 msgstr "Resume"
 
@@ -9712,10 +9745,15 @@ msgstr "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export.
 msgid "Select all that apply"
 msgstr "Select all that apply"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Select an element"
+msgstr "Select an element"
+
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
 msgstr "Select conversation JSON files from one supported provider."
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Select element on page"
 msgstr "Select element on page"
@@ -10023,6 +10061,10 @@ msgstr "Show QR code for {deviceName}"
 #: admin/screens/members/members-page.tsx
 #~ msgid "Show revoked invitations"
 #~ msgstr "Show revoked invitations"
+
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Show tabs"
+msgstr "Show tabs"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
@@ -10498,6 +10540,10 @@ msgstr "Stock chart"
 msgid "Stop"
 msgstr "Stop"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Stop agent"
+msgstr "Stop agent"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Stop control"
 msgstr "Stop control"
@@ -10506,6 +10552,7 @@ msgstr "Stop control"
 msgid "Stop generating"
 msgstr "Stop generating"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Stop loading"
 msgstr "Stop loading"
@@ -10659,6 +10706,10 @@ msgstr "System agents"
 msgid "System theme"
 msgstr "System theme"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "Tabs"
+msgstr "Tabs"
+
 #: src/voice/speakable.ts
 msgid "Take a look at the map on screen."
 msgstr "Take a look at the map on screen."
@@ -10667,9 +10718,17 @@ msgstr "Take a look at the map on screen."
 msgid "Take a look at the weather forecast on screen."
 msgstr "Take a look at the weather forecast on screen."
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Take over"
+msgstr "Take over"
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "Tap the code the new device shows. If none match, don't approve it."
+
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Tap to add it to the chat"
+msgstr "Tap to add it to the chat"
 
 #: src/settings/app-version-section.tsx
 msgid "Tap to check for updates."
@@ -12320,6 +12379,7 @@ msgstr "Unlock with passkey"
 msgid "Unlocking with this passkey now confirms your encryption keys."
 msgstr "Unlocking with this passkey now confirms your encryption keys."
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx

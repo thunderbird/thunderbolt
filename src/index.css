@@ -105,6 +105,11 @@
   --color-brand-muted: #bd3778;
   --color-brand-2-muted: #ad681f;
   --color-brand-foreground: #faf8f5;
+  /* Agent activity — marks a page the agent is driving or the user is picking from, so it reads as a different
+     state from the neutral chrome around it. Indigo keeps clear of both the brand raspberry and destructive red.
+     The in-page picker outline (src/browser/page-driver.js) hardcodes the same hue. */
+  --color-agent: #4b4fd0;
+  --color-agent-foreground: #ffffff;
   --color-destructive: #ff5f5f;
   --color-destructive-foreground: #262120;
   --color-success: oklch(0.627 0.17 149.214);
@@ -432,6 +437,8 @@
   --color-popover-foreground: #f2f1ee;
   --color-primary: #f6f3ed;
   --color-primary-foreground: #252220;
+  --color-agent: #9fa2ff;
+  --color-agent-foreground: #15163a;
   --color-secondary: #313334;
   --color-secondary-foreground: #f2f1ee;
   --color-muted: #313334;

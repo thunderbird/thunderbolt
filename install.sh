@@ -94,46 +94,55 @@ resolve_latest_version() {
       fail "could not query GitHub releases at ${api_url}"
     fi
 
-    release_count=$(grep -c '^[[:space:]]*"tag_name"[[:space:]]*:' "${page_file}" || true)
-    [ "${release_count}" -gt 0 ] || break
-    cat "${page_file}" >> "${releases_file}"
-    [ "${release_count}" -eq 100 ] || break
+    # Read top-level release fields with the installer's existing POSIX tools.
+    # Each release emits one row, including ineligible releases for pagination.
+    LC_ALL=C awk '
+      function token(value) {
+        if (value == "{" || value == "[") {
+          depth++
+          if (depth == 2 && value == "{") tag = date = draft = prerelease = ""
+        } else if (value == "}" || value == "]") {
+          if (depth == 2 && value == "}") {
+            if (tag ~ /^v?[0-9]+\.[0-9]+\.[0-9]+$/ && draft == "false" && prerelease == "false" && date != "")
+              print date, tag
+            else
+              print "-"
+          }
+          depth--
+        } else if (depth == 2) {
+          if (previous == ":") {
+            if (key == "\"tag_name\"") tag = substr(value, 2, length(value)-2)
+            if (key == "\"published_at\"" && value ~ /^"/) date = substr(value, 2, length(value)-2)
+            if (key == "\"draft\"") draft = value
+            if (key == "\"prerelease\"") prerelease = value
+          } else if (value == ":") key = previous
+        }
+        previous = value
+      }
+      {
+        for (i = 1; i <= length($0); i++) {
+          c = substr($0, i, 1)
+          if (c ~ /[[:space:]]/) continue
+          start = i
+          if (c == "\"") {
+            while (++i <= length($0)) {
+              c = substr($0, i, 1)
+              if (c == "\\") i++
+              else if (c == "\"") break
+            }
+          } else if (c ~ /[[:alnum:].+-]/) {
+            while (substr($0, i+1, 1) ~ /[[:alnum:].+-]/) i++
+          }
+          token(substr($0, start, i-start+1))
+        }
+      }
+    ' "${page_file}" > "${temp_dir}/release-rows"
+    cat "${temp_dir}/release-rows" >> "${releases_file}"
+    [ "$(wc -l < "${temp_dir}/release-rows")" -eq 100 ] || break
     page=$((page + 1))
   done
 
-  version=$(awk '
-    /^[[:space:]]*"tag_name"[[:space:]]*:/ {
-      tag = $0
-      sub(/^.*"tag_name"[[:space:]]*:[[:space:]]*"/, "", tag)
-      sub(/".*$/, "", tag)
-      draft = ""
-      prerelease = ""
-      next
-    }
-    tag != "" && /^[[:space:]]*"draft"[[:space:]]*:[[:space:]]*false/ {
-      draft = "false"
-      next
-    }
-    tag != "" && /^[[:space:]]*"draft"[[:space:]]*:[[:space:]]*true/ {
-      draft = "true"
-      next
-    }
-    tag != "" && /^[[:space:]]*"prerelease"[[:space:]]*:/ {
-      prerelease = ($0 ~ /:[[:space:]]*false/) ? "false" : "true"
-      next
-    }
-    tag != "" && /^[[:space:]]*"published_at"[[:space:]]*:/ {
-      if (draft == "false" && prerelease == "false" && tag ~ /^v?[0-9]+\.[0-9]+\.[0-9]+$/) {
-        published_at = $0
-        sub(/^.*"published_at"[[:space:]]*:[[:space:]]*"/, "", published_at)
-        sub(/".*$/, "", published_at)
-        print published_at, tag
-      }
-      tag = ""
-    }
-  ' "${releases_file}" \
-    | sort -r \
-    | awk 'NR == 1 { print $2 }')
+  version=$(sort -r "${releases_file}" | awk 'NF == 2 { print $2; exit }')
 
   [ -n "${version}" ] \
     || fail "GitHub API returned no stable semantic-version release. Set THUNDERBOLT_VERSION to a release tag and retry."

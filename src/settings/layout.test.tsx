@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import '@testing-library/jest-dom'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 
@@ -12,7 +12,8 @@ import { CreateItemProvider } from '@/components/create-item/context'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { SettingsLocationProvider, useSettingsLocations } from '@/layout/settings-modal'
+import { SettingsIndex, SettingsLocationProvider, useSettingsLocations } from '@/layout/settings-modal'
+import { restoreViewport, setViewport } from '@/test-utils/viewport'
 import type { ReactNode } from 'react'
 import SettingsLayout from './layout'
 
@@ -34,6 +35,7 @@ const renderAt = (path: string) => {
               <Routes>
                 <Route path="/chats/new" element={<LocationProbe />} />
                 <Route path="/settings" element={<SettingsLayout />}>
+                  <Route index element={<SettingsIndex />} />
                   <Route path="models" element={<div>Models page</div>} />
                 </Route>
               </Routes>
@@ -76,5 +78,39 @@ describe('SettingsLayout', () => {
 
     expect(screen.getByTestId('location')).toHaveTextContent('/chats/new')
     expect(screen.queryByText('Models page')).not.toBeInTheDocument()
+  })
+
+  describe('in a narrow desktop window', () => {
+    beforeEach(() => setViewport(820))
+    afterEach(restoreViewport)
+
+    const sectionNav = () => screen.queryByRole('navigation', { name: 'Settings sections' })
+
+    it('shows one section at a time, with a link back to the list', () => {
+      renderAt('/settings/models')
+
+      expect(screen.getByText('Models page')).toBeInTheDocument()
+      expect(sectionNav()).toBeNull()
+      expect(screen.getByRole('button', { name: 'All settings' })).toBeInTheDocument()
+    })
+
+    it('returns to the list with focus on the section it left', () => {
+      renderAt('/settings/models')
+
+      fireEvent.click(screen.getByRole('button', { name: 'All settings' }))
+
+      expect(screen.queryByText('Models page')).not.toBeInTheDocument()
+      const modelsRow = within(sectionNav()!).getByRole('button', { name: 'Models' })
+      expect(modelsRow).toHaveFocus()
+      expect(modelsRow).not.toHaveAttribute('aria-current')
+    })
+
+    it('keeps the sidebar beside the section in a wide window', () => {
+      restoreViewport()
+      renderAt('/settings/models')
+
+      expect(sectionNav()).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'All settings' })).toBeNull()
+    })
   })
 })

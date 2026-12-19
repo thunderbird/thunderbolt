@@ -17,7 +17,8 @@ import { cn } from '@/lib/utils'
 export const SettingsPageShell = ({ className, ...props }: ComponentProps<'section'>) => (
   <section
     className={cn(
-      'mx-auto flex w-full max-w-[760px] flex-col gap-6 bg-background p-4 text-foreground max-md:pt-[calc(var(--header-inset)+1rem)] md:px-5 md:pt-1',
+      // A size container, so rows lay out by the page's width rather than the window's (see `SettingRow`).
+      '@container mx-auto flex w-full max-w-[760px] flex-col gap-6 bg-background p-4 text-foreground max-md:pt-[calc(var(--header-inset)+1rem)] md:px-5 md:pt-1',
       // In the Settings modal: even 32px side margins, with the title row starting below the close button.
       'md:in-settings:px-8 md:in-settings:pt-12 md:in-settings:pb-12',
       pageCreateActionClearanceClass,
@@ -109,8 +110,9 @@ type SettingRowProps = {
   /** The control. */
   children: ReactNode
   /**
-   * For controls too wide to sit beside a long label on a phone (inputs, segmented choices): from md up
-   * they take a fixed lane on the right; on a phone they drop below the label.
+   * For controls too wide to sit beside a long label (inputs, segmented choices): on a page at least
+   * 36rem wide they take a fixed lane on the right; on a narrower page (a phone, a narrow desktop
+   * window) they drop below the label. Measured on the page, not the window, so the sidebar counts.
    */
   wide?: boolean
   className?: string
@@ -122,7 +124,7 @@ export const SettingRow = ({ label, description, children, wide = false, classNa
     className={cn(
       'flex gap-x-6 gap-y-3',
       settingsRowBoxClass,
-      wide ? 'flex-col md:flex-row md:items-center' : 'items-center',
+      wide ? 'flex-col @xl:flex-row @xl:items-center' : 'items-center',
       className,
     )}
   >
@@ -130,7 +132,7 @@ export const SettingRow = ({ label, description, children, wide = false, classNa
       <div className={settingsRowTitleClass}>{label}</div>
       {description && <p className={settingsRowDescriptionClass}>{description}</p>}
     </div>
-    <div className={cn('flex shrink-0 items-center', wide && 'md:w-72 md:justify-end')}>{children}</div>
+    <div className={cn('flex shrink-0 items-center', wide && '@xl:w-72 @xl:justify-end')}>{children}</div>
   </div>
 )
 

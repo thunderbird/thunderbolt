@@ -19,18 +19,26 @@ import {
 
 type SettingsNavProps = {
   groups: SettingsSectionGroup[]
-  /** Phone layout: full-width rows with a chevron, nothing marked active. */
-  asList: boolean
+  /**
+   * `sidebar` sits beside the open section and marks it active. `list` (a narrow desktop window) and
+   * `phone` fill the modal as their own screen: full-width rows with a chevron, nothing marked active.
+   * `phone` adds touch sizing and clears the floating header.
+   */
+  variant: 'sidebar' | 'list' | 'phone'
+  /** The page the list was reached from; its section's row takes focus, so Back lands where you left. */
+  focusPath?: string
   onSelect: (path: string) => void
 }
 
 /** The Settings modal's own navigation: a search box, then the sections by group. */
-export const SettingsNav = ({ groups, asList, onSelect }: SettingsNavProps) => {
+export const SettingsNav = ({ groups, variant, focusPath, onSelect }: SettingsNavProps) => {
   const { i18n, t } = useLingui()
   const { pathname } = useLocation()
   const [query, setQuery] = useState('')
   const recoveryNeedsAttention = useRecoveryContinuityAttention()
   const visibleGroups = filterSettingsSections(groups, query, i18n)
+  const asList = variant !== 'sidebar'
+  const isPhone = variant === 'phone'
 
   // Preferences carries the recovery-phrase reminder dot, and a click jumps to that card.
   const destination = (section: SettingsSection) =>
@@ -43,10 +51,12 @@ export const SettingsNav = ({ groups, asList, onSelect }: SettingsNavProps) => {
       aria-label={t`Settings sections`}
       className={cn(
         'flex min-h-0 flex-col gap-3 overflow-y-auto p-3',
-        asList ? 'w-full pt-[var(--header-safe-area-top)]' : 'w-60 shrink-0 border-r border-border/70 bg-sidebar',
+        variant === 'sidebar' && 'w-60 shrink-0 border-r border-border/70 bg-sidebar',
+        variant === 'list' && 'w-full',
+        isPhone && 'w-full pt-[var(--header-safe-area-top)]',
       )}
     >
-      <h2 className={cn('px-2 pt-1 font-semibold', asList ? 'text-2xl' : 'text-lg')}>
+      <h2 className={cn('px-2 pt-1 font-semibold', isPhone ? 'text-2xl' : 'text-lg')}>
         <Trans>Settings</Trans>
       </h2>
       <SearchInput
@@ -74,20 +84,21 @@ export const SettingsNav = ({ groups, asList, onSelect }: SettingsNavProps) => {
                 key={section.path}
                 type="button"
                 aria-current={active ? 'page' : undefined}
+                autoFocus={focusPath !== undefined && isSectionActive(section, focusPath)}
                 onClick={() => onSelect(destination(section))}
                 className={cn(
                   'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 text-left transition-colors',
                   'hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring',
                   // Desktop matches the body's type scale (setting rows are 16px), so the nav doesn't read as fine print.
-                  asList
+                  isPhone
                     ? 'h-[var(--touch-height-lg)] text-[length:var(--font-size-sm)]'
                     : 'h-9 text-[length:var(--font-size-body)]',
                   active && 'bg-sidebar-accent font-medium text-sidebar-accent-foreground',
                 )}
               >
                 <section.icon
-                  className={cn('shrink-0', asList ? 'size-4' : 'size-4.5')}
-                  strokeWidth={asList ? 2 : 1.75}
+                  className={cn('shrink-0', isPhone ? 'size-4' : 'size-4.5')}
+                  strokeWidth={isPhone ? 2 : 1.75}
                 />
                 <span className="flex-1 truncate">{i18n._(section.label)}</span>
                 {section.path === settingsHomePath && <RecoveryContinuityNavDot placement="trailing" />}

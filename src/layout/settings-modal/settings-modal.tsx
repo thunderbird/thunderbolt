@@ -8,16 +8,16 @@ import { CreateItemLayout } from '@/components/create-item/create-item-layout'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { useIsMobile } from '@/hooks/use-mobile'
 import { useSettings } from '@/hooks/use-settings'
 import { cn } from '@/lib/utils'
 import { PageFallback } from '@/loading'
 import { Trans, useLingui } from '@lingui/react/macro'
-import { ArrowLeft, X } from 'lucide-react'
-import { Suspense } from 'react'
+import { ArrowLeft, ChevronLeft, X } from 'lucide-react'
+import { Suspense, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { useSettingsModalNavigation } from './settings-location'
 import { SettingsNav } from './settings-nav'
+import { type SettingsLayout, useSettingsLayout } from './use-settings-layout'
 import {
   devSettingsSectionGroup,
   settingsHomePath,
@@ -27,15 +27,37 @@ import {
 
 const isSettingsIndex = (pathname: string) => pathname === '/settings' || pathname === '/settings/'
 
+const navVariants = { split: 'sidebar', compact: 'list', phone: 'phone' } as const satisfies Record<
+  SettingsLayout,
+  string
+>
+
+/** The desktop close button, in the modal's top-right corner. */
+const SettingsCloseButton = ({ onClick }: { onClick: () => void }) => {
+  const { t } = useLingui()
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="absolute right-3 top-3 z-10 text-muted-foreground"
+      aria-label={t`Close settings`}
+      onClick={onClick}
+    >
+      <X />
+    </Button>
+  )
+}
+
 /**
- * Settings as a modal over the app, at `/settings/:section`. Desktop shows the section list and
- * the section side by side; a phone shows the list at `/settings` and one section at a time,
- * with Back to the list.
+ * Settings as a modal over the app, at `/settings/:section`. A wide window shows the section list
+ * and the section side by side; a phone or a narrow window shows the list at `/settings` and one
+ * section at a time, with a way back to the list (see `useSettingsLayout`).
  */
 export const SettingsModal = () => {
   const { t } = useLingui()
   const { pathname } = useLocation()
-  const { isMobile } = useIsMobile()
+  const layout = useSettingsLayout()
+  const isMobile = layout === 'phone'
   const { goToSection, close } = useSettingsModalNavigation()
   const { experimentalFeatureVoice } = useSettings({ experimental_feature_voice: false })
 
@@ -50,7 +72,15 @@ export const SettingsModal = () => {
     ...(import.meta.env.DEV ? [devSettingsSectionGroup] : []),
   ]
 
-  const showingList = isMobile && isSettingsIndex(pathname)
+  // Phones and narrow windows show one pane at a time: the section list at `/settings`, a section elsewhere.
+  const singlePane = layout !== 'split'
+  const showingList = singlePane && isSettingsIndex(pathname)
+  // The section a single pane came back from, so the list can put focus on its row.
+  const [returnedFrom, setReturnedFrom] = useState<string>()
+  const backToList = () => {
+    setReturnedFrom(pathname)
+    goToSection('/settings')
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
@@ -73,7 +103,14 @@ export const SettingsModal = () => {
           <Trans>Your preferences and the resources agents use.</Trans>
         </DialogDescription>
 
-        {(!isMobile || showingList) && <SettingsNav groups={groups} asList={isMobile} onSelect={goToSection} />}
+        {(!singlePane || showingList) && (
+          <SettingsNav
+            groups={groups}
+            variant={navVariants[layout]}
+            focusPath={showingList ? returnedFrom : undefined}
+            onSelect={goToSection}
+          />
+        )}
 
         {!showingList && (
           <div className="relative flex min-w-0 flex-1 flex-col">
@@ -92,20 +129,29 @@ export const SettingsModal = () => {
                   'group-has-[[data-slot=settings-detail-page]]/settings:hidden',
                 )}
                 style={{ top: 'var(--header-control-top)' }}
-                onClick={() => goToSection('/settings')}
+                onClick={backToList}
               >
                 <ArrowLeft />
               </Button>
             ) : (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="absolute right-3 top-3 z-10 text-muted-foreground"
-                aria-label={t`Close settings`}
-                onClick={close}
-              >
-                <X />
-              </Button>
+              <>
+                {/* A narrow window has no sidebar, so a section links back to the list. It sits in the
+                    strip above the title that clears the close button; an open item page brings its own. */}
+                {layout === 'compact' && (
+                  <button
+                    type="button"
+                    onClick={backToList}
+                    className={cn(
+                      'absolute left-7 top-3.5 z-10 flex cursor-pointer items-center gap-0.5 rounded-md px-1 py-1.5 text-sm text-muted-foreground hover:text-foreground',
+                      'group-has-[[data-slot=settings-detail-page]]/settings:hidden',
+                    )}
+                  >
+                    <ChevronLeft className="size-4" />
+                    <Trans>All settings</Trans>
+                  </button>
+                )}
+                <SettingsCloseButton onClick={close} />
+              </>
             )}
             {/* On a phone a page draws its title and actions (create pill, search button) into the
                 foreground portal; this one lives inside the modal, not the app shell it covers. */}
@@ -127,32 +173,35 @@ export const SettingsModal = () => {
           </div>
         )}
 
-        {showingList && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-2 text-muted-foreground"
-            style={{ top: 'var(--header-control-top)' }}
-            aria-label={t`Close settings`}
-            onClick={close}
-          >
-            <X />
-          </Button>
-        )}
+        {showingList &&
+          (isMobile ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-2 text-muted-foreground"
+              style={{ top: 'var(--header-control-top)' }}
+              aria-label={t`Close settings`}
+              onClick={close}
+            >
+              <X />
+            </Button>
+          ) : (
+            <SettingsCloseButton onClick={close} />
+          ))}
       </DialogContent>
     </Dialog>
   )
 }
 
 /**
- * `/settings` itself. On a phone the modal shows the section list there; on desktop the list is
- * always visible, so the index opens the first section, keeping the history state that says
+ * `/settings` itself. On a phone or in a narrow window the modal shows the section list there; in
+ * a wide window the list is always visible, so the index opens the first section, keeping the history state that says
  * what Settings opened over.
  */
 export const SettingsIndex = () => {
-  const { isMobile } = useIsMobile()
+  const layout = useSettingsLayout()
   const location = useLocation()
-  if (isMobile) {
+  if (layout !== 'split') {
     return null
   }
   return <Navigate to={settingsHomePath} replace state={location.state} />

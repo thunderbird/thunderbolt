@@ -279,7 +279,10 @@ describe('select an element', () => {
     })
     expect(screen.getByRole('button', { name: 'Cancel element selection' })).toHaveAttribute('aria-pressed', 'true')
     const banner = screen.getByText('Select an element').closest('[data-mobile-browser-banner]')!
-    expect(banner).toHaveAttribute('data-native-clip')
+    // A row under the page slot, not an overlay: the slot (and the native view in it) shrinks to leave room for it.
+    expect(banner).not.toHaveAttribute('data-native-clip')
+    expect(banner).not.toHaveClass('absolute')
+    expect(banner.previousElementSibling).toContainElement(document.querySelector('[data-page-slot]'))
     expect(banner).toHaveTextContent('Tap to add it to the chat')
     await act(async () => {
       fireEvent.click(within(banner as HTMLElement).getByRole('button', { name: 'Cancel' }))
@@ -291,14 +294,14 @@ describe('select an element', () => {
 })
 
 describe('agent browsing', () => {
-  const driveWithAgent = (id: string) => {
+  const driveWithAgent = (id: string, chatId?: string) => {
     const unregister = browserController.registerPanel({
       listTabs: () =>
         usePageStore
           .getState()
           .sessions.map((session) => ({ id: session.id, url: '', title: '', isLoading: false, active: true })),
     })
-    const finish = browserController.startAgentTurn('mobile-banner')
+    const finish = browserController.startAgentTurn('mobile-banner', chatId)
     const agent = browserController.forAgentTurn('mobile-banner')
     return {
       claim: (step?: AgentStep) => agent.claimPage(id, undefined, step),
@@ -377,16 +380,20 @@ describe('agent browsing', () => {
     }
   })
 
-  it('stops the reply from the stop button', async () => {
+  it('stops the chat whose turn is browsing, even after another chat is on screen', async () => {
     const id = openSite()
     const stop = mock(async () => {})
+    const stopOther = mock(async () => {})
     const previous = useChatStore.getState()
     useChatStore.setState({
-      currentSessionId: 'chat-one',
-      sessions: new Map([['chat-one', { chatInstance: { stop } }]]) as unknown as typeof previous.sessions,
+      currentSessionId: 'chat-two',
+      sessions: new Map([
+        ['chat-one', { chatInstance: { stop } }],
+        ['chat-two', { chatInstance: { stop: stopOther } }],
+      ]) as unknown as typeof previous.sessions,
     })
     const { container } = mount()
-    const agent = driveWithAgent(id)
+    const agent = driveWithAgent(id, 'chat-one')
     try {
       await act(async () => {
         agent.claim()
@@ -399,6 +406,7 @@ describe('agent browsing', () => {
         )
       })
       expect(stop).toHaveBeenCalledTimes(1)
+      expect(stopOther).not.toHaveBeenCalled()
     } finally {
       agent.end()
       useChatStore.setState({ currentSessionId: previous.currentSessionId, sessions: previous.sessions })

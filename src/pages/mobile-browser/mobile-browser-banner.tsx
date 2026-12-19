@@ -37,15 +37,12 @@ const Banner = ({
   detail?: string
   children: ReactNode
 }) => (
-  // The native page is cropped above this strip (`data-native-clip`) instead of being drawn under the card.
-  <div
-    data-native-clip
-    data-mobile-browser-banner
-    className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-background px-3 pb-[var(--modal-footer-inset)] pt-3"
-  >
+  // A row of the page's column, not an overlay: the page slot gives up this space, so the native view is resized and
+  // the document's own viewport ends above the card, leaving its last lines and bottom-fixed buttons reachable.
+  <div data-mobile-browser-banner className="shrink-0 bg-background px-3 pb-[var(--modal-footer-inset)] pt-3">
     <div
       role="status"
-      className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-agent/20 bg-agent/10 py-2 pl-3 pr-2 text-foreground shadow-lg"
+      className="flex items-center gap-3 rounded-2xl border border-agent/20 bg-agent/10 py-2 pl-3 pr-2 text-foreground shadow-lg"
     >
       {icon}
       <div className="min-w-0 flex-1">
@@ -69,7 +66,7 @@ type MobileBrowserBannerProps =
     }
   | { kind: 'paused'; onResume: () => void }
 
-/** The card floating over the bottom of the page while the user is picking an element or the agent is browsing. */
+/** The card under the page while the user is picking an element or the agent is browsing. */
 export const MobileBrowserBanner = (props: MobileBrowserBannerProps) => {
   const { t } = useLingui()
   if (props.kind === 'select') {

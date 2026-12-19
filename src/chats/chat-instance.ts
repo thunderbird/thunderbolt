@@ -869,7 +869,7 @@ export const createChatInstance = (
       return
     }
     turn.telemetry = createTurnTelemetry()
-    turn.releaseBrowserControl = browserController.startAgentTurn(turn.telemetry.traceId)
+    turn.releaseBrowserControl = browserController.startAgentTurn(turn.telemetry.traceId, id)
     turn.engine = 'legacy'
     turn.traceId = turn.telemetry.traceId
     turn.telemetry.setDimensions({

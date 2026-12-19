@@ -14,13 +14,16 @@ import type { PageSession } from '../page-store'
 const noop = () => {}
 
 /** A phone-sized stand-in for the browser panel: the bar, the page, and whatever floats over its bottom edge. */
-const Phone = ({ bar, framed = false, children }: { bar: ReactNode; framed?: boolean; children?: ReactNode }) => (
+type PhoneProps = { bar: ReactNode; banner?: ReactNode; framed?: boolean; children?: ReactNode }
+
+const Phone = ({ bar, banner, framed = false, children }: PhoneProps) => (
   <div className="relative flex h-[760px] w-[390px] flex-col overflow-hidden border bg-background">
     {bar}
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className={cn('flex min-h-0 flex-1 flex-col', framed && agentFrameClass)}>
         <div className="flex-1 bg-white p-5 text-neutral-900">{children}</div>
       </div>
+      {banner}
     </div>
   </div>
 )
@@ -93,27 +96,31 @@ export const Default: Story = {
 
 export const AgentBrowsing: Story = {
   render: () => (
-    <Phone bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4, pickDisabled: true })} framed>
+    <Phone
+      bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4, pickDisabled: true })}
+      banner={<MobileBrowserBanner kind="agent" detail="Reading the page" onTakeOver={noop} onStop={noop} />}
+      framed
+    >
       <Plans />
-      <MobileBrowserBanner kind="agent" detail="Reading the page" onTakeOver={noop} onStop={noop} />
     </Phone>
   ),
 }
 
 export const SelectElement: Story = {
   render: () => (
-    <Phone bar={bar({ picking: true })}>
+    <Phone bar={bar({ picking: true })} banner={<MobileBrowserBanner kind="select" onCancel={noop} />}>
       <Article />
-      <MobileBrowserBanner kind="select" onCancel={noop} />
     </Phone>
   ),
 }
 
 export const Paused: Story = {
   render: () => (
-    <Phone bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4 })}>
+    <Phone
+      bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4 })}
+      banner={<MobileBrowserBanner kind="paused" onResume={noop} />}
+    >
       <Plans />
-      <MobileBrowserBanner kind="paused" onResume={noop} />
     </Phone>
   ),
 }

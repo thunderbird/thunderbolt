@@ -505,7 +505,7 @@ describe('unified page lifecycle and capabilities', () => {
       first.activity.stop()
       complete.resolve()
       expect((await outcomes).map((outcome) => outcome.status)).toEqual(['rejected', 'rejected'])
-      expect(first.activity.getState()).toEqual({ busyTabId: null, paused: true, step: null })
+      expect(first.activity.getState()).toEqual({ busyTabId: null, paused: true, step: null, chatId: null })
       expect(usePageStore.getState().sessions).toHaveLength(2)
       expect(usePageStore.getState().activeId).toBe(first.id)
       expect(navigate).not.toHaveBeenCalled()

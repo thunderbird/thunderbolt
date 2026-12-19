@@ -9,8 +9,20 @@ type Panel = { listTabs: () => { id: string }[] }
  * site's host; the chrome turns that into words in the user's language.
  */
 export type AgentStep = { kind: 'open' | 'read' | 'navigate' | 'act'; host?: string }
-type ControlState = { busyTabId: string | null; paused: boolean; step: AgentStep | null }
-type AgentTurn = { lifetime: AbortController; tabId: string | null; order: number; step: AgentStep | null }
+type ControlState = {
+  busyTabId: string | null
+  paused: boolean
+  step: AgentStep | null
+  /** The chat whose agent turn is driving `busyTabId`, so chrome can stop that chat rather than the one on screen. */
+  chatId: string | null
+}
+type AgentTurn = {
+  lifetime: AbortController
+  tabId: string | null
+  order: number
+  step: AgentStep | null
+  chatId: string | null
+}
 
 const sameStep = (a: AgentStep | null, b: AgentStep | null) => a?.kind === b?.kind && a?.host === b?.host
 
@@ -19,11 +31,16 @@ export const createBrowserController = () => {
   let panel: Panel | null = null
   let pageControl = new AbortController()
   let activityOrder = 0
-  let state: ControlState = { busyTabId: null, paused: false, step: null }
+  let state: ControlState = { busyTabId: null, paused: false, step: null, chatId: null }
   const turns = new Map<string, AgentTurn>()
   const listeners = new Set<() => void>()
   const publish = (next: ControlState) => {
-    if (state.busyTabId === next.busyTabId && state.paused === next.paused && sameStep(state.step, next.step)) {
+    if (
+      state.busyTabId === next.busyTabId &&
+      state.paused === next.paused &&
+      state.chatId === next.chatId &&
+      sameStep(state.step, next.step)
+    ) {
       return
     }
     state = next
@@ -35,6 +52,7 @@ export const createBrowserController = () => {
       ...state,
       busyTabId: state.paused ? null : (latest?.tabId ?? null),
       step: state.paused ? null : (latest?.step ?? null),
+      chatId: state.paused ? null : (latest?.chatId ?? null),
     })
   }
   const forgetTab = (id?: string) => {
@@ -104,7 +122,7 @@ export const createBrowserController = () => {
     getState: () => state,
     stop: () => {
       pageControl.abort(new Error('Page control stopped by the user. The user must resume it.'))
-      publish({ busyTabId: null, paused: true, step: null })
+      publish({ busyTabId: null, paused: true, step: null, chatId: null })
       forgetTab()
     },
     resume: () => {
@@ -114,10 +132,19 @@ export const createBrowserController = () => {
       pageControl = new AbortController()
       publish({ ...state, paused: false })
     },
-    /** Keep the banner visible through model thinking and retries until this exact turn finishes. */
-    startAgentTurn: (id: string) => {
+    /**
+     * Keep the banner visible through model thinking and retries until this exact turn finishes. `chatId` is the chat
+     * the turn belongs to, which the banner's Stop needs: the chat on screen is not always the one browsing.
+     */
+    startAgentTurn: (id: string, chatId?: string) => {
       turns.get(id)?.lifetime.abort(new Error('The agent turn was replaced.'))
-      const turn: AgentTurn = { lifetime: new AbortController(), tabId: null, order: 0, step: null }
+      const turn: AgentTurn = {
+        lifetime: new AbortController(),
+        tabId: null,
+        order: 0,
+        step: null,
+        chatId: chatId ?? null,
+      }
       turns.set(id, turn)
       publishActivity()
       return () => {
@@ -136,7 +163,7 @@ export const createBrowserController = () => {
       }
       const lifetime = new AbortController()
       lifetime.abort(new Error('The agent turn has finished.'))
-      return operations({ lifetime, tabId: null, order: 0, step: null })
+      return operations({ lifetime, tabId: null, order: 0, step: null, chatId: null })
     },
   }
 }

@@ -22,3 +22,9 @@ export const useAgentStep = (tabId: string): AgentStep | null => {
   const state = useSyncExternalStore(browserController.subscribe, browserController.getState)
   return state.paused || state.busyTabId !== tabId ? null : state.step
 }
+
+/** The chat whose agent turn is driving one tab, or null while it is idle or paused. Stop that chat to release the tab. */
+export const useAgentChatId = (tabId: string): string | null => {
+  const state = useSyncExternalStore(browserController.subscribe, browserController.getState)
+  return state.paused || state.busyTabId !== tabId ? null : state.chatId
+}

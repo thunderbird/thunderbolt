@@ -4,7 +4,7 @@
 
 import type { PagePresentation } from '@shared/page-protocol'
 import { browserController } from '@/browser/browser-controller'
-import { useAgentStep, type AgentControl } from '@/browser/use-agent-control'
+import { useAgentChatId, useAgentStep, type AgentControl } from '@/browser/use-agent-control'
 import { useChatStore } from '@/chats/chat-store'
 import { cn } from '@/lib/utils'
 import { PageSlot } from '../page-slot'
@@ -24,10 +24,10 @@ type MobileBrowserViewportProps = {
 
 /**
  * The page's space on Android: the slot the native view fills, ringed while the agent drives it, with the banner that
- * says what is going on floating over its bottom edge.
+ * says what is going on in the row beneath it.
  */
 export const MobileBrowserViewport = ({ session, mode, picking, agent, onCancelPick }: MobileBrowserViewportProps) => {
-  const chatId = useChatStore((state) => state.currentSessionId) ?? session.chatThreadId
+  const agentChatId = useAgentChatId(session.id)
   const kind = mobileBrowserBannerKind(picking, agent)
   const stepText = useAgentStepText(useAgentStep(session.id))
   return (
@@ -42,11 +42,12 @@ export const MobileBrowserViewport = ({ session, mode, picking, agent, onCancelP
           kind="agent"
           detail={stepText ?? (session.browser.title || pageHost(session) || '')}
           onTakeOver={browserController.stop}
-          // Stopping the reply ends the agent's turn, which releases the tab; taking over only pauses page control.
+          // Stopping the reply ends the agent's turn, which releases the tab; taking over only pauses page control. The
+          // turn's own chat is stopped, not the one on screen, which may have changed since the agent started browsing.
           onStop={() =>
             void useChatStore
               .getState()
-              .sessions.get(chatId ?? '')
+              .sessions.get(agentChatId ?? '')
               ?.chatInstance.stop()
           }
         />

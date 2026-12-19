@@ -3,13 +3,16 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * What a signed-in device that lost its keys shows and offers.
+ * What a signed-in device that holds no keys shows and offers.
  *
  * `connectToSyncNow` refuses to open the stream without a keyring, but leaves the saved sync
  * preference on so the re-enrollment prompt can offer recovery. Dismissing that wizard without
  * recovering is a decision to stay offline, so it turns the preference off: the sidebar and
  * Preferences then show sync as off, the wizard stops reopening on every launch, and the
- * Preferences switch is the way back in.
+ * Preferences switch is the way back in. A wizard closed after an error (a wiped key store opens
+ * it on "Failed to unwrap account key") is not that decision and leaves the preference alone,
+ * which `sync-setup-modal.test.tsx` covers, so the first spec uses a device waiting for approval,
+ * whose wizard opens without one.
  *
  * A keyless device never builds a connector, so the canary probe it runs at boot is the only request
  * that can tell it the session expired. That 401 can come back before the app has mounted the
@@ -22,15 +25,16 @@
 import type { Page } from '@playwright/test'
 import { waitForUserId } from './db'
 import { expect, test } from './fixtures'
-import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from './helpers'
-import { deleteKeyRecords, dismissSyncSetup, wipeLocalKeyStore } from './keystore'
+import { completeFirstDeviceSetup, createE2eeEmail, createIsolatedDevice, loginViaConsumerOtp } from './helpers'
+import { deleteKeyRecords, dismissSyncSetup, persistSyncEnabled } from './keystore'
 
 /** Read the persisted sync preference, not the switch's displayed state. */
 const savedSyncPreference = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.syncEnabled as boolean)
 
-test.describe.serial('sync state on a device that lost its keys', () => {
+test.describe.serial('sync state on a device that holds no keys', () => {
   test('dismissing recovery turns sync off everywhere, and the Settings switch reopens the wizard', async ({
+    browser,
     page,
   }) => {
     test.setTimeout(240_000)
@@ -39,34 +43,41 @@ test.describe.serial('sync state on a device that lost its keys', () => {
     await loginViaConsumerOtp(page, email)
     await waitForUserId(email)
     await completeFirstDeviceSetup(page)
-    expect(await savedSyncPreference(page)).toBe(true)
 
-    await wipeLocalKeyStore(page)
-    await page.reload()
-    // The re-enrollment prompt opens the wizard on its own, with the preference still on.
-    const wizard = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-    await expect(wizard).toBeVisible()
-    expect(await savedSyncPreference(page)).toBe(true)
+    // A second device signed into the encrypted account holds no keys until the first approves it.
+    const device = await createIsolatedDevice(browser, 'firefox')
+    try {
+      const second = device.page
+      await loginViaConsumerOtp(second, email)
+      await persistSyncEnabled(second)
+      await second.reload()
+      // The re-enrollment prompt opens the wizard on its own, with the preference still on.
+      const wizard = second.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+      await expect(wizard).toBeVisible()
+      expect(await savedSyncPreference(second)).toBe(true)
 
-    await dismissSyncSetup(page)
-    await expect.poll(() => savedSyncPreference(page)).toBe(false)
+      await dismissSyncSetup(second)
+      await expect.poll(() => savedSyncPreference(second)).toBe(false)
 
-    await page.getByRole('button', { name: 'Account menu', exact: true }).click()
-    const menu = page.getByRole('dialog', { name: 'Account menu', exact: true })
-    await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
-    await expect(menu.getByRole('button', { name: /Retry/ })).toHaveCount(0)
+      await second.getByRole('button', { name: 'Account menu', exact: true }).click()
+      const menu = second.getByRole('dialog', { name: 'Account menu', exact: true })
+      await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
+      await expect(menu.getByRole('button', { name: /Retry/ })).toHaveCount(0)
 
-    await page.goto('/settings/preferences')
-    // Off now, so a fresh launch no longer reopens the wizard.
-    await expect(wizard).toBeHidden()
-    const syncSwitch = page.getByRole('switch', { name: 'Sync This Device With Cloud' })
-    await expect(syncSwitch).not.toBeChecked()
+      await second.goto('/settings/preferences')
+      // Off now, so a fresh launch no longer reopens the wizard.
+      await expect(wizard).toBeHidden()
+      const syncSwitch = second.getByRole('switch', { name: 'Sync This Device With Cloud' })
+      await expect(syncSwitch).not.toBeChecked()
 
-    await syncSwitch.click()
-    await expect(wizard).toBeVisible()
-    await wizard.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(wizard).toBeHidden()
-    await expect(syncSwitch).not.toBeChecked()
+      await syncSwitch.click()
+      await expect(wizard).toBeVisible()
+      await wizard.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(wizard).toBeHidden()
+      await expect(syncSwitch).not.toBeChecked()
+    } finally {
+      await device.context.close()
+    }
   })
 })
 

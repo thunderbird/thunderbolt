@@ -75,6 +75,18 @@ describe('unified page lifecycle and capabilities', () => {
     expect(reveal).not.toHaveBeenCalled()
   })
 
+  it('records that the agent opened a page, and not that the user did', async () => {
+    const byUser = pageController.open({ id: 'by-user', title: 'Mine', source: { kind: 'html', html: '<p>a</p>' } })
+    const byAgent = await pageController.openForAgent({
+      id: 'by-agent',
+      title: 'Theirs',
+      source: { kind: 'html', html: '<p>b</p>' },
+    })
+    const { sessions } = usePageStore.getState()
+    expect(sessions.find((session) => session.id === byUser)?.openedByAgent).toBeUndefined()
+    expect(sessions.find((session) => session.id === byAgent)?.openedByAgent).toBe(true)
+  })
+
   it('restores explicitly to the sidebar and releases expanded routing when its owner unmounts', () => {
     const { id } = setup()
     const oldPresenter = pageController.registerExpanded(mock(() => {}))

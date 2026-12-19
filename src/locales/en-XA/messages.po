@@ -208,6 +208,14 @@ msgid_plural "# models with their own address: {modelOrigins}"
 msgstr[0] ""
 msgstr[1] ""
 
+#. placeholder {0}: tabs.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+open+page%7D+other+%7B%23+open+pages%7D%7D&pluralize_on=0
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "# open page"
+msgid_plural "# open pages"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: sensitive.providerConnections
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -2507,6 +2515,10 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "Close all"
+msgstr ""
+
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
@@ -2539,7 +2551,7 @@ msgstr ""
 msgid "Close tab"
 msgstr ""
 
-#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
 msgstr ""
@@ -4484,6 +4496,7 @@ msgstr ""
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr ""
@@ -7111,6 +7124,10 @@ msgstr ""
 msgid "New OIDC Connection"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "New page"
+msgstr ""
+
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
 msgid "New project"
@@ -7918,6 +7935,10 @@ msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
 msgid "OpenAI-compatible model provider"
+msgstr ""
+
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
+msgid "Opened by agent"
 msgstr ""
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
@@ -10764,8 +10785,8 @@ msgid "Table"
 msgstr ""
 
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
-msgid "Tabs"
-msgstr ""
+#~ msgid "Tabs"
+#~ msgstr ""
 
 #: src/voice/speakable.ts
 msgid "Take a look at the map on screen."

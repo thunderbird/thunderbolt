@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 import { agentFrameClass } from './agent-frame'
 import { MobileBrowserBanner } from './mobile-browser-banner'
 import { MobileBrowserBar } from './mobile-browser-bar'
+import { MobileBrowserTabsSheet } from './mobile-browser-tabs-sheet'
+import type { PageSession } from '../page-store'
 
 const noop = () => {}
 
@@ -113,5 +115,45 @@ export const Paused: Story = {
       <Plans />
       <MobileBrowserBanner kind="paused" onResume={noop} />
     </Phone>
+  ),
+}
+
+const tab = (title: string, host: string, openedByAgent = false): PageSession => ({
+  id: host,
+  page: { id: host, title, source: { kind: 'url', url: `https://${host}/` } },
+  chrome: 'browser',
+  presentation: 'sidebar',
+  browser: { url: `https://${host}/`, title, isLoading: false, canGoBack: false, canGoForward: false },
+  height: 400,
+  error: null,
+  painted: true,
+  concealed: false,
+  chatThreadId: null,
+  openedByAgent,
+})
+
+export const TabList: Story = {
+  render: () => (
+    <>
+      <Phone bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4 })}>
+        <Plans />
+      </Phone>
+      <MobileBrowserTabsSheet
+        open
+        onOpenChange={noop}
+        tabs={[
+          tab('Plans and pricing', 'northwind.example', true),
+          tab('Compare VPS hosts', 'hostreview.example', true),
+          tab('Status and incidents', 'status.northwind.example', true),
+          tab('Why the ocean looks blue from above', 'fieldnotes.org'),
+        ]}
+        activeId="northwind.example"
+        pinnedPages={[]}
+        onSelect={noop}
+        onClose={noop}
+        onNewTab={noop}
+        onCloseAll={noop}
+      />
+    </>
   ),
 }

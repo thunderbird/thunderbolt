@@ -138,6 +138,7 @@ export const MobileBrowserChrome = ({
         onSelect={state.select}
         onClose={state.closeTab}
         onNewTab={state.newTab}
+        onCloseAll={state.closeAllTabs}
       />
       <MobileBrowserMenuSheet
         open={ui.sheet === 'menu'}

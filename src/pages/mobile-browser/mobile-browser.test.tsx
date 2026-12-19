@@ -135,7 +135,7 @@ describe('sheets', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show tabs' }))
     })
-    const sheet = within(screen.getByRole('dialog', { name: 'Tabs' }))
+    const sheet = within(screen.getByRole('dialog', { name: '2 open pages' }))
     expect(sheet.getByRole('button', { name: /^First/ })).toHaveAttribute('aria-current', 'false')
     expect(sheet.getByRole('button', { name: /^Second/ })).toHaveAttribute('aria-current', 'true')
     await act(async () => {
@@ -147,24 +147,75 @@ describe('sheets', () => {
     })
     await act(async () => {
       fireEvent.click(
-        within(screen.getByRole('dialog', { name: 'Tabs' })).getByRole('button', { name: 'Close tab Second' }),
+        within(screen.getByRole('dialog', { name: '2 open pages' })).getByRole('button', { name: 'Close tab Second' }),
       )
     })
     expect(usePageStore.getState().sessions.map((session) => session.id)).toEqual([first])
     expect(usePageStore.getState().sessions.some((session) => session.id === second)).toBe(false)
   })
 
-  it('opens a new tab from the tab list', async () => {
+  it('opens a new page from the tab list', async () => {
     openSite()
     mount()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show tabs' }))
     })
     await act(async () => {
-      fireEvent.click(within(screen.getByRole('dialog', { name: 'Tabs' })).getByRole('button', { name: 'New tab' }))
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: '1 open page' })).getByRole('button', { name: 'New page' }),
+      )
     })
     expect(usePageStore.getState().sessions).toHaveLength(2)
     expect(usePageStore.getState().sessions.at(-1)?.browser.url).toBe('about:blank')
+  })
+
+  it('shows each tab as a card, tags the ones the agent opened and marks the current one', async () => {
+    openSite('https://example.com/one', 'First')
+    const second = openSite('https://example.org/two', 'Second')
+    openSite('https://example.net/three', 'Third')
+    usePageStore.getState().update(second, { openedByAgent: true })
+    mount()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show tabs' }))
+    })
+    const sheet = within(screen.getByRole('dialog', { name: '3 open pages' }))
+    expect(sheet.getAllByText('Opened by agent')).toHaveLength(1)
+    expect(sheet.getByRole('button', { name: /^Opened by agent Second/ })).toHaveAttribute('aria-current', 'false')
+    expect(sheet.getByRole('button', { name: /^First/ })).toHaveTextContent('example.com')
+    expect(sheet.getByRole('button', { name: /^Third/ })).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('puts the sheet away with Done and leaves the tabs open', async () => {
+    openSite('https://example.com/one', 'First')
+    openSite('https://example.org/two', 'Second')
+    mount()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show tabs' }))
+    })
+    const sheet = screen.getByRole('dialog', { name: '2 open pages' })
+    expect(sheet).toHaveAttribute('data-open')
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
+    })
+    // The sheet stays mounted for its exit animation, which this environment never finishes.
+    expect(sheet).not.toHaveAttribute('data-open')
+    expect(usePageStore.getState().sessions).toHaveLength(2)
+  })
+
+  it('closes every tab from Close all and the browser with them', async () => {
+    openSite('https://example.com/one', 'First')
+    openSite('https://example.org/two', 'Second')
+    const { onClose } = mount()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show tabs' }))
+    })
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: '2 open pages' })).getByRole('button', { name: 'Close all' }),
+      )
+    })
+    expect(usePageStore.getState().sessions).toHaveLength(0)
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('offers history, new tab and pinning in the menu, disabling history there is none to walk', async () => {

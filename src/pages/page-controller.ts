@@ -149,6 +149,7 @@ export const pageController = {
   openForAgent: (page: PageDefinition, options?: PageOperationOptions & { onOpen?: (id: string) => void }) =>
     enqueue(async () => {
       const id = pageController.open(page)
+      usePageStore.getState().update(id, { openedByAgent: true })
       options?.onOpen?.(id)
       return id
     }, options),

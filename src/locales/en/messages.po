@@ -208,6 +208,14 @@ msgid_plural "# models with their own address: {modelOrigins}"
 msgstr[0] "# model with its own address: {modelOrigins}"
 msgstr[1] "# models with their own address: {modelOrigins}"
 
+#. placeholder {0}: tabs.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+open+page%7D+other+%7B%23+open+pages%7D%7D&pluralize_on=0
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "# open page"
+msgid_plural "# open pages"
+msgstr[0] "# open page"
+msgstr[1] "# open pages"
+
 #. placeholder {0}: sensitive.providerConnections
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -2511,6 +2519,10 @@ msgstr "Clipboard unavailable. Please select the phrase above and copy it manual
 msgid "Close"
 msgstr "Close"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "Close all"
+msgstr "Close all"
+
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
@@ -2543,7 +2555,7 @@ msgstr "Close reorder"
 msgid "Close tab"
 msgstr "Close tab"
 
-#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
 msgstr "Close tab {title}"
@@ -4488,6 +4500,7 @@ msgstr "Donate anonymous usage data"
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr "Done"
@@ -7123,6 +7136,10 @@ msgstr "New Model"
 msgid "New OIDC Connection"
 msgstr "New OIDC Connection"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "New page"
+msgstr "New page"
+
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
 msgid "New project"
@@ -7931,6 +7948,10 @@ msgstr "OpenAI-compatible"
 #: src/settings/connections/new-connection-picker.tsx
 msgid "OpenAI-compatible model provider"
 msgstr "OpenAI-compatible model provider"
+
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
+msgid "Opened by agent"
+msgstr "Opened by agent"
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Opening {host}"
@@ -10776,8 +10797,8 @@ msgid "Table"
 msgstr "Table"
 
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
-msgid "Tabs"
-msgstr "Tabs"
+#~ msgid "Tabs"
+#~ msgstr "Tabs"
 
 #: src/voice/speakable.ts
 msgid "Take a look at the map on screen."

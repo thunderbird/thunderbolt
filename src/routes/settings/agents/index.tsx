@@ -17,11 +17,13 @@ import {
   ThunderboltCliDetail,
   ThunderboltCliRow,
 } from '@/components/settings/agents/thunderbolt-cli'
+import { ThunderboltMcpDetail, ThunderboltMcpRow } from '@/components/settings/agents/thunderbolt-mcp'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { PageHeader } from '@/components/ui/page-header'
 import { useAuth, useDatabase } from '@/contexts'
 import { deleteAgent, updateAgent, useAllAgents } from '@/dal'
+import { isTauriDesktop } from '@/lib/platform'
 import { useEntityActionIntent } from '@/search/actions/use-entity-action-intent'
 
 type AgentsSettingsPageProps = {
@@ -56,22 +58,29 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
   // mutually exclusive by construction (a string sentinel could collide with
   // a server-chosen agent id).
   const [activePanel, setActivePanel] = useState<
-    { kind: 'add' } | { kind: 'agent'; id: string; action?: 'edit' | 'remove' } | { kind: 'cli' } | null
+    | { kind: 'add' }
+    | { kind: 'agent'; id: string; action?: 'edit' | 'remove' }
+    | { kind: 'cli' }
+    | { kind: 'mcp' }
+    | null
   >(null)
   const cliOpen = activePanel?.kind === 'cli'
+  const mcpOpen = activePanel?.kind === 'mcp'
   const addOpen = activePanel?.kind === 'add'
 
   // Deriving from the live list means the panel follows sync: if the active
   // agent is deleted on another device, `activeAgent` turns undefined and the
   // panel closes on its own.
   const activeAgent = activePanel?.kind === 'agent' ? agents.find((a) => a.id === activePanel.id) : undefined
-  const panelOpen = addOpen || activeAgent !== undefined || cliOpen
+  const panelOpen = addOpen || activeAgent !== undefined || cliOpen || mcpOpen
 
   const closePanel = () => setActivePanel(null)
   const openAddPanel = () => setActivePanel({ kind: 'add' })
   const openAgentPanel = (id: string) => setActivePanel({ kind: 'agent', id })
   const toggleAgentPanel = (id: string) =>
     setActivePanel((current) => (current?.kind === 'agent' && current.id === id ? null : { kind: 'agent', id }))
+  const showMcpPanel = () => setActivePanel({ kind: 'mcp' })
+  const toggleMcpPanel = () => setActivePanel((current) => (current?.kind === 'mcp' ? null : { kind: 'mcp' }))
   const toggleCliPanel = () => setActivePanel((current) => (current?.kind === 'cli' ? null : { kind: 'cli' }))
 
   // Palette (Cmd+K) create/edit intents arrive as one-shot router state and
@@ -115,8 +124,14 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
     if (cliOpen) {
       return <ThunderboltCliDetail onClose={closePanel} />
     }
+    if (mcpOpen) {
+      return <ThunderboltMcpDetail onClose={closePanel} />
+    }
     return null
   }
+
+  const showCliRow = isThunderboltCliOffered()
+  const showMcpRow = isTauriDesktop()
 
   return (
     <div className="relative flex h-full">
@@ -144,8 +159,13 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
               // Gated here, not only inside the row: a row that renders nothing would still show "Your agents".
               yourAgentsExtra={
-                isThunderboltCliOffered() ? (
-                  <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />
+                showCliRow || showMcpRow ? (
+                  <>
+                    {showCliRow && <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />}
+                    {showMcpRow && (
+                      <ThunderboltMcpRow isSelected={mcpOpen} onOpen={toggleMcpPanel} onShowPanel={showMcpPanel} />
+                    )}
+                  </>
                 ) : undefined
               }
             />

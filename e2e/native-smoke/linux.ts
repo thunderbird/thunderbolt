@@ -293,6 +293,13 @@ try {
   const settings = await browser.$('nav[aria-label="Sidebar sections"] button[aria-label^="Settings"]')
   await settings.waitForClickable({ timeout: 30_000 })
   await settings.click()
+  await clickButton(browser, 'All agents')
+  await (
+    await browser.$('[data-testid="agent-row-thunderbolt-mcp"]')
+  ).waitForDisplayed({
+    timeout: 30_000,
+    timeoutMsg: 'The Thunderbolt MCP row is missing from Settings > Agents on desktop',
+  })
   await clickButton(browser, 'Preferences')
   const ask = await browser.$('[role="radio"][aria-label="Always ask"]')
   await ask.waitForDisplayed({ timeout: 30_000 })

@@ -802,6 +802,7 @@ msgstr "WebSocket エンドポイント、またはピアツーピア接続用�
 #: src/components/settings/agents/agent-detail.tsx
 #: src/components/settings/agents/agent-usage-summary.tsx
 #: src/components/settings/agents/thunderbolt-cli.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
 msgid "About"
 msgstr "概要"
 
@@ -1007,6 +1008,10 @@ msgstr ""
 #: src/skills/suggestion-chip.tsx
 msgid "Add instructions to chat"
 msgstr "指示をチャットに追加"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Add it to Claude Code"
+msgstr ""
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
@@ -2358,6 +2363,10 @@ msgstr ""
 msgid "Client secret"
 msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Clients using the old token stop working until you update them."
+msgstr ""
+
 #: src/components/sync-setup/recovery-key-display-step.tsx
 msgid "Clipboard unavailable. Please select the phrase above and copy it manually."
 msgstr "クリップボードを利用できません。上のフレーズを選択して手動でコピーしてください。"
@@ -2560,6 +2569,7 @@ msgid "Confirm this code matches the one in your terminal."
 msgstr "このコードがターミナルに表示されているものと一致することを確認してください。"
 
 #: src/components/onboarding/onboarding-model-step.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
 msgid "Connect"
 msgstr ""
 
@@ -3060,6 +3070,10 @@ msgstr "ブリッジのターゲットをコピー"
 msgid "Copy build command"
 msgstr "ビルドコマンドをコピー"
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Copy command"
+msgstr ""
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Copy expiry date"
 msgstr ""
@@ -3109,6 +3123,10 @@ msgstr ""
 msgid "Copy SCIM token"
 msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Copy server URL"
+msgstr ""
+
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Copy service provider metadata URL"
 msgstr ""
@@ -3120,6 +3138,10 @@ msgstr ""
 #: src/components/sync-setup/recovery-key-display-step.tsx
 msgid "Copy to clipboard"
 msgstr "クリップボードにコピー"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Copy token"
+msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
 #: src/settings/connections/mcp-server-detail.tsx
@@ -3528,6 +3550,10 @@ msgstr "パスキーを設定できませんでした。もう一度お試しく
 msgid "Couldn't sign in with your passkey. Please try again or use your email."
 msgstr "パスキーでサインインできませんでした。もう一度お試しいただくか、メールアドレスをご利用ください。"
 
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
+msgid "Couldn't start the server."
+msgstr ""
+
 #: src/components/local-data-switch-screen.tsx
 msgid "Couldn't switch accounts"
 msgstr "アカウントを切り替えられませんでした"
@@ -3546,6 +3572,10 @@ msgstr "{name} のピン留めを解除できませんでした。"
 
 #: src/settings/encryption/use-passkey-continuity-migration.ts
 msgid "Couldn't update the passkey. Try again."
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Couldn't update the Thunderbolt MCP server. Try again."
 msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
@@ -4508,6 +4538,10 @@ msgstr ""
 #~ msgid "Enable or reconnect Tinfoil in Connections to use this provider."
 #~ msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Enable server"
+msgstr ""
+
 #: src/components/sync-enable-warning-dialog.tsx
 msgid "Enable sync without encryption"
 msgstr "暗号化なしで同期を有効にする"
@@ -4522,6 +4556,11 @@ msgstr "テレメトリーを有効にする"
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Enable this connection to add models."
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-row.tsx
+msgid "Enable Thunderbolt MCP server"
 msgstr ""
 
 #: src/settings/models/add-provider-models.tsx
@@ -5296,6 +5335,10 @@ msgstr "QR を隠す"
 msgid "Hide QR code for {deviceName}"
 msgstr "{deviceName} の QR コードを隠す"
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Hide token"
+msgstr ""
+
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 msgid "High"
 msgstr ""
@@ -5992,6 +6035,10 @@ msgstr "必要に応じて、エージェントがほかのチャットの関連
 
 #: admin/screens/agents/agent-policy.tsx
 msgid "Let members connect their own ACP agents."
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Let other apps on this computer, such as Claude Code, read your chats, projects, tasks, skills and memory through a local MCP server. Access is read-only and needs the token below."
 msgstr ""
 
 #: src/settings/models/supports-tools-switch.tsx
@@ -7364,6 +7411,7 @@ msgstr "物"
 
 #: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
 msgid "Off"
 msgstr ""
 
@@ -7548,6 +7596,10 @@ msgstr ""
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Open Thunderbolt CLI"
 msgstr "Thunderbolt CLI を開く"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-row.tsx
+msgid "Open Thunderbolt MCP"
+msgstr ""
 
 #: admin/screens/domains/domain-enrollment-field.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
@@ -7990,6 +8042,15 @@ msgstr ""
 msgid "Policy updated"
 msgstr ""
 
+#. placeholder {0}: status.port
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
+#~ msgid "Port {0} is already in use by another app."
+#~ msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
+msgid "Port {port} is already in use by another app."
+msgstr ""
+
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/settings/preferences.tsx
@@ -8303,6 +8364,18 @@ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Refreshing keys…"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Regenerate"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Regenerate token"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Regenerate token?"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
@@ -8892,6 +8965,10 @@ msgstr "コマンドを実行"
 msgid "Run this on the machine hosting the bridge, then add it — the connection is verified on first use."
 msgstr "ブリッジをホストしているマシンでこれを実行してから追加してください — 接続は初回利用時に検証されます。"
 
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
+msgid "Running"
+msgstr ""
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Runs only what it came with. Members' library skills are not shared with it."
 msgstr ""
@@ -9480,6 +9557,7 @@ msgid "Server responded with status {status}."
 msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -9657,6 +9735,10 @@ msgstr "{deviceName} の QR コードを表示"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Show token"
 msgstr ""
 
 #: src/tasks/index.tsx
@@ -11560,6 +11642,11 @@ msgstr "Thunderbolt にはその場所に保存する権限がありません。
 #~ msgid "Thunderbolt is open-source"
 #~ msgstr "Thunderbolt はオープンソースです"
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-row.tsx
+msgid "Thunderbolt MCP"
+msgstr ""
+
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Thunderbolt Pro is not available yet. Stay tuned!"
 msgstr "Thunderbolt Pro はまだ利用できません。お楽しみに！"
@@ -11701,6 +11788,10 @@ msgstr "サイドバーの表示を切り替え"
 #: src/layout/sidebar/sidebar-header.tsx
 msgid "Toggle Sidebar"
 msgstr "サイドバーの表示を切り替え"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+msgid "Token"
+msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Token rejected"

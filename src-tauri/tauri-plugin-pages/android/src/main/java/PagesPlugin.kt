@@ -92,8 +92,29 @@ class PageContainer(activity: Activity) : FrameLayout(activity) {
         if (passThrough) false else super.dispatchTouchEvent(event)
 }
 
-/** A download handed to the system's DownloadManager that has not finished yet. */
-private class PendingDownload(val id: Long, val url: String, val fromLoad: Boolean)
+/**
+ * A download handed to the system's DownloadManager that has not finished yet. The request is kept so it can be tried
+ * again under another name: the manager fails rather than overwrite a file it was told to write to.
+ */
+private class PendingDownload(
+    val id: Long,
+    val url: String,
+    val fromLoad: Boolean,
+    val name: String,
+    val userAgent: String?,
+    val mimeType: String?,
+    val attempt: Int,
+)
+
+/** The most names tried for one download before giving up. */
+private const val MAX_DOWNLOAD_ATTEMPTS = 20
+
+/** `report.pdf`, then `report (1).pdf`, `report (2).pdf`: the name for the given attempt. */
+private fun withSuffix(name: String, attempt: Int): String {
+    if (attempt == 0) return name
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0) "${name.substring(0, dot)} ($attempt)${name.substring(dot)}" else "$name ($attempt)"
+}
 
 private class Page(
     val epoch: Long,
@@ -496,40 +517,75 @@ class PagesPlugin(private val activity: Activity) : Plugin(activity) {
         }
         try {
             val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle(name)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-            if (mimeType != null) request.setMimeType(mimeType)
-            if (userAgent != null) request.addRequestHeader("User-Agent", userAgent)
-            val cookies = ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager.getCookie(url)
-            if (cookies != null) request.addRequestHeader("Cookie", cookies)
-            val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            page.pendingDownloads.add(PendingDownload(manager.enqueue(request), url, !page.loadedOnce))
+            page.pendingDownloads.add(enqueueDownload(url, userAgent, mimeType, name, 0, !page.loadedOnce))
         } catch (error: Exception) {
             page.downloadBlocked = true
         }
     }
 
-    /** Moves the downloads the DownloadManager has finished from `pendingDownloads` into the page's results. */
+    /** Hands one attempt to the DownloadManager, which writes to the exact name it is given and never renames. */
+    private fun enqueueDownload(
+        url: String, userAgent: String?, mimeType: String?, name: String, attempt: Int, fromLoad: Boolean,
+    ): PendingDownload {
+        val file = withSuffix(name, attempt)
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setTitle(file)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, file)
+        if (mimeType != null) request.setMimeType(mimeType)
+        if (userAgent != null) request.addRequestHeader("User-Agent", userAgent)
+        val cookies = ProfileStore.getInstance().getOrCreateProfile(profileName).cookieManager.getCookie(url)
+        if (cookies != null) request.addRequestHeader("Cookie", cookies)
+        val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        return PendingDownload(manager.enqueue(request), url, fromLoad, name, userAgent, mimeType, attempt)
+    }
+
+    /** What the DownloadManager says a download became: the file's name, whether it was saved, and why not. */
+    private class DownloadResult(val name: String, val saved: Boolean, val reason: Int)
+
+    /**
+     * Moves the downloads the DownloadManager has finished from `pendingDownloads` into the page's results. One that
+     * failed because its name was taken is tried again under the next free name, as a browser would.
+     */
     private fun settleDownloads(page: Page) {
         if (page.pendingDownloads.isEmpty()) return
         val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val finished = mutableListOf<PendingDownload>()
+        val retried = mutableListOf<PendingDownload>()
         for (pending in page.pendingDownloads) {
-            val cursor = manager.query(DownloadManager.Query().setFilterById(pending.id))
-            val outcome = cursor.use {
-                if (!it.moveToFirst()) return@use Pair("", false)
+            val result = manager.query(DownloadManager.Query().setFilterById(pending.id)).use {
+                if (!it.moveToFirst()) return@use DownloadResult("", false, 0)
                 val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return@use null
                 val local = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
                 val title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
-                Pair(local?.let { uri -> Uri.parse(uri).lastPathSegment } ?: title, status == DownloadManager.STATUS_SUCCESSFUL)
+                val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                DownloadResult(
+                    local?.let { uri -> Uri.parse(uri).lastPathSegment } ?: title,
+                    status == DownloadManager.STATUS_SUCCESSFUL,
+                    reason,
+                )
             } ?: continue
-            page.recordDownload(pending.url, outcome.first, outcome.second, pending.fromLoad)
             finished.add(pending)
+            if (!result.saved && result.reason == DownloadManager.ERROR_FILE_ALREADY_EXISTS &&
+                pending.attempt + 1 < MAX_DOWNLOAD_ATTEMPTS
+            ) {
+                try {
+                    retried.add(
+                        enqueueDownload(
+                            pending.url, pending.userAgent, pending.mimeType, pending.name, pending.attempt + 1,
+                            pending.fromLoad,
+                        )
+                    )
+                    continue
+                } catch (error: Exception) {
+                    // Fall through and report the failure.
+                }
+            }
+            page.recordDownload(pending.url, result.name, result.saved, pending.fromLoad)
         }
         page.pendingDownloads.removeAll(finished)
+        page.pendingDownloads.addAll(retried)
     }
 
     @Command

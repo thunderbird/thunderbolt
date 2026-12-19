@@ -109,6 +109,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
     private var destinations: [ObjectIdentifier: (url: URL, fromLoad: Bool)] = [:]
     private var navigations = 0
     private var loadedOnce = false
+    /// The load in flight became a download; WebKit then reports it as interrupted, which is not a failure.
+    private var becameDownload = false
     let isArtifact: Bool
     private var documentLoaded = false
     private var newTabUrls: [String] = []
@@ -197,6 +199,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
         }
         // A link with a `download` attribute asks to be saved, not shown.
         if navigationAction.shouldPerformDownload {
+            becameDownload = true
             decisionHandler(.download)
             return
         }
@@ -224,6 +227,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased()
         let saves = disposition?.hasPrefix("attachment") == true || !navigationResponse.canShowMIMEType
+        becameDownload = saves
         decisionHandler(saves ? .download : .allow)
     }
 
@@ -306,6 +310,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         error = nil
         downloadBlocked = false
+        becameDownload = false
         navigations += 1
     }
 
@@ -328,6 +333,9 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownlo
     private func record(_ failure: Error) {
         let native = failure as NSError
         if native.domain == NSURLErrorDomain && native.code == NSURLErrorCancelled { return }
+        // Turning a response into a download surfaces as WebKit's "Frame load interrupted" (policy change, code 102).
+        // The download reports its own outcome. Any other failure stays visible.
+        if becameDownload && native.domain == "WebKitErrorDomain" && native.code == 102 { return }
         error = failure.localizedDescription
     }
 }

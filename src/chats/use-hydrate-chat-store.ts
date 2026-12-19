@@ -36,7 +36,9 @@ import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Model, SaveMessagesFunction, SaveStreamingMessageFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent } from '@/types/acp'
 import { useCallback, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
+import { v7 as uuidv7 } from 'uuid'
+import { wantsNewChatIfMissing } from '@/lib/desktop-chat-link'
 import { useChatStore } from './chat-store'
 import { endsWithEmptyReply } from './synced-messages'
 import { getOpeningPromptId } from './use-chat-automation'
@@ -54,27 +56,6 @@ type UseHydrateChatStoreParams = {
    *  Passed in rather than read from `window.location` so the value is part of
    *  this hook's inputs and can be tested. */
   projectId?: string | null
-  /** Mini App a brand-new chat starts from. Same lazy-write reasoning as
-   *  `projectId`: the app is known when the panel opens, but nothing is
-   *  persisted until the first message. */
-  miniAppId?: string | null
-  /**
-   * Whether the first save should navigate to `/chats/<id>`.
-   *
-   * True for the chat route, where the URL must move off `/chats/new` so the
-   * thread is linkable and survives reload.
-   *
-   * A host that supplies this takes over: nothing navigates, and recording the
-   * new id is entirely its business. That is what the Mini App side panel needs
-   * — navigating there would unmount the host page mid-send, taking the app, its
-   * bridge, and the context the model was about to be asked about with it.
-   *
-   * One prop rather than a `navigateOnCreate` flag beside it: the two always
-   * moved together, and the combination that made no sense (suppress the
-   * navigation, supply no callback) silently created a real row that nothing
-   * recorded.
-   */
-  onCreated?: (chatThreadId: string) => void
   /** Injected for tests; see {@link defaultWaitForSyncCatchUp}. */
   waitForSyncCatchUp?: () => Promise<void> | null
 }
@@ -103,18 +84,20 @@ const maybePrewarmBuiltInAgent = (agent: Agent, model: Model) => {
   }
 }
 
+/** How long a missing chat waits for a running sync before it counts as gone. Offline, the sync never lands. */
+const missingChatSyncWaitMs = 5000
+
 export const useHydrateChatStore = ({
   id,
   isNew,
   projectId: newChatProjectId = null,
-  miniAppId: newChatMiniAppId = null,
-  onCreated,
   waitForSyncCatchUp = defaultWaitForSyncCatchUp,
 }: UseHydrateChatStoreParams) => {
   const db = useDatabase()
   const httpClient = useHttpClient()
   const getProxyFetch = useProxyFetchGetter()
   const navigate = useNavigate()
+  const newChatIfMissing = wantsNewChatIfMissing(useLocation().state)
 
   const [isReady, setIsReady] = useState(false)
 
@@ -175,12 +158,7 @@ export const useHydrateChatStore = ({
 
     if (!session.chatThread) {
       updateSession(id, { chatThread: thread })
-      if (onCreated) {
-        // The host records the id its own way, and stays where it is.
-        onCreated(id)
-      } else {
-        navigate(`/chats/${id}`, { relative: 'path' })
-      }
+      navigate(`/chats/${id}`, { relative: 'path' })
     }
   }
 
@@ -210,6 +188,15 @@ export const useHydrateChatStore = ({
     useChatStore.getState().updateSession(id, { awaitingSyncedMessages: false })
   }
 
+  /** Re-reads the thread once a running sync lands, or after {@link missingChatSyncWaitMs}, whichever is first. */
+  const readThreadAfterSync = async (syncCatchUp: Promise<void> | null) => {
+    if (!syncCatchUp) {
+      return null
+    }
+    await Promise.race([syncCatchUp, new Promise((resolve) => setTimeout(resolve, missingChatSyncWaitMs))])
+    return getChatThread(db, id)
+  }
+
   const hydrateChatStore = async (signal?: AbortSignal) => {
     if (signal?.aborted) {
       return
@@ -230,6 +217,24 @@ export const useHydrateChatStore = ({
     // If the session already exists, set the current session id and update the mcp clients and models
     if (sessions.has(id)) {
       const models = await getAvailableModels(db)
+      if (signal?.aborted) {
+        return
+      }
+      const membershipRefresh = await withChatThreadWrite(id, async () => {
+        const chatThread = isNew ? null : await getChatThread(db, id)
+        if (signal?.aborted || !chatThread) {
+          return
+        }
+        const currentSession = useChatStore.getState().sessions.get(id)!
+        if (chatThread.projectId === currentSession.projectId) {
+          return
+        }
+        useChatStore.getState().updateSession(id, { chatThread, projectId: chatThread.projectId })
+        // Stop aborts synchronously, but saves through this same queue. Await
+        // that persistence after releasing the membership write lock.
+        return { stopped: currentSession.chatInstance.stop() }
+      })
+      await membershipRefresh?.stopped
       if (signal?.aborted) {
         return
       }
@@ -255,6 +260,31 @@ export const useHydrateChatStore = ({
 
     // New IDs are minted locally and have no history. Read the selected model
     // directly, and start independent reads together instead of gating on settings.
+    const readHydrationData = () =>
+      Promise.all([
+        getSettings(db, { selected_model: String, selected_agent: String }),
+        isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
+        isNew ? null : getChatThread(db, id),
+        isNew ? [] : getChatMessages(db, id),
+        getAvailableModels(db),
+        isNew ? null : getTriggerPromptForThread(db, id),
+        getAllAgents(db),
+        getAllSystemAgents(db),
+        getAllOrgAgents(db),
+        getOrgPolicies(db),
+      ])
+    const firstRead = await readHydrationData()
+    if (signal?.aborted) {
+      return
+    }
+
+    // A missing chat may only be one this device has not synced yet: give a running sync a short
+    // chance to bring it before deciding it is gone. The thread's model, messages, trigger and the
+    // agent rows may have synced alongside it, so everything is read again rather than only the thread.
+    const syncedInLater = !isNew && !firstRead[2] && !!(await readThreadAfterSync(syncCatchUp))
+    if (signal?.aborted) {
+      return
+    }
     const [
       settings,
       defaultModel,
@@ -266,18 +296,7 @@ export const useHydrateChatStore = ({
       systemAgentRows,
       orgAgentRows,
       orgPolicies,
-    ] = await Promise.all([
-      getSettings(db, { selected_model: String, selected_agent: String }),
-      isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
-      isNew ? null : getChatThread(db, id),
-      isNew ? [] : getChatMessages(db, id),
-      getAvailableModels(db),
-      isNew ? null : getTriggerPromptForThread(db, id),
-      getAllAgents(db),
-      getAllSystemAgents(db),
-      getAllOrgAgents(db),
-      getOrgPolicies(db),
-    ])
+    ] = syncedInLater ? await readHydrationData() : firstRead
     if (signal?.aborted) {
       return
     }
@@ -326,11 +345,15 @@ export const useHydrateChatStore = ({
     // project carries it in the URL (`/chats/new?projectId=…`), which is the only
     // moment that intent exists — nothing has been written yet.
     const projectId = chatThread?.projectId ?? (isNew ? newChatProjectId : null)
-    const miniAppId = chatThread?.miniAppId ?? (isNew ? newChatMiniAppId : null)
+    const miniAppId = chatThread?.miniAppId ?? null
 
-    // If chat doesn't exist and this isn't a new chat, redirect to 404
+    // If chat doesn't exist and this isn't a new chat, redirect to 404, or to a new chat when the
+    // desktop link that opened it asked for that.
     if (!chatThread && !isNew) {
-      navigate('/not-found', { replace: true })
+      navigate(newChatIfMissing ? '/chats/new' : '/not-found', {
+        replace: true,
+        state: newChatIfMissing ? { newChatRequestId: uuidv7() } : undefined,
+      })
       return
     }
 

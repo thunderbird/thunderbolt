@@ -319,8 +319,8 @@ msgstr ""
 
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-page.tsx
-msgid "{0} is only available on desktop"
-msgstr ""
+#~ msgid "{0} is only available on desktop"
+#~ msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 msgid "{access} · {category}"
@@ -499,8 +499,8 @@ msgstr[1] "# habilidades"
 msgstr[2] "# habilidades"
 
 #: src/mini-apps/mini-app-download-prompt.tsx
-msgid "{fileName} will be saved to your Downloads folder."
-msgstr ""
+#~ msgid "{fileName} will be saved to your Downloads folder."
+#~ msgstr ""
 
 #. js-lingui:icu=%7BgroupCount%2C+plural%2C+one+%7BIt+adds+them+to+this+group%3A%7D+other+%7BIt+adds+them+to+these+groups%3A%7D%7D&pluralize_on=groupCount
 #: admin/screens/members/invitation-apply-dialog.tsx
@@ -1179,6 +1179,10 @@ msgstr ""
 msgid "Adding…"
 msgstr "Adicionando…"
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Address"
+msgstr ""
+
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
@@ -1233,6 +1237,7 @@ msgid "Agent"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
 msgid "Agent access"
 msgstr ""
 
@@ -1250,6 +1255,18 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Agent deleted"
+msgstr ""
+
+#: src/projects/project-execution-field.tsx
+msgid "Agent environment"
+msgstr ""
+
+#: src/browser/browser-agent-status.tsx
+msgid "Agent is using this tab"
+msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Agent location"
 msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
@@ -1333,6 +1350,10 @@ msgstr "Permita que os agentes lembrem e compartilhem informações entre sessõ
 msgid "Allow agents to view previous chat sessions."
 msgstr "Permita que os agentes vejam conversas anteriores."
 
+#: src/agent-execution/approval.ts
+msgid "Allow once"
+msgstr ""
+
 #: admin/screens/agents/agent-policy.tsx
 msgid "Allow personal agents"
 msgstr ""
@@ -1348,6 +1369,10 @@ msgstr ""
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Allow tools to act without asking"
+msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -1382,8 +1407,8 @@ msgid "Always allow everything from this agent"
 msgstr "Sempre permitir tudo deste agente"
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
-msgid "Always approve this action"
-msgstr ""
+#~ msgid "Always approve this action"
+#~ msgstr ""
 
 #: src/components/external-link-toggle-group.tsx
 msgid "Always ask"
@@ -1598,8 +1623,8 @@ msgid "Approved"
 msgstr ""
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
-msgid "Approving sends this request, with the details shown, to {appName}."
-msgstr ""
+#~ msgid "Approving sends this request, with the details shown, to {appName}."
+#~ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
@@ -1640,7 +1665,15 @@ msgid "Ask"
 msgstr "Perguntar"
 
 #: src/components/embedded/selection-popover.tsx
-msgid "Ask about this"
+#~ msgid "Ask about this"
+#~ msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Ask before changes, commands, and external actions"
+msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Ask for approval"
 msgstr ""
 
 #: src/components/chat/chat-prompt-input.tsx
@@ -1764,6 +1797,10 @@ msgstr ""
 msgid "Back to App"
 msgstr "Voltar ao app"
 
+#: src/pages/page-route.tsx
+msgid "Back to chat"
+msgstr ""
+
 #: src/components/sso-sign-in/sso-email-code-page.tsx
 msgid "Back to organization sign-in"
 msgstr "Voltar para o login da organização"
@@ -1846,9 +1883,31 @@ msgstr "Bridge"
 msgid "Bridge target"
 msgstr "Destino do bridge"
 
+#: src/pages/desktop-browser-address-bar.tsx
+msgid "Browse a website"
+msgstr ""
+
+#: src/pages/desktop-browser-address-bar.tsx
+msgid "Browse in the desktop app"
+msgstr ""
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Browse with your agent"
+msgstr ""
+
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-panel.tsx
 msgid "Browser"
 msgstr "Navegador"
+
+#: src/browser/browser-agent-status.tsx
+msgid "Browser control paused"
+msgstr ""
+
+#: src/pages/page-tab-strip.tsx
+msgid "Browser tabs"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Bubble chart"
@@ -1943,6 +2002,7 @@ msgstr ""
 #: src/components/provider-connection-button.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/remove-bridge-dialog.tsx
+#: src/components/rename-dialog.tsx
 #: src/components/revoke-device-dialog.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -1956,7 +2016,6 @@ msgstr ""
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
 #: src/layout/sidebar/export-chat-notice.tsx
-#: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -1973,6 +2032,10 @@ msgstr "Cancelar"
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/provider-connection-button.tsx
 msgid "Cancel connection"
+msgstr ""
+
+#: src/pages/page-panel.tsx
+msgid "Cancel element selection"
 msgstr ""
 
 #: src/components/ui/agent-selector/agent-selector.tsx
@@ -2034,8 +2097,8 @@ msgid "Charts and pictures"
 msgstr "Gráficos e imagens"
 
 #: src/mini-apps/mini-app-page.tsx
-msgid "Chat"
-msgstr ""
+#~ msgid "Chat"
+#~ msgstr ""
 
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Chat actions"
@@ -2061,12 +2124,16 @@ msgid "Chats"
 msgstr "Conversas"
 
 #: src/mini-apps/mini-app-chat-history.tsx
-msgid "Chats from this app"
-msgstr ""
+#~ msgid "Chats from this app"
+#~ msgstr ""
 
 #: src/projects/move-chat-to-project-dialog.tsx
 msgid "Chats in a project inherit its instructions."
 msgstr "Conversas em um projeto herdam as instruções dele."
+
+#: src/projects/project-execution-field.tsx
+msgid "Chats in this project that use the built-in agent run in this environment, which cannot be changed after creation. Other agents run in their own environment."
+msgstr ""
 
 #: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
@@ -2146,6 +2213,10 @@ msgstr "Verificando a solicitação de login…"
 msgid "Checking the agent…"
 msgstr ""
 
+#: src/pages/page-message-part.tsx
+msgid "Checking this page…"
+msgstr ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "Checking whether {modelName} can read images…"
 msgstr "Verificando se {modelName} consegue ler imagens…"
@@ -2184,6 +2255,14 @@ msgstr ""
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Choose a provider to power your agents."
 #~ msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "Choose a tool-capable model to use this computer"
+msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "Choose a working folder before using this computer"
+msgstr ""
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Choose agent"
@@ -2261,6 +2340,19 @@ msgstr ""
 #: src/projects/project-badge.tsx
 msgid "Choose project"
 msgstr "Escolher projeto"
+
+#: src/components/agent-execution-controls/use-project-execution-controls-state.ts
+#: src/projects/project-execution-field.tsx
+msgid "Choose project folder"
+msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Choose project folder on this computer"
+msgstr ""
+
+#: src/components/agent-execution-controls/use-project-execution-controls-state.ts
+msgid "Choose this project's working folder on this computer before running its agent."
+msgstr ""
 
 #: src/layout/sidebar/index.tsx
 msgid "Choose what goes into the file."
@@ -2411,9 +2503,19 @@ msgstr "Área de transferência indisponível. Selecione a frase acima e copie m
 #: src/components/ui/sheet.tsx
 #: src/components/ui/sidebar-close-button.tsx
 #: src/components/window-controls.tsx
+#: src/projects/project-move-error-dialog.tsx
 #: src/settings/data-transfer/transfer-progress-step.tsx
 msgid "Close"
 msgstr "Fechar"
+
+#: src/pages/page-tab-strip.tsx
+msgid "Close all tabs"
+msgstr ""
+
+#: src/components/ui/header.tsx
+#: src/pages/page-panel.tsx
+msgid "Close browser"
+msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
@@ -2431,6 +2533,15 @@ msgstr "Fechar a navegação"
 msgid "Close reorder"
 msgstr "Fechar a reordenação"
 
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-tab-strip.tsx
+msgid "Close tab"
+msgstr ""
+
+#: src/pages/page-tab-strip.tsx
+msgid "Close tab {title}"
+msgstr ""
+
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Close this window"
 #~ msgstr ""
@@ -2439,13 +2550,21 @@ msgstr "Fechar a reordenação"
 msgid "Closed to enrollment"
 msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-#~ msgid "Cloud"
-#~ msgstr ""
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Cloud"
+msgstr ""
+
+#: src/projects/project-execution-field.tsx
+msgid "Cloud — coming soon"
+msgstr ""
 
 #: src/components/onboarding/onboarding-server-step.tsx
 #~ msgid "Cloud (Waitlist)"
 #~ msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "Cloud execution is not available yet"
+msgstr ""
 
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
@@ -2484,6 +2603,10 @@ msgstr "Colunas depois das primeiras {0} em {name}, que tem {1}"
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Combination chart"
 msgstr "Gráfico de combinação"
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Coming soon"
+msgstr ""
 
 #: src/components/chat/permission-dialog.tsx
 msgid "Command / arguments"
@@ -2565,6 +2688,10 @@ msgstr "Conclua a configuração para começar a usar o {appName}"
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Completing…"
 msgstr "Concluindo…"
+
+#: src/components/chat/error-message.tsx
+msgid "Computer execution requires the desktop app"
+msgstr ""
 
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Conditional formatting"
@@ -3161,7 +3288,6 @@ msgstr ""
 msgid "Copy to clipboard"
 msgstr "Copiar para a área de transferência"
 
-#: src/content-view/sidebar-webview.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "Copiar URL"
@@ -3189,6 +3315,10 @@ msgstr ""
 #: src/components/context-usage/context-usage-indicator.tsx
 #~ msgid "Could not compact context. Your chat history is safe. Please try again."
 #~ msgstr ""
+
+#: src/pages/page-panel.tsx
+msgid "Could not complete this page action. Please try again."
+msgstr ""
 
 #: src/components/logout-modal.tsx
 msgid "Could not confirm sign-out. Please try again."
@@ -3275,6 +3405,10 @@ msgstr ""
 #~ msgid "Could not finish setup. Please try again."
 #~ msgstr ""
 
+#: src/components/agent-execution-controls/use-project-execution-controls-state.ts
+msgid "Could not load the project environment."
+msgstr ""
+
 #: src/components/onboarding/provider-setup-error.ts
 msgid "Could not load the provider's model list. Please try again."
 msgstr ""
@@ -3282,6 +3416,18 @@ msgstr ""
 #: src/settings/models/use-add-provider-models.ts
 #: src/settings/models/use-edit-model-form-state.ts
 msgid "Could not load this connection's models. Try again."
+msgstr ""
+
+#: src/pages/page-route.tsx
+msgid "Could not load this page."
+msgstr ""
+
+#: src/projects/project-move-error-dialog.tsx
+msgid "Could not move chat"
+msgstr ""
+
+#: src/projects/use-project-move-feedback.ts
+msgid "Could not move this chat. Please try again."
 msgstr ""
 
 #: src/hooks/use-external-link-dialog.ts
@@ -3312,6 +3458,10 @@ msgstr "Não foi possível ler o código QR"
 #: src/settings/preferences.tsx
 #~ msgid "Could not read the import file."
 #~ msgstr "Não foi possível ler o arquivo de importação."
+
+#: src/pages/rename-saved-page-dialog.tsx
+msgid "Could not rename this page. Please try again."
+msgstr ""
 
 #: src/components/device-qr-code.tsx
 msgid "Could not render pairing code."
@@ -3349,12 +3499,26 @@ msgstr ""
 msgid "Could not save your preference. Please try again."
 msgstr ""
 
+#: src/components/agent-execution-controls/use-agent-execution-controls-state.ts
+#: src/components/agent-execution-controls/use-project-execution-controls-state.ts
+#: src/projects/project-execution-field.tsx
+msgid "Could not select a working folder. Please try again."
+msgstr ""
+
+#: src/pages/page-panel.tsx
+msgid "Could not select an element on this page."
+msgstr ""
+
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "Could not start authorization. Please try again."
 msgstr ""
 
 #: admin/screens/org-connections/org-connection-test-copy.ts
 msgid "Could not test the connection"
+msgstr ""
+
+#: src/pages/saved-page-menu-items.tsx
+msgid "Could not unpin this page. Please try again."
 msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
@@ -3472,8 +3636,8 @@ msgid "Couldn't get a code."
 msgstr "Não foi possível gerar um código."
 
 #: src/components/embedded/surface-status.tsx
-msgid "Couldn't load {name}"
-msgstr ""
+#~ msgid "Couldn't load {name}"
+#~ msgstr ""
 
 #: src/projects/emoji-picker.tsx
 msgid "Couldn’t load the emoji list. Close and reopen this picker to try again."
@@ -3496,8 +3660,8 @@ msgid "Couldn't load your account"
 msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
-msgid "Couldn't load your apps. Check your connection and reload."
-msgstr ""
+#~ msgid "Couldn't load your apps. Check your connection and reload."
+#~ msgstr ""
 
 #: src/components/chat/chat-skills-bar.tsx
 msgid "Couldn't pin {name}."
@@ -3993,6 +4157,7 @@ msgstr "Garoa densa"
 msgid "Dense freezing drizzle"
 msgstr "Garoa congelante densa"
 
+#: src/agent-execution/approval.ts
 #: src/components/device-approval.tsx
 #: src/components/pending-device-modal.tsx
 #: src/components/revoke-device-dialog.tsx
@@ -4038,6 +4203,10 @@ msgstr "Descrição"
 #: src/projects/project-form.tsx
 msgid "Description (optional)"
 msgstr "Descrição (opcional)"
+
+#: src/pages/desktop-browser-address-bar.tsx
+msgid "Desktop app"
+msgstr ""
 
 #: admin/screens/members/member-sources-section.tsx
 msgid "Detach"
@@ -4344,6 +4513,10 @@ msgstr "Baixar o app"
 msgid "Download App"
 msgstr "Baixar o app"
 
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Download desktop app"
+msgstr ""
+
 #: src/components/artifact/artifact-actions.tsx
 msgid "Download HTML"
 msgstr "Baixar HTML"
@@ -4375,6 +4548,10 @@ msgstr "Baixando a atualização… {downloadProgress}%"
 #: src/hooks/use-desktop-update.ts
 msgid "Downloading…"
 msgstr "Baixando…"
+
+#: src/pages/page-panel.tsx
+#~ msgid "Downloads aren't supported in the in-app browser."
+#~ msgstr ""
 
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
@@ -4636,6 +4813,14 @@ msgstr ""
 msgid "Enter a secure URL with no username, password, query or fragment."
 msgstr ""
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Enter a URL"
+msgstr ""
+
+#: src/content-view/browser-new-tab.tsx
+msgid "Enter a URL above<0/> or ask your agent to open a page."
+msgstr ""
+
 #: src/components/otari-connection/use-otari-connection-state.ts
 msgid "Enter a valid HTTPS server URL, or an HTTP localhost URL for local development."
 msgstr ""
@@ -4737,6 +4922,10 @@ msgstr ""
 #~ msgid "Every admin signs in with an email code from the app's sign-in page."
 #~ msgstr ""
 
+#: src/projects/project-execution-field.tsx
+#~ msgid "Every chat in this project uses this environment. It cannot be changed after creation."
+#~ msgstr ""
+
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "Every member is an admin"
 #~ msgstr ""
@@ -4782,7 +4971,12 @@ msgstr ""
 msgid "Exit voice mode"
 msgstr "Sair do modo de voz"
 
+#: src/pages/page-panel.tsx
+msgid "Expand page"
+msgstr ""
+
 #: src/components/ui/header.tsx
+#: src/pages/page-window-navigation.tsx
 msgid "Expand Sidebar"
 msgstr "Expandir a barra lateral"
 
@@ -5051,6 +5245,10 @@ msgstr ""
 msgid "Flags"
 msgstr "Bandeiras"
 
+#: src/content-view/use-browser-shortcuts.ts
+msgid "Focus address bar"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Foggy"
 msgstr "Nevoeiro"
@@ -5069,8 +5267,8 @@ msgstr ""
 
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-chat-badge.tsx
-msgid "From {0}"
-msgstr ""
+#~ msgid "From {0}"
+#~ msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From {groupName} in {connectionName}"
@@ -5098,6 +5296,10 @@ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "From: {fromDate}"
+msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Full access"
 msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
@@ -5166,12 +5368,20 @@ msgstr ""
 msgid "Gmail & Calendar"
 msgstr "Gmail e Agenda"
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Go"
+msgstr ""
+
 #: src/components/ui/back-button.tsx
-#: src/components/ui/header.tsx
+#: src/components/ui/history-nav-buttons.tsx
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-panel.tsx
 msgid "Go back"
 msgstr "Voltar"
 
-#: src/components/ui/header.tsx
+#: src/components/ui/history-nav-buttons.tsx
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-panel.tsx
 msgid "Go forward"
 msgstr "Avançar"
 
@@ -5984,8 +6194,8 @@ msgid "Later"
 msgstr "Mais tarde"
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
-msgid "Later calls run without asking, with whatever details the model sends, until Thunderbolt reloads."
-msgstr ""
+#~ msgid "Later calls run without asking, with whatever details the model sends, until Thunderbolt reloads."
+#~ msgstr ""
 
 #: src/components/chat/chat-model-setup.tsx
 msgid "Learn more"
@@ -6115,8 +6325,8 @@ msgid "Loading"
 msgstr ""
 
 #: src/components/embedded/surface-status.tsx
-msgid "Loading {name}…"
-msgstr ""
+#~ msgid "Loading {name}…"
+#~ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Loading code…"
@@ -6144,13 +6354,17 @@ msgstr ""
 msgid "Loading models…"
 msgstr ""
 
+#: src/pages/page-route.tsx
+msgid "Loading page…"
+msgstr ""
+
 #: src/settings/passkeys.tsx
 #~ msgid "Loading passkeys…"
 #~ msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
-msgid "Loading preview…"
-msgstr "Carregando a prévia…"
+#~ msgid "Loading preview…"
+#~ msgstr "Carregando a prévia…"
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "Loading the workbook"
@@ -6177,6 +6391,11 @@ msgstr "Carregando…"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Local models can take a few minutes to load the first time."
+msgstr ""
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+#: src/projects/project-execution-field.tsx
+msgid "Local sandbox"
 msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
@@ -6565,8 +6784,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
-msgid "Mini Apps are only available on desktop"
-msgstr ""
+#~ msgid "Mini Apps are only available on desktop"
+#~ msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Mini Apps need a wider window. Your chats from this app are still in the sidebar."
@@ -6681,6 +6900,7 @@ msgstr "Modelo modificado"
 
 #: src/components/settings/detail-actions-menu.tsx
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/saved-page-menu-item.tsx
 msgid "More"
 msgstr "Mais"
 
@@ -6784,7 +7004,6 @@ msgstr "Novo agente"
 
 #: src/layout/sidebar/chat-list.tsx
 #: src/layout/sidebar/recent-chats-menu.tsx
-#: src/mini-apps/mini-app-chat-history.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/search/commands/use-commands.ts
@@ -6876,6 +7095,9 @@ msgid "New Skill"
 msgstr "Nova habilidade"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-message-part.tsx
+#: src/pages/page-tab-strip.tsx
 msgid "New tab"
 msgstr "Nova aba"
 
@@ -6894,6 +7116,10 @@ msgstr ""
 #: src/widgets/ask/step-control.tsx
 msgid "Next question"
 msgstr "Próxima pergunta"
+
+#: src/content-view/use-browser-shortcuts.ts
+msgid "Next tab"
+msgstr ""
 
 #: src/account-entry/own-ai-option.tsx
 #: src/components/chat/chat-model-setup.tsx
@@ -6945,8 +7171,8 @@ msgid "No chats yet."
 msgstr "Ainda não há conversas."
 
 #: src/mini-apps/mini-app-chat-history.tsx
-msgid "No chats yet. Anything you ask beside this app shows up here."
-msgstr ""
+#~ msgid "No chats yet. Anything you ask beside this app shows up here."
+#~ msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
 msgid "No connections found."
@@ -7346,13 +7572,17 @@ msgstr ""
 
 #. placeholder {0}: app.url
 #: src/mini-apps/mini-app-frame.tsx
-msgid "Nothing completed the handshake at {0}. Check that the app is running, and that it allows this origin in its <0>frame-ancestors</0>."
-msgstr ""
+#~ msgid "Nothing completed the handshake at {0}. Check that the app is running, and that it allows this origin in its <0>frame-ancestors</0>."
+#~ msgstr ""
 
 #. placeholder {0}: app.url
 #: src/mini-apps/mini-app-frame.tsx
 #~ msgid "Nothing completed the handshake at {0}. Check the app is running and that it allows this origin in its <0>frame-ancestors</0>."
 #~ msgstr ""
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Nothing opened? You may need to download the desktop app first."
+msgstr ""
 
 #: src/components/embedded/surface-selection-bar.tsx
 #~ msgid "Nothing to ask about there. Try covering some content."
@@ -7516,7 +7746,11 @@ msgid "Open <0>{path}</0> on your organization's web app."
 msgstr ""
 
 #: src/mini-apps/mini-app-chat-banner.tsx
-msgid "Open app"
+#~ msgid "Open app"
+#~ msgstr ""
+
+#: src/components/ui/header.tsx
+msgid "Open browser"
 msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
@@ -7524,11 +7758,10 @@ msgstr ""
 #~ msgstr ""
 
 #: src/components/chat/external-link-dialog.tsx
-msgid "Open External Link"
-msgstr "Abrir link externo"
+#~ msgid "Open External Link"
+#~ msgstr "Abrir link externo"
 
 #: src/components/external-link-toggle-group.tsx
-#: src/content-view/sidebar-webview.tsx
 msgid "Open in browser"
 msgstr "Abrir no navegador"
 
@@ -7536,11 +7769,16 @@ msgstr "Abrir no navegador"
 msgid "Open in Browser"
 msgstr "Abrir no navegador"
 
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Open in desktop app"
+msgstr ""
+
 #: src/components/external-link-toggle-group.tsx
 msgid "Open in new tab"
 msgstr "Abrir em uma nova aba"
 
 #: src/components/chat/inline-artifact-card.tsx
+#: src/pages/page-message-part.tsx
 msgid "Open in side panel"
 msgstr "Abrir no painel lateral"
 
@@ -7549,12 +7787,21 @@ msgid "Open in sidebar"
 msgstr "Abrir na barra lateral"
 
 #: src/components/chat/external-link-dialog.tsx
-msgid "Open in Sidebar"
-msgstr "Abrir na barra lateral"
+#~ msgid "Open in Sidebar"
+#~ msgstr "Abrir na barra lateral"
+
+#: src/components/chat/external-link-dialog.tsx
+msgid "Open in Thunderbolt"
+msgstr ""
+
+#: src/pages/desktop-browser-prompt.tsx
+#: src/pages/page-message-part.tsx
+msgid "Open in your browser"
+msgstr ""
 
 #: src/mini-apps/mini-app-page.tsx
-msgid "Open it in the Thunderbolt desktop app, or in a desktop browser. Your chats from this app are still in the sidebar."
-msgstr ""
+#~ msgid "Open it in the Thunderbolt desktop app, or in a desktop browser. Your chats from this app are still in the sidebar."
+#~ msgstr ""
 
 #: src/components/chat/external-link-dialog.tsx
 msgid "Open Link"
@@ -7563,6 +7810,10 @@ msgstr "Abrir link"
 #. placeholder {0}: review.incomingEmail
 #: admin/screens/members/members-page.tsx
 msgid "Open link review for {0}"
+msgstr ""
+
+#: src/pages/page-message-part.tsx
+msgid "Open local app"
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
@@ -7581,6 +7832,14 @@ msgstr ""
 msgid "Open the store to check for updates."
 msgstr "Abra a loja para verificar atualizações."
 
+#: src/pages/page-message-part.tsx
+msgid "Open this local app to start its server on this computer."
+msgstr ""
+
+#: src/components/agent-execution-controls/use-project-execution-controls-state.ts
+msgid "Open this project in the desktop app to run its agent."
+msgstr ""
+
 #: src/settings/search/index.tsx
 msgid "Open Thunderbolt"
 msgstr ""
@@ -7597,6 +7856,10 @@ msgstr ""
 #. placeholder {0}: request.email
 #: admin/screens/members/members-page.tsx
 msgid "Open waitlist request for {0}"
+msgstr ""
+
+#: src/pages/desktop-browser-prompt.tsx
+msgid "Open websites and let your agent work alongside you in the Thunderbolt desktop app."
 msgstr ""
 
 #: src/settings/connections/display.ts
@@ -7807,6 +8070,15 @@ msgstr ""
 msgid "Overcast"
 msgstr "Encoberto"
 
+#: src/pages/page-message-part.tsx
+#: src/pages/page-tab-strip.tsx
+msgid "Page"
+msgstr ""
+
+#: src/pages/rename-saved-page-dialog.tsx
+msgid "Page name"
+msgstr ""
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
 msgstr "Emparelhar {deviceName}"
@@ -7972,9 +8244,14 @@ msgstr "Gráfico de pizza"
 msgid "Pie of pie chart"
 msgstr "Gráfico de pizza de pizza"
 
+#: src/pages/page-tab-strip.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
+msgstr ""
+
+#: src/pages/page-tab-strip.tsx
+msgid "Pin as app"
 msgstr ""
 
 #: src/components/chat/chat-skills-bar.tsx
@@ -8049,8 +8326,8 @@ msgid "Preparing…"
 msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
-msgid "Preview"
-msgstr "Prévia"
+#~ msgid "Preview"
+#~ msgstr "Prévia"
 
 #: src/settings/preferences.tsx
 msgid "Preview Features"
@@ -8065,8 +8342,8 @@ msgid "Preview not available for this file type. Use the download button to view
 msgstr "Não há prévia para este tipo de arquivo. Use o botão de download para visualizar."
 
 #: src/content-view/sidebar-webview.tsx
-msgid "Preview webview is only available in the desktop app"
-msgstr "A prévia em webview só está disponível no app para desktop"
+#~ msgid "Preview webview is only available in the desktop app"
+#~ msgstr "A prévia em webview só está disponível no app para desktop"
 
 #: src/components/ui/calendar.tsx
 msgid "Previous month"
@@ -8075,6 +8352,10 @@ msgstr ""
 #: src/widgets/ask/step-control.tsx
 msgid "Previous question"
 msgstr "Pergunta anterior"
+
+#: src/content-view/use-browser-shortcuts.ts
+msgid "Previous tab"
+msgstr ""
 
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
@@ -8093,12 +8374,20 @@ msgstr "Privado"
 msgid "Private inference"
 msgstr ""
 
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Private workspace inside Thunderbolt"
+msgstr ""
+
 #: src/lib/tool-metadata.ts
 msgid "Processing…"
 msgstr "Processando…"
 
 #: src/settings/connections/new-connection-picker.tsx
 msgid "Productivity"
+msgstr ""
+
+#: src/projects/project-execution-field.tsx
+msgid "Project environment"
 msgstr ""
 
 #: src/projects/project-create-form.tsx
@@ -8230,6 +8519,10 @@ msgstr "Pronto para enviar"
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Ready to use as your memory provider."
 msgstr "Pronto para usar como seu provedor de memória."
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Real files and commands on your computer"
+msgstr ""
 
 #: admin/screens/members/block-member-dialog.tsx
 msgid "Reason (optional)"
@@ -8401,6 +8694,15 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Reload"
 msgstr "Recarregar"
+
+#: src/content-view/use-browser-shortcuts.ts
+#: src/pages/page-panel.tsx
+msgid "Reload page"
+msgstr ""
+
+#: src/components/chat/external-link-dialog.tsx
+msgid "Remember my choice"
+msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Remembers context across a session"
@@ -8601,12 +8903,18 @@ msgid "Removing…"
 msgstr "Removendo…"
 
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/page-tab-strip.tsx
+#: src/pages/saved-page-menu-item.tsx
 msgid "Rename"
 msgstr "Renomear"
 
 #: src/layout/sidebar/rename-chat-dialog.tsx
 msgid "Rename chat"
 msgstr "Renomear conversa"
+
+#: src/pages/rename-saved-page-dialog.tsx
+msgid "Rename pinned page"
+msgstr ""
 
 #: src/skills/skill-change-panel.tsx
 #~ msgid "Rename Skill"
@@ -8698,6 +9006,10 @@ msgstr "Restaurar o padrão"
 msgid "Resetting…"
 msgstr "Redefinindo…"
 
+#: src/layout/use-browser-resize-grip.ts
+msgid "Resize browser"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Resource access denied"
 msgstr ""
@@ -8710,6 +9022,10 @@ msgstr "Reiniciar agora"
 msgid "Restart to update"
 msgstr "Reiniciar para atualizar"
 
+#: src/pages/page-panel.tsx
+msgid "Restore to sidebar"
+msgstr ""
+
 #: src/hooks/use-transfer-progress-label.ts
 msgid "Restoring attachments… {done} of {total}"
 msgstr ""
@@ -8721,6 +9037,10 @@ msgstr ""
 #: src/content-view/object-sidebar-content.tsx
 msgid "Result"
 msgstr "Resultado"
+
+#: src/browser/browser-agent-status.tsx
+msgid "Resume"
+msgstr ""
 
 #: src/components/context-usage/compaction-summary-content.tsx
 msgid "Retained messages and tool results"
@@ -8959,10 +9279,9 @@ msgstr ""
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: src/components/rename-dialog.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
-#: src/layout/sidebar/rename-chat-dialog.tsx
-#: src/mini-apps/mini-app-download-prompt.tsx
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
@@ -8970,8 +9289,8 @@ msgid "Save"
 msgstr "Salvar"
 
 #: src/mini-apps/mini-app-download-prompt.tsx
-msgid "Save a file from {appName}?"
-msgstr ""
+#~ msgid "Save a file from {appName}?"
+#~ msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
 msgid "Save and lose admin"
@@ -9012,10 +9331,12 @@ msgid "Save your recovery phrase"
 msgstr "Salve sua frase de recuperação"
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to Downloads."
 msgstr "{name} foi salvo em Downloads."
 
 #: src/components/saved-file-notice/saved-file-notice.tsx
+#: src/pages/page-panel.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} foi salvo no app Arquivos."
 
@@ -9355,6 +9676,10 @@ msgstr "Buscando \"{query}\"…"
 msgid "Searching…"
 msgstr "Buscando…"
 
+#: src/content-view/browser-address-bar.tsx
+msgid "Secure connection"
+msgstr ""
+
 #: src/settings/devices.tsx
 msgid "Securing…"
 msgstr ""
@@ -9385,8 +9710,8 @@ msgstr "Veja a equação na tela."
 
 #: src/components/artifact/selectable-artifact.tsx
 #: src/mini-apps/mini-app-page.tsx
-msgid "Select"
-msgstr ""
+#~ msgid "Select"
+#~ msgstr ""
 
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export."
@@ -9398,6 +9723,10 @@ msgstr "Selecione tudo o que se aplica"
 
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
+msgstr ""
+
+#: src/pages/page-panel.tsx
+msgid "Select element on page"
 msgstr ""
 
 #: src/components/location-search-combobox.tsx
@@ -9587,6 +9916,10 @@ msgstr "Configurar o emparelhamento de {deviceName}"
 msgid "Set up sync"
 msgstr "Configurar a sincronização"
 
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+msgid "Set when this project was created"
+msgstr ""
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 #~ msgid "Setting up encryption…"
 #~ msgstr "Configurando a criptografia…"
@@ -9629,6 +9962,10 @@ msgstr "Planilhas"
 msgid "Show"
 msgstr "Mostrar"
 
+#: src/pages/page-panel.tsx
+msgid "Show browser controls"
+msgstr ""
+
 #: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Show export progress"
 msgstr ""
@@ -9651,6 +9988,7 @@ msgid "Show import progress"
 msgstr ""
 
 #: src/components/chat/artifact-message-part.tsx
+#: src/pages/page-message-part.tsx
 msgid "Show inline"
 msgstr "Mostrar na conversa"
 
@@ -9706,6 +10044,10 @@ msgstr "Mostrando 50 de {totalCount} tarefas"
 #: src/widgets/document-result/pdf-sidebar-viewer.tsx
 msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
 msgstr "Mostrando as páginas {first}–{last} de {numPages}. Baixe o arquivo para ver todas."
+
+#: src/pages/page-message-part.tsx
+msgid "Shown in browser"
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -10136,12 +10478,12 @@ msgstr "Iniciar o modo de voz"
 
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-chat-banner.tsx
-msgid "Started from {0}"
-msgstr ""
+#~ msgid "Started from {0}"
+#~ msgstr ""
 
 #: src/mini-apps/mini-app-chat-banner.tsx
-msgid "Started from an app that is no longer available"
-msgstr ""
+#~ msgid "Started from an app that is no longer available"
+#~ msgstr ""
 
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Starting…"
@@ -10165,9 +10507,21 @@ msgstr "Gráfico de ações"
 msgid "Stop"
 msgstr ""
 
+#: src/browser/browser-agent-status.tsx
+msgid "Stop control"
+msgstr ""
+
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "Parar a geração"
+
+#: src/pages/page-panel.tsx
+msgid "Stop loading"
+msgstr ""
+
+#: src/projects/use-project-move-feedback.ts
+msgid "Stop the current reply before moving this chat to another project."
+msgstr ""
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stopping"
@@ -10688,6 +11042,10 @@ msgstr ""
 msgid "The new device isn't showing a code"
 msgstr ""
 
+#: src/artifacts/verify-html.ts
+msgid "The page navigated away during verification."
+msgstr ""
+
 #: src/settings/encryption/use-passkey-continuity-migration.ts
 msgid "The passkey check was cancelled. Try again when you're ready."
 msgstr ""
@@ -10948,6 +11306,10 @@ msgstr ""
 msgid "This agent asks for a sign-in. Agents that need one aren't supported."
 msgstr ""
 
+#: src/components/chat/error-message.tsx
+#~ msgid "This agent cannot use the project's environment. Choose the built-in agent or move this chat out of the project."
+#~ msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This agent no longer exists."
 msgstr ""
@@ -11005,6 +11367,11 @@ msgstr "Este código expirou."
 #: src/lib/otp-error-messages.ts
 msgid "This code has expired. Please request a new one."
 msgstr "Este código expirou. Solicite um novo."
+
+#: src/components/agent-execution-controls/agent-execution-controls.tsx
+#: src/projects/project-execution-field.tsx
+msgid "This computer"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This connection already has a model with this ID."
@@ -11148,6 +11515,10 @@ msgstr ""
 msgid "This domain no longer exists."
 msgstr ""
 
+#: src/pages/page-panel.tsx
+msgid "This download couldn't be saved."
+msgstr "Não foi possível salvar este download."
+
 #: admin/api/error-messages.ts
 msgid "This event isn't in your organization's audit log."
 msgstr ""
@@ -11240,6 +11611,14 @@ msgstr "Este endereço não pode ser aberto pelo app."
 msgid "This list changed. Reload it and try again."
 msgstr ""
 
+#: src/pages/page-panel.tsx
+msgid "This local app is available in the desktop app on the computer where it was created."
+msgstr ""
+
+#: src/pages/page-message-part.tsx
+msgid "This local app is available in the desktop app on the computer where it was created. Its files do not sync."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This MCP server no longer exists."
 msgstr ""
@@ -11257,7 +11636,11 @@ msgid "This member no longer exists."
 msgstr ""
 
 #: src/mini-apps/mini-app-frame.tsx
-msgid "This mini app uses an outdated SDK. Ask its maintainer to update the SDK and redeploy it."
+#~ msgid "This mini app uses an outdated SDK. Ask its maintainer to update the SDK and redeploy it."
+#~ msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "This model cannot run on this computer. Choose a tool-capable supported model."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
@@ -11322,6 +11705,10 @@ msgstr ""
 
 #: src/components/chat/error-message.tsx
 msgid "This organization model isn't working. Ask your administrator to check it, or choose another model."
+msgstr ""
+
+#: src/pages/page-route.tsx
+msgid "This page is no longer available."
 msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -11498,6 +11885,10 @@ msgstr "Esta URL aponta para um endereço que este servidor não tem permissão 
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
 msgstr "Esta versão do {appName} não tem mais suporte. Atualize o app para continuar conversando e sincronizando."
+
+#: src/pages/page-message-part.tsx
+msgid "This website opens in your browser."
+msgstr ""
 
 #: src/components/delete-all-chats-dialog.tsx
 msgid "This will delete all chats outside projects. Chats in projects won't be deleted."
@@ -11739,6 +12130,7 @@ msgstr "Mostrar ou ocultar a barra lateral"
 #: src/components/ui/header.tsx
 #: src/components/ui/sidebar.tsx
 #: src/layout/sidebar/sidebar-header.tsx
+#: src/pages/page-window-navigation.tsx
 msgid "Toggle Sidebar"
 msgstr "Mostrar ou ocultar a barra lateral"
 
@@ -11808,7 +12200,6 @@ msgstr "Dispositivos confiáveis"
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
 #: src/components/device-approval.tsx
-#: src/components/embedded/surface-status.tsx
 #: src/components/invite-accept/invite-accept-page.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/sso-error.tsx
@@ -11938,6 +12329,9 @@ msgstr "Desbloquear com chave de acesso"
 msgid "Unlocking with this passkey now confirms your encryption keys."
 msgstr ""
 
+#: src/pages/page-panel.tsx
+#: src/pages/page-tab-strip.tsx
+#: src/pages/saved-page-menu-item.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/skills/suggestion-chip.tsx
@@ -11954,7 +12348,6 @@ msgid "Unreachable {relative}"
 msgstr "Inacessível {relative}"
 
 #: src/lib/title-generator.ts
-#: src/mini-apps/mini-app-chat-history.tsx
 msgid "Untitled chat"
 msgstr "Conversa sem título"
 
@@ -12639,6 +13032,10 @@ msgstr "palavra1 palavra2 palavra3 ..."
 msgid "Work email"
 msgstr "E-mail de trabalho"
 
+#: src/components/agent-execution-controls/use-agent-execution-controls-state.ts
+msgid "Work on this computer"
+msgstr ""
+
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Workspace"
 msgstr ""
@@ -12876,8 +13273,8 @@ msgid "Your browser is blocking this site from reaching the admin server on your
 msgstr ""
 
 #: src/mini-apps/mini-app-download-prompt.tsx
-msgid "Your browser will download {fileName}."
-msgstr ""
+#~ msgid "Your browser will download {fileName}."
+#~ msgstr ""
 
 #: src/widgets/ask/display.tsx
 msgid "Your call"

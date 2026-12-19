@@ -15,10 +15,11 @@
  * what the guest posted and can post back.
  */
 
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
-import { connect, protocolMarker, readTokenClaims, toolChangeCoalesceMs, type Connection } from './bridge'
-import { installWebMcp, resetWebMcpForTests, type ToolManagerTool } from './webmcp'
+import { connect, protocolMarker, readTokenClaims, type Connection } from './bridge'
+import { installModelContext, resetModelContextForTests, textResult } from './model-context'
+import type { ThunderboltTool } from './tools'
 
 const hostOrigin = 'https://host.example'
 
@@ -73,16 +74,17 @@ const lastRequestId = (method: string): number => {
 /**
  * Let the microtask queue drain.
  *
- * `tools/list` and `tools/call` are answered asynchronously, because WebMCP's
- * `getTools()` and `executeTool()` are promise-based. So the reply is not in
- * `posted` on the line after the request the way every other handler's is.
+ * `tools/list` and `tools/call` are answered asynchronously now — both mirror
+ * the `tools` option into `document.modelContext` first, and the registry's API
+ * is promise-based because native WebMCP's is. So the reply is not in `posted`
+ * on the line after the request the way every other handler's is.
  */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
   // The registry is module state on the document, so one test's tools would
   // otherwise still be registered in the next.
-  resetWebMcpForTests()
+  resetModelContextForTests()
   posted = []
   realParent = window.parent
   // A distinct object so `window.parent !== window` and `isEmbedded()` passes.
@@ -95,7 +97,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetWebMcpForTests()
+  resetModelContextForTests()
   for (const connection of openConnections) {
     connection.disconnect()
   }
@@ -245,291 +247,298 @@ describe('notifications', () => {
 })
 
 /**
- * Tools reach the host through WebMCP: the app registers on
- * `window.toolManager`, and the bridge reads them back through
- * `document.modelContext`, native or shim (see `webmcp.ts`).
+ * Tools reach the host out of `document.modelContext` — native WebMCP where the
+ * browser has it, our shim otherwise (see `model-context.ts`). Both spellings
+ * land in the same registry, and these cover the seam between them.
  */
 describe('tools', () => {
-  /** Register a tool the canonical way, unregistered after the test. */
-  const register = (tool: Partial<ToolManagerTool> & Pick<ToolManagerTool, 'name'>, title?: string) =>
-    installWebMcp().toolManager.registerTool(
-      {
-        naturalLanguageProperties: {
-          description: `Runs ${tool.name}.`,
-          inputSchema: { type: 'object', properties: {} },
-          outputSchema: { type: 'string' },
-          ...(title ? { title } : {}),
-        },
-        execute: () => `ran ${tool.name}`,
-        ...tool,
-      },
-      { signal: toolsController.signal },
-    )
-
-  let toolsController = new AbortController()
-
-  beforeEach(() => {
-    toolsController = new AbortController()
+  const highlight = (label: string): ThunderboltTool => ({
+    name: 'highlight',
+    description: 'Highlights a row.',
+    execute: () => `highlighted ${label}`,
   })
 
-  afterEach(() => {
-    toolsController.abort()
-  })
-
-  /** Connect and answer the handshake. */
-  const connectedApp = async (): Promise<Connection> => {
-    const pending = connect({ appName: 'Test App', hostOrigin })
+  /** Connect with a `tools` option and answer the handshake. */
+  const connectedWithTools = async (tools: ThunderboltTool[] | (() => ThunderboltTool[])): Promise<Connection> => {
+    const pending = connect({ appName: 'Test App', hostOrigin, tools })
     fromHost({ jsonrpc: '2.0', id: lastRequestId('ui/initialize'), result: {} })
     return track(pending)
   }
 
-  const listTools = async (id: number) => {
-    fromHost({ jsonrpc: '2.0', id, method: 'tools/list', params: {} })
-    await flush()
-    return (posted.find((entry) => entry.id === id)?.result as { tools: Array<Record<string, unknown>> }).tools
-  }
-
-  const callTool = async (id: number, name: string, args: unknown = {}) => {
-    fromHost({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
-    await flush()
-    return posted.find((entry) => entry.id === id)?.result
-  }
-
-  const toolsChangedCount = () => posted.filter((entry) => entry.method === 'ui/notifications/tools-changed').length
-
-  /** Long enough for a coalesced `tools-changed` to go out. */
-  const settleAnnouncements = () => new Promise((resolve) => setTimeout(resolve, toolChangeCoalesceMs + 20))
-
-  it('declares the tools capability whether or not anything is registered yet', async () => {
-    await connectedApp()
+  it('declares the capability when the app passes tools', async () => {
+    await connectedWithTools([highlight('a')])
 
     const handshake = posted.find((entry) => entry.method === 'ui/initialize')
     expect((handshake?.params as { capabilities: { tools: boolean } }).capabilities.tools).toBe(true)
   })
 
-  it('lists registered tools as descriptors only', async () => {
-    await register({ name: 'highlight' }, 'Highlight a row')
-    await connectedApp()
+  it('lists the tools the app passed', async () => {
+    await connectedWithTools([highlight('a')])
 
-    expect(await listTools(20)).toEqual([
-      {
-        name: 'highlight',
-        description: 'Runs highlight.',
-        inputSchema: { type: 'object', properties: {} },
-        annotations: { readOnlyHint: false, title: 'Highlight a row' },
-      },
-    ])
+    fromHost({ jsonrpc: '2.0', id: 20, method: 'tools/list', params: {} })
+    await flush()
+
+    const listed = (posted.find((entry) => entry.id === 20)?.result as { tools: unknown[] }).tools
+    expect(listed).toEqual([{ name: 'highlight', description: 'Highlights a row.' }])
   })
 
-  it('leaves out a tool without natural language properties, as WebMCP does for agents', async () => {
-    await installWebMcp().toolManager.registerTool(
-      { name: 'internal', execute: () => 'ok' },
-      { signal: toolsController.signal },
-    )
-    await connectedApp()
+  it('runs one and answers with its text', async () => {
+    await connectedWithTools([highlight('row-3')])
 
-    expect(await listTools(21)).toEqual([])
-    expect(await callTool(22, 'internal')).toEqual({
-      content: 'The internal tool is not available to Thunderbolt.',
-      isError: true,
-    })
+    fromHost({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'highlight', arguments: {} } })
+    await flush()
+
+    expect(posted.find((entry) => entry.id === 21)?.result).toEqual({ content: 'highlighted row-3' })
   })
 
-  it('runs a tool through executeTool and unwraps a string result', async () => {
-    await register({ name: 'highlight', execute: (input: { row?: string }) => `highlighted ${input.row}` })
-    await connectedApp()
+  /*
+   * The reason the `tools` option is mirrored on every list and call rather than
+   * registered once: a React app rebuilds its tool array each render so the
+   * closures see current state, and a descriptor captured at connect would
+   * invoke against state frozen at mount.
+   */
+  it('invokes against the current array, not the one present at connect', async () => {
+    let label = 'before'
+    await connectedWithTools(() => [highlight(label)])
 
-    expect(await callTool(23, 'highlight', { row: 'row-3' })).toEqual({ content: 'highlighted row-3' })
+    label = 'after'
+    fromHost({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'highlight', arguments: {} } })
+    await flush()
+
+    expect(posted.find((entry) => entry.id === 22)?.result).toEqual({ content: 'highlighted after' })
   })
 
-  it('passes a structured result on as JSON', async () => {
-    await register({ name: 'totals', execute: () => ({ revenue: 12, margin: 0.4 }) })
-    await connectedApp()
+  it('stops listing a tool the app dropped from the array', async () => {
+    let tools = [highlight('a')]
+    await connectedWithTools(() => tools)
 
-    expect(await callTool(24, 'totals')).toEqual({ content: '{"revenue":12,"margin":0.4}' })
+    tools = []
+    fromHost({ jsonrpc: '2.0', id: 23, method: 'tools/list', params: {} })
+    await flush()
+
+    expect((posted.find((entry) => entry.id === 23)?.result as { tools: unknown[] }).tools).toEqual([])
   })
 
   it('reports an unknown tool as an error result rather than silence', async () => {
-    await connectedApp()
+    await connectedWithTools([highlight('a')])
 
-    expect(await callTool(25, 'ghost')).toEqual({ content: 'No tool named "ghost" is registered.', isError: true })
-  })
+    fromHost({ jsonrpc: '2.0', id: 24, method: 'tools/call', params: { name: 'ghost', arguments: {} } })
+    await flush()
 
-  it('reports a throwing tool as failed, without its message, as WebMCP does', async () => {
-    const warn = spyOn(console, 'warn').mockImplementation(() => {})
-    await register({
-      name: 'explode',
-      execute: () => {
-        throw new Error('internal detail')
-      },
-    })
-    await connectedApp()
-
-    expect(await callTool(26, 'explode')).toEqual({
-      content: 'The explode tool threw an error or returned no value.',
-      isError: true,
-    })
-    warn.mockRestore()
-  })
-
-  it('says a registered tool the host would reject is unavailable, not unregistered', async () => {
-    const warn = spyOn(console, 'warn').mockImplementation(() => {})
-    await register({ name: 'orders.list' })
-    await connectedApp()
-
-    const result = (await callTool(28, 'orders.list')) as { content: string; isError: boolean }
-
+    const result = posted.find((entry) => entry.id === 24)?.result as { content: string; isError: boolean }
     expect(result.isError).toBe(true)
-    expect(result.content).toContain('not available to Thunderbolt')
-    expect(result.content).not.toContain('is registered')
-    warn.mockRestore()
+    expect(result.content).toContain('No tool named "ghost"')
   })
 
-  it.each([[null], [[1, 2]], ['text'], [7]])('refuses to run a tool with %p as its arguments', async (args) => {
-    let ran = false
-    await register({
-      name: 'strict',
-      execute: () => {
-        ran = true
-        return 'ok'
+  it("answers with an error result when the app's tool throws", async () => {
+    await connectedWithTools([
+      {
+        name: 'explode',
+        description: 'Always throws.',
+        execute: () => {
+          throw new Error('nope')
+        },
       },
-    })
-    await connectedApp()
+    ])
 
-    expect(await callTool(29, 'strict', args)).toEqual({
-      content: 'The strict tool could not run: arguments must be an object.',
-      isError: true,
-    })
-    expect(ran).toBe(false)
-  })
-
-  it('aborts a running tool and posts no reply when disconnected mid-call', async () => {
-    let seen: AbortSignal | undefined
-    let finish: (value: string) => void = () => {}
-    await register({
-      name: 'slow',
-      execute: (_input: unknown, { signal }: { signal?: AbortSignal }) => {
-        seen = signal
-        return new Promise<string>((resolve) => {
-          finish = resolve
-        })
-      },
-    })
-    const connection = await connectedApp()
-    fromHost({ jsonrpc: '2.0', id: 40, method: 'tools/call', params: { name: 'slow', arguments: {} } })
-    await flush()
-    posted = []
-
-    connection.disconnect()
-    finish('late')
+    fromHost({ jsonrpc: '2.0', id: 25, method: 'tools/call', params: { name: 'explode', arguments: {} } })
     await flush()
 
-    expect(seen?.aborted).toBe(true)
-    expect(posted.find((entry) => entry.id === 40)).toBeUndefined()
+    expect(posted.find((entry) => entry.id === 25)?.result).toEqual({ content: 'nope', isError: true })
   })
 
-  it('gives a tool an empty input object when the host sends none', async () => {
-    const seen: unknown[] = []
-    await register({
-      name: 'inspect',
-      execute: (input: unknown) => {
-        seen.push(input)
-        return 'ok'
-      },
-    })
-    await connectedApp()
-
-    await callTool(27, 'inspect', undefined)
-
-    expect(seen).toEqual([{}])
-  })
-
-  describe('names the host cannot offer', () => {
+  describe('failure containment', () => {
     /*
-     * WebMCP allows dots and 128 characters; a model provider does not, and the
-     * host would drop the tool with a warning in its own console. Filtered and
-     * reported here instead, where the app author can see it.
+     * `registerTool` rejects a descriptor the host would drop. That rejection
+     * used to escape the list handler, which then never posted — so the host
+     * waited out its deadline and lost every *valid* tool too, for the whole
+     * connection.
      */
-    it('lists the other tools and reports the rejected one once', async () => {
-      const warn = spyOn(console, 'warn').mockImplementation(() => {})
-      await register({ name: 'highlight' })
-      await register({ name: 'orders.list' })
-      await connectedApp()
+    it('lists the good tools when one descriptor is invalid', async () => {
+      await connectedWithTools([highlight('a'), { ...highlight('a'), name: 'not.allowed' }])
 
-      expect((await listTools(30)).map((tool) => tool.name)).toEqual(['highlight'])
-      await listTools(31)
+      fromHost({ jsonrpc: '2.0', id: 30, method: 'tools/list', params: {} })
+      await flush()
 
-      const reports = posted.filter((entry) => entry.method === 'ui/notifications/error')
-      expect(reports).toHaveLength(1)
-      expect((reports[0]?.params as { message: string }).message).toContain('orders.list')
-      warn.mockRestore()
+      const listed = (posted.find((entry) => entry.id === 30)?.result as { tools: Array<{ name: string }> }).tools
+      expect(listed.map((tool) => tool.name)).toEqual(['highlight'])
+    })
+
+    it('reports the rejected descriptor rather than dropping it silently', async () => {
+      await connectedWithTools([{ ...highlight('a'), name: 'not.allowed' }])
+
+      fromHost({ jsonrpc: '2.0', id: 31, method: 'tools/list', params: {} })
+      await flush()
+
+      const report = posted.find((entry) => entry.method === 'ui/notifications/error')
+      expect((report?.params as { message: string }).message).toContain('not.allowed')
+    })
+
+    it('still answers tools/call when a sibling descriptor is invalid', async () => {
+      await connectedWithTools([highlight('row-3'), { ...highlight('a'), name: 'not.allowed' }])
+
+      fromHost({ jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'highlight', arguments: {} } })
+      await flush()
+
+      expect(posted.find((entry) => entry.id === 32)?.result).toEqual({ content: 'highlighted row-3' })
+    })
+
+    /** Skipped, not remembered as broken: the app may fix its descriptor. */
+    it('picks up a descriptor that was corrected after being rejected', async () => {
+      let tools: ThunderboltTool[] = [{ ...highlight('a'), name: 'not.allowed' }]
+      await connectedWithTools(() => tools)
+      fromHost({ jsonrpc: '2.0', id: 33, method: 'tools/list', params: {} })
+      await flush()
+
+      tools = [highlight('a')]
+      fromHost({ jsonrpc: '2.0', id: 34, method: 'tools/list', params: {} })
+      await flush()
+
+      const listed = (posted.find((entry) => entry.id === 34)?.result as { tools: Array<{ name: string }> }).tools
+      expect(listed.map((tool) => tool.name)).toEqual(['highlight'])
     })
   })
 
-  describe('tools-changed', () => {
+  describe('syncTools', () => {
     /*
-     * The host lists tools right after the handshake; a tool registered in an
-     * effect lands after that. Without the nudge it is in the page and
-     * invisible to the model.
+     * The option is resolved lazily and nothing observes it, so an app whose
+     * tools appear once data has loaded declared no capability at connect, the
+     * host never asked, and no registry change ever fired to make it ask.
      */
-    it('tells the host to re-list when a tool is registered after the handshake', async () => {
-      await connectedApp()
+    it('announces tools that the option only starts returning later', async () => {
+      let tools: ThunderboltTool[] = []
+      const connection = await connectedWithTools(() => tools)
+      const handshake = posted.find((entry) => entry.method === 'ui/initialize')
+      expect((handshake?.params as { capabilities: { tools: boolean } }).capabilities.tools).toBe(false)
 
-      await register({ name: 'late' })
-      await settleAnnouncements()
+      tools = [highlight('a')]
+      await connection.syncTools()
 
-      expect(toolsChangedCount()).toBe(1)
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(true)
     })
 
-    it('tells the host when a tool is unregistered', async () => {
-      await register({ name: 'leaving' })
-      await connectedApp()
-      await settleAnnouncements()
-      posted = []
+    it('sends nothing when the tools have not moved', async () => {
+      const connection = await connectedWithTools([highlight('a')])
+      // Mirror them once, the way answering a `tools/list` does.
+      fromHost({ jsonrpc: '2.0', id: 35, method: 'tools/list', params: {} })
+      await flush()
 
-      toolsController.abort()
-      await settleAnnouncements()
+      await connection.syncTools()
 
-      expect(toolsChangedCount()).toBe(1)
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(false)
     })
+  })
 
-    it('coalesces a burst of registrations into one notification', async () => {
-      await connectedApp()
+  describe('disconnect', () => {
+    /*
+     * `document.modelContext` outlives the connection — it is the document's,
+     * and reconnecting in the same page is ordinary — so tools left behind had
+     * the host listing a dead bridge's, whose `execute` still closed over the
+     * old connection's `resolveTools`.
+     */
+    it('unregisters the tools it mirrored', async () => {
+      const connection = await connectedWithTools([highlight('a')])
+      fromHost({ jsonrpc: '2.0', id: 36, method: 'tools/list', params: {} })
+      await flush()
+      expect(await installModelContext().modelContext.getTools()).toHaveLength(1)
 
-      for (const name of ['a', 'b', 'c', 'd']) {
-        await register({ name })
-      }
-      await settleAnnouncements()
-
-      expect(toolsChangedCount()).toBe(1)
-    })
-
-    it('sends nothing for registrations before the handshake, which the first list covers', async () => {
-      await register({ name: 'early' })
-      await connectedApp()
-      await settleAnnouncements()
-
-      expect(toolsChangedCount()).toBe(0)
-    })
-
-    it('drops an announcement still queued when disconnected', async () => {
-      const connection = await connectedApp()
-      await register({ name: 'queued' })
       connection.disconnect()
-      posted = []
 
-      await settleAnnouncements()
+      expect(await installModelContext().modelContext.getTools()).toEqual([])
+    })
 
-      expect(posted).toEqual([])
+    it('leaves tools the app registered itself alone', async () => {
+      const connection = await connectedWithTools([])
+      await installModelContext().modelContext.registerTool({
+        name: 'app_owned',
+        description: 'Registered by the app, not mirrored.',
+        execute: () => textResult('done'),
+      })
+
+      connection.disconnect()
+
+      expect((await installModelContext().modelContext.getTools()).map((tool) => tool.name)).toEqual(['app_owned'])
+    })
+  })
+
+  describe('registered through document.modelContext', () => {
+    it('lists a tool the app registered directly', async () => {
+      const connection = await connectedWithTools([])
+      await installModelContext().modelContext.registerTool({
+        name: 'native_style',
+        description: 'Registered the canonical way.',
+        execute: () => textResult('done'),
+      })
+
+      fromHost({ jsonrpc: '2.0', id: 26, method: 'tools/list', params: {} })
+      await flush()
+
+      const listed = (posted.find((entry) => entry.id === 26)?.result as { tools: Array<{ name: string }> }).tools
+      expect(listed.map((tool) => tool.name)).toEqual(['native_style'])
+      expect(connection.hostContext.theme).toBe('light')
+    })
+
+    /*
+     * The whole reason `ui/notifications/tools-changed` exists. The host asks
+     * for tools once, right after the handshake; the canonical way to register
+     * is a call in an effect, which runs after that. Without the nudge the tool
+     * is in the page and invisible to the model, with nothing to say why.
+     */
+    it('tells the host to re-list when a tool appears after the handshake', async () => {
+      await connectedWithTools([])
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(false)
+
+      await installModelContext().modelContext.registerTool({
+        name: 'late',
+        description: 'Registered in an effect.',
+        execute: () => textResult('done'),
+      })
+
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(true)
+    })
+
+    /*
+     * The other order, and it does not fire an event we can hear: the shim
+     * installs at import, so an app can register before `connect()` runs, and
+     * that `toolchange` goes to a registry with no listener attached yet.
+     */
+    it('announces tools that were registered before connect', async () => {
+      await installModelContext().modelContext.registerTool({
+        name: 'early',
+        description: 'Registered at module scope.',
+        execute: () => textResult('done'),
+      })
+
+      await connectedWithTools([])
+      await flush()
+
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(true)
+    })
+
+    /*
+     * Mirroring the `tools` option is itself a registry change, so without the
+     * suppression each `tools/list` would announce a change and the host would
+     * list again — answering that list would announce again, and so on.
+     */
+    it('does not announce the changes its own mirroring makes', async () => {
+      await connectedWithTools([highlight('a')])
+
+      fromHost({ jsonrpc: '2.0', id: 27, method: 'tools/list', params: {} })
+      await flush()
+
+      expect(posted.some((entry) => entry.method === 'ui/notifications/tools-changed')).toBe(false)
     })
 
     it('stops announcing once disconnected', async () => {
-      const connection = await connectedApp()
+      const connection = await connectedWithTools([])
       connection.disconnect()
       posted = []
 
-      await register({ name: 'after_teardown' })
-      await settleAnnouncements()
+      await installModelContext().modelContext.registerTool({
+        name: 'after_teardown',
+        description: 'Nobody is listening.',
+        execute: () => textResult('done'),
+      })
 
       expect(posted).toEqual([])
     })

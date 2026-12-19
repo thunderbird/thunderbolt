@@ -3,91 +3,79 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, test } from './test'
-import { wrapArtifactHtml } from '../src/artifacts/harness'
+import { installArtifactChannel, type ArtifactEvent, type OpenArtifact } from './artifact-channel-fixture'
+import { readFileSync } from 'node:fs'
+import { wrapArtifactHtml as wrapWithDrivers, wrapArtifactPreviewHtml } from '../src/artifacts/harness-protocol'
+
+// Use the exact same fixed driver bytes that Vite supplies through ?raw in the app.
+const driverSource = [
+  new URL('../src/browser/page-driver.js', import.meta.url),
+  new URL('../src/pages/iframe-page-driver.js', import.meta.url),
+]
+  .map((url) => readFileSync(url, 'utf8'))
+  .join('\n')
+const sessionId = 'session-under-test'
+const wrapArtifactHtml = (html: string, nonce: string) => wrapWithDrivers(html, nonce, sessionId, driverSource)
 
 /**
  * Real-browser coverage for the artifact harness — the runtime path happy-dom
- * cannot exercise: actual script execution inside a sandboxed iframe, the
- * ready/error/height postMessage protocol, and the offline CSP truly enforcing
- * in-engine. We drive exactly what the app renders (`wrapArtifactHtml` output in
- * a `sandbox="allow-scripts"` iframe, never `allow-same-origin`) and collect the
- * harness messages the parent would receive.
+ * cannot exercise: actual script execution inside a sandboxed iframe, the ESP
+ * `ui/initialize` handshake and error/size notifications, and the offline CSP
+ * truly enforcing in-engine. We drive exactly what the app renders
+ * (`wrapArtifactHtml` output in a `sandbox="allow-scripts"` iframe, never
+ * `allow-same-origin`) through the production host connection, and collect what
+ * it observes.
  */
-type HarnessMessage = { artifactNonce: string; type: string; height?: number; reason?: string; detail?: string }
+type RequestResult = { status: string; result?: unknown; error?: { code: number; message: string } }
 
-const collectHarnessMessages = (
+const collectEvents = (
   page: import('@playwright/test').Page,
   srcdoc: string,
   nonce: string,
   settleMs = 700,
-): Promise<HarnessMessage[]> =>
+): Promise<ArtifactEvent[]> =>
   page.evaluate(
-    ({ srcdoc, nonce, settleMs }) =>
-      new Promise<HarnessMessage[]>((resolve) => {
-        const messages: HarnessMessage[] = []
-        const iframe = document.createElement('iframe')
-        iframe.setAttribute('sandbox', 'allow-scripts') // must never include allow-same-origin
-        window.addEventListener('message', (event) => {
-          const data = event.data as HarnessMessage | undefined
-          if (event.source === iframe.contentWindow && data && data.artifactNonce === nonce) {
-            messages.push(data)
-          }
+    ({ srcdoc, nonce, sessionId, settleMs }) =>
+      new Promise<ArtifactEvent[]>((resolve) => {
+        const { connection, events } = (Reflect.get(window, 'openArtifact') as OpenArtifact)({
+          srcdoc,
+          nonce,
+          sessionId,
         })
-        iframe.srcdoc = srcdoc
-        document.body.appendChild(iframe)
         // Enough time to load, run the sync path, and surface any async error.
-        setTimeout(() => resolve(messages), settleMs)
+        setTimeout(() => {
+          connection.close()
+          resolve(events)
+        }, settleMs)
       }),
-    { srcdoc, nonce, settleMs },
+    { srcdoc, nonce, sessionId, settleMs },
   )
 
-/**
- * Ask the harness what sits at a point, the way the host does.
- *
- * `document.elementFromPoint` is the whole subject here, so this can only live
- * in a real browser — happy-dom has no layout to hit-test against.
- */
-const askElementAt = (
+/** Exercise the generic request bridge used by native and sandboxed page tools. */
+const requestHarness = (
   page: import('@playwright/test').Page,
   srcdoc: string,
   nonce: string,
-  point: { x: number; y: number },
-): Promise<{ element: { label: string; text: string } | null } | null> =>
+  method: string,
+  params: unknown = {},
+): Promise<{ events: ArtifactEvent[]; outcome: RequestResult }> =>
   page.evaluate(
-    ({ srcdoc, nonce, point }) =>
-      new Promise<{ element: { label: string; text: string } | null } | null>((resolve) => {
-        const iframe = document.createElement('iframe')
-        iframe.setAttribute('sandbox', 'allow-scripts')
-        iframe.style.cssText = 'width:400px;height:400px;border:0'
-        window.addEventListener('message', (event) => {
-          const data = event.data as { artifactNonce?: string; type?: string; result?: unknown } | undefined
-          if (event.source !== iframe.contentWindow || data?.artifactNonce !== nonce) {
-            return
-          }
-          if (data.type === 'artifact-ready') {
-            // Firefox can leave a new iframe at 0x0 until the parent reflows, and this message can land
-            // first, so `elementFromPoint` finds nothing. Reading the frame's box forces the reflow.
-            iframe.getBoundingClientRect()
-            // `'*'` for the same reason the host uses it (see
-            // `sandboxed-html-frame.tsx`): `sandbox="allow-scripts"` without
-            // `allow-same-origin` gives the document an opaque origin, which
-            // never matches a URL-derived targetOrigin. Reproducing the host's
-            // call exactly is the point of this harness.
-            // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration -- opaque sandbox origin; see above
-            iframe.contentWindow?.postMessage(
-              { artifactNonce: nonce, type: 'artifact-request', id: 1, method: 'element/at', params: point },
-              '*',
-            )
-          }
-          if (data.type === 'artifact-reply') {
-            resolve(data.result as { element: { label: string; text: string } | null } | null)
-          }
+    ({ srcdoc, nonce, sessionId, method, params }) =>
+      new Promise<{ events: ArtifactEvent[]; outcome: RequestResult }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('The page did not answer its request')), 2000)
+        const { connection, events, request } = (Reflect.get(window, 'openArtifact') as OpenArtifact)({
+          srcdoc,
+          nonce,
+          sessionId,
+          style: 'width:400px;height:400px;border:0',
         })
-        iframe.srcdoc = srcdoc
-        document.body.appendChild(iframe)
-        setTimeout(() => resolve(null), 2000)
+        void request(method, params).then((outcome) => {
+          clearTimeout(timer)
+          connection.close()
+          resolve({ events, outcome: outcome as RequestResult })
+        })
       }),
-    { srcdoc, nonce, point },
+    { srcdoc, nonce, sessionId, method, params },
   )
 
 test.describe('artifact harness (real browser)', () => {
@@ -96,52 +84,52 @@ test.describe('artifact harness (real browser)', () => {
     const hostUrl = 'https://artifact-host.test/'
     await page.route(hostUrl, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
     await page.goto(hostUrl)
+    await installArtifactChannel(page)
   })
 
-  test('a valid page reports ready and a content height, with no error', async ({ page }) => {
+  test('a valid page completes the handshake and reports a content height, with no error', async ({ page }) => {
     const nonce = 'nonce-valid'
-    const messages = await collectHarnessMessages(
-      page,
-      wrapArtifactHtml('<div style="height:180px">ok</div>', nonce),
-      nonce,
-    )
-    const types = messages.map((m) => m.type)
-    expect(types).toContain('artifact-ready')
-    expect(types).not.toContain('artifact-error')
+    const events = await collectEvents(page, wrapArtifactHtml('<div style="height:180px">ok</div>', nonce), nonce)
+    const types = events.map((e) => e.type)
+    expect(types[0]).toBe('ready')
+    expect(types).not.toContain('error')
     // Chrome can report zero before the first layout; the host consumes the latest height.
-    const height = messages.findLast((m) => m.type === 'artifact-height')
-    expect(height?.height ?? 0).toBeGreaterThan(0)
+    const height = events.findLast((e) => e.type === 'height')
+    expect(height?.type === 'height' ? height.height : 0).toBeGreaterThan(0)
   })
 
   test('an uncaught exception is reported as an error', async ({ page }) => {
     const nonce = 'nonce-throw'
-    const messages = await collectHarnessMessages(
+    const events = await collectEvents(
       page,
       wrapArtifactHtml('<script>throw new Error("boom-xyz")</script>', nonce),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
-    expect(error?.reason).toBe('exception')
-    expect(error?.detail?.trim()).toBeTruthy()
+    const error = events.find((e) => e.type === 'error')
+    expect(error).toMatchObject({ reason: 'exception' })
+    expect(error?.type === 'error' && error.message.trim()).toBeTruthy()
+    // The handshake precedes the error, so the host never drops an early failure.
+    expect(events.map((e) => e.type).indexOf('ready')).toBeLessThan(events.findIndex((e) => e.type === 'error'))
   })
 
   test('an unhandled promise rejection is reported as an error', async ({ page }) => {
     const nonce = 'nonce-reject'
-    const messages = await collectHarnessMessages(
+    const events = await collectEvents(
       page,
       wrapArtifactHtml('<script>Promise.reject(new Error("nope-abc"))</script>', nonce),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
-    expect(error?.reason).toBe('unhandled-rejection')
-    expect(error?.detail ?? '').toContain('nope-abc')
-    expect(error?.detail ?? '').toMatch(/:\d+:\d+/)
-    expect(error?.detail?.match(/nope-abc/g)).toHaveLength(1)
+    const error = events.find((e) => e.type === 'error')
+    expect(error).toMatchObject({ reason: 'unhandled-rejection' })
+    const message = error?.type === 'error' ? error.message : ''
+    expect(message).toContain('nope-abc')
+    expect(message).toMatch(/:\d+:\d+/)
+    expect(message.match(/nope-abc/g)).toHaveLength(1)
   })
 
   test('a rejection keeps its message when the stack has only a location', async ({ page }) => {
     const nonce = 'nonce-reject-location'
-    const messages = await collectHarnessMessages(
+    const events = await collectEvents(
       page,
       wrapArtifactHtml(
         '<script>Promise.reject({ message: "nope-webkit", stack: "at artifact.js:12:34" })</script>',
@@ -149,77 +137,382 @@ test.describe('artifact harness (real browser)', () => {
       ),
       nonce,
     )
-    const error = messages.find((m) => m.type === 'artifact-error')
-    expect(error?.reason).toBe('unhandled-rejection')
-    expect(error?.detail).toContain('nope-webkit')
-    expect(error?.detail).toContain('artifact.js:12:34')
+    const error = events.find((e) => e.type === 'error')
+    expect(error).toMatchObject({ reason: 'unhandled-rejection' })
+    const message = error?.type === 'error' ? error.message : ''
+    expect(message).toContain('nope-webkit')
+    expect(message).toContain('artifact.js:12:34')
   })
 
   test('a blocked/failed subresource does not fail the page (still ready, no error)', async ({ page }) => {
     const nonce = 'nonce-img'
-    const messages = await collectHarnessMessages(
+    const events = await collectEvents(
       page,
       // The external image is blocked by img-src (data:/blob: only); a failed subresource must not fail the page.
       wrapArtifactHtml('<img src="https://example.com/nope.png"><div>ok</div>', nonce),
       nonce,
     )
-    const types = messages.map((m) => m.type)
-    expect(types).toContain('artifact-ready')
-    expect(types).not.toContain('artifact-error')
+    const types = events.map((e) => e.type)
+    expect(types).toContain('ready')
+    expect(types).not.toContain('error')
   })
 
-  /**
-   * The reported bug: element picking worked on a table and a list and almost
-   * nowhere else, because the hit-test only accepted an allowlist of semantic
-   * tags. A to-do list built from divs had two selectable things in it. Anything
-   * under the pointer is pickable now.
-   */
-  test('picks a plain div a semantic-tag allowlist would have missed', async ({ page }) => {
-    const nonce = 'nonce-div'
-    const result = await askElementAt(
+  test('the offline policy holds for a doctype whose quoted identifier contains ">"', async ({ page }) => {
+    // HTML ends a DOCTYPE at its first ">" even inside quotes, so the policy injected after it is a real element.
+    const leaked: string[] = []
+    await page.route('https://leak.test/**', (route) => {
+      leaked.push(route.request().url())
+      return route.fulfill({ contentType: 'image/png', body: '' })
+    })
+    const nonce = 'nonce-doctype'
+    const html =
+      '<!DOCTYPE html PUBLIC "x>y"><html><body><img src="https://leak.test/quoted"><div>ok</div></body></html>'
+    const events = await collectEvents(page, wrapArtifactHtml(html, nonce), nonce)
+    expect(events.map((e) => e.type)).toContain('ready')
+    expect(leaked).toEqual([])
+
+    // The scripts-off streaming preview runs before verification, so it must hold too.
+    await page.evaluate((srcdoc) => {
+      const frame = document.createElement('iframe')
+      frame.setAttribute('sandbox', '')
+      frame.srcdoc = srcdoc
+      document.body.appendChild(frame)
+    }, wrapArtifactPreviewHtml(html))
+    await page.waitForTimeout(700)
+    expect(leaked).toEqual([])
+  })
+
+  test('routes page snapshots through the correlated generic request bridge', async ({ page }) => {
+    const nonce = 'nonce-snapshot'
+    const { events, outcome } = await requestHarness(
       page,
-      wrapArtifactHtml('<div style="position:absolute;top:0;left:0;width:200px;height:60px">Buy milk</div>', nonce),
+      wrapArtifactHtml('<h1>Shopping list</h1><button>Add milk</button>', nonce),
       nonce,
-      { x: 40, y: 20 },
+      'page/snapshot',
     )
-
-    expect(result?.element?.text).toContain('Buy milk')
+    expect(outcome.status).toBe('ok')
+    expect(outcome.result).toMatchObject({
+      text: expect.stringContaining('Shopping list'),
+      elements: expect.arrayContaining([expect.objectContaining({ role: 'button', name: 'Add milk' })]),
+    })
+    expect(events.some((event) => event.type === 'error')).toBe(false)
   })
 
-  /** The semantic walk is still a preference: pointing at a cell means the row,
-   *  so the model gets the whole record rather than one number. */
-  test('still prefers the table row over the cell that was hit', async ({ page }) => {
-    const nonce = 'nonce-row'
-    const result = await askElementAt(
+  test.describe('links', () => {
+    const open = (page: import('@playwright/test').Page, html: string, nonce: string) =>
+      page.evaluate(
+        ({ srcdoc, nonce, sessionId }) => {
+          const { events } = (Reflect.get(window, 'openArtifact') as OpenArtifact)({
+            srcdoc,
+            nonce,
+            sessionId,
+            style: 'width:400px;height:300px;border:0',
+          })
+          Reflect.set(window, 'artifactEvents', events)
+        },
+        { srcdoc: wrapArtifactHtml(html, nonce), nonce, sessionId },
+      )
+    const linkEvents = (page: import('@playwright/test').Page) =>
+      page.evaluate(() => (Reflect.get(window, 'artifactEvents') as ArtifactEvent[]).filter((e) => e.type === 'link'))
+    const pageHtml =
+      '<a id="web" href="https://example.com/a">web</a><a id="file" href="https://example.com/f.zip" download>file</a>' +
+      '<a id="anchor" href="#section">anchor</a><a id="mail" href="mailto:a@example.com">mail</a><h1 id="section">s</h1>'
+
+    test('a click on a web link goes to the host and the frame stays put', async ({ page }) => {
+      await open(page, pageHtml, 'nonce-link')
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click()
+      await expect.poll(() => linkEvents(page)).toEqual([{ type: 'link', url: 'https://example.com/a' }])
+      await expect(frame.locator('#web')).toBeVisible()
+    })
+
+    test('modifier clicks, download links and non-web links are left to the browser', async ({ page }) => {
+      await open(page, pageHtml, 'nonce-skip')
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click({ modifiers: ['Shift'] })
+      await frame.locator('#mail').click()
+      // Last: the sandbox cannot save a file, so the engine may replace the frame's document with it.
+      await frame.locator('#file').click()
+      await page.waitForTimeout(300)
+      expect(await linkEvents(page)).toEqual([])
+    })
+
+    test('links in a scripts-off preview are inert instead of navigating the frame', async ({ page }) => {
+      await page.evaluate((srcdoc) => {
+        const frame = document.createElement('iframe')
+        frame.setAttribute('sandbox', '')
+        frame.style.cssText = 'width:400px;height:300px;border:0'
+        frame.srcdoc = srcdoc
+        document.body.appendChild(frame)
+      }, wrapArtifactPreviewHtml('<a id="web" href="https://example.com/a" style="display:block;height:100px">web</a>'))
+      const frame = page.frameLocator('iframe')
+      await frame.locator('#web').click({ force: true })
+      await page.waitForTimeout(300)
+      await expect(frame.locator('#web')).toBeVisible()
+    })
+  })
+
+  test('answers unknown methods instead of leaving the host request pending', async ({ page }) => {
+    const nonce = 'nonce-unknown'
+    const { events, outcome } = await requestHarness(
       page,
-      wrapArtifactHtml(
-        '<table style="position:absolute;top:0;left:0"><thead><tr><th>Item</th><th>Qty</th></tr></thead>' +
-          '<tbody><tr><td style="width:100px">Milk</td><td>2</td></tr></tbody></table>',
+      wrapArtifactHtml('<p>Page</p>', nonce),
+      nonce,
+      'page/unknown',
+    )
+    expect(outcome).toMatchObject({ status: 'error', error: { code: -32601 } })
+    expect(events.some((event) => event.type === 'error')).toBe(false)
+  })
+
+  test('answers a malformed request with invalidRequest and keeps serving valid ones', async ({ page }) => {
+    const nonce = 'nonce-malformed'
+    // A raw port, to send what the connection never would: a request with an id but no method.
+    const replies = await page.evaluate(
+      ({ srcdoc, nonce, sessionId }) =>
+        new Promise<unknown[]>((resolve, reject) => {
+          const iframe = document.createElement('iframe')
+          iframe.setAttribute('sandbox', 'allow-scripts')
+          const timer = setTimeout(() => reject(new Error('The page did not answer')), 3000)
+          const receive = (event: MessageEvent) => {
+            if (event.source !== iframe.contentWindow || event.data?.artifactNonce !== nonce) {
+              return
+            }
+            window.removeEventListener('message', receive)
+            const port = event.ports[0]
+            const replies: unknown[] = []
+            const envelope = { jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface', sessionId }
+            port.onmessage = ({ data }: MessageEvent) => {
+              // Skip the guest's own requests (its ui/initialize); keep only replies to ours.
+              if (data.method !== undefined || data.id === undefined) {
+                return
+              }
+              replies.push(data)
+              if (data.id === 2) {
+                clearTimeout(timer)
+                port.close()
+                resolve(replies)
+              }
+            }
+            port.postMessage({ ...envelope, id: 1 })
+            port.postMessage({ ...envelope, id: 2, method: 'page/snapshot', params: {} })
+          }
+          window.addEventListener('message', receive)
+          iframe.srcdoc = srcdoc
+          document.body.appendChild(iframe)
+        }),
+      { srcdoc: wrapArtifactHtml('<p>Page</p>', nonce), nonce, sessionId },
+    )
+    // The guest's own ui/initialize request has no answer here (no host), so only these two replies arrive.
+    expect(replies[0]).toMatchObject({ id: 1, error: { code: -32600 } })
+    expect(replies[1]).toMatchObject({ id: 2, result: { text: expect.stringContaining('Page') } })
+  })
+
+  test('ignores a request that names another session', async ({ page }) => {
+    const nonce = 'nonce-session'
+    const result = await page.evaluate(
+      ({ srcdoc, nonce, sessionId }) =>
+        new Promise<{ answered: number[] }>((resolve, reject) => {
+          const iframe = document.createElement('iframe')
+          iframe.setAttribute('sandbox', 'allow-scripts')
+          const timer = setTimeout(() => reject(new Error('The page did not answer')), 3000)
+          const receive = (event: MessageEvent) => {
+            if (event.source !== iframe.contentWindow || event.data?.artifactNonce !== nonce) {
+              return
+            }
+            window.removeEventListener('message', receive)
+            const port = event.ports[0]
+            const answered: number[] = []
+            const envelope = { jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface' }
+            port.onmessage = ({ data }: MessageEvent) => {
+              if (data.method === undefined && typeof data.id === 'number') {
+                answered.push(data.id)
+              }
+              if (data.id === 3) {
+                clearTimeout(timer)
+                port.close()
+                resolve({ answered })
+              }
+            }
+            port.postMessage({ ...envelope, sessionId: 'previous-document', id: 2, method: 'page/snapshot' })
+            port.postMessage({ ...envelope, sessionId, id: 3, method: 'page/snapshot' })
+          }
+          window.addEventListener('message', receive)
+          iframe.srcdoc = srcdoc
+          document.body.appendChild(iframe)
+        }),
+      { srcdoc: wrapArtifactHtml('<p>Page</p>', nonce), nonce, sessionId },
+    )
+    expect(result.answered).toEqual([3])
+  })
+
+  test('self-navigation revokes the channel before a replacement document can receive agent input or forge replies', async ({
+    page,
+  }) => {
+    const nonce = 'navigation-document'
+    const navigationUrl = 'https://artifact-replacement.test/page'
+    const pendingImage = Promise.withResolvers<void>()
+    await page.route('https://artifact-replacement.test/slow.png', async (route) => {
+      await pendingImage.promise
+      await route.abort()
+    })
+    await page.route(navigationUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<script>
+        const received = [];
+        window.addEventListener('message', (event) => received.push(event.data));
+        parent.postMessage({ type: 'replacement-ready' }, '*');
+        // Even knowing the old nonce and session cannot replace its document-bound port.
+        const duplicate = new MessageChannel();
+        parent.postMessage({ type: 'artifact-connect', artifactNonce: '${nonce}' }, '*', [duplicate.port2]);
+        duplicate.port1.postMessage({ jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface', sessionId: '${sessionId}', id: 7, result: 'forged' });
+        parent.postMessage({ jsonrpc: '2.0', protocol: 'thunderbolt-embedded-surface', sessionId: '${sessionId}', id: 1, result: 'forged' }, '*');
+        setTimeout(() => parent.postMessage({ type: 'replacement-result', received, loaded: document.readyState === 'complete' }, '*'), 100);
+      </script><img src="https://artifact-replacement.test/slow.png">`,
+      }),
+    )
+    const srcdoc = wrapArtifactHtml(
+      `<script>
+      window.__artifactHandlers['test/navigate'] = () => {
+        setTimeout(() => { location.href = '${navigationUrl}' }, 0);
+        return true;
+      };
+    </script>`,
+      nonce,
+    )
+    try {
+      const result = await page.evaluate(
+        ({ srcdoc, nonce, sessionId }) =>
+          new Promise<{
+            received: unknown[]
+            loaded: boolean
+            closed: number
+            refused: boolean
+            inputStatus: string
+          }>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Replacement document did not report its result')), 5000)
+            const { frame, connection, request } = (Reflect.get(window, 'openArtifact') as OpenArtifact)({
+              srcdoc,
+              nonce,
+              sessionId,
+            })
+            let closed = 0
+            let inputStatus = 'unsent'
+            connection.closed.addEventListener('abort', () => {
+              closed++
+            })
+            void request('test/navigate')
+            const receive = async (event: MessageEvent) => {
+              if (event.source !== frame.contentWindow) {
+                return
+              }
+              if (event.data?.type === 'replacement-ready') {
+                // Whether the unload signal precedes this window message or follows it, the input must
+                // never be answered by the replacement: it settles as closed, or never reaches a port.
+                const outcome = await request('page/action', { type: 'type', text: 'private-input' }).catch(() => ({
+                  status: 'threw',
+                }))
+                inputStatus = outcome.status
+              }
+              if (event.data?.type === 'replacement-result') {
+                clearTimeout(timer)
+                window.removeEventListener('message', receive)
+                const refused = connection.closed.aborted
+                  ? await request('page/snapshot').then((outcome) => outcome.status === 'closed')
+                  : false
+                connection.close()
+                resolve({ ...event.data, closed, refused, inputStatus })
+              }
+            }
+            window.addEventListener('message', receive)
+          }),
+        { srcdoc, nonce, sessionId },
+      )
+      expect(result.received).toEqual([])
+      expect(result.loaded).toBe(false)
+      expect(result.closed).toBe(1)
+      expect(result.refused).toBe(true)
+      // Never `ok`: a forged or replacement reply would settle it that way.
+      expect(['closed', 'threw', 'unsent']).toContain(result.inputStatus)
+    } finally {
+      pendingImage.resolve()
+    }
+  })
+
+  test('queues the handshake and early errors until the host starts the transferred port', async ({ page }) => {
+    const nonce = 'delayed-port-start'
+    const srcdoc = wrapArtifactHtml('<script>throw new Error("early failure")</script>', nonce)
+    const methods = await page.evaluate(
+      ({ srcdoc, nonce }) =>
+        new Promise<string[]>((resolve, reject) => {
+          const iframe = document.createElement('iframe')
+          iframe.sandbox.add('allow-scripts')
+          const timer = setTimeout(() => reject(new Error('The queued messages were lost')), 3000)
+          const receive = (event: MessageEvent) => {
+            if (
+              event.source !== iframe.contentWindow ||
+              event.data?.artifactNonce !== nonce ||
+              event.data?.type !== 'artifact-connect'
+            ) {
+              return
+            }
+            window.removeEventListener('message', receive)
+            const port = event.ports[0]
+            const methods: string[] = []
+            setTimeout(() => {
+              port.onmessage = ({ data }: MessageEvent) => {
+                methods.push(data.method)
+                if (methods.includes('ui/initialize') && methods.includes('ui/notifications/error')) {
+                  clearTimeout(timer)
+                  port.close()
+                  resolve(methods)
+                }
+              }
+            }, 100)
+          }
+          window.addEventListener('message', receive)
+          iframe.srcdoc = srcdoc
+          document.body.append(iframe)
+        }),
+      { srcdoc, nonce },
+    )
+    // Port order is preserved, so the handshake is always first.
+    expect(methods[0]).toBe('ui/initialize')
+    expect(methods).toContain('ui/notifications/error')
+  })
+
+  for (const failure of ['throw new Error("handler failed")', 'return Promise.reject(new Error("handler failed"))']) {
+    test(`reports handler failures and settles its request: ${failure}`, async ({ page }) => {
+      const nonce = 'nonce-handler-failure'
+      const { events, outcome } = await requestHarness(
+        page,
+        wrapArtifactHtml(`<script>window.__artifactHandlers['test/fail'] = function () { ${failure} }</script>`, nonce),
         nonce,
-      ),
-      nonce,
-      { x: 20, y: 30 },
-    )
+        'test/fail',
+      )
+      expect(events.find((event) => event.type === 'error')).toMatchObject({
+        reason: 'handler',
+        message: 'handler failed',
+      })
+      expect(outcome).toMatchObject({ status: 'error', error: { code: -32603, message: 'handler failed' } })
+    })
+  }
 
-    expect(result?.element?.text).toContain('Item: Milk')
-    expect(result?.element?.text).toContain('Qty: 2')
-  })
-
-  /** An outline around the whole page names nothing useful, and there is no
-   *  smaller thing to fall back to. */
-  test('reports nothing for the page background', async ({ page }) => {
-    const nonce = 'nonce-bg'
-    const result = await askElementAt(
-      page,
-      wrapArtifactHtml('<div style="position:absolute;top:0;left:0;width:10px;height:10px">x</div>', nonce),
-      nonce,
-      { x: 300, y: 300 },
-    )
-
-    // `result` first: `askElementAt` resolves null on its own timeout, so
-    // `result?.element` alone passed identically when the iframe never loaded,
-    // never handshaked, or never registered the handler.
-    expect(result).not.toBeNull()
-    expect(result?.element).toBeNull()
+  test('updates content height when the page grows and shrinks without publishing unused DOM context', async ({
+    page,
+  }) => {
+    const nonce = 'nonce-resize'
+    const html = `<!doctype html><html><head><style>body{margin:0}</style></head><body>
+      <div id="content" style="height:40px">Initial content</div>
+      <script>
+        setTimeout(() => { document.getElementById('content').style.height = '400px' }, 100);
+        setTimeout(() => { document.getElementById('content').style.height = '70px' }, 300);
+      </script>
+    </body></html>`
+    const events = await collectEvents(page, wrapArtifactHtml(html, nonce), nonce)
+    const heights = events.flatMap((event) => (event.type === 'height' ? [event.height] : []))
+    expect(Math.max(...heights)).toBeGreaterThanOrEqual(400)
+    expect(heights.at(-1)).toBe(70)
+    expect([...new Set(events.map((event) => event.type))].sort()).toEqual(['height', 'ready'])
   })
 })

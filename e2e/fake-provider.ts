@@ -35,6 +35,9 @@ import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt } from './streaming-fixture'
 
 export const fakeProviderReply = 'Hello from the fake provider, one word at a time.'
+export const browserBannerPrompt = 'Exercise the native browser banner at '
+export const browserBannerThinking = 'Browser tools finished; checking the page.'
+export const browserBannerReply = `${browserBannerThinking} Browser banner test complete.`
 
 /**
  * Starts the line the fake logs, followed by an ISO time, for a request it does not implement. The QA replay reads it
@@ -79,14 +82,24 @@ const joinText = (parts: TextPart[]) =>
     .join('\n')
 const textSchema = z.union([z.string(), z.array(textPartSchema).transform(joinText)])
 // Each message is reduced to its text, the tool it calls, and, for a `tool_result` turn, the result's text.
+type ToolResult = { tool_use_id?: string; content?: string }
 const contentSchema = z.union([
-  z.string().transform((text) => ({ text, toolCall: undefined, toolResult: undefined })),
   z
-    .array(textPartSchema.extend({ name: z.string().optional(), content: textSchema.optional() }))
+    .string()
+    .transform((text) => ({ text, toolCall: undefined, toolResult: undefined, toolResults: [] as ToolResult[] })),
+  z
+    .array(
+      textPartSchema.extend({
+        name: z.string().optional(),
+        tool_use_id: z.string().optional(),
+        content: textSchema.optional(),
+      }),
+    )
     .transform((parts) => ({
       text: joinText(parts),
       toolCall: parts.find((part) => part.type === 'tool_use')?.name,
       toolResult: parts.find((part) => part.type === 'tool_result')?.content,
+      toolResults: parts.filter((part) => part.type === 'tool_result'),
     })),
 ])
 const requestSchema = z.object({
@@ -150,6 +163,31 @@ const streamReply = async (
   return true
 }
 
+type ScriptedToolCall = { id?: string; name: string; input: Record<string, JSONValue> }
+
+/** Opt in only the latest human prompt and only allow local fixture URLs. */
+const browserBannerStep = ({ messages }: FakeRequest): ScriptedToolCall | 'done' | null => {
+  const promptIndex = messages.findLastIndex((message) => message.role === 'user' && message.content.text)
+  const text = messages[promptIndex]?.content.text ?? ''
+  if (!text.startsWith(browserBannerPrompt)) {
+    return null
+  }
+  const url = URL.parse(text.slice(browserBannerPrompt.length).trim())
+  if (!url || url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    return null
+  }
+  const results = messages.slice(promptIndex + 1).flatMap((message) => message.content.toolResults)
+  const opened = results.find((part) => part.tool_use_id === 'browser-banner-open')
+  if (!opened) {
+    return { id: 'browser-banner-open', name: 'browser_tabs', input: { action: 'open', url: url.href } }
+  }
+  if (results.some((part) => part.tool_use_id === 'browser-banner-snapshot')) {
+    return 'done'
+  }
+  const { tab } = z.object({ tab: z.object({ id: z.string() }) }).parse(JSON.parse(opened.content ?? ''))
+  return { id: 'browser-banner-snapshot', name: 'browser_snapshot', input: { tabId: tab.id } }
+}
+
 const emailResultSchema = z.object({ body_text: z.string() })
 
 /**
@@ -177,10 +215,16 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
  * workbook script does the same with Excelize.
  * The Office edits do the same with the attached document, deck or workbook as the script's input. The turn's text also
  * carries the attachment, so an edit prompt is matched anywhere in that text.
+ * The browser banner script opens a local page in a browser tab, then snapshots it, then replies (see
+ * {@link browserBannerStep}).
  * The Office skill scripts load the Excel skill first; one then replies, the other builds the workbook once the skill's
  * body has arrived.
  */
-const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
+const scriptedToolCall = (request: FakeRequest): ScriptedToolCall | null => {
+  const banner = browserBannerStep(request)
+  if (banner) {
+    return banner === 'done' ? null : banner
+  }
   const text = lastUserContent(request)?.text
   // Gmail is an MCP connection, whose tools stay inactive until `load_tools` names them.
   if (text === miniAppTransferPrompt) {
@@ -402,7 +446,7 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
         index: 0,
         content_block: {
           type: 'tool_use',
-          id: `toolu_${crypto.randomUUID()}`,
+          id: toolCall.id ?? `toolu_${crypto.randomUUID()}`,
           name: toolCall.name,
           input: {},
           caller: { type: 'direct' },
@@ -424,7 +468,20 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
       return
     }
     writeEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } })
-    const finished = await streamReply(res, planFor(lastUserContent(request)?.text, request.system), (text) =>
+    const banner = browserBannerStep(request) === 'done'
+    if (banner) {
+      writeEvent({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: `${browserBannerThinking} ` },
+      })
+      // This gap is deliberately after both native tools return, when a per-call banner disappears.
+      await setTimeout(options.delayMs ?? 3000)
+    }
+    const plan = banner
+      ? { reply: 'Browser banner test complete.', delayMs: options.delayMs ?? 150, cut: false }
+      : planFor(lastUserContent(request)?.text, request.system)
+    const finished = await streamReply(res, plan, (text) =>
       writeEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
     )
     if (!finished) {

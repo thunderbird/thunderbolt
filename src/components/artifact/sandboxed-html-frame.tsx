@@ -2,28 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import {
-  artifactRequest,
-  artifactElementAtSchema,
-  artifactElementAtMethod,
-  formatHarnessError,
-  parseHarnessMessage,
-  wrapArtifactHtml,
-  wrapArtifactPreviewHtml,
-  type ArtifactContext,
-  type ArtifactTextSelection,
-} from '@/artifacts/harness'
-import { createPendingRequests, elementAtTimeoutMs } from '@/components/embedded'
-import type { SurfaceHighlightedElement } from '@/components/embedded'
+import { createArtifactConnection, requestArtifactPage } from '@/artifacts/connection'
+import { clampArtifactHeight } from '@/artifacts/constants'
+import { formatHarnessError, wrapArtifactHtml, wrapArtifactPreviewHtml } from '@/artifacts/harness'
+import { getArtifactHostContext } from '@/artifacts/host-context'
 
 import { cn } from '@/lib/utils'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-/** Height used before the page reports its own, and the floor/ceiling for the reported height. */
+/** Height used before the page reports its own. */
 const defaultAutoHeightPx = 400
-const minAutoHeightPx = 60
-// Ceiling so a page (which knows its own nonce) can't report a huge height and blow out the transcript.
-const maxAutoHeightPx = 20_000
 
 export type SandboxedHtmlFrameProps = {
   /** Complete, self-contained HTML document to render. */
@@ -43,32 +31,14 @@ export type SandboxedHtmlFrameProps = {
    * inside a fixed frame (which would trap the page scroll). Needs `allowScripts`.
    */
   autoHeight?: boolean
-  /** Fired once the page has loaded and run its initial synchronous script. */
+  /** Fired once the page has completed the ESP handshake and loaded (its first size report). */
   onReady?: () => void
+  onHeightChange?: (height: number) => void
+  /** The user clicked a web link; the sandbox cannot follow it, so the host decides where it opens. */
+  onOpenLink?: (url: string) => void
+  onRequestReady?: (request: ((method: string, params: unknown) => Promise<unknown>) | null) => void
   /** Fired if the page reports a runtime error (including after load, during use). */
   onError?: (error: string) => void
-  /**
-   * Fired when the user highlights text inside the artifact, and again with null
-   * when they clear it. Reported by the page because the host cannot read a
-   * selection inside a frame it shares no origin with.
-   */
-  onSelectionChange?: (selection: ArtifactTextSelection | null) => void
-  /**
-   * Receives a resolver for element picking: hand it a point in the artifact's
-   * own viewport coordinates and it answers with the element under it, or null
-   * over padding and background.
-   *
-   * Passed out rather than exposed on a ref because the nonce and the frame
-   * element are both private to this component, and the caller only ever needs
-   * the one question.
-   */
-  onQueryReady?: (query: (point: { x: number; y: number }) => Promise<SurfaceHighlightedElement | null>) => void
-  /**
-   * What the page currently shows, derived by the harness and re-sent when the
-   * page changes — so an artifact the user has interacted with reports what it
-   * looks like now, not what it looked like at load.
-   */
-  onContextChange?: (context: ArtifactContext) => void
 }
 
 /**
@@ -86,26 +56,30 @@ export const SandboxedHtmlFrame = ({
   allowScripts = true,
   autoHeight = false,
   onReady,
+  onHeightChange,
+  onRequestReady,
   onError,
-  onSelectionChange,
-  onQueryReady,
-  onContextChange,
+  onOpenLink,
 }: SandboxedHtmlFrameProps) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
-  // One nonce per mounted frame; correlates the harness's messages with this iframe. useState (not
-  // useMemo) so it's a real stability guarantee — React may drop a useMemo cache and recompute,
-  // which would regenerate the nonce, silently reload the iframe, and re-key the message listener.
-  const [nonce] = useState(() => crypto.randomUUID())
+  // WindowProxy identity survives iframe navigation. Rotate the nonce and the ESP session id with each
+  // document so queued messages from its predecessor cannot initialize this one.
+  const newDocument = () => ({ html, allowScripts, nonce: crypto.randomUUID(), sessionId: crypto.randomUUID() })
+  const [renderedDocument, setDocument] = useState(newDocument)
+  if (renderedDocument.html !== html || renderedDocument.allowScripts !== allowScripts) {
+    setDocument(newDocument())
+  }
+  const { nonce, sessionId } = renderedDocument
   // Scripts on: wrap with the harness. Scripts off (streaming preview): still inject the
   // offline CSP so the preview can't beacon out via a subresource before verification.
   const srcDoc = useMemo(
-    () => (allowScripts ? wrapArtifactHtml(html, nonce) : wrapArtifactPreviewHtml(html)),
-    [html, nonce, allowScripts],
+    () => (allowScripts ? wrapArtifactHtml(html, nonce, sessionId) : wrapArtifactPreviewHtml(html)),
+    [html, nonce, sessionId, allowScripts],
   )
   const [contentHeight, setContentHeight] = useState<number | null>(null)
   // Reset the measured height at each reload boundary (new document): without this a
   // streaming→active swap or a document change keeps the previous artifact's height until a fresh
-  // `artifact-height` arrives, leaving dead space or clipping. Adjusting state during render (per
+  // `ui/notifications/size-changed` arrives, leaving dead space or clipping. Adjusting state during render (per
   // the React docs' "storing information from previous renders") beats an effect for a pure reset.
   const lastSrcDocRef = useRef(srcDoc)
   if (lastSrcDocRef.current !== srcDoc) {
@@ -115,96 +89,47 @@ export const SandboxedHtmlFrame = ({
 
   // Keep the latest callbacks in refs so the message subscription is set up once
   // per document, not re-subscribed on every parent render.
+  const heightCallback = useRef(onHeightChange)
+  heightCallback.current = onHeightChange
+  const requestCallback = useRef(onRequestReady)
+  requestCallback.current = onRequestReady
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
   const onErrorRef = useRef(onError)
   onErrorRef.current = onError
-  const onSelectionChangeRef = useRef(onSelectionChange)
-  onSelectionChangeRef.current = onSelectionChange
-  const onContextChangeRef = useRef(onContextChange)
-  onContextChangeRef.current = onContextChange
+  const onOpenLinkRef = useRef(onOpenLink)
+  onOpenLinkRef.current = onOpenLink
 
-  /**
-   * Hand the caller an element-at resolver, once per document.
-   *
-   * Re-issued at each document boundary, so a resolver captured before a reload
-   * cannot be answered by the new document — the outstanding query is aborted
-   * and resolves empty instead of pointing at the previous artifact's DOM.
-   *
-   * The nonce alone could not do this: it comes from `useState` and is stable
-   * for the component's lifetime, while `srcDoc` recomputes when the HTML
-   * changes. The boundary is `srcDoc`.
-   */
-  const onQueryReadyRef = useRef(onQueryReady)
-  onQueryReadyRef.current = onQueryReady
-  // One registry per frame, shared with the message handler below so replies
-  // route through a single listener rather than one per request.
-  const [pending] = useState(() => createPendingRequests())
-  useEffect(() => {
-    onQueryReadyRef.current?.(async (point) => {
-      const frame = iframeRef.current?.contentWindow
-      if (!frame) {
-        return null
-      }
-      const result = await pending.issue(
-        // `'*'` is the only targetOrigin that can reach this frame, not a
-        // shortcut: `sandbox="allow-scripts"` without `allow-same-origin` gives
-        // the document an **opaque** origin, and an opaque origin never matches
-        // a URL-derived targetOrigin — naming one would silently drop every
-        // message. (The Mini App bridge, whose frames load from a real origin,
-        // does pin `app.origin`; the difference is the sandbox, not the care.)
-        // What travels is a viewport coordinate and the per-mount nonce the
-        // document was rendered with and already knows.
-        // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration -- opaque sandbox origin; see above
-        (id) => frame.postMessage(artifactRequest(nonce, id, artifactElementAtMethod, point), '*'),
-        elementAtTimeoutMs,
-      )
-      // Parsed rather than cast: a page answering with `{}` would otherwise
-      // render `undefined` into an outline. Anything unexpected resolves null,
-      // which reads as "nothing here" — the routine answer over padding.
-      const parsed = artifactElementAtSchema.safeParse(result)
-      return parsed.success ? parsed.data.element : null
-    })
-  }, [nonce, srcDoc, pending])
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      const data = parseHarnessMessage(event, iframeRef.current?.contentWindow ?? null, nonce)
-      if (!data) {
-        return
-      }
-      if (data.type === 'artifact-ready') {
-        onReadyRef.current?.()
-      }
-      if (data.type === 'artifact-error') {
-        onErrorRef.current?.(formatHarnessError(data))
-      }
-      if (data.type === 'artifact-selection') {
-        onSelectionChangeRef.current?.(data.selection)
-      }
-      if (data.type === 'artifact-context') {
-        onContextChangeRef.current?.(data.context)
-      }
-      if (data.type === 'artifact-reply') {
-        pending.settle(data.id, data.result)
-      }
-      if (data.type === 'artifact-height' && Number.isFinite(data.height)) {
-        const next = Math.min(maxAutoHeightPx, Math.max(minAutoHeightPx, Math.round(data.height)))
+  // The first srcdoc script bootstraps its channel before load. Subscribe during
+  // commit, before the browser can run that script, rather than in a passive effect.
+  useLayoutEffect(() => {
+    // The handshake happens before the page runs, so a handle offered at that point could observe a
+    // half-parsed document. The first size report follows `load` (and only counts after the handshake),
+    // so that is when requests open.
+    let loaded = false
+    const connection = createArtifactConnection({
+      getFrameWindow: () => iframeRef.current?.contentWindow ?? null,
+      nonce,
+      sessionId,
+      hostContext: getArtifactHostContext(),
+      onRuntimeError: (error) => onErrorRef.current?.(formatHarnessError(error)),
+      onOpenLink: (url) => onOpenLinkRef.current?.(url),
+      onSizeChanged: (height) => {
+        const next = clampArtifactHeight(height)
+        heightCallback.current?.(next)
         // Ignore sub-pixel jitter so a self-measuring page can't oscillate.
         setContentHeight((prev) => (prev !== null && Math.abs(prev - next) <= 1 ? prev : next))
-      }
-    }
-    window.addEventListener('message', handleMessage)
-    return () => {
-      window.removeEventListener('message', handleMessage)
-      // A caller awaiting an answer when the document reloads gets an empty one
-      // rather than a promise that never settles. `srcDoc` is a dependency for
-      // exactly that reason: the nonce is stable for the component's lifetime, so
-      // keying only on it meant a reload never re-ran this and a query issued
-      // against the old document sat until its timeout.
-      pending.abortAll()
-    }
-  }, [nonce, srcDoc, pending])
+        if (!loaded) {
+          loaded = true
+          requestCallback.current?.((method, params) => requestArtifactPage(connection, method, params))
+          onReadyRef.current?.()
+        }
+      },
+    })
+    // Closing settles every outstanding request as "no answer" and revokes the retained handle.
+    connection.closed.addEventListener('abort', () => requestCallback.current?.(null))
+    return connection.close
+  }, [nonce, sessionId, srcDoc])
 
   return (
     <iframe

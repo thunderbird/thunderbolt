@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-fs"
+description = "Enables the agent_fs command without any pre-configured scope."
+commands.allow = ["agent_fs"]
+
+[[permission]]
+identifier = "deny-agent-fs"
+description = "Denies the agent_fs command without any pre-configured scope."
+commands.deny = ["agent_fs"]

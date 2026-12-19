@@ -229,10 +229,10 @@ dev-ios:
 
 # Tauri Android dev. Re-runs init with the dev config first so the package paths match
 # the .dev identifier (the chart's gen/android is committed for the prod identifier).
+# The script carries the hand-maintained native sources into the fresh scaffold.
 dev-android-init:
 	@echo "$(BLUE)→ Re-initializing Android project for dev identifier...$(NC)"
-	@rm -rf src-tauri/gen/android
-	@bun tauri android init --config src-tauri/tauri.dev.conf.json
+	@./scripts/android-dev-init.sh
 
 dev-android: dev-android-init
 	@echo "$(BLUE)→ Starting backend + Tauri Android dev...$(NC)"

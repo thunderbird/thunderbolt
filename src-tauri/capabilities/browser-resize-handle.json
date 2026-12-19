@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "browser-resize-handle",
+  "description": "The browser resize grip is a bundled page in its own child webview. It may only report drag gestures; every other app command stays with main.",
+  "webviews": ["browser-resize-handle"],
+  "platforms": ["macOS", "windows", "linux"],
+  "permissions": ["allow-browser-resize-drag"]
+}

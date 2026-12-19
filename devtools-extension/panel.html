@@ -1,0 +1,39 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header>
+      <button id="clear">Clear</button>
+      <button id="pause">Pause</button>
+      <input id="filter" type="search" placeholder="Filter by method, id or text" />
+      <span id="count"></span>
+    </header>
+    <main>
+      <div id="list">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th></th>
+              <th>Session</th>
+              <th>Kind</th>
+              <th>Method / result</th>
+              <th>Id</th>
+              <th>Took</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <pre id="detail">Select a message.</pre>
+    </main>
+    <script src="panel.js"></script>
+  </body>
+</html>

@@ -7,7 +7,9 @@ import { SidebarProvider, useSidebar } from '@/components/ui/sidebar'
 import { CreateItemProvider } from '@/components/create-item/context'
 import { useSettings } from '@/hooks/use-settings'
 import { SearchPaletteProvider } from '@/search/search-palette-context'
+import { AppContentOverlayProvider } from '@/components/app-content-overlay'
 import SidebarComponent from '@/layout/sidebar'
+import { ContentViewLayout } from '@/layout/content-view-layout'
 import { Outlet, useLocation } from 'react-router'
 import './index.css'
 
@@ -26,7 +28,9 @@ const LayoutContent = () => {
         sidebar={<SidebarComponent />}
       >
         <div className="h-full min-w-0 flex-1 overflow-hidden">
-          <Outlet />
+          <ContentViewLayout>
+            <Outlet />
+          </ContentViewLayout>
         </div>
       </MobileSidebar>
     </CreateItemProvider>
@@ -48,9 +52,11 @@ const Layout = ({ initialSidebarOpen }: { initialSidebarOpen: boolean }) => {
       {/* Inside the SidebarProvider so the palette's "Toggle sidebar" command can
           call the real `useSidebar().toggleSidebar()` (mobile drawer + desktop
           collapse). The palette's only opener lives in this sidebar too. */}
-      <SearchPaletteProvider>
-        <LayoutContent />
-      </SearchPaletteProvider>
+      <AppContentOverlayProvider>
+        <SearchPaletteProvider>
+          <LayoutContent />
+        </SearchPaletteProvider>
+      </AppContentOverlayProvider>
     </SidebarProvider>
   )
 }

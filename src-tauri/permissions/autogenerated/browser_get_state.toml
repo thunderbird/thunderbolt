@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-get-state"
+description = "Enables the browser_get_state command without any pre-configured scope."
+commands.allow = ["browser_get_state"]
+
+[[permission]]
+identifier = "deny-browser-get-state"
+description = "Denies the browser_get_state command without any pre-configured scope."
+commands.deny = ["browser_get_state"]

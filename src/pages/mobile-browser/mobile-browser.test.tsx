@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { PropsWithChildren } from 'react'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { browserController } from '@/browser/browser-controller'
+import { browserController, type AgentStep } from '@/browser/browser-controller'
 import { useChatStore } from '@/chats/chat-store'
 import { DatabaseProvider } from '@/contexts/database-context'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -250,7 +250,7 @@ describe('agent browsing', () => {
     const finish = browserController.startAgentTurn('mobile-banner')
     const agent = browserController.forAgentTurn('mobile-banner')
     return {
-      claim: () => agent.claimPage(id),
+      claim: (step?: AgentStep) => agent.claimPage(id, undefined, step),
       end: () => {
         finish()
         unregister()
@@ -285,6 +285,42 @@ describe('agent browsing', () => {
         fireEvent.click(within(paused).getByRole('button', { name: 'Resume' }))
       })
       expect(container.querySelector('[data-mobile-browser-banner]')).toBeNull()
+    } finally {
+      agent.end()
+    }
+  })
+
+  it('says what the agent is doing, and falls back to the page title when it has not said', async () => {
+    const id = openSite()
+    const { container } = mount()
+    const agent = driveWithAgent(id)
+    const detail = () => container.querySelector<HTMLElement>('[data-mobile-browser-banner]')!
+    try {
+      await act(async () => {
+        agent.claim({ kind: 'read' })
+      })
+      expect(detail()).toHaveTextContent('Reading the page')
+      expect(detail()).not.toHaveTextContent('Why the ocean looks blue')
+      await act(async () => {
+        agent.claim({ kind: 'open', host: 'example.com' })
+      })
+      expect(detail()).toHaveTextContent('Opening example.com')
+      await act(async () => {
+        agent.claim({ kind: 'open' })
+      })
+      expect(detail()).toHaveTextContent('Opening a page')
+      await act(async () => {
+        agent.claim({ kind: 'navigate' })
+      })
+      expect(detail()).toHaveTextContent('Navigating the page')
+      await act(async () => {
+        agent.claim({ kind: 'act' })
+      })
+      expect(detail()).toHaveTextContent('Interacting with the page')
+      await act(async () => {
+        agent.claim()
+      })
+      expect(detail()).toHaveTextContent('Why the ocean looks blue')
     } finally {
       agent.end()
     }

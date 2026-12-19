@@ -1245,6 +1245,10 @@ msgstr "Agent environment"
 msgid "Agent is browsing"
 msgstr "Agent is browsing"
 
+#: src/pages/page-labels.ts
+msgid "Agent is reading"
+msgstr "Agent is reading"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr "Agent is using this tab"
@@ -1935,6 +1939,10 @@ msgstr "Built-in models can't be edited or removed"
 #: src/skills/skill-detail.tsx
 msgid "Built-in skill · Read-only"
 msgstr "Built-in skill · Read-only"
+
+#: src/pages/page-labels.ts
+msgid "Button"
+msgstr "Button"
 
 #: admin/components/audit-event-list.tsx
 #~ msgid "by <0/>"
@@ -4669,6 +4677,10 @@ msgstr "Editing {fileName}…"
 msgid "Editing…"
 msgstr "Editing…"
 
+#: src/pages/page-labels.ts
+msgid "Element"
+msgstr "Element"
+
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: src/account-entry/account-entry-content.tsx
@@ -5189,6 +5201,10 @@ msgstr "Failed to update the model."
 msgid "Failure"
 msgstr "Failure"
 
+#: src/pages/page-labels.ts
+msgid "Field"
+msgstr "Field"
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "File"
 msgstr "File"
@@ -5505,6 +5521,10 @@ msgstr "Having a problem with this chat?"
 msgid "Haystack pipelines stop."
 msgstr "Haystack pipelines stop."
 
+#: src/pages/page-labels.ts
+msgid "Heading"
+msgstr "Heading"
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr "Heavy freezing rain"
@@ -5676,6 +5696,10 @@ msgstr "If you have access, we've sent an 8-digit code to <0>{email}</0>"
 msgid "If you received a code to log in, enter it here:"
 msgstr "If you received a code to log in, enter it here:"
 
+#: src/pages/page-labels.ts
+msgid "Image"
+msgstr "Image"
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
 msgstr "Image retained"
@@ -5841,6 +5865,10 @@ msgstr "Integration"
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "Integrations"
 #~ msgstr "Integrations"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Interacting with the page"
+msgstr "Interacting with the page"
 
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
@@ -6276,6 +6304,10 @@ msgstr "Light mode"
 msgid "Line chart"
 msgstr "Line chart"
 
+#: src/pages/page-labels.ts
+msgid "Link"
+msgstr "Link"
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Link {incoming} to {existing}?"
 msgstr "Link {incoming} to {existing}?"
@@ -6311,6 +6343,14 @@ msgstr "Linking"
 #: admin/components/audit-event-labels.ts
 msgid "Linux"
 msgstr "Linux"
+
+#: src/pages/page-labels.ts
+msgid "List"
+msgstr "List"
+
+#: src/pages/page-labels.ts
+msgid "List item"
+msgstr "List item"
 
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Listening"
@@ -6993,6 +7033,10 @@ msgstr "name@example.com"
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr "Names this app to your identity provider and can't change later."
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Navigating the page"
+msgstr "Navigating the page"
 
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
@@ -7888,6 +7932,14 @@ msgstr "OpenAI-compatible"
 msgid "OpenAI-compatible model provider"
 msgstr "OpenAI-compatible model provider"
 
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening {host}"
+msgstr "Opening {host}"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening a page"
+msgstr "Opening a page"
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr "Opening…"
@@ -8106,6 +8158,10 @@ msgstr "Pair {deviceName}"
 #: src/settings/devices.tsx
 msgid "Pairing identity"
 msgstr "Pairing identity"
+
+#: src/pages/page-labels.ts
+msgid "Paragraph"
+msgstr "Paragraph"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Pareto chart"
@@ -8529,6 +8585,10 @@ msgstr "Read, compose, and organize your emails."
 #: src/lib/tool-metadata.ts
 msgid "Reading {fileName}…"
 msgstr "Reading {fileName}…"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Reading the page"
+msgstr "Reading the page"
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
@@ -9701,6 +9761,10 @@ msgstr "Searching for \"{query}\"…"
 msgid "Searching…"
 msgstr "Searching…"
 
+#: src/pages/page-labels.ts
+msgid "Section"
+msgstr "Section"
+
 #: src/content-view/browser-address-bar.tsx
 msgid "Secure connection"
 msgstr "Secure connection"
@@ -10707,6 +10771,10 @@ msgstr "System agents"
 msgid "System theme"
 msgstr "System theme"
 
+#: src/pages/page-labels.ts
+msgid "Table"
+msgstr "Table"
+
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "Tabs"
 msgstr "Tabs"
@@ -10817,6 +10885,10 @@ msgstr "Testing model…"
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Testing…"
 msgstr "Testing…"
+
+#: src/pages/page-labels.ts
+msgid "Text"
+msgstr "Text"
 
 #. placeholder {0}: formatters.number(cellChars)
 #: src/components/xlsx-preview/left-out-banner.tsx

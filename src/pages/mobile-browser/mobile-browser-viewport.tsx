@@ -4,7 +4,7 @@
 
 import type { PagePresentation } from '@shared/page-protocol'
 import { browserController } from '@/browser/browser-controller'
-import type { AgentControl } from '@/browser/use-agent-control'
+import { useAgentStep, type AgentControl } from '@/browser/use-agent-control'
 import { useChatStore } from '@/chats/chat-store'
 import { cn } from '@/lib/utils'
 import { PageSlot } from '../page-slot'
@@ -12,6 +12,7 @@ import type { PageSession } from '../page-store'
 import { agentFrameClass } from './agent-frame'
 import { MobileBrowserBanner, mobileBrowserBannerKind } from './mobile-browser-banner'
 import { pageHost } from './page-label'
+import { useAgentStepText } from './use-agent-step-text'
 
 type MobileBrowserViewportProps = {
   session: PageSession
@@ -28,6 +29,7 @@ type MobileBrowserViewportProps = {
 export const MobileBrowserViewport = ({ session, mode, picking, agent, onCancelPick }: MobileBrowserViewportProps) => {
   const chatId = useChatStore((state) => state.currentSessionId) ?? session.chatThreadId
   const kind = mobileBrowserBannerKind(picking, agent)
+  const stepText = useAgentStepText(useAgentStep(session.id))
   return (
     <>
       {/* The native view draws over the DOM, so the ring is padding around the slot rather than a border on top of it. */}
@@ -38,7 +40,7 @@ export const MobileBrowserViewport = ({ session, mode, picking, agent, onCancelP
       {kind === 'agent' && (
         <MobileBrowserBanner
           kind="agent"
-          detail={session.browser.title || pageHost(session) || ''}
+          detail={stepText ?? (session.browser.title || pageHost(session) || '')}
           onTakeOver={browserController.stop}
           // Stopping the reply ends the agent's turn, which releases the tab; taking over only pauses page control.
           onStop={() =>

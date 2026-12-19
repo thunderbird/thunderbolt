@@ -93,7 +93,7 @@ export const AgentBrowsing: Story = {
   render: () => (
     <Phone bar={bar({ title: 'Plans and pricing', host: 'northwind.example', tabCount: 4, pickDisabled: true })} framed>
       <Plans />
-      <MobileBrowserBanner kind="agent" detail="Comparing plan pricing" onTakeOver={noop} onStop={noop} />
+      <MobileBrowserBanner kind="agent" detail="Reading the page" onTakeOver={noop} onStop={noop} />
     </Phone>
   ),
 }

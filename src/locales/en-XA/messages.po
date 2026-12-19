@@ -1245,6 +1245,10 @@ msgstr ""
 msgid "Agent is browsing"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Agent is reading"
+msgstr ""
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr ""
@@ -1934,6 +1938,10 @@ msgstr ""
 
 #: src/skills/skill-detail.tsx
 msgid "Built-in skill · Read-only"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "Button"
 msgstr ""
 
 #: src/account-entry/account-entry-content.tsx
@@ -4665,6 +4673,10 @@ msgstr ""
 msgid "Editing…"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Element"
+msgstr ""
+
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: src/account-entry/account-entry-content.tsx
@@ -5185,6 +5197,10 @@ msgstr ""
 msgid "Failure"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Field"
+msgstr ""
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "File"
 msgstr ""
@@ -5501,6 +5517,10 @@ msgstr ""
 msgid "Haystack pipelines stop."
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Heading"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr ""
@@ -5672,6 +5692,10 @@ msgstr ""
 msgid "If you received a code to log in, enter it here:"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Image"
+msgstr ""
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
 msgstr ""
@@ -5837,6 +5861,10 @@ msgstr ""
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "Integrations"
 #~ msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Interacting with the page"
+msgstr ""
 
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
@@ -6272,6 +6300,10 @@ msgstr ""
 msgid "Line chart"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Link"
+msgstr ""
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Link {incoming} to {existing}?"
 msgstr ""
@@ -6306,6 +6338,14 @@ msgstr ""
 
 #: admin/components/audit-event-labels.ts
 msgid "Linux"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "List"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "List item"
 msgstr ""
 
 #: src/voice/ui/voice-mode-composer.tsx
@@ -6981,6 +7021,10 @@ msgstr ""
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Navigating the page"
+msgstr ""
 
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
@@ -7876,6 +7920,14 @@ msgstr ""
 msgid "OpenAI-compatible model provider"
 msgstr ""
 
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening {host}"
+msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening a page"
+msgstr ""
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr ""
@@ -8093,6 +8145,10 @@ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Pairing identity"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "Paragraph"
 msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
@@ -8516,6 +8572,10 @@ msgstr ""
 
 #: src/lib/tool-metadata.ts
 msgid "Reading {fileName}…"
+msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Reading the page"
 msgstr ""
 
 #: src/components/provider-authorization-result.tsx
@@ -9689,6 +9749,10 @@ msgstr ""
 msgid "Searching…"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Section"
+msgstr ""
+
 #: src/content-view/browser-address-bar.tsx
 msgid "Secure connection"
 msgstr ""
@@ -10695,6 +10759,10 @@ msgstr ""
 msgid "System theme"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Table"
+msgstr ""
+
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "Tabs"
 msgstr ""
@@ -10804,6 +10872,10 @@ msgstr ""
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Testing…"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "Text"
 msgstr ""
 
 #. placeholder {0}: formatters.number(cellChars)

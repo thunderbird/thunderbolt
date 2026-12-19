@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -350,10 +351,17 @@ async fn snapshot<R: Runtime>(
     webview: Webview<R>,
     pages: State<'_, Pages<R>>,
     label: String,
+    labels: Option<BTreeMap<String, String>>,
 ) -> Result<Value, String> {
     target(&webview, &label)?;
     let mut snapshot = pages
-        .evaluate(label, "window.__thunderboltBrowserDriver.snapshot()".into())
+        .evaluate(
+            label,
+            format!(
+                "window.__thunderboltBrowserDriver.snapshot({})",
+                labels_json(labels)?
+            ),
+        )
         .await?;
     let object = snapshot
         .as_object_mut()
@@ -383,6 +391,22 @@ fn validate_request_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Serializes the words the driver draws on a page (an element's type while the user picks one, a note that the agent
+/// is reading) for use in a script. The app writes them in the user's language, since the driver cannot translate, and
+/// they land in an untrusted page, so they stay few and short.
+fn labels_json(labels: Option<BTreeMap<String, String>>) -> Result<String, String> {
+    let Some(labels) = labels else {
+        return Ok("null".into());
+    };
+    let well_formed = |(key, text): (&String, &String)| {
+        !key.is_empty() && key.len() <= 32 && !text.is_empty() && text.chars().count() <= 64
+    };
+    if labels.len() > 16 || !labels.iter().all(well_formed) {
+        return Err("Page labels must be a few short words".into());
+    }
+    serde_json::to_string(&labels).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn set_picker<R: Runtime>(
     webview: Webview<R>,
@@ -390,6 +414,7 @@ async fn set_picker<R: Runtime>(
     label: String,
     enabled: bool,
     request_id: String,
+    labels: Option<BTreeMap<String, String>>,
 ) -> Result<Value, String> {
     target(&webview, &label)?;
     validate_request_id(&request_id)?;
@@ -397,8 +422,9 @@ async fn set_picker<R: Runtime>(
         .evaluate(
             label,
             format!(
-                "window.__thunderboltBrowserDriver.setPicker({enabled},{})",
-                serde_json::to_string(&request_id).map_err(|error| error.to_string())?
+                "window.__thunderboltBrowserDriver.setPicker({enabled},{},{})",
+                serde_json::to_string(&request_id).map_err(|error| error.to_string())?,
+                labels_json(labels)?
             ),
         )
         .await
@@ -540,6 +566,29 @@ mod tests {
         for label in ["main", "", "page-../main", "page-;alert(1)"] {
             assert!(!valid_label(label));
         }
+    }
+
+    #[test]
+    fn page_labels_are_a_few_short_words_and_serialize_as_data() {
+        assert_eq!(labels_json(None), Ok("null".into()));
+        let labels =
+            BTreeMap::from([("paragraph".to_string(), "Absatz \"</script>\"".to_string())]);
+        assert_eq!(
+            labels_json(Some(labels)),
+            Ok("{\"paragraph\":\"Absatz \\\"</script>\\\"\"}".into())
+        );
+        let too_long = BTreeMap::from([("reading".to_string(), "x".repeat(65))]);
+        let empty = BTreeMap::from([("reading".to_string(), String::new())]);
+        let bad_key = BTreeMap::from([("k".repeat(33), "Reading".to_string())]);
+        let too_many: BTreeMap<String, String> = (0..17)
+            .map(|index| (format!("key{index}"), "Word".to_string()))
+            .collect();
+        for labels in [too_long, empty, bad_key, too_many] {
+            assert!(labels_json(Some(labels)).is_err());
+        }
+        // Multi-byte words are counted in characters, not bytes.
+        let japanese = BTreeMap::from([("paragraph".to_string(), "段".repeat(64))]);
+        assert!(labels_json(Some(japanese)).is_ok());
     }
 
     #[test]

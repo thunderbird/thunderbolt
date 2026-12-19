@@ -8,6 +8,7 @@ import { createNativePageSession, type NativePageSession } from '@/browser/nativ
 import { mobilePage, measureMobilePage } from './adapters/mobile-page'
 import { createMobileRelay } from './adapters/mobile-relay'
 import { pageController } from './page-controller'
+import { pageLabels } from './page-labels'
 import { waitForPagePresentation } from './page-presentation'
 import { waitForPageLoad } from './page-load'
 import { applyArtifactMetrics, artifactAddress, shouldReadArtifact, watchArtifactMetrics } from './native-artifact'
@@ -228,7 +229,9 @@ export const MobilePageHost = ({
             await waitForPagePresentation(session.id, signal)
             await present(true)
             signal?.throwIfAborted()
-            const result = pageObservationSchema.parse(await page.request('page/snapshot', {}, signal))
+            const result = pageObservationSchema.parse(
+              await page.request('page/snapshot', { labels: pageLabels() }, signal),
+            )
             return artifact === null ? result : { ...result, url: artifactAddress }
           },
           navigate: async (navigation, signal) => {
@@ -242,7 +245,7 @@ export const MobilePageHost = ({
             await refresh()
           },
           picker: async (enabled, requestId) => {
-            await page.request('page/picker', { enabled, requestId })
+            await page.request('page/picker', { enabled, requestId, labels: pageLabels() })
           },
           pollPicker: async (requestId) => {
             const pick = await page.request('page/pick', { requestId })

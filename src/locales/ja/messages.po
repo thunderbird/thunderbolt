@@ -1225,6 +1225,10 @@ msgstr ""
 msgid "Agent is browsing"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Agent is reading"
+msgstr ""
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
 msgstr ""
@@ -1915,6 +1919,10 @@ msgstr "組み込みモデルは編集・削除できません"
 #: src/skills/skill-detail.tsx
 msgid "Built-in skill · Read-only"
 msgstr "組み込みスキル · 読み取り専用"
+
+#: src/pages/page-labels.ts
+msgid "Button"
+msgstr ""
 
 #: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
@@ -4645,6 +4653,10 @@ msgstr "{fileName} を編集中…"
 msgid "Editing…"
 msgstr "編集中…"
 
+#: src/pages/page-labels.ts
+msgid "Element"
+msgstr ""
+
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: src/account-entry/account-entry-content.tsx
@@ -5165,6 +5177,10 @@ msgstr ""
 msgid "Failure"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Field"
+msgstr ""
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "File"
 msgstr ""
@@ -5481,6 +5497,10 @@ msgstr ""
 msgid "Haystack pipelines stop."
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Heading"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr "強い着氷性の雨"
@@ -5652,6 +5672,10 @@ msgstr "アクセス権がある場合は、<0>{email}</0> に 8 桁のコード
 msgid "If you received a code to log in, enter it here:"
 msgstr "ログイン用のコードを受け取っている場合は、ここに入力してください:"
 
+#: src/pages/page-labels.ts
+msgid "Image"
+msgstr ""
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
 msgstr ""
@@ -5817,6 +5841,10 @@ msgstr ""
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "Integrations"
 #~ msgstr "連携"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Interacting with the page"
+msgstr ""
 
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
@@ -6252,6 +6280,10 @@ msgstr "ライトモード"
 msgid "Line chart"
 msgstr "折れ線グラフ"
 
+#: src/pages/page-labels.ts
+msgid "Link"
+msgstr ""
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Link {incoming} to {existing}?"
 msgstr ""
@@ -6286,6 +6318,14 @@ msgstr ""
 
 #: admin/components/audit-event-labels.ts
 msgid "Linux"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "List"
+msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "List item"
 msgstr ""
 
 #: src/voice/ui/voice-mode-composer.tsx
@@ -6961,6 +7001,10 @@ msgstr ""
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Navigating the page"
+msgstr ""
 
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
@@ -7856,6 +7900,14 @@ msgstr ""
 msgid "OpenAI-compatible model provider"
 msgstr ""
 
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening {host}"
+msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening a page"
+msgstr ""
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr "開いています…"
@@ -8074,6 +8126,10 @@ msgstr "{deviceName} をペアリング"
 #: src/settings/devices.tsx
 msgid "Pairing identity"
 msgstr "ペアリング ID"
+
+#: src/pages/page-labels.ts
+msgid "Paragraph"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Pareto chart"
@@ -8497,6 +8553,10 @@ msgstr "メールの読み取り、作成、整理を行います。"
 #: src/lib/tool-metadata.ts
 msgid "Reading {fileName}…"
 msgstr "{fileName} を読み込み中…"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Reading the page"
+msgstr ""
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
@@ -9669,6 +9729,10 @@ msgstr "「{query}」を検索中…"
 msgid "Searching…"
 msgstr "検索中…"
 
+#: src/pages/page-labels.ts
+msgid "Section"
+msgstr ""
+
 #: src/content-view/browser-address-bar.tsx
 msgid "Secure connection"
 msgstr ""
@@ -10675,6 +10739,10 @@ msgstr "システムエージェント"
 msgid "System theme"
 msgstr "システムのテーマ"
 
+#: src/pages/page-labels.ts
+msgid "Table"
+msgstr ""
+
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "Tabs"
 msgstr ""
@@ -10785,6 +10853,10 @@ msgstr "モデルをテストしています…"
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Testing…"
 msgstr "テストしています…"
+
+#: src/pages/page-labels.ts
+msgid "Text"
+msgstr ""
 
 #. placeholder {0}: formatters.number(cellChars)
 #: src/components/xlsx-preview/left-out-banner.tsx

@@ -39,6 +39,7 @@ export {
   deleteChatThread,
   getAllChatThreads,
   getChatThread,
+  getChatThreadsPage,
   getContextSizeForThread,
   getOrCreateChatThread,
   isChatThreadDeleted,
@@ -48,6 +49,8 @@ export {
 // Chat Messages
 export {
   getChatMessages,
+  getChatMessagesPage,
+  getVisibleChatMessage,
   getLastMessage,
   saveMessagesWithContextUpdate,
   saveStreamingAssistantMessage,
@@ -61,6 +64,7 @@ export {
   deleteTasks,
   getAllTasks,
   getIncompleteTasks,
+  getTasksPage,
   getIncompleteTasksCount,
   updateTask,
 } from './tasks'
@@ -93,6 +97,7 @@ export {
 export {
   createAutomation,
   deleteAutomation,
+  getAutomationsPage,
   getAllPrompts,
   getTriggerPromptForThread,
   resetAutomationToDefault,

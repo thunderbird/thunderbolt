@@ -6,11 +6,14 @@ import { getDb } from '@/db/database'
 import { chatMessagesTable, chatThreadsTable, modelsTable } from '@/db/tables'
 import type { ThunderboltUIMessage } from '@/types'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { SQLiteRemoteSession } from 'drizzle-orm/sqlite-proxy'
 import { v7 as uuidv7 } from 'uuid'
 import {
+  askAnswersHiddenSql,
   getChatMessages,
+  getChatMessagesPage,
+  getVisibleChatMessage,
   getLastMessage,
   getMessage,
   getMessageCache,
@@ -18,6 +21,9 @@ import {
   saveStreamingAssistantMessage,
   updateMessageCache,
 } from './chat-messages'
+import { searchEntities } from '@/search/registry'
+import { isAskAnswersMessage } from '@/widgets/ask/lib'
+import { deleteChatThread } from './chat-threads'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 beforeAll(async () => {
@@ -679,6 +685,139 @@ describe('Chat Messages DAL', () => {
 
       const saved = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.id, assistantMessageId)).get()
       expect(saved?.content).toBe('Orphan-safe')
+    })
+  })
+})
+
+describe('visible chat message reads', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`
+  const threadId = id(100)
+
+  const seed = async () => {
+    const db = getDb()
+    await db.insert(chatThreadsTable).values({ id: threadId })
+    await db.insert(chatMessagesTable).values([
+      { id: id(1), chatThreadId: threadId, role: 'user', content: 'one' },
+      { id: id(2), chatThreadId: threadId, role: 'assistant', content: 'two' },
+      { id: id(3), chatThreadId: threadId, role: 'user', content: 'answers', metadata: { askAnswers: true } },
+      { id: id(4), chatThreadId: threadId, role: 'assistant', content: 'gone', deletedAt: '2026-01-01' },
+      { id: id(5), chatThreadId: threadId, role: 'assistant', content: 'five' },
+    ])
+  }
+
+  it('pages visible messages oldest first, skipping ask answers and deleted rows', async () => {
+    await seed()
+    const db = getDb()
+    const first = await getChatMessagesPage(db, threadId, { limit: 2 })
+    expect(first).toEqual([
+      { id: id(1), chatId: threadId, role: 'user', content: 'one' },
+      { id: id(2), chatId: threadId, role: 'assistant', content: 'two' },
+    ])
+    expect(await getChatMessagesPage(db, threadId, { limit: 2, afterId: id(2) })).toEqual([
+      { id: id(5), chatId: threadId, role: 'assistant', content: 'five' },
+    ])
+  })
+
+  it('never pages in a message from another chat', async () => {
+    await seed()
+    const db = getDb()
+    const otherThreadId = id(200)
+    await db.insert(chatThreadsTable).values({ id: otherThreadId })
+    await db.insert(chatMessagesTable).values([
+      { id: id(6), chatThreadId: otherThreadId, role: 'user', content: 'other six' },
+      { id: id(7), chatThreadId: otherThreadId, role: 'assistant', content: 'other seven' },
+    ])
+    const all = await getChatMessagesPage(db, threadId, { limit: 50 })
+    expect(all.map((row) => row.id)).toEqual([id(1), id(2), id(5)])
+    expect((await getChatMessagesPage(db, otherThreadId, { limit: 50 })).map((row) => row.id)).toEqual([id(6), id(7)])
+    expect(await getChatMessagesPage(db, threadId, { limit: 50, afterId: id(5) })).toEqual([])
+  })
+
+  it('getVisibleChatMessage hides ask answers and deleted rows', async () => {
+    await seed()
+    const db = getDb()
+    expect(await getVisibleChatMessage(db, id(1))).toEqual({
+      id: id(1),
+      chatId: threadId,
+      role: 'user',
+      content: 'one',
+    })
+    expect(await getVisibleChatMessage(db, id(3))).toBeUndefined()
+    expect(await getVisibleChatMessage(db, id(4))).toBeUndefined()
+    expect(await getVisibleChatMessage(db, id(999))).toBeUndefined()
+  })
+
+  it('returns not-found for a message after its chat is deleted', async () => {
+    await seed()
+    const db = getDb()
+    await deleteChatThread(db, threadId)
+    expect(await getVisibleChatMessage(db, id(1))).toBeUndefined()
+  })
+
+  describe('askAnswersHiddenSql parity', () => {
+    type Fixture = { name: string; role: 'user' | 'assistant'; metadata: string | null }
+    const fixtures: Fixture[] = [
+      { name: 'user ask answers', role: 'user', metadata: '{"askAnswers":true}' },
+      { name: 'user askAnswers false', role: 'user', metadata: '{"askAnswers":false}' },
+      { name: 'user other metadata', role: 'user', metadata: '{"other":1}' },
+      { name: 'user null metadata', role: 'user', metadata: null },
+      { name: 'user malformed metadata', role: 'user', metadata: 'not json' },
+      { name: 'assistant ask answers', role: 'assistant', metadata: '{"askAnswers":true}' },
+    ]
+
+    const hiddenByName = async () => {
+      const db = getDb()
+      await db.insert(chatThreadsTable).values({ id: threadId })
+      for (const [index, fixture] of fixtures.entries()) {
+        await db.insert(chatMessagesTable).values({
+          id: id(index + 1),
+          chatThreadId: threadId,
+          role: fixture.role,
+          content: fixture.name,
+        })
+        // Raw write: the fixtures include metadata that is not valid JSON.
+        await db.run(sql`UPDATE chat_messages SET metadata = ${fixture.metadata} WHERE id = ${id(index + 1)}`)
+      }
+      const rows = await db
+        .select({ content: chatMessagesTable.content, hidden: askAnswersHiddenSql })
+        .from(chatMessagesTable)
+      return new Map(rows.map((row) => [row.content, Number(row.hidden) === 1]))
+    }
+
+    it('agrees with isAskAnswersMessage on user messages and never throws on malformed metadata', async () => {
+      const hidden = await hiddenByName()
+      for (const fixture of fixtures.filter((f) => f.role === 'user')) {
+        const metadata = fixture.metadata?.startsWith('{') ? JSON.parse(fixture.metadata) : undefined
+        expect(hidden.get(fixture.name)).toBe(isAskAnswersMessage({ role: 'user', metadata }))
+      }
+    })
+
+    it('ignores the role, unlike isAskAnswersMessage, to match the search index', async () => {
+      const hidden = await hiddenByName()
+      expect(hidden.get('assistant ask answers')).toBe(true)
+      expect(isAskAnswersMessage({ role: 'assistant', metadata: { askAnswers: true } })).toBe(false)
+    })
+
+    it('hides the same rows as the search index rule', async () => {
+      const hidden = await hiddenByName()
+      const rule = searchEntities.find((entity) => entity.hiddenWhen)?.hiddenWhen
+      if (!rule) {
+        throw new Error('The search registry has no hiddenWhen rule')
+      }
+      const db = getDb()
+      const column = sql.raw(
+        `(CASE WHEN json_valid(${rule.field}) THEN json_extract(${rule.field}, '${rule.path}') END) IS 1`,
+      )
+      const indexHidden = await db
+        .select({ content: chatMessagesTable.content, hidden: column })
+        .from(chatMessagesTable)
+      for (const row of indexHidden) {
+        expect(hidden.get(row.content as string)).toBe(Number(row.hidden) === 1)
+      }
     })
   })
 })

@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { settingsTable } from '@/db/tables'
 import { nowIso } from '@/lib/utils'
-import { canUseSavedMemory } from '@/memory/access'
+import { canUseSavedMemory, isSavedMemoryEnabled } from '@/memory/access'
 import { validateSavedMemoryContent } from '@/memory/context'
 import { getMemoryRevision } from '@/memory/revision'
 import { getSettings } from './settings'
@@ -56,6 +56,18 @@ export const getMemoryDocument = async (
   await assertMemoryAccess(db, options)
   const { memoryContent } = await getSettings(db, { memory_content: '' })
   await assertMemoryAccess(db, options)
+  return { content: memoryContent }
+}
+
+/** Read the memory document for a reader outside any chat, such as the local MCP server. Needs the same consent as a chat. */
+export const getSavedMemoryForExternalRead = async (db: AnyDrizzleDatabase): Promise<MemoryDocument> => {
+  if (!(await isSavedMemoryEnabled(db))) {
+    throw new MemoryDisabledError()
+  }
+  const { memoryContent } = await getSettings(db, { memory_content: '' })
+  if (!(await isSavedMemoryEnabled(db))) {
+    throw new MemoryDisabledError()
+  }
   return { content: memoryContent }
 }
 

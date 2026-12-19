@@ -2,10 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, asc, eq, isNull, like } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, like } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
-import { chatMessagesTable, chatThreadsTable, promptsTable } from '../db/tables'
+import { chatMessagesTable, chatThreadsTable, promptsTable, triggersTable } from '../db/tables'
 import { hashPrompt } from '../defaults/automations'
 import type { AutomationRun, Prompt } from '../types'
 import { clearNullableColumns, convertUIMessageToDbChatMessage, nowIso } from '../lib/utils'
@@ -31,6 +31,44 @@ export const getAllPrompts = (db: AnyDrizzleDatabase, searchQuery?: string) => {
     .limit(50)
 
   return query as typeof query & DrizzleQueryWithPromise<Prompt>
+}
+
+/**
+ * One page of live automations for a list, ordered by id and resuming after `afterId`, each with its live triggers.
+ * Leaves the prompt body out. An automation with no triggers comes back with an empty list.
+ */
+export const getAutomationsPage = async (
+  db: AnyDrizzleDatabase,
+  { limit, afterId }: { limit: number; afterId?: string },
+) => {
+  const prompts = await db
+    .select({ id: promptsTable.id, title: promptsTable.title, modelId: promptsTable.modelId })
+    .from(promptsTable)
+    .where(and(isNull(promptsTable.deletedAt), afterId === undefined ? undefined : gt(promptsTable.id, afterId)))
+    .orderBy(asc(promptsTable.id))
+    .limit(limit)
+  const triggers = await db
+    .select({
+      promptId: triggersTable.promptId,
+      triggerType: triggersTable.triggerType,
+      triggerTime: triggersTable.triggerTime,
+      isEnabled: triggersTable.isEnabled,
+    })
+    .from(triggersTable)
+    .where(
+      and(
+        isNull(triggersTable.deletedAt),
+        inArray(
+          triggersTable.promptId,
+          prompts.map((prompt) => prompt.id),
+        ),
+      ),
+    )
+    .orderBy(asc(triggersTable.id))
+  return prompts.map((prompt) => ({
+    ...prompt,
+    triggers: triggers.filter((trigger) => trigger.promptId === prompt.id),
+  }))
 }
 
 /**

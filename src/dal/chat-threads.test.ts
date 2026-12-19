@@ -14,6 +14,7 @@ import {
   deleteChatThread,
   getAllChatThreads,
   getChatThread,
+  getChatThreadsPage,
   getContextSizeForThread,
   getOrCreateChatThread,
   isChatThreadDeleted,
@@ -1090,5 +1091,78 @@ describe('Chat Threads DAL', () => {
       expect(thread3?.title).toBe('Thread 3')
       expect(thread3?.contextSize).toBe(3000)
     })
+  })
+})
+
+describe('getChatThreadsPage', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const seedThreads = async () => {
+    const db = getDb()
+    await db
+      .insert(chatThreadsTable)
+      .values([
+        { id: '01900000-0000-7000-8000-000000000001', projectId: 'p1' },
+        { id: '01900000-0000-7000-8000-000000000002', projectId: 'p1' },
+        { id: '01900000-0000-7000-8000-000000000003' },
+        { id: '01900000-0000-7000-8000-000000000004', projectId: 'p1', deletedAt: nowIso() },
+        { id: '01900000-0000-7000-8000-000000000005' },
+      ])
+    // A late message lifts the oldest thread to the top.
+    await db.insert(chatMessagesTable).values({
+      id: '01900000-0000-7000-8000-000000000009',
+      chatThreadId: '01900000-0000-7000-8000-000000000001',
+      role: 'user',
+      content: 'hi',
+    })
+  }
+
+  const walk = async (limit: number, projectId?: string) => {
+    const db = getDb()
+    const ids: string[] = []
+    let cursor: { lastActivityId: string; id: string } | undefined
+    for (;;) {
+      const rows = await getChatThreadsPage(db, { projectId, limit, cursor })
+      const page = rows.slice(0, limit)
+      ids.push(...page.map((row) => row.id))
+      if (rows.length <= limit) {
+        return ids
+      }
+      const last = page[page.length - 1]!
+      cursor = { lastActivityId: last.lastActivityId, id: last.id }
+    }
+  }
+
+  it('visits every live thread once, in the same order as getAllChatThreads', async () => {
+    await seedThreads()
+    const expected = (await getAllChatThreads(getDb())).map((row) => row.id)
+    expect(expected).toHaveLength(4)
+    expect(await walk(2)).toEqual(expected)
+    expect(await walk(1)).toEqual(expected)
+  })
+
+  it('breaks an activity tie by id', async () => {
+    const db = getDb()
+    const [a, b] = ['01900000-0000-7000-8000-00000000000a', '01900000-0000-7000-8000-00000000000b']
+    await db.insert(chatThreadsTable).values([{ id: a }, { id: b }])
+    // A message whose id equals the other thread's id gives both threads the same last activity.
+    await db.insert(chatMessagesTable).values({ id: b, chatThreadId: a, role: 'user', content: 'tie' })
+    const first = await getChatThreadsPage(db, { limit: 1 })
+    expect(first.map((row) => row.id)).toEqual([b, a])
+    const rest = await getChatThreadsPage(db, {
+      limit: 1,
+      cursor: { lastActivityId: first[0]!.lastActivityId, id: first[0]!.id },
+    })
+    expect(rest.map((row) => row.id)).toEqual([a])
+  })
+
+  it('filters by project and excludes soft-deleted threads', async () => {
+    await seedThreads()
+    expect(await walk(1, 'p1')).toEqual([
+      '01900000-0000-7000-8000-000000000001',
+      '01900000-0000-7000-8000-000000000002',
+    ])
   })
 })

@@ -125,18 +125,21 @@ describe('useKeysMissing', () => {
 
   it('reads the key store once per mount, not once per render', async () => {
     const reads = spyOn(dbEncryption, 'hasAccountKey')
-    const { result, rerender } = renderHook(() => useKeysMissing())
-    await settle(() => result.current === true)
-    const readsAfterMount = reads.mock.calls.length
-    // Proves the spy intercepts the hook's read; otherwise both counts would be 0 and the test vacuous.
-    expect(readsAfterMount).toBeGreaterThan(0)
+    try {
+      const { result, rerender } = renderHook(() => useKeysMissing())
+      await settle(() => result.current === true)
+      const readsAfterMount = reads.mock.calls.length
+      // Proves the spy intercepts the hook's read; otherwise both counts would be 0 and the test vacuous.
+      expect(readsAfterMount).toBeGreaterThan(0)
 
-    rerender()
-    rerender()
-    await act(async () => getClock().runAllAsync())
+      rerender()
+      rerender()
+      await act(async () => getClock().runAllAsync())
 
-    expect(reads.mock.calls.length).toBe(readsAfterMount)
-    reads.mockRestore()
+      expect(reads.mock.calls.length).toBe(readsAfterMount)
+    } finally {
+      reads.mockRestore()
+    }
   })
 
   it('turns true for a keyless device and back to false once keys land', async () => {
@@ -154,14 +157,69 @@ describe('useKeysMissing', () => {
   it('stays false for a device that kept its AK but lost its wrapped DEKs, which still connects', async () => {
     await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
     const reads = spyOn(dbEncryption, 'hasAccountKey')
-    const { result } = renderHook(() => useKeysMissing())
-    await act(async () => getClock().runAllAsync())
+    try {
+      const { result } = renderHook(() => useKeysMissing())
+      await act(async () => getClock().runAllAsync())
 
-    // The read finished and found the AK; without this the initial `false` would pass on its own.
-    expect(reads).toHaveBeenCalled()
-    expect(await reads.mock.results[0]?.value).toBe(true)
-    expect(result.current).toBe(false)
-    reads.mockRestore()
+      // The read finished and found the AK; without this the initial `false` would pass on its own.
+      expect(reads).toHaveBeenCalled()
+      expect(await reads.mock.results[0]?.value).toBe(true)
+      expect(result.current).toBe(false)
+    } finally {
+      reads.mockRestore()
+    }
+  })
+
+  it('reports missing when the key store cannot be read, as the connect refuses it', async () => {
+    await provision()
+    const reads = spyOn(dbEncryption, 'hasAccountKey').mockRejectedValue(new Error('storage blocked'))
+    try {
+      const { result } = renderHook(() => useKeysMissing())
+      await settle(() => result.current === true)
+
+      expect(reads).toHaveBeenCalled()
+      expect(result.current).toBe(true)
+    } finally {
+      reads.mockRestore()
+    }
+  })
+
+  describe('when the tab becomes visible again', () => {
+    const setVisibility = (state: 'visible' | 'hidden') =>
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+
+    afterEach(() => {
+      // Drops the own property, so the document's real getter shows through again.
+      Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    it('re-reads without any event, which bounds a lost keys-sync message', async () => {
+      const { result } = renderHook(() => useKeysMissing())
+      await settle(() => result.current === true)
+
+      await provision()
+      setVisibility('visible')
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      await settle(() => result.current === false)
+      expect(result.current).toBe(false)
+    })
+
+    it('does not re-read when the tab is hidden', async () => {
+      const { result } = renderHook(() => useKeysMissing())
+      await settle(() => result.current === true)
+
+      await provision()
+      setVisibility('hidden')
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await act(async () => getClock().runAllAsync())
+
+      expect(result.current).toBe(true)
+    })
   })
 
   it('re-reads when another tab stores the keys, with no event in this window', async () => {

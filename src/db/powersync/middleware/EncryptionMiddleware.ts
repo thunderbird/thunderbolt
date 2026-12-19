@@ -185,7 +185,7 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
  * the server-supplied scheme_version (which the server could lie about to switch
  * the guard off). With no AK the guard is off, which is only safe because the
  * connector never opens the stream for a keyless device; arming the
- * quarantine without an AK as well is a tracked follow-up.
+ * quarantine without an AK as well would be a separate change.
  *
  * The codec and the armed-check are injected (defaulting to the shared AES-GCM codec
  * and the real keyring fact) so tests can supply fakes without `mock.module`, which

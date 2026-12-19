@@ -288,11 +288,16 @@ describe('PowerSync connection ownership', () => {
     return { database, connecting, disconnecting, powerSync, events }
   }
 
-  /** Resolves once native connect has started; the keyring check ahead of it reads IndexedDB, so it is not one tick away. */
+  /**
+   * Resolves once native connect has started; the keyring check ahead of it reads IndexedDB, so it is
+   * not one tick away. Bounded, because `test:ci` allows each test an hour: a connect that never
+   * starts must fail here, not hang the job.
+   */
   const nativeConnectStarted = async (powerSync: { connect: { mock: { calls: unknown[] } } }) => {
-    while (powerSync.connect.mock.calls.length === 0) {
+    for (let turns = 0; powerSync.connect.mock.calls.length === 0 && turns < 2_000; turns++) {
       await Bun.sleep(0)
     }
+    expect(powerSync.connect.mock.calls.length).toBeGreaterThan(0)
   }
 
   let originalSettings: ReturnType<typeof useLocalSettingsStore.getState>
@@ -478,7 +483,10 @@ describe('credential binding before sync', () => {
 
     try {
       await database.connectAfterBindingCredentials()
-      expect(await invalid.promise).toBe('session_expired')
+      // Raced against a deadline so a probe that never reports fails the test instead of hanging it.
+      expect(await Promise.race([invalid.promise, Bun.sleep(2_000).then(() => 'no rejection reported')])).toBe(
+        'session_expired',
+      )
     } finally {
       window.removeEventListener(powersyncCredentialsInvalid, onInvalid)
       requested = fetchSpy.mock.calls.map(([url]) => String(url))
@@ -683,6 +691,73 @@ describe('credential binding before sync', () => {
     }
 
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a tab that was keyless at boot and missed the announcement', () => {
+    const setVisibility = (state: 'visible' | 'hidden') =>
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+
+    const bootKeyless = async () => {
+      await clearAllKeys()
+      const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+      const database = new PowerSyncDatabaseImpl()
+      Object.assign(database, { powerSync, _db: getDb() })
+      useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+      database['startKeyringListener']()
+      await database.connectAfterBindingCredentials()
+      expect(powerSync.connect).not.toHaveBeenCalled()
+      return { database, powerSync }
+    }
+
+    const nextTab = async (powerSync: { connect: { mock: { calls: unknown[] } } }) => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      for (let waited = 0; powerSync.connect.mock.calls.length === 0 && waited < 500; waited += 10) {
+        await Bun.sleep(10)
+      }
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    it('connects once the tab becomes visible, with no announcement', async () => {
+      const { database, powerSync } = await bootKeyless()
+
+      try {
+        await provisionKeyring()
+        setVisibility('visible')
+        await nextTab(powerSync)
+      } finally {
+        database['stopKeyringListener']()
+      }
+
+      expect(powerSync.connect).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not look again while the tab is hidden', async () => {
+      const { database, powerSync } = await bootKeyless()
+
+      try {
+        await provisionKeyring()
+        setVisibility('hidden')
+        await nextTab(powerSync)
+      } finally {
+        database['stopKeyringListener']()
+      }
+
+      expect(powerSync.connect).not.toHaveBeenCalled()
+    })
+
+    it('stops listening once the keyring listener is stopped', async () => {
+      const { database, powerSync } = await bootKeyless()
+      database['stopKeyringListener']()
+
+      await provisionKeyring()
+      setVisibility('visible')
+      await nextTab(powerSync)
+
+      expect(powerSync.connect).not.toHaveBeenCalled()
+    })
   })
 
   // The keyring check refuses a keyless device as well, so only a full keyring proves the

@@ -30,7 +30,14 @@
 
 import { sql, trustDevice, waitForDeviceKeys, waitForUserId } from '../db'
 import { expect, test } from '../fixtures'
-import { createE2eeEmail, createTask, enableTasks, loginViaConsumerOtp, registerDeviceOnly } from '../helpers'
+import {
+  createE2eeEmail,
+  createTask,
+  enableTasks,
+  loginViaConsumerOtp,
+  registerDeviceOnly,
+  trackSyncTokenRequests,
+} from '../helpers'
 import { persistSyncEnabled } from '../keystore'
 
 test.describe.serial('legitimate canary 404 on an account that never enabled E2EE', () => {
@@ -39,6 +46,7 @@ test.describe.serial('legitimate canary 404 on an account that never enabled E2E
     const marker = `never-e2ee-${crypto.randomUUID()}`
     const canaryStatuses: number[] = []
     const uploadStatuses: string[] = []
+    const tokens = trackSyncTokenRequests(page)
 
     await page.route('**/v1/encryption/canary', async (route) => {
       const response = await route.fetch()
@@ -65,6 +73,7 @@ test.describe.serial('legitimate canary 404 on an account that never enabled E2E
 
     canaryStatuses.length = 0
     uploadStatuses.length = 0
+    const tokensBeforeReload = tokens.count()
     await persistSyncEnabled(page)
     await page.reload()
     await expect
@@ -83,5 +92,8 @@ test.describe.serial('legitimate canary 404 on an account that never enabled E2E
     // A keyless device sends nothing, even on a truthful 404, and the write stays queued.
     expect(uploadStatuses).toEqual([])
     expect(reached, 'the queued write must not leave a keyless device').toBe(false)
+    // Nor does it open the connection that would upload: no sync token is requested at all.
+    // (The counter is shared with the upload spec, whose keyed phase proves it sees a real request.)
+    expect(tokens.count() - tokensBeforeReload, 'a keyless device must not ask for a sync token').toBe(0)
   })
 })

@@ -51,17 +51,19 @@ describe('declineSyncSetup', () => {
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
 
-  it('turns the preference off when the key store cannot be read, instead of rejecting', async () => {
-    // With an AK stored, only the failed read can turn the preference off.
-    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+  it('leaves the preference on, and says so, when the key store cannot be read', async () => {
+    // With no AK stored, only the failed read keeps the preference on.
     const read = spyOn(cryptoModule, 'getAK').mockRejectedValue(new Error('storage blocked'))
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       await expect(declineSyncSetup()).resolves.toBeUndefined()
       expect(read).toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledTimes(1)
     } finally {
       read.mockRestore()
+      warn.mockRestore()
     }
-    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
 
   it('does nothing when sync is already off', async () => {

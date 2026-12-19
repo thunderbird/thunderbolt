@@ -37,7 +37,7 @@
 import type { Page } from '@playwright/test'
 import { injectPlaintextModel, plantTrustedDevice, waitForUserId } from '../db'
 import { expect, test } from '../fixtures'
-import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from '../helpers'
+import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp, trackSyncTokenRequests } from '../helpers'
 import { dismissSyncSetup, keyCount, wipeLocalKeyStore } from '../keystore'
 
 /** `keyed` is the witness sanity check: no wipe, no forgery, a healthy device. */
@@ -48,8 +48,9 @@ const runScenario = async (
   page: Page,
   mode: CanaryMode,
   nameMarker: string,
-): Promise<{ rowCount: number; streamOpen: boolean }> => {
+): Promise<{ rowCount: number; streamOpen: boolean; tokenRequests: number }> => {
   let canaryProbes = 0
+  const tokens = trackSyncTokenRequests(page)
   let reloaded = false
   let userId = ''
   // A keyless device used to open its stream for a moment before the toggle's mount check turned
@@ -91,6 +92,7 @@ const runScenario = async (
     expect(await keyCount(page), 'the key store must be empty before the reload').toBe(0)
   }
 
+  const tokensBeforeReload = tokens.count()
   reloaded = true
   await page.reload()
   if (mode !== 'keyed') {
@@ -133,34 +135,40 @@ const runScenario = async (
     )
     .toBe(true)
   await page.waitForTimeout(5_000)
-  return { rowCount: await modelRows.count(), streamOpen }
+  return { rowCount: await modelRows.count(), streamOpen, tokenRequests: tokens.count() - tokensBeforeReload }
 }
 
 test.describe.serial('forged canary 404 on a keyless device (download)', () => {
   test('control: with an honest canary the injected plaintext model is not shown', async ({ page }) => {
     test.setTimeout(180_000)
     const nameMarker = `attacker-model-${crypto.randomUUID()}`
-    const { rowCount, streamOpen } = await runScenario(page, 'honest', nameMarker)
+    const { rowCount, streamOpen, tokenRequests } = await runScenario(page, 'honest', nameMarker)
     console.log(
-      `download control: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+      `download control: rows=${rowCount} streamOpen=${streamOpen} tokenRequests=${tokenRequests} markerMatches=${await page.getByText(nameMarker).count()}`,
     )
     await expect(page.getByText(nameMarker)).toBeHidden()
+    // Dismissing the wizard turns sync off, so an absent row alone cannot show the connect refused.
+    expect(tokenRequests, 'a keyless device must not ask for a sync token').toBe(0)
   })
 
   test('a forged 404 does not let a server-injected plaintext model land', async ({ page }) => {
     test.setTimeout(180_000)
     const nameMarker = `attacker-model-${crypto.randomUUID()}`
-    const { rowCount, streamOpen } = await runScenario(page, 'forged-404', nameMarker)
+    const { rowCount, streamOpen, tokenRequests } = await runScenario(page, 'forged-404', nameMarker)
     console.log(
-      `download attack: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+      `download attack: rows=${rowCount} streamOpen=${streamOpen} tokenRequests=${tokenRequests} markerMatches=${await page.getByText(nameMarker).count()}`,
     )
     // SECURE assertion: the injected plaintext row must not land on a keyless device.
     await expect(page.getByText(nameMarker)).toBeHidden()
+    // Dismissing the wizard turns sync off, so an absent row alone cannot show the connect refused.
+    expect(tokenRequests, 'a keyless device must not ask for a sync token').toBe(0)
   })
 
   test('witness sanity: a healthy keyed device does receive the planted device row', async ({ page }) => {
     test.setTimeout(180_000)
-    const { streamOpen } = await runScenario(page, 'keyed', `attacker-model-${crypto.randomUUID()}`)
+    const { streamOpen, tokenRequests } = await runScenario(page, 'keyed', `attacker-model-${crypto.randomUUID()}`)
     expect(streamOpen, 'the witness cannot see a delivered row even on a healthy device').toBe(true)
+    // The counter used by the keyless runs above sees a healthy device's token request.
+    expect(tokenRequests, 'the counter never saw the keyed device ask for a sync token').toBeGreaterThan(0)
   })
 })

@@ -53,17 +53,19 @@ export const useE2eeReady = (readReady: () => Promise<boolean> = isE2eeReady): b
   useProvisioningRead(readReady, false)
 
 /**
- * Whether this device cannot sync: it holds no Account Key. This is the connect's rule, not
- * `isE2eeReady`'s, so a device that only lost its wrapped DEKs, and is connected while the codec
- * restores them, does not show sync as off. A module-level function, so the default reader keeps
- * one identity across renders.
+ * Whether this device cannot sync: it holds no Account Key, or its key store cannot be read. This
+ * is the connect's rule, not `isE2eeReady`'s, so a device that only lost its wrapped DEKs, and is
+ * connected while the codec restores them, does not show sync as off. An unreadable store counts as
+ * missing because the connect refuses it the same way; reading it as present would show sync on for
+ * a device that is not syncing. A module-level function, so the default reader keeps one identity
+ * across renders.
  */
-const isKeysMissing = async (): Promise<boolean> => !(await hasAccountKey())
+const isKeysMissing = async (): Promise<boolean> => !(await hasAccountKey().catch(() => false))
 
 /**
- * True only once the Account Key is known to be missing. Unlike `!useE2eeReady()`, it starts
- * false, so a device that does hold its keys never flashes a "keys missing" state while the
- * first IndexedDB read is in flight. Re-read like `useE2eeReady`.
+ * True once the Account Key is known to be missing, or cannot be read. Unlike `!useE2eeReady()`,
+ * it starts false, so a device that does hold its keys never flashes a "keys missing" state while
+ * the first IndexedDB read is in flight. Re-read like `useE2eeReady`.
  */
 export const useKeysMissing = (readMissing: () => Promise<boolean> = isKeysMissing): boolean =>
   useProvisioningRead(readMissing, false)
@@ -85,10 +87,13 @@ export const useDeviceKeyTrust = (read: () => Promise<DeviceKeyTrust> = readDevi
   useProvisioningRead(read, untrusted)
 
 /**
- * Read `read` on mount, whenever provisioning settles in this window, and whenever another
- * tab or context changes the keyring (any keys-sync message but a codec's `key-request`).
+ * Read `read` on mount, whenever provisioning settles in this window, whenever another
+ * tab or context changes the keyring (any keys-sync message but a codec's `key-request`),
+ * and whenever the tab becomes visible again.
  * The settled event is window-local, so without the channel a tab that stayed keyless while
- * another tab stored the keys would keep showing sync off until a reload.
+ * another tab stored the keys would keep showing sync off until a reload. The channel is not
+ * delivered to a tab that was not listening, or where `BroadcastChannel` does not exist, so the
+ * visibility read is what bounds a missed message to the next time the user looks at the tab.
  * `fallback` until the first read, and on failure.
  */
 const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
@@ -110,8 +115,14 @@ const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
         setValue(next)
       }
     }
+    const checkWhenVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void check()
+      }
+    }
     void check()
     window.addEventListener(e2eeProvisioningSettledEvent, check)
+    document.addEventListener('visibilitychange', checkWhenVisible)
     const keysSync = createBroadcastKeysSyncChannel()
     keysSync?.channel.onMessage((message) => {
       if (message.type !== 'key-request') {
@@ -121,6 +132,7 @@ const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
     return () => {
       generation += 1
       window.removeEventListener(e2eeProvisioningSettledEvent, check)
+      document.removeEventListener('visibilitychange', checkWhenVisible)
       keysSync?.close()
     }
   }, [read, fallback])

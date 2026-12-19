@@ -221,6 +221,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private _isReconnecting = false
   private versionBlockHandler: (() => void) | null = null
   private keyringChannel: OwnedKeysSyncChannel | null = null
+  private wakeHandler: (() => void) | null = null
   /** True while this boot binds stored credentials; a connect requested meanwhile defers to the boot connect. */
   private isBindingCredentials = false
   private vfs: WASQLiteVFS | null = null
@@ -362,9 +363,16 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * only the posting handle), where it is redundant but harmless: `connectToSync` is
    * serialized and a no-op while sync is off, already connected, or this device is still
    * keyless, so a spurious announcement costs nothing.
+   *
+   * An announcement is not the only way keys arrive, and it is not always delivered: a tab that
+   * was not listening misses it, some webviews have no `BroadcastChannel`, and a store that
+   * fails after the keys are saved never announces. The connect also refuses once and does not
+   * retry on its own. So the tab asks again whenever it becomes visible, which bounds a missed
+   * announcement to the next time someone looks at the tab. For a device that is still keyless
+   * that repeats the canary probe each time, one small request.
    */
   private startKeyringListener(): void {
-    if (this.keyringChannel) {
+    if (this.keyringChannel || this.wakeHandler) {
       return
     }
     this.keyringChannel = createBroadcastKeysSyncChannel()
@@ -373,11 +381,24 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
         void this.connectToSync()
       }
     })
+    if (typeof document === 'undefined') {
+      return
+    }
+    this.wakeHandler = () => {
+      if (document.visibilityState === 'visible') {
+        void this.connectToSync()
+      }
+    }
+    document.addEventListener('visibilitychange', this.wakeHandler)
   }
 
   private stopKeyringListener(): void {
     this.keyringChannel?.close()
     this.keyringChannel = null
+    if (this.wakeHandler) {
+      document.removeEventListener('visibilitychange', this.wakeHandler)
+      this.wakeHandler = null
+    }
   }
 
   /**

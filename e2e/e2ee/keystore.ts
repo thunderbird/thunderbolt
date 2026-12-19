@@ -40,8 +40,9 @@ export const keyCount = (page: Page): Promise<number> =>
   })
 
 /**
- * Delete only the key records whose name `shouldDelete` selects, leaving the rest of
- * the store (e.g. the primary key id pointer) in place. Returns the names that remain.
+ * Delete only the key records whose name is in `names.equals` or starts with one of
+ * `names.startsWith`, leaving the rest of the store (e.g. the primary key id pointer)
+ * in place. Returns the names that remain.
  */
 export const deleteKeyRecords = async (
   page: Page,

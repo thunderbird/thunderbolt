@@ -427,6 +427,22 @@ export const getEncryptionKeyNames = async (page: Page): Promise<string[]> =>
     return keys.map(String).sort()
   })
 
+/**
+ * Count the sync-token requests the page makes from now on. A device that cannot decrypt its account
+ * must make none: the sync connection is what uploads queued writes and downloads rows, so a token
+ * request is the earliest sign a keyless device is about to sync. Assert the counter sees a keyed
+ * device's request too, or a count of zero proves nothing.
+ */
+export const trackSyncTokenRequests = (page: Page): { count: () => number } => {
+  let count = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/powersync/token')) {
+      count += 1
+    }
+  })
+  return { count: () => count }
+}
+
 export const createTask = async (page: Page, taskText: string): Promise<void> => {
   await page.goto('/tasks')
   await expect(page.getByRole('button', { name: 'New Task' })).toBeVisible()

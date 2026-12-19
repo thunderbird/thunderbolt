@@ -138,14 +138,18 @@ export const setSyncEnabled = async (enabled: boolean): Promise<void> => {
  * Key cannot sync, so declining recovery turns the saved preference off; otherwise the switches
  * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch.
  * A device that still has its AK is left alone even without its wrapped DEKs, because it connects
- * and restores them itself. A no-op when sync is already off or the device can sync.
+ * and restores them itself. A no-op when sync is already off or the device can sync, and when the
+ * key store cannot be read: that proves nothing about the keyring, and the connect already refuses
+ * a device whose keys it cannot read, so the saved preference is not worth discarding for it.
  */
 export const declineSyncSetup = async (): Promise<void> => {
   if (!isSyncEnabled()) {
     return
   }
-  // A key store that cannot be read proves nothing about the keyring, so declining fails closed.
-  const canSync = await hasAccountKey().catch(() => false)
+  const canSync = await hasAccountKey().catch((error) => {
+    console.warn('[sync] Could not read the key store while declining setup:', error)
+    return true
+  })
   if (!canSync) {
     await setSyncEnabled(false)
   }

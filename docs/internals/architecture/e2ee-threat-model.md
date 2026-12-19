@@ -83,6 +83,7 @@ falsify, not a fact.
   `encryptedColumnsMap` while plaintext rows for it already exist server-side requires a
   re-encryption migration in the same change (the `reencrypt-agents` shape), or established
   accounts' history is quarantined on every device enrolled afterwards.
+
   **A bare canary 404 is not proof of "no E2EE".** The connector used to read
   `GET /encryption/canary` 404 as "this account never enabled E2EE" and open the sync stream and the
   upload path for a device holding no AK, so a server forging that one answer made a keyless device
@@ -92,13 +93,17 @@ falsify, not a fact.
   not-yet-migrated v1 device (legacy CK, no v2 keys) it accepted the upload outright. Both gates now
   decide from local key material alone and never consult the server's account state, and
   `PowerSyncDatabaseImpl.connectToSyncNow` does not open the stream at all for a keyless device; the probe that
-  remains on a keyless device (once per refused connect, and on each credentials retry of a connector
-  whose AK vanished mid-session) exists only to surface an expired or revoked session. Gates:
-  `e2e/e2ee/attacks/canary-404-*.spec.ts`. Residuals: the codec's `encodeWithoutKeys` plaintext
-  passthrough and the unarmed download quarantine on a keyless device are still fail-open
-  defaults. They are unreachable for a device that is keyless at connect time, but a device whose AK
-  vanishes mid-session keeps its open stream until the next token fetch withholds credentials, so
-  closing the stream on key loss and removing the defaults are a follow-up.
+  remains on a keyless device (once per refused connect for a device keyless at connect time, and on each
+  credentials retry of a connector whose AK vanished mid-session) exists only to surface an expired or
+  revoked session. Gates: `e2e/e2ee/attacks/canary-404-*.spec.ts` (green, untagged). Scope: this
+  covers the connect and upload decisions. The setup wizard's own read of the account's encryption
+  metadata is unchanged, so a forged 404 there still routes a device to first-device setup.
+  Residuals: the codec's `encodeWithoutKeys` plaintext passthrough and the unarmed download
+  quarantine on a keyless device are still fail-open defaults. They are unreachable for a device that
+  is keyless at connect time, but a device whose AK vanishes mid-session keeps its open stream until
+  the next token fetch withholds credentials, a window bounded by the sync token's lifetime
+  (`POWERSYNC_TOKEN_EXPIRY_SECONDS`, 300 seconds by default and set by the operator). Closing the
+  stream on key loss and removing the defaults are left for a separate change.
 
 - **C2 — Server cannot induce key disclosure.** No server-controlled input (metadata, keyring rows,
   `kdf_salt`, `key_version`, `scheme_version`, challenge nonces) steers a client into wrapping,

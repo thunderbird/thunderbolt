@@ -6,14 +6,14 @@ import { useDatabase, useHttpClient } from '@/contexts'
 import { getDevice } from '@/dal'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
 import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
-import type { CredentialsInvalidReason } from '@/db/powersync/connector'
-import {
-  showSignInModalEvent,
-  signInSuccessEvent,
-  takeUndeliveredCredentialsInvalid,
-} from '@/hooks/use-credential-events'
+import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
 import { clearAuthToken, getAuthToken, getDeviceId } from '@/lib/auth-token'
 import { clearLocalData as defaultClearLocalData } from '@/lib/cleanup'
+import {
+  discardHeldCredentialsInvalid,
+  takeUndeliveredCredentialsInvalid,
+  type CredentialsInvalidReason,
+} from '@/lib/held-credentials-invalid'
 import { getLocalDataStatus, subscribeLocalDataStatus } from '@/lib/local-data-owner'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
@@ -132,7 +132,7 @@ export const usePowerSyncCredentialsInvalidListener = ({
     }
 
     const handler = (event: Event) => {
-      takeUndeliveredCredentialsInvalid()
+      discardHeldCredentialsInvalid()
       handleReason((event as CustomEvent<{ reason: CredentialsInvalidReason }>).detail?.reason)
     }
 

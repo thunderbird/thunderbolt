@@ -97,8 +97,13 @@ export const SyncSetupModal = ({
   })
 
   // Another tab's approval or recovery already provisioned this device. Held back while the entry
-  // checks still run, so the wizard cannot complete before they have said who is signed in.
-  useYieldToStoredKeys({ idle: open && setup.step === 'intro' && !preparing, onYield: yieldToProvisionedKeys })
+  // checks still run, so the wizard cannot complete before they have said who is signed in, and
+  // while this wizard's own Continue is in flight: first-device setup stores the keys and announces
+  // them to every tab, this one included, before it has shown the recovery phrase.
+  useYieldToStoredKeys({
+    idle: open && setup.step === 'intro' && !preparing && !setup.isLoading,
+    onYield: yieldToProvisionedKeys,
+  })
 
   const handleRevoked = () => {
     // The HttpClient has already turned the 403 into the revocation reset; just get out of its way.
@@ -124,7 +129,12 @@ export const SyncSetupModal = ({
     }
     dispatchE2eeProvisioningSettled()
     onOpenChange(false)
-    void declineSyncSetup()
+    // A failed entry check or Continue is not the user's answer: they closed a wizard that never ran.
+    // Declining would leave sync off for good, because a later headless provisioning only resumes
+    // sync that is still on.
+    if (!setup.error) {
+      void declineSyncSetup()
+    }
   }
 
   useApprovalPolling({

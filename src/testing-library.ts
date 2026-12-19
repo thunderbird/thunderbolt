@@ -13,7 +13,7 @@ import * as matchers from '@testing-library/jest-dom/matchers'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, expect, mock } from 'bun:test'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
-import { clearPendingCredentialEvents } from '@/hooks/use-credential-events'
+import { discardHeldCredentialsInvalid } from '@/lib/held-credentials-invalid'
 
 // Lingui macros are compiled away by Babel in the Vite build, but bun test
 // never runs Babel — swap in identity implementations that render the English
@@ -144,7 +144,7 @@ beforeEach(() => {
   suppressConsole()
   // Clear memoized values to prevent pollution between tests
   clearMemoizeCache()
-  clearPendingCredentialEvents()
+  discardHeldCredentialsInvalid()
   useConfigStore.setState({
     config: {},
     configLoaded: false,

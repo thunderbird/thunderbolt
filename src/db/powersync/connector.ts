@@ -12,13 +12,13 @@ import {
   isCurrentAuthRequest,
 } from '@/lib/auth-token'
 import { isSsoMode } from '@/lib/auth-mode'
+import { holdCredentialsInvalid, type CredentialsInvalidReason } from '@/lib/held-credentials-invalid'
 import { isLocalDataOwnedBy } from '@/lib/local-data-owner'
 import { getCachedSession } from '@/lib/session-cache'
 import { normalizeBackendUrl } from '@/lib/url-utils'
 import type { CommonPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/web'
-import { holdCredentialsInvalid } from '@/hooks/use-credential-events'
 import { encodeForUpload, hasAccountKey, postKeysSyncMessage } from '@/db/encryption'
-import { getAK, getPrimaryKeyId } from '@/crypto'
+import { getPrimaryKeyId } from '@/crypto'
 import { initialKeyId } from '@shared/e2ee-types'
 import { decodeBase64Url } from '@shared/base64url'
 import { sanitizeErrorForTracking, trackSyncEvent } from './sync-tracker'
@@ -34,14 +34,6 @@ import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMeta
  *   we disable local sync via setSyncEnabled(false)
  */
 export const powersyncCredentialsInvalid = 'powersync_credentials_invalid'
-
-export type CredentialsInvalidReason =
-  | 'account_deleted'
-  | 'device_revoked'
-  | 'device_id_taken'
-  | 'device_id_required'
-  | 'session_expired'
-  | 'sync_not_permitted'
 
 type TokenResponse = {
   token: string
@@ -260,8 +252,10 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * Local key material is the only authority. The server's answer about whether
    * the account has E2EE is not consulted: E2EE is always on, a device that holds
    * no AK has nothing to read the stream with, and a server that says "not set
-   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it. The same rule (`hasAccountKey`) the connect and the sync switches use; it is
-   * deliberately weaker than `needsSyncSetupWizard`, which also wants a wrapped DEK.
+   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it.
+   * This is the same rule (`hasAccountKey`) that the connect and the sync switches
+   * use. It is deliberately weaker than `needsSyncSetupWizard`, which also wants a
+   * wrapped DEK.
    *
    * Returning null credentials is the established "not ready, keep retrying"
    * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so a
@@ -373,7 +367,7 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
       requireEncryptedSyncSupport()
       return
     }
-    if (!(await getAK())) {
+    if (!(await hasAccountKey())) {
       throw new Error('This device holds no access key — deferring upload instead of risking plaintext')
     }
     requireEncryptedSyncSupport()

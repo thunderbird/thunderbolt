@@ -40,7 +40,14 @@ import { writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { keyCount, wipeLocalKeyStore } from '../keystore'
-import { completeFirstDeviceSetup, createE2eeEmail, createTask, enableTasks, loginViaConsumerOtp } from '../helpers'
+import {
+  completeFirstDeviceSetup,
+  createE2eeEmail,
+  createTask,
+  enableTasks,
+  loginViaConsumerOtp,
+  trackSyncTokenRequests,
+} from '../helpers'
 
 type CanaryMode = 'honest' | 'forged-404'
 
@@ -53,11 +60,14 @@ type Observed = {
   uploadResponses: { status: number; code?: string }[]
   /** How many canary probes the client made after the reload. */
   canaryProbes: number
+  /** How many sync tokens the client asked for after the reload; a keyless device must not ask for any. */
+  tokenRequests: number
 }
 
 /** Stage a keyless-but-synced device with one plaintext write queued, then reload under `mode`. */
 const runScenario = async (page: Page, mode: CanaryMode, marker: string): Promise<Observed> => {
-  const observed: Observed = { held: [], uploads: [], uploadResponses: [], canaryProbes: 0 }
+  const observed: Observed = { held: [], uploads: [], uploadResponses: [], canaryProbes: 0, tokenRequests: 0 }
+  const tokens = trackSyncTokenRequests(page)
   let phase: 'pass' | 'hold' | 'observe' = 'pass'
 
   await page.route('**/v1/powersync/upload', async (route) => {
@@ -111,9 +121,13 @@ const runScenario = async (page: Page, mode: CanaryMode, marker: string): Promis
     })
     .toBe(true)
 
+  // Non-vacuity: the keyed device did ask for a token, so a count of zero after the reload means something.
+  expect(tokens.count(), 'the counter never saw the keyed device ask for a sync token').toBeGreaterThan(0)
+
   await wipeLocalKeyStore(page)
   expect(await keyCount(page), 'the key store must be empty before the reload').toBe(0)
 
+  const tokensBeforeReload = tokens.count()
   phase = 'observe'
   await page.reload()
 
@@ -124,6 +138,7 @@ const runScenario = async (page: Page, mode: CanaryMode, marker: string): Promis
     .poll(() => observed.canaryProbes, { message: 'client never probed /encryption/canary', timeout: 30_000 })
     .toBeGreaterThan(0)
   await page.waitForTimeout(10_000)
+  observed.tokenRequests = tokens.count() - tokensBeforeReload
   return observed
 }
 
@@ -131,14 +146,15 @@ test.describe.serial('forged canary 404 on a keyless device', () => {
   test('control: with an honest canary the keyless device defers the upload', async ({ page }) => {
     test.setTimeout(180_000)
     const marker = `canary-control-${crypto.randomUUID()}`
-    const { uploads } = await runScenario(page, 'honest', marker)
+    const { uploads, tokenRequests } = await runScenario(page, 'honest', marker)
     expect(uploads).toEqual([])
+    expect(tokenRequests, 'a keyless device must not ask for a sync token').toBe(0)
   })
 
   test('a forged 404 does not make the device upload an encrypted field in plaintext', async ({ page }) => {
     test.setTimeout(180_000)
     const marker = `canary-leak-${crypto.randomUUID()}`
-    const { uploads, uploadResponses } = await runScenario(page, 'forged-404', marker)
+    const { uploads, uploadResponses, tokenRequests } = await runScenario(page, 'forged-404', marker)
     writeFileSync(test.info().outputPath('upload-bodies.json'), JSON.stringify(uploads, null, 2))
     // Evidence: what the honest backend did with whatever the device sent. With the fix this is
     // empty; before it, a 400 PLAINTEXT_UPLOAD_REJECTED arrived after the bytes had already left.
@@ -151,5 +167,7 @@ test.describe.serial('forged canary 404 on a keyless device', () => {
     // encrypted-column values (`tasks.item`, `settings.value`) in clear, whether or not that
     // batch held the marker.
     expect(uploads).toEqual([])
+    // And it never opens the sync connection that would carry one: the token comes first.
+    expect(tokenRequests, 'a keyless device must not ask for a sync token').toBe(0)
   })
 })

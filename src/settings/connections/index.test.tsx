@@ -19,7 +19,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
-import ConnectionsPage, { CreateConnectionPanel } from '.'
+import { DetailPageScope } from '@/components/detail-presentation'
+import ConnectionsPage, { ConnectionFlowPage, CreateConnectionPanel } from '.'
 import {
   getProviderConnection,
   saveProviderConnection,
@@ -830,6 +831,24 @@ describe('ConnectionsPage list', () => {
     })
 
     expect(await getAllMcpServers(getDb())).toHaveLength(0)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+  it('shows a not-found page with a way back for a stale server link', async () => {
+    const onClose = mock(() => {})
+
+    renderWithReactivity(
+      <DetailPageScope backLabel="Memory">
+        <ConnectionFlowPage mcpServerId={uuidv7()} onClose={onClose} />
+      </DetailPageScope>,
+      {
+        tables: ['mcp_servers', 'org_mcp_servers'],
+        wrapper: McpProviderWrapper,
+      },
+    )
+
+    await waitForElement(() => screen.queryByText('Connection not found'))
+    expect(screen.getByText('Connection not found')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Memory' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

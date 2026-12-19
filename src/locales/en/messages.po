@@ -2902,6 +2902,10 @@ msgstr "Connection failed"
 msgid "Connection not completed"
 msgstr "Connection not completed"
 
+#: src/settings/connections/index.tsx
+msgid "Connection not found"
+msgstr "Connection not found"
+
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Connection off"
 msgstr "Connection off"
@@ -11141,6 +11145,10 @@ msgstr "This connection link is no longer valid. Return to Thunderbolt and start
 #: admin/api/error-messages.ts
 msgid "This connection no longer exists."
 msgstr "This connection no longer exists."
+
+#: src/settings/connections/index.tsx
+msgid "This connection was removed, possibly on another device."
+msgstr "This connection was removed, possibly on another device."
 
 #: src/components/chat/error-message.tsx
 msgid "This conversation is too large for the model's context window. Start a new chat, remove some attachments, or switch to a model with a larger context window."

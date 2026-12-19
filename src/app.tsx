@@ -29,6 +29,7 @@ import SettingsLayout from '@/settings/layout'
 import { AccountEntryLayout, AccountEntryPage } from '@/account-entry'
 import { SectionLayout } from '@/layout/section-layout'
 import { AdminRoute } from '@/layout/admin-route'
+import { ConfigurationRoute } from '@/layout/configuration-route'
 import {
   SettingsIndex,
   SettingsLocationProvider,
@@ -342,9 +343,11 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
               </Route>
 
               {/* Agents and Skills: main-sidebar destinations, in the same page chrome as admin. */}
-              <Route element={<SectionLayout />}>
-                <Route path="agents" element={<AgentsSettingsPage />} />
-                <Route path="skills" element={<SkillsPage />} />
+              <Route element={<ConfigurationRoute />}>
+                <Route element={<SectionLayout />}>
+                  <Route path="agents" element={<AgentsSettingsPage />} />
+                  <Route path="skills" element={<SkillsPage />} />
+                </Route>
               </Route>
             </Route>
           </Route>

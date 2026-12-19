@@ -27,6 +27,28 @@ const newChatLocation: Location = {
 const SettingsLocationContext = createContext<SettingsLocations | null>(null)
 
 /**
+ * Routes that render outside the app shell (OAuth and auth callbacks, sign-in, invite and error pages).
+ * Only the shell mounts the Settings overlay, so none of these can sit underneath it.
+ */
+const standaloneRoutes = [
+  '/oauth',
+  '/auth',
+  '/device',
+  '/invite',
+  '/sso-redirect',
+  '/sso-error',
+  '/sign-in',
+  '/waitlist',
+  '/signed-out',
+  '/account-deleted',
+  '/device-revoked',
+  '/not-found',
+]
+
+export const canHostSettings = (pathname: string) =>
+  !standaloneRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+
+/**
  * Splits the URL into the app page to render and, on `/settings/*`, the Settings modal over it.
  *
  * The page underneath is the one Settings was opened over (`backgroundLocation` in history
@@ -37,8 +59,10 @@ const SettingsLocationContext = createContext<SettingsLocations | null>(null)
 export const useSettingsLocations = (): SettingsLocations => {
   const location = useLocation()
   const inSettings = isSettingsPath(location.pathname)
-  const [lastAppLocation, setLastAppLocation] = useState<Location | null>(inSettings ? null : location)
-  if (!inSettings && location !== lastAppLocation) {
+  // A callback page that hands off to Settings (an OAuth return) must not become the page underneath it.
+  const isHost = !inSettings && canHostSettings(location.pathname)
+  const [lastAppLocation, setLastAppLocation] = useState<Location | null>(isHost ? location : null)
+  if (isHost && location !== lastAppLocation) {
     setLastAppLocation(location)
   }
   if (!inSettings) {

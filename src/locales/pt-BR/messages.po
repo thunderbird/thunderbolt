@@ -2918,6 +2918,10 @@ msgstr "Falha na conexão"
 msgid "Connection not completed"
 msgstr ""
 
+#: src/settings/connections/index.tsx
+msgid "Connection not found"
+msgstr ""
+
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Connection off"
 msgstr ""
@@ -11148,6 +11152,10 @@ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This connection no longer exists."
+msgstr ""
+
+#: src/settings/connections/index.tsx
+msgid "This connection was removed, possibly on another device."
 msgstr ""
 
 #: src/components/chat/error-message.tsx

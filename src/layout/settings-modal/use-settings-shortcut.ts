@@ -5,18 +5,18 @@
 import { selectMinimalMode } from '@/api/config-store'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { useEffect, useEffectEvent } from 'react'
-import { useLocation } from 'react-router'
-import { useOpenSettings } from './settings-location'
-import { isSettingsPath } from './settings-sections'
+import { useOpenSettings, useSettingsLocationContext } from './settings-location'
 
 /** ⌘, (Ctrl+, elsewhere) opens Settings over the current page, the platform convention. */
 export const useSettingsShortcut = () => {
   const openSettings = useOpenSettings()
-  const { pathname } = useLocation()
+  // The shell renders the page under Settings, so its own location never says Settings is open; the
+  // shared context does.
+  const { settingsLocation } = useSettingsLocationContext()
   const minimalMode = useConfigCapability(selectMinimalMode)
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== ',' || !(event.metaKey || event.ctrlKey) || minimalMode || isSettingsPath(pathname)) {
+    if (event.key !== ',' || !(event.metaKey || event.ctrlKey) || minimalMode || settingsLocation) {
       return
     }
     event.preventDefault()

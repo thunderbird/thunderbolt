@@ -114,7 +114,7 @@ const ModelsPage = () => {
       <SettingsDrillIn backLabel={t`Models`} detail={renderPanel()}>
         <div className="min-w-0 flex-1 overflow-hidden">
           <SettingsListPane className="md:pb-12">
-            <PageSearch onSearch={setSearch}>
+            <PageSearch onSearch={setSearch} defaultValue={search}>
               <PageHeader title={t`Models`}>
                 <PageSearch.Button />
                 {personalModelsAllowed && <PageCreateAction label={t`New Model`} onClick={page.openAddPanel} />}

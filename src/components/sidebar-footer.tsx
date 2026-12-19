@@ -523,15 +523,40 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   // Minimal mode has no account or cloud control, and with it goes the dev menu;
   // the control also waits for `/config` so it never paints and then vanishes.
   // The mobile footer keeps its New Chat button, which nothing else on mobile offers.
+  // Admins keep a direct way into the console, which otherwise lives in the account menu.
   if (minimalMode || !configLoaded) {
+    const adminEntry = minimalMode && configLoaded && isAdmin && (
+      <SidebarMenu className={cn('pb-1', isDesktopCollapsed && 'items-center py-1')}>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            onClick={() => leaveMenuTo(() => navigate('/admin'))}
+            tooltip={t`Admin console`}
+            className="cursor-pointer"
+          >
+            <ShieldCheck className="size-[var(--icon-size-default)]" />
+            <span>
+              <Trans>Admin console</Trans>
+            </span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    )
     if (!isMobile) {
-      return null
+      if (!adminEntry) {
+        return null
+      }
+      return (
+        <ShadcnSidebarFooter className={cn('relative !gap-0 bg-transparent', isDesktopCollapsed && '!p-0', className)}>
+          {adminEntry}
+        </ShadcnSidebarFooter>
+      )
     }
     return (
       <ShadcnSidebarFooter
         className={cn('relative !gap-0 bg-transparent z-10 pb-[var(--mobile-sidebar-footer-inset)]', className)}
       >
         <MobileSidebarScrim data-slot="mobile-sidebar-footer-scrim" edge="bottom" />
+        {adminEntry && <div className="relative z-10">{adminEntry}</div>}
         <div className="relative z-10 flex w-full justify-end">
           <Button type="button" size="lg" onClick={handleNewChat} className="rounded-full">
             <MessageCirclePlus className={iconSize} />

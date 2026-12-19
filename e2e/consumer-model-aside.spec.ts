@@ -182,6 +182,10 @@ for (const viewport of [
 test('cold and warm quick-create panels animate continuously through opening, closing, and reopening', async ({
   page,
 }, testInfo) => {
+  test.skip(
+    (page.viewportSize()?.width ?? 1280) < 768,
+    'Phones open quick-create as a full-screen dialog, which has no slide-in motion',
+  )
   const errors = collectPageErrors(page)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const requested = new Set<string>()

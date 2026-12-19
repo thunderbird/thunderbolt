@@ -6,7 +6,7 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useNavigate, type Location } from 'react-router'
-import { useSettingsLocations } from './settings-location'
+import { canHostSettings, useSettingsLocations } from './settings-location'
 
 const renderAt = (entry: string | Partial<Location>) =>
   renderHook(() => ({ locations: useSettingsLocations(), navigate: useNavigate() }), {
@@ -46,5 +46,45 @@ describe('useSettingsLocations', () => {
     act(() => result.current.navigate('/settings/connections'))
 
     expect(result.current.locations.appLocation.pathname).toBe('/agents')
+  })
+
+  it('never keeps an OAuth callback underneath Settings', () => {
+    const { result } = renderAt('/oauth/callback')
+
+    act(() => result.current.navigate('/settings/connections', { replace: true }))
+
+    expect(result.current.locations.appLocation.pathname).toBe('/chats/new')
+    expect(result.current.locations.settingsLocation?.pathname).toBe('/settings/connections')
+  })
+
+  it('keeps the last shell page when a callback hands off to Settings', () => {
+    const { result } = renderAt('/chats/abc')
+
+    act(() => result.current.navigate('/oauth/callback'))
+    act(() => result.current.navigate('/settings/connections', { replace: true }))
+
+    expect(result.current.locations.appLocation.pathname).toBe('/chats/abc')
+  })
+})
+
+describe('canHostSettings', () => {
+  it.each(['/chats/new', '/agents', '/skills', '/admin/members', '/devices', '/authors'])(
+    'lets %s sit under Settings',
+    (path) => {
+      expect(canHostSettings(path)).toBe(true)
+    },
+  )
+
+  it.each([
+    '/oauth/callback',
+    '/oauth/openrouter/abc',
+    '/auth/verify',
+    '/device',
+    '/sign-in',
+    '/sign-in/email-code',
+    '/invite/t',
+    '/not-found',
+  ])('keeps %s out from under Settings', (path) => {
+    expect(canHostSettings(path)).toBe(false)
   })
 })

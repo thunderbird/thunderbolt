@@ -646,6 +646,16 @@ const ConnectionsPage = ({
         <McpServerDetail {...serverDetailState(activeOrgServer)} notice={<Trans>Managed by your organization</Trans>} />
       )
     }
+    // A slide-in panel just closes, but a page needs a body and its back link, or Settings goes blank.
+    if (selected?.kind === 'server' && surface?.presentation === 'page' && areServersReady && areOrgServersReady) {
+      return (
+        <DetailPanel title={t`Connection not found`} onClose={closePanel}>
+          <p className="text-sm text-muted-foreground">
+            <Trans>This connection was removed, possibly on another device.</Trans>
+          </p>
+        </DetailPanel>
+      )
+    }
     return null
   }
 

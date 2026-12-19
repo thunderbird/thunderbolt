@@ -13,6 +13,7 @@ import { type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 
 import { clearAllKeys, generateAK, mintDEK, storeAK, storeDEK } from '@/crypto'
+import { adminRole } from '@shared/admin-api'
 import { useConfigStore } from '@/api/config-store'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
@@ -245,6 +246,21 @@ describe('SidebarFooter', () => {
       const { container } = renderWithProviders(createMockAuthClient({ session: null }))
 
       expect(container.querySelector('[data-sidebar="footer"]')).toBeNull()
+    })
+
+    it.each([false, true])('keeps the admin console reachable for admins (mobile %s)', (mobile) => {
+      if (mobile) {
+        forceMobileViewport()
+      }
+      useConfigStore.setState({ config: { minimalMode: true }, configLoaded: true })
+      renderWithProviders(
+        createMockAuthClient({
+          session: { user: { id: 'u1', email: 'admin@example.com', name: 'Admin', roles: [adminRole] } },
+        }),
+      )
+
+      expect(screen.getByRole('button', { name: 'Admin console' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Account menu' })).toBeNull()
     })
 
     it('waits for the config before painting the account control', () => {

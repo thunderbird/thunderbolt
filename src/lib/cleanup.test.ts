@@ -21,6 +21,7 @@ import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
 import * as encryption from '@/services/encryption'
 import * as authToken from './auth-token'
 import * as fs from './fs'
+import * as mcpRevoke from '@/mcp-server/revoke-access'
 import { clearIdentityScopedMemory } from './identity-memory'
 import { getIdentitySignal } from './identity-lifetime'
 import { queryClient } from './query-client'
@@ -273,6 +274,23 @@ describe('clearLocalData', () => {
     expect(getCachedSession()?.user?.id).toBe('user-b')
     expect(authToken.getDeviceId()).not.toBe(deviceId)
     authToken.clearAuthToken()
+  })
+
+  it('revokes local MCP access on every identity teardown, including an account switch', async () => {
+    const revoke = spyOn(mcpRevoke, 'revokeMcpAccess').mockResolvedValue()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    await clearLocalData({ ...onlyLocalSteps, clearAuth: true, keepSession: true, clearDatabase: false })
+    expect(revoke).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps clearing when the MCP revoke fails, and clearLocalDataOrThrow then rejects', async () => {
+    spyOn(mcpRevoke, 'revokeMcpAccess').mockRejectedValue(new Error('no listener'))
+    spyOn(console, 'error').mockImplementation(() => {})
+    authToken.setAuthToken('token')
+    await expect(clearLocalDataOrThrow({ ...onlyLocalSteps, clearAuth: true, clearDatabase: false })).rejects.toThrow(
+      'Failed to clear local data',
+    )
+    expect(authToken.getAuthToken()).toBeNull()
   })
 
   it('clearLocalDataOrThrow runs every step, then rejects when one failed', async () => {

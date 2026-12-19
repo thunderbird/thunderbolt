@@ -7,6 +7,7 @@ import { useConfigStore } from '@/api/config-store'
 import { clearImageSupportCache } from '@/ai/image-support'
 import { clearIrohClientSecret } from '@/acp/iroh/iroh-transport'
 import { getDb } from '@/db/database'
+import { revokeMcpAccess } from '@/mcp-server/revoke-access'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
 import { supportsKeyStoreLock, withKeyStoreLock, type KeyStoreLock } from '@/crypto/key-store-lock'
 import { invalidateEncryptionOperations } from '@/crypto/key-storage-lifetime'
@@ -94,6 +95,14 @@ const clearLocalDataLocked = async (
     await disposeAllAdapters()
   } catch (error) {
     report(new Error('Failed to dispose ACP adapters', { cause: error }))
+  }
+
+  // The local MCP listener serves whichever database is open, so the next account must not inherit
+  // the previous one's token or its enabled state.
+  try {
+    await revokeMcpAccess()
+  } catch (error) {
+    report(new Error('Failed to revoke local MCP access', { cause: error }))
   }
 
   if (disableSync) {

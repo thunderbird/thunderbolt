@@ -44,6 +44,67 @@ describe('page_navigate', () => {
   })
 })
 
+describe('agent steps', () => {
+  /** A controller that starts each operation the way the real queue does, so the step reaches the activity banner. */
+  const setupSteps = () => {
+    const start = (options?: { onStart?: () => void }) => options?.onStart?.()
+    const controller = {
+      list: () => [{ sessionId: 'page-1', url: 'https://example.com/' }],
+      snapshot: mock(async (_id: string, _screenshot: boolean, options?: { onStart?: () => void }) => {
+        start(options)
+        return snapshot
+      }),
+      navigate: mock(async (_id: string, _navigation: unknown, options?: { onStart?: () => void }) => {
+        start(options)
+        return snapshot
+      }),
+      act: mock(async (_id: string, _action: unknown, options?: { onStart?: () => void }) => {
+        start(options)
+        return snapshot
+      }),
+      selectForAgent: mock(async (_id: string, options?: { onStart?: () => void }) => start(options)),
+      openForAgent: mock(async (_page: unknown, options: { onOpen: (id: string) => void }) => {
+        options.onOpen('page-2')
+        return 'page-2'
+      }),
+    } as unknown as typeof pageController
+    const claimPage = mock(
+      (_id: string, signal?: AbortSignal, _step?: unknown) => signal ?? new AbortController().signal,
+    )
+    const activity = {
+      assertControl: (signal?: AbortSignal) => signal ?? new AbortController().signal,
+      claimPage,
+      releasePage: () => {},
+    }
+    const tools = createPageTools({ controller, activity, allowInput: true })
+    const run = (name: string, input: Record<string, unknown>) =>
+      tools[name].execute!(input, {} as ToolExecutionOptions)
+    return { claimPage, run }
+  }
+
+  it('tells the banner what each tool is doing to the page', async () => {
+    const { claimPage, run } = setupSteps()
+    await run('page_open', { url: 'https://example.com/pricing' })
+    await run('page_open', { url: 'about:blank' })
+    await run('page_snapshot', { sessionId: 'page-1' })
+    await run('page_navigate', { sessionId: 'page-1', action: 'back' })
+    await run('page_action', { sessionId: 'page-1', type: 'click', x: 10, y: 10 })
+    expect(claimPage.mock.calls.map(([id, , step]) => [id, step])).toEqual([
+      ['page-2', { kind: 'open', host: 'example.com' }],
+      ['page-2', { kind: 'open', host: undefined }],
+      ['page-1', { kind: 'read' }],
+      ['page-1', { kind: 'navigate' }],
+      ['page-1', { kind: 'act' }],
+    ])
+  })
+
+  it('clears the step for tools that do not change what the agent is looking at', async () => {
+    const { claimPage, run } = setupSteps()
+    await run('page_select', { sessionId: 'page-1' })
+    expect(claimPage.mock.calls.map(([id, , step]) => [id, step])).toEqual([['page-1', undefined]])
+  })
+})
+
 describe('platform wording', () => {
   const pageOpenDescription = (canOpenWebsites: boolean) =>
     createPageTools({

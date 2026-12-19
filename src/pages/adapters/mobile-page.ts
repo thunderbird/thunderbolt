@@ -8,6 +8,8 @@ import type { PageRect } from '@shared/page-protocol'
 import { parseNativeMetrics } from '@/artifacts/harness-protocol'
 import { pageObservationSchema } from '../page-observation'
 
+/** The words the driver draws on a page, by the name it looks each up under. */
+export type MobilePageLabels = Record<string, string>
 export type MobilePageBounds = PageRect & { clip?: { top: number; right: number; bottom: number; left: number } }
 const stateSchema = z.object({
   url: z.string().max(8192),
@@ -52,9 +54,10 @@ export const mobilePage = {
     invoke<void>('plugin:pages|action', { label, action }),
   state: async (label: string) => stateSchema.parse(await invoke('plugin:pages|state', { label })),
   close: (label: string) => invoke<void>('plugin:pages|close', { label }),
-  snapshot: async (label: string) => pageObservationSchema.parse(await invoke('plugin:pages|snapshot', { label })),
-  setPicker: (label: string, enabled: boolean, requestId: string) =>
-    invoke<void>('plugin:pages|set_picker', { label, enabled, requestId }),
+  snapshot: async (label: string, labels?: MobilePageLabels) =>
+    pageObservationSchema.parse(await invoke('plugin:pages|snapshot', { label, labels })),
+  setPicker: (label: string, enabled: boolean, requestId: string, labels?: MobilePageLabels) =>
+    invoke<void>('plugin:pages|set_picker', { label, enabled, requestId, labels }),
   setInlineLinks: (label: string, enabled: boolean) =>
     invoke<void>('plugin:pages|set_inline_links', { label, enabled }),
   clearData: () => invoke<void>('plugin:pages|clear_data'),

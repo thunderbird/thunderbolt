@@ -138,6 +138,9 @@ export const isWebDesktopPlatform = (): boolean => {
  */
 export const isIosPlatform = (): boolean => (isTauri() && getPlatform() === 'ios') || getWebOsPlatform() === 'ios'
 
+/** True on the Tauri Android build only; an Android web browser is a web page, not this app. */
+export const isAndroidPlatform = (): boolean => isTauri() && getPlatform() === 'android'
+
 export type WebBrowser = 'safari' | 'chrome' | 'firefox' | 'edge' | 'unknown'
 
 /** The browser a user-agent string names. Chrome and Edge include "Safari" in their UA for compatibility, so they're checked first. */

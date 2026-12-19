@@ -202,6 +202,13 @@ msgid_plural "# models with their own address: {modelOrigins}"
 msgstr[0] ""
 msgstr[1] ""
 
+#. placeholder {0}: tabs.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+open+page%7D+other+%7B%23+open+pages%7D%7D&pluralize_on=0
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "# open page"
+msgid_plural "# open pages"
+msgstr[0] "開いているページ # 件"
+
 #. placeholder {0}: sensitive.providerConnections
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -1221,9 +1228,17 @@ msgstr ""
 msgid "Agent environment"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Agent is browsing"
+msgstr "エージェントが閲覧中"
+
+#: src/pages/page-labels.ts
+msgid "Agent is reading"
+msgstr "エージェントが読み取り中"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
-msgstr ""
+msgstr "エージェントがこのタブを使用中"
 
 #: src/components/agent-execution-controls/agent-execution-controls.tsx
 msgid "Agent location"
@@ -1862,8 +1877,13 @@ msgid "Browser"
 msgstr "ブラウザー"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Browser control paused"
-msgstr ""
+msgstr "ブラウザー操作を一時停止中"
+
+#: src/pages/mobile-browser/mobile-browser-menu-sheet.tsx
+msgid "Browser menu"
+msgstr "ブラウザーメニュー"
 
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
@@ -1906,6 +1926,10 @@ msgstr "組み込みモデルは編集・削除できません"
 #: src/skills/skill-detail.tsx
 msgid "Built-in skill · Read-only"
 msgstr "組み込みスキル · 読み取り専用"
+
+#: src/pages/page-labels.ts
+msgid "Button"
+msgstr "ボタン"
 
 #: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
@@ -1976,6 +2000,7 @@ msgstr ""
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
 #: src/layout/sidebar/export-chat-notice.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -1994,9 +2019,10 @@ msgstr "キャンセル"
 msgid "Cancel connection"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Cancel element selection"
-msgstr ""
+msgstr "要素の選択をキャンセル"
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Cannot change agent during reply"
@@ -2468,14 +2494,20 @@ msgstr "クリップボードを利用できません。上のフレーズを選
 msgid "Close"
 msgstr "閉じる"
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "Close all"
+msgstr "すべて閉じる"
+
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
-msgstr ""
+msgstr "すべてのタブを閉じる"
 
 #: src/components/ui/header.tsx
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Close browser"
-msgstr ""
+msgstr "ブラウザーを閉じる"
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
@@ -2498,9 +2530,10 @@ msgstr "並べ替えを閉じる"
 msgid "Close tab"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
-msgstr ""
+msgstr "タブ {title} を閉じる"
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Close this window"
@@ -4442,6 +4475,7 @@ msgstr ""
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr "完了"
@@ -4561,6 +4595,10 @@ msgstr ""
 msgid "Edit"
 msgstr "編集"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Edit address"
+msgstr "アドレスを編集"
+
 #: admin/screens/identity-providers/connection-editor.tsx
 #~ msgid "Edit connection"
 #~ msgstr ""
@@ -4626,6 +4664,10 @@ msgstr "{fileName} を編集中…"
 #: src/lib/tool-metadata.ts
 msgid "Editing…"
 msgstr "編集中…"
+
+#: src/pages/page-labels.ts
+msgid "Element"
+msgstr "要素"
 
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -5147,6 +5189,10 @@ msgstr ""
 msgid "Failure"
 msgstr ""
 
+#: src/pages/page-labels.ts
+msgid "Field"
+msgstr "フィールド"
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "File"
 msgstr ""
@@ -5335,12 +5381,14 @@ msgstr ""
 #: src/components/ui/back-button.tsx
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go back"
 msgstr "戻る"
 
 #: src/components/ui/history-nav-buttons.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Go forward"
 msgstr "進む"
@@ -5460,6 +5508,10 @@ msgstr ""
 #: admin/screens/org-connections/org-connections-page.tsx
 msgid "Haystack pipelines stop."
 msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "Heading"
+msgstr "見出し"
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
@@ -5632,6 +5684,10 @@ msgstr "アクセス権がある場合は、<0>{email}</0> に 8 桁のコード
 msgid "If you received a code to log in, enter it here:"
 msgstr "ログイン用のコードを受け取っている場合は、ここに入力してください:"
 
+#: src/pages/page-labels.ts
+msgid "Image"
+msgstr "画像"
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
 msgstr ""
@@ -5797,6 +5853,10 @@ msgstr ""
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "Integrations"
 #~ msgstr "連携"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Interacting with the page"
+msgstr "ページを操作中"
 
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
@@ -6232,6 +6292,10 @@ msgstr "ライトモード"
 msgid "Line chart"
 msgstr "折れ線グラフ"
 
+#: src/pages/page-labels.ts
+msgid "Link"
+msgstr "リンク"
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Link {incoming} to {existing}?"
 msgstr ""
@@ -6267,6 +6331,14 @@ msgstr ""
 #: admin/components/audit-event-labels.ts
 msgid "Linux"
 msgstr ""
+
+#: src/pages/page-labels.ts
+msgid "List"
+msgstr "リスト"
+
+#: src/pages/page-labels.ts
+msgid "List item"
+msgstr "リスト項目"
 
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Listening"
@@ -6864,6 +6936,10 @@ msgstr "変更されたモデル"
 msgid "More"
 msgstr "その他"
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "More options"
+msgstr "その他のオプション"
+
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
 #: src/projects/project-badge.tsx
@@ -6937,6 +7013,10 @@ msgstr ""
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Names this app to your identity provider and can't change later."
 #~ msgstr ""
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Navigating the page"
+msgstr "ページを移動中"
 
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
@@ -7023,6 +7103,10 @@ msgstr "新しいモデル"
 msgid "New OIDC Connection"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+msgid "New page"
+msgstr "新しいページ"
+
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
 msgid "New project"
@@ -7056,6 +7140,8 @@ msgstr "新しいスキル"
 
 #: src/components/external-link-toggle-group.tsx
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "New tab"
@@ -7830,6 +7916,18 @@ msgstr ""
 msgid "OpenAI-compatible model provider"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-tab-card.tsx
+msgid "Opened by agent"
+msgstr "エージェントが開きました"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening {host}"
+msgstr "{host} を開いています"
+
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Opening a page"
+msgstr "ページを開いています"
+
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
 msgstr "開いています…"
@@ -8030,10 +8128,12 @@ msgstr ""
 msgid "Overcast"
 msgstr "曇り"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Page"
-msgstr ""
+msgstr "ページ"
 
 #: src/pages/rename-saved-page-dialog.tsx
 msgid "Page name"
@@ -8046,6 +8146,10 @@ msgstr "{deviceName} をペアリング"
 #: src/settings/devices.tsx
 msgid "Pairing identity"
 msgstr "ペアリング ID"
+
+#: src/pages/page-labels.ts
+msgid "Paragraph"
+msgstr "段落"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Pareto chart"
@@ -8204,15 +8308,17 @@ msgstr "円グラフ"
 msgid "Pie of pie chart"
 msgstr "補助円グラフ付き円グラフ"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
-msgstr ""
+msgstr "ピン留め"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Pin as app"
-msgstr ""
+msgstr "アプリとしてピン留め"
 
 #: src/components/chat/chat-skills-bar.tsx
 msgid "Pin limit reached ({maxPinnedSkills}). Unpin one first."
@@ -8468,6 +8574,10 @@ msgstr "メールの読み取り、作成、整理を行います。"
 msgid "Reading {fileName}…"
 msgstr "{fileName} を読み込み中…"
 
+#: src/pages/mobile-browser/use-agent-step-text.ts
+msgid "Reading the page"
+msgstr "ページを読み取り中"
+
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
 #~ msgstr ""
@@ -8656,9 +8766,10 @@ msgid "Reload"
 msgstr "再読み込み"
 
 #: src/content-view/use-browser-shortcuts.ts
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Reload page"
-msgstr ""
+msgstr "ページを再読み込み"
 
 #: src/components/chat/external-link-dialog.tsx
 msgid "Remember my choice"
@@ -8863,6 +8974,7 @@ msgid "Removing…"
 msgstr "削除しています…"
 
 #: src/layout/sidebar/chat-list-item.tsx
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx
 msgid "Rename"
@@ -8999,8 +9111,9 @@ msgid "Result"
 msgstr "結果"
 
 #: src/browser/browser-agent-status.tsx
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Resume"
-msgstr ""
+msgstr "再開"
 
 #: src/components/context-usage/compaction-summary-content.tsx
 msgid "Retained messages and tool results"
@@ -9636,6 +9749,10 @@ msgstr "「{query}」を検索中…"
 msgid "Searching…"
 msgstr "検索中…"
 
+#: src/pages/page-labels.ts
+msgid "Section"
+msgstr "セクション"
+
 #: src/content-view/browser-address-bar.tsx
 msgid "Secure connection"
 msgstr ""
@@ -9681,13 +9798,18 @@ msgstr ""
 msgid "Select all that apply"
 msgstr "該当するものをすべて選択"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Select an element"
+msgstr "要素を選択"
+
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Select element on page"
-msgstr ""
+msgstr "ページ上の要素を選択"
 
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
@@ -9992,6 +10114,10 @@ msgstr "{deviceName} の QR コードを表示"
 #: admin/screens/members/members-page.tsx
 #~ msgid "Show revoked invitations"
 #~ msgstr ""
+
+#: src/pages/mobile-browser/mobile-browser-bar.tsx
+msgid "Show tabs"
+msgstr "タブを表示"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
@@ -10467,17 +10593,22 @@ msgstr "株価チャート"
 msgid "Stop"
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Stop agent"
+msgstr "エージェントを停止"
+
 #: src/browser/browser-agent-status.tsx
 msgid "Stop control"
-msgstr ""
+msgstr "操作を停止"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "生成を停止"
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Stop loading"
-msgstr ""
+msgstr "読み込みを停止"
 
 #: src/projects/use-project-move-feedback.ts
 msgid "Stop the current reply before moving this chat to another project."
@@ -10628,6 +10759,14 @@ msgstr "システムエージェント"
 msgid "System theme"
 msgstr "システムのテーマ"
 
+#: src/pages/page-labels.ts
+msgid "Table"
+msgstr "表"
+
+#: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
+#~ msgid "Tabs"
+#~ msgstr ""
+
 #: src/voice/speakable.ts
 msgid "Take a look at the map on screen."
 msgstr "画面の地図をご覧ください。"
@@ -10636,9 +10775,17 @@ msgstr "画面の地図をご覧ください。"
 msgid "Take a look at the weather forecast on screen."
 msgstr "画面の天気予報をご覧ください。"
 
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Take over"
+msgstr "操作を引き継ぐ"
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
 msgstr "新しいデバイスに表示されているコードをタップしてください。どれも一致しない場合は承認しないでください。"
+
+#: src/pages/mobile-browser/mobile-browser-banner.tsx
+msgid "Tap to add it to the chat"
+msgstr "タップしてチャットに追加"
 
 #: src/settings/app-version-section.tsx
 msgid "Tap to check for updates."
@@ -10726,6 +10873,10 @@ msgstr "モデルをテストしています…"
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Testing…"
 msgstr "テストしています…"
+
+#: src/pages/page-labels.ts
+msgid "Text"
+msgstr "テキスト"
 
 #. placeholder {0}: formatters.number(cellChars)
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -12289,6 +12440,7 @@ msgstr "パスキーでロック解除"
 msgid "Unlocking with this passkey now confirms your encryption keys."
 msgstr ""
 
+#: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 #: src/pages/page-tab-strip.tsx
 #: src/pages/saved-page-menu-item.tsx

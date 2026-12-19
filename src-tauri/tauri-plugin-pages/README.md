@@ -6,6 +6,8 @@ The TypeScript adapter exposes the same page controller contract as the desktop 
 
 `create`, `present`, `navigate`, `action`, `state`, `close`, `snapshot`, `set_picker` and `poll_picker` are restricted to the main app webview. The internal native `evaluate` command is not registered as a frontend Rust command. Only the bundled fixed observation/selection driver is evaluated. Guest JavaScript gets no filesystem, process, or Tauri command access.
 
+`snapshot` and `set_picker` also take optional page labels: the few short words the driver draws on the page, in the app's language, because the driver runs inside the site and cannot translate. They name the element being picked and note that the agent is reading. At most 16 labels of 64 characters each are accepted, and they reach the page as JSON data in the driver call, never as script.
+
 Page dimensions describe the full CSS viewport, with a separate clipping inset. Changing presentation moves and clips the existing native view without navigating it. Host-page navigation advances a generation and destroys old views; delayed creation from an old document is rejected. Hide/close operations bypass observation serialization so an unresponsive guest script cannot keep a surface in front of the app.
 
 ## Artifacts
@@ -27,7 +29,7 @@ An HTML artifact is a fixed document, not a site. `create_artifact` opens it in 
 
 ## Verification
 
-`cargo test -p tauri-plugin-pages` covers URL/label/bounds validation and bounded observation decoding. `cargo check -p tauri-plugin-pages --target aarch64-apple-ios-sim` checks the mobile Rust bridge.
+`cargo test -p tauri-plugin-pages` covers URL/label/bounds validation, page-label bounds and bounded observation decoding. `cargo check -p tauri-plugin-pages --target aarch64-apple-ios-sim` checks the mobile Rust bridge.
 
 The Swift package's `PagesTests` target runs on an iOS simulator. It exercises real native webviews: guest/host storage isolation, absence of the Tauri bridge, preservation of DOM state while moving/clipping the view, close, and generation cleanup including stale creation rejection. Run `xcodebuild -scheme tauri-plugin-pages -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO test` from `ios` after Tauri has generated `.tauri/tauri-api` for the plugin.
 

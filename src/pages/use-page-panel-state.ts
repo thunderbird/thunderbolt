@@ -16,6 +16,8 @@ import type { SavedPage } from './saved-page'
 import { usePagePicker } from './use-page-picker'
 import { setPendingPrompt } from '@/chats/pending-prompt-store'
 
+export type PagePanelState = ReturnType<typeof usePagePanelState>
+
 /** Page panel state and handlers: tab selection, navigation, address entry, pinning and the element picker. */
 export const usePagePanelState = ({
   sessionId,

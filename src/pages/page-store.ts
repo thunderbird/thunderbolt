@@ -23,6 +23,8 @@ export type PageSession = {
   chatThreadId: string | null
   /** The address of a website page that turned out to be a file download: loading it again would download it again. */
   downloadedUrl?: string
+  /** The agent opened this page rather than the user, which the tab list says so the user knows where it came from. */
+  openedByAgent?: boolean
 }
 type PageStore = {
   sessions: PageSession[]
@@ -38,7 +40,15 @@ type PageStore = {
     patch: Partial<
       Pick<
         PageSession,
-        'browser' | 'height' | 'error' | 'chrome' | 'nativeLabel' | 'painted' | 'concealed' | 'downloadedUrl'
+        | 'browser'
+        | 'height'
+        | 'error'
+        | 'chrome'
+        | 'nativeLabel'
+        | 'painted'
+        | 'concealed'
+        | 'downloadedUrl'
+        | 'openedByAgent'
       >
     >,
   ) => void

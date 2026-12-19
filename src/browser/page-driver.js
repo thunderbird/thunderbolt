@@ -17,6 +17,8 @@
   const ids = new WeakMap()
   let sequence = 0
   let picker = null
+  /** The app's words for naming an element while picking; null when the app sent none, and no tag is drawn. */
+  let pickerLabels = null
   let picked = null
   let cursorTimer
   let highlightTimer
@@ -119,12 +121,103 @@
     </linearGradient></defs>
     <path d="M3.5 2.6Q2 1.5 2 3.4V22.6Q2 24.5 3.4 23.2L8.1 18.8Q8.7 18.2 9.1 19L13.1 26.6Q13.7 27.8 14.9 27.2L16.3 26.5Q17.5 25.9 16.9 24.7L13.1 17.6Q12.7 16.8 13.6 16.8H20Q21.9 16.8 20.4 15.6Z" fill="url(#thunderbolt-agent-cursor)" stroke="white" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/>
   </svg>`
+  // The app's agent indigo (`--color-agent` in index.css): the outline and its tag read on both light and dark pages.
+  const agentColor = '#4b4fd0'
   const highlight = document.createElement('div')
-  highlight.style.cssText =
-    'display:none;position:fixed;box-sizing:border-box;border:2px solid #7965ff;background:#7965ff22;border-radius:3px;pointer-events:none;'
-  shadow.append(highlight, pointer)
+  highlight.style.cssText = `display:none;position:fixed;box-sizing:border-box;border:2px solid ${agentColor};background:${agentColor}1f;border-radius:3px;pointer-events:none;`
+  const tag = document.createElement('div')
+  tag.style.cssText = `display:none;position:fixed;box-sizing:border-box;max-width:calc(100vw - 8px);padding:2px 7px;border-radius:4px;background:${agentColor};color:#fff;font:600 11px/16px system-ui,-apple-system,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;`
+  shadow.append(highlight, pointer, tag)
   const mount = () => {
     if (!overlay.isConnected) document.documentElement.append(overlay)
+  }
+  // The page chooses the tag and role strings looked up here, so the tables carry no inherited keys like `constructor`.
+  const lookup = (entries) => Object.assign(Object.create(null), entries)
+  const kindByTag = lookup({
+    p: 'paragraph',
+    h1: 'heading',
+    h2: 'heading',
+    h3: 'heading',
+    h4: 'heading',
+    h5: 'heading',
+    h6: 'heading',
+    a: 'link',
+    button: 'button',
+    img: 'image',
+    picture: 'image',
+    svg: 'image',
+    canvas: 'image',
+    video: 'image',
+    ul: 'list',
+    ol: 'list',
+    li: 'listItem',
+    table: 'table',
+    input: 'field',
+    textarea: 'field',
+    select: 'field',
+    span: 'text',
+    strong: 'text',
+    em: 'text',
+    b: 'text',
+    i: 'text',
+    small: 'text',
+    code: 'text',
+    label: 'text',
+    section: 'section',
+    article: 'section',
+    main: 'section',
+    nav: 'section',
+    header: 'section',
+    footer: 'section',
+    aside: 'section',
+    form: 'section',
+  })
+  const kindByRole = lookup({
+    heading: 'heading',
+    link: 'link',
+    button: 'button',
+    img: 'image',
+    list: 'list',
+    listitem: 'listItem',
+    table: 'table',
+    textbox: 'field',
+    combobox: 'field',
+    checkbox: 'field',
+    radio: 'field',
+  })
+  /** Which word names an element to the user: what it is, by its role or tag, not how the page styles it. */
+  const kindOf = (element) =>
+    kindByRole[element.getAttribute('role')] ||
+    (element.localName === 'input' && ['button', 'submit', 'reset'].includes(element.type)
+      ? 'button'
+      : kindByTag[element.localName]) ||
+    'element'
+  /** Outline an element and, given words for it, name it in a tag above its corner. */
+  const mark = (element, text) => {
+    mount()
+    const rect = rectOf(element)
+    Object.assign(highlight.style, {
+      display: 'block',
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    })
+    if (!text) {
+      tag.style.display = 'none'
+      return
+    }
+    tag.textContent = text
+    tag.style.display = 'block'
+    const { width, height } = tag.getBoundingClientRect()
+    // Above the box when there is room, else inside its top edge; never off the screen.
+    const above = rect.y - height - 2
+    tag.style.left = `${Math.min(Math.max(0, rect.x), Math.max(0, innerWidth - width))}px`
+    tag.style.top = `${above >= 0 ? above : Math.min(rect.y + 2, Math.max(0, innerHeight - height))}px`
+  }
+  const unmark = () => {
+    highlight.style.display = 'none'
+    tag.style.display = 'none'
   }
   const cursor = (x, y, click = false) => {
     mount()
@@ -164,14 +257,15 @@
   }
   const stopPicker = (confirmed = false) => {
     picker = null
+    pickerLabels = null
     holdSelection(false)
     clearTimeout(highlightTimer)
     // A tap commits the pick the moment the finger lifts, so keep the box up long enough to see what was taken.
     if (confirmed) {
-      highlightTimer = setTimeout(() => (highlight.style.display = 'none'), 600)
+      highlightTimer = setTimeout(unmark, 600)
       return
     }
-    highlight.style.display = 'none'
+    unmark()
   }
   const targetOf = (event) => {
     const path = event.composedPath().filter((entry) => entry instanceof Element && entry !== overlay)
@@ -187,15 +281,7 @@
     if (!picker) return
     const element = targetOf(event)
     if (!element) return
-    mount()
-    const rect = rectOf(element)
-    Object.assign(highlight.style, {
-      display: 'block',
-      left: `${rect.x}px`,
-      top: `${rect.y}px`,
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-    })
+    mark(element, pickerLabels && (pickerLabels[kindOf(element)] || pickerLabels.element))
   }
   const preventPickAction = (event) => {
     if (!picker) return
@@ -311,7 +397,22 @@
     }
     return { x, y }
   }
-  const snapshot = () => {
+  /** The first heading on screen: snapshots read the whole page, so this stands in for the place the agent starts. */
+  const readingTarget = () => {
+    for (const selector of ['h1', 'h2']) {
+      const heading = Array.from(document.querySelectorAll(selector)).find(visible)
+      if (heading) return heading
+    }
+  }
+  /** Flash the agent's reading note where the page begins; it never competes with the user's own selection. */
+  const markReading = (text) => {
+    const heading = picker ? null : readingTarget()
+    if (!heading) return
+    mark(heading, text)
+    clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(unmark, 1800)
+  }
+  const snapshot = (labels) => {
     const elements = []
     const query =
       'a[href],button,input:not([type=hidden]),textarea,select,[role],[tabindex],[contenteditable=true],h1,h2,h3,img[alt],iframe'
@@ -327,6 +428,7 @@
     }
     visit(document)
     for (const [ref, element] of refs) if (!element.isConnected) refs.delete(ref)
+    if (labels?.reading) markReading(labels.reading)
     return {
       url: location.href.slice(0, 8192),
       title: compact(document.title, 500),
@@ -343,12 +445,14 @@
     snapshot,
     prepare,
     cursor,
-    setPicker: (enabled, requestId) => {
+    setPicker: (enabled, requestId, labels = null) => {
       if (enabled) {
         picker = requestId
+        pickerLabels = labels
         picked = null
         // A confirmed pick's delayed hide must not take down the box of the selection that follows it.
         clearTimeout(highlightTimer)
+        unmark()
         holdSelection(true)
         mount()
       } else if (picker === requestId) stopPicker()

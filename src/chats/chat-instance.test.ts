@@ -939,6 +939,8 @@ describe('createChatInstance — retry policy', () => {
         throw new Error('Expected the turn to have a trace id')
       }
       expect([...browser.active]).toEqual([traceId])
+      // The turn is tagged with its own chat so the browser banner's Stop can reach it from any screen.
+      expect(browser.start).toHaveBeenCalledWith(traceId, sessionId)
 
       await finishWithError()
       expect([...browser.active]).toEqual([traceId])

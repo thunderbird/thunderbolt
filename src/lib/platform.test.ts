@@ -9,6 +9,7 @@ import {
   deleteOpfsFile,
   hasIndexedDbDatabase,
   hasOpfsFile,
+  isAndroidPlatform,
   isIndexedDbAvailable,
   isPrPreview,
   isTouchPlatform,
@@ -301,6 +302,22 @@ describe('isTouchPlatform', () => {
   it('is false for a Windows touchscreen laptop', () => {
     stubNavigator('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36', 10)
     expect(isTouchPlatform()).toBe(false)
+  })
+})
+
+describe('isAndroidPlatform', () => {
+  const originalUserAgent = navigator.userAgent
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: originalUserAgent, configurable: true })
+  })
+
+  it('is false in an Android web browser, which is a web page rather than the app', () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
+      configurable: true,
+    })
+    expect(isAndroidPlatform()).toBe(false)
   })
 })
 

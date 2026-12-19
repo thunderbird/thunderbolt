@@ -9,11 +9,12 @@ import type { PageAction, PageSnapshot } from '@shared/page-protocol'
 import type { BrowserElementSelection } from '@/content-view/browser-element-reference'
 
 const source = readFileSync(new URL('./page-driver.js', import.meta.url), 'utf8')
+type Labels = Record<string, string>
 type Driver = {
-  snapshot: () => Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabilities'>
+  snapshot: (labels?: Labels | null) => Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabilities'>
   prepare: (action: PageAction) => { x: number; y: number }
   cursor: (x: number, y: number, click?: boolean) => void
-  setPicker: (enabled: boolean, requestId: string) => boolean
+  setPicker: (enabled: boolean, requestId: string, labels?: Labels | null) => boolean
   takePick: (requestId: string) => (BrowserElementSelection & { requestId: string }) | { cancelled: true } | null
 }
 const windows: Window[] = []
@@ -43,6 +44,33 @@ const page = (html = '<button id="next">Continue</button>', url = 'https://examp
 afterEach(async () => {
   await Promise.all(windows.splice(0).map((window) => window.happyDOM.abort()))
 })
+
+/** A page whose overlay's shadow root is open, so a test can read the outline and the tag the driver draws. */
+const pageWithOpenOverlay = (html: string) => {
+  const window = new Window({ url: 'https://example.com/', width: 800, height: 600 })
+  windows.push(window)
+  const attachShadow = window.Element.prototype.attachShadow
+  window.Element.prototype.attachShadow = function (init) {
+    return attachShadow.call(this, { ...init, mode: 'open' })
+  }
+  window.document.body.innerHTML = html
+  for (const element of window.document.querySelectorAll('*')) {
+    element.getBoundingClientRect = () => new window.DOMRect(20, 30, 120, 40)
+  }
+  window.eval(source)
+  const driver = Reflect.get(window, '__thunderboltBrowserDriver') as Driver
+  const parts = () => [...window.document.querySelector('[data-thunderbolt-browser-overlay]')!.shadowRoot!.children]
+  return {
+    window,
+    driver,
+    outline: () => parts()[0] as unknown as HTMLElement,
+    tag: () => parts()[2] as unknown as HTMLElement,
+    touch: (id: string) =>
+      window.document
+        .getElementById(id)!
+        .dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true })),
+  }
+}
 
 describe('native browser page driver', () => {
   it('reuses the driver and stable element refs across repeated native evaluations', () => {
@@ -355,6 +383,66 @@ describe('native browser page driver', () => {
   it('caps element output on large documents', () => {
     const { driver } = page('<button>Item</button>'.repeat(300))
     expect(driver.snapshot().elements).toHaveLength(250)
+  })
+
+  it("names the element being picked in the app's words, by what it is rather than how it is styled", () => {
+    const { driver, touch, tag, outline } = pageWithOpenOverlay(
+      `<p id="p">Text</p><a id="a" href="/x">Go</a><div id="d" role="button">Buy</div><div id="plain">Box</div>
+       <input id="submit" type="submit"><h4 id="h">Title</h4><constructor id="odd"></constructor>`,
+    )
+    driver.setPicker(true, 'pick', {
+      paragraph: 'Absatz',
+      link: 'Link',
+      button: 'Schaltfläche',
+      heading: 'Überschrift',
+      element: 'Element',
+    })
+    const tagAfterTouching = (id: string) => {
+      touch(id)
+      return tag().textContent
+    }
+    expect(tagAfterTouching('p')).toBe('Absatz')
+    expect(tagAfterTouching('a')).toBe('Link')
+    expect(tagAfterTouching('d')).toBe('Schaltfläche')
+    expect(tagAfterTouching('submit')).toBe('Schaltfläche')
+    expect(tagAfterTouching('h')).toBe('Überschrift')
+    // Anything without a word of its own, including a tag named like an inherited property, gets the generic one.
+    expect(tagAfterTouching('plain')).toBe('Element')
+    expect(tagAfterTouching('odd')).toBe('Element')
+    expect(tag().style.display).toBe('block')
+    driver.setPicker(false, 'pick')
+    expect([outline().style.display, tag().style.display]).toEqual(['none', 'none'])
+  })
+
+  it('outlines without a tag when the app sent no words, and in the agent color', () => {
+    const { driver, touch, tag, outline } = pageWithOpenOverlay('<p id="p">Text</p>')
+    driver.setPicker(true, 'pick')
+    touch('p')
+    expect(outline().style.display).toBe('block')
+    expect(outline().style.border).toContain('#4b4fd0')
+    expect(tag().style.display).toBe('none')
+  })
+
+  it('notes that the agent is reading at the first heading on screen, then takes the note down', async () => {
+    const { driver, window, tag, outline } = pageWithOpenOverlay('<p>Intro</p><h2>Second</h2><h1>First</h1>')
+    driver.snapshot()
+    // Reading as the app's own observer, or from a desktop that sent no words, leaves the page untouched.
+    expect(window.document.querySelector('[data-thunderbolt-browser-overlay]')).toBeNull()
+    driver.snapshot({ reading: 'Agent is reading' })
+    expect(tag().textContent).toBe('Agent is reading')
+    expect([outline().style.display, tag().style.display]).toEqual(['block', 'block'])
+    await new Promise((resolve) => window.setTimeout(resolve, 1900))
+    expect([outline().style.display, tag().style.display]).toEqual(['none', 'none'])
+  })
+
+  it('shows no reading note on a page without a heading, or while the user is choosing an element', () => {
+    const bare = pageWithOpenOverlay('<p>Only text</p>')
+    bare.driver.snapshot({ reading: 'Agent is reading' })
+    expect(bare.window.document.querySelector('[data-thunderbolt-browser-overlay]')).toBeNull()
+    const picking = pageWithOpenOverlay('<h1 id="h">Title</h1>')
+    picking.driver.setPicker(true, 'pick', { element: 'Element' })
+    picking.driver.snapshot({ reading: 'Agent is reading' })
+    expect([picking.outline().style.display, picking.tag().style.display]).toEqual(['none', 'none'])
   })
 
   it('installs no remote IPC, generic evaluator, or native credentials in the page', () => {

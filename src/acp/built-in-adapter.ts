@@ -549,6 +549,21 @@ export const composeAppHarnessSystemPrompt = (
 
 const readMessageCacheFromDb: ReadMessageCache = async (messageId) => (await getMessageCache(getDb(), messageId))?.cache
 
+/**
+ * Reads files the agent names (Office script inputs) from the environment its tools write to: the chosen local
+ * folder in computer mode, the thread's browser workspace otherwise.
+ */
+const workspaceFileReader =
+  (agentCore: AgentCoreModule, context: AgentAdapterContext, nativeOutput: NativeOutputScope) =>
+  (path: string, maxBytes: number) => {
+    const execution = context.execution ?? defaultAgentExecution
+    const environment =
+      execution.location === 'computer'
+        ? new agentCore.NativeExecutionEnv(execution.cwd, invoke, nativeOutput.owner)
+        : undefined
+    return agentCore.readAgentWorkspaceFile(context.workspaceId ?? context.threadId, path, maxBytes, environment)
+  }
+
 /** Build a thread's harness from the lazily-loaded engine and bind it to the
  *  thread's isolated workspace with resolved model + thinking level. Per-send app
  *  and MCP tools are installed afterward by {@link prepareHarnessForSend}. `history` is seeded only
@@ -875,8 +890,7 @@ const fetchViaHarness = async (
     // mid-thread rebuilds the harness on the next send by itself.
     chatThreadId: context.threadId,
     toolApprovalHandled: true,
-    readWorkspaceFile: (path, maxBytes) =>
-      agentCore.readAgentWorkspaceFile(context.workspaceId ?? context.threadId, path, maxBytes),
+    readWorkspaceFile: workspaceFileReader(agentCore, context, nativeOutput),
     telemetry: context.telemetry,
   })
   init.signal?.throwIfAborted()
@@ -1164,8 +1178,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
       httpClient: context.httpClient,
       chatThreadId: context.threadId,
       toolApprovalHandled: true,
-      readWorkspaceFile: (path, maxBytes) =>
-        agentCore.readAgentWorkspaceFile(context.workspaceId ?? context.threadId, path, maxBytes),
+      readWorkspaceFile: workspaceFileReader(agentCore, context, nativeOutput.current),
     })
     init.signal?.throwIfAborted()
     const resolved = await resolvePiModel(agentCore, context, config.profile, options)

@@ -12,6 +12,7 @@
 import { describe, expect, it, spyOn } from 'bun:test'
 import * as fsp from '@zenfs/core/promises'
 import { BrowserExecutionEnv } from './browser-env/browser-execution-env.ts'
+import type { CodingEnvironment } from './execution-environment.ts'
 import {
   buildAppHarness,
   readAgentWorkspaceFile,
@@ -81,6 +82,25 @@ describe('readAgentWorkspaceFile', () => {
     }
     await removeAgentWorkspace(threadId)
     await removeAgentWorkspace(otherThread)
+  })
+
+  it('reads from a supplied environment instead of the browser workspace', async () => {
+    const files = new Map([['report.csv', new TextEncoder().encode('a,b')]])
+    const environment = {
+      readBinaryFile: async (path: string) =>
+        files.has(path)
+          ? { ok: true as const, value: files.get(path)! }
+          : { ok: false as const, error: new Error(path) },
+    } as unknown as CodingEnvironment
+
+    const read = await readAgentWorkspaceFile(crypto.randomUUID(), 'report.csv', 16, environment)
+    expect(read.status === 'read' && new TextDecoder().decode(read.bytes)).toBe('a,b')
+    expect(await readAgentWorkspaceFile(crypto.randomUUID(), 'report.csv', 2, environment)).toEqual({
+      status: 'too-large',
+    })
+    expect(await readAgentWorkspaceFile(crypto.randomUUID(), 'gone.csv', 16, environment)).toEqual({
+      status: 'missing',
+    })
   })
 })
 

@@ -212,6 +212,11 @@ export const writeAgentWorkspaceFiles = async (
   return failures
 }
 
+const browserWorkspaceEnv = async (threadId: string) => {
+  await mountAgentFs()
+  return new BrowserExecutionEnv({ cwd: workspaceDirFor(threadId) })
+}
+
 /** A workspace file read under a size limit. */
 export type WorkspaceFileRead =
   | { readonly status: 'read'; readonly bytes: Uint8Array<ArrayBuffer> }
@@ -225,28 +230,32 @@ export type WorkspaceFileRead =
  * @param threadId - the thread whose workspace holds the file
  * @param path - the file's path, relative to the workspace
  * @param maxBytes - the largest file to read; a larger one is refused before any of it is read
+ * @param environment - the environment the agent's files live in; the thread's browser workspace when omitted
  * @returns the file's bytes, `too-large`, or `missing` when it is not a readable file in the workspace
  */
 export const readAgentWorkspaceFile = async (
   threadId: string,
   path: string,
   maxBytes: number,
+  environment?: CodingEnvironment,
 ): Promise<WorkspaceFileRead> => {
-  await mountAgentFs()
-  const env = new BrowserExecutionEnv({ cwd: workspaceDirFor(threadId) })
-  // Checked first: the in-memory fallback reads a folder as bytes instead of failing.
-  const info = await env.fileInfo(path)
-  if (!info.ok || info.value.kind !== 'file') {
-    return { status: 'missing' }
-  }
-  if (info.value.size > maxBytes) {
-    return { status: 'too-large' }
+  const env = environment ?? (await browserWorkspaceEnv(threadId))
+  if (env instanceof BrowserExecutionEnv) {
+    // Checked first: the in-memory fallback reads a folder as bytes instead of failing.
+    const info = await env.fileInfo(path)
+    if (!info.ok || info.value.kind !== 'file') {
+      return { status: 'missing' }
+    }
+    if (info.value.size > maxBytes) {
+      return { status: 'too-large' }
+    }
   }
   const read = await env.readBinaryFile(path)
   if (!read.ok) {
     return { status: 'missing' }
   }
-  // Checked again in case the file grew after `fileInfo`.
+  // Checked again in case the file grew after `fileInfo`; the only check for a supplied environment, which offers
+  // no size lookup.
   return read.value.byteLength > maxBytes
     ? { status: 'too-large' }
     : // `readBinaryFile` returns a fresh copy, which owns its own ArrayBuffer.

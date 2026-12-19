@@ -399,6 +399,16 @@ fn start_download(webview: &Webview, artifact: bool, url: &Url, destination: &mu
     true
 }
 
+/// What to call a download whose file cannot be told apart from a concurrent download of the same address: the last
+/// segment of its address, or its host.
+fn download_label(url: &Url) -> Option<String> {
+    url.path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_owned)
+        .or_else(|| url.host_str().map(str::to_owned))
+}
+
 /// Marks a finished download as coming from the internet, as browsers do. A failed download, or one that cannot be
 /// marked, is removed so nothing unmarked is left in Downloads, but only when `certain` the path is this download's:
 /// on macOS it is matched by URL, so an ambiguous match must not delete a file that finished. Returns whether it was
@@ -743,9 +753,13 @@ async fn create_tab(
                     path.is_some() || released.as_ref().is_some_and(|released| released.certain);
                 if let Some(path) = path.or(released.map(|released| released.path)) {
                     let saved = finish_download(&path, success, certain);
-                    let name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
+                    // A path matched only by URL may be another download's file, so it is not named as this one's.
+                    let name = if certain {
+                        path.file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                    } else {
+                        download_label(&url)
+                    };
                     if let (Some(name), Ok(mut state)) = (name, download_metadata.lock()) {
                         state.record_download(url.to_string(), name, saved);
                     }
@@ -1337,7 +1351,7 @@ mod tests {
 
     #[test]
     fn the_link_script_takes_its_built_ins_before_the_document_runs() {
-        let script = link_script("n", true, "document.write(\"DOC\");");
+        let script = link_script(&new_link_nonce(), true, "document.write(\"DOC\");");
         let taken = script
             .find("var add = EventTarget.prototype.addEventListener")
             .unwrap();
@@ -1349,7 +1363,12 @@ mod tests {
 
     #[test]
     fn a_link_hand_off_needs_the_tabs_secret_and_a_web_url() {
-        let link = |url: &str| link_target(&Url::parse(url).unwrap(), "secret");
+        let secret = new_link_nonce();
+        // The URLs below spell the tab's secret `k=secret`; it is swapped for this test's generated one.
+        let link = |url: &str| {
+            let url = url.replace("k=secret", &format!("k={secret}"));
+            link_target(&Url::parse(&url).unwrap(), &secret)
+        };
         assert_eq!(
             link("about:blank?thunderbolt-open=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&k=secret"),
             Some(Url::parse("https://example.com/a?b=1").unwrap())

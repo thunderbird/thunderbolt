@@ -182,11 +182,12 @@ export const PagePanel = ({
       {latestDownload?.saved && downloadIsCurrent && session.presentation !== 'inline' && !state.picker.error && (
         <SavedDownloadNote name={latestDownload.name} />
       )}
-      {(session.browser.downloadBlocked || latestDownload?.saved === false) && !state.picker.error && (
-        <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
-          <Trans>This download couldn't be saved.</Trans>
-        </p>
-      )}
+      {(session.browser.downloadBlocked || (latestDownload?.saved === false && downloadIsCurrent)) &&
+        !state.picker.error && (
+          <p role="status" className="shrink-0 border-b px-3 py-2 text-sm text-muted-foreground">
+            <Trans>This download couldn't be saved.</Trans>
+          </p>
+        )}
       {(state.error || session.error || state.picker.error) && (
         <p role="alert" className="shrink-0 border-b px-3 py-2 text-sm text-destructive">
           {state.picker.error ? (

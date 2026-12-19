@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, type Browser, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 // The v1 seed reuses the app's REAL crypto primitives (single source of truth
 // for the hybrid-envelope byte layout + AES-GCM wire format), so a seeded legacy
 // account is byte-identical to one a shipped v1 build would have produced. These
@@ -427,6 +427,22 @@ export const getEncryptionKeyNames = async (page: Page): Promise<string[]> =>
     return keys.map(String).sort()
   })
 
+/**
+ * Count the sync-token requests the page makes from now on. A device that cannot decrypt its account
+ * must make none: the sync connection is what uploads queued writes and downloads rows, so a token
+ * request is the earliest sign a keyless device is about to sync. Assert the counter sees a keyed
+ * device's request too, or a count of zero proves nothing.
+ */
+export const trackSyncTokenRequests = (page: Page): { count: () => number } => {
+  let count = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/powersync/token')) {
+      count += 1
+    }
+  })
+  return { count: () => count }
+}
+
 export const createTask = async (page: Page, taskText: string): Promise<void> => {
   await page.goto('/tasks')
   await expect(page.getByRole('button', { name: 'New Task' })).toBeVisible()
@@ -648,7 +664,9 @@ export const registerDeviceOnly = async (page: Page): Promise<void> => {
   // Registration and bootstrap now share one user action. Stop at the metadata request
   // (after registration, before key generation) to seed the pre-upgrade fixture.
   const canaryRoute = '**/v1/encryption/canary'
-  await page.route(canaryRoute, (route) => route.fulfill({ status: 503, json: { error: 'Registration-only fixture' } }))
+  // Removed by handler: a bare unroute would also drop a caller's own canary route.
+  const failCanary = (route: Route) => route.fulfill({ status: 503, json: { error: 'Registration-only fixture' } })
+  await page.route(canaryRoute, failCanary)
   try {
     await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
     await expect(dialog.getByRole('alert')).toBeVisible()
@@ -656,7 +674,7 @@ export const registerDeviceOnly = async (page: Page): Promise<void> => {
     await expect(dialog).toBeHidden()
     await expect(syncSwitch).not.toBeChecked()
   } finally {
-    await page.unroute(canaryRoute)
+    await page.unroute(canaryRoute, failCanary)
   }
 }
 

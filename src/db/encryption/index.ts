@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-export { encryptedColumnsMap, needsSyncSetupWizard } from './config'
+export { encryptedColumnsMap, hasAccountKey, needsSyncSetupWizard } from './config'
 export {
   codec,
   invalidateAdoptedKeyring,
@@ -11,10 +11,13 @@ export {
   resetCodecState,
   keysSyncChannelName,
   postKeysSyncMessage,
+  createBroadcastKeysSyncChannel,
+  announcesStoredKeys,
   type EncryptionCodec,
   type EncryptionContext,
   type KeysSyncMessage,
   type KeysSyncChannel,
+  type OwnedKeysSyncChannel,
   type KeyRequestReason,
 } from './codec'
 export {

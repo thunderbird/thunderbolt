@@ -4,7 +4,7 @@
 
 import { getDevice } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
+import { handleCredentialsInvalidIfNeeded, powersyncCredentialsInvalid } from '@/db/powersync/connector'
 import { devicesTable } from '@/db/tables'
 import { getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { createClient } from '@/lib/http'
@@ -13,6 +13,7 @@ import { getClock } from '@/testing-library'
 import { eq } from 'drizzle-orm'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { takeUndeliveredCredentialsInvalid } from '@/lib/held-credentials-invalid'
 import { showSignInModalEvent, signInSuccessEvent } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
 import { getDb } from '@/db/database'
@@ -166,6 +167,67 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       expect(getAuthToken()).toBeNull()
       expect(mockClearLocalData).not.toHaveBeenCalled()
       expect(mockReplace).not.toHaveBeenCalled()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('handles a session rejection that arrived before the listener mounted', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is answered while the app is still starting, with nothing listening yet.
+      handleCredentialsInvalidIfNeeded(401, {})
+      expect(signInModalListener).not.toHaveBeenCalled()
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(getAuthToken()).toBeNull()
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('does not replay a session rejection after another tab signed in while this one was loading', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+
+      // The keyless boot probe is refused under the expired session while the app is still starting,
+      // and another tab signs in before the listener mounts. Replaying the rejection would clear
+      // the token both tabs now share.
+      handleCredentialsInvalidIfNeeded(401, {})
+      setAuthToken('token-from-another-tab')
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      expect(signInModalListener).not.toHaveBeenCalled()
+      expect(getAuthToken()).toBe('token-from-another-tab')
+
+      window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('does not replay a rejection the listener already handled when it mounts again', () => {
+      setAuthToken(authToken)
+      const signInModalListener = mock()
+      window.addEventListener(showSignInModalEvent, signInModalListener)
+      const options = { clearLocalData: mockClearLocalData }
+      const first = renderHook(() => usePowerSyncCredentialsInvalidListener(options), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        handleCredentialsInvalidIfNeeded(401, {})
+      })
+      first.unmount()
+      renderHook(() => usePowerSyncCredentialsInvalidListener(options), { wrapper: createQueryTestWrapper() })
+
+      expect(signInModalListener).toHaveBeenCalledTimes(1)
+      expect(takeUndeliveredCredentialsInvalid()).toBeNull()
 
       window.removeEventListener(showSignInModalEvent, signInModalListener)
     })

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-server-status"
+description = "Enables the mcp_server_status command without any pre-configured scope."
+commands.allow = ["mcp_server_status"]
+
+[[permission]]
+identifier = "deny-mcp-server-status"
+description = "Denies the mcp_server_status command without any pre-configured scope."
+commands.deny = ["mcp_server_status"]

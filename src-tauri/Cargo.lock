@@ -5167,6 +5167,7 @@ version = "0.1.181"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "gtk",
  "hex",
  "objc2-foundation",
@@ -5176,6 +5177,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",

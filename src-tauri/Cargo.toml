@@ -75,6 +75,9 @@ tauri = { version = "2.12.5", features = ["test"] }
 tauri-plugin-single-instance = "2"
 # Decodes the bytes platform_utils::save_to_downloads receives. Already in the lock via tauri.
 base64 = "0.22.1"
+# Bearer token for the local MCP endpoint (mcp_server): OS RNG and constant-time compare. Already in the lock.
+getrandom = "0.3"
+subtle = "2.6"
 
 # Sets com.apple.quarantine on downloads (platform_utils::save_to_downloads). Already in the lock via tar.
 [target.'cfg(target_os = "macos")'.dependencies]

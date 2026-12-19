@@ -13,6 +13,8 @@ pub mod commands;
 mod engine_support;
 #[cfg(test)]
 mod frame_origin_acl;
+#[cfg(desktop)]
+mod mcp_server;
 mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
@@ -22,7 +24,7 @@ mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod webview_recovery;
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "ios"))]
+#[cfg(any(desktop, target_os = "ios"))]
 use tauri::Manager;
 
 // Shared app builder function
@@ -38,6 +40,7 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     #[cfg(desktop)]
     {
         builder = builder.manage(tray::TrayState::default());
+        builder = builder.manage(mcp_server::McpServerState::default());
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Err(error) = commands::show_main_window(app.clone()) {
                 eprintln!("Could not restore the main window: {error}");
@@ -63,6 +66,14 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             commands::hide_main_window,
             #[cfg(desktop)]
             tray::initialize_tray,
+            #[cfg(desktop)]
+            mcp_server::mcp_server_status,
+            #[cfg(desktop)]
+            mcp_server::mcp_server_set_enabled,
+            #[cfg(desktop)]
+            mcp_server::mcp_server_regenerate_token,
+            #[cfg(desktop)]
+            mcp_server::mcp_respond,
             commands::set_interface_style,
             commands::start_oauth_server,
             commands::stop_oauth_server,
@@ -94,23 +105,6 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     // `followsWindowActiveState` flattens the blur while the window is inactive,
     // matching native macOS apps.
 
-    // Frameless main window on Windows/Linux: hide the native title bar and let
-    // the frontend paint its own min/maximize/close controls at the top-right
-    // (`WindowControls`), matching the platform convention while keeping the
-    // opaque, edge-to-edge canvas. macOS uses `titleBarStyle: Overlay` from
-    // tauri.macos.conf.json instead — setting `decorations: false` there would
-    // strip the native traffic lights, so the borderless flag is scoped to the
-    // custom-controls platforms.
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        builder = builder.setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_decorations(false);
-            }
-            Ok(())
-        });
-    }
-
     // WebKitGTK's WASM optimizing JIT tier (OMG) leaks native memory when repeatedly
     // recompiling wa-sqlite's WASM module (used via IDBBatchAtomicVFS, PowerSync's OPFS
     // fallback on this platform - see getPowerSyncOptions in src/db/powersync/database.ts),
@@ -123,29 +117,62 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
         std::env::set_var("JSC_useOMGJIT", "false");
     }
 
-    // `transparent: true` now lives only in tauri.macos.conf.json, so the iOS
-    // WKWebView is opaque by default. This belt-and-suspenders call keeps it
-    // opaque regardless: a non-opaque webview would let the root view
-    // controller's systemBackgroundColor — white in light mode, black in dark —
-    // bleed through the status-bar and home-indicator safe areas, so the status
-    // bar reads as white on the light theme. Forcing opaque makes those regions
-    // paint the web canvas (the themed --color-background) instead.
-    #[cfg(target_os = "ios")]
-    {
-        builder = builder.setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.with_webview(|webview| {
-                    use objc2_ui_kit::UIView;
-                    // SAFETY: on iOS `inner()` returns the WKWebView, a UIView subclass.
-                    unsafe {
-                        let view = &*(webview.inner() as *const UIView);
-                        view.setOpaque(true);
-                    }
-                });
+    // Tauri keeps a single `setup` closure (a later call replaces an earlier one), so every
+    // platform's startup work lives in this one.
+    builder = builder.setup(|app| {
+        // Frameless main window on Windows/Linux: hide the native title bar and let
+        // the frontend paint its own min/maximize/close controls at the top-right
+        // (`WindowControls`), matching the platform convention while keeping the
+        // opaque, edge-to-edge canvas. macOS uses `titleBarStyle: Overlay` from
+        // tauri.macos.conf.json instead — setting `decorations: false` there would
+        // strip the native traffic lights, so the borderless flag is scoped to the
+        // custom-controls platforms.
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_decorations(false);
+        }
+
+        // `transparent: true` now lives only in tauri.macos.conf.json, so the iOS
+        // WKWebView is opaque by default. This belt-and-suspenders call keeps it
+        // opaque regardless: a non-opaque webview would let the root view
+        // controller's systemBackgroundColor — white in light mode, black in dark —
+        // bleed through the status-bar and home-indicator safe areas, so the status
+        // bar reads as white on the light theme. Forcing opaque makes those regions
+        // paint the web canvas (the themed --color-background) instead.
+        #[cfg(target_os = "ios")]
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.with_webview(|webview| {
+                use objc2_ui_kit::UIView;
+                // SAFETY: on iOS `inner()` returns the WKWebView, a UIView subclass.
+                unsafe {
+                    let view = &*(webview.inner() as *const UIView);
+                    view.setOpaque(true);
+                }
+            });
+        }
+
+        // Binds the local MCP endpoint when the device-local toggle is on.
+        #[cfg(desktop)]
+        {
+            // A failure here must never block launch; the MCP server just stays off.
+            let dir = app
+                .path()
+                .app_data_dir()
+                .and_then(|dir| Ok(std::fs::create_dir_all(&dir).map(|()| dir)?));
+            match dir {
+                Ok(dir) => app
+                    .state::<mcp_server::McpServerState>()
+                    .init(dir, mcp_server::app_dispatch(app.handle().clone())),
+                Err(error) => eprintln!("Skipping the MCP server: {error}"),
             }
-            Ok(())
-        });
-    }
+        }
+
+        // Nothing to set up on Android; this only marks `app` as used.
+        #[cfg(target_os = "android")]
+        let _ = app;
+
+        Ok(())
+    });
 
     builder
 }

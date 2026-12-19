@@ -18,6 +18,10 @@ pub const APP_COMMANDS: &[&str] = &[
     "stop_oauth_server",
     "install_thunderbolt_cli",
     "retry_webview_after_crash",
+    "mcp_server_status",
+    "mcp_server_set_enabled",
+    "mcp_server_regenerate_token",
+    "mcp_respond",
 ];
 
 #[cfg(test)]

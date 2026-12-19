@@ -3,7 +3,7 @@ name = "thunderbolt-acp-client"
 version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
-description = "Relay-only iroh client (wasm) that dials a Thunderbolt CLI ACP/MCP bridge over an n0 relay."
+description = "Relay-only iroh client (wasm) that dials or accepts a Thunderbolt CLI ACP/MCP bridge over an n0 relay."
 
 [lib]
 # cdylib => the wasm artifact the web app imports; rlib => lets a native Tauri
@@ -34,6 +34,9 @@ futures-channel = { version = "0.3", default-features = false, features = ["allo
 # Outbound byte queue decoupling `send()` from the QUIC write task, so the
 # wasm-bindgen object is never borrowed across an await.
 async-channel = "2"
+# `time::timeout` that works on wasm, to bound the accept handshake. Already in the
+# lockfile through iroh.
+n0-future = "0.3"
 # wasm RNG backend — paired with the rustflags cfg in .cargo/config.toml.
 getrandom = { version = "0.3", features = ["wasm_js"] }
 # Stable-identity persistence: serialize the secret key as hex for localStorage.

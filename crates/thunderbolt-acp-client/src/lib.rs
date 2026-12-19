@@ -10,7 +10,7 @@
 //! topology of dialing a `thunderbolt acp --transport iroh` CLI bridge from the
 //! browser — no hole-punching, no direct path.
 //!
-//! Surface (consumed by `src/acp/iroh/iroh-transport.ts`):
+//! Surface (consumed by `src/acp/iroh/iroh-transport.ts` and `src/mcp-server`):
 //!   * [`IrohClient::create`] — bind ONE long-lived endpoint (optionally pinned
 //!     to a persisted secret key so the bridge operator allowlists a stable
 //!     NodeId once, and optionally pointed at a self-hosted relay instead of the
@@ -22,6 +22,10 @@
 //!     JSON-RPC (ACP) over this raw byte pipe, matching the CLI bridge's ndjson
 //!     framing (`cli/src/iroh/pump.ts`).
 //!
+//!   * [`IrohListener`] — the accepting side: bind an endpoint on a caller-supplied
+//!     secret and ALPNs, hand out its ticket, and `accept()` peers that have
+//!     opened their bidi stream, each as an [`IrohConnection`] plus its NodeId.
+//!
 //! The ALPN is supplied by the caller (`thunderbolt/acp/0` for the ACP bridge)
 //! and must match the bridge byte-for-byte or the QUIC handshake is refused.
 //!
@@ -29,14 +33,17 @@
 //! (desktop/mobile) via its `rlib` target; only the wasm/web target is built
 //! here — native embedding is deferred.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use futures_channel::oneshot;
-use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::endpoint::{Builder, Connection, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
-use js_sys::{Promise, Uint8Array};
+use js_sys::{Object, Promise, Reflect, Uint8Array};
+use n0_future::time::timeout;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local};
 use wasm_streams::ReadableStream;
@@ -57,6 +64,42 @@ type OutboundFrame = (Vec<u8>, oneshot::Sender<Result<(), String>>);
 
 /// Max bytes pulled per recv read — a comfortably large ceiling for JSON-RPC.
 const READ_CHUNK_LIMIT: usize = 1 << 16;
+
+/// How long an incoming peer may take to finish the handshake, and then to open
+/// its bidi stream. QUIC keepalives defeat the idle timeout, so without this a
+/// silent peer would hold its slot open forever.
+const ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Depth of the queue of accepted connections waiting for JS to call `accept()`.
+const ACCEPT_QUEUE_CAPACITY: usize = 16;
+
+/// Cap on live incoming connections, from handshake until closed. Holding the
+/// ticket is enough to dial, so unapproved peers (and approvals awaiting a
+/// prompt) must not be able to pile up connections without bound; extra
+/// attempts are refused.
+const MAX_LIVE_CONNECTIONS: usize = 32;
+
+/// One slot of [`MAX_LIVE_CONNECTIONS`], released when dropped.
+struct LiveSlot(Rc<Cell<usize>>);
+
+impl LiveSlot {
+    fn take(live: &Rc<Cell<usize>>) -> Option<Self> {
+        if live.get() >= MAX_LIVE_CONNECTIONS {
+            return None;
+        }
+        live.set(live.get() + 1);
+        Some(LiveSlot(live.clone()))
+    }
+}
+
+impl Drop for LiveSlot {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
+
+/// An accepted peer: its NodeId and the connection with its bidi stream open.
+type Accepted = (String, IrohConnection);
 
 /// Installs a panic hook that surfaces Rust panics as readable console errors.
 #[wasm_bindgen(start)]
@@ -105,12 +148,10 @@ impl IrohClient {
             _ => SecretKey::generate(),
         };
         let stored_hex = hex::encode(secret.to_bytes());
-        let mut builder = Endpoint::builder(presets::N0).secret_key(secret);
-        if let Some(url) = relay_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
-            let relay: RelayUrl = url.parse().map_err(to_js)?;
-            builder = builder.relay_mode(RelayMode::custom([relay]));
-        }
-        let endpoint = builder.bind().await.map_err(to_js)?;
+        let endpoint = build_endpoint(secret, relay_url.as_deref(), Vec::new())?
+            .bind()
+            .await
+            .map_err(to_js)?;
         Ok(IrohClient {
             endpoint,
             secret_key_hex: stored_hex,
@@ -148,6 +189,185 @@ impl IrohClient {
             let (send, recv) = connection.open_bi().await.map_err(err_to_jsv)?;
             Ok(JsValue::from(IrohConnection::new(connection, send, recv)))
         })
+    }
+}
+
+/// A relay-only iroh endpoint that accepts connections on the given ALPNs. The
+/// secret is supplied by the caller (never generated here), so the ticket stays
+/// stable across restarts for as long as the caller keeps the key.
+#[wasm_bindgen]
+pub struct IrohListener {
+    endpoint: Endpoint,
+    accepted: Receiver<Accepted>,
+}
+
+#[wasm_bindgen]
+impl IrohListener {
+    /// Bind the endpoint with `secret_key_hex` (32 bytes, required) and start
+    /// accepting in the background. Like [`IrohClient::create`] it does not wait
+    /// for the relay; use [`IrohListener::ticket`] for that.
+    #[wasm_bindgen(js_name = create)]
+    pub async fn create(
+        secret_key_hex: String,
+        relay_url: Option<String>,
+        alpns: Vec<String>,
+    ) -> Result<IrohListener, JsError> {
+        let secret = parse_secret(&secret_key_hex)?;
+        let alpns = alpns.into_iter().map(String::into_bytes).collect();
+        let endpoint = build_endpoint(secret, relay_url.as_deref(), alpns)?
+            .bind()
+            .await
+            .map_err(to_js)?;
+        let (tx, accepted) = async_channel::bounded::<Accepted>(ACCEPT_QUEUE_CAPACITY);
+        spawn_local(accept_loop(endpoint.clone(), tx));
+        Ok(IrohListener { endpoint, accepted })
+    }
+
+    /// Wait for the home relay, then return the `EndpointTicket` (NodeId + relay
+    /// URL) a dialer needs. Pends while offline; the caller bounds it.
+    #[wasm_bindgen(js_name = ticket)]
+    pub fn ticket(&self) -> Promise {
+        let endpoint = self.endpoint.clone();
+        future_to_promise(async move {
+            endpoint.online().await;
+            let ticket = EndpointTicket::new(endpoint.addr());
+            Ok(JsValue::from_str(&ticket.to_string()))
+        })
+    }
+
+    /// Resolve to `{ remoteNodeId, connection }` for the next peer that opened its
+    /// bidi stream. Rejects with "listener closed" once the listener is closed.
+    #[wasm_bindgen(js_name = accept)]
+    pub fn accept(&self) -> Promise {
+        let accepted = self.accepted.clone();
+        future_to_promise(async move {
+            let (remote_node_id, connection) = accepted
+                .recv()
+                .await
+                .map_err(|_| JsValue::from(JsError::new("listener closed")))?;
+            let result = Object::new();
+            Reflect::set(&result, &"remoteNodeId".into(), &remote_node_id.into())?;
+            Reflect::set(&result, &"connection".into(), &JsValue::from(connection))?;
+            Ok(result.into())
+        })
+    }
+
+    /// Stop accepting and close the endpoint.
+    #[wasm_bindgen(js_name = close)]
+    pub fn close(&self) -> Promise {
+        let endpoint = self.endpoint.clone();
+        self.accepted.close();
+        future_to_promise(async move {
+            endpoint.close().await;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+}
+
+/// Accept incoming connections until the endpoint closes or the queue is closed,
+/// handling each peer in its own task so a slow one never blocks the rest, and
+/// refusing new ones past [`MAX_LIVE_CONNECTIONS`].
+async fn accept_loop(endpoint: Endpoint, tx: Sender<Accepted>) {
+    let live = Rc::new(Cell::new(0));
+    while let Some(incoming) = endpoint.accept().await {
+        let Some(slot) = LiveSlot::take(&live) else {
+            incoming.refuse();
+            continue;
+        };
+        let tx = tx.clone();
+        spawn_local(async move {
+            // No connection exists until the handshake completes, so a timeout or
+            // error here just drops the attempt.
+            let Ok(Ok(connection)) = timeout(ACCEPT_TIMEOUT, incoming).await else {
+                return;
+            };
+            let Ok(Ok((send, recv))) = timeout(ACCEPT_TIMEOUT, connection.accept_bi()).await else {
+                connection.close(1u8.into(), b"idle: no data stream opened");
+                return;
+            };
+            let remote = connection.remote_id().to_string();
+            let closed = connection.clone();
+            let _ = tx
+                .send((remote, IrohConnection::new(connection, send, recv)))
+                .await;
+            // Keep the slot until the connection closes, not just until handoff.
+            closed.closed().await;
+            drop(slot);
+        });
+    }
+}
+
+/// The shared endpoint builder: n0 preset, the given secret, an optional relay
+/// override and the ALPNs to accept (none for a dial-only client).
+fn build_endpoint(
+    secret: SecretKey,
+    relay_url: Option<&str>,
+    alpns: Vec<Vec<u8>>,
+) -> Result<Builder, JsError> {
+    let relay_mode = match relay_url.map(str::trim).filter(|u| !u.is_empty()) {
+        Some(url) => RelayMode::custom([url.parse::<RelayUrl>().map_err(to_js)?]),
+        None => n0_relays(),
+    };
+    Ok(Endpoint::builder(presets::N0)
+        .secret_key(secret)
+        .alpns(alpns)
+        .relay_mode(relay_mode))
+}
+
+/// n0's default relays with the root dot dropped from each hostname. WKWebView
+/// (the Tauri webview on macOS and iOS) rejects the relay certificate for
+/// `….iroh.link.`; browsers and native clients accept either form.
+fn n0_relays() -> RelayMode {
+    RelayMode::custom(
+        iroh::defaults::prod::default_relay_map()
+            .urls::<Vec<RelayUrl>>()
+            .iter()
+            .map(without_root_dot),
+    )
+}
+
+fn without_root_dot(url: &RelayUrl) -> RelayUrl {
+    let Some(host) = url.host_str().filter(|host| host.ends_with('.')) else {
+        return url.clone();
+    };
+    url.as_str()
+        .replacen(host, host.trim_end_matches('.'), 1)
+        .parse()
+        .expect("a relay url stays valid without its root dot")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn n0_relays_have_no_root_dot() {
+        let RelayMode::Custom(map) = n0_relays() else {
+            panic!("expected a custom relay map");
+        };
+        let urls = map.urls::<Vec<RelayUrl>>();
+        assert_eq!(urls.len(), iroh::defaults::prod::default_relay_map().len());
+        for url in urls {
+            assert!(!url.host_str().unwrap().ends_with('.'), "{url}");
+        }
+    }
+
+    #[test]
+    fn live_slots_are_capped_and_released_on_drop() {
+        let live = Rc::new(Cell::new(0));
+        let slots: Vec<_> = (0..MAX_LIVE_CONNECTIONS)
+            .map(|_| LiveSlot::take(&live).expect("under the cap"))
+            .collect();
+        assert!(LiveSlot::take(&live).is_none());
+        drop(slots);
+        assert_eq!(live.get(), 0);
+        assert!(LiveSlot::take(&live).is_some());
+    }
+
+    #[test]
+    fn without_root_dot_keeps_other_urls() {
+        let url: RelayUrl = "https://relay.example.com:8443/".parse().unwrap();
+        assert_eq!(without_root_dot(&url), url);
     }
 }
 
@@ -215,11 +435,16 @@ impl IrohConnection {
     }
 
     /// Close the connection: stop the outbound queue (finishing the send half)
-    /// and close the QUIC connection.
+    /// and close the QUIC connection. A `reason` closes with code 1 and that
+    /// text, which the peer's CLI prints; without one the close is a plain
+    /// client close (code 0).
     #[wasm_bindgen(js_name = close)]
-    pub fn close(&self) {
+    pub fn close(&self, reason: Option<String>) {
         self.outbound.close();
-        self.connection.close(0u8.into(), b"client closed");
+        match reason {
+            Some(reason) => self.connection.close(1u8.into(), reason.as_bytes()),
+            None => self.connection.close(0u8.into(), b"client closed"),
+        }
     }
 }
 

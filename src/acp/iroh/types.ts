@@ -19,8 +19,9 @@ export type IrohConnectionLike = {
   send: (data: Uint8Array) => Promise<unknown>
   /** The receive half as a byte stream — consumed once. */
   readable: () => ReadableStream<Uint8Array>
-  /** Close the connection (finishes the send half, closes QUIC). */
-  close: () => void
+  /** Close the connection (finishes the send half, closes QUIC). A reason is
+   *  sent to the peer as the close text. */
+  close: (reason?: string) => void
 }
 
 /** The long-lived relay endpoint. One instance backs every iroh transport. */
@@ -34,3 +35,18 @@ export type IrohClientLike = {
 /** Loads (and binds) the shared iroh client. Production dynamic-imports the wasm
  *  chunk; tests inject a fake. */
 export type IrohClientLoader = () => Promise<IrohClientLike>
+
+/** A peer that connected to a listener and opened its stream. */
+export type IrohAcceptedLike = { remoteNodeId: string; connection: IrohConnectionLike }
+
+/** The accepting endpoint. `accept` rejects once the listener is closed. */
+export type IrohListenerLike = {
+  /** The ticket a dialer uses; resolves once the home relay is reachable. */
+  ticket: () => Promise<string>
+  accept: () => Promise<IrohAcceptedLike>
+  close: () => Promise<void>
+}
+
+/** Binds a listener on `secretKeyHex`. Production dynamic-imports the wasm chunk;
+ *  tests inject a fake. */
+export type IrohListenerLoader = (secretKeyHex: string, relayUrl: string | undefined) => Promise<IrohListenerLike>

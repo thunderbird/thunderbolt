@@ -1,8 +1,9 @@
 # thunderbolt-acp-client
 
 Relay-only [iroh](https://www.iroh.computer/) client, compiled to WebAssembly, that
-dials a Thunderbolt CLI ACP/MCP bridge over an n0 relay. The web app lazy-imports
-the wasm-pack glue from `src/acp/iroh/pkg/`.
+dials a Thunderbolt CLI ACP/MCP bridge over an n0 relay, and (through `IrohListener`)
+accepts connections on caller-supplied ALPNs. The web app lazy-imports the wasm-pack
+glue from `src/acp/iroh/pkg/`.
 
 ## Prebuilt artifact in tree
 
@@ -55,7 +56,7 @@ The build is pinned so it is byte-for-byte reproducible on a matching machine:
 | rustc        | 1.94.0  | [`rust-toolchain.toml`](./rust-toolchain.toml)     |
 | wasm-bindgen | 0.2.126 | `Cargo.lock` (wasm-pack fetches the matching CLI)  |
 | wasm-pack    | 0.13.1  | provenance note (installed via `cargo install`)    |
-| wasm-opt     | 130     | provenance note (Homebrew `binaryen`)              |
+| wasm-opt     | 134     | provenance note (Homebrew `binaryen`)              |
 
 macOS additionally needs Homebrew LLVM clang to compile `ring`'s C to `wasm32`
 (Apple's system clang has no wasm backend) — `build.sh` points the wasm C toolchain

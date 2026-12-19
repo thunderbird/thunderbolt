@@ -31,13 +31,15 @@ The store is plain persisted Zustand:
 - `getLocalSetting(key)` is the synchronous, per-key-typed read for non-React callers. The sync
   pipeline, HTTP client, proxy and eval runner read `cloudUrl` this way.
 
-### The one field in neither store
+### Fields in neither store
 
 **Use Cloud Proxy** lives in plain `localStorage` under `proxy_enabled`: written via
 `useLocalStorage` ([`src/settings/preferences.tsx:207`](../../../src/settings/preferences.tsx)), read
 directly by [`src/lib/proxy-fetch.ts:36`](../../../src/lib/proxy-fetch.ts). It only matters in Tauri; on
 web `computeEffectiveProxyEnabled` is unconditionally `true` because CORS forces proxying. An
 outlier, not a pattern to copy.
+
+The **Thunderbolt MCP** on/off flag and its token are a second one, and not in `localStorage` either: the Rust shell keeps them in `<app_data_dir>/thunderbolt-mcp.json`, so the listener can start before the webview exists and the token never syncs. See [thunderbolt-mcp.md](thunderbolt-mcp.md).
 
 ## The synced `settings` table
 

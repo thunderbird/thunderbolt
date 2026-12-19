@@ -85,6 +85,11 @@ transaction, the DAL checks access, compares the current text or its revision, v
 it, and checks cancellation/access again. A stale editor, tool call, or compaction preview receives
 `MemoryConflictError` and must read the current document before retrying.
 
+The consent checks live in `isSavedMemoryEnabled` (`src/memory/access.ts`): the sync gate, `memory_enabled`, the provider
+selection and, for an external provider, its connection row. `canUseSavedMemory` adds the chat check on top.
+A reader outside any chat uses `getSavedMemoryForExternalRead` (`src/dal/memories.ts`), which throws
+`MemoryDisabledError` unless `isSavedMemoryEnabled` passes (built-in provider only) and then returns the document.
+
 The DAL preserves text exactly, including Unicode, whitespace, and line breaks. Empty content clears memory by
 updating the same settings row; the frontend never hard-deletes it. Settings encryption already protects
 `value` during sync using row-bound authenticated encryption. Existing account ownership, device revocation,
@@ -148,7 +153,7 @@ changed there. Installing a new device or seeing an empty local database is not 
 is a new user.
 
 Since no device writes a default row, no seeded `true` can outvote a `false` uploaded by a device that has not
-synced yet. With sync on, `canUseSavedMemory` refuses memory until the device finishes its first sync, like
+synced yet. With sync on, `isSavedMemoryEnabled` (and so `canUseSavedMemory`) refuses memory until the device finishes its first sync, like
 analytics (`shouldCapture`): before that, the device may not have received a `false` stored on another device.
 With sync off, a device uses its own value, so a missing value means on. A fresh device runs with sync off between
 sign-in and device approval, so it uses its own value until sync is set up. The device cannot tell that window from

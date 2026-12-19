@@ -219,8 +219,9 @@ msgstr[1] ""
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "# open page"
 msgid_plural "# open pages"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# página aberta"
+msgstr[1] "# páginas abertas"
+msgstr[2] "# páginas abertas"
 
 #. placeholder {0}: sensitive.providerConnections
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
@@ -1271,15 +1272,15 @@ msgstr ""
 
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Agent is browsing"
-msgstr ""
+msgstr "O agente está navegando"
 
 #: src/pages/page-labels.ts
 msgid "Agent is reading"
-msgstr ""
+msgstr "O agente está lendo"
 
 #: src/browser/browser-agent-status.tsx
 msgid "Agent is using this tab"
-msgstr ""
+msgstr "O agente está usando esta aba"
 
 #: src/components/agent-execution-controls/agent-execution-controls.tsx
 msgid "Agent location"
@@ -1920,11 +1921,11 @@ msgstr "Navegador"
 #: src/browser/browser-agent-status.tsx
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Browser control paused"
-msgstr ""
+msgstr "Controle do navegador pausado"
 
 #: src/pages/mobile-browser/mobile-browser-menu-sheet.tsx
 msgid "Browser menu"
-msgstr ""
+msgstr "Menu do navegador"
 
 #: src/pages/page-tab-strip.tsx
 msgid "Browser tabs"
@@ -1970,7 +1971,7 @@ msgstr "Habilidade integrada · Somente leitura"
 
 #: src/pages/page-labels.ts
 msgid "Button"
-msgstr ""
+msgstr "Botão"
 
 #: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
@@ -2063,7 +2064,7 @@ msgstr ""
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Cancel element selection"
-msgstr ""
+msgstr "Cancelar a seleção de elemento"
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Cannot change agent during reply"
@@ -2537,18 +2538,18 @@ msgstr "Fechar"
 
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "Close all"
-msgstr ""
+msgstr "Fechar tudo"
 
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close all tabs"
-msgstr ""
+msgstr "Fechar todas as abas"
 
 #: src/components/ui/header.tsx
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Close browser"
-msgstr ""
+msgstr "Fechar o navegador"
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
@@ -2574,7 +2575,7 @@ msgstr ""
 #: src/pages/mobile-browser/mobile-browser-tab-card.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Close tab {title}"
-msgstr ""
+msgstr "Fechar a aba {title}"
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Close this window"
@@ -4638,7 +4639,7 @@ msgstr "Editar"
 
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 msgid "Edit address"
-msgstr ""
+msgstr "Editar endereço"
 
 #: admin/screens/identity-providers/connection-editor.tsx
 #~ msgid "Edit connection"
@@ -4708,7 +4709,7 @@ msgstr "Editando…"
 
 #: src/pages/page-labels.ts
 msgid "Element"
-msgstr ""
+msgstr "Elemento"
 
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -5232,7 +5233,7 @@ msgstr ""
 
 #: src/pages/page-labels.ts
 msgid "Field"
-msgstr ""
+msgstr "Campo"
 
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "File"
@@ -5552,7 +5553,7 @@ msgstr ""
 
 #: src/pages/page-labels.ts
 msgid "Heading"
-msgstr ""
+msgstr "Título"
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
@@ -5727,7 +5728,7 @@ msgstr "Se você recebeu um código para entrar, insira-o aqui:"
 
 #: src/pages/page-labels.ts
 msgid "Image"
-msgstr ""
+msgstr "Imagem"
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Image retained"
@@ -5897,7 +5898,7 @@ msgstr ""
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Interacting with the page"
-msgstr ""
+msgstr "Interagindo com a página"
 
 #: src/lib/otp-error-messages.ts
 msgid "Invalid code. Please try again."
@@ -6335,7 +6336,7 @@ msgstr "Gráfico de linhas"
 
 #: src/pages/page-labels.ts
 msgid "Link"
-msgstr ""
+msgstr "Link"
 
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Link {incoming} to {existing}?"
@@ -6375,11 +6376,11 @@ msgstr ""
 
 #: src/pages/page-labels.ts
 msgid "List"
-msgstr ""
+msgstr "Lista"
 
 #: src/pages/page-labels.ts
 msgid "List item"
-msgstr ""
+msgstr "Item da lista"
 
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Listening"
@@ -6979,7 +6980,7 @@ msgstr "Mais"
 
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 msgid "More options"
-msgstr ""
+msgstr "Mais opções"
 
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
@@ -7057,7 +7058,7 @@ msgstr ""
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Navigating the page"
-msgstr ""
+msgstr "Navegando pela página"
 
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
@@ -7146,7 +7147,7 @@ msgstr ""
 
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 msgid "New page"
-msgstr ""
+msgstr "Nova página"
 
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
@@ -7959,15 +7960,15 @@ msgstr ""
 
 #: src/pages/mobile-browser/mobile-browser-tab-card.tsx
 msgid "Opened by agent"
-msgstr ""
+msgstr "Aberta pelo agente"
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Opening {host}"
-msgstr ""
+msgstr "Abrindo {host}"
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Opening a page"
-msgstr ""
+msgstr "Abrindo uma página"
 
 #: src/components/chat/external-link-dialog.tsx
 msgid "Opening…"
@@ -8174,7 +8175,7 @@ msgstr "Encoberto"
 #: src/pages/page-message-part.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Page"
-msgstr ""
+msgstr "Página"
 
 #: src/pages/rename-saved-page-dialog.tsx
 msgid "Page name"
@@ -8190,7 +8191,7 @@ msgstr "Identidade de emparelhamento"
 
 #: src/pages/page-labels.ts
 msgid "Paragraph"
-msgstr ""
+msgstr "Parágrafo"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Pareto chart"
@@ -8354,12 +8355,12 @@ msgstr "Gráfico de pizza de pizza"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 msgid "Pin"
-msgstr ""
+msgstr "Fixar"
 
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-tab-strip.tsx
 msgid "Pin as app"
-msgstr ""
+msgstr "Fixar como app"
 
 #: src/components/chat/chat-skills-bar.tsx
 msgid "Pin limit reached ({maxPinnedSkills}). Unpin one first."
@@ -8617,7 +8618,7 @@ msgstr "Lendo {fileName}…"
 
 #: src/pages/mobile-browser/use-agent-step-text.ts
 msgid "Reading the page"
-msgstr ""
+msgstr "Lendo a página"
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Ready to continue"
@@ -8810,7 +8811,7 @@ msgstr "Recarregar"
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Reload page"
-msgstr ""
+msgstr "Recarregar a página"
 
 #: src/components/chat/external-link-dialog.tsx
 msgid "Remember my choice"
@@ -9154,7 +9155,7 @@ msgstr "Resultado"
 #: src/browser/browser-agent-status.tsx
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Resume"
-msgstr ""
+msgstr "Retomar"
 
 #: src/components/context-usage/compaction-summary-content.tsx
 msgid "Retained messages and tool results"
@@ -9792,7 +9793,7 @@ msgstr "Buscando…"
 
 #: src/pages/page-labels.ts
 msgid "Section"
-msgstr ""
+msgstr "Seção"
 
 #: src/content-view/browser-address-bar.tsx
 msgid "Secure connection"
@@ -9841,7 +9842,7 @@ msgstr "Selecione tudo o que se aplica"
 
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Select an element"
-msgstr ""
+msgstr "Selecione um elemento"
 
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Select conversation JSON files from one supported provider."
@@ -9850,7 +9851,7 @@ msgstr ""
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 #: src/pages/page-panel.tsx
 msgid "Select element on page"
-msgstr ""
+msgstr "Selecione um elemento na página"
 
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
@@ -10158,7 +10159,7 @@ msgstr "Mostrar o código QR de {deviceName}"
 
 #: src/pages/mobile-browser/mobile-browser-bar.tsx
 msgid "Show tabs"
-msgstr ""
+msgstr "Mostrar abas"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
@@ -10636,11 +10637,11 @@ msgstr ""
 
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Stop agent"
-msgstr ""
+msgstr "Parar o agente"
 
 #: src/browser/browser-agent-status.tsx
 msgid "Stop control"
-msgstr ""
+msgstr "Parar o controle"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
@@ -10649,7 +10650,7 @@ msgstr "Parar a geração"
 #: src/pages/mobile-browser/mobile-browser-chrome.tsx
 #: src/pages/page-panel.tsx
 msgid "Stop loading"
-msgstr ""
+msgstr "Parar o carregamento"
 
 #: src/projects/use-project-move-feedback.ts
 msgid "Stop the current reply before moving this chat to another project."
@@ -10802,7 +10803,7 @@ msgstr "Tema do sistema"
 
 #: src/pages/page-labels.ts
 msgid "Table"
-msgstr ""
+msgstr "Tabela"
 
 #: src/pages/mobile-browser/mobile-browser-tabs-sheet.tsx
 #~ msgid "Tabs"
@@ -10818,7 +10819,7 @@ msgstr "Veja a previsão do tempo na tela."
 
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Take over"
-msgstr ""
+msgstr "Assumir o controle"
 
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Tap the code the new device shows. If none match, don't approve it."
@@ -10826,7 +10827,7 @@ msgstr "Toque no código que aparece no novo dispositivo. Se nenhum conferir, n�
 
 #: src/pages/mobile-browser/mobile-browser-banner.tsx
 msgid "Tap to add it to the chat"
-msgstr ""
+msgstr "Toque para adicionar ao chat"
 
 #: src/settings/app-version-section.tsx
 msgid "Tap to check for updates."
@@ -10917,7 +10918,7 @@ msgstr "Testando…"
 
 #: src/pages/page-labels.ts
 msgid "Text"
-msgstr ""
+msgstr "Texto"
 
 #. placeholder {0}: formatters.number(cellChars)
 #: src/components/xlsx-preview/left-out-banner.tsx

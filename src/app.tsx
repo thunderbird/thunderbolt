@@ -55,6 +55,7 @@ import { getAppVersion, isVersionBelowMinimum } from '@/lib/app-version'
 import { AuthGate } from './components/auth-gate'
 import { OnboardingDialog } from './components/onboarding/onboarding-dialog'
 import { MemoryDefaultNoticeProvider } from './components/memory-default-notice'
+import { McpRemoteApprovalDialog } from './components/mcp-remote-approval-dialog'
 import { PendingDeviceModal } from './components/pending-device-modal'
 import { UpdateNotification } from './components/update-notification'
 import { SavedFileNotice } from './components/saved-file-notice'
@@ -198,6 +199,7 @@ const AppContent = ({ initData }: { initData: InitData }) => {
             <UpdateNotification />
             <SavedFileNotice />
             <PendingDeviceModal />
+            <McpRemoteApprovalDialog />
           </>
         ),
       },

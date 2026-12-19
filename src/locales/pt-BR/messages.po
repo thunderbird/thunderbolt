@@ -843,6 +843,7 @@ msgstr "Um endpoint WebSocket, ou cole um ticket iroh do seu bridge para uma con
 #: src/components/settings/agents/agent-usage-summary.tsx
 #: src/components/settings/agents/thunderbolt-cli.tsx
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
 msgid "About"
 msgstr "Sobre"
 
@@ -1050,6 +1051,7 @@ msgid "Add instructions to chat"
 msgstr "Adicionar instruções à conversa"
 
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
 msgid "Add it to Claude Code"
 msgstr ""
 
@@ -1322,6 +1324,10 @@ msgstr "Todos os agentes"
 msgid "All skills are pinned"
 msgstr "Todas as habilidades estão fixadas"
 
+#: src/components/mcp-remote-approval-dialog.tsx
+msgid "Allow"
+msgstr ""
+
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
 msgstr ""
@@ -1353,6 +1359,10 @@ msgstr ""
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr ""
+
+#: src/components/mcp-remote-approval-dialog.tsx
+msgid "Allow this device to read your Thunderbolt data?"
+msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -1396,6 +1406,10 @@ msgstr "Perguntar sempre"
 
 #: src/lib/sso-error-messages.ts
 msgid "An account with this email already exists but is not verified, so it cannot be linked to this sign-in. Ask your administrator for help."
+msgstr ""
+
+#: src/components/mcp-remote-approval-dialog.tsx
+msgid "An AI tool is asking for read-only access to your chats, projects, tasks, skills and memory. Allow it only if this matches <0>thunderbolt iroh id</0> on the computer running the AI tool."
 msgstr ""
 
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -1600,6 +1614,10 @@ msgstr "Aprovar este dispositivo?"
 #: admin/screens/members/link-review-labels.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Approved"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Approved devices"
 msgstr ""
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
@@ -2394,6 +2412,10 @@ msgstr ""
 msgid "Client"
 msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Client config"
+msgstr ""
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Client ID"
@@ -2493,6 +2515,10 @@ msgstr "Colunas depois das primeiras {0} em {name}, que tem {1}"
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Combination chart"
 msgstr "Gráfico de combinação"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+#~ msgid "Command"
+#~ msgstr ""
 
 #: src/components/chat/permission-dialog.tsx
 msgid "Command / arguments"
@@ -2610,6 +2636,7 @@ msgstr "Confirme que este código é igual ao do seu terminal."
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
 msgid "Connect"
 msgstr ""
 
@@ -2853,10 +2880,15 @@ msgstr "Conectando a {agentName}…"
 msgid "Connecting to the new device…"
 msgstr "Conectando ao novo dispositivo…"
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Connecting to the relay…"
+msgstr ""
+
 #: src/components/connect-provider-button.tsx
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/server-connection/server-connection-form.tsx
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-remote-state.ts
 #: src/components/sidebar-footer.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/widgets/connect-integration/widget.tsx
@@ -3111,6 +3143,7 @@ msgid "Copy build command"
 msgstr "Copiar o comando de compilação"
 
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
 msgid "Copy command"
 msgstr ""
 
@@ -3173,6 +3206,10 @@ msgstr ""
 
 #: admin/screens/members/email-code-sign-in.tsx
 msgid "Copy the sign-in address"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Copy ticket"
 msgstr ""
 
 #: src/components/sync-setup/recovery-key-display-step.tsx
@@ -4024,6 +4061,7 @@ msgid "Dense freezing drizzle"
 msgstr "Garoa congelante densa"
 
 #: src/components/device-approval.tsx
+#: src/components/mcp-remote-approval-dialog.tsx
 #: src/components/pending-device-modal.tsx
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
@@ -4578,6 +4616,15 @@ msgstr ""
 #~ msgid "Enable or reconnect Tinfoil in Connections to use this provider."
 #~ msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Enable remote access"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-row.tsx
+msgid "Enable remote Thunderbolt MCP access"
+msgstr ""
+
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-detail.tsx
 msgid "Enable server"
 msgstr ""
@@ -4816,6 +4863,10 @@ msgstr ""
 #: src/components/onboarding/onboarding-search-step.tsx
 #~ msgid "Existing connection"
 #~ msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Existing connection commands stop working. Approved devices stay approved."
+msgstr ""
 
 #: src/voice/ui/voice-mode-composer.tsx
 msgid "Exit voice mode"
@@ -6073,6 +6124,10 @@ msgstr "Permita que os agentes pesquisem e leiam partes relevantes das suas outr
 #~ msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
 #~ msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Let AI tools on any computer read your chats, projects, tasks, skills and memory, read-only, after you approve them. It works only while Thunderbolt is open."
+msgstr ""
+
 #: admin/screens/agents/agent-policy.tsx
 msgid "Let members connect their own ACP agents."
 msgstr ""
@@ -7015,6 +7070,10 @@ msgstr ""
 msgid "No devices yet. Sign in with sync to see devices here."
 msgstr "Ainda não há dispositivos. Entre com a sincronização para vê-los aqui."
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "No devices yet. Thunderbolt asks you to approve each new one the first time it connects."
+msgstr ""
+
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "No domains yet"
 #~ msgstr ""
@@ -7451,6 +7510,7 @@ msgstr "Objetos"
 
 #: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-remote-state.ts
 #: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-state.ts
 msgid "Off"
 msgstr ""
@@ -7490,6 +7550,7 @@ msgstr ""
 #: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
+#: src/components/settings/agents/thunderbolt-mcp/use-thunderbolt-mcp-remote-state.ts
 msgid "On"
 msgstr ""
 
@@ -7639,6 +7700,10 @@ msgstr "Abrir a CLI do Thunderbolt"
 
 #: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-row.tsx
 msgid "Open Thunderbolt MCP"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-row.tsx
+msgid "Open Thunderbolt MCP (remote)"
 msgstr ""
 
 #: admin/screens/domains/domain-enrollment-field.tsx
@@ -8755,6 +8820,14 @@ msgstr "Reenviar o e-mail"
 msgid "Reset Database"
 msgstr "Redefinir o banco de dados"
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Reset key"
+msgstr ""
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Reset key?"
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Reset Local Database?"
 msgstr "Redefinir o banco de dados local?"
@@ -8907,6 +8980,7 @@ msgstr ""
 #: admin/screens/identity-providers/scim-credential-list.tsx
 #: admin/screens/members/member-actions.tsx
 #: src/components/revoke-device-dialog.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
 #: src/settings/devices.tsx
 msgid "Revoke"
 msgstr "Revogar"
@@ -8914,6 +8988,10 @@ msgstr "Revogar"
 #: src/settings/devices.tsx
 msgid "Revoke {deviceName}"
 msgstr "Revogar {deviceName}"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Revoke {nodeId}"
+msgstr ""
 
 #: admin/screens/agents/agent-access-panel.tsx
 msgid "Revoke access for {name}"
@@ -11687,6 +11765,11 @@ msgstr "O Thunderbolt não tem permissão para salvar nesse local."
 msgid "Thunderbolt MCP"
 msgstr ""
 
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-row.tsx
+msgid "Thunderbolt MCP (remote)"
+msgstr ""
+
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Thunderbolt Pro is not available yet. Stay tuned!"
 msgstr "O Thunderbolt Pro ainda não está disponível. Fique de olho!"
@@ -11718,6 +11801,10 @@ msgstr "Trovoada com granizo forte"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Thunderstorm with slight hail"
 msgstr "Trovoada com granizo fraco"
+
+#: src/components/settings/agents/thunderbolt-mcp/thunderbolt-mcp-remote-detail.tsx
+msgid "Ticket"
+msgstr ""
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Time"

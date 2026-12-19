@@ -109,6 +109,14 @@ describe('AgentsSettingsPage — availability', () => {
     expect(screen.queryByTestId('agent-row-thunderbolt-mcp')).not.toBeInTheDocument()
   })
 
+  it('shows the remote Thunderbolt MCP row outside the desktop app and opens its panel', () => {
+    renderPage(createMockAuthClient())
+
+    expect(screen.getByTestId('agent-row-thunderbolt-mcp-remote')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Thunderbolt MCP (remote)' }))
+    expect(screen.getByRole('heading', { name: 'Thunderbolt MCP (remote)' })).toBeInTheDocument()
+  })
+
   it('shows the Thunderbolt MCP row on desktop and opens its panel', async () => {
     const desktop = spyOn(platform, 'isTauriDesktop').mockReturnValue(true)
     try {

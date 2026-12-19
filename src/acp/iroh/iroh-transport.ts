@@ -137,6 +137,28 @@ export const bindIrohClient = async (
   return { client, secretHex: client.secretKeyHex() }
 }
 
+type IrohWasm = typeof import('./pkg/thunderbolt_acp_client.js')
+
+/** Memoizes the dynamic import plus `wasm.default()`, so concurrent callers share one init (the generated
+ *  initializer only checks for an instance before awaiting the load). A failed init clears the cache for a retry. */
+export const createWasmLoader = (importWasm: () => Promise<IrohWasm>) => {
+  let pending: Promise<IrohWasm> | null = null
+  return () => {
+    pending ??= (async () => {
+      const wasm = await importWasm()
+      await wasm.default()
+      return wasm
+    })().catch((err: unknown) => {
+      pending = null
+      throw err
+    })
+    return pending
+  }
+}
+
+/** The initialized wasm module, shared by the outgoing client and the MCP remote listener. */
+export const loadIrohWasm = createWasmLoader(() => import('./pkg/thunderbolt_acp_client.js'))
+
 /** Lazy-load + bind the wasm iroh client, pinning a persisted identity and an
  *  optional self-hosted relay. The dynamic import is the route-split point — the
  *  multi-MB wasm chunk never lands in the entry bundle. `readPersistedSecret()`
@@ -145,8 +167,7 @@ export const bindIrohClient = async (
 const defaultLoadClient: IrohClientLoader = () =>
   bindAndPersist(() =>
     bindIrohClient(async (relayUrl) => {
-      const wasm = await import('./pkg/thunderbolt_acp_client.js')
-      await wasm.default()
+      const wasm = await loadIrohWasm()
       const client = await wasm.IrohClient.create(readPersistedSecret(), relayUrl)
       return client as unknown as IrohClientLike & { secretKeyHex: () => string }
     }),

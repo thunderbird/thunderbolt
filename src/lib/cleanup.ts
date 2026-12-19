@@ -6,6 +6,7 @@ import { disposeAllAdapters } from '@/acp/adapter-cache'
 import { useConfigStore } from '@/api/config-store'
 import { clearImageSupportCache } from '@/ai/image-support'
 import { clearIrohClientSecret } from '@/acp/iroh/iroh-transport'
+import { useMcpRemoteStore } from '@/stores/mcp-remote-store'
 import { getDb } from '@/db/database'
 import { revokeMcpAccess } from '@/mcp-server/revoke-access'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
@@ -174,6 +175,8 @@ const clearLocalDataLocked = async (
     // The iroh client secret is the bridge access credential (plaintext localStorage),
     // so it must be wiped with the other local creds on every identity teardown.
     clearIrohClientSecret()
+    // Approved remote MCP peers and the listener key belong to this identity only.
+    useMcpRemoteStore.getState().clear()
   }
 
   // Everything else in web storage — OAuth flow state, banners, in-flight markers — so

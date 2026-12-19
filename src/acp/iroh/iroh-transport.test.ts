@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { ensureSelfEnrollment, resetSelfEnrollmentForTests } from '@/lib/iroh-enrollment'
 import { TransportTerminationError } from '../termination'
 import {
+  createWasmLoader,
   bindAndPersistForTests,
   bindIrohClient,
   clearIrohClientSecret,
@@ -754,5 +755,27 @@ describe('iroh terminal transitions', () => {
     await transport.closed
     transport.close()
     expect(fake.closeCount()).toBe(1)
+  })
+})
+
+describe('createWasmLoader', () => {
+  const fakeWasm = (init: () => Promise<void>) =>
+    ({ default: init }) as unknown as Awaited<ReturnType<Parameters<typeof createWasmLoader>[0]>>
+
+  it('initializes the wasm once for concurrent loads', async () => {
+    const init = mock(async () => {})
+    const load = createWasmLoader(async () => fakeWasm(init))
+    const [a, b] = await Promise.all([load(), load()])
+    expect(init).toHaveBeenCalledTimes(1)
+    expect(a).toBe(b)
+  })
+
+  it('retries after a failed init', async () => {
+    const init = mock(async () => {})
+    init.mockRejectedValueOnce(new Error('boom'))
+    const load = createWasmLoader(async () => fakeWasm(init))
+    await expect(load()).rejects.toThrow('boom')
+    await load()
+    expect(init).toHaveBeenCalledTimes(2)
   })
 })

@@ -18,7 +18,7 @@ Server side: [Authentication](../../../backend/docs/authentication.md),
 | `thunderbolt_local_data`        | `openLocalData` ([local-data-owner.ts](../../../src/lib/local-data-owner.ts)) | Each slot's owner, plus inactive slots' account settings, voice key included          |
 
 The one teardown is `clearLocalData` ([cleanup.ts](../../../src/lib/cleanup.ts)), which removes the first four
-keys together with the ACP bridge's plaintext `iroh_acp_client_secret`
+keys together with the remote MCP store (`thunderbolt_mcp_remote`) and the ACP bridge's plaintext `iroh_acp_client_secret`
 ([iroh-transport.ts:87](../../../src/acp/iroh/iroh-transport.ts)). An account switch passes `keepSession`, so
 the auth token and cached session of the account signing in stay. When it also clears the database, it
 replaces `thunderbolt_local_data` with one ownerless slot, then empties the rest of `localStorage` and

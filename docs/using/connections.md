@@ -12,6 +12,10 @@ The Model Context Protocol (MCP) is an open standard for exposing tools to an AI
 
 On the desktop app, **Settings → Agents → Thunderbolt MCP** can turn on a local, read-only server. Other apps on your computer, such as Claude Code, can then read your chats, projects, tasks, skills and memory. Turn it on with the switch on that row, which also opens its panel, then copy the ready-made command from the panel and run it in a terminal. It needs the token shown there; **Regenerate token** locks out every client that has the old one. The server stays on your computer and works only while Thunderbolt is open, unlocked and signed in (or in Local mode). Signing out, switching accounts, deleting the account or revoking the device turns it off and invalidates the token, so the next account has to turn it on itself.
 
+### Use Thunderbolt from another computer
+
+**Settings → Agents → Thunderbolt MCP (remote)** works on every platform and lets an AI tool on a different computer read the same data. Turn it on, then on the other computer run the command from its panel (`claude mcp add thunderbolt -- thunderbolt mcp connect <ticket>`), or paste its client config into another tool's MCP config. The first time a computer connects, Thunderbolt asks you to approve it: allow it only if the ID shown matches `thunderbolt iroh id` on that computer. Approved computers are listed in the panel, where you can revoke them; **Reset key** makes old commands stop working. It works only while Thunderbolt is open.
+
 ### Adding a server
 
 **Settings → Connections → New Connection** (on an empty list, **Add connection**).

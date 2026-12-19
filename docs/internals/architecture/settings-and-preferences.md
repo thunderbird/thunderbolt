@@ -39,7 +39,7 @@ directly by [`src/lib/proxy-fetch.ts:36`](../../../src/lib/proxy-fetch.ts). It o
 web `computeEffectiveProxyEnabled` is unconditionally `true` because CORS forces proxying. An
 outlier, not a pattern to copy.
 
-The **Thunderbolt MCP** on/off flag and its token are a second one, and not in `localStorage` either: the Rust shell keeps them in `<app_data_dir>/thunderbolt-mcp.json`, so the listener can start before the webview exists and the token never syncs. See [thunderbolt-mcp.md](thunderbolt-mcp.md).
+The **Thunderbolt MCP** on/off flag and its token are a second one, and not in `localStorage`: the Rust shell keeps them in `<app_data_dir>/thunderbolt-mcp.json`, so the listener can start before the webview exists and the token never syncs. The remote (iroh) access flag, listener key and approved peers are device-local too, but they do live in `localStorage` (`thunderbolt_mcp_remote`) and are cleared on identity teardown. See [thunderbolt-mcp.md](thunderbolt-mcp.md).
 
 ## The synced `settings` table
 

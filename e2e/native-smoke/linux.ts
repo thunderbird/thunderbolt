@@ -290,7 +290,7 @@ try {
       await site.stop()
     }
   }
-  // Ctrl+, opens the Settings modal in both setups, signed in (account menu) or not (sidebar Settings row).
+  // Ctrl+, opens the Settings modal in both setups, signed in or not.
   // Pressed until it lands, since the app shell may still be mounting; once open, the shortcut does nothing.
   await browser.waitUntil(
     async () => {

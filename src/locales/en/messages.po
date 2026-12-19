@@ -10339,8 +10339,12 @@ msgid "Sync errors"
 msgstr "Sync errors"
 
 #: src/components/sidebar-footer.tsx
-msgid "Sync is off. You can enable it in Settings."
-msgstr "Sync is off. You can enable it in Settings."
+msgid "Sync is off."
+msgstr "Sync is off."
+
+#: src/components/sidebar-footer.tsx
+#~ msgid "Sync is off. You can enable it in Settings."
+#~ msgstr "Sync is off. You can enable it in Settings."
 
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Sync is on"
@@ -11938,6 +11942,10 @@ msgstr "Turn off agent"
 #: src/components/chat/error-message.tsx
 msgid "Turn off tools and retry"
 msgstr "Turn off tools and retry"
+
+#: src/components/sidebar-footer.tsx
+msgid "Turn on"
+msgstr "Turn on"
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "Turn on agent"

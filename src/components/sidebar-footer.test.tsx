@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { Cloud, CloudAlert, CloudOff, Loader2 } from 'lucide-react'
 import { type ReactElement, type ReactNode } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 
 import { clearAllKeys, generateAK, mintDEK, storeAK, storeDEK } from '@/crypto'
 import { adminRole } from '@shared/admin-api'
@@ -51,6 +51,11 @@ afterEach(() => {
   restoreViewport()
   useConfigStore.setState({ config: {}, configLoaded: false })
 })
+
+const LocationProbe = () => {
+  const { pathname, hash } = useLocation()
+  return <output data-testid="location">{`${pathname}${hash}`}</output>
+}
 
 const MobileSidebarStateProbe = () => {
   const { openMobile, setOpenMobile } = useSidebar()
@@ -97,7 +102,7 @@ describe('SidebarFooter', () => {
       expect(button.className).toContain('w-[var(--touch-height-lg)]')
     })
 
-    it('puts Settings in the sidebar, since there is no account menu to hold it', () => {
+    it('puts Settings in the sidebar', () => {
       renderWithProviders(createMockAuthClient({ session: null }))
       expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
     })
@@ -129,7 +134,28 @@ describe('SidebarFooter', () => {
       renderWithProviders(authClient)
       expect(screen.getByText('Real User')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+    })
+
+    it('keeps Settings and the admin console in the sidebar, out of the account menu', async () => {
+      renderWithProviders(
+        createMockAuthClient({
+          session: { user: { id: 'real-1', email: 'user@example.com', name: 'Real User', roles: [adminRole] } },
+        }),
+      )
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Admin console' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+      await act(async () => getClock().runAllAsync())
+
+      expect(screen.getByText('Log out')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: 'Admin console' })).toHaveLength(1)
+    })
+
+    it('shows no admin console to non-admins', () => {
+      renderWithProviders(createMockAuthClient({ session }))
+      expect(screen.queryByRole('button', { name: 'Admin console' })).toBeNull()
     })
 
     it('falls back to the email when the account has no display name', () => {
@@ -212,9 +238,8 @@ describe('SidebarFooter', () => {
       renderWithProviders(createMockAuthClient({ session }))
       fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
       await act(async () => getClock().runAllAsync())
-      expect(screen.getByText('Settings')).toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: 'Enable cloud sync' })).toBeNull()
-      expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+      expect(screen.getByText('Sync is off.')).toBeInTheDocument()
     })
   })
 
@@ -455,8 +480,26 @@ describe('sync retry flow', () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     renderWithProviders(loggedInAuthClient())
     await openAccountMenu()
-    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+    expect(screen.getByText('Sync is off.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+
+  it('opens the sync switch in Settings from Turn on while sync is off', async () => {
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
+    renderWithProviders(loggedInAuthClient(), <LocationProbe />)
+    await openAccountMenu()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/preferences#cloud-sync')
+  })
+
+  it('offers no Turn on while sync is on', async () => {
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    renderWithProviders(loggedInAuthClient())
+    await openAccountMenu()
+    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull()
   })
 })
 
@@ -466,9 +509,7 @@ describe('syncStatusText', () => {
   const formatters = getFormatters('en')
 
   it('pitches sync when it is off', () => {
-    expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null)).toBe(
-      'Sync is off. You can enable it in Settings.',
-    )
+    expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null)).toBe('Sync is off.')
   })
 
   it('reports connecting and offline states', () => {

@@ -4,7 +4,7 @@
 
 import { expect, type Page } from '@playwright/test'
 import type { AdminPassResponse } from '../shared/admin-api'
-import { openAccountMenu, openSidebarOnMobile } from './helpers'
+import { openSidebarOnMobile, sidebarFooterLink } from './helpers'
 import {
   adminApiBaseUrl,
   adminServerApiUrl,
@@ -17,13 +17,12 @@ import {
 
 const screens = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log']
 
-/** The account menu is up (the mount signal), and offers the admin console or not. */
+/** The sidebar's Settings link is up (the mount signal), and the admin console link beside it or not. */
 const expectAdminEntry = async (page: Page, visible: boolean) => {
-  const menu = await openAccountMenu(page)
-  await expect(menu.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
-  await expect(menu.getByRole('button', { name: 'Admin console', exact: true })).toHaveCount(visible ? 1 : 0)
-  await page.keyboard.press('Escape')
-  await expect(menu).toBeHidden()
+  await expect(await sidebarFooterLink(page, 'Settings')).toBeVisible()
+  // The account button renders from the same session read the admin check uses.
+  await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible()
+  await expect(await sidebarFooterLink(page, 'Admin console')).toHaveCount(visible ? 1 : 0)
 }
 
 test('a bootstrap admin reaches every admin screen from the sidebar', async ({ page }) => {

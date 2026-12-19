@@ -47,6 +47,7 @@ import { encryptedSyncUpgradeMessage } from '@/lib/encrypted-sync-support'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
 import { useIsAdmin } from '@/hooks/use-is-admin'
 import { useOpenSettings } from '@/layout/settings-modal'
+import { cloudSyncSettingsPath } from '@/layout/settings-modal/settings-sections'
 import { shortcutLabel } from '@/lib/shortcut-label'
 import { navTooltip } from '@/layout/sidebar/nav-tooltip'
 import { useHaptics } from '@/hooks/use-haptics'
@@ -179,7 +180,7 @@ export const syncStatusText = (
   lastSyncedAt: Date | null,
 ): string => {
   if (!syncEnabled) {
-    return i18n._(msg`Sync is off. You can enable it in Settings.`)
+    return i18n._(msg`Sync is off.`)
   }
   if (connectionStatus === 'connecting') {
     return i18n._(msg`Connecting…`)
@@ -317,37 +318,21 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const accountMenuContent = (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
-      <div className="flex items-center gap-3 px-3 pt-3 pb-1 text-[length:var(--font-size-body)]">
-        <AccountAvatar initials={initials} className="size-10 text-[length:var(--font-size-sm)]" />
-        <div className="flex min-w-0 flex-1 flex-col justify-center text-left leading-tight">
-          {displayName?.trim() && <span className="truncate font-medium">{displayName}</span>}
-          <span className="truncate text-[length:var(--font-size-sm)] text-muted-foreground">{displayEmail}</span>
-        </div>
-      </div>
-
-      <div className="h-px bg-border" />
-
-      {/* Settings opens as a modal over the current page; the admin console is a full page. */}
-      <div className="flex flex-col gap-1 px-2">
-        <AccountMenuItemButton
-          icon={<Settings className={iconSize} />}
-          label={t`Settings`}
-          shortcut={shortcutLabel(',')}
-          onClick={() => void leaveMenuTo(openSettings)}
-        />
-        {isAdmin && (
-          <AccountMenuItemButton
-            icon={<ShieldCheck className={iconSize} />}
-            label={t`Admin console`}
-            onClick={() => void leaveMenuTo(() => navigate('/admin'))}
-          />
+      {/* Who is signed in, on the menu's 20px edge with the icons below; the account button already
+          shows the avatar, so the header carries only what tells accounts apart. */}
+      <div className="flex min-w-0 flex-col gap-0.5 px-5 pt-3 pb-1 text-left leading-tight">
+        {displayName?.trim() && (
+          <span className="truncate text-[length:var(--font-size-body)] font-medium">{displayName}</span>
         )}
+        <span className="truncate text-[length:var(--font-size-sm)] text-muted-foreground">{displayEmail}</span>
       </div>
 
       <div className="h-px bg-border" />
 
-      {/* Sync status, one quiet line. Retry appears only while sync is on but not connected. */}
-      <div className="flex items-center gap-2 px-3 py-1">
+      {/* Sync status, one quiet line. Turn on opens the sync switch in Settings while sync is off;
+          Retry appears only while sync is on but not connected. The 20px inset matches the menu rows below
+          (their list's px-2 plus each row's px-3), so the icons share one column. */}
+      <div className="flex items-center gap-2 px-5 py-1">
         {stateIcon}
         <p
           className={cn(
@@ -359,6 +344,16 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
             ? i18n._(encryptedSyncUpgradeMessage)
             : syncStatusText(i18n, formatters, syncEnabled, connectionStatus, hasSynced, lastSyncedAt)}
         </p>
+        {!syncEnabled && !syncUnsupported && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            onClick={() => void leaveMenuTo(() => openSettings(cloudSyncSettingsPath))}
+          >
+            <Trans>Turn on</Trans>
+          </Button>
+        )}
         {syncNeedsAttention && !syncUnsupported && (
           <Button
             variant="outline"
@@ -520,13 +515,28 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     return <div className="w-full min-w-0">{renderAccountControl()}</div>
   })()
 
-  // Minimal mode has no account or cloud control, and with it goes the dev menu;
-  // the control also waits for `/config` so it never paints and then vanishes.
-  // The mobile footer keeps its New Chat button, which nothing else on mobile offers.
-  // Admins keep a direct way into the console, which otherwise lives in the account menu.
-  if (minimalMode || !configLoaded) {
-    const adminEntry = minimalMode && configLoaded && isAdmin && (
-      <SidebarMenu className={cn('pb-1', isDesktopCollapsed && 'items-center py-1')}>
+  // Configuring the app is a first-class part of using it, so Settings and the admin console sit in
+  // the sidebar itself, above the account button, rather than inside its menu. Minimal mode hides
+  // Settings; admins keep the console in every mode.
+  const showSettingsLink = !minimalMode && configLoaded
+  const showAdminLink = configLoaded && isAdmin
+  const configurationLinks = (showSettingsLink || showAdminLink) && (
+    <SidebarMenu className={cn('pb-1', isDesktopCollapsed && 'items-center py-1')}>
+      {showSettingsLink && (
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            onClick={() => leaveMenuTo(openSettings)}
+            tooltip={navTooltip(t`Settings`, shortcutLabel(','))}
+            className="cursor-pointer"
+          >
+            <Settings className="size-[var(--icon-size-default)]" />
+            <span>
+              <Trans>Settings</Trans>
+            </span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      )}
+      {showAdminLink && (
         <SidebarMenuItem>
           <SidebarMenuButton
             onClick={() => leaveMenuTo(() => navigate('/admin'))}
@@ -539,15 +549,21 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
-      </SidebarMenu>
-    )
+      )}
+    </SidebarMenu>
+  )
+
+  // Minimal mode has no account or cloud control, and with it goes the dev menu;
+  // the control also waits for `/config` so it never paints and then vanishes.
+  // The mobile footer keeps its New Chat button, which nothing else on mobile offers.
+  if (minimalMode || !configLoaded) {
     if (!isMobile) {
-      if (!adminEntry) {
+      if (!configurationLinks) {
         return null
       }
       return (
         <ShadcnSidebarFooter className={cn('relative !gap-0 bg-transparent', isDesktopCollapsed && '!p-0', className)}>
-          {adminEntry}
+          {configurationLinks}
         </ShadcnSidebarFooter>
       )
     }
@@ -556,7 +572,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
         className={cn('relative !gap-0 bg-transparent z-10 pb-[var(--mobile-sidebar-footer-inset)]', className)}
       >
         <MobileSidebarScrim data-slot="mobile-sidebar-footer-scrim" edge="bottom" />
-        {adminEntry && <div className="relative z-10">{adminEntry}</div>}
+        {configurationLinks && <div className="relative z-10">{configurationLinks}</div>}
         <div className="relative z-10 flex w-full justify-end">
           <Button type="button" size="lg" onClick={handleNewChat} className="rounded-full">
             <MessageCirclePlus className={iconSize} />
@@ -581,23 +597,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
       {isMobile && <MobileSidebarScrim data-slot="mobile-sidebar-footer-scrim" edge="bottom" />}
       {/* z-10 lifts the controls above the mobile footer scrim. */}
       <div className="relative z-10">
-        {/* Signed out there is no account menu, so Settings sits in the sidebar itself. */}
-        {!isPending && !user && (
-          <SidebarMenu className={cn('pb-1', isDesktopCollapsed && 'items-center py-1')}>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={() => leaveMenuTo(openSettings)}
-                tooltip={navTooltip(t`Settings`, shortcutLabel(','))}
-                className="cursor-pointer"
-              >
-                <Settings className="size-[var(--icon-size-default)]" />
-                <span>
-                  <Trans>Settings</Trans>
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        )}
+        {configurationLinks}
         {footerControl}
       </div>
       <LogoutModal open={logoutModalOpen} onOpenChange={setLogoutModalOpen} onCloseAutoFocus={restoreAccountFocus} />

@@ -31,6 +31,10 @@ export type SettingsSection = {
 export type SettingsSectionGroup = { id: string; label: MessageDescriptor; sections: SettingsSection[] }
 
 export const settingsHomePath = '/settings/preferences'
+
+/** The cloud sync switch's anchor in Preferences; arriving with it scrolls to the switch and focuses it. */
+export const cloudSyncAnchor = 'cloud-sync'
+export const cloudSyncSettingsPath = `${settingsHomePath}#${cloudSyncAnchor}`
 export const voiceSettingsPath = '/settings/voice'
 
 /**

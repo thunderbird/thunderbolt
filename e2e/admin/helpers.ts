@@ -40,7 +40,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { dismissAutomaticSyncSetup, openAccountMenu } from '../helpers'
+import { dismissAutomaticSyncSetup, sidebarFooterLink } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -483,10 +483,9 @@ export const choosePanelAction = async (page: Page, item: string) => {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-/** Open the admin console from the account menu; its sidebar replaces the app's, led by a way back. */
+/** Open the admin console from the sidebar's link; its sidebar replaces the app's, led by a way back. */
 export const openAdminConsole = async (page: Page) => {
-  const menu = await openAccountMenu(page)
-  await menu.getByRole('button', { name: 'Admin console', exact: true }).click()
+  await (await sidebarFooterLink(page, 'Admin console')).click()
   await expect(page).toHaveURL(/\/admin(\/|$)/)
 }
 

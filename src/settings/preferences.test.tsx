@@ -15,6 +15,7 @@ import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { type ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
 
 // Per docs/internals/development/testing.md: do NOT mock shared modules. All app-internal hooks
 // (useSettings, useSyncEnabledToggle, etc.) use their real implementations and run
@@ -38,12 +39,14 @@ afterEach(() => {
   useLocalSettingsStore.setState({ cloudUrl: originalCloudUrl })
 })
 
-const renderPage = (authClient: AuthClient, isStandalone = () => false) => {
+const renderPage = (authClient: AuthClient, isStandalone = () => false, path = '/settings/preferences') => {
   const TestProvider = createTestProvider({ authClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <TestProvider>
-      <SignInModalProvider>{children}</SignInModalProvider>
-    </TestProvider>
+    <MemoryRouter initialEntries={[path]}>
+      <TestProvider>
+        <SignInModalProvider>{children}</SignInModalProvider>
+      </TestProvider>
+    </MemoryRouter>
   )
   return render(<PreferencesSettingsPage isStandalone={isStandalone} />, { wrapper: Wrapper })
 }
@@ -124,6 +127,18 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     expect(screen.queryByRole('button', { name: 'Sign In' })).toBeNull()
     expect(screen.getByText('Sync This Device With Cloud')).toBeInTheDocument()
+  })
+
+  it('focuses the sync switch when opened at its anchor', () => {
+    renderPage(createMockAuthClient({ session: authedSession }), () => false, '/settings/preferences#cloud-sync')
+
+    expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud' })).toHaveFocus()
+  })
+
+  it('leaves focus alone without the anchor', () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+
+    expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud' })).not.toHaveFocus()
   })
 
   it('shows the cloud proxy setting in Network immediately above Data', () => {

@@ -179,6 +179,18 @@ export const openAccountMenu = async (page: Page) => {
   return menu
 }
 
+/**
+ * A configuration link in the sidebar footer, above the account button (Settings, Admin console),
+ * with the sidebar open on a phone and any open Settings modal closed first.
+ */
+export const sidebarFooterLink = async (page: Page, name: 'Settings' | 'Admin console') => {
+  if (isSettingsUrl(page)) {
+    await closeSettings(page)
+  }
+  await openSidebarOnMobile(page)
+  return page.locator('[data-sidebar="footer"]').getByRole('button', { name, exact: true })
+}
+
 export type SettingsSectionName = 'Preferences' | 'Devices' | 'Models' | 'Connections' | 'Memory' | 'Search' | 'Voice'
 
 /**
@@ -191,14 +203,13 @@ export const settingsSectionButton = (page: Page, section: SettingsSectionName) 
     .getByRole('button', { name: new RegExp(`^${section}( Action needed)?$`) })
 
 /**
- * Open Settings in-app through the account menu (or use the open modal), then `section` if given.
+ * Open Settings in-app from the sidebar's Settings link (or use the open modal), then `section` if given.
  * In-app on purpose: a page load empties a WebKit private context's in-memory database.
  */
 export const openSettings = async (page: Page, section?: SettingsSectionName) => {
   const dialog = settingsDialog(page)
   if (!isSettingsUrl(page)) {
-    const menu = await openAccountMenu(page)
-    await menu.getByRole('button', { name: 'Settings', exact: true }).click()
+    await (await sidebarFooterLink(page, 'Settings')).click()
     await expect(dialog).toBeVisible()
   }
   if (!section) {

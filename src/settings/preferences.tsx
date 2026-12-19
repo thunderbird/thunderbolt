@@ -18,7 +18,9 @@ import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
-import { useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
+import { cloudSyncAnchor } from '@/layout/settings-modal/settings-sections'
 
 import { LocationSearchCombobox } from '@/components/location-search-combobox'
 import { ModificationIndicator } from '@/components/modification-indicator'
@@ -193,6 +195,17 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const httpClient = useHttpClient()
   const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =
     useSyncEnabledToggle()
+  const { hash } = useLocation()
+  const syncSwitchRef = useRef<HTMLButtonElement>(null)
+
+  // Legitimate useEffect: scroll and focus (DOM) for the account menu's "Turn on" sync deep link.
+  useEffect(() => {
+    if (hash !== `#${cloudSyncAnchor}`) {
+      return
+    }
+    syncSwitchRef.current?.scrollIntoView?.({ block: 'center' })
+    syncSwitchRef.current?.focus()
+  }, [hash])
   const { connectionStatus } = usePowerSyncStatus()
   const isConnecting = connectionStatus === 'connecting'
 
@@ -952,6 +965,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
               >
                 {isFullUser ? (
                   <Switch
+                    ref={syncSwitchRef}
                     checked={syncEnabled}
                     onCheckedChange={handleSyncToggle}
                     disabled={isConnecting}

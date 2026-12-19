@@ -6,9 +6,9 @@
  * The pieces of the search SQL that are pinned to the FTS schema itself.
  *
  * Two callers query `search_index` — `buildSearchStatement` (raw string with
- * positional `?`, for PowerSync's `useQuery`) and `searchProjectChats` (drizzle
- * `sql` templates). Their incompatible binding models mean the statements can't
- * share a builder, but the values below are coupled to the column layout in
+ * positional `?`, for PowerSync's `useQuery` and `runSearch`) and
+ * `searchProjectChats` (drizzle `sql` templates). `searchProjectChats` builds its
+ * own statement because it scopes to one project's chats, but the values below are coupled to the column layout in
  * `buildCreateSql`: change the schema and every one of them has to move at once
  * or search silently misranks. They live here so that can't happen in one file
  * and not the other.

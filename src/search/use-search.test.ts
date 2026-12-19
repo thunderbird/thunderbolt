@@ -7,7 +7,7 @@ import { describe, expect, it } from 'bun:test'
 import { defaultSkillWeather } from '@/defaults/skills'
 import { buildCreateSql } from './fts-setup'
 import { planSearchQuery } from './query-plan'
-import { buildSearchStatement } from './use-search'
+import { buildSearchStatement } from './run-search'
 
 describe('buildSearchStatement', () => {
   it('matches on the index and ranks by bm25 for a tokenizable query', () => {
@@ -17,14 +17,14 @@ describe('buildSearchStatement', () => {
     expect(statement.sql).toContain(`snippet(search_index, 4, '', '', '…', 15)`)
     expect(statement.sql).toContain('ORDER BY bm25(search_index, 1.0, 1.0, 1.0, 10.0, 1.0), id')
     expect(statement.sql).not.toContain('LIKE')
-    expect(statement.parameters).toEqual(['"hello"*'])
+    expect(statement.parameters).toEqual(['"hello"*', 50, 0])
   })
 
   it('ANDs a substring term onto the MATCH for a mixed query', () => {
     const statement = buildSearchStatement(planSearchQuery('sao 天気'))
 
     expect(statement.sql).toContain(`search_index MATCH ? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')`)
-    expect(statement.parameters).toEqual(['"sao"*', '%天気%', '%天気%'])
+    expect(statement.parameters).toEqual(['"sao"*', '%天気%', '%天気%', 50, 0])
   })
 
   it('drops MATCH entirely and orders by id for a substring-only query', () => {
@@ -34,7 +34,7 @@ describe('buildSearchStatement', () => {
     expect(statement.sql).not.toContain('bm25')
     expect(statement.sql).toContain('ORDER BY id DESC')
     // Three snippet bindings of the first term, then two LIKE bindings per term.
-    expect(statement.parameters).toEqual(['東京', '東京', '東京', '%東京%', '%東京%', '%天気%', '%天気%'])
+    expect(statement.parameters).toEqual(['東京', '東京', '東京', '%東京%', '%東京%', '%天気%', '%天気%', 50, 0])
   })
 
   it('keeps built-in skills this build does not ship out of every result path', () => {
@@ -48,7 +48,7 @@ describe('buildSearchStatement', () => {
     const statement = buildSearchStatement(planSearchQuery('   '))
 
     expect(statement.sql).toContain('search_index MATCH ?')
-    expect(statement.parameters).toEqual([''])
+    expect(statement.parameters).toEqual(['', 50, 0])
   })
 })
 
@@ -213,13 +213,13 @@ describe('buildSearchStatement excluded types', () => {
   const hiddenTypes = ['model', 'skill'] as const
 
   it('binds the excluded types after the other parameters, on both paths', () => {
-    const match = buildSearchStatement(planSearchQuery('hello'), hiddenTypes)
+    const match = buildSearchStatement(planSearchQuery('hello'), { excludeTypes: hiddenTypes })
     expect(match.sql).toContain('AND entity_type NOT IN (?, ?)')
-    expect(match.parameters).toEqual(['"hello"*', 'model', 'skill'])
+    expect(match.parameters).toEqual(['"hello"*', 'model', 'skill', 50, 0])
 
-    const substring = buildSearchStatement(planSearchQuery('東京の天気'), hiddenTypes)
+    const substring = buildSearchStatement(planSearchQuery('東京の天気'), { excludeTypes: hiddenTypes })
     expect(substring.sql).toContain('AND entity_type NOT IN (?, ?)')
-    expect(substring.parameters.slice(-2)).toEqual(['model', 'skill'])
+    expect(substring.parameters.slice(-4, -2)).toEqual(['model', 'skill'])
   })
 
   it('leaves the statement alone when nothing is excluded', () => {
@@ -235,7 +235,7 @@ describe('buildSearchStatement excluded types', () => {
     db.run(insertRow, ['01900000-0000-7000-8000-ffffffffffff', 'chat', 'report chat'])
 
     const run = (exclude: readonly ('model' | 'skill')[]) => {
-      const statement = buildSearchStatement(planSearchQuery('report'), exclude)
+      const statement = buildSearchStatement(planSearchQuery('report'), { excludeTypes: exclude })
       return db.query(statement.sql).all(...statement.parameters) as { id: string }[]
     }
 

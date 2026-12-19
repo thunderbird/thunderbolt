@@ -85,7 +85,7 @@ export const searchProjectChats = async (
     sql` AND `,
   )
   // `snippet()` needs a MATCH, so a substring-only query centres a window on the
-  // first hit instead. Unlike the palette's variant in `use-search.ts` this skips
+  // first hit instead. Unlike the variant in `run-search.ts` this skips
   // the truncation ellipses — the model has no use for them. Ranking falls back
   // to `id DESC`: bm25 has nothing to score, and ids are UUIDv7, so that is
   // newest-first (see `uuidv7ToDate` in `src/lib/utils.ts`).

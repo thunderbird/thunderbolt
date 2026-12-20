@@ -16,7 +16,6 @@ const palette = {
   success: '#8ec07c',
   error: '#e06c75',
   secondary: '#6f7486',
-  overlay: '#1e222c',
 } as const
 
 type ColorMode = 'plain' | 'ansi256' | 'truecolor'
@@ -55,10 +54,6 @@ const ansi256Index = (rgb: Rgb): number => {
 /** Builds one foreground SGR opener for the selected terminal mode. */
 const foregroundOpen = (rgb: Rgb, mode: Exclude<ColorMode, 'plain'>): string =>
   mode === 'truecolor' ? `\x1b[38;2;${rgb.join(';')}m` : `\x1b[38;5;${ansi256Index(rgb)}m`
-
-/** Builds one background SGR opener for the selected terminal mode. */
-const backgroundOpen = (rgb: Rgb, mode: Exclude<ColorMode, 'plain'>): string =>
-  mode === 'truecolor' ? `\x1b[48;2;${rgb.join(';')}m` : `\x1b[48;5;${ansi256Index(rgb)}m`
 
 /**
  * Builds a styling helper that wraps text in an ANSI SGR sequence, returning
@@ -110,10 +105,6 @@ export const brandGradient = (text: string, mode: ColorMode = colorMode): string
     })
     .join('')}\x1b[0m`
 }
-
-/** Applies the approved background tint to an overlay row. */
-export const overlayBackground = (text: string): string =>
-  colorMode === 'plain' ? text : `${backgroundOpen(parseHex(palette.overlay), colorMode)}${text}\x1b[0m`
 
 /** Renders the reserved bolt-yellow status spark. */
 export const spark = (): string => boltYellow(symbols.spark)

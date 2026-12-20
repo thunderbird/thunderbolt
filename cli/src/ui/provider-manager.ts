@@ -5,13 +5,11 @@
 import { spawn } from 'node:child_process'
 import type { Editor, TUI } from '@earendil-works/pi-tui'
 import {
-  Box,
   CancellableLoader,
   Input,
   Key,
   matchesKey,
   SelectList,
-  Spacer,
   Text,
   type Container,
   type SelectListTheme,
@@ -19,19 +17,7 @@ import {
 import type { DeviceGrantPresentation, ProviderManagerIO, ProviderManagerItem } from '../provider-runtime/types.ts'
 import type { TerminalIO } from './prompt.ts'
 import { sanitizeTerminalText } from '../agent/terminal-text.ts'
-import {
-  amber,
-  bold,
-  boltYellow,
-  brandGradient,
-  dim,
-  green,
-  overlayBackground,
-  raspberry,
-  red,
-  sparkFrames,
-  symbols,
-} from './theme.ts'
+import { amber, bold, boltYellow, brandGradient, dim, green, raspberry, red, sparkFrames, symbols } from './theme.ts'
 
 type BrowserOpener = (url: string) => void | Promise<void>
 
@@ -195,60 +181,6 @@ const chooseTui = (
     const removeAbortListener = bindAbort(signal, () => finish(null))
   })
 
-/** Background-tinted model picker that forwards captured input to its SelectList. */
-class ModelsOverlay extends Box {
-  constructor(readonly list: SelectList) {
-    super(1, 1, overlayBackground)
-    this.addChild(new Text(`${bold('Switch model')}  ${dim('· esc close')}`, 0, 0))
-    this.addChild(new Spacer(1))
-    this.addChild(list)
-    this.addChild(new Spacer(1))
-    this.addChild(new Text(`${dim('↑↓ choose ·')} ${amber('enter')} ${dim('switch')}`, 0, 0))
-  }
-
-  handleInput(data: string): void {
-    this.list.handleInput(data)
-  }
-}
-
-/** Presents /models as a focus-capturing bottom-center overlay. */
-const chooseModelsOverlay = (
-  tui: TUI,
-  items: readonly ProviderManagerItem[],
-  activeModel: string | undefined,
-  signal?: AbortSignal,
-): Promise<string | null> =>
-  new Promise((resolve) => {
-    const list = new SelectList(
-      items.map((item) => ({
-        value: item.id,
-        label: sanitizeTerminalText(item.label),
-        description:
-          item.id === activeModel
-            ? `${item.description ? `${sanitizeTerminalText(item.description)} · ` : ''}${amber('active')}`
-            : item.description
-              ? sanitizeTerminalText(item.description)
-              : undefined,
-      })),
-      Math.min(items.length, 10),
-      selectListTheme,
-    )
-    const overlay = new ModelsOverlay(list)
-    const handle = tui.showOverlay(overlay, { anchor: 'bottom-center', width: '70%', offsetY: -3 })
-
-    let finished = false
-    const finish = (value: string | null): void => {
-      if (finished) return
-      finished = true
-      removeAbortListener()
-      handle.hide()
-      resolve(value)
-    }
-    list.onSelect = (item) => finish(item.value)
-    list.onCancel = () => finish(null)
-    const removeAbortListener = bindAbort(signal, () => finish(null))
-  })
-
 /** Temporarily gives the shared editor to one provider-manager text prompt. */
 const readTuiText = (
   tui: TUI,
@@ -338,7 +270,6 @@ export const createTuiProviderManagerIO = (
   scrollback: Container,
   editor: Editor,
   activeSignal: () => AbortSignal | undefined = () => undefined,
-  activeModel?: () => string | undefined,
   opener: BrowserOpener = openBrowser,
 ): ProviderManagerIO => {
   let browserUrl: string | undefined
@@ -387,10 +318,7 @@ export const createTuiProviderManagerIO = (
   }
 
   return {
-    choose: (title, items) =>
-      title === 'Models' && activeModel
-        ? chooseModelsOverlay(tui, items, activeModel(), activeSignal())
-        : chooseTui(tui, scrollback, editor, title, items, activeSignal()),
+    choose: (title, items) => chooseTui(tui, scrollback, editor, title, items, activeSignal()),
     readText: (prompt) => readTuiText(tui, scrollback, editor, prompt, activeSignal()),
     readSecret: (prompt) => readTuiSecret(tui, scrollback, editor, prompt, activeSignal()),
     write: (text) => appendText(tui, scrollback, text),

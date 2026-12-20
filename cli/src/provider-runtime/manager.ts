@@ -5,14 +5,11 @@
 import { isConfirmedLogoutPersistenceError, type ConfirmedLogoutPersistenceError } from '../auth/logout.ts'
 import { listModels } from '../config/model-listing.ts'
 import { collectByokProfile, collectByokRepair } from '../config/wizard.ts'
-import {
-  defaultProviderStageContext,
-  prepareProviderBinding,
-  type ProviderStageContext,
-} from './provider-stage.ts'
+import { defaultProviderStageContext, prepareProviderBinding, type ProviderStageContext } from './provider-stage.ts'
 import type {
   CommandOutcome,
   ProviderManagerIO,
+  ProviderManagerItem,
   ProviderManagerMode,
   ProviderRuntime,
   ProviderSnapshot,
@@ -40,6 +37,30 @@ const switchProvider = (providerId: string): CommandOutcome => ({
   forceReplace: false,
 })
 
+/** Resolves a model id to its display label, falling back to the id itself. */
+const labelOf = (items: readonly ProviderManagerItem[], id: string): string =>
+  items.find((item) => item.id === id)?.label ?? id
+
+/**
+ * Describes the state left when an abort dropped the login outcome: the prior model stays, or none.
+ * A live harness may run a model other than the saved default (`--model`), which the manager cannot see.
+ */
+const abortedLine = (
+  before: ProviderSnapshot,
+  previousProviderId: string | null,
+  after: ProviderSnapshot,
+  isLive: boolean,
+): string => {
+  if (previousProviderId === null) return 'No model selected'
+  if (isLive) return 'Keeping the current model'
+  if (previousProviderId === 'thunderbolt') {
+    return `Keeping ${labelOf(after.thunderbolt.models ?? [], before.thunderbolt.defaultModelId)}`
+  }
+  const provider = after.providers.find(({ id }) => id === previousProviderId)
+  const model = before.providers.find(({ id }) => id === previousProviderId)?.defaultModel
+  return `Keeping ${model === undefined ? previousProviderId : labelOf(provider?.models ?? [], model)}`
+}
+
 /** Performs web login, activating an empty configuration while preserving an active BYOK provider. */
 const login = async (
   io: ProviderManagerIO,
@@ -48,7 +69,8 @@ const login = async (
   liveProviderId: LiveProviderId | undefined,
   signal?: AbortSignal,
 ): Promise<CommandOutcome> => {
-  const previousProviderId = activeProviderId(runtime.snapshot(), liveProviderId)
+  const before = runtime.snapshot()
+  const previousProviderId = activeProviderId(before, liveProviderId)
   const state = await runtime.manage({
     type: 'login',
     presentation: io,
@@ -56,7 +78,13 @@ const login = async (
   })
   const options = state.thunderbolt.models ?? []
   if (options.length === 0) throw new Error('Managed model catalog is unavailable after login.')
-  const selectedModel = (await io.choose('Models', options)) ?? state.thunderbolt.defaultModelId
+  const choice = await io.choose('Models', options)
+  const selectedModel = choice ?? state.thunderbolt.defaultModelId
+  if (choice === null) {
+    io.write(
+      `  ${signal?.aborted ? abortedLine(before, previousProviderId, state, liveProviderId !== undefined) : `Keeping ${labelOf(options, selectedModel)}`}\n`,
+    )
+  }
   if (!forceActivation && previousProviderId !== null && previousProviderId !== 'thunderbolt') {
     await runtime.manage({ type: 'select-model', providerId: 'thunderbolt', model: selectedModel })
     return handled

@@ -94,11 +94,13 @@ describe('Chat Threads DAL', () => {
         throw new Error('Test setup failed')
       }
 
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const db = getDb()
       const threads = await db.select().from(chatThreadsTable)
@@ -116,16 +118,20 @@ describe('Chat Threads DAL', () => {
         throw new Error('Test setup failed')
       }
 
-      await createChatThread(
-        getDb(),
-        { id: threadId1, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
-      await createChatThread(
-        getDb(),
-        { id: threadId2, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId1,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
+      await createChatThread(getDb(), {
+        id: threadId2,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const db = getDb()
       const threads = await db.select().from(chatThreadsTable)
@@ -142,18 +148,14 @@ describe('Chat Threads DAL', () => {
         throw new Error('Test setup failed')
       }
 
-      await createChatThread(
-        getDb(),
-        {
-          id: threadId,
-          title: 'New Chat',
-          contextSize: null,
-          triggeredBy: null,
-          wasTriggeredByAutomation: 0,
-          agentId: 'haystack-rag',
-        },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+        agentId: 'haystack-rag',
+      })
 
       const stored = await getChatThread(getDb(), threadId)
       expect(stored?.agentId).toBe('haystack-rag')
@@ -167,11 +169,13 @@ describe('Chat Threads DAL', () => {
         throw new Error('Test setup failed')
       }
 
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       const stored = await getChatThread(getDb(), threadId)
       expect(stored?.agentId).toBeNull()
@@ -185,19 +189,23 @@ describe('Chat Threads DAL', () => {
         throw new Error('Test setup failed')
       }
 
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-        model,
-      )
+      await createChatThread(getDb(), {
+        id: threadId,
+        title: 'New Chat',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+      })
 
       // Should throw due to UNIQUE constraint
       await expect(
-        createChatThread(
-          getDb(),
-          { id: threadId, title: 'New Chat', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0 },
-          model,
-        ),
+        createChatThread(getDb(), {
+          id: threadId,
+          title: 'New Chat',
+          contextSize: null,
+          triggeredBy: null,
+          wasTriggeredByAutomation: 0,
+        }),
       ).rejects.toThrow()
 
       const db = getDb()

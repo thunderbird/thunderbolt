@@ -108,7 +108,8 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 ## `shared/sync` is the other exception
 
 The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, the Drizzle
-table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), the encryption rules in
+table definitions (`tables.ts`, `relations.ts`) and PowerSync schema (`powersync-schema.ts`), the chat data-access
+layer in `dal/` and the `toDrizzle` wrapper (`drizzle.ts`), the encryption rules in
 `shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), and the download path
 (`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `drizzle-orm`,
 `@powersync/drizzle-driver`, `bson` and `@powersync/shared-internals` at runtime and resolves them from the root
@@ -142,7 +143,7 @@ The in-browser adapter around the npm Pi harness. It breaks the no-dependencies 
   (`module`, `fs`, `fs/promises`, `crypto`) to stubs in `shared/agent-core/browser-stubs/`, and `path` to
   `path-browserify`. Those aliases exist in the frontend build only.
 - **The CLI therefore imports only leaf modules** whose transitive dependencies it has installed:
-  `openai-compat-model`, `confidential-model`, `skills`, `client-identity`. Both `package.json` files pin
+  `openai-compat-model`, `confidential-model`, `skills`, `client-identity`, `seed-history`, `turn-to-ui-message`. Both `package.json` files pin
   `@earendil-works/pi-*` to the same exact version; since `shared/agent-core` resolves them from the root tree and CLI
   code from `cli/node_modules`, a CI step compares the resolved `@earendil-works/pi-ai`, `openai`, `@powersync/common` and
   `@powersync/shared-internals` versions across the installs and fails on a mismatch (the `cli` job in `.github/workflows/ci.yml`).

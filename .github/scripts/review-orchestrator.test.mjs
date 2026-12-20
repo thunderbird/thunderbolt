@@ -1248,7 +1248,7 @@ describe('matchesSecurityPath: crypto/E2EE path predicate', () => {
     expect(matchesSecurityPath('backend/src/lib/step-up-otp.ts')).toBe(true);
     expect(matchesSecurityPath('shared/e2ee-types.ts')).toBe(true);
     expect(matchesSecurityPath('src/services/encryption.ts')).toBe(true);
-    expect(matchesSecurityPath('src/db/powersync/middleware/EncryptionMiddleware.ts')).toBe(true);
+    expect(matchesSecurityPath('shared/sync/encryption-middleware.ts')).toBe(true);
   });
 
   test('does not match adjacent non-crypto paths or a bare prefix', () => {

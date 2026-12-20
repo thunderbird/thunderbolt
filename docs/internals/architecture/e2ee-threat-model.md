@@ -59,7 +59,7 @@ falsify, not a fact.
   row-id join, the user's BYOK API key to an attacker endpoint, all while the Private badge stayed
   green; for `agents.url` it was endpoint substitution for both transports, so C1 and the
   integrity half of this claim closed together rather than separately. Closed in
-  `EncryptionMiddleware`: on a device holding an Account Key (a client-local fact — gating on the
+  the encryption middleware (`shared/sync/encryption-middleware.ts`): on a device holding an Account Key (a client-local fact — gating on the
   server-supplied `scheme_version` would let A2 switch the guard off, the config-flag-downgrade
   shape), a PUT carrying a non-`__enc:` value in a mapped column is flipped to a MOVE op — op_id
   and checksum consumed, nothing written, so a mutated row keeps its previous good value and an
@@ -67,7 +67,7 @@ falsify, not a fact.
   map-blind (stale bundles still decode columns they do not know), nothing is ever nulled
   (`models.name`/`url` are NOT NULL, and a nulled cell riding a later upload wedges the CRUD
   queue). Gated by `attacks/models-plaintext-injection.spec.ts` (green, untagged) and the
-  quarantine suite in `EncryptionMiddleware.test.ts`. Residuals: A2 deleting rows — or
+  quarantine suite in `shared/sync/encryption-middleware.test.ts`. Residuals: A2 deleting rows — or
   delete-and-reinserting them as plaintext, since the reinsert is quarantined — hides data, a DoS
   the row owner has anyway, never a disclosure; a stale bundle whose map predates a column fails
   open for that column until the app updates; the injected value itself stays in Postgres,

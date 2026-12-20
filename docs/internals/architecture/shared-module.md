@@ -107,12 +107,14 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 
 ## `shared/sync` is the other exception
 
-The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, and the Drizzle
-table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), and the encryption rules in
-`shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), with more of the sync path
-moving in behind them. It imports `@noble/post-quantum`, `drizzle-orm` and `@powersync/drizzle-driver` at runtime and resolves
-them from the root install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. `bson` joins them as
-the codec moves in, and all four are pinned only by the root lockfile (`bun.lock`), not by `cli/bun.lock`.
+The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, the Drizzle
+table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), the encryption rules in
+`shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), and the download path
+(`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `drizzle-orm`,
+`@powersync/drizzle-driver`, `bson` and `@powersync/shared-internals` at runtime and resolves them from the root
+install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. The first four are pinned only by the
+root lockfile (`bun.lock`). `@powersync/common` and `@powersync/shared-internals` are pinned to the same exact versions
+in `bun.lock` and `cli/bun.lock`, and a CI step compares the resolved versions across the two installs.
 
 - **Relative imports only.** No `@/` and no `@shared/`: the CLI has no `paths` mapping.
 - **No DOM-only types.** `primitives.ts` declares a local `Bytes` type where the DOM lib would give `BufferSource`,
@@ -143,7 +145,7 @@ The in-browser adapter around the npm Pi harness. It breaks the no-dependencies 
   `openai-compat-model`, `confidential-model`, `skills`, `client-identity`. Both `package.json` files pin
   `@earendil-works/pi-*` to the same exact version; since `shared/agent-core` resolves them from the root tree and CLI
   code from `cli/node_modules`, a CI step compares the resolved `@earendil-works/pi-ai`, `openai`, `@powersync/common` and
-  `@powersync/shared-internals` versions across the installs and fails on a mismatch (`.github/workflows/ci.yml:334-335`).
+  `@powersync/shared-internals` versions across the installs and fails on a mismatch (the `cli` job in `.github/workflows/ci.yml`).
 - **The barrel loads dynamically.** `shared/agent-core/index.ts` starts with a side-effect import installing the Node
   globals Pi reads at module scope (`index.ts:14`), then re-exports the harness. `src/acp/built-in-adapter.ts:842`
   loads it via dynamic `import()` so it lands in its own chunk; `scripts/agent-core-browser-check.ts:35-36` asserts the

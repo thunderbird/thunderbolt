@@ -15,7 +15,7 @@
  * (src/ai/fetch.ts, src/dal/models.ts). The `/config` defaults path guards this exact
  * provider flip (`frozenFields`); the sync-download path did not.
  *
- * The fix is the download-side quarantine in `EncryptionMiddleware`
+ * The fix is the download-side quarantine in `shared/sync/encryption-middleware.ts`
  * (`plaintextViolation`): on a device holding an Account Key — a CLIENT-LOCAL
  * fact, never the server-supplied scheme_version — a PUT carrying a non-`__enc:`
  * value in an `encryptedColumnsMap` column is flipped to a MOVE op: the op_id

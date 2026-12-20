@@ -23,7 +23,7 @@ Built on [PowerSync](https://powersync.com). Every device holds a local SQLite d
 - Sync rules scope every row to the authenticated user via each table's `user_id` column.
 - Short-lived backend-issued JWTs, validated by PowerSync, authenticate the stream; rotate `POWERSYNC_JWT_SECRET` to invalidate every outstanding token.
 - Local writes upload through `PUT /v1/powersync/upload`, applied in one PostgreSQL transaction.
-- Transform middleware sits between PowerSync and SQLite; `encryptionMiddleware` decrypts encrypted columns on download, encrypts on upload ([E2E encryption](e2e-encryption.md)).
+- Transform middleware sits between PowerSync and SQLite; the encryption middleware decrypts encrypted columns on download, encrypts on upload ([E2E encryption](e2e-encryption.md)).
 
 ## Two Sync Paths
 

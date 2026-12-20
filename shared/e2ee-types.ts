@@ -152,7 +152,7 @@ export type WrappedKeyEntry = {
  * copy would drift, and drift here means silent plaintext.
  *
  * Adding a table here automatically enables:
- * - Download decryption via EncryptionMiddleware (sync pipeline)
+ * - Download decryption via the encryption middleware (sync pipeline)
  * - Upload encryption via encodeForUpload (shared/sync upload encoder)
  * - Server-side plaintext rejection on upload
  */
@@ -184,7 +184,7 @@ export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = 
   ],
   // Upload-encoding only in practice: the row is INSERTED by the backend at
   // registration with the plaintext name a keyless device sent, so the download
-  // quarantine exempts `devices` (see EncryptionMiddleware). A rename through
+  // quarantine exempts `devices` (see encryption-middleware). A rename through
   // the UI still encrypts.
   devices: ['name'],
   skills: ['name', 'label', 'description', 'instruction'],
@@ -233,7 +233,7 @@ export type EncryptionContext = {
 /**
  * Codec contract shared by the upload encoder (main thread) and the sync
  * middleware (SharedWorker). `ctx` is optional so the two existing one-arg call
- * sites (`shared/sync/encryption/upload-encoder.ts`, `EncryptionMiddleware.ts`) still typecheck when
+ * sites (`shared/sync/encryption/upload-encoder.ts`, `encryption-middleware.ts`) still typecheck when
  * Track 0 lands; v2 encode/decode of configured columns requires it (AAD).
  */
 export type EncryptionCodec = {

@@ -81,7 +81,7 @@ threat model gets a focus entry here in the same change.
 | `migration` | `src/services/encryption.ts` migrator/follower, `POST /upgrade`, `e2e/e2ee/migration.spec.ts`: interleavings, crash points, hostile flip, 409 path, continuity check, data loss | `C4`, `C7`, `C8` |
 | `lifecycle` | approve / deny / revoke / rotate / recover / change-phrase across services, hooks, backend; rotations over a hostile keyring | `C5`, `C6`, `C9`, `C15` |
 | `escrow` | `scripts/org-escrow-*.ts`, `wrapAKForOrg` (`shared/sync/crypto/primitives.ts`) + `buildOrgEnvelope` (`src/services/encryption.ts`), the build pin, the server side in `backend/src/{api/encryption.ts,api/config.ts,dal/encryption.ts,config/settings.ts}`, config + rollout | `C2`, `C11` |
-| `sync` | `src/db/powersync/*`, key-request responder, SharedWorker vs main thread, IndexedDB at rest, sign-out teardown, log/telemetry leaks | `C1`, `C10`, `C13`, adversary `A6` |
+| `sync` | `src/db/powersync/*`, `shared/sync/{encryption-middleware,sync-transform}.ts`, key-request responder, SharedWorker vs main thread, IndexedDB at rest, sign-out teardown, log/telemetry leaks | `C1`, `C10`, `C13`, adversary `A6` |
 | `sweep` | Take `A2` (malicious server) alone and walk **every** response the client trusts, end to end. Exists to catch what the file-scoped passes miss | every claim, under `A2` |
 
 Stay in scope for depth, but report anything critical you stumble across outside it. Optional leads

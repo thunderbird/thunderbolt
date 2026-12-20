@@ -105,7 +105,6 @@ const SECURITY_PATH_MATCHERS = [
   (p) => p === 'backend/src/lib/step-up-otp.ts',
   (p) => p === 'shared/e2ee-types.ts',
   (p) => p === 'src/services/encryption.ts',
-  (p) => p === 'src/db/powersync/middleware/EncryptionMiddleware.ts',
 ];
 const GENERATED_CATALOG_OR_LOCKFILE_RE = /(?:^|\/)(?:[^/]+\.lock|package-lock\.json|locales\/(?:.*\/)?messages\.ts)$/;
 

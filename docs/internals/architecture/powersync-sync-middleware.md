@@ -14,9 +14,9 @@ PowerSync has no supported hook for transforming downloaded data (see [powersync
 
 | File                                                                                                                                                          | Role                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [src/db/powersync/sync-transform.ts](../../../src/db/powersync/sync-transform.ts)                                                                             | `installSyncTransformers(adapter, transformers)` — wraps the adapter's `control()` to run the transformer pipeline      |
+| [shared/sync/sync-transform.ts](../../../shared/sync/sync-transform.ts)                                                                                       | `installSyncTransformers(adapter, transformers)` — wraps the adapter's `control()` to run the transformer pipeline      |
 | [src/db/powersync/middleware/index.ts](../../../src/db/powersync/middleware/index.ts)                                                                         | `syncTransformers` — the one list of transformers every sync path runs                                                  |
-| [src/db/powersync/middleware/EncryptionMiddleware.ts](../../../src/db/powersync/middleware/EncryptionMiddleware.ts)                                           | Decrypts every `__enc:`-prefixed string value in the sync stream using AES-256-GCM via the codec; quarantines plaintext |
+| [shared/sync/encryption-middleware.ts](../../../shared/sync/encryption-middleware.ts)                                                                         | Decrypts every `__enc:`-prefixed string value in the sync stream using AES-256-GCM via the codec; quarantines plaintext |
 | [src/db/powersync/worker/ThunderboltSharedSyncImplementation.ts](../../../src/db/powersync/worker/ThunderboltSharedSyncImplementation.ts)                     | Extends `SharedSyncImplementation`; wraps the adapter of the streaming implementation upstream builds                   |
 | [src/db/powersync/worker/ThunderboltSharedSyncImplementation.worker.ts](../../../src/db/powersync/worker/ThunderboltSharedSyncImplementation.worker.ts)       | SharedWorker entry point (Chrome/Edge/Firefox); speaks PowerSync's `{ service, port }` handshake for the sync service   |
 | [src/db/powersync/worker/ThunderboltDedicatedSyncImplementation.worker.ts](../../../src/db/powersync/worker/ThunderboltDedicatedSyncImplementation.worker.ts) | Dedicated-Worker entry point (Safari/Tauri); hosts the same class with `self` as the one Comlink endpoint               |
@@ -36,7 +36,7 @@ flowchart TD
     subgraph SyncWorker["Sync worker: SharedWorker (Chrome/Edge/Firefox) or dedicated Worker (Safari/Tauri)"]
         TSSI["ThunderboltSharedSyncImplementation<br/>generateStreamingImplementation()<br/>→ super() builds the stream + SqliteBucketStorage<br/>→ installSyncTransformers(adapter, syncTransformers)"]
         CTRL["wrapped adapter.control(PROCESS_TEXT_LINE | PROCESS_BSON_LINE)<br/>parse → transform → re-encode"]
-        MW["encryptionMiddleware<br/>(AES-GCM decryption + plaintext quarantine)"]
+        MW["createEncryptionMiddleware<br/>(AES-GCM decryption + plaintext quarantine)"]
         CORE["original control()<br/>→ powersync_control (Rust core)"]
     end
 
@@ -193,7 +193,7 @@ So the config sets `database.enableMultiTabs: true`, which selects `SharedWebStr
 
 Add the table and column to `encryptedColumnsMap` in [src/db/encryption/config.ts](../../../src/db/encryption/config.ts). That map is the **upload** side's source of truth: `encodeForUpload` ([shared/sync/encryption/upload-encoder.ts](../../../shared/sync/encryption/upload-encoder.ts)), called through `toUploadOperations` from the connector, encrypts exactly those columns.
 
-Download needs no entry. `encryptionMiddleware` decrypts any `__enc:`-prefixed string whatever column it came from, so a stale client whose bundled map predates the column still reads the row instead of storing ciphertext. Details: [e2e-encryption.md](e2e-encryption.md#adding-a-new-encrypted-column).
+Download needs no entry. `createEncryptionMiddleware` decrypts any `__enc:`-prefixed string whatever column it came from, so a stale client whose bundled map predates the column still reads the row instead of storing ciphertext. Details: [e2e-encryption.md](e2e-encryption.md#adding-a-new-encrypted-column).
 
 ## Adding a Non-Encryption Transformer
 

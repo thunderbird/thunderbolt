@@ -55,6 +55,10 @@ bun run build      # compiles dist/thunderbolt
 ./install.sh       # copies it to ~/.local/bin
 ```
 
+On macOS, run `scripts/build-sqlite.sh` once before building or running the
+tests: it builds `vendor/libsqlite3.dylib`, a SQLite that allows loading the
+database extension (Apple's does not). Linux needs no extra step.
+
 ### Manual prebuilt binary
 
 Prebuilt binaries are self-contained and require no Bun. Each release attaches
@@ -125,6 +129,9 @@ Provider configuration lives at `~/.thunderbolt/config.json`, and account
 authentication has a separate file under the same directory. Set
 `THUNDERBOLT_HOME` to move that state root. Provider config, account
 authentication, and the iroh identity and allowlist are written with mode `0600` because BYOK profiles may contain plaintext API keys.
+The local database lives at `<THUNDERBOLT_HOME>/db/thunderbolt.db` (directory
+mode `0700`). The binary extracts its native database libraries to
+`<THUNDERBOLT_HOME>/lib/<version>-<hash>/`, which the process loads as code, so `THUNDERBOLT_HOME` must be writable by you alone; each update leaves one such folder behind.
 Persisted ACP session logs under `<THUNDERBOLT_HOME>/acp/sessions/` are the
 exception: the Pi session repo passes no mode, so they land at whatever the
 process umask allows (typically `0644` files in `0755` directories) — treat them

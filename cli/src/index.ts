@@ -20,6 +20,7 @@ import {
 import { cliVersion, helpText, parseCommandSyntax } from './cli.ts'
 import { runBridge } from './commands/bridge.ts'
 import { loadConfig, saveConfig } from './config/config.ts'
+import { runDbCheck } from './db/check.ts'
 import { runIrohAdmin } from './iroh/admin.ts'
 import { runIrohBridge } from './iroh/bridge.ts'
 import { runIrohConnect } from './iroh/connect.ts'
@@ -99,6 +100,8 @@ export type RunCliDependencies = {
   readonly createPlainProviderManagerIO: typeof createPlainProviderManagerIO
   readonly runProviderManager: typeof runProviderManager
   readonly runUpdateCommand: () => Promise<number>
+  /** Hidden smoke hook: opens the local database and returns a report of what loaded. */
+  readonly runDbCheck: () => Promise<string>
   /** Explains a backend version rejection, offers the update, and returns the exit code. */
   readonly offerUpdate: (rejection: AppVersionUnsupportedError, argv: readonly string[]) => Promise<number>
   readonly log: (text: string) => void
@@ -118,6 +121,7 @@ const defaultDependencies: RunCliDependencies = {
   createTerminalIO,
   createPlainProviderManagerIO,
   runProviderManager,
+  runDbCheck,
   runUpdateCommand: () => runUpdateCommand((text) => process.stdout.write(text)),
   offerUpdate: (rejection, argv) => createOfferUpdate(argv)(rejection),
   log: console.log,
@@ -219,6 +223,9 @@ export const runCli = async (
         return
       case 'iroh-admin':
         await dependencies.runIrohAdmin(parsed.action)
+        return
+      case 'db-check':
+        dependencies.log(await dependencies.runDbCheck())
         return
       case 'update':
         dependencies.setExitCode(await dependencies.runUpdateCommand())

@@ -132,6 +132,7 @@ const dispatchProbe = (outcome: CommandOutcome = { kind: 'handled' }): DispatchP
       managerModes.push(mode)
       return outcome
     },
+    runDbCheck: async () => 'db report',
     runUpdateCommand: async () => 0,
     offerUpdate: async () => 1,
     log: () => {},
@@ -315,6 +316,14 @@ describe('runCli provider-runtime dispatch', () => {
 
     expect(probe.runtimeCreations()).toBe(0)
     expect(probe.irohAdminActions).toEqual([{ kind: 'allow', nodeId: 'node-xyz' }])
+  })
+})
+
+describe('hidden db check', () => {
+  test('parses and stays out of the help text', () => {
+    expect(parseCommandSyntax(['db', 'check'])).toEqual({ kind: 'db-check' })
+    expect(parseCommandSyntax(['db', 'nope']).kind).toBe('error')
+    expect(helpText).not.toContain('db check')
   })
 })
 

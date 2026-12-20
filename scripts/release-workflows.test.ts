@@ -92,6 +92,28 @@ it('a full release rebuilds the website after the desktop release is published',
   expect([jobs.notify.needs].flat()).toContain('website')
 })
 
+// The matrix legs share one job, so an unconditional step runs on every target.
+it('every CLI release target smoke-tests the database from the compiled binary', () => {
+  const { build } = loadWorkflow('cli-release.yml').jobs as {
+    build: { strategy: { matrix: { include: { target: string }[] } }; steps: (Step & { if?: string })[] }
+  }
+  expect(build.strategy.matrix.include.map((leg) => leg.target)).toEqual(['darwin-arm64', 'linux-x64', 'linux-arm64'])
+
+  const smoke = build.steps.find((step) => step.run?.includes('"$bin" db check'))
+  expect(smoke).toBeDefined()
+  expect(smoke?.if).toBeUndefined()
+  expect(smoke?.run).toContain('THUNDERBOLT_HOME=$(mktemp -d)')
+  expect(smoke?.run).toContain('build-sqlite.sh')
+})
+
+// The database tests skip silently without the vendored libsqlite3, so it must exist before they run.
+it('the CLI release builds the macOS SQLite before it runs the tests', () => {
+  const { build } = loadWorkflow('cli-release.yml').jobs as { build: { steps: Step[] } }
+  const indexOf = (text: string) => build.steps.findIndex((step) => step.run?.includes(text))
+  expect(indexOf('build-sqlite.sh')).toBeGreaterThan(-1)
+  expect(indexOf('build-sqlite.sh')).toBeLessThan(indexOf('bun run test'))
+})
+
 // A critical or unrated open red-team finding blocks the release before the version bump (THU-1466).
 it('a release first checks open red-team findings and alerts when they block it', () => {
   const { jobs } = loadWorkflow('release.yml')

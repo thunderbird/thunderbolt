@@ -29,6 +29,7 @@ jobs:
       agent-core: ${{ steps.filter.outputs.agent-core }}
       office: ${{ steps.filter.outputs.office }}
       cli: ${{ steps.filter.outputs.cli }}
+      cli-native: ${{ steps.filter.outputs.cli-native }}
       wasm-artifact: ${{ steps.filter.outputs.wasm-artifact }}
       wasm-provenance: ${{ steps.filter.outputs.wasm-provenance }}
       crate-src: ${{ steps.filter.outputs.crate-src }}
@@ -118,6 +119,13 @@ jobs:
               - '.github/workflows/ci.yml'
             miniapps:
               - 'miniapps/**'
+              - '.github/workflows/ci.yml'
+            cli-native:
+              - 'cli/src/db/**'
+              - 'cli/scripts/build-sqlite.sh'
+              - 'cli/scripts/build-binary.sh'
+              - 'cli/package.json'
+              - 'cli/bun.lock'
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
@@ -802,6 +810,53 @@ jobs:
         run: |
           ./dist/thunderbolt --version
           ./dist/thunderbolt --help >/dev/null
+          cd "$(mktemp -d)" && THUNDERBOLT_HOME=$(mktemp -d) "$GITHUB_WORKSPACE/cli/dist/thunderbolt" db check
+
+  # macOS loads its own SQLite (Apple's blocks extensions), which only this job builds and checks on PRs.
+  cli-macos:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.cli-native == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache SQLite build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cli/vendor
+          key: cli-sqlite-${{ hashFiles('cli/scripts/build-sqlite.sh') }}
+
+      - name: Build SQLite
+        run: |
+          [ -f cli/vendor/libsqlite3.dylib ] || cli/scripts/build-sqlite.sh
+
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install cli dependencies
+        run: cd cli && bun install --frozen-lockfile
+
+      - name: Test cli database
+        run: cd cli && bun test src/db src/ui/resume-picker.test.ts --timeout 15000
+
+      - name: Build cli
+        run: cd cli && bun run build:darwin-arm64
+
+      - name: Smoke cli database
+        run: |
+          pinned=$(sed -n 's/^sqlite_version="\(.*\)"/\1/p' cli/scripts/build-sqlite.sh)
+          cd "$(mktemp -d)"
+          out=$(THUNDERBOLT_HOME=$(mktemp -d) "$GITHUB_WORKSPACE/cli/dist/thunderbolt-cli-darwin-arm64" db check)
+          echo "$out"
+          echo "$out" | grep -qx "sqlite $pinned"
 
   # The iroh ACP client (P2P/QUIC crypto core) ships as a prebuilt wasm artifact at
   # src/acp/iroh/pkg so the web app imports it without a wasm toolchain in CI. The

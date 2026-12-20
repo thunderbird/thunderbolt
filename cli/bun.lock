@@ -11,6 +11,7 @@
         "@earendil-works/pi-coding-agent": "0.82.1",
         "@earendil-works/pi-tui": "0.82.1",
         "@number0/iroh": "1.2.0",
+        "@powersync/node": "1.4.1",
         "qrcode-terminal": "0.12.0",
         "tinfoil": "1.2.1",
       },
@@ -162,6 +163,12 @@
 
     "@panva/hpke-noble": ["@panva/hpke-noble@1.1.4", "", { "dependencies": { "@noble/ciphers": "^2.3.0", "@noble/curves": "^2.3.0", "@noble/hashes": "^2.3.0", "@noble/post-quantum": "^0.7.0" }, "peerDependencies": { "hpke": "^1.0.0" } }, "sha512-+bOeaH/9XP8FlRqSHOy2zDEAG/SMnDfvxGlBh0bIYtEvt6vP3fkInpwV/pdtde7dF1Ujw3pUVMzYfCDPQ3nZZw=="],
 
+    "@powersync/common": ["@powersync/common@2.5.1", "", {}, "sha512-u9ZmcW3X1IIQz5OGGDViEXhDejbrWnepYkb0HWriLxravaAdookVizvVa7UrXDVChkyqztdwM13cCEHn+VD2BA=="],
+
+    "@powersync/node": ["@powersync/node@1.4.1", "", { "dependencies": { "@powersync/common": "2.5.1", "@powersync/shared-internals": "1.6.1", "comlink": "^4.4.2", "undici": ">=7.11.0 <9.0.0" }, "peerDependencies": { "better-sqlite3": "12.x || 13.x" }, "optionalPeers": ["better-sqlite3"] }, "sha512-uWu2zj9VgsjQ2KFLUcYleG3lb2Csyg68Ee6OikFm/zCu1yO6KNl3L8qUoLLTa08N8SNNZcCATQPzUJWdwXsN4A=="],
+
+    "@powersync/shared-internals": ["@powersync/shared-internals@1.6.1", "", { "peerDependencies": { "@powersync/common": "^2.5.1" }, "optionalPeers": ["@powersync/common"] }, "sha512-ynrF6g9mrBSnYfcsNX54WL3vaSuAkm2jAvMbKnrZ82PlReU467xP4nyJ+TB4ikgJJztXSVmswS2UQtzU3FirLQ=="],
+
     "@protobufjs/aspromise": ["@protobufjs/aspromise@1.1.2", "", {}, "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ=="],
 
     "@protobufjs/base64": ["@protobufjs/base64@1.1.2", "", {}, "sha512-AZkcAA5vnN/v4PDqKyMR5lx7hZttPDgClv83E//FMNhR2TMcLUhfRUBHCmSl0oi9zMgDDqRUJkSxO3wm85+XLg=="],
@@ -233,6 +240,8 @@
     "bun-types": ["bun-types@1.4.4", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ=="],
 
     "chalk": ["chalk@5.6.2", "", {}, "sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA=="],
+
+    "comlink": ["comlink@4.4.2", "", {}, "sha512-OxGdvBmJuNKSCMO4NTl1L47VRp6xn2wG4F/2hYzB6tiCb709otOxtEYCSvK80PtjODfXXZu8ds+Nw5kVCjqd2g=="],
 
     "cross-spawn": ["cross-spawn@7.0.6", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA=="],
 

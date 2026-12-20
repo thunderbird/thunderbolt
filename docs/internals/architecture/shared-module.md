@@ -117,8 +117,8 @@ The in-browser adapter around the npm Pi harness. It breaks the no-dependencies 
 - **The CLI therefore imports only leaf modules** whose transitive dependencies it has installed:
   `openai-compat-model`, `confidential-model`, `skills`, `client-identity`. Both `package.json` files pin
   `@earendil-works/pi-*` to the same exact version; since `shared/agent-core` resolves them from the root tree and CLI
-  code from `cli/node_modules`, a CI step compares the resolved `@earendil-works/pi-ai` and `openai` versions across
-  the installs and fails on a mismatch (`.github/workflows/ci.yml:334-335`).
+  code from `cli/node_modules`, a CI step compares the resolved `@earendil-works/pi-ai`, `openai`, `@powersync/common` and
+  `@powersync/shared-internals` versions across the installs and fails on a mismatch (`.github/workflows/ci.yml:334-335`).
 - **The barrel loads dynamically.** `shared/agent-core/index.ts` starts with a side-effect import installing the Node
   globals Pi reads at module scope (`index.ts:14`), then re-exports the harness. `src/acp/built-in-adapter.ts:842`
   loads it via dynamic `import()` so it lands in its own chunk; `scripts/agent-core-browser-check.ts:35-36` asserts the

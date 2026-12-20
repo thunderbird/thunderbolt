@@ -47,6 +47,8 @@ export const chatThreadsTable = sqliteTable(
      *  its chats intact — the registry is deployment config, so an app can
      *  disappear between releases and the chat has to outlive it. */
     miniAppId: text('mini_app_id'),
+    /** Working directory of a CLI session, encrypted like `title`; null for app chats. */
+    cwd: text('cwd'),
     deletedAt: text('deleted_at'),
     userId: text('user_id'),
   },

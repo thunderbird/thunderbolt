@@ -61,6 +61,8 @@ export const chatThreadsTable = powersyncSchema.table(
     // registry is deployment config, so an app can disappear between releases.
     // The chat outlives it and degrades to showing the app is unavailable.
     miniAppId: text('mini_app_id'),
+    // Working directory of a CLI session, encrypted like title; null for app chats.
+    cwd: text('cwd'),
     deletedAt: timestamp('deleted_at'),
     userId: text('user_id')
       .notNull()

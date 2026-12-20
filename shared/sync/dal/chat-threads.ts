@@ -42,9 +42,10 @@ export const isChatThreadDeleted = async (db: AnyDrizzleDatabase, id: string): P
 
 /**
  * Gets live chats ordered by latest message activity, with creation as the floor.
+ * `cwd` limits the list to chats started in that folder.
  */
-export const getAllChatThreads = (db: AnyDrizzleDatabase) => {
-  const query = getChatActivityQuery(db)
+export const getAllChatThreads = (db: AnyDrizzleDatabase, { cwd }: { cwd?: string } = {}) => {
+  const query = getChatActivityQuery(db, cwd === undefined ? undefined : eq(chatThreadsTable.cwd, cwd))
   return query as typeof query & DrizzleQueryWithPromise<ChatThread>
 }
 
@@ -70,6 +71,7 @@ export const getChatThread = async (db: AnyDrizzleDatabase, id: string): Promise
 export const createChatThread = async (
   db: AnyDrizzleDatabase,
   data: Pick<ChatThread, 'contextSize' | 'id' | 'title' | 'triggeredBy' | 'wasTriggeredByAutomation'> &
+    Partial<Pick<ChatThread, 'cwd'>> &
     ChatThreadOrigin & { agentId?: string | null; isEncrypted?: 0 | 1 },
 ): Promise<void> => {
   await db.insert(chatThreadsTable).values({ ...data, isEncrypted: 0 })

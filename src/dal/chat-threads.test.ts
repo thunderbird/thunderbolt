@@ -497,6 +497,30 @@ describe('Chat Threads DAL', () => {
       expect(threads).toHaveLength(2)
       expect(threads.map((t) => t.id)).toEqual([threadId2, threadId1])
     })
+
+    it('filters by cwd', async () => {
+      const db = getDb()
+      const inFolder = uuidv7()
+      const elsewhere = uuidv7()
+      const unset = uuidv7()
+
+      await createChatThread(db, {
+        id: inFolder,
+        title: 'Here',
+        contextSize: null,
+        triggeredBy: null,
+        wasTriggeredByAutomation: 0,
+        cwd: '/work/app',
+      })
+      await db.insert(chatThreadsTable).values([
+        { id: elsewhere, title: 'There', isEncrypted: 0, cwd: '/work/other' },
+        { id: unset, title: 'No folder', isEncrypted: 0 },
+      ])
+
+      expect((await getAllChatThreads(db, { cwd: '/work/app' })).map((t) => t.id)).toEqual([inFolder])
+      expect(await getAllChatThreads(db, { cwd: '/work/missing' })).toEqual([])
+      expect(await getAllChatThreads(db)).toHaveLength(3)
+    })
   })
 
   describe('getContextSizeForThread', () => {

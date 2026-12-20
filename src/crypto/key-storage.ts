@@ -5,9 +5,9 @@
 import { isMintableKeyId, type KeyId, type WrappedKeyEntry } from '@shared/e2ee-types'
 
 import { supportsKeyStoreLock, withKeyStoreLock, type KeyStoreLock } from './key-store-lock'
-import { StorageError } from './errors'
+import { StorageError } from '@shared/sync/crypto/errors'
 import { type KeyringAnchor } from './keyring-anchor'
-import { decryptBytes, deriveMlKemAtRestKey, encryptBytes, type EncryptedBytes } from './primitives'
+import { decryptBytes, deriveMlKemAtRestKey, encryptBytes, type EncryptedBytes } from '@shared/sync/crypto/primitives'
 import { captureKeyStorageLifetime, invalidateEncryptionOperations } from './key-storage-lifetime'
 
 const dbName = 'thunderbolt-keys'

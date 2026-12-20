@@ -94,6 +94,7 @@ const RETRY_CAP_MS = 60_000;
 const SECURITY_PATH_MATCHERS = [
   (p) => p.startsWith('src/crypto/'),
   (p) => p.startsWith('src/db/encryption/'),
+  (p) => p.startsWith('shared/sync/'),
   (p) => p.startsWith('backend/drizzle/'),
   (p) => p.startsWith('scripts/org-escrow-'),
   (p) => p === 'backend/src/api/encryption.ts',

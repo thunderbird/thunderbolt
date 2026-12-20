@@ -25,7 +25,7 @@ import {
   unwrapDEK,
   wrapAK,
   wrapDEK,
-} from './primitives'
+} from '@shared/sync/crypto/primitives'
 
 describe('generateRecoverySeed', () => {
   it('produces 32 random bytes', () => {

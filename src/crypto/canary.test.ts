@@ -16,7 +16,7 @@ import {
   signPasskeyAttestation,
   verifyPasskeyAttestation,
 } from './canary'
-import { base64ToUint8Array, encrypt, generateAK, generateDEK } from './primitives'
+import { base64ToUint8Array, encrypt, generateAK, generateDEK } from '@shared/sync/crypto/primitives'
 
 const userId = 'user-123'
 

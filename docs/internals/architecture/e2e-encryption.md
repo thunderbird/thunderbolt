@@ -131,7 +131,7 @@ Each device generates two keypairs when it first registers: a classical **ECDH P
 
 `key_version` is a 4-byte big-endian epoch counter. First-device setup and the v1 → v2 migration seal 1, and each rotation seals one more than the epoch of the rotating device's AK; on an installation from before this change, the first versioned rotation seals 1. Only that local value feeds it, never the `key_version` the server serves. It matches the server column only on accounts created by first-device setup with this release; on migrated and older accounts the two diverge. Envelopes written before it was sealed use version `0x02`, with the payload `rawAK ‖ primary key_id`. Clients still open them and an approval rewrap keeps their layout, but nothing writes new ones.
 
-(Base64 on the wire. Same combiner pattern as Signal's PQXDH. Implemented in `src/crypto/primitives.ts`.)
+(Base64 on the wire. Same combiner pattern as Signal's PQXDH. Implemented in `shared/sync/crypto/primitives.ts`.)
 
 Because the sealing key needs _both_ shared secrets, an attacker must break _both_ ECDH _and_ ML-KEM to open an envelope. If one falls — a quantum computer breaks ECDH, or a flaw is found in the young lattice math — the other still holds.
 
@@ -821,7 +821,7 @@ Given the operator private key and direct DB access, the tool recovers the AK fr
 
 ### Trade-offs and non-goals
 
-- **Envelope format** (ECDH-only, deliberately no ML-KEM hybrid): `[0x01][ephemeral P-256 pubkey raw, 65B][AES-KW-wrapped AK, 40B]`, base64; derivation is ECDH → HKDF-SHA256 (`orgEscrowHkdfInfo`, salt = ephemeral pubkey) → AES-KW-256. Constants in `shared/e2ee-types.ts`; the frontend wrap is `wrapAKForOrg` in `src/crypto/primitives.ts` (no unwrap exists in the app).
+- **Envelope format** (ECDH-only, deliberately no ML-KEM hybrid): `[0x01][ephemeral P-256 pubkey raw, 65B][AES-KW-wrapped AK, 40B]`, base64; derivation is ECDH → HKDF-SHA256 (`orgEscrowHkdfInfo`, salt = ephemeral pubkey) → AES-KW-256. Constants in `shared/e2ee-types.ts`; the frontend wrap is `wrapAKForOrg` in `shared/sync/crypto/primitives.ts` (no unwrap exists in the app).
 - **Enabling escrow forfeits the account's post-quantum protection.** The AK is wrapped independently per recipient and every copy opens the same key, so the account is only as strong as its _weakest_ recipient. Device and recovery-slot envelopes are hybrid and hold up against harvest-now-decrypt-later; the escrow envelope is classical P-256 alone. An adversary who captures an `org_envelopes` row and later runs a cryptographically-relevant quantum computer recovers the AK, hence every DEK, hence all of that user's data. Accepted POC trade-off for operator-key simplicity; making escrow post-quantum means adding an ML-KEM half to the operator keypair and the offline tool.
 - **Non-goals (POC):** end-user disclosure UI, backfill for pre-escrow accounts, revocation on disable (existing envelopes persist; an AK+DEK rotation while disabled leaves the stale envelope unusable), recovery audit trail, in-app admin decrypt.
 
@@ -840,7 +840,7 @@ Add the table and column name to `encryptedColumnsMap` in [shared/e2ee-types.ts]
 | File                                         | Role                                                                                                                                     |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `shared/e2ee-types.ts`                       | Cross-boundary contracts: wire prefixes, `encodeAAD`/`canaryAAD`/`dekWrapAAD`, challenge + attestation payloads, `keyIdPattern`, DTOs    |
-| `src/crypto/primitives.ts`                   | AK/DEK primitives, hybrid envelope seal/open (0x01 and 0x02 read, 0x03 written), `unwrapLegacyCK`, AES-256-GCM + AAD                     |
+| `shared/sync/crypto/primitives.ts`           | AK/DEK primitives, hybrid envelope seal/open (0x01 and 0x02 read, 0x03 written), `unwrapLegacyCK`, AES-256-GCM + AAD                     |
 | `src/crypto/key-storage.ts`                  | IndexedDB key storage (AK + dynamic `thunderbolt_dek_{keyId}`, ML-KEM at rest)                                                           |
 | `src/crypto/canary.ts`                       | Canary mint/unwrap under the AK, deterministic ECDSA signing keypair, recovery + device attestation sign/verify, `recoverCanarySecretV1` |
 | `src/crypto/keyring-anchor.ts`               | Device-local witness to DEK `"0"`'s material — gates adopting a server-supplied AK                                                       |

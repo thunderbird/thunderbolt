@@ -981,13 +981,13 @@ describe('computeDeepMode: size gate + bounded-mode flag', () => {
     const info = computeDeepMode(
       [
         { filename: 'src/app.tsx', additions: 3, deletions: 0 },
-        { filename: 'src/crypto/primitives.ts', additions: 2, deletions: 1 },
+        { filename: 'shared/sync/crypto/primitives.ts', additions: 2, deletions: 1 },
         { filename: 'backend/drizzle/0042_x.sql', additions: 4, deletions: 0 },
       ],
       false,
     );
     expect(info.securityMode).toBe(true);
-    expect(info.sensitiveFiles).toEqual(['src/crypto/primitives.ts', 'backend/drizzle/0042_x.sql']);
+    expect(info.sensitiveFiles).toEqual(['shared/sync/crypto/primitives.ts', 'backend/drizzle/0042_x.sql']);
   });
 
   test('the flags file carries the lane selection', () => {
@@ -1231,6 +1231,7 @@ describe('matchesSecurityPath: crypto/E2EE path predicate', () => {
   test('matches the glob-prefixed crypto trees', () => {
     expect(matchesSecurityPath('src/crypto/key-storage.ts')).toBe(true);
     expect(matchesSecurityPath('src/db/encryption/codec.ts')).toBe(true);
+    expect(matchesSecurityPath('shared/sync/crypto/primitives.ts')).toBe(true);
     expect(matchesSecurityPath('backend/drizzle/meta/_journal.json')).toBe(true);
     expect(matchesSecurityPath('scripts/org-escrow-decrypt.ts')).toBe(true);
   });

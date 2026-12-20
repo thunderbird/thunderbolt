@@ -256,7 +256,7 @@ falsify, not a fact.
   write outage, accepted deliberately: A2 can always cause one, and refusing to move off a stale
   key instead would keep writes on exactly the DEK a revoked device copied (C5). Gated by
   `attacks/relabelled-v1-primary.spec.ts` (green, untagged) and the unit relabel tests in
-  `src/crypto/primitives.test.ts`.
+  `shared/sync/crypto/primitives.test.ts`.
 
   Residual: the pointer is unauthenticated server data, so a **grammar-valid** rollback is still
   open — A2 reporting `"0"` on an account that rotated to `"1"` puts new writes back under a DEK a

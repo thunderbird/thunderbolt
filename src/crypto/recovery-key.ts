@@ -9,7 +9,7 @@ import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { kdfAlgorithm, kdfHash, kdfIterations, kdfSaltLength } from '@shared/e2ee-types'
 
 import { continuityHolds, deriveContinuityKey, sealContinuity, type ContinuitySealScope } from './continuity-seal'
-import { KeyDerivationError, ValidationError } from './errors'
+import { KeyDerivationError, ValidationError } from '@shared/sync/crypto/errors'
 import { continuitySaltTag } from './kdf-salt'
 import type { StoredKeyPair } from './key-storage'
 import {
@@ -18,7 +18,7 @@ import {
   importPublicKey,
   uint8ArrayToBase64,
   uint8ArrayToBase64Url,
-} from './primitives'
+} from '@shared/sync/crypto/primitives'
 
 export { kdfSaltRequiresContinuity } from './kdf-salt'
 

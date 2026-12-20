@@ -530,7 +530,7 @@ export const deviceBindHkdfInfo = 'thunderbolt-device-bind-v1'
  * bind handshake — they were previously two independent copies of the same
  * three literals.
  *
- * Deliberately NOT reused from `src/crypto/primitives.ts`, which happens to use
+ * Deliberately NOT reused from `shared/sync/crypto/primitives.ts`, which happens to use
  * the same values for the keyring: that is a different protocol, and coupling
  * them would let a change made for the keyring silently alter this handshake.
  */

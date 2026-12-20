@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigStore } from '@/api/config-store'
-import { uint8ArrayToBase64 } from '@/crypto/primitives'
+import { uint8ArrayToBase64 } from '@/crypto'
 import type { HttpClient } from '@/lib/http'
 import { useResolvedTheme } from '@/lib/theme-provider'
 import type { BrandingLogoFile, BrandingLogoManifest } from '@shared/branding'

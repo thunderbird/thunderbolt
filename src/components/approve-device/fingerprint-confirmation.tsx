@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { normalizeDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { HttpError } from '@/lib/http'
 import type { DeviceApprovalConfirmation } from '@/services/encryption'
 import { useId, useRef, useState } from 'react'

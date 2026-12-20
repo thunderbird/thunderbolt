@@ -90,7 +90,7 @@ import {
   importPublicKey,
   wrapAK,
   wrapDEK,
-} from '../../../src/crypto/primitives'
+} from '../../../shared/sync/crypto/primitives'
 import { parseWireValue } from '../../../src/db/encryption/wire-format'
 import { encodeAAD } from '../../../shared/e2ee-types'
 

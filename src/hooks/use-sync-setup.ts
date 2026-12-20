@@ -16,7 +16,7 @@ import { createEncryptionOperationClient, EncryptionRequestTimeoutError } from '
 import { HttpError } from '@/lib/http'
 import { useHttpClient } from '@/contexts'
 import { ValidationError } from '@/crypto'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import {
   registerThisDevice,
   getThisDeviceApprovalFingerprint,

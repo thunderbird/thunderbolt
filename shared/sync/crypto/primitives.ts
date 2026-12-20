@@ -3,14 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
-import {
-  dekWrapAAD,
-  orgEnvelopeVersion,
-  orgEscrowHkdfInfo,
-  p256RawPublicKeyLength,
-  type KeyId,
-} from '@shared/e2ee-types'
+import { dekWrapAAD, orgEnvelopeVersion, orgEscrowHkdfInfo, p256RawPublicKeyLength, type KeyId } from '../../e2ee-types'
 import { DecryptionError, EncryptionError } from './errors'
+
+/** Binary input for WebCrypto, standing in for the DOM-only `BufferSource`. */
+type Bytes = Uint8Array<ArrayBuffer> | ArrayBuffer
 
 const ecdhAlgorithm = 'ECDH'
 const ecdhCurve = 'P-256'
@@ -195,7 +192,7 @@ export const wrapDEK = async (dek: CryptoKey, ak: CryptoKey, keyId: string): Pro
       await crypto.subtle.wrapKey('raw', dek, ak, {
         name: aesGcmAlgorithm,
         iv,
-        additionalData: dekWrapAAD(keyId) as BufferSource,
+        additionalData: dekWrapAAD(keyId) as Bytes,
       }),
     )
     const blob = new Uint8Array(iv.length + wrapped.length)
@@ -225,9 +222,9 @@ export const unwrapDEK = async (
     const wrapped = blob.slice(ivLength)
     return await crypto.subtle.unwrapKey(
       'raw',
-      wrapped as BufferSource,
+      wrapped as Bytes,
       ak,
-      { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: dekWrapAAD(keyId) as BufferSource },
+      { name: aesGcmAlgorithm, iv: iv as Bytes, additionalData: dekWrapAAD(keyId) as Bytes },
       { name: aesGcmAlgorithm, length: aesKeyLength },
       extractable,
       ['encrypt', 'decrypt'],
@@ -348,7 +345,7 @@ const deriveHybridWrappingKey = async (
 ): Promise<CryptoKey> => {
   const { hkdfKey, salt } = await hybridHkdfInputs(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext)
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: hkdfHash, salt: salt as BufferSource, info: hybridHkdfInfo },
+    { name: 'HKDF', hash: hkdfHash, salt: salt as Bytes, info: hybridHkdfInfo },
     hkdfKey,
     { name: aesKwAlgorithm, length: 256 },
     false,
@@ -366,7 +363,7 @@ const deriveHybridSealKey = async (
 ): Promise<CryptoKey> => {
   const { hkdfKey, salt } = await hybridHkdfInputs(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext)
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: hkdfHash, salt: salt as BufferSource, info: hybridSealHkdfInfo },
+    { name: 'HKDF', hash: hkdfHash, salt: salt as Bytes, info: hybridSealHkdfInfo },
     hkdfKey,
     { name: aesGcmAlgorithm, length: aesKeyLength },
     false,
@@ -404,9 +401,9 @@ const sealAkPayload = async (
   const iv = crypto.getRandomValues(new Uint8Array(ivLength))
   const sealed = new Uint8Array(
     await crypto.subtle.encrypt(
-      { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: new Uint8Array([version]) as BufferSource },
+      { name: aesGcmAlgorithm, iv: iv as Bytes, additionalData: new Uint8Array([version]) as Bytes },
       sealKey,
-      payload as BufferSource,
+      payload as Bytes,
     ),
   )
 
@@ -450,7 +447,7 @@ const openAkPayload = async (
 
   const ephemeralPublicKey = await crypto.subtle.importKey(
     'raw',
-    ephPubRaw as BufferSource,
+    ephPubRaw as Bytes,
     { name: ecdhAlgorithm, namedCurve: ecdhCurve },
     false,
     [],
@@ -464,9 +461,9 @@ const openAkPayload = async (
   const sealKey = await deriveHybridSealKey(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext, 'decrypt')
   const payload = new Uint8Array(
     await crypto.subtle.decrypt(
-      { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: new Uint8Array([version]) as BufferSource },
+      { name: aesGcmAlgorithm, iv: iv as Bytes, additionalData: new Uint8Array([version]) as Bytes },
       sealKey,
-      sealed as BufferSource,
+      sealed as Bytes,
     ),
   )
   return { version, payload }
@@ -687,7 +684,7 @@ const unwrapAKInternal = async (
       }
       const ak = await crypto.subtle.importKey(
         'raw',
-        payload.slice(0, rawAkLength) as BufferSource,
+        payload.slice(0, rawAkLength) as Bytes,
         { name: aesGcmAlgorithm, length: aesKeyLength },
         extractable,
         ['wrapKey', 'unwrapKey'],
@@ -726,7 +723,7 @@ export const unwrapLegacyCK = async (
     const { unwrappingKey, wrappedKeyBytes } = await deriveEnvelopeUnwrap(wrappedBase64, ecdhPrivateKey, mlkemSecretKey)
     return await crypto.subtle.unwrapKey(
       'raw',
-      wrappedKeyBytes as BufferSource,
+      wrappedKeyBytes as Bytes,
       unwrappingKey,
       aesKwAlgorithm,
       { name: aesGcmAlgorithm, length: aesKeyLength },
@@ -791,7 +788,7 @@ export const wrapAKForOrg = async (ak: CryptoKey, orgPublicKey: CryptoKey): Prom
 
     const hkdfKey = await crypto.subtle.importKey('raw', ssEcdh, 'HKDF', false, ['deriveKey'])
     const wrappingKey = await crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: hkdfHash, salt: ephPubRaw as BufferSource, info: orgEscrowHkdfInfoBytes },
+      { name: 'HKDF', hash: hkdfHash, salt: ephPubRaw as Bytes, info: orgEscrowHkdfInfoBytes },
       hkdfKey,
       { name: aesKwAlgorithm, length: aesKeyLength },
       false,
@@ -839,7 +836,7 @@ export const encrypt = async (
     const iv = crypto.getRandomValues(new Uint8Array(ivLength))
     const encoded = new TextEncoder().encode(plaintext)
     const ciphertext = await crypto.subtle.encrypt(
-      { name: aesGcmAlgorithm, iv, ...(additionalData && { additionalData: additionalData as BufferSource }) },
+      { name: aesGcmAlgorithm, iv, ...(additionalData && { additionalData: additionalData as Bytes }) },
       dek,
       encoded,
     )
@@ -858,7 +855,7 @@ export const decrypt = async (data: EncryptedData, dek: CryptoKey, additionalDat
     const iv = base64ToUint8Array(data.iv)
     const ciphertext = base64ToUint8Array(data.ciphertext)
     const decrypted = await crypto.subtle.decrypt(
-      { name: aesGcmAlgorithm, iv, ...(additionalData && { additionalData: additionalData as BufferSource }) },
+      { name: aesGcmAlgorithm, iv, ...(additionalData && { additionalData: additionalData as Bytes }) },
       dek,
       ciphertext,
     )
@@ -872,7 +869,7 @@ export const decrypt = async (data: EncryptedData, dek: CryptoKey, additionalDat
 export const encryptBytes = async (data: Uint8Array, key: CryptoKey): Promise<EncryptedBytes> => {
   try {
     const iv = crypto.getRandomValues(new Uint8Array(ivLength))
-    const ciphertext = await crypto.subtle.encrypt({ name: aesGcmAlgorithm, iv }, key, data as BufferSource)
+    const ciphertext = await crypto.subtle.encrypt({ name: aesGcmAlgorithm, iv }, key, data as Bytes)
     return { iv, ciphertext: new Uint8Array(ciphertext) }
   } catch (err) {
     throw new EncryptionError('Failed to encrypt bytes', { cause: err })
@@ -883,9 +880,9 @@ export const encryptBytes = async (data: Uint8Array, key: CryptoKey): Promise<En
 export const decryptBytes = async (data: EncryptedBytes, key: CryptoKey): Promise<Uint8Array> => {
   try {
     const decrypted = await crypto.subtle.decrypt(
-      { name: aesGcmAlgorithm, iv: data.iv as BufferSource },
+      { name: aesGcmAlgorithm, iv: data.iv as Bytes },
       key,
-      data.ciphertext as BufferSource,
+      data.ciphertext as Bytes,
     )
     return new Uint8Array(decrypted)
   } catch (err) {

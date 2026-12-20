@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { HttpClientProvider } from '@/contexts/http-client-context'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { HttpError } from '@/lib/http'
 import { getClock } from '@/testing-library'
 import { createSpyHttpClient, jsonResponse } from '@/test-utils/http-client-spy'

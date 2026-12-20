@@ -16,8 +16,14 @@ import {
   type ChallengeOperation,
 } from '@shared/e2ee-types'
 
-import { DecryptionError, KeyDerivationError } from './errors'
-import { aesGcmAlgorithm, base64ToUint8Array, decrypt, ivLength, uint8ArrayToBase64 } from './primitives'
+import { DecryptionError, KeyDerivationError } from '@shared/sync/crypto/errors'
+import {
+  aesGcmAlgorithm,
+  base64ToUint8Array,
+  decrypt,
+  ivLength,
+  uint8ArrayToBase64,
+} from '@shared/sync/crypto/primitives'
 
 /**
  * v1 canary plaintext prefix — the absorbed legacy CK decrypts it with NO AAD.

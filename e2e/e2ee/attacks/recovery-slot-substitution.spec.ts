@@ -91,7 +91,7 @@ import {
   encodeRecoverySeed,
   generateRecoverySeed,
 } from '../../../src/crypto/recovery-key'
-import { exportMlKemPublicKey, exportPublicKey } from '../../../src/crypto/primitives'
+import { exportMlKemPublicKey, exportPublicKey } from '../../../shared/sync/crypto/primitives'
 
 test.describe.serial('THU-865 — recovery-slot substitution', () => {
   test('a server lying about recovery keys during a re-anchor cannot take over the account', async ({

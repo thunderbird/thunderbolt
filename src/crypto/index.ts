@@ -36,7 +36,7 @@ export {
   base64ToUint8Array,
   type MlKemKeyPair,
   type EncryptedBytes,
-} from './primitives'
+} from '@shared/sync/crypto/primitives'
 
 // Canary + challenge-response signing, and the recovery key (seed <-> mnemonic,
 // KDF -> recovery-slot keypair), are deliberately NOT re-exported at runtime:
@@ -79,4 +79,10 @@ export {
 } from './key-storage'
 
 // Errors
-export { EncryptionError, DecryptionError, StorageError, ValidationError, KeyDerivationError } from './errors'
+export {
+  EncryptionError,
+  DecryptionError,
+  StorageError,
+  ValidationError,
+  KeyDerivationError,
+} from '@shared/sync/crypto/errors'

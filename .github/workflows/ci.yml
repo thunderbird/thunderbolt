@@ -124,6 +124,8 @@ jobs:
               - 'shared/agent-core/**'
               - 'shared/reasoning-effort*.ts'
               - 'shared/cli-device-id.ts'
+              - 'shared/e2ee-types.ts'
+              - 'shared/sync/**'
               - 'shared/defaults/models.ts'
               - 'shared/models.ts'
               - 'shared/inference-usage.ts'

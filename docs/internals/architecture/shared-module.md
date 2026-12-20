@@ -32,7 +32,7 @@ A shared module runs in three places: a Vite browser bundle, a long-lived Bun se
 `src/cluster.ts` with `bun build --compile`), and cross-compiled binaries (`cli/package.json` `build:darwin-arm64`,
 `build:linux-x64`, `build:linux-arm64`). Three consequences:
 
-- **No runtime package dependencies.** Outside `shared/agent-core`, keep package imports type-only;
+- **No runtime package dependencies.** Outside `shared/agent-core` and `shared/sync`, keep package imports type-only;
   `reasoning-effort.ts` uses Pi’s public thinking-level type without loading Pi at runtime. Root,
   `backend/`, and `cli/` are three installs from three lockfiles (`bun.lock`, `backend/bun.lock`, `cli/bun.lock`), so
   an npm import that resolves for the frontend can fail the CLI build.
@@ -67,7 +67,7 @@ only in the CLI with `TS2584: Cannot find name 'document'`, reported against the
 `@types/bun`.
 
 **Tests are enumerated, not discovered.** `bun run test` (`package.json:9`) runs the frontend suite with `--cwd=src`,
-then names `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`. A test anywhere else (`shared/lib/`,
+then names `shared/*.test.ts`, `shared/sync/`, `shared/defaults/`, `shared/i18n/`. A test anywhere else (`shared/lib/`,
 `shared/types/`, a new subdirectory) runs nowhere. `shared/agent-core` has its own runner (`bun run test:agent-core`);
 see [testing.md](../development/testing.md).
 
@@ -80,9 +80,9 @@ no packages, so `eslint.config.js` and `backend/eslint.config.js` each resolve p
 only when their path filters match. The shared paths in the
 [`cli` filter](../../../.github/workflows/ci.yml) are:
 
-| In the `cli` filter                                                                                         | Imported by the CLI but unlisted                                                                               |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `shared/agent-core/**`, `shared/reasoning-effort*.ts`, `shared/cli-device-id.ts`, `shared/defaults/models.ts`, `shared/inference-usage.ts` | `shared/agent-tool-permissions.ts`, `shared/ip-classification.ts`, `shared/iroh.ts`, `shared/lib/is-record.ts` |
+| In the `cli` filter                                                                                                                                                                  | Imported by the CLI but unlisted                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `shared/agent-core/**`, `shared/sync/**`, `shared/e2ee-types.ts`, `shared/reasoning-effort*.ts`, `shared/cli-device-id.ts`, `shared/defaults/models.ts`, `shared/inference-usage.ts` | `shared/agent-tool-permissions.ts`, `shared/ip-classification.ts`, `shared/iroh.ts`, `shared/lib/is-record.ts` |
 
 Change an unlisted module and the CLI's typecheck, 5× test run, and binary build never run. Add the path in the same
 PR.
@@ -104,6 +104,22 @@ Three modules restate a definition canonical elsewhere; none rely on a comment t
 
 `shared/lib/hash.ts` is a fourth kind: its output persists as `defaultHash` in user databases, so changing the
 algorithm invalidates every hash in the wild. The backend reaches it transitively through `@shared/defaults/models`.
+
+## `shared/sync` is the other exception
+
+The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, with more of
+the sync path moving in behind them. It imports `@noble/post-quantum` at runtime and resolves it from the root install,
+which `ci.yml` (the `cli` job) and `cli-release.yml` already install. `drizzle-orm`, `bson` and
+`@powersync/drizzle-driver` join it as the table schema and codec move in, and all four are pinned only by the root
+lockfile (`bun.lock`), not by `cli/bun.lock`.
+
+- **Relative imports only.** No `@/` and no `@shared/`: the CLI has no `paths` mapping.
+- **No DOM-only types.** `primitives.ts` declares a local `Bytes` type where the DOM lib would give `BufferSource`,
+  because the CLI's `lib` has no DOM.
+- **Security review lane.** `shared/sync/` is in `SECURITY_PATH_MATCHERS`
+  (`.github/scripts/review-orchestrator.mjs`), like the `src/crypto/` code it replaced.
+- **The app re-exports it.** `src/crypto/index.ts` re-exports the primitives and errors, and app code imports them
+  from `@/crypto` or `@shared/sync/crypto/...`.
 
 ## `shared/agent-core` is the exception
 

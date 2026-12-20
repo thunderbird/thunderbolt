@@ -7,7 +7,7 @@ import { getClock } from '@/testing-library'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { HttpError } from '@/lib/http'
-import { DecryptionError, DeviceApprovalError } from '@/crypto/errors'
+import { DecryptionError, DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
 import { useApprovalPolling } from './use-approval-polling'
 

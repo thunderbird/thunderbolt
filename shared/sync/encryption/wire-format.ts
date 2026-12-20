@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { encPrefix, encV2Prefix, isWireKeyId, wireVersionV2, type KeyId } from '@shared/e2ee-types'
+import { encPrefix, encV2Prefix, isWireKeyId, wireVersionV2, type KeyId } from '../../e2ee-types'
 
 export { encPrefix, encV2Prefix, wireVersionV2 }
 

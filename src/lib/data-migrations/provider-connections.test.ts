@@ -29,10 +29,7 @@ import {
 } from '@/dal/provider-connections'
 import { credentialBinding } from '@/providers/credentials'
 import * as credentials from '@/providers/credentials'
-import {
-  modelConnectionMigrationMetadataPrefix,
-  providerConnectionMigrationMetadata,
-} from '@/db/powersync/crud-metadata'
+import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMetadata } from '@shared/sync/crud-metadata'
 import * as providerConnections from '@/dal/provider-connections'
 import { migrateProviderConnections } from './provider-connections'
 

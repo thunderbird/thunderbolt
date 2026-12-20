@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { legacyKeyId } from '@shared/e2ee-types'
+import { legacyKeyId } from '../../e2ee-types'
 import { formatWireValue, isEncryptedValue, isV2EncryptedValue, parseWireValue } from './wire-format'
 
 /** A representative legacy v1 value: __enc:<iv-base64>:<ct-base64>, no version, no key_id. */

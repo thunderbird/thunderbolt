@@ -108,8 +108,9 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 ## `shared/sync` is the other exception
 
 The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, and the Drizzle
-table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), with more of the sync path moving in
-behind them. It imports `@noble/post-quantum`, `drizzle-orm` and `@powersync/drizzle-driver` at runtime and resolves
+table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), and the encryption rules in
+`shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), with more of the sync path
+moving in behind them. It imports `@noble/post-quantum`, `drizzle-orm` and `@powersync/drizzle-driver` at runtime and resolves
 them from the root install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. `bson` joins them as
 the codec moves in, and all four are pinned only by the root lockfile (`bun.lock`), not by `cli/bun.lock`.
 
@@ -121,6 +122,9 @@ the codec moves in, and all four are pinned only by the root lockfile (`bun.lock
 - **The app re-exports it.** `src/crypto/index.ts` re-exports the primitives and errors, and app code imports them
   from `@/crypto` or `@shared/sync/crypto/...`. `src/db/tables.ts` re-exports `tables.ts`, so `@/db/tables` importers
   are unchanged.
+- **The codec takes its storage and channel as arguments.** `createKeyringCodec(keyring, channel)` holds all its state
+  per instance and touches no IndexedDB or BroadcastChannel. `src/db/encryption/codec.ts` is the app binding: it
+  supplies the IndexedDB keyring and the `thunderbolt-keys-sync` channel and re-exports the same names as before.
 - **App-only column types arrive by declaration merging.** `chat_messages.cache` and `.metadata` are typed from app
   code (`WidgetCacheData`, `UIMessageMetadata`) that must not enter `shared/`. `tables.ts` declares an empty
   `ChatMessageJsonTypes` interface, and `src/db/tables.ts` fills it in with a `declare module` block. A consumer that

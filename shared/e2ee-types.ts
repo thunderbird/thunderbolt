@@ -153,7 +153,7 @@ export type WrappedKeyEntry = {
  *
  * Adding a table here automatically enables:
  * - Download decryption via EncryptionMiddleware (sync pipeline)
- * - Upload encryption via encodeForUpload (connector)
+ * - Upload encryption via encodeForUpload (shared/sync upload encoder)
  * - Server-side plaintext rejection on upload
  */
 export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = {
@@ -233,7 +233,7 @@ export type EncryptionContext = {
 /**
  * Codec contract shared by the upload encoder (main thread) and the sync
  * middleware (SharedWorker). `ctx` is optional so the two existing one-arg call
- * sites (`upload-encoder.ts`, `EncryptionMiddleware.ts`) still typecheck when
+ * sites (`shared/sync/encryption/upload-encoder.ts`, `EncryptionMiddleware.ts`) still typecheck when
  * Track 0 lands; v2 encode/decode of configured columns requires it (AAD).
  */
 export type EncryptionCodec = {
@@ -248,8 +248,8 @@ export type EncryptionCodec = {
  * `src/services/encryption.ts` (Track E). Track C's C1 replaces the single-CK
  * cache with a key_id-indexed cache; to keep the "communication only through
  * Track 0 contracts" invariant, the v2 names are frozen HERE and Track E imports
- * only these. Track C owns the bodies in `codec.ts` (these are frontend-only,
- * BroadcastChannel-backed, so they are NOT re-exported from this shared file):
+ * only these. Track C owns the bodies in `shared/sync/encryption/codec.ts`, bound to the
+ * app's BroadcastChannel in `src/db/encryption/codec.ts` (they are NOT re-exported from this file):
  *   - `resetCodecState(): void`        — full cache clear (sign-out / account switch)
  *   - `invalidateKeyringCache(): void` — drop staged DEKs, keep the primary pointer
  */

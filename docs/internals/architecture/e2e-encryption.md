@@ -178,7 +178,7 @@ Now imagine a malicious server swaps the ciphertexts of two rows. The bytes are 
 __enc:<iv-base64>:<ciphertext-base64>      no version, no key_id, no AAD
 ```
 
-Rows written before the v2 migration keep this shape _forever_ — decrypted in place through the read-only `"v1"` keyring slot, never rewritten in bulk. The codec is **dual-read, write-v2**: it reads both formats but only ever writes v2. `encode()` always encrypts (no `__enc:`-prefixed idempotency bypass); `isV2EncryptedValue` in `src/db/encryption/wire-format.ts` is the single classifier (a v1 IV is 16 base64 characters, so its second segment can never read as `v2` — no ambiguity).
+Rows written before the v2 migration keep this shape _forever_ — decrypted in place through the read-only `"v1"` keyring slot, never rewritten in bulk. The codec is **dual-read, write-v2**: it reads both formats but only ever writes v2. `encode()` always encrypts (no `__enc:`-prefixed idempotency bypass); `isV2EncryptedValue` in `shared/sync/encryption/wire-format.ts` is the single classifier (a v1 IV is 16 base64 characters, so its second segment can never read as `v2` — no ambiguity).
 
 ### What gets encrypted
 
@@ -725,7 +725,7 @@ The pieces worth understanding:
 Encryption is a **transform middleware** in the PowerSync pipeline — data is decrypted on the way _in_ and encrypted on the way _out_, transparently to the rest of the app:
 
 - **Download:** the sync stream is intercepted by `installSyncTransformers` (wrapping the bucket storage's `control()`) before anything touches SQLite. `EncryptionMiddleware` decrypts every column in `encryptedColumnsMap` (rebuilding AAD from the row context), so local SQLite holds plaintext and the app reads normal columns.
-- **Upload:** the connector's `encodeForUpload` encrypts the configured columns with the primary DEK, binding AAD, before the CRUD batch leaves the device. `encode()` always encrypts — there is no "already looks encrypted, skip it" bypass (a v1 bug that could leak plaintext), and it fails closed.
+- **Upload:** the connector's `toUploadOperations` (`encodeForUpload` per op, in `shared/sync/encryption/upload-encoder.ts`) encrypts the configured columns with the primary DEK, binding AAD, before the CRUD batch leaves the device. `encode()` always encrypts — there is no "already looks encrypted, skip it" bypass (a v1 bug that could leak plaintext), and it fails closed.
 
 On Chrome, Edge, and Firefox, the download path runs inside a **custom SharedWorker** so all tabs share one sync connection and key material stays in one place. On Safari and Tauri it runs in a dedicated Worker hosting the same sync implementation, and where multi-tab is off (Android, and the IndexedDB fallback when OPFS is unavailable) it runs in the tab. The worker has keys but _no auth token_, which shapes the key plumbing: the main thread pre-stages the wrapped-DEK keyring (including `"v1"`) plus the primary pointer and `key_version` into IndexedDB at unlock and after every rotation (`stageKeyring`); on an unknown — but grammar-valid — `key_id` the worker signals the main thread over a `BroadcastChannel` to refresh the AK / fetch the missing DEK rather than failing open (invented ids never get this far — they're rejected at parse, and stale key-request attempts are pruned so the channel can't be farmed). See [multi-device-sync.md](multi-device-sync.md#two-sync-paths) and [powersync-sync-middleware.md](powersync-sync-middleware.md).
 
@@ -846,9 +846,10 @@ Add the table and column name to `encryptedColumnsMap` in [shared/e2ee-types.ts]
 | `src/crypto/keyring-anchor.ts`               | Device-local witness to DEK `"0"`'s material — gates adopting a server-supplied AK                                                       |
 | `src/crypto/device-bind.ts`                  | Client half of the sealed-nonce session↔device bind handshake                                                                            |
 | `src/crypto/recovery-key.ts`                 | Recovery seed ↔ BIP-39 mnemonic, `deriveRecoveryKeyPairFromSeed` (KDF), tagged `kdf_salt`, recovery continuity seal                      |
-| `src/db/encryption/wire-format.ts`           | v1/v2 wire parse/format + `isV2EncryptedValue` classifier                                                                                |
+| `shared/sync/encryption/wire-format.ts`      | v1/v2 wire parse/format + `isV2EncryptedValue` classifier                                                                                |
 | `src/db/encryption/config.ts`                | Encryption client config (encrypted-columns map re-export, setup checks)                                                                 |
-| `src/db/encryption/codec.ts`                 | Dual-read AES-GCM codec with a key_id-indexed keyring cache                                                                              |
+| `shared/sync/encryption/codec.ts`            | Dual-read AES-GCM codec factory (`createKeyringCodec`) with a key_id-indexed keyring cache                                               |
+| `src/db/encryption/codec.ts`                 | App binding: IndexedDB key storage plus the `thunderbolt-keys-sync` BroadcastChannel                                                     |
 | `src/services/encryption.ts`                 | Service layer: setup, approve, recover, rotate, revoke, migrator + follower                                                              |
 | `src/services/revoke-failure.ts`             | Maps a failed revocation to a visible, resumable action                                                                                  |
 | `backend/src/api/encryption.ts`              | Backend API: devices, envelopes, keys, challenge, bind, rotate, step-up, upgrade                                                         |

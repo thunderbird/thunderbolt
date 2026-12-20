@@ -79,7 +79,7 @@ import {
   runSeamlessMigration,
   seedV1Account,
 } from '../helpers'
-import { parseWireValue } from '../../../src/db/encryption/wire-format'
+import { parseWireValue } from '../../../shared/sync/encryption/wire-format'
 import { initialKeyId, legacyKeyId } from '../../../shared/e2ee-types'
 
 /** Read the client's persisted primary key_id straight from IndexedDB. */

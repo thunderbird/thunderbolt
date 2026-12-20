@@ -4,7 +4,7 @@
 
 import type { DataTransformMiddleware, SyncDataBucket } from '../sync-transform'
 import { codec as defaultCodec, hasStagedAK } from '@/db/encryption/codec'
-import { isEncryptedValue } from '@/db/encryption/wire-format'
+import { isEncryptedValue } from '@shared/sync/encryption/wire-format'
 import { encryptedColumnsMap, type EncryptionCodec, type EncryptionContext } from '@shared/e2ee-types'
 
 type SyncEntry = SyncDataBucket['data'][number]

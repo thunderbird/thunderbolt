@@ -19,13 +19,9 @@ import * as encryption from '@/services/encryption'
 import { legacyKeyId } from '@shared/e2ee-types'
 import { z } from 'zod'
 import * as syncTracker from './sync-tracker'
-import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMetadata } from './crud-metadata'
-import {
-  handleCredentialsInvalidIfNeeded,
-  isCreateOnlyWrite,
-  powersyncCredentialsInvalid,
-  ThunderboltConnector,
-} from './connector'
+import { isCreateOnlyWrite } from '@shared/sync/encryption/upload-encoder'
+import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMetadata } from '@shared/sync/crud-metadata'
+import { handleCredentialsInvalidIfNeeded, powersyncCredentialsInvalid, ThunderboltConnector } from './connector'
 
 /** An AK with no primary pointer: `storeAK` keeps no pointer when the sealed one is not mintable. */
 const storeAKWithoutPointer = async () => storeAK(await generateAK(), { keyVersion: null, primaryKeyId: legacyKeyId })

@@ -91,7 +91,7 @@ import {
   wrapAK,
   wrapDEK,
 } from '../../../shared/sync/crypto/primitives'
-import { parseWireValue } from '../../../src/db/encryption/wire-format'
+import { parseWireValue } from '../../../shared/sync/encryption/wire-format'
 import { encodeAAD } from '../../../shared/e2ee-types'
 
 test.describe.serial('THU-869 — inbound AK-envelope adoption', () => {

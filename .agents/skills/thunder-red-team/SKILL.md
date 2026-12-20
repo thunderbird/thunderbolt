@@ -76,7 +76,7 @@ threat model gets a focus entry here in the same change.
 | Pass | Scope | Focus |
 | --- | --- | --- |
 | `crypto` | `src/crypto/*`, `shared/sync/crypto/*`, `shared/e2ee-types.ts`: AK/DEK generation, hybrid envelopes, HKDF, the `key_id`-bound DEK wrap, PBKDF2 params, BIP-39, AAD encoding (canonicalization, delimiter injection), canary, deterministic signing-key derivation | `C2`, `C3`, `C6`, `C9`, `C10` |
-| `codec` | `src/db/encryption/*`: dual-read dispatch, encode fail-closed, `isV2EncryptedValue`, keyring cache, primary-pointer admissibility (`isMintableKeyId`), `encryptedColumnsMap` coverage, upload encoder | `C1`, `C3`, `C4`, `C15` |
+| `codec` | `src/db/encryption/*`, `shared/sync/encryption/*`: dual-read dispatch, encode fail-closed, `isV2EncryptedValue`, keyring cache, primary-pointer admissibility (`isMintableKeyId`), `encryptedColumnsMap` coverage, upload encoder | `C1`, `C3`, `C4`, `C15` |
 | `backend` | `backend/src/api/encryption.ts`, `api/account.ts`, `dal/encryption.ts`, `lib/canary.ts`, `lib/device-bind.ts`, `lib/step-up-otp.ts`, `middleware/app-version.ts`, schema + migrations: authz, IDOR, nonce lifecycle, advisory locks, CAS, device-state transitions, the `key_id` grammar and allocator, the version gate | `C6`, `C8`, `C12`, `C14`, `C15` |
 | `migration` | `src/services/encryption.ts` migrator/follower, `POST /upgrade`, `e2e/e2ee/migration.spec.ts`: interleavings, crash points, hostile flip, 409 path, continuity check, data loss | `C4`, `C7`, `C8` |
 | `lifecycle` | approve / deny / revoke / rotate / recover / change-phrase across services, hooks, backend; rotations over a hostile keyring | `C5`, `C6`, `C9`, `C15` |

@@ -214,7 +214,7 @@ falsify, not a fact.
   scenario the staged id is the stale account's and matches the relocated ciphertext anyway;
   sourcing it from the session instead auth-tag-fails every row at once whenever the session cache
   is cleared (401) while the keys are deliberately kept, and `codec.decode` fails **open** to the
-  raw `__enc:v2:…` string (`src/db/encryption/codec.ts:388`), so the app would fill with unreadable
+  raw `__enc:v2:…` string (`shared/sync/encryption/codec.ts:416`), so the app would fill with unreadable
   values and raise nothing. Residual: a **failed local wipe** leaves the one reachable cross-account
   read. `handleFullWipe` throwing is logged-and-continued by `clearLocalData`
   (`src/lib/cleanup.ts:55`), so a device signed in as B can still hold A's AK and A's staged DEKs.

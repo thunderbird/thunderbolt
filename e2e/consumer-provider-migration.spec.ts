@@ -6,7 +6,7 @@ import type { AnyDrizzleDatabase } from '../src/db/database-interface'
 import {
   modelConnectionMigrationMetadataPrefix,
   providerConnectionMigrationMetadata,
-} from '../src/db/powersync/crud-metadata'
+} from '../shared/sync/crud-metadata'
 import { expect, test } from './test'
 
 test('preserves migration-only metadata in the durable PowerSync queue without exporting it', async ({ page }) => {

@@ -191,7 +191,7 @@ So the config sets `database.enableMultiTabs: true`, which selects `SharedWebStr
 
 ## Adding Encrypted Columns
 
-Add the table and column to `encryptedColumnsMap` in [src/db/encryption/config.ts](../../../src/db/encryption/config.ts). That map is the **upload** side's source of truth: `encodeForUpload` ([src/db/encryption/upload-encoder.ts](../../../src/db/encryption/upload-encoder.ts)), called from the connector, encrypts exactly those columns.
+Add the table and column to `encryptedColumnsMap` in [src/db/encryption/config.ts](../../../src/db/encryption/config.ts). That map is the **upload** side's source of truth: `encodeForUpload` ([shared/sync/encryption/upload-encoder.ts](../../../shared/sync/encryption/upload-encoder.ts)), called through `toUploadOperations` from the connector, encrypts exactly those columns.
 
 Download needs no entry. `encryptionMiddleware` decrypts any `__enc:`-prefixed string whatever column it came from, so a stale client whose bundled map predates the column still reads the row instead of storing ciphertext. Details: [e2e-encryption.md](e2e-encryption.md#adding-a-new-encrypted-column).
 

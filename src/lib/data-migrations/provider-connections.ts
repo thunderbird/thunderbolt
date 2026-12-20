@@ -4,7 +4,7 @@
 
 import { and, eq, getTableColumns, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { modelConnectionMigrationMetadataPrefix } from '@/db/powersync/crud-metadata'
+import { modelConnectionMigrationMetadataPrefix } from '@shared/sync/crud-metadata'
 import {
   integrationsSecretsTable,
   modelsSecretsTable,

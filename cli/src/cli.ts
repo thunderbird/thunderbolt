@@ -101,6 +101,8 @@ INTERACTIVE COMMANDS
   /compact [instructions]
                summarize earlier conversation to free up context
                (also runs automatically when the context is nearly full)
+  /resume [--all]
+               continue an earlier chat from this folder (--all: every chat)
   Shift+Tab    cycle ask → accept-edits → read-only → yolo (TUI only)
 
 BRIDGE OPTIONS (acp / mcp)

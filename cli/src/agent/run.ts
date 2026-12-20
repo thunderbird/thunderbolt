@@ -7,14 +7,11 @@
 import { toError } from '@earendil-works/pi-agent-core'
 import { printBanner } from '../banner.ts'
 import { openLocalDatabase, type LocalDatabase } from '../db/open.ts'
-import { createSessionRecorder, type SessionRecorder } from '../db/session-recorder.ts'
+import { createSessionRecorder } from '../db/session-recorder.ts'
 import { thunderboltHomeDir } from '../paths.ts'
 import { createCommandRouter, mustApplyAfterCancellation } from '../provider-runtime/commands.ts'
 import { runProviderManager } from '../provider-runtime/manager.ts'
-import {
-  prepareProviderBinding,
-  type ProviderPreparationOptions,
-} from '../provider-runtime/provider-stage.ts'
+import { prepareProviderBinding, type ProviderPreparationOptions } from '../provider-runtime/provider-stage.ts'
 import type {
   CommandOutcome,
   HarnessBindingTransaction,
@@ -28,6 +25,7 @@ import { attachRenderer, formatCompactionOutcome } from '../ui/render.ts'
 import { sanitizeTerminalText } from './terminal-text.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
+import { createResumeHandler, type ResumeHandler } from '../ui/resume-picker.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
 import { trackSessionProgress } from '../update/session-progress.ts'
@@ -72,24 +70,32 @@ const openDatabase = async (
     return { database: await dependencies.openLocalDatabase({ home: thunderboltHomeDir() }) }
   } catch (error) {
     const failure = toError(error)
-    warn(`Warning: could not open the local history database, so this session will not be saved (${failure.message}).\n`)
+    warn(
+      `Warning: could not open the local history database, so this session will not be saved (${failure.message}).\n`,
+    )
     return { error: failure }
   }
 }
 
-/** Records the session into an open database; stopping it closes the database too. */
+/** Records the session into an open database, and builds the `/resume` handler over it. Stopping closes the database. */
 const startRecording = (
   state: DatabaseState,
   harness: HarnessRuntime,
   cwd: string,
-): { readonly recorder: SessionRecorder | null; readonly stop: () => Promise<void> } => {
-  if (!('database' in state)) return { recorder: null, stop: async () => {} }
-  const recorder = createSessionRecorder({ db: state.database.db, harness, cwd })
+  warn: (message: string) => void,
+): { readonly resume: ResumeHandler; readonly stop: () => Promise<void> } => {
+  if (!('database' in state)) {
+    return { resume: createResumeHandler({ target: state, harness, cwd }), stop: async () => {} }
+  }
+  const recorder = createSessionRecorder({ db: state.database.db, harness, cwd, warn })
   return {
-    recorder,
+    resume: createResumeHandler({ target: { db: state.database.db, recorder }, harness, cwd }),
     stop: async () => {
-      await recorder.close()
-      await state.database.close()
+      try {
+        await recorder.close()
+      } finally {
+        await state.database.close()
+      }
     },
   }
 }
@@ -249,6 +255,7 @@ const runPlainRepl = async (
   managerIO: ProviderManagerIO,
   permissionState: PermissionModeState,
   manager: typeof runProviderManager,
+  resume: ResumeHandler,
 ): Promise<void> => {
   const { signal } = terminal
   const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
@@ -266,6 +273,7 @@ const runPlainRepl = async (
       }
       return { kind: 'handled' }
     },
+    resume: (args) => resume(args, managerIO),
   })
   const cancellation = abortOnSignal(harness, signal)
   try {
@@ -300,7 +308,6 @@ const runTuiSession = async (
 ): Promise<void> => {
   let harness: HarnessRuntime | null = null
   let stopRecording: () => Promise<void> = async () => {}
-  let databaseWarning = ''
   const createdHarness = (): HarnessRuntime | null => harness
   try {
     await dependencies.runTuiRepl(runtime, {
@@ -315,12 +322,11 @@ const runTuiSession = async (
         const connectedHarness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
         trackSessionProgress(connectedHarness)
         harness = connectedHarness
-        // The TUI owns the screen, so a warning waits until it has exited.
-        const database = await openDatabase(dependencies, (message) => {
-          databaseWarning = message
-        })
-        stopRecording = startRecording(database, connectedHarness, config.cwd).stop
-        return { harness: connectedHarness, model: bootstrapped.binding.wireModel }
+        const warn = (message: string) => io.write(message)
+        const database = await openDatabase(dependencies, warn)
+        const recording = startRecording(database, connectedHarness, config.cwd, warn)
+        stopRecording = recording.stop
+        return { harness: connectedHarness, model: bootstrapped.binding.wireModel, resume: recording.resume }
       },
       initialPermissionMode: config.yolo ? 'yolo' : 'ask',
       fullscreen: config.fullscreen,
@@ -330,10 +336,9 @@ const runTuiSession = async (
     })
   } finally {
     try {
-      await createdHarness()?.dispose()
-    } finally {
       await stopRecording()
-      if (databaseWarning) process.stderr.write(databaseWarning)
+    } finally {
+      await createdHarness()?.dispose()
     }
   }
 }
@@ -381,15 +386,24 @@ const runPlainSession = async (
     }
 
     const database = await openDatabase(dependencies, (message) => terminal.write(message))
-    stopRecording = startRecording(database, harness, bootstrapped.config.cwd).stop
+    const recording = startRecording(database, harness, bootstrapped.config.cwd, (message) => terminal.write(message))
+    stopRecording = recording.stop
     dependencies.printBanner()
-    await runPlainRepl(harness, runtime, terminal, managerIO, permissionState, dependencies.runProviderManager)
+    await runPlainRepl(
+      harness,
+      runtime,
+      terminal,
+      managerIO,
+      permissionState,
+      dependencies.runProviderManager,
+      recording.resume,
+    )
   } finally {
     try {
-      if (harness) await harness.dispose()
+      await stopRecording()
     } finally {
       try {
-        await stopRecording()
+        if (harness) await harness.dispose()
       } finally {
         terminal.close()
       }
@@ -402,10 +416,12 @@ export const createRunAgent =
   (dependencies: RunAgentDependencies) =>
   async (config: CommandSyntaxRunConfig, runtime: ProviderRuntime): Promise<void> => {
     const environment = dependencies.terminalEnvironment()
-    const useTui = environment.interactive && shouldUseTui(config, {
-      isTty: environment.stdoutIsTty,
-      noTuiEnv: environment.noTuiEnv,
-    })
+    const useTui =
+      environment.interactive &&
+      shouldUseTui(config, {
+        isTty: environment.stdoutIsTty,
+        noTuiEnv: environment.noTuiEnv,
+      })
     return useTui
       ? runTuiSession(config, runtime, dependencies)
       : runPlainSession(config, runtime, dependencies, environment)

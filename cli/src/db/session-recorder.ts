@@ -186,8 +186,11 @@ export const createSessionRecorder = ({
 
   return {
     threadId: () => threadId,
+    // Queued behind pending saves, so a run that just ended still lands in the thread it started in.
     switchTo: (id) => {
-      threadId = id
+      enqueue(async () => {
+        threadId = id
+      })
     },
     flush: () => queue,
     close: async () => {

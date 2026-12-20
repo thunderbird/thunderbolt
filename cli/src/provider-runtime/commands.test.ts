@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
+import { serveCommands } from '../acp/harness-agent.ts'
 import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand, slashCommands } from './commands.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
@@ -22,7 +23,11 @@ const compactUnused = async (): Promise<CommandOutcome> => {
   throw new Error('compact must not run')
 }
 
-const localUnused = { permissions: permissionsUnused, compact: compactUnused }
+const resumeUnused = async (): Promise<CommandOutcome> => {
+  throw new Error('resume must not run')
+}
+
+const localUnused = { permissions: permissionsUnused, compact: compactUnused, resume: resumeUnused }
 
 describe('createCommandRouter', () => {
   test('applies deactivation reconciliation after cancellation but skips other outcomes', () => {
@@ -141,6 +146,7 @@ describe('createCommandRouter', () => {
         return { kind: 'handled' }
       },
       compact: compactUnused,
+      resume: resumeUnused,
     })
 
     expect(await router.handle('/permissions')).toEqual({ kind: 'handled' })
@@ -158,12 +164,30 @@ describe('createCommandRouter', () => {
         received.push(instructions)
         return { kind: 'handled' }
       },
+      resume: resumeUnused,
     })
 
     expect(await router.handle('/compact')).toEqual({ kind: 'handled' })
     expect(await router.handle('/compact   keep the API decisions  ')).toEqual({ kind: 'handled' })
     expect(await router.handle('/compact\nfocus on tests')).toEqual({ kind: 'handled' })
     expect(received).toEqual([undefined, 'keep the API decisions', 'focus on tests'])
+  })
+
+  test('/resume runs locally with its trimmed argument and never opens the provider manager', async () => {
+    const received: (string | undefined)[] = []
+    const router = createCommandRouter(async () => {
+      throw new Error('resume must not open the provider manager')
+    }, {
+      ...localUnused,
+      resume: async (args) => {
+        received.push(args)
+        return { kind: 'handled' }
+      },
+    })
+
+    expect(await router.handle('/resume')).toEqual({ kind: 'handled' })
+    expect(await router.handle('/resume  --all ')).toEqual({ kind: 'handled' })
+    expect(received).toEqual([undefined, '--all'])
   })
 
   test('text that only starts with /compact is forwarded to the model', async () => {
@@ -197,6 +221,13 @@ describe('parseSlashCommand', () => {
     expect(modeAndArgs('/compactor')).toBeNull()
     expect(modeAndArgs('/other text')).toBeNull()
     expect(modeAndArgs('hello')).toBeNull()
+  })
+
+  test('/resume parses with and without --all, and acp serve does not advertise it', () => {
+    expect(modeAndArgs('/resume')).toEqual({ mode: 'resume', args: undefined })
+    expect(modeAndArgs('/resume --all')).toEqual({ mode: 'resume', args: '--all' })
+    expect(slashCommands.find(({ name }) => name === 'resume')).toMatchObject({ argumentHint: '[--all]' })
+    expect(serveCommands.map(({ name }) => name)).not.toContain('resume')
   })
 
   test('is offered in autocomplete with an argument hint', () => {

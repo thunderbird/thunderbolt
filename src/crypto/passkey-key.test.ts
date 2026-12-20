@@ -10,7 +10,14 @@ import {
   passkeyContinuityHolds,
   sealPasskeyContinuity,
 } from './passkey-key'
-import { exportMlKemPublicKey, exportPublicKey, generateAK, generateDEK, unwrapAK, wrapAK } from './primitives'
+import {
+  exportMlKemPublicKey,
+  exportPublicKey,
+  generateAK,
+  generateDEK,
+  unwrapAK,
+  wrapAK,
+} from '@shared/sync/crypto/primitives'
 import { sealRecoveryContinuity } from './recovery-key'
 
 const sha256Hex = async (bytes: Uint8Array): Promise<string> =>

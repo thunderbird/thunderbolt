@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { base64ToUint8Array } from './primitives'
+import { base64ToUint8Array } from '@shared/sync/crypto/primitives'
 
 /** The first bytes of every `kdf_salt` whose phrase was minted with a continuity seal. */
 export const continuitySaltTag = new TextEncoder().encode('tb-rc-v1')

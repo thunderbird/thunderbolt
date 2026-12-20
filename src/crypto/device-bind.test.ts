@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'bun:test'
 import { type SealedBindNonce, deviceBindHkdfInfo, ecdhKeyAlgorithm } from '@shared/e2ee-types'
 import { openBindNonce } from './device-bind'
-import { generateKeyPair, uint8ArrayToBase64 } from './primitives'
+import { generateKeyPair, uint8ArrayToBase64 } from '@shared/sync/crypto/primitives'
 
 /**
  * Mirror of the SERVER seal (`backend/src/lib/device-bind.ts`), which the

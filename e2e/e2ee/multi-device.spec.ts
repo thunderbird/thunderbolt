@@ -44,7 +44,7 @@ import {
   exportMlKemPublicKey,
   generateKeyPair,
   generateMlKemKeyPair,
-} from '../../src/crypto/primitives'
+} from '../../shared/sync/crypto/primitives'
 
 test.describe('PowerSync E2EE multi-device enrollment', () => {
   test('approves an isolated device and decrypts existing synced data', async ({ browser, page }) => {

@@ -80,12 +80,12 @@ Every branch is pinned in [backend/src/dal/powersync.test.ts](../../../backend/s
 
 ## Where the code lives
 
-| File                                                                                | Role                                                                   |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [backend/src/dal/powersync.ts](../../../backend/src/dal/powersync.ts)               | The gate: allowlists, deny lists, reserved ids, `applyOperation`       |
-| [backend/src/dal/powersync.test.ts](../../../backend/src/dal/powersync.test.ts)     | Regression tests for every branch above                                |
-| [backend/src/api/powersync.ts](../../../backend/src/api/powersync.ts)               | The `/token` and `/upload` routes, device validation, origin check     |
-| [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts)   | Drizzle tables plus the pk / conflict-target / column-name maps        |
-| [shared/powersync-tables.ts](../../../shared/powersync-tables.ts)                   | `powersyncTableNames` and `legacyPowerSyncTableNames`                  |
-| [src/db/powersync/connector.ts](../../../src/db/powersync/connector.ts)             | `uploadData`: builds the batch, maps error responses to client actions |
-| [src/db/encryption/upload-encoder.ts](../../../src/db/encryption/upload-encoder.ts) | Encrypts encrypted columns before the batch leaves the device          |
+| File                                                                                          | Role                                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [backend/src/dal/powersync.ts](../../../backend/src/dal/powersync.ts)                         | The gate: allowlists, deny lists, reserved ids, `applyOperation`       |
+| [backend/src/dal/powersync.test.ts](../../../backend/src/dal/powersync.test.ts)               | Regression tests for every branch above                                |
+| [backend/src/api/powersync.ts](../../../backend/src/api/powersync.ts)                         | The `/token` and `/upload` routes, device validation, origin check     |
+| [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts)             | Drizzle tables plus the pk / conflict-target / column-name maps        |
+| [shared/powersync-tables.ts](../../../shared/powersync-tables.ts)                             | `powersyncTableNames` and `legacyPowerSyncTableNames`                  |
+| [src/db/powersync/connector.ts](../../../src/db/powersync/connector.ts)                       | `uploadData`: builds the batch, maps error responses to client actions |
+| [shared/sync/encryption/upload-encoder.ts](../../../shared/sync/encryption/upload-encoder.ts) | Encrypts encrypted columns before the batch leaves the device          |

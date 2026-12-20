@@ -7,11 +7,11 @@ import path from 'node:path'
 import type { Plugin } from 'vite'
 
 const outputDir = 'e2e-source'
-const moduleUrlPattern = /'(\/(?:src|node_modules)\/[^'\s]+\.(?:tsx?|m?js))'/g
+const moduleUrlPattern = /'(\/(?:src|shared|node_modules)\/[^'\s]+\.(?:tsx?|m?js))'/g
 
 /**
  * The app modules e2e specs import inside the page by dev-server URL (`import('/src/db/database.ts')`), found by
- * scanning `e2e/` for quoted `/src/...` and `/node_modules/...` paths that exist.
+ * scanning `e2e/` for quoted `/src/...`, `/shared/...` and `/node_modules/...` paths that exist.
  */
 export const findE2eSourceModules = (root: string): string[] => {
   const e2eDir = path.join(root, 'e2e')

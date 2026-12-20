@@ -2,9 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { PowerSyncTableName } from '@shared/powersync-tables'
+import type { PowerSyncTableName } from '../powersync-tables'
 import { DrizzleAppSchema, type DrizzleTableWithPowerSyncOptions } from '@powersync/drizzle-driver'
-import * as tables from '../tables'
+import * as tables from './tables'
 
 /**
  * Synced tables — type-checked against PowerSyncTableName.

@@ -23,7 +23,6 @@ export {
   type KeyRequestResponder,
   type KeyRequestResponderDeps,
 } from './key-request-responder'
-export { encodeForUpload } from './upload-encoder'
 export {
   encPrefix,
   encV2Prefix,
@@ -33,4 +32,4 @@ export {
   parseWireValue,
   formatWireValue,
   type ParsedWireValue,
-} from './wire-format'
+} from '@shared/sync/encryption/wire-format'

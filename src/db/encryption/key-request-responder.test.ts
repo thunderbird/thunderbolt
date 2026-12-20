@@ -37,7 +37,7 @@ import { encodeAAD, type KeyId } from '@shared/e2ee-types'
 const realConfig = await import('./config')
 mock.module('@/db/encryption/config', () => ({ ...realConfig }))
 
-const { formatWireValue, parseWireValue } = await import('./wire-format')
+const { formatWireValue, parseWireValue } = await import('@shared/sync/encryption/wire-format')
 const { codec, resetCodecState, setKeysSyncChannelForTesting } = await import('./codec')
 const { createKeyRequestResponder, startKeyRequestResponder } = await import('./key-request-responder')
 const { checkApprovalAndUnwrap, ensureV2Encryption, refreshAK, stageKeyring } = await import('@/services/encryption')

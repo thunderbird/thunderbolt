@@ -4,8 +4,8 @@
 
 import { encodeAAD, initialKeyId } from '@shared/e2ee-types'
 
-import { DecryptionError } from './errors'
-import { decrypt, encrypt } from './primitives'
+import { DecryptionError } from '@shared/sync/crypto/errors'
+import { decrypt, encrypt } from '@shared/sync/crypto/primitives'
 
 /**
  * DURABLE ON-DISK FORMAT VERSION. Bump when `anchorPlaintext`, the AAD tuple, or

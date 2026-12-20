@@ -212,7 +212,7 @@ was retired): [AGENTS.md](../../../AGENTS.md#localization-i18n).
 
 | File                                                                                | Role                                                                      |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`src/db/tables.ts`](../../../src/db/tables.ts)                                     | `settingsTable` (frontend SQLite)                                         |
+| [`shared/sync/tables.ts`](../../../shared/sync/tables.ts)                                     | `settingsTable` (frontend SQLite)                                         |
 | [`backend/src/db/powersync-schema.ts`](../../../backend/src/db/powersync-schema.ts) | `settings` (Postgres, composite PK)                                       |
 | [`src/dal/settings.ts`](../../../src/dal/settings.ts)                               | `getSettings`, `updateSettings`, `createSetting`, `resetSettingToDefault` |
 | [`src/hooks/use-settings.ts`](../../../src/hooks/use-settings.ts)                   | The reactive per-key hook components use                                  |

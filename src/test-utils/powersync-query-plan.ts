@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Database } from 'bun:sqlite'
-import { AppSchema } from '@/db/powersync/schema'
+import { AppSchema } from '@shared/sync/powersync-schema'
 
 /** Mirrors PowerSync's layout: a JSON backing table, a view that extracts each column, and expression indexes named `<backing table>__<index>`. */
 const createPowerSyncTables = (sqlite: Database) => {

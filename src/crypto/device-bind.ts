@@ -10,7 +10,7 @@ import {
   deviceBindHkdfInfo,
   ecdhKeyAlgorithm,
 } from '@shared/e2ee-types'
-import { base64ToUint8Array } from './primitives'
+import { base64ToUint8Array } from '@shared/sync/crypto/primitives'
 
 /**
  * Client half of the device–session bind handshake (THU-873) — the server half

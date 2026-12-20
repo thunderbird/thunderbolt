@@ -58,7 +58,7 @@ SQLite fails UPSERT on a view at prepare time with `cannot UPSERT a view`. Power
 backing tables (`ps_data__*` synced, `ps_data_local__*` local-only,
 read directly at [`src/search/fts-setup.ts:94`](../../../src/search/fts-setup.ts)) and exposes each
 schema table as a view. Both `syncedTables` and `localOnlyTables`
-([`src/db/powersync/schema.ts`](../../../src/db/powersync/schema.ts)) register in the same
+([`shared/sync/powersync-schema.ts`](../../../shared/sync/powersync-schema.ts)) register in the same
 `DrizzleAppSchema`.
 
 Two emulations are sanctioned:
@@ -170,7 +170,7 @@ function violating the views rule passes its unit tests and fails only in the ap
 `src/dal/model-profiles.test.ts:318` does, asserting `onConflictDoNothing` behavior PowerSync would
 reject at prepare time.
 
-**Indexes.** The same partial index exists in three shapes: `src/db/tables.ts` declares a dozen as
+**Indexes.** The same partial index exists in three shapes: `shared/sync/tables.ts` declares a dozen as
 `WHERE deleted_at IS NULL`; the PowerSync Drizzle driver keeps the column list and drops the
 predicate (`toPowerSyncTable` in `@powersync/drizzle-driver`), giving the app a full index;
 `applySchema` skips partial indexes ([`apply-schema.ts:52-53`](../../../src/db/apply-schema.ts)),

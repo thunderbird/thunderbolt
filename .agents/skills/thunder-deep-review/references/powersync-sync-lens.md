@@ -46,7 +46,7 @@ Read these before reviewing; they change, so never review from memory:
 A wrong classification (synced when it should be local-only, or stuck half-way) fails as silently as a missing sync rule. For each table the diff adds or changes, compute its classification from the three registration points:
 - (a) listed in `shared/powersync-tables.ts` (`powersyncTableNames`)
 - (b) has a sync rule in `config.yaml`
-- (c) the `localOnly` flag in `src/db/powersync/schema.ts`
+- (c) the `localOnly` flag in `shared/sync/powersync-schema.ts`
 
 A clean **SYNCED** table is (a) AND (b) AND NOT (c). A clean **LOCAL-ONLY** table is (c) AND NOT (a) AND NOT (b).
 

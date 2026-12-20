@@ -7,7 +7,7 @@
  * (C15/C5, adversary A2 / A6 on a trusted device, High). **Claim: an unopenable
  * keyring row must not be able to void cryptographic rotation/revocation.**
  *
- * `rewrapKeyring` (src/crypto/primitives.ts:185-202) re-wrapped EVERY keyring row
+ * `rewrapKeyring` (shared/sync/crypto/primitives.ts:185-202) re-wrapped EVERY keyring row
  * under the new AK with a single `Promise.all` over `unwrapDEK`, so one row that
  * would not unwrap threw the whole rotation. A junk `wrapped_keys` row — planted
  * by a malicious server, or left by a trusted device through the old

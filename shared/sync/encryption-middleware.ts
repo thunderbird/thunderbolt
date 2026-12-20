@@ -2,15 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { DataTransformMiddleware, SyncDataBucket } from '../sync-transform'
-import { codec as defaultCodec, hasStagedAK } from '@/db/encryption/codec'
-import { isEncryptedValue } from '@/db/encryption/wire-format'
-import { encryptedColumnsMap, type EncryptionCodec, type EncryptionContext } from '@shared/e2ee-types'
+import type { DataTransformMiddleware, SyncDataBucket } from './sync-transform'
+import { isEncryptedValue } from './encryption/wire-format'
+import { encryptedColumnsMap, type EncryptionCodec, type EncryptionContext } from '../e2ee-types'
 
 type SyncEntry = SyncDataBucket['data'][number]
 
 // =============================================================================
-// Plaintext quarantine (THU-874)
+// Plaintext quarantine
 //
 // The download-side half of the plaintext contract. On an account whose device
 // holds an Account Key, every legitimate writer encrypts the columns in
@@ -98,7 +97,7 @@ const plaintextViolation = (entry: SyncEntry, row: Record<string, unknown>): str
 const quarantineEntry = (entry: SyncEntry, column: string) => {
   console.error(
     `[EncryptionMiddleware] Quarantined a server-supplied plaintext value in encrypted column ` +
-      `${entry.object_type}.${column} (row ${entry.object_id}) — sync op suppressed (THU-874)`,
+      `${entry.object_type}.${column} (row ${entry.object_id}) — sync op suppressed`,
   )
   entry.op = 'MOVE'
   delete entry.data
@@ -113,7 +112,7 @@ const quarantineEntry = (entry: SyncEntry, column: string) => {
  * This means a stale desktop client (whose bundled map predates a new encrypted column)
  * still decrypts correctly — the __enc: prefix is the authoritative signal, not the config.
  *
- * v2 AAD threading (THU-426): each decode receives the {table, column, rowId} the upload
+ * v2 AAD threading: each decode receives the {table, column, rowId} the upload
  * encoder bound into AAD — `object_type` is the snake_case table, the JSON key is the
  * snake_case column, `object_id` is the row id. The codec parses the wire key_id and
  * rebuilds the full `table ‖ column ‖ rowId ‖ keyId` tuple internally. Legacy v1 values
@@ -167,7 +166,7 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
 
 /**
  * Decrypts encrypted columns in sync data before it reaches SQLite, and
- * quarantines server-supplied plaintext in mapped columns (THU-874 — see
+ * quarantines server-supplied plaintext in mapped columns (see
  * `plaintextViolation`).
  *
  * Decryption is data-driven: it scans all string values for the __enc: prefix rather
@@ -186,13 +185,13 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
  * the guard off). A genuinely pre-E2EE account has no AK, so its by-design
  * plaintext passes through untouched.
  *
- * The codec and the armed-check are injected (defaulting to the shared AES-GCM codec
- * and the real keyring fact) so tests can supply fakes without `mock.module`, which
- * leaks across test files in a non-isolated runner and corrupts the real codec's suite.
+ * The codec and the armed-check are injected so tests can supply fakes without
+ * `mock.module`, which leaks across test files in a non-isolated runner and corrupts
+ * the real codec's suite.
  */
 export const createEncryptionMiddleware = (
-  codec: EncryptionCodec = defaultCodec,
-  isArmed: () => Promise<boolean> = hasStagedAK,
+  codec: EncryptionCodec,
+  isArmed: () => Promise<boolean>,
 ): DataTransformMiddleware => ({
   async transform(bucket) {
     const armed = await isArmed()
@@ -200,5 +199,3 @@ export const createEncryptionMiddleware = (
     return bucket
   },
 })
-
-export const encryptionMiddleware = createEncryptionMiddleware()

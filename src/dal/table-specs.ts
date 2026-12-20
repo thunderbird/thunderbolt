@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { localOnlyTables, syncedTables } from '@/db/powersync/schema'
+import { localOnlyTables, syncedTables } from '@shared/sync/powersync-schema'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 
 /** Every table name PowerSync knows about — synced and local-only. */
@@ -37,7 +37,7 @@ const isExcluded = (name: string): name is ExcludedTableName => (excludedFromExp
 /**
  * Flat name → Drizzle table map for every table the export walks. Built from
  * the same source of truth PowerSync uses, so adding a new table in
- * `src/db/powersync/schema.ts` automatically picks it up here — it'll appear
+ * `shared/sync/powersync-schema.ts` automatically picks it up here — it'll appear
  * in exports unless added to {@link excludedFromExport}.
  *
  * Exported so the importer ({@link src/dal/import.ts}) can iterate the same
@@ -107,7 +107,7 @@ export type TableImportSpec = {
 /**
  * Per-table import spec, derived once at module load from the same
  * `includedTables` map the exporter walks. New tables in
- * `src/db/powersync/schema.ts` automatically pick up an import spec — no
+ * `shared/sync/powersync-schema.ts` automatically pick up an import spec — no
  * duplicate hardcoded list to keep in sync.
  */
 export const tableImportSpecs = Object.fromEntries(

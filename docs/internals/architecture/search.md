@@ -99,7 +99,7 @@ search with no TypeScript error and often no runtime error. Upgrade checklist:
 
 - **Local-only tables are fair game.** `tableName` resolves against `AppSchema.tables`, and
   `mcp_servers` is already indexed as `localOnly`
-  ([`src/db/powersync/schema.ts:38`](../../../src/db/powersync/schema.ts#L38)), so the index spans
+  ([`shared/sync/powersync-schema.ts:43`](../../../shared/sync/powersync-schema.ts#L43)), so the index spans
   `ps_data__*` and `ps_data_local__*`.
 - **Exclusions are deliberate.** `settings`, `model_profiles`, `prompts`, `triggers` and every
   `*_secrets` table stay out: anything indexed becomes plaintext in a searchable local table.

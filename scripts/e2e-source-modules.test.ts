@@ -17,17 +17,22 @@ const write = (file: string, content = '') => {
 }
 
 write('src/db/database.ts')
+write('shared/sync/powersync-schema.ts')
 write('node_modules/@powersync/web/lib/index.js')
 write(
   'e2e/a.spec.ts',
-  "await page.evaluate(() => import('/src/db/database.ts'))\nimport('/src/missing.ts')\nimport('/src/db/database.ts')",
+  "await page.evaluate(() => import('/src/db/database.ts'))\nimport('/src/missing.ts')\nimport('/src/db/database.ts')\nimport('/shared/sync/powersync-schema.ts')",
 )
 write('e2e/nested/b.spec.ts', "import('/node_modules/@powersync/web/lib/index.js')")
 write('e2e/notes.md', "import('/src/db/database.ts')")
 
 describe('findE2eSourceModules', () => {
   it('lists each existing module URL the specs import, once, skipping missing files and non-TS files', () => {
-    expect(findE2eSourceModules(root)).toEqual(['/node_modules/@powersync/web/lib/index.js', '/src/db/database.ts'])
+    expect(findE2eSourceModules(root)).toEqual([
+      '/node_modules/@powersync/web/lib/index.js',
+      '/shared/sync/powersync-schema.ts',
+      '/src/db/database.ts',
+    ])
   })
 })
 

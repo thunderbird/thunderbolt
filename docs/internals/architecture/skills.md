@@ -54,7 +54,7 @@ translation reads as a user edit on a device running another language.
 
 ## How a skill is stored
 
-[`skillsTable`](../../../src/db/tables.ts#L202) holds `name`, `label`, `description`, `instruction`,
+[`skillsTable`](../../../shared/sync/tables.ts#L252) holds `name`, `label`, `description`, `instruction`,
 `enabled`, `pinned_order`, `deleted_at`, `default_hash`, `user_id`, plus a partial index on active
 rows.
 

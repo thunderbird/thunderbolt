@@ -77,7 +77,7 @@ import {
 import { getDeviceDisplayName } from '@/lib/platform'
 import { getCachedSession } from '@/lib/session-cache'
 import { pinnedOrgEscrowPublicKey } from '@/lib/org-escrow'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { createDeviceApprovalFingerprint, matchesDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
 import {
   type ApprovalCodeConfirmation,

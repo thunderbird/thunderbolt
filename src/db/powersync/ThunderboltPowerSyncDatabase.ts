@@ -5,7 +5,7 @@
 import type { BucketStorageAdapter } from '@powersync/shared-internals'
 import { WebPowerSyncDatabase } from '@powersync/web'
 import { syncTransformers } from './middleware'
-import { installSyncTransformers } from './sync-transform'
+import { installSyncTransformers } from '@shared/sync/sync-transform'
 
 /**
  * PowerSync database whose main-thread bucket storage runs sync data through `syncTransformers`.

@@ -21,7 +21,7 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
   carries a `category`; it reads as a system agent, read-only to the member. See
   [Org agents](#org-agents).
 - The local-only tables sit under `localOnlyTables` in
-  [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
+  [shared/sync/powersync-schema.ts](../../../shared/sync/powersync-schema.ts) and never leave the device:
   deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
   backend is source of truth, so a synced cache would only create conflicts).
 - The synced `agents` table is **not** in `encryptedColumnsMap`
@@ -61,7 +61,7 @@ The rest of this section is about the ACP adapter.
 - **Per-thread state travels on each `fetch`, not on connect**: ACP session id, permission callback,
   side-effect sink. That is what lets every thread on one agent share one socket.
 - **`session/update` notifications route by `sessionId`**, so concurrent streams cannot bleed.
-- **Session ids persist on `chat_threads.acp_session_id`** ([src/db/tables.ts](../../../src/db/tables.ts))
+- **Session ids persist on `chat_threads.acp_session_id`** ([shared/sync/tables.ts](../../../shared/sync/tables.ts))
   and resolve lazily on first send: `session/resume`, degrading to `session/load`, degrading to
   `session/new`.
 - **An agent advertising neither `resume` nor `loadSession`** also gets the prior transcript seeded

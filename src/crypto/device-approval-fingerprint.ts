@@ -3,14 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { DeviceAnchor } from './canary'
-import { ValidationError } from './errors'
+import { ValidationError } from '@shared/sync/crypto/errors'
 import {
   exportMlKemPublicKey,
   exportPublicKey,
   importMlKemPublicKey,
   importPublicKey,
   isUsableMlKemPublicKey,
-} from './primitives'
+} from '@shared/sync/crypto/primitives'
 
 /** Re-export both public keys in canonical form, so every encoding of the same key confirms the same way. */
 export const canonicalizeDeviceAnchor = async (anchor: DeviceAnchor): Promise<DeviceAnchor> => {

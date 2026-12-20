@@ -23,7 +23,7 @@ Built on [PowerSync](https://powersync.com). Every device holds a local SQLite d
 - Sync rules scope every row to the authenticated user via each table's `user_id` column.
 - Short-lived backend-issued JWTs, validated by PowerSync, authenticate the stream; rotate `POWERSYNC_JWT_SECRET` to invalidate every outstanding token.
 - Local writes upload through `PUT /v1/powersync/upload`, applied in one PostgreSQL transaction.
-- Transform middleware sits between PowerSync and SQLite; `encryptionMiddleware` decrypts encrypted columns on download, encrypts on upload ([E2E encryption](e2e-encryption.md)).
+- Transform middleware sits between PowerSync and SQLite; the encryption middleware decrypts encrypted columns on download, encrypts on upload ([E2E encryption](e2e-encryption.md)).
 
 ## Two Sync Paths
 
@@ -60,7 +60,7 @@ Default-data tables use composite primary keys so multiple users can hold the sa
 
 ## Local-Only Tables
 
-`src/db/powersync/schema.ts` splits the client schema into `syncedTables` (the thirteen above) and `localOnlyTables`. The latter carry `options: { localOnly: true }`: created in SQLite, never streamed.
+`shared/sync/powersync-schema.ts` splits the client schema into `syncedTables` (the thirteen above) and `localOnlyTables`. The latter carry `options: { localOnly: true }`: created in SQLite, never streamed.
 
 | Table                         | Holds                                                                                               |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -75,7 +75,7 @@ Default-data tables use composite primary keys so multiple users can hold the sa
 
 - `models` + `models_secrets`, `provider_connections` + `provider_connection_secrets` and `agents` + `agents_secrets` sync the config row, keep the credential on-device. A provider connection key carries a binding to its provider, auth method and endpoint, so a synced routing change can't reuse it ([provider-connections.md](provider-connections.md)). A model key is stored with the provider and URL it was saved for, and reads return it only while the synced row still has them. When another device changes a model's endpoint, even through a correctly encrypted write, this device's key stays behind until the user types it again for the new URL. `bindCredentialDestinations` (`src/dal/credential-destinations.ts`) runs each time the database opens, before sync connects: it binds credentials saved by an older version to the URL their row has as this device left it, and lets a key follow a synced URL that names the same endpoint in another spelling. Until that next open, such a re-spelled URL reads no key. Both MCP halves stay local: a replicated server entry without its credentials is one no other device can connect to. `agents_system` caches a backend response the other device can fetch itself, and so do `org_policies`, `org_skills` and `org_agents`: each device fetches the org's policies, skills and agents for itself.
 - `src/dal/mcp-servers.ts` writes both MCP halves in one transaction (`createMcpServerWithCredentials`, `updateMcpServerWithCredentials`); connect-time code reads the secret, so a partial write orphans it or connects unauthenticated.
-- Invariant: **nothing carrying a credential may join `syncedTables`**; confirm a new entry holds no secret. Only `mcp_servers` and `mcp_secrets` have a regression test (`src/db/powersync/schema.test.ts`); the others rely on review.
+- Invariant: **nothing carrying a credential may join `syncedTables`**; confirm a new entry holds no secret. Only `mcp_servers` and `mcp_secrets` have a regression test (`shared/sync/powersync-schema.test.ts`); the others rely on review.
 
 ## Offline Behavior
 

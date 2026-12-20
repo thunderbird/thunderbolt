@@ -4,7 +4,7 @@
 
 import { SharedSyncImplementation } from 'powersync-web-internal/worker/sync/SharedSyncImplementation.js'
 import { syncTransformers } from '../middleware'
-import { installSyncTransformers } from '../sync-transform'
+import { installSyncTransformers } from '@shared/sync/sync-transform'
 
 /**
  * SharedSyncImplementation whose sync stream runs every line through `syncTransformers`

@@ -4,7 +4,7 @@
 
 import { encodeAAD, initialKeyId, payloadSeparator } from '@shared/e2ee-types'
 
-import { base64ToUint8Array, decrypt, encrypt, uint8ArrayToBase64 } from './primitives'
+import { base64ToUint8Array, decrypt, encrypt, uint8ArrayToBase64 } from '@shared/sync/crypto/primitives'
 
 /**
  * What one kind of continuity seal binds. Every field is a wire contract: the

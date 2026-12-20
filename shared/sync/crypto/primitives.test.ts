@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { orgEnvelopeVersion, orgEscrowHkdfInfo, p256RawPublicKeyLength } from '@shared/e2ee-types'
+import { orgEnvelopeVersion, orgEscrowHkdfInfo, p256RawPublicKeyLength } from '../../e2ee-types'
 import {
   importOrgPublicKey,
   wrapAKForOrg,

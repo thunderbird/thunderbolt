@@ -6,10 +6,11 @@ import { describe, expect, it } from 'bun:test'
 import { SqliteBucketStorage } from '@powersync/shared-internals'
 import { ThunderboltSharedSyncImplementation } from './ThunderboltSharedSyncImplementation'
 
-/** Exposes the protected hook and the params it reads, without a connected client. */
+/** Exposes the protected hook and the params it reads, and a stand-in client port. */
 class Probe extends ThunderboltSharedSyncImplementation {
   streamingImplementation() {
     this.syncParams = { streamOptions: { identifier: 'test' } } as typeof this.syncParams
+    this.ports = [{ clientCapabilities: {} }] as unknown as typeof this.ports
     return this.generateStreamingImplementation()
   }
 }

@@ -9,7 +9,7 @@ import {
   createApprovalCodeOptions,
   createApprovalNonce,
 } from '@/crypto/device-approval-code'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { HttpError } from '@/lib/http'
 import { deriveCodeForPendingDevice, type DeviceApprovalConfirmation } from '@/services/encryption'
 import { useEffect, useEffectEvent, useReducer, useRef } from 'react'

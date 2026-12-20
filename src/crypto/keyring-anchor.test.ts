@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test'
 import { encodeAAD, initialKeyId } from '@shared/e2ee-types'
 
 import { anchorVersion, keyringAnchorOpens, mintKeyringAnchor } from './keyring-anchor'
-import { decrypt, generateDEK } from './primitives'
+import { decrypt, generateDEK } from '@shared/sync/crypto/primitives'
 
 describe('keyring anchor', () => {
   test('opens under the DEK it was minted from', async () => {

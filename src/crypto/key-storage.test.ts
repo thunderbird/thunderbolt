@@ -24,9 +24,9 @@ import {
   isAKUnverified,
   markAKUnverified,
 } from './key-storage'
-import { generateAK, generateDEK, generateKeyPair, generateMlKemKeyPair, wrapDEK } from './primitives'
+import { generateAK, generateDEK, generateKeyPair, generateMlKemKeyPair, wrapDEK } from '@shared/sync/crypto/primitives'
 import { withKeyStoreLock } from './key-store-lock'
-import type { EncryptedBytes } from './primitives'
+import type { EncryptedBytes } from '@shared/sync/crypto/primitives'
 
 const dbName = 'thunderbolt-keys'
 const storeName = 'keys'

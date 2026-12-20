@@ -6,7 +6,7 @@ import type { AnyDrizzleDatabase } from '../src/db/database-interface'
 import {
   modelConnectionMigrationMetadataPrefix,
   providerConnectionMigrationMetadata,
-} from '../src/db/powersync/crud-metadata'
+} from '../shared/sync/crud-metadata'
 import { expect, test } from './test'
 
 test('preserves migration-only metadata in the durable PowerSync queue without exporting it', async ({ page }) => {
@@ -14,7 +14,7 @@ test('preserves migration-only metadata in the durable PowerSync queue without e
   await page.route('**/__provider_migration__', (route) => route.fulfill({ body: '<!doctype html>' }))
   await page.goto('/__provider_migration__')
   const result = await page.evaluate(async () => {
-    const schemaPath = '/src/db/powersync/schema.ts'
+    const schemaPath = '/shared/sync/powersync-schema.ts'
     const powerSyncPath = '/node_modules/@powersync/web/lib/index.js'
     const drizzlePath = '/node_modules/@powersync/drizzle-driver/lib/src/index.js'
     const migrationPath = '/src/lib/data-migrations/provider-connections.ts'
@@ -23,7 +23,7 @@ test('preserves migration-only metadata in the durable PowerSync queue without e
     const modelsPath = '/src/dal/models.ts'
     const { AppSchema, drizzleSchema } = (await import(
       /* @vite-ignore */ schemaPath
-    )) as typeof import('../src/db/powersync/schema')
+    )) as typeof import('../shared/sync/powersync-schema')
     const { PowerSyncDatabase, WASQLiteVFS } = (await import(
       /* @vite-ignore */ powerSyncPath
     )) as typeof import('@powersync/web')

@@ -80,7 +80,7 @@ MCP inherits the trust model, allowlist, and relay operation documented in
 
 ### stdio is in the enum but not connected
 
-`mcp_servers.type` accepts `'stdio'` ([src/db/tables.ts](../../../src/db/tables.ts)), but nothing
+`mcp_servers.type` accepts `'stdio'` ([shared/sync/tables.ts](../../../shared/sync/tables.ts)), but nothing
 connects one: `getRemoteMcpServers` filters to `http | sse | iroh`, the add form offers no stdio
 option, and the JSON importer rejects a `command`/`args` entry ("local/stdio servers are not supported
 yet", THU-575).
@@ -136,7 +136,7 @@ server is accepted.
 A member's own servers stay on the device; org servers ([above](#org-mcp-servers)) come from the
 backend. The member's two MCP tables are registered in `localOnlyTables` (as is
 `org_mcp_servers`, which each refresh refills from the backend)
-([src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts)) and never leave the device:
+([shared/sync/powersync-schema.ts](../../../shared/sync/powersync-schema.ts)) and never leave the device:
 
 | Table         | Holds                                                                         | Why local                                                      |
 | ------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -144,7 +144,7 @@ backend. The member's two MCP tables are registered in `localOnlyTables` (as is
 | `mcp_secrets` | One credential blob per server id: a bearer token, or the OAuth token set     | It is a credential                                             |
 
 The wider rule (nothing carrying a credential may join `syncedTables`) and the regression test pinning
-these two ([src/db/powersync/schema.test.ts](../../../src/db/powersync/schema.test.ts)) are in
+these two ([shared/sync/powersync-schema.test.ts](../../../shared/sync/powersync-schema.test.ts)) are in
 [multi-device-sync.md](multi-device-sync.md).
 
 - One transaction writes both halves (`createMcpServerWithCredentials` /

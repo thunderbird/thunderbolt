@@ -75,7 +75,7 @@ tiers, hardcoded px) belong to the code stage. An intended difference that remov
 
 ## 6. Upgrade over existing data
 
-Applies when the diff touches stored or synced shape or content: `src/db/powersync/schema.ts`,
+Applies when the diff touches stored or synced shape or content: `shared/sync/powersync-schema.ts`,
 `src/lib/data-migrations/`, `backend/drizzle/`, `shared/powersync-tables.ts`, the sync-rule configs,
 `shared/e2ee-types.ts`, `src/stores/local-settings-store.ts`, `src/lib/reconcile-defaults.ts` or a
 defaults file (`shared/defaults/models.ts`, `src/defaults/*.ts`). Steps:

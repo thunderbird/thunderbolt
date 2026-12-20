@@ -49,7 +49,7 @@ import { msg } from '@lingui/core/macro'
 import { invoke } from '@tauri-apps/api/core'
 import { BaseDirectory } from '@tauri-apps/api/path'
 import { z } from 'zod'
-import { uint8ArrayToBase64 } from '@/crypto/primitives'
+import { uint8ArrayToBase64 } from '@/crypto'
 import { getPlatform, isTauri } from './platform'
 import { safeFileNameString } from './safe-file-name'
 

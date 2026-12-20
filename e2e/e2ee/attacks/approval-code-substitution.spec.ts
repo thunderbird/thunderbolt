@@ -43,7 +43,7 @@ import {
   exportPublicKey,
   generateKeyPair,
   generateMlKemKeyPair,
-} from '../../../src/crypto/primitives'
+} from '../../../shared/sync/crypto/primitives'
 import {
   getEncryptionServerSnapshot,
   sql,

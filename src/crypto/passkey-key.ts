@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { continuityHolds, deriveContinuityKey, sealContinuity, type ContinuitySealScope } from './continuity-seal'
-import { KeyDerivationError } from './errors'
+import { KeyDerivationError } from '@shared/sync/crypto/errors'
 import type { StoredKeyPair } from './key-storage'
 import { deriveHybridKeyPair } from './recovery-key'
 

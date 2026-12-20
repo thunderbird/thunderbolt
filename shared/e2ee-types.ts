@@ -152,8 +152,8 @@ export type WrappedKeyEntry = {
  * copy would drift, and drift here means silent plaintext.
  *
  * Adding a table here automatically enables:
- * - Download decryption via EncryptionMiddleware (sync pipeline)
- * - Upload encryption via encodeForUpload (connector)
+ * - Download decryption via the encryption middleware (sync pipeline)
+ * - Upload encryption via encodeForUpload (shared/sync upload encoder)
  * - Server-side plaintext rejection on upload
  */
 export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = {
@@ -184,7 +184,7 @@ export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = 
   ],
   // Upload-encoding only in practice: the row is INSERTED by the backend at
   // registration with the plaintext name a keyless device sent, so the download
-  // quarantine exempts `devices` (see EncryptionMiddleware). A rename through
+  // quarantine exempts `devices` (see encryption-middleware). A rename through
   // the UI still encrypts.
   devices: ['name'],
   skills: ['name', 'label', 'description', 'instruction'],
@@ -233,7 +233,7 @@ export type EncryptionContext = {
 /**
  * Codec contract shared by the upload encoder (main thread) and the sync
  * middleware (SharedWorker). `ctx` is optional so the two existing one-arg call
- * sites (`upload-encoder.ts`, `EncryptionMiddleware.ts`) still typecheck when
+ * sites (`shared/sync/encryption/upload-encoder.ts`, `encryption-middleware.ts`) still typecheck when
  * Track 0 lands; v2 encode/decode of configured columns requires it (AAD).
  */
 export type EncryptionCodec = {
@@ -248,8 +248,8 @@ export type EncryptionCodec = {
  * `src/services/encryption.ts` (Track E). Track C's C1 replaces the single-CK
  * cache with a key_id-indexed cache; to keep the "communication only through
  * Track 0 contracts" invariant, the v2 names are frozen HERE and Track E imports
- * only these. Track C owns the bodies in `codec.ts` (these are frontend-only,
- * BroadcastChannel-backed, so they are NOT re-exported from this shared file):
+ * only these. Track C owns the bodies in `shared/sync/encryption/codec.ts`, bound to the
+ * app's BroadcastChannel in `src/db/encryption/codec.ts` (they are NOT re-exported from this file):
  *   - `resetCodecState(): void`        — full cache clear (sign-out / account switch)
  *   - `invalidateKeyringCache(): void` — drop staged DEKs, keep the primary pointer
  */
@@ -530,7 +530,7 @@ export const deviceBindHkdfInfo = 'thunderbolt-device-bind-v1'
  * bind handshake — they were previously two independent copies of the same
  * three literals.
  *
- * Deliberately NOT reused from `src/crypto/primitives.ts`, which happens to use
+ * Deliberately NOT reused from `shared/sync/crypto/primitives.ts`, which happens to use
  * the same values for the keyring: that is a different protocol, and coupling
  * them would let a change made for the keyring silently alter this handshake.
  */

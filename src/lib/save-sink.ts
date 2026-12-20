@@ -22,7 +22,7 @@
  */
 
 import { BaseDirectory } from '@tauri-apps/api/path'
-import { uint8ArrayToBase64 } from '@/crypto/primitives'
+import { uint8ArrayToBase64 } from '@/crypto'
 import { createInDocuments, loadTauriNative, notifyMobileSave, saveBlobViaBrowser, toSaveError } from './download'
 import { isTauri, type getPlatform } from './platform'
 import { safeFileNameString } from './safe-file-name'

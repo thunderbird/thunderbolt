@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'react'
 import { HttpError, isFetchNetworkError } from '@/lib/http'
-import { DeviceApprovalError } from '@/crypto/errors'
+import { DeviceApprovalError } from '@shared/sync/crypto/errors'
 import { EncryptionOperationCancelledError } from '@/crypto/key-storage-lifetime'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
 

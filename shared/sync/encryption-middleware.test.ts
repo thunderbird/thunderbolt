@@ -3,9 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
-import type { SyncDataBucket } from '../sync-transform'
-import type { EncryptionCodec, EncryptionContext } from '@/db/encryption/codec'
-import { createEncryptionMiddleware } from './EncryptionMiddleware'
+import type { SyncDataBucket } from './sync-transform'
+import type { EncryptionCodec, EncryptionContext } from '../e2ee-types'
+import { createEncryptionMiddleware } from './encryption-middleware'
 
 type SyncEntry = SyncDataBucket['data'][number]
 
@@ -27,10 +27,7 @@ const fakeCodec: EncryptionCodec = {
 // Disarmed gate injected explicitly wherever a test uses PLAINTEXT fixtures.
 // bun runs all test files in one process, so any earlier file that staged an AK
 // (e.g. codec.test.ts via fake-indexeddb) would arm the real gate here and
-// quarantine those fixtures, turning the tests order-dependent. The context-
-// threading tests below may omit the argument and take the default: their
-// fixtures are already `__enc:`-prefixed, so the quarantine cannot fire either
-// way and the gate's state is irrelevant to what they assert.
+// quarantine those fixtures, turning the tests order-dependent.
 const encryptionMiddleware = createEncryptionMiddleware(fakeCodec, async () => false)
 
 afterEach(() => {
@@ -157,7 +154,7 @@ describe('encryptionMiddleware', () => {
 
     it('threads {table, column, rowId} from the OplogEntry into codec.decode for a v2 value', async () => {
       const calls: DecodeCall[] = []
-      const mw = createEncryptionMiddleware(makeSpyCodec(calls))
+      const mw = createEncryptionMiddleware(makeSpyCodec(calls), async () => false)
       const entry = makeCustomEntry({ data: JSON.stringify({ item: '__enc:v2:0:iv:ct' }) })
 
       const result = await mw.transform(makeBucket(entry))
@@ -168,7 +165,7 @@ describe('encryptionMiddleware', () => {
 
     it('passes context for a legacy v1 value (codec ignores it, decodes with no AAD)', async () => {
       const calls: DecodeCall[] = []
-      const mw = createEncryptionMiddleware(makeSpyCodec(calls))
+      const mw = createEncryptionMiddleware(makeSpyCodec(calls), async () => false)
       const entry = makeCustomEntry({
         object_type: 'skills',
         object_id: 'sk-1',
@@ -183,7 +180,7 @@ describe('encryptionMiddleware', () => {
 
     it('leaves a value under an unknown key_id unchanged when the codec fails open', async () => {
       const calls: DecodeCall[] = []
-      const mw = createEncryptionMiddleware(makeSpyCodec(calls))
+      const mw = createEncryptionMiddleware(makeSpyCodec(calls), async () => false)
       const entry = makeCustomEntry({ data: JSON.stringify({ item: '__enc:v2:99:iv:ct' }) })
 
       const result = await mw.transform(makeBucket(entry))
@@ -194,7 +191,7 @@ describe('encryptionMiddleware', () => {
 
     it('omits context (undefined) when the entry lacks object_type/object_id', async () => {
       const calls: DecodeCall[] = []
-      const mw = createEncryptionMiddleware(makeSpyCodec(calls))
+      const mw = createEncryptionMiddleware(makeSpyCodec(calls), async () => false)
       // A v2 value with no rebuildable AAD fails open; a v1 value on the same entry still decodes.
       const entry = {
         op: 'PUT',
@@ -215,7 +212,7 @@ describe('encryptionMiddleware', () => {
     })
   })
 
-  describe('plaintext quarantine (THU-874)', () => {
+  describe('plaintext quarantine', () => {
     // Armed = the device holds an AK, injected explicitly — the counterpart of
     // the disarmed middleware above, so both gate states are pinned rather than
     // read from whatever keyring earlier test files left staged.

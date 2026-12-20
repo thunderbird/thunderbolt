@@ -35,7 +35,7 @@
  *     as `"v1"` fails the auth tag under any other label. This is the defense of
  *     record for a relabel that DOES reach the codec (e.g. sealed into an adopted
  *     envelope across a rotation), and it is witnessed at the unit level
- *     (`src/crypto/primitives.test.ts` "refuses to unwrap a blob under a
+ *     (`shared/sync/crypto/primitives.test.ts` "refuses to unwrap a blob under a
  *     different key_id"). Under THU-890 this metadata vector no longer reaches
  *     it, so the e2e assertion below is the 890 closure, not the AAD refusal.
  *
@@ -79,7 +79,7 @@ import {
   runSeamlessMigration,
   seedV1Account,
 } from '../helpers'
-import { parseWireValue } from '../../../src/db/encryption/wire-format'
+import { parseWireValue } from '../../../shared/sync/encryption/wire-format'
 import { initialKeyId, legacyKeyId } from '../../../shared/e2ee-types'
 
 /** Read the client's persisted primary key_id straight from IndexedDB. */

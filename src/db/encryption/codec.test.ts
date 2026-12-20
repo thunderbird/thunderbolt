@@ -18,7 +18,7 @@ import {
   wrapDEK,
 } from '@/crypto'
 import { encodeAAD, encPrefix, encV2Prefix, legacyKeyId, type KeyId } from '@shared/e2ee-types'
-import { formatWireValue, isV2EncryptedValue, parseWireValue } from './wire-format'
+import { formatWireValue, isV2EncryptedValue, parseWireValue } from '@shared/sync/encryption/wire-format'
 import {
   codec,
   dropCachedPrimary,

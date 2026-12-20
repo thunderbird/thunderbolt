@@ -80,8 +80,8 @@ import {
   generateMlKemKeyPair,
   unwrapAK,
   unwrapDEK,
-} from '../../../src/crypto/primitives'
-import { parseWireValue } from '../../../src/db/encryption/wire-format'
+} from '../../../shared/sync/crypto/primitives'
+import { parseWireValue } from '../../../shared/sync/encryption/wire-format'
 import { encodeAAD } from '../../../shared/e2ee-types'
 
 /** The planted device's own keypairs — the private halves never leave this process. */

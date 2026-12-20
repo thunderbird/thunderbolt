@@ -32,9 +32,9 @@ Backend: primary keys and one `user_id` index per table. No composite foreign ke
 
 ### Adding a New Synced Table
 
-1. Create the table in both [src/db/tables.ts](../../../src/db/tables.ts) (SQLite) and [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts) (PostgreSQL), with `user_id`.
+1. Create the table in both [shared/sync/tables.ts](../../../shared/sync/tables.ts) (SQLite) and [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts) (PostgreSQL), with `user_id`.
 2. Backend schema: add only `index('idx_[table]_user_id').on(table.userId)` ([why](#indexes-and-foreign-keys)).
-3. Register in [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) (`drizzleSchema`).
+3. Register in [shared/sync/powersync-schema.ts](../../../shared/sync/powersync-schema.ts) (`drizzleSchema`).
 4. Add the name and query keys to `powersyncTableNames` and `powersyncTableToQueryKeys` in [shared/powersync-tables.ts](../../../shared/powersync-tables.ts). The query-key entry only satisfies the map's type; reactivity comes from PowerSync.
 5. Update **all three** sync configs so local, preview, prod, and enterprise-k8s stay in parity:
 
@@ -56,7 +56,7 @@ Two PRs, to avoid sync rule mismatches.
 
 **PR 1: backend schema, migration and sync rules** (steps 2 and 4-6, plus the `backend/src/db/powersync-schema.ts` half of step 1). Merge, then run the migration. `.github/workflows/images-publish.yml` rebuilds `thunderbolt-powersync` with the new rules baked in. **Roll `beta-powersync` to the new tag first** and check that sync works on beta, then **roll the Render `powersync` service to the new tag** (dashboard > Manual Deploy > Deploy latest reference) before merging PR 2; preview stacks pick it up on their next Pulumi apply.
 
-**PR 2: frontend** (`src/db/tables.ts`, step 3, plus DAL, defaults, reconciliation, UI). Merge only after PR 1's image is live. Frontend-first fails silently: the table works locally but never replicates.
+**PR 2: frontend** (`shared/sync/tables.ts`, step 3, plus DAL, defaults, reconciliation, UI). Merge only after PR 1's image is live. Frontend-first fails silently: the table works locally but never replicates.
 
 Provider connections are an explicitly approved exception to the two-PR procedure: schema, sync rules, and frontend ship together in PR #1511, with brief rollout downtime accepted. Apply backend migration `0043_provider-connections`, then deploy the PowerSync configuration before releasing the new frontend. Deployments updating these services together can temporarily fail connection sync until both backend and PowerSync are ready. Existing model rows retain a null connection reference until the frontend migrates them. Future synced tables still follow the two-PR procedure above.
 
@@ -68,7 +68,7 @@ Every stream query is `SELECT *`, so no sync-config edit is needed, but the colu
 
 Reverse of the add flow, plus one easily missed rule: **move the name from `powersyncTableNames` to `legacyPowerSyncTableNames` in [shared/powersync-tables.ts](../../../shared/powersync-tables.ts) rather than deleting it, and never re-add it.** `backend/src/dal/powersync.ts` builds `legacyTables` from that list so `applyOperation` accepts-and-ignores its upload ops. Without the entry, `PUT /powersync/upload` answers **400** `UPLOAD_OPERATION_FAILED` and PowerSync retries forever, permanently wedging the CRUD queue of any device that queued a write before the drop so it uploads nothing else.
 
-Then drop its line from all three sync-rule configs and remove it from `src/db/tables.ts` and `src/db/powersync/schema.ts`. Dropping the Postgres table is a separate retention question.
+Then drop its line from all three sync-rule configs and remove it from `shared/sync/tables.ts` and `shared/sync/powersync-schema.ts`. Dropping the Postgres table is a separate retention question.
 
 On the legacy list today: `modes` (THU-739) and `project_files`, which never reached production but ran long enough on preview stacks and local branches to leave queued writes behind.
 
@@ -114,7 +114,7 @@ The local `config/config.yaml` uses HS256 with the same secret (base64) and kid,
 
 ### Devices Table
 
-Defined in [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts), mirrored in [src/db/tables.ts](../../../src/db/tables.ts) with booleans as SQLite integers and without `app_version` (server-written for operators, never read back).
+Defined in [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersync-schema.ts), mirrored in [shared/sync/tables.ts](../../../shared/sync/tables.ts) with booleans as SQLite integers and without `app_version` (server-written for operators, never read back).
 
 | Column                           | Meaning                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------- |

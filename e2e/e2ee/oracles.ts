@@ -224,7 +224,7 @@ export type UnencryptedValue = EncryptedColumn & {
  * `__enc:v2:` followed by anything at all would pass that, so the oracle would
  * certify a cell as encrypted on the strength of a prefix the server itself
  * chose. The grammar is re-stated here rather than imported from
- * `src/db/encryption/wire-format.ts` on purpose — an oracle that reuses the
+ * `shared/sync/encryption/wire-format.ts` on purpose — an oracle that reuses the
  * parser it is auditing goes blind in exactly the ways that parser does.
  *
  * v2: `__enc:v2:<key_id>:<iv>:<ct>` — key_id in the mintable grammar or the

@@ -3,17 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, mock } from 'bun:test'
+import { beforeEach, describe, expect, it } from 'bun:test'
 import { clearAllKeys, generateAK, mintDEK, storeAK, storeDEK, storePrimaryKeyId } from '@/crypto'
-
-// Re-provide the real config module to override leaked mocks from other test
-// files (bun's mock.module leaks across files and can replace encryptedColumnsMap).
-const realConfig = await import('./config')
-mock.module('@/db/encryption/config', () => ({ ...realConfig }))
-
-const { codec, resetCodecState } = await import('./codec')
-const { encodeForUpload } = await import('./upload-encoder')
-const { isV2EncryptedValue } = await import('./wire-format')
+import { encodeForUpload } from '@shared/sync/encryption/upload-encoder'
+import { isV2EncryptedValue } from '@shared/sync/encryption/wire-format'
+import { codec, resetCodecState } from './codec'
 
 const deleteDatabase = (): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -48,7 +42,7 @@ describe('encodeForUpload', () => {
       data: { item: 'Buy groceries', order: 1, is_complete: 0 },
     }
 
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     const encoded = result.data?.item as string
     expect(isV2EncryptedValue(encoded)).toBe(true)
     expect(result.data?.order).toBe(1)
@@ -63,7 +57,7 @@ describe('encodeForUpload', () => {
 
   it('encodes exactly once per op — one decode returns the original plaintext', async () => {
     const op = { op: 'PUT' as const, type: 'tasks', id: 'row-1', data: { item: 'plain' } }
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     const decodedOnce = await codec.decode(result.data?.item as string, {
       table: 'tasks',
       column: 'item',
@@ -79,7 +73,7 @@ describe('encodeForUpload', () => {
       id: 'memory_content',
       data: { value: '# Me\nPrefers TypeScript.' },
     }
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     const encrypted = result.data?.value as string
     expect(isV2EncryptedValue(encrypted)).toBe(true)
     expect(await codec.decode(encrypted, { table: 'settings', column: 'value', rowId: 'memory_content' })).toBe(
@@ -92,7 +86,7 @@ describe('encodeForUpload', () => {
 
   it('encrypts encrypted columns for PATCH operations', async () => {
     const op = { op: 'PATCH' as const, type: 'tasks', id: 'row-1', data: { item: 'Updated task' } }
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     expect(isV2EncryptedValue(result.data?.item as string)).toBe(true)
   })
 
@@ -104,7 +98,7 @@ describe('encodeForUpload', () => {
       data: { content: 'Hello', parts: '[{"type":"text"}]', chat_thread_id: 'thread-1' },
     }
 
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     expect(isV2EncryptedValue(result.data?.content as string)).toBe(true)
     expect(isV2EncryptedValue(result.data?.parts as string)).toBe(true)
     expect(result.data?.chat_thread_id).toBe('thread-1')
@@ -118,14 +112,14 @@ describe('encodeForUpload', () => {
       data: { item: null, order: 5 },
     }
 
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     expect(result.data?.item).toBeNull()
     expect(result.data?.order).toBe(5)
   })
 
   it('skips configured columns absent from the payload', async () => {
     const op = { op: 'PATCH' as const, type: 'tasks', id: 'row-1', data: { order: 2 } }
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     expect(result.data).toEqual({ order: 2 })
   })
 
@@ -137,7 +131,7 @@ describe('encodeForUpload', () => {
       data: { name: 'Private work', url: 'https://private.example/v1', provider: 'custom' },
       ifAbsent: true,
     }
-    const encoded = await encodeForUpload(operation)
+    const encoded = await encodeForUpload(operation, codec)
     expect(encoded.ifAbsent).toBe(true)
     expect(encoded.data?.provider).toBe('custom')
     for (const column of ['name', 'url'] as const) {
@@ -158,7 +152,7 @@ describe('encodeForUpload', () => {
       data: { provider_connection_id: 'legacy-model:legacy' },
       ifProviderConnectionUnset: { provider: 'otari' },
     }
-    const encoded = await encodeForUpload(operation)
+    const encoded = await encodeForUpload(operation, codec)
     expect(encoded.ifProviderConnectionUnset).toEqual({ provider: 'otari' })
     const value = encoded.data?.provider_connection_id as string
     expect(isV2EncryptedValue(value)).toBe(true)
@@ -169,12 +163,12 @@ describe('encodeForUpload', () => {
 
   it('passes through DELETE operations', async () => {
     const op = { op: 'DELETE' as const, type: 'tasks', id: 'row-1' }
-    expect(await encodeForUpload(op)).toEqual(op)
+    expect(await encodeForUpload(op, codec)).toEqual(op)
   })
 
   it('passes through unconfigured tables', async () => {
     const op = { op: 'PUT' as const, type: 'unknown_table', id: 'row-1', data: { foo: 'bar' } }
-    const result = await encodeForUpload(op)
+    const result = await encodeForUpload(op, codec)
     expect(result.data?.foo).toBe('bar')
   })
 })

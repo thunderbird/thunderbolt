@@ -150,7 +150,7 @@ include/exclude on any future table.
 
 | Concern                                              | File                                                                                                       |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Tables (frontend / backend)                          | `src/db/tables.ts`, `backend/src/db/powersync-schema.ts`                                                   |
+| Tables (frontend / backend)                          | `shared/sync/tables.ts`, `backend/src/db/powersync-schema.ts`                                                   |
 | Encrypted columns                                    | `src/db/encryption/config.ts`                                                                              |
 | Data access + live hooks                             | `src/dal/projects.ts`                                                                                      |
 | Prompt section                                       | `src/projects/project-prompt.ts`                                                                           |

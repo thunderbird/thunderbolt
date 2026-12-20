@@ -8,7 +8,7 @@ import type { Index } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import * as tablesModule from './tables'
-import { AppSchema } from './powersync/schema'
+import { AppSchema } from '@shared/sync/powersync-schema'
 
 const tables = Object.values(tablesModule) as SQLiteTable[]
 

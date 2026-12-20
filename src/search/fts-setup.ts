@@ -8,7 +8,7 @@ import type { CommonPowerSyncDatabase } from '@powersync/web'
 // is pulled into the entry bundle via `use-app-initialization`, the barrel
 // import would drag the whole PowerSync SDK eager and defeat the dynamic import
 // in `src/db/database.ts`.
-import { AppSchema } from '@/db/powersync/schema'
+import { AppSchema } from '@shared/sync/powersync-schema'
 import type { SearchEntityConfig } from './registry'
 import { searchEntities, searchIndexVersion } from './registry'
 import type { SearchEntityType } from './types'

@@ -5,7 +5,7 @@
 import { Database, type SQLQueryBindings } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 import { LockContext, type RawQueryResult, type SqliteRecord, type Transaction } from '@powersync/common'
-import { AppSchema } from '@/db/powersync/schema'
+import { AppSchema } from '@shared/sync/powersync-schema'
 import type { SearchEntityConfig } from './registry'
 import { buildBackfillSql, buildCreateSql, buildDropSql, buildTriggerSql, createSearchIndex } from './fts-setup'
 import { searchEntities, searchIndexVersion } from './registry'

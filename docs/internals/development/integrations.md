@@ -62,12 +62,12 @@ explains the limit instead of inventing content.
 ## Where the credentials live
 
 OAuth tokens go to `integrations_secrets`, one row per provider
-([`src/db/tables.ts:150`](../../../src/db/tables.ts)): a JSON blob (`access_token`, `refresh_token`,
+([`shared/sync/tables.ts:200`](../../../shared/sync/tables.ts)): a JSON blob (`access_token`, `refresh_token`,
 `expires_at`, and a `profile` used only to show which account is connected) plus an `enabled` flag.
 Primary key is the provider name: Drizzle field `provider`, column `id` (what raw SQL needs).
 
 The table is registered `localOnly: true`
-([`src/db/powersync/schema.ts:34`](../../../src/db/powersync/schema.ts)):
+([`shared/sync/powersync-schema.ts:39`](../../../shared/sync/powersync-schema.ts)):
 
 - **It never syncs.** Connecting Microsoft on the laptop does not connect it on the phone; each device
   consents separately. Hence no entry in `encryptedColumnsMap`

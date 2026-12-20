@@ -80,9 +80,9 @@ no packages, so `eslint.config.js` and `backend/eslint.config.js` each resolve p
 only when their path filters match. The shared paths in the
 [`cli` filter](../../../.github/workflows/ci.yml) are:
 
-| In the `cli` filter                                                                                                                                                                  | Imported by the CLI but unlisted                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `shared/agent-core/**`, `shared/sync/**`, `shared/e2ee-types.ts`, `shared/reasoning-effort*.ts`, `shared/cli-device-id.ts`, `shared/defaults/models.ts`, `shared/inference-usage.ts` | `shared/agent-tool-permissions.ts`, `shared/ip-classification.ts`, `shared/iroh.ts`, `shared/lib/is-record.ts` |
+| In the `cli` filter                                                                                                                                                                                                                                                                                                                                                                            | Imported by the CLI but unlisted                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `shared/agent-core/**`, `shared/sync/**`, `shared/e2ee-types.ts`, `shared/reasoning-effort*.ts`, `shared/cli-device-id.ts`, `shared/defaults/models.ts`, `shared/inference-usage.ts`, and the roots `shared/sync/tables.ts` imports (`acp-types`, `admin-api`, `identity-provider-vendor`, `org-agents`, `org-connections`, `org-policies`, `org-resources`, `org-skills`, `powersync-tables`) | `shared/agent-tool-permissions.ts`, `shared/ip-classification.ts`, `shared/iroh.ts`, `shared/lib/is-record.ts` |
 
 Change an unlisted module and the CLI's typecheck, 5× test run, and binary build never run. Add the path in the same
 PR.
@@ -97,7 +97,7 @@ Three modules restate a definition canonical elsewhere; none rely on a comment t
 - **`SharedModel` in `shared/defaults/models.ts`** restates the model shape without `apiKey`; `src/types.ts:145`
   asserts it is assignable to `Omit<Model, 'apiKey'>`, so a new required field on `Model` fails the frontend typecheck.
   The key is omitted because the DAL `LEFT JOIN`s it in from `models_secrets`, a `localOnly` table
-  (`src/db/powersync/schema.ts:30-33`) that never syncs.
+  (`shared/sync/powersync-schema.ts:35-38`) that never syncs.
 - **`shared/powersync-tables.ts`** names the synced tables; `backend/src/dal/powersync.ts:17-18` derives the upload
   validator and the accept-and-ignore legacy set from it. Adding or retiring a table:
   [powersync-account-devices.md](powersync-account-devices.md).
@@ -107,11 +107,11 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 
 ## `shared/sync` is the other exception
 
-The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, with more of
-the sync path moving in behind them. It imports `@noble/post-quantum` at runtime and resolves it from the root install,
-which `ci.yml` (the `cli` job) and `cli-release.yml` already install. `drizzle-orm`, `bson` and
-`@powersync/drizzle-driver` join it as the table schema and codec move in, and all four are pinned only by the root
-lockfile (`bun.lock`), not by `cli/bun.lock`.
+The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, and the Drizzle
+table definitions (`tables.ts`) and PowerSync schema (`powersync-schema.ts`), with more of the sync path moving in
+behind them. It imports `@noble/post-quantum`, `drizzle-orm` and `@powersync/drizzle-driver` at runtime and resolves
+them from the root install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. `bson` joins them as
+the codec moves in, and all four are pinned only by the root lockfile (`bun.lock`), not by `cli/bun.lock`.
 
 - **Relative imports only.** No `@/` and no `@shared/`: the CLI has no `paths` mapping.
 - **No DOM-only types.** `primitives.ts` declares a local `Bytes` type where the DOM lib would give `BufferSource`,
@@ -119,7 +119,12 @@ lockfile (`bun.lock`), not by `cli/bun.lock`.
 - **Security review lane.** `shared/sync/` is in `SECURITY_PATH_MATCHERS`
   (`.github/scripts/review-orchestrator.mjs`), like the `src/crypto/` code it replaced.
 - **The app re-exports it.** `src/crypto/index.ts` re-exports the primitives and errors, and app code imports them
-  from `@/crypto` or `@shared/sync/crypto/...`.
+  from `@/crypto` or `@shared/sync/crypto/...`. `src/db/tables.ts` re-exports `tables.ts`, so `@/db/tables` importers
+  are unchanged.
+- **App-only column types arrive by declaration merging.** `chat_messages.cache` and `.metadata` are typed from app
+  code (`WidgetCacheData`, `UIMessageMetadata`) that must not enter `shared/`. `tables.ts` declares an empty
+  `ChatMessageJsonTypes` interface, and `src/db/tables.ts` fills it in with a `declare module` block. A consumer that
+  does not augment it, such as the CLI, sees `Record<string, unknown>`.
 
 ## `shared/agent-core` is the exception
 

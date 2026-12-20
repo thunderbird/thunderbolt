@@ -106,7 +106,7 @@ On the device, [`useOrgResourcesSync`](../../../src/org/use-org-resources-sync.t
 on focus, on reconnect and every 5 minutes, for whoever is signed in.
 [`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces four local-only tables in
 one transaction: `org_policies`, `org_mcp_servers`,
-`org_skills` and `org_agents` (`localOnlyTables` in `src/db/powersync/schema.ts`).
+`org_skills` and `org_agents` (`localOnlyTables` in `shared/sync/powersync-schema.ts`).
 
 - A 401 empties them; any other failure keeps the cached rows.
 - The abort signal is checked after the reply and again inside the transaction, so a late reply for

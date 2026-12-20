@@ -14,13 +14,13 @@ Tables holding seeded default data use composite primary keys `(id, user_id)` or
 | prompts        | `(id, user_id)`  | Historical: default automations were seeded here until skills superseded them in THU-547, and `reconcileDefaults()` no longer touches `prompts`. The key stays for rows written before that. |
 | agents         | `(id, user_id)`  | Nothing is seeded (user-created ACP agents, no `default_hash` column). The key follows the convention of the tables around it.                                                               |
 
-In `settings` the key column is physically named `id` "for PowerSync compatibility" and is only accessed as `key` in Drizzle (`backend/src/db/powersync-schema.ts:32`, `src/db/tables.ts:13`). The `(key, user_id)` notation used here follows the Drizzle keys; the constraint on disk is on `(id, user_id)`.
+In `settings` the key column is physically named `id` "for PowerSync compatibility" and is only accessed as `key` in Drizzle (`backend/src/db/powersync-schema.ts:32`, `shared/sync/tables.ts:25`). The `(key, user_id)` notation used here follows the Drizzle keys; the constraint on disk is on `(id, user_id)`.
 
 ## Tables with Single Primary Key
 
 User-created data keeps a single `id` primary key, since each row already has a globally unique ID: chat_threads, chat_messages, triggers, devices, projects.
 
-Local-only client tables never reach this schema at all: `provider_connection_secrets`, `mcp_servers`, `mcp_secrets`, `models_secrets`, `integrations_secrets`, `agents_system`, `agents_secrets` and the four `org_*` tables are declared in `localOnlyTables` (`src/db/powersync/schema.ts`) and have no backend counterpart.
+Local-only client tables never reach this schema at all: `provider_connection_secrets`, `mcp_servers`, `mcp_secrets`, `models_secrets`, `integrations_secrets`, `agents_system`, `agents_secrets` and the four `org_*` tables are declared in `localOnlyTables` (`shared/sync/powersync-schema.ts`) and have no backend counterpart.
 
 The authoritative lists are `powersyncTableNames` (`shared/powersync-tables.ts`) and the `powersyncPkColumn` / `powersyncConflictTarget` maps (`backend/src/db/powersync-schema.ts`). Both maps are typed as `Record<PowerSyncTableName, …>`, so a table missing from either is a compile error. A table dropped from the synced schema moves to `legacyPowerSyncTableNames` (`modes`, `project_files`) rather than disappearing; see [Removing a Synced Table](powersync-account-devices.md#removing-a-synced-table) for why that entry can never be taken back off the list.
 

@@ -105,7 +105,7 @@ The local SQLite file is already single-user: PowerSync syncs down only rows the
 
 ## How the included table list is derived
 
-The exporter walks the same name → Drizzle table map PowerSync uses (`syncedTables` + `localOnlyTables` in [`src/db/powersync/schema.ts`](../../../src/db/powersync/schema.ts)) minus the `excludedFromExport` set in [`src/dal/table-specs.ts`](../../../src/dal/table-specs.ts). A new schema table is opted in automatically, so the export test pins an explicit allowlist: the next PR must confirm it belongs in the backup or add it to `excludedFromExport` (and this doc).
+The exporter walks the same name → Drizzle table map PowerSync uses (`syncedTables` + `localOnlyTables` in [`shared/sync/powersync-schema.ts`](../../../shared/sync/powersync-schema.ts)) minus the `excludedFromExport` set in [`src/dal/table-specs.ts`](../../../src/dal/table-specs.ts). A new schema table is opted in automatically, so the export test pins an explicit allowlist: the next PR must confirm it belongs in the backup or add it to `excludedFromExport` (and this doc).
 
 ## Included tables
 

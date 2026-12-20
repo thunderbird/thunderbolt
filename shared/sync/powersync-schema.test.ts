@@ -3,10 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { powersyncTableNames } from '@shared/powersync-tables'
-import { AppSchema, drizzleSchema } from './schema'
+import { powersyncTableNames } from '../powersync-tables'
+import { AppSchema, drizzleSchema } from './powersync-schema'
 import { getTableColumns } from 'drizzle-orm'
-import { modelsTable, providerConnectionsTable } from '@/db/tables'
+import { modelsTable, providerConnectionsTable } from './tables'
 
 /**
  * MCP server config and its credentials are per-device local-only: syncing the server

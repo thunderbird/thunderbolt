@@ -155,7 +155,8 @@ describe('inference usage ledger', () => {
       const powerSyncFiles = [
         'backend/src/db/powersync-schema.ts',
         'shared/powersync-tables.ts',
-        'src/db/powersync/schema.ts',
+        'shared/sync/powersync-schema.ts',
+        'shared/sync/tables.ts',
         'src/db/tables.ts',
         'src/db/schema.ts',
         'powersync-service/config/config.yaml',

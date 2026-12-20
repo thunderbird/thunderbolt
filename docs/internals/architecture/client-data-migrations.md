@@ -10,7 +10,7 @@ Client data migrations are TypeScript functions in [src/lib/data-migrations/](..
 | Changes    | The _shape_ of the database                                         | The _content_ of rows                                     |
 | Gotcha     | `_journal.json` (see "Backend migrations checklist" in `AGENTS.md`) | No ledger; see [the four rules](#the-contract-four-rules) |
 
-The local SQLite schema has no migration system. PowerSync creates the tables from `AppSchema` ([src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts)) at startup, and [src/db/apply-schema.ts](../../../src/db/apply-schema.ts) does the equivalent for tests. Adding a column is free on the client; reshaping existing rows is not.
+The local SQLite schema has no migration system. PowerSync creates the tables from `AppSchema` ([shared/sync/powersync-schema.ts](../../../shared/sync/powersync-schema.ts)) at startup, and [src/db/apply-schema.ts](../../../src/db/apply-schema.ts) does the equivalent for tests. Adding a column is free on the client; reshaping existing rows is not.
 
 ## The migrations that exist today
 

@@ -167,6 +167,9 @@ describe('unified page lifecycle and capabilities', () => {
     expect(act).not.toHaveBeenCalled()
     expect(createPageTools({ allowInput: false }).page_action).toBeUndefined()
   })
+  it('registers page_action by default, so mobile pages that advertise synthetic input can be driven', () => {
+    expect(createPageTools().page_action).toBeDefined()
+  })
   it('waits for native presentation before dispatching a snapshot or action', async () => {
     const ready = Promise.withResolvers<void>()
     const entered = Promise.withResolvers<void>()

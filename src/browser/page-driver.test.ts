@@ -12,6 +12,7 @@ const source = readFileSync(new URL('./page-driver.js', import.meta.url), 'utf8'
 type Driver = {
   snapshot: () => Omit<PageSnapshot, 'pageId' | 'sessionId' | 'capabilities'>
   prepare: (action: PageAction) => { x: number; y: number }
+  act: (action: PageAction, focus?: (element: Element | null) => void) => true
   cursor: (x: number, y: number, click?: boolean) => void
   setPicker: (enabled: boolean, requestId: string) => boolean
   takePick: (requestId: string) => (BrowserElementSelection & { requestId: string }) | { cancelled: true } | null
@@ -359,9 +360,240 @@ describe('native browser page driver', () => {
 
   it('installs no remote IPC, generic evaluator, or native credentials in the page', () => {
     const { driver, window } = page()
-    expect(Object.keys(driver).sort()).toEqual(['cursor', 'prepare', 'setPicker', 'snapshot', 'takePick'])
+    expect(Object.keys(driver).sort()).toEqual(['act', 'cursor', 'prepare', 'setPicker', 'snapshot', 'takePick'])
     expect(Reflect.get(window, '__TAURI__')).toBeUndefined()
     expect(Reflect.get(window, '__TAURI_INTERNALS__')).toBeUndefined()
     expect(source).not.toMatch(/(?:api[_-]?key|authorization|Bearer |invoke\()/i)
+  })
+
+  describe('synthetic input', () => {
+    const events = (target: PageElement, names: string[]) => {
+      const seen: string[] = []
+      for (const name of names) {
+        target.addEventListener(name, () => seen.push(name))
+      }
+      return seen
+    }
+
+    it('presses a referenced control with the full pointer, mouse and click sequence at its center', () => {
+      const { driver, window } = page('<a href="#next" id="link">Next</a>')
+      const link = window.document.getElementById('link')!
+      window.document.elementFromPoint = () => link
+      const seen = events(link, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+      let point: { clientX: number; clientY: number } | undefined
+      link.addEventListener('click', (event) => {
+        point = event as unknown as typeof point
+      })
+      driver.act({ type: 'click', ref: driver.snapshot().elements[0].ref })
+      expect(seen).toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+      expect(point).toMatchObject({ clientX: 80, clientY: 50 })
+      expect(window.location.hash).toBe('#next')
+    })
+
+    it('clicks a viewport point, focuses the field under it, and refuses a right click', () => {
+      const { driver, window } = page('<input aria-label="Name">')
+      const input = window.document.querySelector('input')!
+      driver.act({ type: 'click', x: 40, y: 40 })
+      expect(window.document.activeElement).toBe(input)
+      expect(() => driver.act({ type: 'click', x: 40, y: 40, button: 'right' })).toThrow('Context-menu')
+    })
+
+    it('does not click a control that is covered or already stale', () => {
+      const { driver, window } = page('<button>Pay</button>')
+      const ref = driver.snapshot().elements[0].ref
+      const clicked = mock(() => {})
+      window.document.querySelector('button')!.addEventListener('click', clicked)
+      window.document.elementFromPoint = () => window.document.body
+      expect(() => driver.act({ type: 'click', ref })).toThrow('covered')
+      window.document.querySelector('button')!.remove()
+      expect(() => driver.act({ type: 'click', ref })).toThrow('Stale element reference')
+      expect(clicked).not.toHaveBeenCalled()
+    })
+
+    it('types through the prototype value setter so a framework tracking the instance value sees the change', () => {
+      const { driver, window } = page('<input aria-label="Name" value="Tay">')
+      const input = window.document.querySelector('input')!
+      // React replaces the instance `value` property to track changes; assigning through it would hide the edit.
+      let tracked = input.value
+      Object.defineProperty(input, 'value', {
+        configurable: true,
+        get: () => Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.get!.call(input),
+        set: (value: string) => {
+          tracked = value
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        },
+      })
+      const seen: { type: string; value: string; tracked: string }[] = []
+      for (const type of ['input', 'change']) {
+        input.addEventListener(type, () => seen.push({ type, value: input.value, tracked }))
+      }
+      const ref = driver.snapshot().elements[0].ref
+      input.setSelectionRange(3, 3)
+      driver.act({ type: 'type', text: 'lor', ref })
+      expect(input.value).toBe('Taylor')
+      expect(seen).toEqual([
+        { type: 'input', value: 'Taylor', tracked: 'Tay' },
+        { type: 'change', value: 'Taylor', tracked: 'Tay' },
+      ])
+    })
+
+    it('replaces the whole value when clearing and rejects typing into a non-text target', () => {
+      const { driver, window } = page('<input aria-label="Name" value="old"><button>Save</button>')
+      const [name, save] = driver.snapshot().elements
+      driver.act({ type: 'type', text: 'new', ref: name.ref, clear: true })
+      expect(window.document.querySelector('input')!.value).toBe('new')
+      expect(() => driver.act({ type: 'type', text: 'x', ref: save.ref })).toThrow('Focus an editable element')
+    })
+
+    it('lets the page cancel typing', () => {
+      const { driver, window } = page('<input aria-label="Name">')
+      window.document.querySelector('input')!.addEventListener('beforeinput', (event) => event.preventDefault())
+      expect(() => driver.act({ type: 'type', text: 'x', ref: driver.snapshot().elements[0].ref })).toThrow(
+        'rejected the input',
+      )
+    })
+
+    it('submits the form on Enter in a field and activates a focused button', () => {
+      const { driver, window } = page('<form><input aria-label="Query"><button type="submit">Go</button></form>')
+      const form = window.document.querySelector('form')!
+      const input = window.document.querySelector('input')!
+      form.requestSubmit = mock(() => {})
+      const clicked = mock((event: { preventDefault: () => void }) => event.preventDefault())
+      const button = window.document.querySelector('button')!
+      button.addEventListener('click', clicked)
+      driver.act({ type: 'type', text: 'q', ref: driver.snapshot().elements[0].ref })
+      // Implicit submission goes through the default button so its click handler and value take part.
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(clicked).toHaveBeenCalledTimes(1)
+      expect(form.requestSubmit).not.toHaveBeenCalled()
+      button.focus()
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(clicked).toHaveBeenCalledTimes(2)
+      expect(input.value).toBe('q')
+    })
+
+    it('submits a form with no submit button directly, and not through a disabled one', () => {
+      const { driver, window } = page('<form><input aria-label="Query"></form>')
+      const form = window.document.querySelector('form')!
+      form.requestSubmit = mock(() => {})
+      window.document.querySelector('input')!.focus()
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(form.requestSubmit).toHaveBeenCalledTimes(1)
+      const disabled = page('<form><input aria-label="Query"><button type="submit" disabled>Go</button></form>')
+      const other = disabled.window.document.querySelector('form')!
+      other.requestSubmit = mock(() => {})
+      disabled.window.document.querySelector('input')!.focus()
+      disabled.driver.act({ type: 'key', key: 'Enter' })
+      expect(other.requestSubmit).not.toHaveBeenCalled()
+    })
+
+    it('leaves the value alone for empty typing and for delete keys in a read-only field', () => {
+      const { driver, window } = page('<input aria-label="A" value="abc"><input aria-label="B" value="xyz" readonly>')
+      const [first, second] = Array.from(window.document.querySelectorAll('input'))
+      first.focus()
+      first.setSelectionRange(1, 1)
+      driver.act({ type: 'type', text: '' })
+      expect(first.value).toBe('abc')
+      second.focus()
+      second.setSelectionRange(3, 3)
+      driver.act({ type: 'key', key: 'Backspace' })
+      expect(second.value).toBe('xyz')
+    })
+
+    it('toggles a focused checkbox with Space instead of treating it as editable', () => {
+      const { driver, window } = page('<input type="checkbox" aria-label="Agree">')
+      const box = window.document.querySelector('input')!
+      box.focus()
+      driver.act({ type: 'key', key: ' ' })
+      expect(box.checked).toBe(true)
+    })
+
+    it('keeps focus when the page cancels mousedown, and clears tracked focus on a blank click', () => {
+      const { driver, window } = page('<input aria-label="Name"><button>Bold</button>')
+      const focus = mock(() => {})
+      const button = window.document.querySelector('button')!
+      button.addEventListener('mousedown', (event) => event.preventDefault())
+      window.document.elementFromPoint = () => button
+      driver.act({ type: 'click', x: 50, y: 50 }, focus)
+      expect(focus).not.toHaveBeenCalled()
+      window.document.elementFromPoint = () => window.document.body
+      driver.act({ type: 'click', x: 60, y: 60 }, focus)
+      expect(focus).toHaveBeenCalledWith(null)
+    })
+
+    it('skips key defaults when the page prevents keydown, and supports editing chords', () => {
+      const { driver, window } = page('<form><input aria-label="Query" value="abc"></form>')
+      const form = window.document.querySelector('form')!
+      const input = window.document.querySelector('input')!
+      form.requestSubmit = mock(() => {})
+      input.focus()
+      input.setSelectionRange(3, 3)
+      driver.act({ type: 'key', key: 'Backspace' })
+      expect(input.value).toBe('ab')
+      const stop = (event: { preventDefault: () => void }) => event.preventDefault()
+      input.addEventListener('keydown', stop)
+      driver.act({ type: 'key', key: 'Enter' })
+      expect(form.requestSubmit).not.toHaveBeenCalled()
+      input.removeEventListener('keydown', stop)
+      driver.act({ type: 'key', key: 'Control+a' })
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2])
+    })
+
+    it('scrolls the container under the point before falling back to the window', () => {
+      const { driver, window } = page('<div id="list"><p>row</p></div>')
+      const list = window.document.getElementById('list') as unknown as HTMLElement
+      Object.defineProperty(list, 'scrollHeight', { value: 900 })
+      Object.defineProperty(list, 'clientHeight', { value: 300 })
+      list.style.overflowY = 'auto'
+      const scrolled = mock(() => {})
+      list.scrollBy = scrolled
+      window.document.elementFromPoint = () => window.document.querySelector('p')
+      driver.act({ type: 'scroll', x: 50, y: 50, deltaY: 400 })
+      expect(scrolled).toHaveBeenCalledWith({ left: 0, top: 400, behavior: 'instant' })
+      window.scrollBy = mock(() => {}) as typeof window.scrollBy
+      window.document.elementFromPoint = () => window.document.body
+      driver.act({ type: 'scroll', deltaY: 100 })
+      expect(window.scrollBy).toHaveBeenCalledWith({ left: 0, top: 100, behavior: 'instant' })
+    })
+    it('does not let a horizontal carousel under the point swallow a vertical scroll', () => {
+      const { driver, window } = page('<div id="carousel"><p>card</p></div>')
+      const carousel = window.document.getElementById('carousel') as unknown as HTMLElement
+      Object.defineProperty(carousel, 'scrollWidth', { value: 2000 })
+      Object.defineProperty(carousel, 'clientWidth', { value: 400 })
+      Object.defineProperty(carousel, 'scrollHeight', { value: 100 })
+      Object.defineProperty(carousel, 'clientHeight', { value: 100 })
+      carousel.style.overflowX = 'auto'
+      const carouselScroll = mock(() => {})
+      carousel.scrollBy = carouselScroll
+      window.scrollBy = mock(() => {}) as typeof window.scrollBy
+      window.document.elementFromPoint = () => window.document.querySelector('p')
+      driver.act({ type: 'scroll', x: 50, y: 50, deltaY: 300 })
+      expect(carouselScroll).not.toHaveBeenCalled()
+      expect(window.scrollBy).toHaveBeenCalledWith({ left: 0, top: 300, behavior: 'instant' })
+      driver.act({ type: 'scroll', x: 50, y: 50, deltaX: 200, deltaY: 0 })
+      expect(carouselScroll).toHaveBeenCalledWith({ left: 200, top: 0, behavior: 'instant' })
+    })
+
+    it('scrolls the page for End and Page Down when nothing editable has focus', () => {
+      const { driver, window } = page('<p>text</p>')
+      Object.defineProperty(window.document.scrollingElement!, 'scrollHeight', { value: 5000 })
+      window.scrollBy = mock(() => {}) as typeof window.scrollBy
+      driver.act({ type: 'key', key: 'End' })
+      expect(window.scrollBy).toHaveBeenLastCalledWith({ left: 0, top: 5000, behavior: 'instant' })
+      driver.act({ type: 'key', key: 'PageDown' })
+      expect(window.scrollBy).toHaveBeenLastCalledWith({ left: 0, top: 540, behavior: 'instant' })
+    })
+
+    it('falls back to the plain scrollBy signature where WebKit rejects the instant behavior', () => {
+      const { driver, window } = page('<p>text</p>')
+      const scrollBy = mock((...args: unknown[]) => {
+        if (typeof args[0] === 'object') {
+          throw new TypeError('Invalid behavior')
+        }
+      })
+      window.scrollBy = scrollBy as unknown as typeof window.scrollBy
+      driver.act({ type: 'scroll', deltaY: 100 })
+      expect(scrollBy).toHaveBeenLastCalledWith(0, 100)
+    })
   })
 })

@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -32,9 +33,19 @@ struct Pages<R: Runtime> {
     marker: std::marker::PhantomData<fn() -> R>,
     epoch: AtomicU64,
     operations: Mutex<()>,
+    /// Bumped per page label when the user stops a turn, so an action still queued behind a stalled operation never runs.
+    act_generations: std::sync::Mutex<HashMap<String, u64>>,
 }
 
 impl<R: Runtime> Pages<R> {
+    fn act_generation(&self, label: &str) -> u64 {
+        let generations = self
+            .act_generations
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        generations.get(label).copied().unwrap_or(0)
+    }
+
     async fn native(&self, method: &str, args: Value) -> Result<Value, String> {
         #[cfg(mobile)]
         {
@@ -53,7 +64,17 @@ impl<R: Runtime> Pages<R> {
         }
     }
 
-    async fn call(&self, method: &str, mut args: Value) -> Result<Value, String> {
+    async fn call(&self, method: &str, args: Value) -> Result<Value, String> {
+        self.call_while(method, args, || true).await
+    }
+
+    /// Like `call`, but re-checks `still_wanted` once the operation lock is held, the last point before dispatch.
+    async fn call_while(
+        &self,
+        method: &str,
+        mut args: Value,
+        still_wanted: impl Fn() -> bool,
+    ) -> Result<Value, String> {
         let epoch = self.epoch.load(Ordering::SeqCst);
         // Hiding/closing a surface must never wait behind a stalled guest script.
         if matches!(method, "present" | "close") {
@@ -63,6 +84,9 @@ impl<R: Runtime> Pages<R> {
         let _operation = self.operations.lock().await;
         if epoch != self.epoch.load(Ordering::SeqCst) {
             return Err("The main page navigated; this operation was cancelled".into());
+        }
+        if !still_wanted() {
+            return Err("This operation was cancelled".into());
         }
         args["epoch"] = json!(epoch);
         self.native(method, args).await
@@ -84,11 +108,24 @@ impl<R: Runtime> Pages<R> {
     }
 
     async fn evaluate(&self, label: String, expression: String) -> Result<Value, String> {
+        self.evaluate_while(label, expression, || true).await
+    }
+
+    async fn evaluate_while(
+        &self,
+        label: String,
+        expression: String,
+        still_wanted: impl Fn() -> bool,
+    ) -> Result<Value, String> {
         let script = format!(
             "(()=>{{try{{{PAGE_DRIVER}\nreturn JSON.stringify({{ok:true,value:({expression})}});}}catch(error){{return JSON.stringify({{ok:false,error:String(error?.message ?? error)}});}}}})()"
         );
         let raw = self
-            .call("evaluate", json!({"label":label,"script":script}))
+            .call_while(
+                "evaluate",
+                json!({"label":label,"script":script}),
+                still_wanted,
+            )
             .await?;
         decode_observation(raw)
     }
@@ -309,6 +346,166 @@ async fn action<R: Runtime>(
         .await
 }
 
+/// An agent interaction. Every field is validated here, so the page only ever receives a bounded, structured value
+/// that the fixed driver interprets: no script text from the model or the page reaches the evaluator.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+enum PageAction {
+    Click {
+        #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        button: Option<PointerButton>,
+    },
+    Move {
+        #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+    },
+    Type {
+        text: String,
+        #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clear: Option<bool>,
+    },
+    Key {
+        key: String,
+    },
+    Scroll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(rename = "deltaX", default, skip_serializing_if = "Option::is_none")]
+        delta_x: Option<f64>,
+        #[serde(rename = "deltaY")]
+        delta_y: f64,
+    },
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum PointerButton {
+    Left,
+    Right,
+}
+
+const MAX_ACTION_TEXT_CHARS: usize = 20_000;
+const MAX_COORDINATE: f64 = 100_000.0;
+
+fn valid_point(x: Option<f64>, y: Option<f64>) -> Result<bool, String> {
+    let (Some(x), Some(y)) = (x, y) else {
+        if x.is_some() || y.is_some() {
+            return Err("Provide both x and y for a viewport point.".into());
+        }
+        return Ok(false);
+    };
+    if ![x, y]
+        .iter()
+        .all(|n| n.is_finite() && (0.0..=MAX_COORDINATE).contains(n))
+    {
+        return Err("Viewport coordinates must be finite and non-negative.".into());
+    }
+    Ok(true)
+}
+
+fn valid_ref(target: &Option<String>) -> Result<(), String> {
+    match target {
+        Some(target) if target.is_empty() || target.len() > 200 => {
+            Err("Element refs must be 1 to 200 characters.".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+impl PageAction {
+    fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Click { target, x, y, .. } | Self::Move { target, x, y } => {
+                valid_ref(target)?;
+                if target.is_some() == valid_point(*x, *y)? {
+                    return Err(
+                        "Provide either an element ref or a viewport point, but not both.".into(),
+                    );
+                }
+            }
+            Self::Type { text, target, .. } => {
+                valid_ref(target)?;
+                if text.chars().count() > MAX_ACTION_TEXT_CHARS {
+                    return Err("Text is too long to type.".into());
+                }
+            }
+            Self::Key { key } => {
+                if key.is_empty() || key.chars().count() > 100 {
+                    return Err("A key must be 1 to 100 characters.".into());
+                }
+            }
+            Self::Scroll {
+                x,
+                y,
+                delta_x,
+                delta_y,
+            } => {
+                valid_point(*x, *y)?;
+                if ![Some(*delta_y), *delta_x]
+                    .iter()
+                    .flatten()
+                    .all(|n| n.is_finite() && n.abs() <= MAX_COORDINATE)
+                {
+                    return Err("Scroll distances must be finite and bounded.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Synthetic input (`isTrusted: false`) through the fixed page driver: neither platform can inject real touches
+/// into a webview from here, and a shared DOM-event implementation keeps iOS and Android identical.
+#[tauri::command]
+async fn act<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+    action: PageAction,
+) -> Result<Value, String> {
+    target(&webview, &label)?;
+    action.validate()?;
+    let action = serde_json::to_string(&action).map_err(|error| error.to_string())?;
+    let generation = pages.act_generation(&label);
+    let expression = format!("window.__thunderboltBrowserDriver.act({action})");
+    let current = label.clone();
+    pages
+        .evaluate_while(label, expression, || {
+            pages.act_generation(&current) == generation
+        })
+        .await
+}
+
+/// Drops the actions of a stopped turn that are still queued for this page; one already running finishes.
+#[tauri::command]
+async fn cancel_acts<R: Runtime>(
+    webview: Webview<R>,
+    pages: State<'_, Pages<R>>,
+    label: String,
+) -> Result<(), String> {
+    target(&webview, &label)?;
+    let mut generations = pages
+        .act_generations
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *generations.entry(label).or_insert(0) += 1;
+    Ok(())
+}
+
 #[tauri::command]
 async fn state<R: Runtime>(
     webview: Webview<R>,
@@ -459,6 +656,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             present,
             navigate,
             action,
+            act,
+            cancel_acts,
             state,
             close,
             snapshot,
@@ -480,6 +679,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 marker: std::marker::PhantomData,
                 epoch: AtomicU64::new(0),
                 operations: Mutex::new(()),
+                act_generations: std::sync::Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -551,6 +751,66 @@ mod tests {
         assert!(decode_observation(json!("{\"ok\":false,\"error\":\"No document\"}")).is_err());
         assert!(decode_observation(json!("x".repeat(MAX_RESPONSE_BYTES + 1))).is_err());
         assert!(decode_observation(json!({"ok":true})).is_err());
+    }
+
+    fn parse(action: Value) -> Result<PageAction, serde_json::Error> {
+        serde_json::from_value(action)
+    }
+
+    #[test]
+    fn actions_accept_only_structured_shapes() {
+        for action in [
+            json!({"type":"click","ref":"doc:1"}),
+            json!({"type":"click","x":10,"y":20,"button":"left"}),
+            json!({"type":"move","x":1,"y":2}),
+            json!({"type":"type","text":"hello","ref":"doc:2","clear":true}),
+            json!({"type":"key","key":"Enter"}),
+            json!({"type":"scroll","deltaY":-300}),
+            json!({"type":"scroll","x":5,"y":5,"deltaX":1,"deltaY":2}),
+        ] {
+            assert!(
+                parse(action.clone()).unwrap().validate().is_ok(),
+                "{action}"
+            );
+        }
+        for action in [
+            json!({"type":"evaluate","script":"alert(1)"}),
+            json!({"type":"click","ref":"doc:1","script":"alert(1)"}),
+            json!({"type":"type"}),
+            json!({"type":"scroll"}),
+        ] {
+            assert!(parse(action.clone()).is_err(), "{action}");
+        }
+    }
+
+    #[test]
+    fn actions_reject_ambiguous_or_unbounded_targets() {
+        for action in [
+            json!({"type":"click"}),
+            json!({"type":"click","ref":"doc:1","x":1,"y":2}),
+            json!({"type":"click","x":1}),
+            json!({"type":"move","x":-1,"y":2}),
+            json!({"type":"click","ref":""}),
+            json!({"type":"type","text":"x".repeat(MAX_ACTION_TEXT_CHARS + 1)}),
+            json!({"type":"key","key":""}),
+            json!({"type":"scroll","deltaY":1e9}),
+            json!({"type":"scroll","x":1,"deltaY":1}),
+        ] {
+            assert!(
+                parse(action.clone()).unwrap().validate().is_err(),
+                "{action}"
+            );
+        }
+    }
+
+    #[test]
+    fn actions_reach_the_driver_as_json_data_not_script() {
+        let action = parse(json!({"type":"type","text":"\");alert(1);(\"","ref":"doc:1"})).unwrap();
+        let encoded = serde_json::to_string(&action).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&encoded).unwrap(),
+            json!({"type":"type","text":"\");alert(1);(\"","ref":"doc:1"})
+        );
     }
 
     #[test]

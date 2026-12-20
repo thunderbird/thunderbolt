@@ -75,6 +75,7 @@ export const createHarnessRuntime = async (
       binding,
       compaction: createHarnessCompaction(harness, activeSession),
       overheadTokens: estimatePromptOverhead(systemPrompt, tools),
+      session: activeSession,
       cleanupHarness: async () => {
         const errors = await collectCleanupErrors([unsubscribeWebSearch])
         if (errors.length > 0) throw cleanupFailure('Harness cleanup failed.', errors)

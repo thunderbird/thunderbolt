@@ -72,6 +72,8 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
     registerToolCallGate: (gate) => {
       toolCallGate = gate
     },
+    checkpoint: async () => undefined,
+    loadHistory: async () => {},
     steer: async () => {},
     prompt: async () => assistantMessage(),
     compact: async () => null,

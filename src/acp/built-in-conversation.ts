@@ -20,6 +20,7 @@ import { officeScriptToolName } from '@/office/constants'
 import type { ThunderboltUIMessage } from '@/types'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { CompactionCheckpoint, SeedTurn, WorkspaceFile } from '@shared/agent-core'
+import { splitCompactedHistory } from '@shared/agent-core/seed-history'
 
 export type BuiltInConversationDeps = {
   readonly getAttachment: typeof getAttachment
@@ -50,15 +51,6 @@ type PreparedBuiltInHistory = {
 
 export type PreparedBuiltInConversation = PreparedBuiltInHistory & {
   readonly prompt: BuiltInPrompt
-}
-
-/** The latest surviving checkpoint bounds the history replayed after reload or regeneration. */
-export const splitCompactedHistory = (messages: ThunderboltUIMessage[]) => {
-  const index = messages.findLastIndex((message) => message.metadata?.contextCompaction?.version === 1)
-  return {
-    compaction: index >= 0 ? messages[index].metadata?.contextCompaction : undefined,
-    messages: messages.slice(index + 1),
-  }
 }
 
 /** Replay only turns after the checkpoint while restoring attachments from the full transcript. */

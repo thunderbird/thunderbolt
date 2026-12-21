@@ -4,7 +4,8 @@ The app and the CLI keep the same account keys under the same rules, and a new C
 new app install is. This page draws the line between the code they share and the code each keeps, and states what a
 storage backend must guarantee. The key hierarchy itself is in [End-to-End Encryption](e2e-encryption.md); the claims
 this code defends are C2 and C10 in the [threat model](e2ee-threat-model.md), and the lock and lifetime fence below back
-the multi-context rules of C13.
+the multi-context rules of C13. A CLI is approved only by an app device, and only through the approval code; the CLI
+never approves. Bootstrap and self-recovery are refused server-side for `cli` targets.
 
 ## Module boundary
 
@@ -16,6 +17,7 @@ relative imports, no DOM types, no IndexedDB, `navigator`, `window`, React or Po
 | `crypto/keyring-anchor.ts`              | The DEK `"0"` witness: mint it from local state, check a candidate AK against it.                                   |
 | `crypto/device-approval-code.ts`        | The commit-then-reveal approval code and its context.                                                               |
 | `crypto/device-approval-fingerprint.ts` | The 256-bit fingerprint of a device's account/id/P-256/ML-KEM tuple.                                                |
+| `crypto/device-bind.ts`                 | The client half of the sealed-nonce session bind: open the server's challenge with the device's private key.        |
 | `crypto/canary.ts`                      | Canary key and device attestation. Still loaded lazily (`import()`), so the app's entry bundle does not grow.       |
 | `keys/lifetime.ts`                      | The key-store lifetime fence: a wipe cancels every operation that started before it.                                |
 | `keys/store.ts`                         | The storage contract and the lock token (below).                                                                    |
@@ -90,11 +92,14 @@ abandon the write.
 - **IndexedDB (app).** Structured clone stores the `CryptoKey` object itself. A non-extractable key stays
   non-extractable on disk and after reload, and no script can read its bytes. This is the backend
   `src/crypto/key-storage.ts` binds today: same database, store and settle points as before.
-- **File (CLI).** A file holds bytes, and WebCrypto exports only extractable keys. So the CLI creates or unwraps the keys it
-  keeps (the P-256 private key and the AK) as extractable, writes their algorithm, usages and bytes, and re-imports them as
-  non-extractable on read. The bytes are protected by file permissions, not by the runtime. Meeting `put`'s
-  all-or-nothing rule means writing the whole store to a temporary file and renaming it over the old one. Adding the
-  file backend, and the switch that makes key creation extractable for it, belongs to the CLI change, not this one.
+- **File (CLI).** A file holds bytes, and WebCrypto exports only extractable keys. The file is
+  `<THUNDERBOLT_HOME>/e2ee-keys.json` (default `~/.thunderbolt`; mode 0600, directory 0700), written through `cli/src/lib/secure-fs.ts`. Its entries
+  are JSON tagged by type, and a key is its JWK plus algorithm and usages. `createNewDeviceApproval({ extractableKeys:
+true })` is the switch: `getOrCreateKeyPair` and the envelope unwrap then create the P-256 private key and the AK
+  as extractable, so they can be exported. On read they are re-imported as non-extractable; public keys stay
+  extractable. The bytes are protected by file permissions, not by the runtime. `put` and `delete` take their own file
+  lock, read, merge, call `assertCurrent`, then write a temporary file and rename it over the old one, so they are
+  all-or-nothing.
 
 The ML-KEM secret is bytes on both backends and is always encrypted at rest under a key derived from the P-256 private
 key.
@@ -118,7 +123,10 @@ holding the token can ask for the steps that need the lock (`getKeyPair(lock)` m
   write.
 - **Not reentrant.** Asking again inside the lock waits forever. Pass the token down instead.
 - **Released when its holder dies.** Web Locks release with the tab. A CLI lock must release when the process exits,
-  so it cannot be a lock file that is only removed on a clean exit.
+  so it cannot be a lock file that is only removed on a clean exit. The CLI lock is the `secure-fs` PID lock file
+  next to the key file (`e2ee-keys.json.op.lock`), reclaimed when its holder process is gone, so it meets this
+  without a clean exit. The CLI always reports `supported()`. Its write lock for the file itself is a separate lock
+  file, because the PID lock is not reentrant and `clearAllKeys` clears the store while holding the key-store lock.
 - **No lock, no writers.** When `supported()` is false the app refuses encrypted sync before any key write, and
   `clearAllKeys` still runs, without the lock, so sign-out and revocation always work.
 
@@ -134,3 +142,17 @@ The lock orders writers. It does not make two separate reads one snapshot; that 
 - Everything that is not a new device receiving the account key: first-device setup, the approving side
   (`approveDevice`, the code and fingerprint dialogs), deny and revoke, rotation, recovery phrase, passkeys, v1
   migration, the session bind, and the full wipe with its codec reset.
+
+## What stays in the CLI
+
+- The file store and its lock (`cli/src/sync/key-file-store.ts`), and the one place that binds them to the shared
+  storage and approval core (`cli/src/sync/device-keys.ts`). That binding creates the first key pair under the
+  key-store lock before registering it, so two first-time runs register one pair.
+- The HTTP client over the CLI's account transport, and mapping an envelope 404 to pending and a 422 to denied.
+- `userId`, read from `get-session`.
+- The `get-session` revocation probe and the wipe it triggers. The CLI wipes its keys and sign-in on three
+  triggers: a 403 `DEVICE_DISCONNECTED`, a 401 that the probe confirms is a revoked device (from a `/sync` command or a rejected managed-inference call), and a move to a new
+  `cli-` id (`DEVICE_ID_TAKEN`, a failed key proof, or a `/login` that mints one or binds without proof). A `/login`
+  that reuses the id keeps the keys and proves it holds them.
+- No telemetry on a refused AK.
+- No codec hooks until sync lands.

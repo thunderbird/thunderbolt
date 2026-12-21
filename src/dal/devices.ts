@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, desc, eq, isNull, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { devicesTable } from '@/db/tables'
 import type { DrizzleQueryWithPromise } from '@/types'
@@ -39,7 +39,7 @@ export const getAllDevices = (db: AnyDrizzleDatabase) => {
   return query as typeof query & DrizzleQueryWithPromise<Device>
 }
 
-/** Gets untrusted, non-revoked devices awaiting approval. */
+/** Gets untrusted, non-revoked app and CLI devices awaiting approval. */
 export const getPendingDevices = (db: AnyDrizzleDatabase) => {
   const query = db
     .select()
@@ -49,7 +49,7 @@ export const getPendingDevices = (db: AnyDrizzleDatabase) => {
         eq(devicesTable.trusted, 0),
         eq(devicesTable.approvalPending, 1),
         isNull(devicesTable.revokedAt),
-        or(isNull(devicesTable.deviceType), eq(devicesTable.deviceType, 'normal')),
+        or(isNull(devicesTable.deviceType), inArray(devicesTable.deviceType, ['normal', 'cli'])),
       ),
     )
     .orderBy(desc(devicesTable.createdAt))

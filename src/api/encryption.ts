@@ -22,6 +22,8 @@ import type {
   WrappedKeyResponse,
   WrappedKeysListResponse,
   EnvelopeTargetsResponse,
+  FetchEnvelopeResponse,
+  RegisterDeviceResponse,
   LockoutPendingResponse,
   StartApprovalSessionRequest,
   MyApprovalSessionResponse,
@@ -39,16 +41,7 @@ import type {
 // Response types (matching backend)
 // =============================================================================
 
-export type RegisterDeviceResponse =
-  | { trusted: true; envelope: string | null }
-  /** `pendingSince` identifies this registration for a scoped cancel. Optional —
-   *  a backend predating the scoped cancel simply omits it. */
-  | { trusted: false; pendingSince?: string }
-
 type StoreEnvelopeResponse = { trusted: true }
-
-/** GET /devices/me/envelope — `wrappedCK` carries the AK in v2 (name kept for wire compat). */
-type FetchEnvelopeResponse = { trusted: boolean; wrappedCK: string; attestation: string | null }
 
 // =============================================================================
 // Device registration + envelopes

@@ -107,13 +107,14 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 
 ## `shared/sync` is the other exception
 
-The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, the Drizzle
+The sync core both the app and the CLI run: the crypto primitives, errors, keyring anchor, device-approval code and fingerprint, and canary in `shared/sync/crypto/`, the key storage contract, keyring rules and
+key-store lifetime and new-device approval in `shared/sync/keys/`, the Drizzle
 table definitions (`tables.ts`, `relations.ts`) and PowerSync schema (`powersync-schema.ts`), the chat data-access
 layer in `dal/` and the `toDrizzle` wrapper (`drizzle.ts`), the encryption rules in
 `shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), and the download path
-(`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `drizzle-orm`,
+(`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `@noble/curves`, `drizzle-orm`,
 `@powersync/drizzle-driver`, `bson` and `@powersync/shared-internals` at runtime and resolves them from the root
-install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. The first four are pinned only by the
+install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. The first five are pinned only by the
 root lockfile (`bun.lock`). `@powersync/common` and `@powersync/shared-internals` are pinned to the same exact versions
 in `bun.lock` and `cli/bun.lock`, and a CI step compares the resolved versions across the two installs.
 
@@ -128,6 +129,14 @@ in `bun.lock` and `cli/bun.lock`, and a CI step compares the resolved versions a
 - **The codec takes its storage and channel as arguments.** `createKeyringCodec(keyring, channel)` holds all its state
   per instance and touches no IndexedDB or BroadcastChannel. `src/db/encryption/codec.ts` is the app binding: it
   supplies the IndexedDB keyring and the `thunderbolt-keys-sync` channel and re-exports the same names as before.
+- **The keyring rules take their storage and lock as arguments.** `createKeyStorage(store, locks)` holds every keyring
+  rule and touches neither at construction. `src/crypto/key-storage.ts` is the app binding: the IndexedDB `KeyStore`
+  and the Web Lock from `key-store-lock.ts`, exporting the same names as before. `shared/sync/keys/lifetime.ts` is a
+  single module instance, so the cancellation error and the lifetime controller are shared by every importer.
+- **The new-device core takes its ports as arguments.** `createNewDeviceApproval(deps)` in `shared/sync/keys/new-device.ts`
+  holds the receive-and-verify rules for the account key a trusted device sealed for a new one. It takes the key
+  storage, the device API, the session identity, the lifetime fence, the codec caches and a refusal hook, and reads each
+  at call time. `src/services/encryption.ts` builds it once and keeps its call-site names.
 - **App-only column types arrive by declaration merging.** `chat_messages.cache` and `.metadata` are typed from app
   code (`WidgetCacheData`, `UIMessageMetadata`) that must not enter `shared/`. `tables.ts` declares an empty
   `ChatMessageJsonTypes` interface, and `src/db/tables.ts` fills it in with a `declare module` block. A consumer that

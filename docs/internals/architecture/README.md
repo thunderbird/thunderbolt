@@ -215,6 +215,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [Composite Primary Keys and Default Data](composite-primary-keys-and-default-data.md): why some tables key on `(id, user_id)`.
 - [Client Data Migrations](client-data-migrations.md): why content migrations run on-device, and adding one.
 - [End-to-End Encryption](e2e-encryption.md): key hierarchy, device approval, ciphertext columns.
+- [Key Storage and New-Device Approval](key-storage-and-device-approval.md): what the app and CLI share, the storage contract, lock rules.
 - [E2EE Threat Model](e2ee-threat-model.md): adversaries, security claims, and the C/A ids findings cite.
 - [Red-Team Harness](red-team-harness.md): how arguments for a vulnerability become executed proof.
 - [Delete Account and Revoke Device](delete-account-and-revoke-device.md): the hard-delete paths.

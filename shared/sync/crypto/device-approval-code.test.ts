@@ -12,12 +12,7 @@ import {
   deriveApprovalCode,
   matchesApprovalCode,
 } from './device-approval-code'
-import {
-  exportMlKemPublicKey,
-  exportPublicKey,
-  generateKeyPair,
-  generateMlKemKeyPair,
-} from '@shared/sync/crypto/primitives'
+import { exportMlKemPublicKey, exportPublicKey, generateKeyPair, generateMlKemKeyPair } from './primitives'
 
 const anchor = {
   userId: 'account-1',

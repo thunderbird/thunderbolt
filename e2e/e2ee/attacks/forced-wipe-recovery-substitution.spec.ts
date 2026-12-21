@@ -64,7 +64,7 @@ import {
   wrapAK,
   wrapDEK,
 } from '../../../shared/sync/crypto/primitives'
-import { deriveSigningKeyPair, mintCanary, signRecoveryAttestation } from '../../../src/crypto/canary'
+import { deriveSigningKeyPair, mintCanary, signRecoveryAttestation } from '@shared/sync/crypto/canary'
 import { parseWireValue } from '../../../shared/sync/encryption/wire-format'
 import { encodeAAD, initialKeyId } from '../../../shared/e2ee-types'
 

@@ -342,6 +342,24 @@ describe('clearAllKeys', () => {
   })
 })
 
+describe('failure modes', () => {
+  it('clearAllKeys wipes without the lock where the runtime has none', async () => {
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true })
+    try {
+      await clearAllKeys()
+    } finally {
+      if (original) {
+        Object.defineProperty(navigator, 'locks', original)
+      } else {
+        delete (navigator as { locks?: unknown }).locks
+      }
+    }
+    expect(await listRawKeys()).toEqual([])
+  })
+})
+
 describe('key-store reset ownership', () => {
   it('rejects a pending database write when a wipe begins before its database opens', async () => {
     const key = await generateAK()

@@ -29,7 +29,7 @@ ENCRYPTION DESIGN
 - DEK "0" is retained forever, never pruned, so historical rows stay readable.
   That retention on its own is by design and not a finding.
   The canary is NO LONGER anchored to it. Since THU-872 the canary seed is
-  sealed under the AK (`canaryAAD(userId, '__ak')`, `src/crypto/canary.ts`),
+  sealed under the AK (`canaryAAD(userId, '__ak')`, `shared/sync/crypto/canary.ts`),
   which is what makes a revoked device lose the derived signing key: the AK is
   replaced on every rotation and never delivered to a revoked device. So "the
   canary is anchored to DEK 0", or "a revoked device can re-derive the current

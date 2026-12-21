@@ -14,16 +14,10 @@ import {
   encodeRecoveryAttestationPayload,
   signingPublicKeyFormat,
   type ChallengeOperation,
-} from '@shared/e2ee-types'
+} from '../../e2ee-types'
 
-import { DecryptionError, KeyDerivationError } from '@shared/sync/crypto/errors'
-import {
-  aesGcmAlgorithm,
-  base64ToUint8Array,
-  decrypt,
-  ivLength,
-  uint8ArrayToBase64,
-} from '@shared/sync/crypto/primitives'
+import { DecryptionError, KeyDerivationError } from './errors'
+import { aesGcmAlgorithm, base64ToUint8Array, decrypt, ivLength, uint8ArrayToBase64 } from './primitives'
 
 /**
  * v1 canary plaintext prefix — the absorbed legacy CK decrypts it with NO AAD.
@@ -52,11 +46,11 @@ export type SigningKeyPair = {
 }
 
 /** The AES-GCM params binding a canary blob to this account's AK anchor. */
-const canaryWrapParams = (iv: Uint8Array, userId: string) =>
+const canaryWrapParams = (iv: Uint8Array<ArrayBuffer>, userId: string) =>
   ({
     name: aesGcmAlgorithm,
-    iv: iv as BufferSource,
-    additionalData: canaryAAD(userId, akCanaryAnchor) as BufferSource,
+    iv: iv,
+    additionalData: canaryAAD(userId, akCanaryAnchor),
   }) as const
 
 /**
@@ -79,9 +73,7 @@ const canaryWrapParams = (iv: Uint8Array, userId: string) =>
  */
 export const mintCanary = async (ak: CryptoKey, userId: string): Promise<Canary> => {
   const seed = crypto.getRandomValues(new Uint8Array(secretLength))
-  const carrier = await crypto.subtle.importKey('raw', seed as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, true, [
-    'sign',
-  ])
+  const carrier = await crypto.subtle.importKey('raw', seed, { name: 'HMAC', hash: 'SHA-256' }, true, ['sign'])
   const iv = crypto.getRandomValues(new Uint8Array(ivLength))
   const wrapped = new Uint8Array(await crypto.subtle.wrapKey('raw', carrier, ak, canaryWrapParams(iv, userId)))
   const canaryIv = uint8ArrayToBase64(iv)
@@ -105,7 +97,7 @@ export const unwrapCanaryKey = async (
   try {
     return await crypto.subtle.unwrapKey(
       'raw',
-      base64ToUint8Array(canaryCtext) as BufferSource,
+      base64ToUint8Array(canaryCtext),
       ak,
       canaryWrapParams(base64ToUint8Array(canaryIv), userId),
       'HKDF',
@@ -164,9 +156,7 @@ export const deriveSigningKeyPair = async (canaryKey: CryptoKey): Promise<Signin
     )
     const privateKey = p256.utils.randomSecretKey(seed)
     const publicKeyRaw = p256.getPublicKey(privateKey, false)
-    const publicKey = await crypto.subtle.importKey('raw', publicKeyRaw as BufferSource, ecdsaKeyAlgorithm, true, [
-      'verify',
-    ])
+    const publicKey = await crypto.subtle.importKey('raw', publicKeyRaw, ecdsaKeyAlgorithm, true, ['verify'])
     const spki = await crypto.subtle.exportKey('spki', publicKey)
     return { privateKey, publicKeySpki: uint8ArrayToBase64(new Uint8Array(spki)) }
   } catch (err) {

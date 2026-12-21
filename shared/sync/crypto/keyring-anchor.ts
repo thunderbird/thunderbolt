@@ -2,10 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { encodeAAD, initialKeyId } from '@shared/e2ee-types'
+import { encodeAAD, initialKeyId } from '../../e2ee-types'
 
-import { DecryptionError } from '@shared/sync/crypto/errors'
-import { decrypt, encrypt } from '@shared/sync/crypto/primitives'
+import { DecryptionError } from './errors'
+import { decrypt, encrypt } from './primitives'
 
 /**
  * DURABLE ON-DISK FORMAT VERSION. Bump when `anchorPlaintext`, the AAD tuple, or
@@ -29,7 +29,7 @@ const anchorPlaintext = 'thunderbolt-keyring-anchor'
  * NOT bound to `userId`: `getUserId` reads the cached session out of
  * localStorage and throws when it is absent, and the 401 path clears that cache
  * while explicitly preserving encryption keys — so binding it would make Account
- * Key adoption fail in a window the app creates on purpose. It also buys
+ * Key adoption fail in a gap the app creates on purpose. It also buys
  * nothing, since DEK `"0"` is already account-scoped: a foreign anchor cannot
  * open under another account's DEK `"0"` whether `userId` is bound in or not.
  */
@@ -88,7 +88,7 @@ export const mintKeyringAnchor = async (dek0: CryptoKey): Promise<KeyringAnchor>
  *
  * Returns `false` rather than throwing on a wrong key: an authentication-tag
  * failure is the expected negative result here, not an exception. Same contract
- * as `unwrapCanaryKey`'s caller-side check in `src/crypto/canary.ts`.
+ * as `unwrapCanaryKey`'s caller-side check in `./canary.ts`.
  */
 export const keyringAnchorOpens = async (anchor: KeyringAnchor, dek0: CryptoKey): Promise<boolean> => {
   if (anchor.version !== anchorVersion) {

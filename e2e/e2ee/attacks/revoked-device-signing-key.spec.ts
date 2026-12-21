@@ -82,7 +82,7 @@ import {
 /**
  * Attempt the AK-anchored canary unwrap inside a page context, with whatever AK
  * that context's IndexedDB holds — the exact operation `unwrapCanaryKey` does
- * (`src/crypto/canary.ts`): AES-GCM unwrap of the seed blob into an HKDF handle
+ * (`shared/sync/crypto/canary.ts`): AES-GCM unwrap of the seed blob into an HKDF handle
  * under `canaryAAD(userId, akCanaryAnchor)`. Returns whether it opened.
  */
 const canaryOpensInContext = async (

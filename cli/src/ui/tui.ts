@@ -74,6 +74,7 @@ import {
 } from './render.ts'
 import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
+import { runSyncCommand } from '../sync/enrol.ts'
 import type { ResumeHandler } from './resume-picker.ts'
 import {
   amber,
@@ -782,6 +783,7 @@ export const runTuiRepl = async (
           managerIO.write('Chat history is unavailable.\n')
           return { kind: 'handled' }
         },
+        sync: (args) => runSyncCommand(args, managerIO, activeController?.signal),
       },
     )
     const selectedModel = modelPresentation(runtime, currentModel)

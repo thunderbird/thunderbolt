@@ -9,7 +9,7 @@ import { runAcpServe } from './acp/serve.ts'
 import { toError } from '@earendil-works/pi-agent-core'
 import { runAgent } from './agent/run.ts'
 import type { CommandSyntaxRunConfig, CommandSyntaxServeConfig } from './agent/types.ts'
-import { createAccountActions, ensureRegisteredSession } from './auth/account-client.ts'
+import { cliDeviceMetadata, createAccountActions, ensureRegisteredSession } from './auth/account-client.ts'
 import { resolveCloudUrl, resolvePatToken } from './auth/config.ts'
 import {
   compareAndSetAuthConfig,
@@ -64,7 +64,7 @@ const markSessionAuthenticationRequired = async (
 const createProductionProviderRuntime = async (): Promise<ProviderRuntime> => {
   const environment = process.env
   const backendUrl = resolveCloudUrl(environment)
-  const metadata = { deviceName: 'Thunderbolt CLI' }
+  const metadata = cliDeviceMetadata
   return createProviderRuntime({
     loadConfig,
     loadAuthConfig,

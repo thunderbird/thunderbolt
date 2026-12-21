@@ -63,6 +63,8 @@ export type NewDeviceApprovalDeps<Client> = {
   codec: { dropCachedPrimary: () => void; invalidateAdoptedKeyring: () => void; invalidateKeyringCache: () => void }
   /** Called each time an inbound account key is refused. */
   onRefusal: (err: AKAnchorError) => void
+  /** Kept keys are extractable for a store that persists them as bytes; the app leaves it out. */
+  extractableKeys?: boolean
 }
 
 /**
@@ -123,8 +125,9 @@ export const createNewDeviceApproval = <Client>({
   capture,
   codec,
   onRefusal,
+  extractableKeys,
 }: NewDeviceApprovalDeps<Client>) => {
-  /** Get existing key pairs from IndexedDB or generate and store new ones. */
+  /** Get existing key pairs from the key store or generate and store new ones. */
   const getOrCreateKeyPair = async (): Promise<StoredKeyPair> => {
     const assertCurrent = capture()
     const existing = await keys.getKeyPair()
@@ -132,7 +135,7 @@ export const createNewDeviceApproval = <Client>({
       return existing
     }
 
-    const ecdhKeyPair = await generateKeyPair()
+    const ecdhKeyPair = await generateKeyPair(extractableKeys)
     const mlkemKeyPair = generateMlKemKeyPair()
     assertCurrent()
     await keys.storeKeyPair(
@@ -151,7 +154,7 @@ export const createNewDeviceApproval = <Client>({
 
   /**
    * Register this device with the server and store the key pair.
-   * Idempotent: reuses existing key pair from IndexedDB if present.
+   * Idempotent: reuses existing key pair from the key store if present.
    * Returns the registration response so the caller can determine first vs additional device.
    */
   const registerThisDevice = async (httpClient: Client): Promise<RegisterDeviceResponse> => {
@@ -171,7 +174,7 @@ export const createNewDeviceApproval = <Client>({
     })
   }
 
-  /** Fetched keyring + pointers, written to IndexedDB as one unit. */
+  /** Fetched keyring + pointers, written to the key store as one unit. */
   type FetchedKeyring = {
     keys: Array<{ key_id: KeyId; wrapped_key: string }>
     primaryKeyId: KeyId
@@ -376,9 +379,9 @@ export const createNewDeviceApproval = <Client>({
   const unwrapEnvelopeAK = async (wrappedCK: string): Promise<OpenedAkEnvelope> => {
     const keyPair = await keys.getKeyPair()
     if (!keyPair) {
-      throw new Error('Key pair not found in IndexedDB')
+      throw new Error('Key pair not found in the key store')
     }
-    return unwrapAK(wrappedCK, keyPair.ecdhPrivateKey, keyPair.mlkemSecretKey)
+    return unwrapAK(wrappedCK, keyPair.ecdhPrivateKey, keyPair.mlkemSecretKey, extractableKeys)
   }
 
   /**
@@ -541,12 +544,12 @@ export const createNewDeviceApproval = <Client>({
   }
 
   /**
-   * Stage the full server-side keyring into IndexedDB for the SharedWorker: fetch
+   * Stage the full server-side keyring into the key store for the SharedWorker: fetch
    * every wrapped DEK (including the `"v1"` slot), refresh the primary key_id +
    * key_version from metadata, and invalidate the codec caches so encoders pick
    * up the new state.
    *
-   * INVARIANT: never leave IndexedDB holding DEKs the stored AK cannot unwrap.
+   * INVARIANT: never leave the key store holding DEKs the stored AK cannot unwrap.
    * The server wraps every DEK under the CURRENT AK, so staging blindly onto a
    * device whose AK was rotated elsewhere produces a keyring that opens nothing —
    * every decode then fails open to raw ciphertext until something escalates to
@@ -638,7 +641,7 @@ export const createNewDeviceApproval = <Client>({
   const getThisDeviceAnchor = async (): Promise<DeviceAnchor> => {
     const keyPair = await keys.getKeyPair()
     if (!keyPair) {
-      throw new Error('Key pair not found in IndexedDB')
+      throw new Error('Key pair not found in the key store')
     }
     return {
       userId: identity.userId(),

@@ -173,7 +173,7 @@ export const createKeyStorage = (store: KeyStore, locks: KeyStoreLocks) => {
 
   /**
    * The v1 content key this device kept from before the upgrade, or null when it
-   * has none (IndexedDB wiped, or a device that never completed v1 setup).
+   * has none (key store wiped, or a device that never completed v1 setup).
    *
    * Read-only and deliberately never written by v2. It is the one piece of legacy
    * key material a malicious server cannot influence, which is what lets

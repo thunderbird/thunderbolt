@@ -13,7 +13,7 @@ import {
 
 /**
  * Server half of the device–session bind handshake (THU-873). The client half
- * (`openBindNonce`) lives in `src/crypto/device-bind.ts`; this module is the
+ * (`openBindNonce`) lives in `shared/sync/crypto/device-bind.ts`; this module is the
  * only place allowed to SEAL, mirroring how `canary.ts` owns the server half of
  * the challenge protocol.
  *

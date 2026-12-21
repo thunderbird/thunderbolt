@@ -56,7 +56,7 @@ export {
 } from '@shared/sync/crypto/keyring-anchor'
 
 // Device–session binding (client half of the sealed-nonce handshake)
-export { openBindNonce } from './device-bind'
+export { openBindNonce } from '@shared/sync/crypto/device-bind'
 
 // Key storage (IndexedDB)
 export {

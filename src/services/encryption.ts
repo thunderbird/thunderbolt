@@ -1005,7 +1005,7 @@ const approveDevice = async (
   }
   const keyPair = await getKeyPair()
   if (!keyPair) {
-    throw new Error('Key pair not found in IndexedDB')
+    throw new Error('Key pair not found in the key store')
   }
 
   assertCurrent()
@@ -2750,7 +2750,7 @@ const followToV2 = async (httpClient: HttpClient, opts: FollowToV2Options = {}):
 
   const keyPair = await getKeyPair()
   if (!keyPair) {
-    throw new Error('Key pair not found in IndexedDB')
+    throw new Error('Key pair not found in the key store')
   }
 
   const envelope = await fetchMyEnvelope(httpClient).catch((err: unknown) => {

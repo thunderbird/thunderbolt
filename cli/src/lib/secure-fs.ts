@@ -254,6 +254,37 @@ export const withSecureFileLock = async <Value>(path: string, operation: () => P
   }
 }
 
+/**
+ * One non-blocking attempt at a PID lock file, over the same create and stale-reclaim code as `withSecureFileLock`.
+ * Returns a release function, or null while another live process holds the lock. `lockPath` is the lock file itself.
+ */
+export const tryAcquireSecureFileLock = async (lockPath: string): Promise<(() => Promise<void>) | null> => {
+  await secureDirectoryPath(dirname(lockPath), true)
+  const attempt = async (mayReclaim: boolean): Promise<FileHandle | null> => {
+    try {
+      return await createSecureFileLock(lockPath)
+    } catch (error) {
+      const failure = toError(error)
+      if (!('code' in failure) || failure.code !== 'EEXIST') throw error
+      if (!mayReclaim || !(await isStaleLock(lockPath))) return null
+      await reclaimStaleLock(lockPath)
+      return attempt(false)
+    }
+  }
+  const handle = await attempt(true)
+  return handle === null ? null : () => releaseSecureFileLock(lockPath, handle)
+}
+
+/**
+ * The pid of another live process holding the PID lock at `lockPath`, or null when it is free, stale, malformed,
+ * or held by this process. Read-only: it never takes or reclaims the lock.
+ */
+export const foreignLockHolderPid = async (lockPath: string): Promise<number | null> => {
+  const pid = Number((await readLockFileOrNull(lockPath))?.trim())
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return null
+  return isProcessGone(pid) ? null : pid
+}
+
 /** Creates a directory (and parents) with mode 0700, rejecting symlinks; an existing one is re-chmodded. */
 export const ensureSecureDir = async (path: string): Promise<void> => {
   await secureDirectoryPath(path, true)

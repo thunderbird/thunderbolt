@@ -16,7 +16,10 @@ import * as returningUserOnboarding from '@/lib/returning-user-onboarding'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
+import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
+import { AccountEntryForm } from './account-entry-form'
 import { AccountEntryPage } from './account-entry-page'
+import { useAccountConnectionState } from './use-account-connection-state'
 
 describe('AccountEntryPage', () => {
   beforeAll(setupTestDatabase)
@@ -26,6 +29,55 @@ describe('AccountEntryPage', () => {
     cleanup()
     restoreViewport()
     mock.restore()
+  })
+
+  describe('after the server ended the session', () => {
+    afterEach(clearSessionEnded)
+
+    const renderPage = () =>
+      render(
+        <MemoryRouter>
+          <AccountEntryPage />
+        </MemoryRouter>,
+        { wrapper: createTestProvider() },
+      )
+
+    it('says the session ended and names the account', () => {
+      markSessionEnded('ada@example.com')
+      renderPage()
+      expect(screen.getByRole('heading', { name: 'Your session ended' })).toBeVisible()
+      expect(screen.getByRole('textbox', { name: 'Email' })).toHaveAccessibleDescription(
+        'You were signed in as ada@example.com. Sign in again to keep syncing. Your chats on this device are still here.',
+      )
+    })
+
+    it('says the session ended when the account is unknown', () => {
+      markSessionEnded()
+      renderPage()
+      expect(screen.getByRole('heading', { name: 'Your session ended' })).toBeVisible()
+      expect(screen.getByText('Sign in again to keep syncing. Your chats on this device are still here.')).toBeVisible()
+    })
+
+    it('stays a plain sign-in without a note', () => {
+      renderPage()
+      expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeVisible()
+      expect(screen.queryByText(/Sign in again to keep syncing/)).toBeNull()
+    })
+
+    it('leaves onboarding without the note', () => {
+      markSessionEnded('ada@example.com')
+      const OnboardingForm = () => (
+        <AccountEntryForm serverState={useAccountConnectionState()} onOwnAi={() => {}} explainEndedSession={false} />
+      )
+      render(
+        <MemoryRouter>
+          <OnboardingForm />
+        </MemoryRouter>,
+        { wrapper: createTestProvider() },
+      )
+      expect(screen.getByRole('heading', { name: 'Continue with email' })).toBeVisible()
+      expect(screen.queryByText(/ada@example.com/)).toBeNull()
+    })
   })
 
   it('hides the waitlist on an open signup server and shows it when admission is restricted', () => {

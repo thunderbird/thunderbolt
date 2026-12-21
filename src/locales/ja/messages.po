@@ -9718,6 +9718,7 @@ msgstr "サインイン"
 msgid "Sign in again"
 msgstr ""
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Sign in again to keep syncing. Your chats on this device are still here."
 msgstr ""
@@ -12725,6 +12726,7 @@ msgstr ""
 #~ msgid "You must be signed in to import data."
 #~ msgstr "データをインポートするにはサインインが必要です。"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
 msgstr ""
@@ -13077,6 +13079,7 @@ msgstr ""
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "このデバイスを同期するリクエストが、別のデバイスによって拒否されました。もう一度試すか、このダイアログを閉じてください。"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Your session ended"
 msgstr ""

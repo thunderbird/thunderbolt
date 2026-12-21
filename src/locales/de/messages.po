@@ -9738,6 +9738,7 @@ msgstr "Anmelden"
 msgid "Sign in again"
 msgstr ""
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Sign in again to keep syncing. Your chats on this device are still here."
 msgstr ""
@@ -12745,6 +12746,7 @@ msgstr ""
 #~ msgid "You must be signed in to import data."
 #~ msgstr "Sie müssen angemeldet sein, um Daten zu importieren."
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
 msgstr ""
@@ -13097,6 +13099,7 @@ msgstr ""
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Ihre Anfrage, dieses Gerät zu synchronisieren, wurde von einem anderen Gerät abgelehnt. Sie können es erneut versuchen oder diesen Dialog schließen."
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Your session ended"
 msgstr ""

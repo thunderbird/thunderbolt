@@ -9750,6 +9750,7 @@ msgstr "Sign In"
 msgid "Sign in again"
 msgstr "Sign in again"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Sign in again to keep syncing. Your chats on this device are still here."
 msgstr "Sign in again to keep syncing. Your chats on this device are still here."
@@ -12757,6 +12758,7 @@ msgstr "You have reached the sharing limit. Please try again later."
 #~ msgid "You must be signed in to import data."
 #~ msgstr "You must be signed in to import data."
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
 msgstr "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
@@ -13109,6 +13111,7 @@ msgstr "Your recovery phrase was updated on another device."
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Your request to sync this device was denied by another device. You can try again or close this dialog."
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/chat/chat-model-setup.tsx
 msgid "Your session ended"
 msgstr "Your session ended"

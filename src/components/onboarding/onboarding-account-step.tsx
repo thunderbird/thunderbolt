@@ -26,7 +26,7 @@ export const OnboardingAccountStep = ({ onBack, onOwnAi }: OnboardingAccountStep
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-6 py-4">
-        <AccountEntryForm serverState={serverState} onOwnAi={chooseProvider} />
+        <AccountEntryForm serverState={serverState} onOwnAi={chooseProvider} explainEndedSession={false} />
       </div>
       <div className="relative flex w-full shrink-0 px-5 pt-2">
         <OnboardingActionButtons onBack={back} backDisabled={serverState.isBusy} />

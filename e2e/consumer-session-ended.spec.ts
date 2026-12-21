@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { dismissAutomaticSyncSetup } from './helpers'
+import { dismissAutomaticSyncSetup, loginViaEmailCode } from './helpers'
 import { expect, test } from './test'
 
 test('a session the server ended says so on the empty chat and in the sidebar, across a relaunch', async ({ page }) => {
@@ -35,6 +35,9 @@ test('a session the server ended says so on the empty chat and in the sidebar, a
   await page.goto('/chats/new')
 
   await expect(account).toBeVisible({ timeout: 30_000 })
+  // The sign-in dialog opens on top of the note, so it says why too.
+  await expect(account.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible()
+  await expect(account.getByText(`You were signed in as ${email}.`, { exact: false })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(account).toBeHidden()
 
@@ -50,4 +53,31 @@ test('a session the server ended says so on the empty chat and in the sidebar, a
 
   await page.getByRole('button', { name: 'Sign in again', exact: true }).click()
   await expect(account).toBeVisible()
+})
+
+test('on the web, the sign-in page a session the server ended leads to says why', async ({ page }) => {
+  const email = await loginViaEmailCode(page, `session-ended-web-${crypto.randomUUID()}@thunderbolt.test`)
+
+  await page.route('**/v1/api/auth/get-session*', (route) =>
+    route.fulfill({ contentType: 'application/json', body: 'null' }),
+  )
+  await page.goto('/chats/new')
+
+  await expect(page).toHaveURL(/\/sign-in/, { timeout: 30_000 })
+  // The sign-in dialog opens over the page, and both say why.
+  const account = page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })
+  await expect(account.getByText(`You were signed in as ${email}.`, { exact: false })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(account).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Your session ended', exact: true })).toBeVisible()
+  await expect(page.getByText(`You were signed in as ${email}.`, { exact: false })).toBeVisible()
+})
+
+test('a first visit to the sign-in page says nothing about an ended session', async ({ page }) => {
+  await page.goto('/sign-in')
+
+  await expect(page.getByRole('heading', { name: 'Continue with email', exact: true })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(page.getByText('Your session ended', { exact: true })).toBeHidden()
 })

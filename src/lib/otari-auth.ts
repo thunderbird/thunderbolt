@@ -10,6 +10,7 @@ import {
   createOAuthRequestSignal,
   type OpenRouterAuthDependencies,
 } from '@/lib/openrouter-auth'
+import { mobileOAuthRedirectUri } from '@/lib/oauth-redirect'
 
 export const defaultOtariOrigin = 'https://otari.ai'
 
@@ -79,7 +80,10 @@ export const getOtariAuthorizationUrl = (
     code_challenge_method: 'S256',
   })}`
 
-/** Authorize through the desktop app’s external browser and loopback callback. */
+/**
+ * Authorize through the desktop app's external browser and loopback callback. Hosted Otari rejects
+ * loopback redirects, so both regions return through the hosted callback, which relays to the listener.
+ */
 export const connectOtari = async (
   origin: string,
   callerSignal: AbortSignal,
@@ -87,11 +91,13 @@ export const connectOtari = async (
 ): Promise<string> => {
   const signal = AbortSignal.any([callerSignal, getIdentitySignal()])
   const endpoints = getOtariEndpoints(origin)
+  const hosted = isHostedOtariOrigin(normalizeOtariOrigin(origin))
   const flow = createProviderAuthorization(
     {
       authorizationEndpoint: `${endpoints.api}/oauth/apps/authorize`,
       authorizationResponseIssuer: endpoints.issuer,
-      requireAuthorizationResponseIssuer: isHostedOtariOrigin(normalizeOtariOrigin(origin)),
+      requireAuthorizationResponseIssuer: hosted,
+      relayRedirectUri: hosted ? mobileOAuthRedirectUri : undefined,
       buildUrl: (challenge, redirectUri, state) => getOtariAuthorizationUrl(origin, { challenge, redirectUri, state }),
     },
     dependencies,

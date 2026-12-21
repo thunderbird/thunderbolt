@@ -105,7 +105,7 @@ Web and mobile get their redirect URI from `getOAuthRedirectUri`
 loopback URL it just bound ([`oauth-loopback.ts:45`](../../../src/lib/oauth-loopback.ts), ports at
 [`src-tauri/src/commands.rs:100`](../../../src-tauri/src/commands.rs)). Desktop and mobile open the
 **system** browser, not a webview, so the user authenticates where their session already is and can
-see the real origin. The web app also relays desktop Tinfoil sign-in from `/oauth/callback` to the
+see the real origin. The web app also relays desktop Tinfoil and Otari sign-in from `/oauth/callback` to the
 loopback listener at boot when `state` starts with `loopback.<port>.`. Google, Microsoft and MCP states never match
 that form, so their callbacks behave as before
 ([Tauri shell](../architecture/tauri-shell.md#hosted-relay-for-desktop-provider-sign-in)). Success stores the tokens with `enabled: true` in one step

@@ -296,14 +296,17 @@ and removal reuses the connection's confirmation and soft-delete operation.
 Otari connects through a registered public OAuth client with S256 PKCE. The
 official server is the default; Custom URL supports another HTTPS deployment or
 HTTP loopback for local development. Browser authorization redirects in the same
-tab. Desktop uses the existing native loopback listener, while native mobile
-uses the same verified HTTPS app link as Google and Microsoft. Pending mobile
+tab. Desktop uses the existing native loopback listener. On both official
+regions it returns through the hosted callback relay, because the official server
+rejects loopback redirects; a custom URL keeps the plain loopback redirect.
+Native mobile uses the same verified HTTPS app link as Google and Microsoft. Pending mobile
 authorization survives an app restart. None of these flows requires a
 Thunderbolt backend.
 
 The Otari deployment must register the `thunderbolt` client, the web deployment's
-`/oauth/otari` redirect, desktop `http://localhost/` loopback redirect, and mobile
-`https://app.thunderbolt.io/oauth/callback` redirect. Browser deployments also
+`/oauth/otari` redirect, and `https://app.thunderbolt.io/oauth/callback`, which
+serves mobile and the desktop relay. A self-hosted deployment also registers the
+desktop `http://localhost/` loopback redirect. Browser deployments also
 need their origin in Otari's CORS configuration. The app uses Otari's standard
 `/api/v1/oauth/apps/authorize` and `/api/v1/oauth/apps/token` endpoints.
 

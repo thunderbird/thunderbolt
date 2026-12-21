@@ -81,7 +81,8 @@ All three ports must be registered as redirect URIs in the provider's console; s
 ### Hosted relay for desktop provider sign-in
 
 Some providers print the redirect host on their consent page, so a plain loopback redirect reads
-"redirect to localhost:17421". With the hosted Tinfoil client, the desktop app instead registers
+"redirect to localhost:17421", and the official Otari server rejects loopback redirects. With the
+hosted Tinfoil client and both official Otari regions, the desktop app instead sends
 `https://app.thunderbolt.io/oauth/callback` as its redirect and still waits on the loopback
 listener. The authorization `state` is `loopback.<port>.<nonce>`. When the web app loads at
 `/oauth/callback` with that prefix, the entry script ([`index.tsx`](../../../src/index.tsx)) replaces
@@ -98,8 +99,9 @@ which never contain a dot, so they cannot match. A crafted link can at most send
 user's own listener, which rejects it because the nonce differs, and PKCE keeps a stolen code
 useless. Nothing on the relay path logs the URL.
 
-A build that sets `VITE_TINFOIL_CLIENT_ID` keeps the plain loopback redirect, because only the
-hosted app serves the relay. The macOS app's entitlements claim `webcredentials` only. Adding
+A build that sets `VITE_TINFOIL_CLIENT_ID`, and a custom Otari URL, keep the plain loopback
+redirect, because only the hosted app serves the relay. Otari still checks `iss` against the
+region's API host, which the relay passes through. The macOS app's entitlements claim `webcredentials` only. Adding
 `applinks:app.thunderbolt.io` there would make macOS open the app instead of the relay page. The
 web app deploys from every `main` commit, so the relay is live before a desktop release depends on
 it.

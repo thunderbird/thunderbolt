@@ -23,7 +23,7 @@ const grant = { code: 'one-use-code', verifier: 'secret-verifier', redirectUri: 
 afterEach(() => mock.restore())
 
 /** Drive the real shared native authorization transport through an owned loopback listener. */
-const nativeAuthorization = (response = 'code=one-use-code&state=nonce&iss=https://api.otari.ai') => {
+const nativeAuthorization = (response = 'code=one-use-code&state=loopback.17421.nonce&iss=https://api.otari.ai') => {
   const state = { callback: (_url: string) => {}, authorizationUrl: '' }
   const stop = mock(async () => {})
   const unlisten = mock(() => {})
@@ -136,7 +136,7 @@ describe('Otari native authorization', () => {
     'https://eu.api.otari.ai',
     'https://api.otari.ai&iss=https://api.otari.ai',
   ])('rejects a different or repeated issuer without sending the code: %s', async (issuer) => {
-    const harness = nativeAuthorization(`code=one-use-code&state=nonce&iss=${issuer}`)
+    const harness = nativeAuthorization(`code=one-use-code&state=loopback.17421.nonce&iss=${issuer}`)
     const transport = spyOn(globalThis, 'fetch')
     await expect(connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies)).rejects.toThrow(
       'Could not connect to Otari',
@@ -146,7 +146,7 @@ describe('Otari native authorization', () => {
   test.each([defaultOtariOrigin, otariRegionOrigins.eu])(
     'rejects a %s callback that omits the issuer without sending the code',
     async (origin) => {
-      const harness = nativeAuthorization('code=one-use-code&state=nonce')
+      const harness = nativeAuthorization('code=one-use-code&state=loopback.17421.nonce')
       const transport = spyOn(globalThis, 'fetch')
       await expect(connectOtari(origin, new AbortController().signal, harness.dependencies)).rejects.toThrow(
         'Could not connect to Otari',
@@ -158,7 +158,7 @@ describe('Otari native authorization', () => {
     [defaultOtariOrigin, 'https://api.otari.ai'],
     [otariRegionOrigins.eu, 'https://eu.api.otari.ai'],
   ])('accepts the exact authorization issuer for %s and exchanges the code there', async (origin, issuer) => {
-    const harness = nativeAuthorization(`code=one-use-code&state=nonce&iss=${issuer}`)
+    const harness = nativeAuthorization(`code=one-use-code&state=loopback.17421.nonce&iss=${issuer}`)
     const transport = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'delegated-key' }))
     expect(await connectOtari(origin, new AbortController().signal, harness.dependencies)).toBe('delegated-key')
     expect(new URL(harness.state.authorizationUrl).origin).toBe(issuer)
@@ -189,19 +189,19 @@ describe('Otari native authorization', () => {
     expect(new URLSearchParams(await revoke.text()).get('token')).toBe('unused-token')
     expect(revoke.signal.aborted).toBe(false)
   })
-  test('exchanges the grant with the exact loopback redirect and releases its listener', async () => {
+  test('exchanges the grant with the hosted relay redirect and releases its listener', async () => {
     const harness = nativeAuthorization()
     const transport = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'delegated-key' }))
     expect(await connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies)).toBe(
       'delegated-key',
     )
     const params = new URL(harness.state.authorizationUrl).searchParams
-    expect(params.get('redirect_uri')).toBe('http://localhost:17421/')
+    expect(params.get('redirect_uri')).toBe('https://app.thunderbolt.io/oauth/callback')
     expect(params.get('code_challenge')).toBe('challenge')
-    expect(params.get('state')).toBe('nonce')
+    expect(params.get('state')).toBe('loopback.17421.nonce')
     expect(Object.fromEntries(new URLSearchParams(await (transport.mock.calls[0][0] as Request).text()))).toMatchObject(
       {
-        redirect_uri: 'http://localhost:17421/',
+        redirect_uri: 'https://app.thunderbolt.io/oauth/callback',
         code: grant.code,
         code_verifier: grant.verifier,
       },
@@ -210,8 +210,24 @@ describe('Otari native authorization', () => {
     expect(harness.stop).toHaveBeenCalledWith('nonce')
   })
 
+  test('keeps the plain loopback redirect for a self-hosted gateway', async () => {
+    const harness = nativeAuthorization('code=one-use-code&state=nonce&iss=https://otari.example')
+    const transport = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'delegated-key' }))
+    expect(await connectOtari('https://otari.example', new AbortController().signal, harness.dependencies)).toBe(
+      'delegated-key',
+    )
+    const params = new URL(harness.state.authorizationUrl).searchParams
+    expect(params.get('redirect_uri')).toBe('http://localhost:17421/')
+    expect(params.get('state')).toBe('nonce')
+    expect(new URLSearchParams(await (transport.mock.calls[0][0] as Request).text()).get('redirect_uri')).toBe(
+      'http://localhost:17421/',
+    )
+  })
+
   test('sanitizes native callback errors without exchanging a token', async () => {
-    const harness = nativeAuthorization('error=access_denied&error_description=private-detail&state=nonce')
+    const harness = nativeAuthorization(
+      'error=access_denied&error_description=private-detail&state=loopback.17421.nonce',
+    )
     const transport = spyOn(globalThis, 'fetch')
     await expect(connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies)).rejects.toThrow(
       'Could not connect to Otari. Please try again.',

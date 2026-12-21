@@ -2,10 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { ChatMessage, UIMessageMetadata } from '@/types'
+import type { ChatMessage } from '@/types'
 import type { UIMessage } from 'ai'
 import { clsx, type ClassValue } from 'clsx'
-import { getTableConfig, type SQLiteColumn, type SQLiteTableWithColumns } from 'drizzle-orm/sqlite-core'
 import { twMerge } from 'tailwind-merge'
 import {
   type CamelCasedProperties,
@@ -19,6 +18,7 @@ export const cn = (...inputs: ClassValue[]) => {
 }
 
 export { isRecord } from '@shared/lib/is-record'
+export { clearNullableColumns, convertUIMessageToDbChatMessage, nowIso } from '../../shared/sync/dal/utils'
 
 /**
  * Recover the creation time embedded in a UUIDv7.
@@ -35,28 +35,6 @@ export const convertDbChatMessageToUIMessage = (message: ChatMessage): UIMessage
     parts: message.parts ?? [],
     role: message.role,
     metadata: message.metadata ?? {},
-  }
-}
-
-export const convertUIMessageToDbChatMessage = (
-  message: UIMessage,
-  chatThreadId: string,
-  parentId?: string | null,
-): ChatMessage => {
-  const metadata = message.metadata as UIMessageMetadata | undefined
-
-  return {
-    id: message.id,
-    parts: message.parts || [],
-    role: message.role,
-    content: message.parts.map((part) => (part.type === 'text' ? part.text : '')).join(''),
-    chatThreadId,
-    modelId: metadata?.modelId ?? null,
-    parentId: parentId ?? null,
-    cache: null, // Cache is populated lazily by enrichment hooks
-    metadata: metadata ?? null,
-    deletedAt: null,
-    userId: null,
   }
 }
 
@@ -172,9 +150,6 @@ export const camelCasedPropertiesDeep = <T extends Record<string, any>>(obj: T):
   return result as CamelCasedPropertiesDeep<T>
 }
 
-/** Current UTC datetime as ISO 8601 string (e.g. for deletedAt). */
-export const nowIso = (): string => new Date().toISOString()
-
 /**
  * Split UI part types like "tool-read_file" into [type, name]
  */
@@ -267,65 +242,4 @@ export const truncateText = (text: string, maxLength = 4000): string => {
     return text
   }
   return text.substring(0, maxLength) + '...[truncated]'
-}
-
-/**
- * Returns an object with nullable columns set to null for soft-delete data scrubbing.
- * Automatically detects and skips primary keys, foreign keys, unique columns, and deletedAt.
- *
- * @param table - Drizzle SQLite table definition
- * @returns Object with nullable columns set to null for data privacy
- *
- * @example
- * await db.update(usersTable)
- *   .set({ ...clearNullableColumns(usersTable), deletedAt: nowIso() })
- *   .where(eq(usersTable.id, userId))
- */
-export const clearNullableColumns = <T extends SQLiteTableWithColumns<any>>(table: T): Partial<T['$inferInsert']> => {
-  const cleared: Record<string, null> = {}
-
-  const tableConfig = getTableConfig(table)
-
-  // Get all foreign key column names
-  const fkColumnNames = new Set(tableConfig.foreignKeys.flatMap((fk) => fk.reference().columns.map((col) => col.name)))
-
-  // Get all primary key column names from composite primaryKey declarations
-  const pkColumnNames = new Set(tableConfig.primaryKeys.flatMap((pk) => pk.columns.map((col) => col.name)))
-
-  // Get all unique constraint column names from composite unique declarations
-  const uniqueColumnNames = new Set(tableConfig.uniqueConstraints.flatMap((uc) => uc.columns.map((col) => col.name)))
-
-  for (const [name, column] of Object.entries(table) as [string, SQLiteColumn][]) {
-    if (!column?.dataType) {
-      continue
-    }
-    // Skip deletedAt (handled separately by caller with new datetime)
-    if (name === 'deletedAt') {
-      continue
-    }
-    // although the BE ensures that the userId is always present, we gonna keep it for now for backwards compatibility
-    if (name === 'userId') {
-      continue
-    }
-    // Skip primary key columns (single-column via .primaryKey() or composite via primaryKey())
-    if (column.primary || pkColumnNames.has(column.name)) {
-      continue
-    }
-    // Skip foreign key columns (to maintain referential integrity)
-    if (fkColumnNames.has(column.name)) {
-      continue
-    }
-    // Skip unique columns (functional identifiers)
-    if (column.isUnique || uniqueColumnNames.has(column.name)) {
-      continue
-    }
-    // Skip required (not null) columns
-    if (column.notNull) {
-      continue
-    }
-
-    cleared[name] = null
-  }
-
-  return cleared as Partial<T['$inferInsert']>
 }

@@ -74,6 +74,7 @@ import {
 } from './render.ts'
 import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
+import type { ResumeHandler } from './resume-picker.ts'
 import {
   amber,
   bold,
@@ -591,7 +592,7 @@ export const runTuiRepl = async (
     readonly connect: (
       io: ProviderManagerIO,
       signal: AbortSignal,
-    ) => Promise<{ readonly harness: HarnessRuntime; readonly model: string }>
+    ) => Promise<{ readonly harness: HarnessRuntime; readonly model: string; readonly resume?: ResumeHandler }>
     readonly initialPermissionMode: PermissionMode
     readonly fullscreen: boolean
     readonly thinking: ThinkingLevel
@@ -774,6 +775,11 @@ export const runTuiRepl = async (
           } catch (error) {
             renderError(toError(error))
           }
+          return { kind: 'handled' }
+        },
+        resume: async (args) => {
+          if (connected.resume) return connected.resume(args, managerIO)
+          managerIO.write('Chat history is unavailable.\n')
           return { kind: 'handled' }
         },
       },

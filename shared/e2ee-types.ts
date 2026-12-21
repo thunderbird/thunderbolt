@@ -158,7 +158,7 @@ export type WrappedKeyEntry = {
  */
 export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = {
   settings: ['value'],
-  chat_threads: ['title'],
+  chat_threads: ['title', 'cwd'],
   chat_messages: ['content', 'parts', 'cache', 'metadata'],
   tasks: ['item'],
   models: ['name', 'model', 'url', 'provider_connection_id', 'vendor', 'description'],

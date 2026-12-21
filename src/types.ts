@@ -5,7 +5,6 @@
 import type { LanguageModelV2Usage } from '@ai-sdk/provider'
 import type { SourceMetadata } from './types/source'
 import type { UIMessage, UITools } from 'ai'
-import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
 import type { PostHog } from 'posthog-js'
 import type { z } from 'zod'
@@ -17,8 +16,14 @@ import type { EmbeddedSurfaceChoice } from './ai/embedded-surface'
 import type { HttpClient } from './contexts'
 import type { AnyDrizzleDatabase } from './db/database-interface'
 import type {
-  chatMessagesTable,
-  chatThreadsTable,
+  ChatMessage,
+  ChatMessageRow,
+  ChatThread,
+  ChatThreadRow,
+  DrizzleQueryWithPromise,
+  WithRequired,
+} from '../shared/sync/dal/types'
+import type {
   mcpServersTable,
   modelProfilesTable,
   modelsTable,
@@ -104,16 +109,10 @@ export type SaveStreamingMessageFunction = (params: {
   parentId: string | null
 }) => Promise<void>
 
-/**
- * Helper type to make specific keys required (non-null).
- * Used to create application types from row types where certain fields
- * should be guaranteed to be present for non-deleted records.
- */
-type WithRequired<T, K extends keyof T> = T & { [P in K]-?: NonNullable<T[P]> }
+export type { WithRequired }
 
 // Row types - Raw database row types matching the nullable schema
-export type ChatMessageRow = InferSelectModel<typeof chatMessagesTable>
-export type ChatThreadRow = InferSelectModel<typeof chatThreadsTable>
+export type { ChatMessageRow, ChatThreadRow }
 export type Setting = InferSelectModel<typeof settingsTable>
 export type ModelRow = InferSelectModel<typeof modelsTable>
 export type TaskRow = InferSelectModel<typeof tasksTable>
@@ -125,8 +124,7 @@ export type ModelProfileRow = InferSelectModel<typeof modelProfilesTable>
 export type ProjectRow = InferSelectModel<typeof projectsTable>
 
 // Application types - Row types with previously-required fields made non-null
-export type ChatMessage = WithRequired<ChatMessageRow, 'content' | 'role' | 'chatThreadId'>
-export type ChatThread = WithRequired<ChatThreadRow, 'isEncrypted' | 'wasTriggeredByAutomation'>
+export type { ChatMessage, ChatThread }
 /** Credentials and OAuth references come from the device-only models_secrets join, never the synced row. */
 export type Model = Omit<
   WithRequired<
@@ -169,11 +167,7 @@ export type Trigger = WithRequired<TriggerRow, 'triggerType' | 'isEnabled' | 'pr
 export type ModelProfile = WithRequired<ModelProfileRow, 'modelId'>
 export type Project = WithRequired<ProjectRow, 'name'>
 
-/**
- * Query usable with PowerSync's toCompilableQuery and direct await.
- * When awaited, resolves to T[] without manual cast.
- */
-export type DrizzleQueryWithPromise<T> = DrizzleQuery<T> & PromiseLike<T[]>
+export type { DrizzleQueryWithPromise }
 
 export type AutomationRun = {
   prompt: Prompt | null

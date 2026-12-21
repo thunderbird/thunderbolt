@@ -9,9 +9,9 @@ import {
   type ReasoningEffort,
 } from '../../../shared/reasoning-effort.ts'
 import { toError } from '@earendil-works/pi-agent-core'
-import type { AgentHarness } from '@earendil-works/pi-agent-core'
+import type { AgentHarness, Session } from '@earendil-works/pi-agent-core'
 import { isDeepStrictEqual } from 'node:util'
-import { compactBeforeEachRequest, type HarnessCompaction } from '../../../shared/agent-core/compaction.ts'
+import { compactBeforeEachRequest, restoreCompaction, type HarnessCompaction } from '../../../shared/agent-core/compaction.ts'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { cleanupFailure, collect, withCleanupErrors } from '../agent/cleanup-errors.ts'
@@ -38,6 +38,8 @@ export type PiHarnessRuntimeOptions = {
   readonly compaction: HarnessCompaction
   /** Estimated system-prompt and tool-schema tokens, counted before any provider usage is known. */
   readonly overheadTokens: number
+  /** The session the harness writes to; `loadHistory` rewrites it. */
+  readonly session: Session
 }
 
 /** Assert ownership and install one prepared binding into a mutable Pi registry. */
@@ -293,6 +295,15 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     size: harness.getModel().contextWindow,
   })
 
+  const checkpoint: HarnessRuntime['checkpoint'] = () => options.compaction.checkpoint()
+
+  const loadHistory: HarnessRuntime['loadHistory'] = ({ messages, checkpoint: restored }) =>
+    runExclusive(async () => {
+      await options.session.moveTo(null)
+      if (restored) await restoreCompaction(options.session, restored)
+      for (const message of messages) await options.session.appendMessage(message)
+    })
+
   const abort: HarnessRuntime['abort'] = async () => {
     if (disposed) throw new Error('Harness runtime is disposed.')
     // A manual compaction runs outside Pi's run, so harness.abort() returns
@@ -518,6 +529,8 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     compact,
     onCompactionStatus,
     contextUsage,
+    checkpoint,
+    loadHistory,
     abort,
     currentProviderId,
     switchBinding,

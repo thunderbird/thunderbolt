@@ -340,28 +340,29 @@ shows up there and nowhere else.
 
 ## File map
 
-| Path                                       | What it holds                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `shared/agent-core/index.ts`               | Public surface; the must-stay-first `install-process` import                         |
-| `shared/agent-core/build-app-harness.ts`   | `buildAppHarness`, `workspaceDirFor`, `removeAgentWorkspace`, model descriptors      |
-| `shared/agent-core/anthropic-model.ts`     | Anthropic model over an injected `fetch`                                             |
-| `shared/agent-core/openai-compat-model.ts` | OpenAI-wire model; the synchronous global-`fetch` swap                               |
-| `shared/agent-core/confidential-model.ts`  | Tinfoil/confidential model, attestation normalization                                |
-| `shared/agent-core/pi-to-aisdk-stream.ts`  | Pi harness events → AI SDK v5 UI message stream                                      |
-| `shared/agent-core/output-limit.ts`        | One hidden follow-up when the output limit cuts a reply off before it answers        |
-| `shared/agent-core/seed-history.ts`        | Prior turns → Pi messages (text only; tool calls deliberately dropped)               |
-| `shared/agent-core/mcp-tools.ts`           | AI-SDK tools → Pi `AgentTool`s (schema and result bridging)                          |
-| `shared/agent-core/environment-prompt.ts`  | The browser-execution constraints disclosed to the model                             |
-| `shared/agent-core/coding-tools/`          | `bash`/`read`/`write`/`edit` as plain Pi tools, plus edit application and truncation |
-| `shared/agent-core/browser-env/`           | `BrowserExecutionEnv`, ZenFS mount, just-bash adapter, workspace jail                |
-| `shared/agent-core/browser-stubs/`         | `process`/`global` install, and the `fs`, `crypto`, `module` shims                   |
-| `shared/agent-core/ensure-buffer.ts`       | Global `Buffer` install                                                              |
-| `shared/agent-core/bound-api-key-auth.ts`  | Pi `ApiKeyAuth` resolver for an app-bound credential                                 |
-| `shared/agent-core/client-identity.ts`     | Client environment/app-version block disclosed to the system prompt                  |
-| `shared/agent-core/skills.ts`              | ACP skills metadata, shared with the ACP path                                        |
-| `src/acp/built-in-adapter.ts`              | Adapter seam, harness cache and signature, lazy engine import, teardown              |
-| `src/acp/built-in-conversation.ts`         | Request body → seed history plus the current prompt (including attachments)          |
-| `scripts/agent-core-browser-check.ts`      | Production-chunk regression check in Chromium and WebKit                             |
+| Path                                       | What it holds                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `shared/agent-core/index.ts`               | Public surface; the must-stay-first `install-process` import                          |
+| `shared/agent-core/build-app-harness.ts`   | `buildAppHarness`, `workspaceDirFor`, `removeAgentWorkspace`, model descriptors       |
+| `shared/agent-core/anthropic-model.ts`     | Anthropic model over an injected `fetch`                                              |
+| `shared/agent-core/openai-compat-model.ts` | OpenAI-wire model; the synchronous global-`fetch` swap                                |
+| `shared/agent-core/confidential-model.ts`  | Tinfoil/confidential model, attestation normalization                                 |
+| `shared/agent-core/pi-to-aisdk-stream.ts`  | Pi harness events → AI SDK v5 UI message stream                                       |
+| `shared/agent-core/output-limit.ts`        | One hidden follow-up when the output limit cuts a reply off before it answers         |
+| `shared/agent-core/seed-history.ts`        | Prior turns → Pi messages (the app seeds text only; the CLI also rebuilds tool calls) |
+| `shared/agent-core/turn-to-ui-message.ts`  | Pi messages → stored chat messages (the inverse of `buildAgentHistory`)               |
+| `shared/agent-core/mcp-tools.ts`           | AI-SDK tools → Pi `AgentTool`s (schema and result bridging)                           |
+| `shared/agent-core/environment-prompt.ts`  | The browser-execution constraints disclosed to the model                              |
+| `shared/agent-core/coding-tools/`          | `bash`/`read`/`write`/`edit` as plain Pi tools, plus edit application and truncation  |
+| `shared/agent-core/browser-env/`           | `BrowserExecutionEnv`, ZenFS mount, just-bash adapter, workspace jail                 |
+| `shared/agent-core/browser-stubs/`         | `process`/`global` install, and the `fs`, `crypto`, `module` shims                    |
+| `shared/agent-core/ensure-buffer.ts`       | Global `Buffer` install                                                               |
+| `shared/agent-core/bound-api-key-auth.ts`  | Pi `ApiKeyAuth` resolver for an app-bound credential                                  |
+| `shared/agent-core/client-identity.ts`     | Client environment/app-version block disclosed to the system prompt                   |
+| `shared/agent-core/skills.ts`              | ACP skills metadata, shared with the ACP path                                         |
+| `src/acp/built-in-adapter.ts`              | Adapter seam, harness cache and signature, lazy engine import, teardown               |
+| `src/acp/built-in-conversation.ts`         | Request body → seed history plus the current prompt (including attachments)           |
+| `scripts/agent-core-browser-check.ts`      | Production-chunk regression check in Chromium and WebKit                              |
 
 ## Reasoning effort
 

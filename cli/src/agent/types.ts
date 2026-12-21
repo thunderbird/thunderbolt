@@ -133,6 +133,7 @@ export type ParsedCommandSyntax =
   | { readonly kind: 'login' }
   | { readonly kind: 'logout' }
   | { readonly kind: 'update' }
+  | { readonly kind: 'db-check' }
   | { readonly kind: 'help' }
   | { readonly kind: 'version' }
   | { readonly kind: 'error'; readonly message: string }

@@ -127,13 +127,13 @@ const openRegularFile = async (path: string, expected: Stats): Promise<FileHandl
 }
 
 /** Creates, writes, and chmods one exclusive no-follow temporary file. */
-const writeExclusiveTempFile = async (path: string, contents: string): Promise<void> => {
-  const handle = await fsPromises.open(path, createTempFlags, fileMode)
+const writeExclusiveTempFile = async (path: string, contents: string | Uint8Array, mode: number): Promise<void> => {
+  const handle = await fsPromises.open(path, createTempFlags, mode)
   try {
     const opened = await handle.stat()
     assertRegularFile(path, opened)
-    await handle.writeFile(contents, 'utf8')
-    await handle.chmod(fileMode)
+    await handle.writeFile(contents)
+    await handle.chmod(mode)
   } finally {
     await handle.close()
   }
@@ -254,6 +254,11 @@ export const withSecureFileLock = async <Value>(path: string, operation: () => P
   }
 }
 
+/** Creates a directory (and parents) with mode 0700, rejecting symlinks; an existing one is re-chmodded. */
+export const ensureSecureDir = async (path: string): Promise<void> => {
+  await secureDirectoryPath(path, true)
+}
+
 /** Reads a regular UTF-8 file through one pinned descriptor, returning null only when absent. */
 export const readFileOrNull = async (path: string): Promise<string | null> => {
   if (!(await secureDirectoryPath(dirname(path), false))) return null
@@ -275,7 +280,11 @@ export const readFileOrNull = async (path: string): Promise<string | null> => {
  * renames it over the target entry. Rename replaces a raced symlink
  * entry rather than following it; an existing static symlink is rejected.
  */
-export const writeSecureFile = async (path: string, contents: string): Promise<void> => {
+export const writeSecureFile = async (path: string, contents: string): Promise<void> =>
+  writeSecureBytes(path, contents, fileMode)
+
+/** Like {@link writeSecureFile}, for bytes and an explicit file mode (e.g. 0o500 for an extracted library). */
+export const writeSecureBytes = async (path: string, contents: string | Uint8Array, mode: number): Promise<void> => {
   await secureDirectoryPath(dirname(path), true)
 
   const target = await lstatOrNull(path)
@@ -283,7 +292,7 @@ export const writeSecureFile = async (path: string, contents: string): Promise<v
 
   const tempPath = join(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`)
   try {
-    await writeExclusiveTempFile(tempPath, contents)
+    await writeExclusiveTempFile(tempPath, contents, mode)
     await fsPromises.rename(tempPath, path)
   } finally {
     await fsPromises.rm(tempPath, { force: true })

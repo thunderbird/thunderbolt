@@ -7,7 +7,7 @@ import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from 
 type RoutedSlashCommand = {
   readonly name: string
   readonly description: string
-  readonly mode: ProviderManagerMode | 'permissions' | 'compact'
+  readonly mode: ProviderManagerMode | 'permissions' | 'compact' | 'resume'
   readonly argumentHint?: string
   /** Set on the commands `acp serve` advertises: the hint the client shows for their input. */
   readonly serveInputHint?: string
@@ -27,12 +27,14 @@ export const slashCommands = [
     argumentHint: '[instructions]',
     serveInputHint: 'Optional instructions for the summary',
   },
+  { name: 'resume', description: 'Continue an earlier chat', mode: 'resume', argumentHint: '[--all]' },
 ] satisfies RoutedSlashCommand[]
 
 /** Commands the interactive front end runs itself, without the provider manager. */
 export type LocalCommandHandlers = {
   readonly permissions: () => Promise<CommandOutcome>
   readonly compact: (instructions: string | undefined) => Promise<CommandOutcome>
+  readonly resume: (args: string | undefined) => Promise<CommandOutcome>
 }
 
 type SlashCommand = (typeof slashCommands)[number]
@@ -65,6 +67,7 @@ export const createCommandRouter = (manager: ProviderManagerRunner, local: Local
       const { mode } = parsed.command
       if (mode === 'permissions') return local.permissions()
       if (mode === 'compact') return local.compact(parsed.args)
+      if (mode === 'resume') return local.resume(parsed.args)
       return manager(mode)
     }
     if (text === 'exit' || text === 'quit') return { kind: 'exit' }

@@ -39,6 +39,7 @@
  * one entry per part accumulates rather than overwrites.
  */
 
+import type { LanguageModelV2Usage } from '@ai-sdk/provider'
 import type { AgentEvent, AgentHarness, AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import { fauxAssistantMessage, type AssistantMessage, type ToolCall, type Usage } from '@earendil-works/pi-ai'
 import { isRecord } from '../lib/is-record.ts'
@@ -137,7 +138,7 @@ const toolErrorText = (result: unknown): string => {
  * `totalTokens` matches what the context-usage indicator reads as the thread's
  * consumed context; `cachedInputTokens` carries the cache-read subset.
  */
-const toAiSdkUsage = (usage: Usage): Record<string, number> => ({
+export const toAiSdkUsage = (usage: Usage): LanguageModelV2Usage => ({
   inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
   outputTokens: usage.output,
   totalTokens: usage.totalTokens,

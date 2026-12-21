@@ -53,7 +53,7 @@ Two asymmetries in the Microsoft tools are load-bearing:
 | ----------------------------- | ----------------------------------------------------------------------------------------- |
 | Google MCP tool results       | as Google's servers return them; the app applies no limit of its own                      |
 | Microsoft Graph payloads      | untruncated, as they arrive                                                               |
-| `getOneDriveFileContent` text | 16,000 chars (`llmContentCharLimit`, [`src/lib/utils.ts:260`](../../../src/lib/utils.ts)) |
+| `getOneDriveFileContent` text | 16,000 chars (`llmContentCharLimit`, [`src/lib/utils.ts:235`](../../../src/lib/utils.ts)) |
 
 `getOneDriveFileContent` reads only `text/*`. Other MIME types return metadata with
 `extraction_failed: true`, `failure_reason: 'unsupported_type'` and a `file_category`, so the model

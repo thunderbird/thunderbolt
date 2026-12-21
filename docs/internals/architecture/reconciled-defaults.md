@@ -114,7 +114,7 @@ options; the latter two default to `canOverwrite`.
 - Resurrection needs the row soft-deleted _and_ `hashFn({ ...existing, deletedAt: null })` still equal
   to its stored hash, so only a cleanup-shaped delete qualifies. Cleanup writes `deletedAt` alone;
   `deleteModel` ([`src/dal/models.ts:194`](../../../src/dal/models.ts)) nulls every nullable column via
-  `clearNullableColumns` ([`src/lib/utils.ts:284`](../../../src/lib/utils.ts)) and `softDeleteSkill`
+  `clearNullableColumns` ([`shared/sync/dal/utils.ts:56`](../../../shared/sync/dal/utils.ts)) and `softDeleteSkill`
   ([`src/dal/skills.ts:220`](../../../src/dal/skills.ts)) wipes content fields.
 
 ### `frozenFields`: columns reconcile may never change

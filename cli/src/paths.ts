@@ -21,3 +21,9 @@ export const configPath = (env: Readonly<Record<string, string | undefined>> = p
 /** Resolves persisted CLI account installation path. */
 export const authConfigPath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
   join(thunderboltHomeDir(env), 'auth.json')
+
+/** Directory holding the local PowerSync database. */
+export const databaseDir = (home: string = thunderboltHomeDir()): string => join(home, 'db')
+
+/** Directory the bundled native libraries are extracted into, one subfolder per content hash. */
+export const nativeLibDir = (home: string = thunderboltHomeDir()): string => join(home, 'lib')

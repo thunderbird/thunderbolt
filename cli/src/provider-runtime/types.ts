@@ -4,7 +4,7 @@
 
 import type { CompactionCheckpoint, CompactionEvent } from '../../../shared/agent-core/compaction.ts'
 import type { ReasoningCapabilities, ReasoningEffort } from '../../../shared/reasoning-effort.ts'
-import type { AgentHarness, AgentHarnessEvent, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
+import type { AgentHarness, AgentHarnessEvent, AgentMessage, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
 import type { RequestInfo } from 'undici-types'
 import type { ConfigModels } from '../../../shared/models.ts'
@@ -214,6 +214,13 @@ export type HarnessRuntime = {
   readonly onCompactionStatus: (listener: CompactionStatusListener) => () => void
   /** Estimate how full the context is now, the same figure automatic compaction checks against. */
   readonly contextUsage: () => Promise<ContextUsage>
+  /** The durable checkpoint of the latest compaction this runtime performed, or `undefined` if none. */
+  readonly checkpoint: () => Promise<CompactionCheckpoint | undefined>
+  /** Replace the session with `messages` (after the optional compaction `checkpoint`), for resuming a stored chat. */
+  readonly loadHistory: (history: {
+    readonly messages: readonly AgentMessage[]
+    readonly checkpoint?: CompactionCheckpoint
+  }) => Promise<void>
   readonly abort: () => Promise<void>
   readonly currentProviderId: () => string | null
   readonly switchBinding: (

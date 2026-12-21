@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { LocalDatabase } from '../db/open.ts'
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
@@ -89,6 +90,8 @@ const harnessRuntime = (overrides: Partial<HarnessRuntime> = {}): HarnessRuntime
   compact: async () => null,
   onCompactionStatus: () => () => {},
   contextUsage: async () => ({ used: 0, size: 128_000 }),
+  checkpoint: async () => undefined,
+  loadHistory: async () => {},
   steer: async () => {},
   abort: async () => {},
   currentProviderId: () => activeProviderId,
@@ -259,6 +262,7 @@ const makeRunner = (overrides: Partial<RunAgentDependencies> = {}) =>
   createRunAgent({
     createTerminalIO: () => terminalIO().terminal,
     createHarnessRuntime: async () => harnessRuntime(),
+    openLocalDatabase: async () => ({ db: {}, close: async () => {} }) as unknown as LocalDatabase,
     runTuiRepl: async (_runtime, options) => {
       await options.connect(managerIO(), new AbortController().signal)
     },
@@ -644,6 +648,44 @@ describe('runAgent orchestration', () => {
 
     await expect(runner(repl(), state.runtime)).rejects.toBe(cancellation)
     expect(disposals).toBe(1)
+  })
+
+  test('a plain REPL warns once when the history database cannot open and keeps running', async () => {
+    const terminal = terminalIO(['exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    let opens = 0
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      openLocalDatabase: async () => {
+        opens += 1
+        throw new Error('no sqlite')
+      },
+    })
+
+    await runner(repl({ noTui: true }), state.runtime)
+
+    expect(opens).toBe(1)
+    expect(terminal.writes.filter((text) => text.includes('local history database'))).toHaveLength(1)
+    expect(terminal.writes.join('')).toContain('no sqlite')
+  })
+
+  test('closes the history database after a plain REPL and never opens it for a one-shot run', async () => {
+    const closes: string[] = []
+    const openDatabase = async () => ({ db: {}, close: async () => void closes.push('closed') }) as unknown as LocalDatabase
+    const state = runtime({ initial: snapshot('thunderbolt') })
+
+    await makeRunner({
+      createTerminalIO: () => terminalIO(['exit']).terminal,
+      openLocalDatabase: openDatabase,
+    })(repl({ noTui: true }), state.runtime)
+    expect(closes).toEqual(['closed'])
+
+    await makeRunner({
+      createTerminalIO: () => terminalIO().terminal,
+      openLocalDatabase: async () => {
+        throw new Error('a one-shot run must not open the database')
+      },
+    })(oneshot(), state.runtime)
   })
 
   test('plain REPL /compact passes its instructions and reports a result or a cancellation', async () => {

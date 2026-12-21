@@ -22,8 +22,9 @@ Thunderbolt has two directories called `dal`, and they are not the same kind of 
 - The Drizzle database is the first argument, never a module global. React callers use
   `useDatabase()` ([`database-context.tsx`](../../../src/contexts/database-context.tsx)), others
   `getDb()` ([`src/db/database.ts`](../../../src/db/database.ts)). A transaction client `tx` satisfies
-  the same `AnyDrizzleDatabase` ([`database-interface.ts`](../../../src/db/database-interface.ts)), so
+  the same `AnyDrizzleDatabase` ([`shared/sync/database.ts`](../../../shared/sync/database.ts)), so
   `deleteModel` can call `deleteModelProfileForModel(tx, id)` in one commit.
+- The chat threads and messages DAL lives in [`shared/sync/dal/`](../../../shared/sync/dal) so the CLI shares it; `src/dal/chat-*.ts` re-export it.
 - The public surface is re-exported from [`src/dal/index.ts`](../../../src/dal/index.ts); barrel
   (`from '@/dal'`) and deep (`from '@/dal/skills'`) imports are both in use.
 - Business rules a caller must distinguish get typed errors, not booleans: `SkillNameTakenError`,
@@ -37,7 +38,7 @@ Thunderbolt has two directories called `dal`, and they are not the same kind of 
 ### Reads return an un-awaited query
 
 Read helpers build the query and return it, cast to `DrizzleQueryWithPromise<T>`
-([`src/types.ts:159`](../../../src/types.ts)):
+([`shared/sync/dal/types.ts:26`](../../../shared/sync/dal/types.ts)):
 
 ```ts
 export const getPendingDevices = (db: AnyDrizzleDatabase) => {
@@ -66,10 +67,10 @@ Two emulations are sanctioned:
 | Emulation                                                  | Correct when                                       | Call sites                                                                                                                                                                                                                                                                                                                                |
 | ---------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **SELECT-then-INSERT/UPDATE**: read the row, branch, write | The write path is single-writer                    | `updateModel` for `models_secrets` ([`src/dal/models.ts:151`](../../../src/dal/models.ts)), `setAgentSecrets` ([`src/dal/agents.ts:238`](../../../src/dal/agents.ts)), `saveIntegrationCredentials` ([`src/dal/integrations.ts`](../../../src/dal/integrations.ts)), the importer ([`src/dal/import.ts:180`](../../../src/dal/import.ts)) |
-| **Insert-first, catch the conflict**, then UPDATE          | Callers can race, so check-then-write has a TOCTOU | `createSetting` and `updateSettings` ([`src/dal/settings.ts:274`](../../../src/dal/settings.ts), `:342`), the message writers ([`src/dal/chat-messages.ts:104`](../../../src/dal/chat-messages.ts), `:158`)                                                                                                                               |
+| **Insert-first, catch the conflict**, then UPDATE          | Callers can race, so check-then-write has a TOCTOU | `createSetting` and `updateSettings` ([`src/dal/settings.ts:274`](../../../src/dal/settings.ts), `:342`), the message writers ([`shared/sync/dal/chat-messages.ts:132`](../../../shared/sync/dal/chat-messages.ts), `:185`)                                                                                                               |
 
 Narrow the catch with `isInsertConflictError`
-([`src/lib/sqlite-errors.ts`](../../../src/lib/sqlite-errors.ts)) and rethrow the rest, so a disk-full
+([`shared/sync/sqlite-errors.ts`](../../../shared/sync/sqlite-errors.ts)) and rethrow the rest, so a disk-full
 or corruption is not swallowed as "row already exists". It matches numeric errno,
 `SQLITE_CONSTRAINT_*` codes and message text; the shape is backend-specific.
 
@@ -112,7 +113,7 @@ await db
   .where(and(eq(mcpServersTable.id, id), isNull(mcpServersTable.deletedAt)))
 ```
 
-- `clearNullableColumns` ([`src/lib/utils.ts`](../../../src/lib/utils.ts)) nulls every nullable column,
+- `clearNullableColumns` ([`shared/sync/dal/utils.ts`](../../../shared/sync/dal/utils.ts)) nulls every nullable column,
   skipping primary keys, foreign keys, unique columns, `NOT NULL` columns, `userId` and `deletedAt`,
   so the tombstone keeps enough identity to sync without carrying user content to other devices.
 - The `isNull(deletedAt)` guard makes re-deleting a no-op, preserving the original timestamp; reads

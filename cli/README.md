@@ -55,6 +55,10 @@ bun run build      # compiles dist/thunderbolt
 ./install.sh       # copies it to ~/.local/bin
 ```
 
+On macOS, run `scripts/build-sqlite.sh` once before building or running the
+tests: it builds `vendor/libsqlite3.dylib`, a SQLite that allows loading the
+database extension (Apple's does not). Linux needs no extra step.
+
 ### Manual prebuilt binary
 
 Prebuilt binaries are self-contained and require no Bun. Each release attaches
@@ -125,12 +129,16 @@ Provider configuration lives at `~/.thunderbolt/config.json`, and account
 authentication has a separate file under the same directory. Set
 `THUNDERBOLT_HOME` to move that state root. Provider config, account
 authentication, and the iroh identity and allowlist are written with mode `0600` because BYOK profiles may contain plaintext API keys.
+The local database lives at `<THUNDERBOLT_HOME>/db/thunderbolt.db` (directory
+mode `0700`). The binary extracts its native database libraries to
+`<THUNDERBOLT_HOME>/lib/<version>-<hash>/`, which the process loads as code, so `THUNDERBOLT_HOME` must be writable by you alone; each update leaves one such folder behind.
 Persisted ACP session logs under `<THUNDERBOLT_HOME>/acp/sessions/` are the
 exception: the Pi session repo passes no mode, so they land at whatever the
 process umask allows (typically `0644` files in `0755` directories) — treat them
 as readable by other users on a shared host. Profiles, selected models, and
-account authentication are local to this CLI installation: the CLI does not use
-PowerSync and does not sync this state to other devices.
+account authentication are local to this CLI installation and are not synced to
+other devices. The chat database is a local PowerSync database that does not
+connect to a sync service.
 
 Each BYOK profile has its own stable ID, label, provider, default model, and
 credential scope. Saved keys apply only to the matching provider and, for
@@ -182,6 +190,7 @@ The TUI and plain REPL share these commands:
 | `/logout`                 | Revoke and clear the stored Thunderbolt web session.      |
 | `/permissions`            | Choose any tool permission mode.                          |
 | `/compact [instructions]` | Summarize earlier conversation to free up context.        |
+| `/resume [--all]`         | Continue an earlier chat from this folder, or any chat.   |
 
 While a TUI turn is running, Enter queues another message. Press ↑ to select a
 queued message, then Enter to send it immediately, Backspace/Delete to remove
@@ -194,6 +203,20 @@ the initial mode; it does not limit later switching.
 In `ask` mode, `bash`, `write`, `edit`, and `webfetch` ask before each call unless
 allowed for the session. When stdin is closed, the prompt counts as a denial, so
 unattended runs that use those tools need `--yolo`.
+
+### Sessions
+
+Interactive sessions (the TUI and the plain REPL) are saved to a local database
+under `<THUNDERBOLT_HOME>/db/`, one chat per session, tagged with the folder you
+started it in. One-shot runs and `acp serve` are not saved. `/resume` lists this
+folder's chats, newest first, with their title and time; `/resume --all` lists
+every chat in the database. Picking one gives the
+model the full conversation again and saves new turns into that chat. The screen
+does not redraw the old messages: a one-line notice confirms the resume. A chat
+picked from another folder continues in the current folder and keeps its
+original folder on record. `/resume` is refused while a turn is running. If the
+database cannot be opened, the CLI warns when it starts, keeps chatting without saving,
+and `/resume` reports the error.
 
 ### Context compaction
 

@@ -101,6 +101,8 @@ INTERACTIVE COMMANDS
   /compact [instructions]
                summarize earlier conversation to free up context
                (also runs automatically when the context is nearly full)
+  /resume [--all]
+               continue an earlier chat from this folder (--all: every chat)
   Shift+Tab    cycle ask → accept-edits → read-only → yolo (TUI only)
 
 BRIDGE OPTIONS (acp / mcp)
@@ -428,6 +430,10 @@ export const parseCommandSyntax = (argv: string[], cwd?: string): ParsedCommandS
     if (argument === undefined) return { kind: 'update' }
     if (argument === '--help' || argument === '-h') return { kind: 'help' }
     return { kind: 'error', message: `thunderbolt update: unexpected argument '${argument}'` }
+  }
+  if (subcommand === 'db') {
+    if (argv[1] === 'check' && argv.length === 2) return { kind: 'db-check' }
+    return { kind: 'error', message: `thunderbolt db: unknown action '${argv[1] ?? ''}' (expected: check)` }
   }
   if (subcommand === 'config') {
     const argument = argv[1]

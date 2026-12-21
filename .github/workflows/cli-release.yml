@@ -98,6 +98,20 @@ jobs:
       - name: Type check CLI
         run: cd cli && bun run typecheck
 
+      # Apple's SQLite cannot load extensions, so the macOS binary embeds its own build (ad-hoc signed).
+      # The script pins the amalgamation by SHA-256, so the cache key is the script itself.
+      - name: Cache SQLite build (macOS)
+        if: matrix.target == 'darwin-arm64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cli/vendor
+          key: cli-sqlite-${{ hashFiles('cli/scripts/build-sqlite.sh') }}
+
+      - name: Build SQLite (macOS)
+        if: matrix.target == 'darwin-arm64'
+        run: |
+          [ -f cli/vendor/libsqlite3.dylib ] || cli/scripts/build-sqlite.sh
+
       - name: Run CLI tests (including real Tinfoil fixture)
         run: cd cli && bun run test
 
@@ -115,19 +129,33 @@ jobs:
             exit 1
           fi
           cd cli
-          bun build --compile --minify \
-            --target="bun-${{ matrix.target }}" \
+          scripts/build-binary.sh "${{ matrix.target }}" "dist/thunderbolt-cli-${{ matrix.target }}" \
             --define "process.env.THUNDERBOLT_BUILD_CLOUD_URL=\"$THUNDERBOLT_BUILD_CLOUD_URL\"" \
             --define "process.env.THUNDERBOLT_BUILD_APP_URL=\"$THUNDERBOLT_BUILD_APP_URL\"" \
-            --define 'process.env.THUNDERBOLT_BUILD_RELEASE="1"' \
-            src/index.ts \
-            --outfile "dist/thunderbolt-cli-${{ matrix.target }}"
+            --define 'process.env.THUNDERBOLT_BUILD_RELEASE="1"'
 
       - name: Smoke CLI binary
         run: |
           cd cli
           ./dist/thunderbolt-cli-${{ matrix.target }} --version
           ./dist/thunderbolt-cli-${{ matrix.target }} --help >/dev/null
+
+      # Opens the database from a clean cwd and home, so the embedded libraries are what gets loaded.
+      - name: Smoke CLI database
+        run: |
+          bin="$PWD/cli/dist/thunderbolt-cli-${{ matrix.target }}"
+          cd "$(mktemp -d)"
+          out=$(THUNDERBOLT_HOME=$(mktemp -d) "$bin" db check)
+          echo "$out"
+          if [ "${{ matrix.target }}" = darwin-arm64 ]; then
+            pinned=$(sed -n 's/^sqlite_version="\(.*\)"/\1/p' "$GITHUB_WORKSPACE/cli/scripts/build-sqlite.sh")
+            echo "$out" | grep -qx "sqlite $pinned"
+          fi
+
+      - name: Report CLI binary size
+        run: |
+          size=$(wc -c < "cli/dist/thunderbolt-cli-${{ matrix.target }}" | tr -d ' ')
+          echo "thunderbolt-cli-${{ matrix.target }}: $size bytes" >> "$GITHUB_STEP_SUMMARY"
 
       # Upload as a workflow artifact rather than straight to the Release, so a
       # failed leg can never leave a partial set of binaries on the release with

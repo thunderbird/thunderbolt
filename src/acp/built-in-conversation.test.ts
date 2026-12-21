@@ -11,10 +11,10 @@ import { stubAppServer } from '@/test-utils/app-server'
 import { samplePptx } from '@/test-utils/sample-pptx'
 import type { ThunderboltUIMessage } from '@/types'
 import type { SeedTurn } from '@shared/agent-core'
+import { splitCompactedHistory } from '@shared/agent-core/seed-history'
 import {
   prepareBuiltInConversation,
   prepareBuiltInHistory,
-  splitCompactedHistory,
   type BuiltInConversationDeps,
 } from './built-in-conversation'
 

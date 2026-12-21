@@ -100,17 +100,13 @@ const createTestThread = async (modelId: string, title: string = 'Test Thread') 
     throw new Error('Test setup failed')
   }
   const threadId = uuidv7()
-  await createChatThread(
-    getDb(),
-    {
-      id: threadId,
-      title,
-      contextSize: null,
-      triggeredBy: null,
-      wasTriggeredByAutomation: 0,
-    },
-    model,
-  )
+  await createChatThread(getDb(), {
+    id: threadId,
+    title,
+    contextSize: null,
+    triggeredBy: null,
+    wasTriggeredByAutomation: 0,
+  })
   return threadId
 }
 

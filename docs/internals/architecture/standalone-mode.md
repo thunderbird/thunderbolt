@@ -90,9 +90,12 @@ Tinfoil uses OAuth 2.1 PKCE with the public Thunderbolt client ID (override with
 `VITE_TINFOIL_CLIENT_ID`). Authorization and subscription checkout run at
 `https://dash.tinfoil.sh/oauth/authorize`; token exchange, refresh, and revocation
 call `https://api.tinfoil.sh/oauth/{token,revoke}` directly. No backend or client
-secret is required. Register desktop loopbacks `http://localhost:17421/`, `:17422/`,
-and `:17423/`, each web deployment's `/oauth/tinfoil` URL, and the native mobile app
-link `https://app.thunderbolt.io/oauth/callback`. Mobile PKCE state survives an app
+secret is required. Register each web deployment's `/oauth/tinfoil` URL and
+`https://app.thunderbolt.io/oauth/callback`, which serves both the native mobile app
+link and the desktop relay (see [Tauri shell](tauri-shell.md#hosted-relay-for-desktop-provider-sign-in)).
+A client set through `VITE_TINFOIL_CLIENT_ID` redirects desktop straight to its
+loopbacks instead, so register `http://localhost:17421/`, `:17422/` and `:17423/`
+for it. Mobile PKCE state survives an app
 restart; callbacks validate the exact origin/path, unique state and code, and a
 ten-minute lifetime. API keys remain an alternative.
 

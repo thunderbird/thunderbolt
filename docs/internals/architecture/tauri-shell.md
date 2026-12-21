@@ -78,6 +78,30 @@ All three ports must be registered as redirect URIs in the provider's console; s
   before accepting either a token or an IdP error. Other OAuth flows still validate the provider's
   state in the frontend, and PKCE blocks token theft because the verifier never leaves it.
 
+### Hosted relay for desktop provider sign-in
+
+Some providers print the redirect host on their consent page, so a plain loopback redirect reads
+"redirect to localhost:17421". With the hosted Tinfoil client, the desktop app instead registers
+`https://app.thunderbolt.io/oauth/callback` as its redirect and still waits on the loopback
+listener. The authorization `state` is `loopback.<port>.<nonce>`. The web callback route
+([`oauth-callback.tsx`](../../../src/components/oauth-callback.tsx)) sees that prefix and replaces
+the page with `http://localhost:<port>/` plus the query exactly as received, so `code`, `state`,
+`iss` and `error` reach the listener as a direct redirect would deliver them. The token exchange
+sends the same hosted `redirect_uri`.
+
+[`getDesktopRelayUrl`](../../../src/lib/desktop-oauth-relay.ts) only targets `localhost` on ports
+17421–17423 and needs exactly one `state` in that form. Anything else falls through to the
+callback route's usual handling. The random states used by other flows are UUIDs or base64url,
+which never contain a dot, so they cannot match. A crafted link can at most send a code to the
+user's own listener, which rejects it because the nonce differs, and PKCE keeps a stolen code
+useless. Analytics strip query strings from URL properties, and the route logs nothing.
+
+A build that sets `VITE_TINFOIL_CLIENT_ID` keeps the plain loopback redirect, because only the
+hosted app serves the relay. The macOS app's entitlements claim `webcredentials` only. Adding
+`applinks:app.thunderbolt.io` there would make macOS open the app instead of the relay page. The
+web app deploys from every `main` commit, so the relay is live before a desktop release depends on
+it.
+
 ### Tinfoil sign-in on mobile
 
 Tinfoil uses the same verified HTTPS app link as Google and Microsoft:

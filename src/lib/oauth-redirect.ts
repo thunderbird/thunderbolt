@@ -4,6 +4,7 @@
 
 import { isMobile, isTauri } from '@/lib/platform'
 
+/** The hosted callback: the mobile App Link, and the desktop relay to the loopback listener. */
 export const mobileOAuthRedirectUri = 'https://app.thunderbolt.io/oauth/callback'
 
 /**

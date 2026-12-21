@@ -10,11 +10,14 @@ import { http } from '@/lib/http'
 import { generateCodeChallenge, generateCodeVerifier } from '@/lib/pkce'
 import { isMobile, isTauri } from '@/lib/platform'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
+import { createDesktopRelayState } from '@/lib/desktop-oauth-relay'
 
 export type ProviderAuthorizationConfig = {
   authorizationEndpoint: string
   authorizationResponseIssuer?: string
   loopbackHostname?: 'localhost' | '127.0.0.1'
+  /** A hosted page that forwards the response to the loopback listener named in `state`. */
+  relayRedirectUri?: string
   buildUrl?: (challenge: string, redirectUri: string, state: string) => string
 }
 const openRouterConfig: ProviderAuthorizationConfig = {
@@ -208,17 +211,20 @@ export const createProviderAuthorization = (
     const scope = createConnectionScope(signal, deps.timeoutMs)
     try {
       const verifier = deps.generateVerifier()
-      const state = deps.generateState()
+      const nonce = deps.generateState()
       const challenge = await withAbort(deps.generateChallenge(verifier), scope.signal)
       const startLoopback = async () => {
-        const port = await deps.startLoopback(state)
+        const port = await deps.startLoopback(nonce)
         scope.addCleanup(() => {
-          void deps.stopLoopback(state).catch(console.error)
+          void deps.stopLoopback(nonce).catch(console.error)
         })
         return port
       }
-      const origin = `http://localhost:${await withAbort(startLoopback(), scope.signal)}`
-      const callbackUrl = `${origin.replace('localhost', config.loopbackHostname ?? 'localhost')}/`
+      const port = await withAbort(startLoopback(), scope.signal)
+      const origin = `http://localhost:${port}`
+      const state = config.relayRedirectUri ? createDesktopRelayState(port, nonce) : nonce
+      const callbackUrl =
+        config.relayRedirectUri ?? `${origin.replace('localhost', config.loopbackHostname ?? 'localhost')}/`
 
       const authorizationUrl =
         config.buildUrl?.(challenge, callbackUrl, state) ??

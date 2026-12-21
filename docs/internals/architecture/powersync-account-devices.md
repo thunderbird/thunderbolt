@@ -136,7 +136,7 @@ Defined in [backend/src/db/powersync-schema.ts](../../../backend/src/db/powersyn
 | Denied           | `trusted = false AND approval_pending = false AND revoked_at IS NULL` |
 | Revoked          | `revoked_at IS NOT NULL`                                              |
 
-Bridge and CLI rows share the shape and lifecycle, so the DAL guards carry the distinction: `markDeviceTrusted`, `denyDevice` and `setDeviceNodeId` exclude `cli` rows, and `getPendingDevices` ([src/dal/devices.ts](../../../src/dal/devices.ts)) offers only `normal` ones for approval (a null `device_type`, synced before the column shipped, counts as normal).
+Bridge and CLI rows share the shape and lifecycle, so the DAL guards carry the distinction: `setDeviceNodeId` and `denyDevice` exclude `cli` rows, and `getPendingDevices` ([src/dal/devices.ts](../../../src/dal/devices.ts)) offers `normal` and `cli` rows for approval but never `bridge` ones (a null `device_type`, synced before the column shipped, counts as normal). `markDeviceTrusted` and `registerDevice` also accept `cli` rows; the route layer decides who may call them (see [CLI Devices](#cli-devices)). The sync rules gate only on `revoked_at`, so a CLI reset by deny or cancel keeps download until its already-issued token expires (`POWERSYNC_TOKEN_EXPIRY_SECONDS`); the only holder is the CLI that was approved before, which already had the account key.
 
 Trust-sensitive columns are server-managed. `revoked_at`, `trusted`, `approval_pending`, `public_key`, `mlkem_public_key`, `app_version`, `device_type`, `node_id` and `node_id_attested_at` sit in `uploadDenyColumns`, stripped from any `PUT`/`PATCH`; `devices` sits in `uploadDenyDelete`, so a sync `DELETE` is rejected and a row goes only through the section 6 route ([backend/src/dal/powersync.ts](../../../backend/src/dal/powersync.ts), full gate in [powersync-upload-authorization.md](powersync-upload-authorization.md)). How `trusted`, `approval_pending` and `public_key` feed encryption setup and device approval: [e2e-encryption.md](e2e-encryption.md).
 
@@ -152,9 +152,23 @@ Device list, pending-approval queue, revoke/remove buttons and pairing-identity 
 
 Account-first onboarding, stable `cli-<uuid>` installation; contract in [CLI Device Registration and Logout](#cli-device-registration-and-logout).
 
-- Account/revocation records, not PowerSync clients. The backend rejects `cli-` IDs from token and upload flows, and the namespace is server-reserved, so a `device_type = 'cli'` row cannot reach them under another ID.
+- A CLI row is in one of four states, with no extra column:
+
+  | State        | `trusted` | `approval_pending` | keys                  | `revoked_at` |
+  | ------------ | --------- | ------------------ | --------------------- | ------------ |
+  | Account-only | true      | false              | null                  | null         |
+  | Pending      | false     | true               | set                   | null         |
+  | Approved     | true      | false              | set, plus an envelope | null         |
+  | Revoked      | false     | false              | any                   | set          |
+
+- Only an approved CLI is a PowerSync client: it gets a token and may upload. An account-only or pending CLI is refused with **403** `DEVICE_NOT_TRUSTED`, a revoked one with `DEVICE_DISCONNECTED`. The `cli-` namespace is server-reserved, so a `device_type = 'cli'` row cannot reach these flows under another ID.
+- A CLI becomes pending through `POST /devices` from the session bound to its own row (the route refuses a `cli-` id from any other session and never creates a CLI row). It becomes approved only when an app device posts an envelope for it. Approvers are app devices only; a CLI never approves another device.
+- Deny and cancel-pending reset a CLI to account-only and delete its envelope, so it can ask again; they never mark it revoked. Keys cleared always means the envelope is gone.
+- An account-only CLI counts toward the account's device cap and a pending one does not, so approving a pending CLI can leave the account one over the cap. This is accepted.
+- A session binding to a CLI row for the first time (`PUT /devices/cli` from a session not yet bound to it) must prove key possession when the row holds keys: it sends `X-Device-Bind-Nonce`, the opened `GET /devices/me/bind-challenge` nonce, or gets 409 `DEVICE_KEY_PROOF_REQUIRED` and nothing changes. An account-only row binds freely, but enrolling keys on it (`POST /devices`) signs out every other session bound to that row, so a session that bound early does not survive enrolment. A conflicting upsert only updates name, last seen and app version.
+- An approved CLI is a rotation recipient like any other trusted device. `/encryption/rotate` and `/encryption/step-up/request` require an app device, never a CLI.
 - Provider profiles, model selection, account tokens and confidential cache material stay in the CLI's local state root and never sync.
-- A trusted web device can revoke a CLI device from the regular list; the revoked CLI loses the bound session and must log in through the web again.
+- A trusted web device can revoke a CLI device from the regular list; the revoked CLI loses the bound session and must log in through the web again. The CLI wipes its keys and sign-in on a 403 `DEVICE_DISCONNECTED`, on a 401 that the `get-session` probe confirms is a revocation, and when the CLI moves to a new `cli-` id: `DEVICE_ID_TAKEN`, `DEVICE_DISCONNECTED`, a failed key proof, or a `/login` that mints an id. A `/login` that reuses the id keeps them and proves it still holds them; a login that binds without proof drops them.
 - `THUNDERBOLT_TOKEN` is separate: headless direct managed inference only, not device-bound, revoked through the PAT lifecycle rather than CLI logout.
 - Confidential models need a web session unless the operator sets `CONFIDENTIAL_API_KEYS_ENABLED=true`; otherwise a PAT request fails `WEB_LOGIN_REQUIRED`, no fallback or replay. Why that gate is an authorization choice rather than a property of the confidential transport: [backend/docs/pat-lifecycle.md](../../../backend/docs/pat-lifecycle.md).
 
@@ -185,18 +199,18 @@ Both routes answer **403** `ORIGIN_NOT_ALLOWED` for a cross-origin request whose
 
 Only rows with a client reason change app state ([src/db/powersync/connector.ts](../../../src/db/powersync/connector.ts) maps status and code to a `CredentialsInvalidReason`, section 7). Otherwise `fetchCredentials` returns `null` and PowerSync retries on its own schedule.
 
-| Status | Code                       | Meaning                                                 | Client reason                        |
-| ------ | -------------------------- | ------------------------------------------------------- | ------------------------------------ |
-| 410    | `ACCOUNT_DELETED`          | the user row is gone                                    | `account_deleted`: full reset        |
-| 403    | `DEVICE_DISCONNECTED`      | `revoked_at` is set on this device                      | `device_revoked`: full reset         |
-| 403    | `DEVICE_NOT_BOUND`         | the session is not bound to this `X-Device-ID`          | none: sync waits for the bind        |
-| 403    | `DEVICE_NOT_TRUSTED`       | a `cli-` prefixed id, or an unknown or untrusted device | none (expected while approval pends) |
-| 403    | `ANONYMOUS_SYNC_FORBIDDEN` | anonymous session                                       | `sync_not_permitted`: sync disabled  |
-| 403    | `ORIGIN_NOT_ALLOWED`       | `Origin` outside the CORS allowlist                     | none                                 |
-| 409    | `DEVICE_ID_TAKEN`          | the id is registered to another user                    | `device_id_taken`: full reset        |
-| 400    | `DEVICE_ID_REQUIRED`       | no `X-Device-ID` header                                 | `device_id_required`: full reset     |
-| 401    | (none)                     | missing, unsigned, or expired bearer token              | `session_expired`: sign-in modal     |
-| 503    | (none)                     | `/token` only: secret set but `POWERSYNC_URL` empty     | none                                 |
+| Status | Code                       | Meaning                                              | Client reason                        |
+| ------ | -------------------------- | ---------------------------------------------------- | ------------------------------------ |
+| 410    | `ACCOUNT_DELETED`          | the user row is gone                                 | `account_deleted`: full reset        |
+| 403    | `DEVICE_DISCONNECTED`      | `revoked_at` is set on this device                   | `device_revoked`: full reset         |
+| 403    | `DEVICE_NOT_BOUND`         | the session is not bound to this `X-Device-ID`       | none: sync waits for the bind        |
+| 403    | `DEVICE_NOT_TRUSTED`       | an unknown device, or an account-only or pending CLI | none (expected while approval pends) |
+| 403    | `ANONYMOUS_SYNC_FORBIDDEN` | anonymous session                                    | `sync_not_permitted`: sync disabled  |
+| 403    | `ORIGIN_NOT_ALLOWED`       | `Origin` outside the CORS allowlist                  | none                                 |
+| 409    | `DEVICE_ID_TAKEN`          | the id is registered to another user                 | `device_id_taken`: full reset        |
+| 400    | `DEVICE_ID_REQUIRED`       | no `X-Device-ID` header                              | `device_id_required`: full reset     |
+| 401    | (none)                     | missing, unsigned, or expired bearer token           | `session_expired`: sign-in modal     |
+| 503    | (none)                     | `/token` only: secret set but `POWERSYNC_URL` empty  | none                                 |
 
 #### Create-only writes (`ifAbsent`)
 
@@ -322,8 +336,10 @@ A hard delete, deliberately narrow: only a **revoked bridge** device (**409** ot
 
 ### CLI Device Registration and Logout
 
-- `PUT /v1/account/devices/cli` needs a valid non-anonymous persisted web session plus canonical CLI device, device-name and app-version headers. Registers or touches the installation and binds that session to the device.
+- `PUT /v1/account/devices/cli` needs a valid non-anonymous persisted web session plus canonical CLI device, device-name and app-version headers. Registers or touches the installation and binds that session to the device. A session binding for the first time to a row that holds keys must send `X-Device-Bind-Nonce` or gets 409 `DEVICE_KEY_PROOF_REQUIRED` (see [CLI Devices](#cli-devices)); a repeat call from the bound session needs no proof.
+- `POST /v1/encryption/devices` with a `cli-` id enrols the CLI and only from the session bound to that row. Deny and cancel-pending return a CLI to account-only (envelope deleted).
 - `POST /v1/account/devices/cli/logout` is remote-first: revokes the bound CLI device and all its sessions, then **204**.
+- After a confirmed remote logout (or a session the server no longer accepts) the CLI removes its key file and `auth.json`. `/logout` then asks whether to leave the rest or delete it. **Delete** closes the local database, removes the whole `THUNDERBOLT_HOME` directory and exits; `thunderbolt logout` removes it right after. A failed remote logout removes nothing. A second Thunderbolt process still running can write files there again.
 - Revoked devices return `DEVICE_DISCONNECTED`; invalid or expired sessions return **401**. Clients do not replay a failed inference request after login.
 
 ### Managed Catalog Privacy

@@ -17,6 +17,7 @@ import {
   tasksTable,
 } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { issueChallengeNonce } from '@/dal'
 import { linkCliSessionToDevice } from '@/dal/sessions'
 import { verification } from '@/db/auth-schema'
 import type { SecurityNotifications } from '@/lib/security-notifications'
@@ -26,7 +27,7 @@ import { createPostgresTestDb, postgresTestUrl, waitForLockWaiters } from '@/tes
 import { registerCliDevice } from '@/test-utils/cli-device'
 import { createTestSettings } from '@/test-utils/settings'
 import { exportSigningPublicKey, generateSigningKeypair, signChallenge } from '@/test-utils/e2ee'
-import type { ChallengeProof } from '@shared/e2ee-types'
+import { bindOperation, challengeNonceTtlMs, type ChallengeProof } from '@shared/e2ee-types'
 import { sessionRejectedCode } from '@shared/session-rejected'
 import { createHmac } from 'crypto'
 import { and, eq } from 'drizzle-orm'
@@ -162,8 +163,11 @@ describe('Account API', () => {
     return now
   }
 
-  const registerCli = (token: string, deviceId: string, options: { name?: string; appVersion?: string | null } = {}) =>
-    registerCliDevice(app, signToken(token), deviceId, options)
+  const registerCli = (
+    token: string,
+    deviceId: string,
+    options: { name?: string; appVersion?: string | null; bindNonce?: string } = {},
+  ) => registerCliDevice(app, signToken(token), deviceId, options)
 
   /** Send the bodyless CLI logout request. */
   const logoutCli = (token: string) =>
@@ -402,6 +406,155 @@ describe('Account API', () => {
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, attemptedDeviceId))).toHaveLength(0)
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBe(existingDeviceId)
+    })
+
+    describe('re-registering an enrolled CLI', () => {
+      type Enrolment = 'pending' | 'approved'
+
+      const seedEnrolledCli = async (userId: string, token: string, enrolment: Enrolment) => {
+        const deviceId = `cli-${crypto.randomUUID()}`
+        await createCliSession(userId, token, { deviceId })
+        const now = new Date()
+        await db.insert(devicesTable).values({
+          id: deviceId,
+          userId,
+          name: 'Enrolled CLI',
+          deviceType: 'cli',
+          trusted: enrolment === 'approved',
+          approvalPending: enrolment === 'pending',
+          publicKey: 'cli-public-key',
+          mlkemPublicKey: 'cli-mlkem-public-key',
+          lastSeen: now,
+          createdAt: now,
+        })
+        if (enrolment === 'approved') {
+          await db.insert(envelopesTable).values({
+            deviceId,
+            userId,
+            wrappedCk: 'wrapped-for-cli',
+            createdAt: now,
+            updatedAt: now,
+          })
+        }
+        return deviceId
+      }
+
+      const readCli = async (deviceId: string) => {
+        const [row] = await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))
+        return row
+      }
+
+      it.each(['pending', 'approved'] as const)(
+        'keeps a %s CLI enrolled when its already-bound session registers again',
+        async (enrolment) => {
+          const userId = p(`cli-keep-${enrolment}`)
+          const token = p(`cli-keep-${enrolment}-token`)
+          const deviceId = await seedEnrolledCli(userId, token, enrolment)
+
+          const response = await registerCli(token, deviceId, { name: 'Renamed CLI' })
+
+          expect(response.status).toBe(200)
+          const row = await readCli(deviceId)
+          expect(row).toMatchObject({
+            name: 'Renamed CLI',
+            trusted: enrolment === 'approved',
+            approvalPending: enrolment === 'pending',
+            publicKey: 'cli-public-key',
+            mlkemPublicKey: 'cli-mlkem-public-key',
+          })
+          const envelopes = await db.select().from(envelopesTable).where(eq(envelopesTable.deviceId, deviceId))
+          expect(envelopes).toHaveLength(enrolment === 'approved' ? 1 : 0)
+        },
+      )
+
+      const seedSecondSession = async (userId: string, label: string) => {
+        const secondToken = p(`cli-rebind-${label}-second`)
+        const now = new Date()
+        await db.insert(sessionTable).values({
+          id: `second-session-${userId}`,
+          expiresAt: new Date(now.getTime() + 3600_000),
+          token: secondToken,
+          createdAt: now,
+          updatedAt: now,
+          userId,
+          deviceId: null,
+        })
+        return secondToken
+      }
+
+      const mintBindNonce = async (userId: string, deviceId: string) =>
+        (await issueChallengeNonce(db, { userId, operation: bindOperation, deviceId, ttlMs: challengeNonceTtlMs }))
+          .nonce
+
+      const expectUnchanged = async (deviceId: string, secondToken: string, enrolment: Enrolment) => {
+        expect(await readCli(deviceId)).toMatchObject({
+          trusted: enrolment === 'approved',
+          approvalPending: enrolment === 'pending',
+          publicKey: 'cli-public-key',
+          mlkemPublicKey: 'cli-mlkem-public-key',
+        })
+        const envelopes = await db.select().from(envelopesTable).where(eq(envelopesTable.deviceId, deviceId))
+        expect(envelopes).toHaveLength(enrolment === 'approved' ? 1 : 0)
+        const [second] = await db.select().from(sessionTable).where(eq(sessionTable.token, secondToken))
+        expect(second.deviceId).toBeNull()
+      }
+
+      it.each(['pending', 'approved'] as const)(
+        'refuses a second session binding to a %s CLI without key proof',
+        async (enrolment) => {
+          const userId = p(`cli-rebind-${enrolment}`)
+          const deviceId = await seedEnrolledCli(userId, p(`cli-rebind-${enrolment}-token`), enrolment)
+          const secondToken = await seedSecondSession(userId, enrolment)
+
+          const response = await registerCli(secondToken, deviceId)
+
+          expect(response.status).toBe(409)
+          expect(await response.json()).toEqual({ code: 'DEVICE_KEY_PROOF_REQUIRED' })
+          await expectUnchanged(deviceId, secondToken, enrolment)
+        },
+      )
+
+      it.each(['pending', 'approved'] as const)(
+        'binds a second session to a %s CLI with a valid bind nonce',
+        async (enrolment) => {
+          const userId = p(`cli-proof-${enrolment}`)
+          const deviceId = await seedEnrolledCli(userId, p(`cli-proof-${enrolment}-token`), enrolment)
+          const secondToken = await seedSecondSession(userId, `proof-${enrolment}`)
+          const nonce = await mintBindNonce(userId, deviceId)
+
+          const response = await registerCli(secondToken, deviceId, { bindNonce: nonce })
+
+          expect(response.status).toBe(200)
+          expect(await readCli(deviceId)).toMatchObject({
+            trusted: enrolment === 'approved',
+            approvalPending: enrolment === 'pending',
+            publicKey: 'cli-public-key',
+          })
+          const envelopes = await db.select().from(envelopesTable).where(eq(envelopesTable.deviceId, deviceId))
+          expect(envelopes).toHaveLength(enrolment === 'approved' ? 1 : 0)
+          const [second] = await db.select().from(sessionTable).where(eq(sessionTable.token, secondToken))
+          expect(second.deviceId).toBe(deviceId)
+        },
+      )
+
+      it('refuses a bind nonce issued for another device and a replayed one', async () => {
+        const userId = p('cli-proof-bad')
+        const deviceId = await seedEnrolledCli(userId, p('cli-proof-bad-token'), 'approved')
+        const secondToken = await seedSecondSession(userId, 'proof-bad')
+
+        const foreign = await mintBindNonce(userId, `cli-${crypto.randomUUID()}`)
+        expect((await registerCli(secondToken, deviceId, { bindNonce: foreign })).status).toBe(409)
+
+        const nonce = await mintBindNonce(userId, deviceId)
+        expect((await registerCli(secondToken, deviceId, { bindNonce: nonce })).status).toBe(200)
+        const [bound] = await db.select().from(sessionTable).where(eq(sessionTable.token, secondToken))
+        await db.update(sessionTable).set({ deviceId: null }).where(eq(sessionTable.id, bound.id))
+
+        const replay = await registerCli(secondToken, deviceId, { bindNonce: nonce })
+        expect(replay.status).toBe(409)
+        expect(await replay.json()).toEqual({ code: 'DEVICE_KEY_PROOF_REQUIRED' })
+        await expectUnchanged(deviceId, secondToken, 'approved')
+      })
     })
 
     it('serializes competing registrations so only one device wins the session bind', async () => {

@@ -250,17 +250,17 @@ cross-account collision impossible.
 
 **`isTrustedAppDevice` is the authorization predicate, not a field read.** The row must exist,
 belong to the calling user, not be a `cli` device, and be `trusted` (`devices.ts:30-33`). CLI devices
-are server-owned: `upsertCliDevice` pins `publicKey` and `mlkemPublicKey` to `null`
-(`devices.ts:103-104`), so no envelope can be wrapped to one and it must never be the approving party
-in a trust decision.
+are never approvers: an app device approves a CLI, and a CLI holds keys only once approved.
+`upsertCliDevice` clears nothing (a conflict only updates the display fields), and `resetCliEnrolment`
+clears them on deny and cancel, so an unapproved CLI has no envelope sealed to it.
 
 - Callers use it instead of reading `device.trusted`: three encryption routes unconditionally
   ([`api/encryption.ts:264`](../../../backend/src/api/encryption.ts), `:417`, `:471`), and
   `POST /v1/account/devices/:id/revoke` for accounts with encryption metadata, layered with
   `device_type = 'normal'` and non-revoked (`api/account.ts:284-293`).
-- Four helpers encode the exclusion in SQL: `ne(devicesTable.deviceType, 'cli')` in the
-  `markDeviceTrusted`, `denyDevice` and `setDeviceNodeId` UPDATEs, and in the `getTrustedNodeIds`
-  SELECT.
+- Three helpers encode the exclusion in SQL: `ne(devicesTable.deviceType, 'cli')` in the
+  `denyDevice` and `setDeviceNodeId` UPDATEs, and in the `getTrustedNodeIds` SELECT. A CLI is denied
+  through `resetCliEnrolment` instead, and `isUnenrolledCliDevice` names a CLI that holds no keys.
 
 **Guards live in the WHERE clause, and callers check `.returning()`.**
 

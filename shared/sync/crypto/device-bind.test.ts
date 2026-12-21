@@ -3,9 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { type SealedBindNonce, deviceBindHkdfInfo, ecdhKeyAlgorithm } from '@shared/e2ee-types'
+import { type SealedBindNonce, deviceBindHkdfInfo, ecdhKeyAlgorithm } from '../../e2ee-types'
 import { openBindNonce } from './device-bind'
-import { generateKeyPair, uint8ArrayToBase64 } from '@shared/sync/crypto/primitives'
+import { generateKeyPair, uint8ArrayToBase64 } from './primitives'
 
 /**
  * Mirror of the SERVER seal (`backend/src/lib/device-bind.ts`), which the

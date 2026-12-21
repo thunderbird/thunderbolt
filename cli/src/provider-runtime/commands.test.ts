@@ -27,11 +27,22 @@ const resumeUnused = async (): Promise<CommandOutcome> => {
   throw new Error('resume must not run')
 }
 
-const localUnused = { permissions: permissionsUnused, compact: compactUnused, resume: resumeUnused }
+const syncUnused = async (): Promise<CommandOutcome> => {
+  throw new Error('sync must not run')
+}
+
+const localUnused = {
+  permissions: permissionsUnused,
+  compact: compactUnused,
+  resume: resumeUnused,
+  sync: syncUnused,
+}
 
 describe('createCommandRouter', () => {
   test('applies deactivation reconciliation after cancellation but skips other outcomes', () => {
     expect(mustApplyAfterCancellation({ kind: 'deactivate', persist: { type: 'clear-active' } })).toBeTrue()
+    expect(mustApplyAfterCancellation({ kind: 'exit', deleteLocalData: true })).toBeTrue()
+    expect(mustApplyAfterCancellation({ kind: 'exit' })).toBeFalse()
     expect(mustApplyAfterCancellation({ kind: 'handled' })).toBeFalse()
     expect(mustApplyAfterCancellation({ kind: 'forward', text: 'hello' })).toBeFalse()
     expect(
@@ -147,6 +158,7 @@ describe('createCommandRouter', () => {
       },
       compact: compactUnused,
       resume: resumeUnused,
+      sync: syncUnused,
     })
 
     expect(await router.handle('/permissions')).toEqual({ kind: 'handled' })
@@ -165,6 +177,7 @@ describe('createCommandRouter', () => {
         return { kind: 'handled' }
       },
       resume: resumeUnused,
+      sync: syncUnused,
     })
 
     expect(await router.handle('/compact')).toEqual({ kind: 'handled' })
@@ -228,6 +241,29 @@ describe('parseSlashCommand', () => {
     expect(modeAndArgs('/resume --all')).toEqual({ mode: 'resume', args: '--all' })
     expect(slashCommands.find(({ name }) => name === 'resume')).toMatchObject({ argumentHint: '[--all]' })
     expect(serveCommands.map(({ name }) => name)).not.toContain('resume')
+  })
+
+  test('/sync routes locally with its trimmed argument and acp serve does not advertise it', async () => {
+    expect(modeAndArgs('/sync on')).toEqual({ mode: 'sync', args: 'on' })
+    expect(modeAndArgs('/sync')).toEqual({ mode: 'sync', args: undefined })
+    expect(serveCommands.map(({ name }) => name)).not.toContain('sync')
+
+    const received: (string | undefined)[] = []
+    const router = createCommandRouter(
+      async () => {
+        throw new Error('sync must not open the provider manager')
+      },
+      {
+        ...localUnused,
+        sync: async (args) => {
+          received.push(args)
+          return { kind: 'handled' }
+        },
+      },
+    )
+    expect(await router.handle('/sync on')).toEqual({ kind: 'handled' })
+    expect(await router.handle('/sync  status ')).toEqual({ kind: 'handled' })
+    expect(received).toEqual(['on', 'status'])
   })
 
   test('is offered in autocomplete with an argument hint', () => {

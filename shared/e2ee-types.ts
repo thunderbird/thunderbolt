@@ -526,7 +526,7 @@ export const deviceBindHkdfInfo = 'thunderbolt-device-bind-v1'
 /**
  * The rest of the bind-nonce sealing parameters. Shared because the seal and
  * the open live on opposite sides of the wire (`backend/src/lib/device-bind.ts`
- * seals, `src/crypto/device-bind.ts` opens) and any disagreement breaks every
+ * seals, `shared/sync/crypto/device-bind.ts` opens) and any disagreement breaks every
  * bind handshake — they were previously two independent copies of the same
  * three literals.
  *

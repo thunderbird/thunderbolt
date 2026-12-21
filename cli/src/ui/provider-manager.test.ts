@@ -84,7 +84,7 @@ describe('plain provider-manager IO', () => {
     const terminal: TerminalIO = {
       isTTY: false,
       signal: new AbortController().signal,
-      readLine: async () => null,
+      readLine: async () => '1',
       readSecret: async () => null,
       write: (text) => writes.push(text),
       ask: async () => 'deny',
@@ -247,7 +247,10 @@ describe('TUI provider-manager IO', () => {
     const modelList = await waitForSelectList(scrollback)
     modelList.onSelect?.(modelList.getSelectedItem()!)
     await login
-    await runProviderManager(io, runtime, 'logout')
+    const logout = runProviderManager(io, runtime, 'logout')
+    const picker = await waitForSelectList(scrollback)
+    picker.onSelect?.(picker.getSelectedItem()!)
+    await logout
 
     expect(showOverlay).not.toHaveBeenCalled()
     expect(scrollback.children).not.toContain(modelList)

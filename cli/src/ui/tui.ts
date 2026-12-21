@@ -74,6 +74,7 @@ import {
 } from './render.ts'
 import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
+import { runSyncCommand } from '../sync/enrol.ts'
 import type { ResumeHandler } from './resume-picker.ts'
 import {
   amber,
@@ -597,6 +598,8 @@ export const runTuiRepl = async (
     readonly fullscreen: boolean
     readonly thinking: ThinkingLevel
     readonly terminal?: Terminal
+    /** Called when the user chose to delete local data on the way out. */
+    readonly onDeleteLocalData?: () => void
     readonly applyOutcome: (
       outcome: CommandOutcome,
       harness: HarnessRuntime,
@@ -782,6 +785,7 @@ export const runTuiRepl = async (
           managerIO.write('Chat history is unavailable.\n')
           return { kind: 'handled' }
         },
+        sync: (args) => runSyncCommand(args, managerIO, activeController?.signal),
       },
     )
     const selectedModel = modelPresentation(runtime, currentModel)
@@ -807,6 +811,7 @@ export const runTuiRepl = async (
         const outcome = await router.handle(text)
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
         if (outcome.kind === 'exit') {
+          if (outcome.deleteLocalData) options.onDeleteLocalData?.()
           requestExit()
           return
         }

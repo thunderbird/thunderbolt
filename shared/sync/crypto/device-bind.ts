@@ -9,8 +9,8 @@ import {
   deviceBindHkdfHash,
   deviceBindHkdfInfo,
   ecdhKeyAlgorithm,
-} from '@shared/e2ee-types'
-import { base64ToUint8Array } from '@shared/sync/crypto/primitives'
+} from '../../e2ee-types'
+import { base64ToUint8Array } from './primitives'
 
 /**
  * Client half of the device–session bind handshake (THU-873) — the server half
@@ -42,7 +42,7 @@ export const openBindNonce = async (ecdhPrivateKey: CryptoKey, sealed: SealedBin
   )
   const hkdfKey = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
   const sealingKey = await crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: deviceBindHkdfHash, salt: ephemeralPublicKeyRaw as BufferSource, info: hkdfInfo },
+    { name: 'HKDF', hash: deviceBindHkdfHash, salt: ephemeralPublicKeyRaw, info: hkdfInfo },
     hkdfKey,
     { name: deviceBindAesAlgorithm, length: deviceBindAesKeyLength },
     false,

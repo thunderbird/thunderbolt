@@ -844,7 +844,7 @@ Add the table and column name to `encryptedColumnsMap` in [shared/e2ee-types.ts]
 | `src/crypto/key-storage.ts`                  | IndexedDB key storage (AK + dynamic `thunderbolt_dek_{keyId}`, ML-KEM at rest)                                                           |
 | `shared/sync/crypto/canary.ts`               | Canary mint/unwrap under the AK, deterministic ECDSA signing keypair, recovery + device attestation sign/verify, `recoverCanarySecretV1` |
 | `shared/sync/crypto/keyring-anchor.ts`       | Device-local witness to DEK `"0"`'s material — gates adopting a server-supplied AK                                                       |
-| `src/crypto/device-bind.ts`                  | Client half of the sealed-nonce session↔device bind handshake                                                                            |
+| `shared/sync/crypto/device-bind.ts`          | Client half of the sealed-nonce session↔device bind handshake                                                                            |
 | `src/crypto/recovery-key.ts`                 | Recovery seed ↔ BIP-39 mnemonic, `deriveRecoveryKeyPairFromSeed` (KDF), tagged `kdf_salt`, recovery continuity seal                      |
 | `shared/sync/encryption/wire-format.ts`      | v1/v2 wire parse/format + `isV2EncryptedValue` classifier                                                                                |
 | `src/db/encryption/config.ts`                | Encryption client config (encrypted-columns map re-export, setup checks)                                                                 |

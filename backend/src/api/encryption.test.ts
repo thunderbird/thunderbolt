@@ -171,25 +171,75 @@ describe('Encryption API', () => {
       expect(response.status).toBe(401)
     })
 
-    it('rejects the reserved cli- namespace from normal device registration', async () => {
-      await createUserAndSession(p('u-cli-reg'), p('tok-cli-reg'))
+    describe('the cli- namespace', () => {
+      const cliId = 'cli-019f0000-0000-7000-8000-000000000301'
 
-      const response = await app.handle(
-        new Request(`${baseUrl}/devices`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${signToken(p('tok-cli-reg'))}`,
-          },
-          body: JSON.stringify({
-            deviceId: 'cli-reserved-normal-route',
-            publicKey: 'pk-cli',
-            mlkemPublicKey: 'mlkem-pk-cli',
+      const registerCli = (token: string, deviceId = cliId) =>
+        app.handle(
+          new Request(`${baseUrl}/devices`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${signToken(token)}` },
+            body: JSON.stringify({ deviceId, publicKey: 'pk-cli', mlkemPublicKey: 'mlkem-pk-cli' }),
           }),
-        }),
-      )
+        )
 
-      expect(response.status).toBe(400)
+      it('refuses a cli- id from an unbound session', async () => {
+        await createUserAndSession(p('u-cli-unbound'), p('tok-cli-unbound'))
+        await insertDevice(cliId, p('u-cli-unbound'), { trusted: true, deviceType: 'cli' })
+
+        const response = await registerCli(p('tok-cli-unbound'))
+
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ code: 'SESSION_DEVICE_MISMATCH' })
+      })
+
+      it('refuses a cli- id from another session of the same user', async () => {
+        await createUserAndSession(p('u-cli-other'), p('tok-cli-other'), undefined, p('d-app'))
+        await insertDevice(p('d-app'), p('u-cli-other'), { trusted: true })
+        await insertDevice(cliId, p('u-cli-other'), { trusted: true, deviceType: 'cli' })
+
+        const response = await registerCli(p('tok-cli-other'))
+
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual({ code: 'SESSION_DEVICE_MISMATCH' })
+      })
+
+      it('never creates a CLI row for a cli- id with no row', async () => {
+        await createUserAndSession(p('u-cli-norow'), p('tok-cli-norow'), undefined, cliId)
+
+        const response = await registerCli(p('tok-cli-norow'))
+
+        expect(response.status).toBe(403)
+        const rows = await db.select().from(devicesTable).where(eq(devicesTable.id, cliId))
+        expect(rows).toHaveLength(0)
+      })
+
+      it('puts an account-only CLI to pending from its own bound session', async () => {
+        await createUserAndSession(p('u-cli-own'), p('tok-cli-own'), undefined, cliId)
+        await insertDevice(cliId, p('u-cli-own'), { trusted: true, deviceType: 'cli' })
+        await db.update(devicesTable).set({ publicKey: null, mlkemPublicKey: null }).where(eq(devicesTable.id, cliId))
+
+        const response = await registerCli(p('tok-cli-own'))
+
+        expect(response.status).toBe(200)
+        expect((await response.json()).trusted).toBe(false)
+        const [row] = await db.select().from(devicesTable).where(eq(devicesTable.id, cliId))
+        expect(row.deviceType).toBe('cli')
+        expect(row.trusted).toBe(false)
+        expect(row.approvalPending).toBe(true)
+        expect(row.publicKey).toBe('pk-cli')
+      })
+
+      it('returns the envelope to an approved CLI', async () => {
+        await createUserAndSession(p('u-cli-appr'), p('tok-cli-appr'), undefined, cliId)
+        await insertDevice(cliId, p('u-cli-appr'), { trusted: true, deviceType: 'cli' })
+        await insertEnvelope(cliId, p('u-cli-appr'), 'wrapped-for-cli')
+
+        const response = await registerCli(p('tok-cli-appr'))
+
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ trusted: true, envelope: 'wrapped-for-cli' })
+      })
     })
 
     it('registers new device as untrusted', async () => {

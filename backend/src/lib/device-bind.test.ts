@@ -12,7 +12,7 @@ const aNonce = (): string => Buffer.from(crypto.getRandomValues(new Uint8Array(3
 
 /**
  * The seal half lives here; the open half ships in the frontend
- * (`src/crypto/device-bind.ts`). This test reimplements ONLY the open side, so
+ * (`shared/sync/crypto/device-bind.ts`). This test reimplements ONLY the open side, so
  * a divergence in the derivation — algorithm, salt, or info string — fails
  * here rather than silently breaking every device's ability to bind.
  */

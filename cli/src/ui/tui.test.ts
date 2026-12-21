@@ -821,6 +821,8 @@ describe('runTuiRepl', () => {
 
     terminal.send('/logout')
     terminal.send('\r')
+    await terminal.waitForOutput('Leave data on device')
+    terminal.send('\r')
     await logoutStarted.promise
     terminal.send('next task')
     terminal.send('\r')

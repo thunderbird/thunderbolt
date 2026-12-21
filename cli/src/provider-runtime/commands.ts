@@ -7,7 +7,7 @@ import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from 
 type RoutedSlashCommand = {
   readonly name: string
   readonly description: string
-  readonly mode: ProviderManagerMode | 'permissions' | 'compact' | 'resume'
+  readonly mode: ProviderManagerMode | 'permissions' | 'compact' | 'resume' | 'sync'
   readonly argumentHint?: string
   /** Set on the commands `acp serve` advertises: the hint the client shows for their input. */
   readonly serveInputHint?: string
@@ -28,6 +28,7 @@ export const slashCommands = [
     serveInputHint: 'Optional instructions for the summary',
   },
   { name: 'resume', description: 'Continue an earlier chat', mode: 'resume', argumentHint: '[--all]' },
+  { name: 'sync', description: 'Approve this CLI for encrypted sync', mode: 'sync', argumentHint: 'on|status' },
 ] satisfies RoutedSlashCommand[]
 
 /** Commands the interactive front end runs itself, without the provider manager. */
@@ -35,6 +36,7 @@ export type LocalCommandHandlers = {
   readonly permissions: () => Promise<CommandOutcome>
   readonly compact: (instructions: string | undefined) => Promise<CommandOutcome>
   readonly resume: (args: string | undefined) => Promise<CommandOutcome>
+  readonly sync: (args: string | undefined) => Promise<CommandOutcome>
 }
 
 type SlashCommand = (typeof slashCommands)[number]
@@ -57,7 +59,8 @@ export const parseSlashCommand = (
 }
 
 /** Identifies state reconciliation that must complete even when cancellation raced with its response. */
-export const mustApplyAfterCancellation = (outcome: CommandOutcome): boolean => outcome.kind === 'deactivate'
+export const mustApplyAfterCancellation = (outcome: CommandOutcome): boolean =>
+  outcome.kind === 'deactivate' || (outcome.kind === 'exit' && outcome.deleteLocalData === true)
 
 /** Creates the shared pure text router for provider commands and agent input. */
 export const createCommandRouter = (manager: ProviderManagerRunner, local: LocalCommandHandlers) => ({
@@ -68,6 +71,7 @@ export const createCommandRouter = (manager: ProviderManagerRunner, local: Local
       if (mode === 'permissions') return local.permissions()
       if (mode === 'compact') return local.compact(parsed.args)
       if (mode === 'resume') return local.resume(parsed.args)
+      if (mode === 'sync') return local.sync(parsed.args)
       return manager(mode)
     }
     if (text === 'exit' || text === 'quit') return { kind: 'exit' }

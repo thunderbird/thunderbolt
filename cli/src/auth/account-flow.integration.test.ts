@@ -185,6 +185,14 @@ describe('CLI account installation acceptance', () => {
         body: null,
         authorization: 'Bearer legacy.signed.bearer',
       }),
+      // The revocation probe after the 401: the device is not revoked, so the installation is kept.
+      {
+        url: `${authBaseUrl}/get-session`,
+        method: 'GET',
+        body: null,
+        authorization: null,
+        respond: () => Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }),
+      },
     ])
     await ensureRegisteredSession(migrated, metadata, registration.fetchFn)
     await ensureRegisteredSession(migrated, metadata, registration.fetchFn)
@@ -194,6 +202,7 @@ describe('CLI account installation acceptance', () => {
 
     registration.assertComplete()
     expect(registration.requests.map((request) => request.headers.get('x-device-id'))).toEqual([
+      migrated.deviceId,
       migrated.deviceId,
       migrated.deviceId,
       migrated.deviceId,

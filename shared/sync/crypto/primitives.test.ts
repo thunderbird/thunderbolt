@@ -41,6 +41,13 @@ describe('generateKeyPair', () => {
     expect(keyPair.publicKey.algorithm.name).toBe('ECDH')
     expect(keyPair.privateKey.extractable).toBe(false)
   })
+
+  it('makes the private key extractable on request, leaving the public key unchanged', async () => {
+    const keyPair = await generateKeyPair(true)
+    expect(keyPair.privateKey.extractable).toBe(true)
+    expect(keyPair.publicKey.extractable).toBe(true)
+    expect((await generateKeyPair()).publicKey.extractable).toBe(true)
+  })
 })
 
 describe('generateMlKemKeyPair', () => {
@@ -198,6 +205,14 @@ describe('wrapAK / unwrapAK (AEAD envelope)', () => {
     expect(keyVersion).toBe(0x01020304)
     expect(unwrapped.algorithm.name).toBe('AES-GCM')
     expect(unwrapped.extractable).toBe(false)
+
+    const { ak: extractableAk } = await unwrapAK(
+      await wrapAK(ak, ecdh.publicKey, mlkem.publicKey, '1', 0x01020304),
+      ecdh.privateKey,
+      mlkem.secretKey,
+      true,
+    )
+    expect(extractableAk.extractable).toBe(true)
     expect([...unwrapped.usages].sort()).toEqual(['unwrapKey', 'wrapKey'])
   })
 

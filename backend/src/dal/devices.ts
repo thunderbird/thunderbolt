@@ -16,6 +16,9 @@ export { cliDeviceIdPrefix, isCliDeviceId }
 export const bridgeDeviceIdPrefix = 'bridge-'
 export const maxActiveDevicesPerUser = 10
 
+/** Longest device id a request may carry: the `cli-` prefix plus a 36-character UUID. */
+export const maxDeviceIdLength = cliDeviceIdPrefix.length + 36
+
 /** Hold the per-account transaction lock while re-reading, counting, and mutating active devices. */
 export const withUserDeviceRegistrationLock = async <Result>(
   database: Pick<typeof DbType, 'execute'>,
@@ -31,6 +34,10 @@ export const isTrustedAppDevice = (
   device: { userId: string; deviceType: 'normal' | 'bridge' | 'cli'; trusted: boolean } | null,
   userId: string,
 ): boolean => device !== null && device.userId === userId && device.deviceType !== 'cli' && device.trusted
+
+/** Return whether a device is a CLI that holds no keys yet (account-only, never approved). */
+export const isUnenrolledCliDevice = (device: { deviceType: 'normal' | 'bridge' | 'cli'; publicKey: string | null }) =>
+  device.deviceType === 'cli' && !device.publicKey
 
 /**
  * Return whether a device is an account-owned regular (`normal`) app device waiting
@@ -106,7 +113,11 @@ export const touchDevice = (
     )
     .returning()
 
-/** Create or touch a server-owned CLI device without converting collisions or reviving tombstones. */
+/**
+ * Create or touch a server-owned CLI device without converting collisions or reviving tombstones.
+ *
+ * A conflict changes only the display fields, so a registration cannot wipe or take over an enrolment.
+ */
 export const upsertCliDevice = async (
   database: QueryableDatabase,
   device: {
@@ -118,9 +129,12 @@ export const upsertCliDevice = async (
     appVersion: string
   },
 ) => {
-  const serverOwnedFields = {
+  const displayFields = {
     name: device.name,
     lastSeen: device.lastSeen,
+    appVersion: device.appVersion,
+  }
+  const accountOnlyFields = {
     deviceType: 'cli' as const,
     trusted: true,
     approvalPending: false,
@@ -128,7 +142,6 @@ export const upsertCliDevice = async (
     mlkemPublicKey: null,
     nodeId: null,
     nodeIdAttestedAt: null,
-    appVersion: device.appVersion,
   }
 
   return database
@@ -137,11 +150,12 @@ export const upsertCliDevice = async (
       id: device.id,
       userId: device.userId,
       createdAt: device.createdAt,
-      ...serverOwnedFields,
+      ...displayFields,
+      ...accountOnlyFields,
     })
     .onConflictDoUpdate({
       target: devicesTable.id,
-      set: serverOwnedFields,
+      set: displayFields,
       setWhere: and(
         eq(devicesTable.userId, device.userId),
         eq(devicesTable.deviceType, 'cli'),
@@ -150,6 +164,40 @@ export const upsertCliDevice = async (
     })
     .returning()
 }
+
+/**
+ * Put a pending CLI back to account-only (trusted, no keys): the outcome of a deny or a cancel.
+ * Matches only an untrusted, non-revoked CLI of this user. The caller deletes the envelope in the
+ * same transaction, so keys are never cleared while an envelope sealed to them survives.
+ */
+export const resetCliEnrolment = async (
+  database: QueryableDatabase,
+  deviceId: string,
+  userId: string,
+  /** Only reset the registration this `lastSeen` belongs to, so a late cancel cannot reset a newer request. */
+  expectedLastSeen?: Date,
+) =>
+  database
+    .update(devicesTable)
+    .set({
+      trusted: true,
+      approvalPending: false,
+      publicKey: null,
+      mlkemPublicKey: null,
+      nodeId: null,
+      nodeIdAttestedAt: null,
+    })
+    .where(
+      and(
+        eq(devicesTable.id, deviceId),
+        eq(devicesTable.userId, userId),
+        eq(devicesTable.deviceType, 'cli'),
+        eq(devicesTable.trusted, false),
+        isNull(devicesTable.revokedAt),
+        ...(expectedLastSeen ? [eq(devicesTable.lastSeen, expectedLastSeen)] : []),
+      ),
+    )
+    .returning()
 
 /** Revoke a device for a specific user. Sets revokedAt timestamp and clears approval state.
  * Also clears the iroh P2P binding (node_id/node_id_attested_at) so the revoked endpoint
@@ -223,7 +271,6 @@ export const markDeviceTrusted = async (database: QueryableDatabase, deviceId: s
         eq(devicesTable.userId, userId),
         eq(devicesTable.approvalPending, true),
         isNull(devicesTable.revokedAt),
-        ne(devicesTable.deviceType, 'cli'),
       ),
     )
     .returning()
@@ -519,10 +566,6 @@ export const registerDevice = async (
         nodeIdAttestedAt: null,
         lastSeen: new Date(),
       },
-      setWhere: and(
-        eq(devicesTable.userId, device.userId),
-        ne(devicesTable.deviceType, 'cli'),
-        isNull(devicesTable.revokedAt),
-      ),
+      setWhere: and(eq(devicesTable.userId, device.userId), isNull(devicesTable.revokedAt)),
     })
     .returning()

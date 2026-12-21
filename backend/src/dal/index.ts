@@ -7,13 +7,16 @@ export {
   bridgeDeviceId,
   cliDeviceIdPrefix,
   maxActiveDevicesPerUser,
+  maxDeviceIdLength,
   withUserDeviceRegistrationLock,
   isCliDeviceId,
   isPendingRegularAppDevice,
   isTrustedAppDevice,
+  isUnenrolledCliDevice,
   getDeviceById,
   touchDevice,
   upsertCliDevice,
+  resetCliEnrolment,
   revokeDevice,
   requireMigrationSiblingApproval,
   denyDevice,
@@ -41,7 +44,12 @@ export {
 export { getUserById, getUserByEmail, deleteUser, deleteIdleAnonymousUsers, markUserNotNew } from './users'
 
 // Sessions
-export { getActivePersistedSession, linkSessionToDevice, revokeDeviceSessions } from './sessions'
+export {
+  getActivePersistedSession,
+  linkSessionToDevice,
+  revokeDeviceSessions,
+  revokeOtherDeviceSessions,
+} from './sessions'
 
 // Waitlist
 export { getWaitlistByEmail, createWaitlistEntry, approveWaitlistEntry, reopenWaitlistEntry } from './waitlist'

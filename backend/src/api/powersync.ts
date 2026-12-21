@@ -7,11 +7,11 @@ import type { Settings } from '@/config/settings'
 import { isRequestOriginAllowed } from '@/config/settings'
 import {
   applyOperation,
-  cliDeviceIdPrefix,
   getActivePersistedSession,
   getDeviceById,
   getEncryptionMetadata,
   getUserById,
+  isUnenrolledCliDevice,
   touchDevice,
 } from '@/dal'
 import { findPlaintextViolation } from '@/lib/encrypted-payload'
@@ -63,10 +63,6 @@ const validateDeviceForSync = async (
     return { ok: false, status: 403, body: { code: 'DEVICE_NOT_BOUND' } }
   }
 
-  if (deviceId.startsWith(cliDeviceIdPrefix)) {
-    return { ok: false, status: 403, body: { code: 'DEVICE_NOT_TRUSTED' } }
-  }
-
   const deviceRow = await getDeviceById(database, deviceId)
 
   if (!deviceRow) {
@@ -80,6 +76,10 @@ const validateDeviceForSync = async (
     return { ok: false, status: 403, body: { code: 'DEVICE_DISCONNECTED' } }
   }
   if (!deviceRow.trusted) {
+    return { ok: false, status: 403, body: { code: 'DEVICE_NOT_TRUSTED' } }
+  }
+  // An account-only CLI is trusted but holds no keys, so it is not approved for sync.
+  if (isUnenrolledCliDevice(deviceRow)) {
     return { ok: false, status: 403, body: { code: 'DEVICE_NOT_TRUSTED' } }
   }
 

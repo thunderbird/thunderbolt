@@ -116,7 +116,7 @@ describe('Devices DAL', () => {
   })
 
   describe('getPendingDevices', () => {
-    it('returns only untrusted, non-revoked devices awaiting approval', async () => {
+    it('returns only untrusted, non-revoked app and CLI devices awaiting approval', async () => {
       const db = getDb()
       const pendingDevice = {
         userId: 'user-1',
@@ -135,13 +135,23 @@ describe('Devices DAL', () => {
           name: 'Future',
           deviceType: 'future-device' as Device['deviceType'],
         },
+        { ...pendingDevice, id: 'pending-cli', name: 'Pending CLI', deviceType: 'cli' },
+        {
+          ...pendingDevice,
+          id: 'account-only-cli',
+          name: 'Account-only CLI',
+          deviceType: 'cli',
+          trusted: 1,
+          approvalPending: 0,
+        },
+        { ...pendingDevice, id: 'pending-bridge', name: 'Bridge', deviceType: 'bridge' },
         { ...pendingDevice, id: 'not-pending', name: 'Not pending', approvalPending: 0 },
         { ...pendingDevice, id: 'revoked-pending', name: 'Revoked', revokedAt: new Date().toISOString() },
       ])
 
       const devices = await getPendingDevices(db)
 
-      expect(devices.map(({ id }) => id).sort()).toEqual(['pending-legacy', 'pending-normal'])
+      expect(devices.map(({ id }) => id).sort()).toEqual(['pending-cli', 'pending-legacy', 'pending-normal'])
     })
   })
 })

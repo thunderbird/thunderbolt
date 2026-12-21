@@ -61,9 +61,12 @@ const orgEscrowHkdfInfoBytes = new TextEncoder().encode(orgEscrowHkdfInfo)
 // ECDH key pair (for wrapping/unwrapping AK via ECIES)
 // =============================================================================
 
-/** Generate an ECDH P-256 key pair for wrapping/unwrapping AK. */
-export const generateKeyPair = async (): Promise<CryptoKeyPair> =>
-  crypto.subtle.generateKey({ name: ecdhAlgorithm, namedCurve: ecdhCurve }, false, ['deriveBits'])
+/**
+ * Generate an ECDH P-256 key pair for wrapping/unwrapping AK. The private key is non-extractable unless
+ * `extractable` is set, for stores that persist keys as bytes rather than as CryptoKey objects.
+ */
+export const generateKeyPair = async (extractable = false): Promise<CryptoKeyPair> =>
+  crypto.subtle.generateKey({ name: ecdhAlgorithm, namedCurve: ecdhCurve }, extractable, ['deriveBits'])
 
 /** Export a public key to base64 (for sending to the server). */
 export const exportPublicKey = async (publicKey: CryptoKey): Promise<string> => {
@@ -608,7 +611,7 @@ export type OpenedAkEnvelope = {
 }
 
 /**
- * Unwrap an AK envelope. Returns the non-extractable AK plus the sealed
+ * Unwrap an AK envelope. Returns the AK (non-extractable unless `extractable` is set) plus the sealed
  * `key_version` and `primary_key_id`. All three are covered by ONE auth tag, so
  * a caller can trust the epoch and pointer exactly as far as it trusts the AK.
  */
@@ -616,7 +619,8 @@ export const unwrapAK = async (
   wrappedBase64: string,
   ecdhPrivateKey: CryptoKey,
   mlkemSecretKey: Uint8Array,
-): Promise<OpenedAkEnvelope> => unwrapAKInternal(wrappedBase64, ecdhPrivateKey, mlkemSecretKey, false)
+  extractable = false,
+): Promise<OpenedAkEnvelope> => unwrapAKInternal(wrappedBase64, ecdhPrivateKey, mlkemSecretKey, extractable)
 
 /**
  * Parse a v1 (0x01) hybrid envelope and derive the AES-KW unwrapping key from
@@ -665,8 +669,8 @@ const deriveEnvelopeUnwrap = async (
 
 /**
  * Internal open of a 0x02 or 0x03 AK envelope with configurable extractability
- * (extractable=true exists for tests only — production always imports the AK
- * non-extractable and `rewrapAK` never materialises a CryptoKey at all).
+ * (the app always imports the AK non-extractable and `rewrapAK` never materialises a CryptoKey at all;
+ * extractable is for a store that persists keys as bytes).
  */
 const unwrapAKInternal = async (
   wrappedBase64: string,

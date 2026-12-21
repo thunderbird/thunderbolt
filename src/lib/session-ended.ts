@@ -56,7 +56,13 @@ export const getSessionEnded = (): SessionEnded | null => parse(readRaw())
 /** Record that the server rejected this device's session, naming the account when known. */
 export const markSessionEnded = (email?: string): void => {
   const note: SessionEnded = { reason: 'session_expired', email }
-  localStorage.setItem(sessionEndedKey, JSON.stringify(note))
+  try {
+    localStorage.setItem(sessionEndedKey, JSON.stringify(note))
+  } catch (error) {
+    // The caller still clears the refused token and stops sync. A full storage costs only the notice.
+    console.warn('Could not record the ended session:', error)
+    return
+  }
   notify()
 }
 

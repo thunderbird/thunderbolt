@@ -5,7 +5,7 @@
 import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { clearSessionEnded, getSessionEnded, markSessionEnded, useSessionEnded } from './session-ended'
 
 describe('session-ended', () => {
@@ -30,6 +30,24 @@ describe('session-ended', () => {
     markSessionEnded('ada@example.com')
 
     expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+  })
+
+  // The listener records the note before it clears the refused token, so a throw would keep the token.
+  it('does not throw when storage is full', () => {
+    const realStorage = window.localStorage
+    const setItem = () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    }
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { setItem } })
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      expect(() => markSessionEnded('ada@example.com')).not.toThrow()
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: realStorage })
+      warn.mockRestore()
+    }
   })
 
   it('works without an email', () => {

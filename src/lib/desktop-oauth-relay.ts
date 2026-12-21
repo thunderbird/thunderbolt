@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isTauri } from '@/lib/platform'
+
 /** The native listener's ports (`OAUTH_PORTS` in src-tauri/src/commands.rs). */
 const loopbackPorts = ['17421', '17422', '17423']
 
@@ -27,4 +29,21 @@ export const getDesktopRelayUrl = (search: string): string | null => {
   const url = new URL(`http://localhost:${port}/`)
   url.search = search
   return url.href
+}
+
+/**
+ * Forwards a desktop relay callback to its loopback listener at boot, before storage, analytics or
+ * React start, so a browser that blocks storage can still finish desktop sign-in and the code never
+ * reaches the analytics SDK. Returns true when the page is navigating away.
+ */
+export const handleDesktopOAuthRelay = (): boolean => {
+  if (isTauri() || window.location.pathname !== '/oauth/callback') {
+    return false
+  }
+  const relayUrl = getDesktopRelayUrl(window.location.search)
+  if (!relayUrl) {
+    return false
+  }
+  window.location.replace(relayUrl)
+  return true
 }

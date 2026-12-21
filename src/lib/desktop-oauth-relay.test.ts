@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
-import { createDesktopRelayState, getDesktopRelayUrl } from './desktop-oauth-relay'
+import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { createDesktopRelayState, getDesktopRelayUrl, handleDesktopOAuthRelay } from './desktop-oauth-relay'
 
 describe('desktop OAuth relay', () => {
   it.each([17421, 17422, 17423])('forwards a callback for port %d with its query unchanged', (port) => {
@@ -30,5 +30,50 @@ describe('desktop OAuth relay', () => {
     ['a duplicated state', '?code=abc&state=loopback.17421.a&state=loopback.17422.b'],
   ])('leaves a callback with %s to the app', (_, search) => {
     expect(getDesktopRelayUrl(search)).toBeNull()
+  })
+})
+
+describe('desktop OAuth relay at boot', () => {
+  const originalLocation = window.location
+  const replace = mock((_url: string) => {})
+  const visit = (pathname: string, search: string) => {
+    replace.mockClear()
+    Object.defineProperty(window, 'location', {
+      value: { ...originalLocation, pathname, search, replace },
+      writable: true,
+      configurable: true,
+    })
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { value: originalLocation, writable: true, configurable: true })
+  })
+
+  it('leaves for the loopback listener without touching browser storage', () => {
+    const storage = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('Storage is disabled', 'SecurityError')
+      },
+    })
+    try {
+      visit('/oauth/callback', '?code=abc&state=loopback.17421.nonce')
+      expect(handleDesktopOAuthRelay()).toBe(true)
+      expect(replace).toHaveBeenCalledWith('http://localhost:17421/?code=abc&state=loopback.17421.nonce')
+    } finally {
+      if (storage) {
+        Object.defineProperty(window, 'localStorage', storage)
+      }
+    }
+  })
+
+  it.each([
+    ['another callback on the same route', '/oauth/callback', '?code=abc&state=mcp-nonce'],
+    ['a relay state on another route', '/oauth/tinfoil', '?code=abc&state=loopback.17421.nonce'],
+  ])('lets the app handle %s', (_, pathname, search) => {
+    visit(pathname, search)
+    expect(handleDesktopOAuthRelay()).toBe(false)
+    expect(replace).not.toHaveBeenCalled()
   })
 })

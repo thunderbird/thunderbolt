@@ -8,7 +8,7 @@ import { setOAuthState } from '@/lib/oauth-state'
 import { setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import '@testing-library/jest-dom'
 import { act, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import OAuthCallback from './oauth-callback'
 
@@ -48,10 +48,9 @@ const renderCallback = () =>
 // (memory) router location — stub it per test (same pattern as
 // post-update-redirect.test.ts) and restore in afterEach.
 const originalLocation = window.location
-const replace = mock((_url: string) => {})
 const setCallbackUrl = (query: string) => {
   Object.defineProperty(window, 'location', {
-    value: { ...originalLocation, search: query, replace },
+    value: { ...originalLocation, search: query },
     writable: true,
     configurable: true,
   })
@@ -166,27 +165,5 @@ describe('OAuthCallback routing', () => {
     await settleDeferredRedirect()
 
     expect(screen.getByTestId('connections-page')).toHaveTextContent('access_denied')
-  })
-
-  it('hands a desktop relay callback to its loopback listener without routing in the app', async () => {
-    replace.mockClear()
-    setCallbackUrl('?code=test-code&state=loopback.17422.nonce&iss=https%3A%2F%2Fissuer.example')
-    renderCallback()
-    await settleDeferredRedirect()
-
-    expect(replace).toHaveBeenCalledWith(
-      'http://localhost:17422/?code=test-code&state=loopback.17422.nonce&iss=https%3A%2F%2Fissuer.example',
-    )
-    expect(screen.queryByTestId('connections-page')).toBeNull()
-  })
-
-  it('routes a callback whose state names an unregistered port like any other callback', async () => {
-    replace.mockClear()
-    setCallbackUrl('?code=test-code&state=loopback.8080.nonce')
-    renderCallback()
-    await settleDeferredRedirect()
-
-    expect(replace).not.toHaveBeenCalled()
-    expect(screen.getByTestId('connections-page')).toBeInTheDocument()
   })
 })

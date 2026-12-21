@@ -2,10 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { getDesktopRelayUrl } from '@/lib/desktop-oauth-relay'
 import { getMcpOAuthState, isMcpOAuthCallback } from '@/lib/mcp-auth/mcp-oauth-state'
 import { getOAuthState } from '@/lib/oauth-state'
-import { isTauri } from '@/lib/platform'
 import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { oauthReturnPath } from '@/lib/oauth-return-route'
 import { isOnboardingSearchAuthorization } from '@/providers/authorization-draft'
@@ -17,13 +15,6 @@ export default function OAuthCallback() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    // A desktop app started this flow and is waiting on its loopback listener, so forward the response unchanged.
-    const relayUrl = isTauri() ? null : getDesktopRelayUrl(window.location.search)
-    if (relayUrl) {
-      window.location.replace(relayUrl)
-      return
-    }
-
     // Parse the URL parameters
     const params = new URLSearchParams(window.location.search)
     const code = params.get('code')

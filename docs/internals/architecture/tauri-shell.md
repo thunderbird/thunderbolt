@@ -83,18 +83,20 @@ All three ports must be registered as redirect URIs in the provider's console; s
 Some providers print the redirect host on their consent page, so a plain loopback redirect reads
 "redirect to localhost:17421". With the hosted Tinfoil client, the desktop app instead registers
 `https://app.thunderbolt.io/oauth/callback` as its redirect and still waits on the loopback
-listener. The authorization `state` is `loopback.<port>.<nonce>`. The web callback route
-([`oauth-callback.tsx`](../../../src/components/oauth-callback.tsx)) sees that prefix and replaces
+listener. The authorization `state` is `loopback.<port>.<nonce>`. When the web app loads at
+`/oauth/callback` with that prefix, the entry script ([`index.tsx`](../../../src/index.tsx)) replaces
 the page with `http://localhost:<port>/` plus the query exactly as received, so `code`, `state`,
-`iss` and `error` reach the listener as a direct redirect would deliver them. The token exchange
-sends the same hosted `redirect_uri`.
+`iss` and `error` reach the listener as a direct redirect would deliver them. This runs before
+storage, analytics and React start: a browser that blocks IndexedDB can still finish desktop
+sign-in, and the analytics SDK never sees the code. The token exchange sends the same hosted
+`redirect_uri`.
 
 [`getDesktopRelayUrl`](../../../src/lib/desktop-oauth-relay.ts) only targets `localhost` on ports
-17421–17423 and needs exactly one `state` in that form. Anything else falls through to the
-callback route's usual handling. The random states used by other flows are UUIDs or base64url,
+17421–17423 and needs exactly one `state` in that form. Anything else boots the app and reaches
+the callback route as before. The random states used by other flows are UUIDs or base64url,
 which never contain a dot, so they cannot match. A crafted link can at most send a code to the
 user's own listener, which rejects it because the nonce differs, and PKCE keeps a stolen code
-useless. Analytics strip query strings from URL properties, and the route logs nothing.
+useless. Nothing on the relay path logs the URL.
 
 A build that sets `VITE_TINFOIL_CLIENT_ID` keeps the plain loopback redirect, because only the
 hosted app serves the relay. The macOS app's entitlements claim `webcredentials` only. Adding

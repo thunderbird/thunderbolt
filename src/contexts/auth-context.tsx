@@ -384,8 +384,6 @@ export const checkSessionOnBoot = async (
     return
   }
   const token = getAuthToken()
-  // Read before the request, so a sign-in meanwhile can't name its account here.
-  const user = getStoredTokenAccount()
   const signInsBefore = signInRequestsSent
   try {
     // Runs without a token too, so a revoked device hears its 403. Only a token needs the body.
@@ -397,6 +395,8 @@ export const checkSessionOnBoot = async (
     // A sign-in or sign-out while the request was in flight makes the answer stale. So does a
     // sign-in still waiting for its answer: clearing the token now would cancel it.
     if (session === null && getAuthToken() === token && signInRequestsSent === signInsBefore) {
+      // Read once the token is known unchanged: a session read meanwhile may have cached its account.
+      const user = getStoredTokenAccount()
       if (!(user?.isAnonymous ?? isOpenLocalDataAnonymous())) {
         markSessionEnded(user?.email ?? undefined)
       }

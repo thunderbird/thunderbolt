@@ -208,6 +208,28 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
     })
 
+    it('names the account of a cache from an earlier launch that a null session cleared', () => {
+      setAuthToken('earlier-launch-token')
+      // Written by an earlier launch, so this one only reads it when it clears it.
+      localStorage.setItem(
+        'thunderbolt_session_cache',
+        JSON.stringify({
+          user: { id: 'user-1', email: 'grace@example.com' },
+          session: { token: 'earlier-launch-token' },
+        }),
+      )
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'grace@example.com' })
+    })
+
     it('never names the account a cache still held for the previous token', () => {
       setAuthToken('older-token')
       setCachedSession({ user: { id: 'user-a', email: 'a@example.com' }, session: { token: 'older-token' } })

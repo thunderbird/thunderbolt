@@ -17,9 +17,8 @@ import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
-import { AccountEntryForm } from './account-entry-form'
+import { OnboardingAccountStep } from '@/components/onboarding/onboarding-account-step'
 import { AccountEntryPage } from './account-entry-page'
-import { useAccountConnectionState } from './use-account-connection-state'
 
 describe('AccountEntryPage', () => {
   beforeAll(setupTestDatabase)
@@ -66,12 +65,9 @@ describe('AccountEntryPage', () => {
 
     it('leaves onboarding without the note', () => {
       markSessionEnded('ada@example.com')
-      const OnboardingForm = () => (
-        <AccountEntryForm serverState={useAccountConnectionState()} onOwnAi={() => {}} explainEndedSession={false} />
-      )
       render(
         <MemoryRouter>
-          <OnboardingForm />
+          <OnboardingAccountStep onBack={() => {}} onOwnAi={() => {}} />
         </MemoryRouter>,
         { wrapper: createTestProvider() },
       )

@@ -363,6 +363,17 @@ describe('checkSessionOnBoot', () => {
     clearSessionEnded()
   })
 
+  it('names the account a session read cached while the check waited', async () => {
+    setAuthToken('waiting-token')
+    const cacheAccount = () =>
+      setCachedSession({ user: { id: 'user-1', email: 'grace@example.com' }, session: { token: 'waiting-token' } })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, cacheAccount))
+
+    expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'grace@example.com' })
+    clearSessionEnded()
+  })
+
   it('leaves no note for an anonymous session', async () => {
     setAuthToken('dead-token')
     setCachedSession({

@@ -13,10 +13,9 @@ import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { otariRegionOrigins } from '@/lib/otari-auth'
 import { cn } from '@/lib/utils'
 import { getModelDisplayName } from '@/settings/models/model-display-name'
+import { OtariRegionSelect } from './otari-region-select'
 import { useOtariConnectionState } from './use-otari-connection-state'
 import type { OtariReturnContext } from '@/lib/otari-browser-auth'
 
@@ -168,24 +167,12 @@ export const OtariConnection = ({ onSaved, onboarding = false, onBack, onSkip, c
                 />
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={`${id}-region`}>
-                  <Trans>Data region</Trans>
-                </Label>
-                <Select value={state.origin} disabled={state.busy} onValueChange={state.setOrigin}>
-                  <SelectTrigger id={`${id}-region`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={otariRegionOrigins.us}>
-                      <Trans>United States</Trans>
-                    </SelectItem>
-                    <SelectItem value={otariRegionOrigins.eu}>
-                      <Trans>European Union</Trans>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <OtariRegionSelect
+                id={`${id}-region`}
+                origin={state.origin}
+                disabled={state.busy}
+                onChange={state.setOrigin}
+              />
             )}
             <ProviderConnectionButton
               isConnected={false}

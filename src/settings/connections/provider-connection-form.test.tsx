@@ -297,12 +297,28 @@ describe('provider connection form', () => {
     expect(screen.queryByLabelText('Name')).toBeNull()
     expect(screen.queryByLabelText('Server URL')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Custom URL' }))
+    expect(screen.queryByRole('combobox', { name: 'Data region' })).toBeNull()
     expect(screen.getByLabelText('Server URL')).toHaveFocus()
     expect(screen.getByLabelText('Server URL')).toHaveAttribute('placeholder', 'http://localhost:8099')
     fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://otari.example/api/v1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
     expect(authorization.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ provider: 'otari', name: 'Otari', url: 'https://otari.example/api/v1' }),
+    )
+  })
+
+  it('signs an EU account in to the EU region', async () => {
+    renderWithReactivity(
+      <ProviderConnectionForm provider="otari" authorization={authorization} onSaved={onSaved} onCancel={onCancel} />,
+    )
+    const region = screen.getByRole('combobox', { name: 'Data region' })
+    expect(region).toHaveTextContent('United States')
+    fireEvent.keyDown(region, { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('option', { name: 'European Union' }))
+    expect(region).toHaveTextContent('European Union')
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
+    expect(authorization.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'otari', url: 'https://eu.api.otari.ai/api/v1' }),
     )
   })
 

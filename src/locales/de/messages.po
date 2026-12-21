@@ -3758,7 +3758,7 @@ msgstr "Daten"
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Die Daten werden sicher auf Ihrem Gerät gespeichert."
 
-#: src/components/otari-connection/otari-connection.tsx
+#: src/components/otari-connection/otari-region-select.tsx
 msgid "Data region"
 msgstr ""
 
@@ -4709,7 +4709,7 @@ msgstr "Geben Sie Ihre geschäftliche E-Mail-Adresse ein, um mit der Anmeldung I
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
 #~ msgstr ""
 
-#: src/components/otari-connection/otari-connection.tsx
+#: src/components/otari-connection/otari-region-select.tsx
 msgid "European Union"
 msgstr ""
 
@@ -11896,7 +11896,7 @@ msgstr ""
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Leider ist bei der Migration der lokalen Datenbank auf die neueste Version dieser App ein Fehler aufgetreten. Das Löschen Ihrer lokalen Daten behebt das Problem, aber Ihre Einstellungen und Ihr Chatverlauf gehen dauerhaft verloren. Diese Aktion kann nicht rückgängig gemacht werden."
 
-#: src/components/otari-connection/otari-connection.tsx
+#: src/components/otari-connection/otari-region-select.tsx
 msgid "United States"
 msgstr ""
 

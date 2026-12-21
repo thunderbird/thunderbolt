@@ -127,15 +127,23 @@ revoking this CLI from the web app also invalidates its session; run
 
 Logout asks what to do with the data on this computer. Either way the
 encryption key file and the stored sign-in are removed, and a failed remote
-logout removes nothing. **Leave data on device** keeps your chats, settings,
-providers and saved sessions for next time. **Delete data from device**
+logout removes nothing. Sync stops before the device is removed from your
+account. While another Thunderbolt process on this computer is syncing, logout
+refuses and names it: quit that session first. **Leave data on device** keeps your chats, settings,
+providers and saved sessions for next time, and whether sync was on. **Delete data from device**
 removes the whole `THUNDERBOLT_HOME` directory (chats, settings, provider API
 keys, paired devices and the extracted libraries) and exits; a second
 Thunderbolt process that is still running can write files there again.
 
-Run `/sync on` to approve this CLI as an encrypted device. It shows a code to
-check in the Thunderbolt app under Settings → Devices; `/sync status` shows
-where the request stands. After approval the keys are kept in
+Run `/sync` to open a menu of on, off and status, or type `/sync on`,
+`/sync off` or `/sync status`. `/sync on` approves this CLI as an encrypted
+device (it shows a code to check in the Thunderbolt app under Settings →
+Devices) and then keeps your chats in step with your account. Sync starts by
+itself when the interactive CLI launches, until you turn it off (one-shot runs do not sync); `/sync off` stops it and keeps
+your chats and keys (it refuses while another Thunderbolt process on this computer is syncing; quit that session first). `/sync status` shows where approval stands, whether the CLI
+is connected, when it last synced and how much is waiting to upload. A local
+copy belongs to one account: switching accounts means `/logout` with **Delete
+data from device** first. After approval the keys are kept in
 `<THUNDERBOLT_HOME>/e2ee-keys.json` (mode `0600`). They are wiped when you log
 out, when the device is revoked, and when the CLI moves to a new device id.
 A login keeps them when the CLI proves to the server that it still holds them. If the key file is lost, the next login adds
@@ -156,8 +164,10 @@ exception: the Pi session repo passes no mode, so they land at whatever the
 process umask allows (typically `0644` files in `0755` directories) — treat them
 as readable by other users on a shared host. Profiles, selected models, and
 account authentication are local to this CLI installation and are not synced to
-other devices. The chat database is a local PowerSync database that does not
-connect to a sync service.
+other devices. The chat database is a local PowerSync database; it connects to
+your account's sync service only while `/sync` is on. When the CLI is removed
+from your account (Settings → Devices), it deletes `db/` and `sync.json` and
+exits; `config.json` stays.
 
 Each BYOK profile has its own stable ID, label, provider, default model, and
 credential scope. Saved keys apply only to the matching provider and, for
@@ -201,16 +211,16 @@ thunderbolt
 
 The TUI and plain REPL share these commands:
 
-| Command                   | Purpose                                                   |
-| ------------------------- | --------------------------------------------------------- |
-| `/providers`              | Manage the account connection and local BYOK profiles.    |
-| `/models`                 | Select a model for the active provider.                   |
-| `/login`                  | Bind this CLI to a Thunderbolt account through web login. |
-| `/logout`                 | Revoke the web session; keep or delete local data.        |
-| `/permissions`            | Choose any tool permission mode.                          |
-| `/compact [instructions]` | Summarize earlier conversation to free up context.        |
-| `/resume [--all]`         | Continue an earlier chat from this folder, or any chat.   |
-| `/sync on\|status`        | Approve this CLI for encrypted sync, or show its state.   |
+| Command                   | Purpose                                                    |
+| ------------------------- | ---------------------------------------------------------- |
+| `/providers`              | Manage the account connection and local BYOK profiles.     |
+| `/models`                 | Select a model for the active provider.                    |
+| `/login`                  | Bind this CLI to a Thunderbolt account through web login.  |
+| `/logout`                 | Revoke the web session; keep or delete local data.         |
+| `/permissions`            | Choose any tool permission mode.                           |
+| `/compact [instructions]` | Summarize earlier conversation to free up context.         |
+| `/resume [--all]`         | Continue an earlier chat from this folder, or any chat.    |
+| `/sync [on\|off\|status]` | Sync chats with your account, stop syncing, or show state. |
 
 While a TUI turn is running, Enter queues another message. Press ↑ to select a
 queued message, then Enter to send it immediately, Backspace/Delete to remove

@@ -96,9 +96,14 @@ let storedLegacyCK: CryptoKey | null = null
 // restore it. Without this the Map-backed stub below leaks globally and poisons
 // crypto/key-storage.test.ts (real fake-indexeddb) into hangs. See testing.md §65.
 const realKeyStorage = { ...(await import('@/crypto/key-storage')) }
+const realPosthog = { ...(await import('@/lib/posthog')) }
+const mockTrackError = mock((_error: { code: string }) => {})
 afterAll(() => {
   mock.module('@/crypto/key-storage', () => realKeyStorage)
+  mock.module('@/lib/posthog', () => realPosthog)
 })
+
+mock.module('@/lib/posthog', () => ({ ...realPosthog, trackError: mockTrackError }))
 
 mock.module('@/crypto/key-storage', () => ({
   storeKeyPair: async (ecdhPriv: CryptoKey, ecdhPub: CryptoKey, mlkemPub: Uint8Array, mlkemSK: Uint8Array) => {
@@ -1842,6 +1847,7 @@ describe('encryption service (v2)', () => {
       const consoleError = spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
         errors.push(args.map(String).join(' '))
       })
+      mockTrackError.mockClear()
       try {
         await expect(refreshAK(clientFor(server))).rejects.toThrow(AKAnchorError)
       } finally {
@@ -1854,6 +1860,8 @@ describe('encryption service (v2)', () => {
       expect([...storedDEKs]).toEqual([...honestDEKs])
       expect(storedKeyVersion).toBe(honestVersion)
       expect(errors.some((line) => line.includes('refused an inbound account key (material-mismatch)'))).toBe(true)
+      expect(mockTrackError).toHaveBeenCalledTimes(1)
+      expect(mockTrackError.mock.calls[0][0].code).toBe('AK_ANCHOR_REFUSED')
     })
 
     it('still adopts a LEGITIMATELY rotated AK — the no-wedge property', async () => {

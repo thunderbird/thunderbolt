@@ -678,6 +678,15 @@ export type WrappedKeyResponse = {
   wrapped_key: string
 }
 
+export type RegisterDeviceResponse =
+  | { trusted: true; envelope: string | null }
+  /** `pendingSince` identifies this registration for a scoped cancel. Optional —
+   *  a backend predating the scoped cancel simply omits it. */
+  | { trusted: false; pendingSince?: string }
+
+/** GET /devices/me/envelope — `wrappedCK` carries the AK in v2 (name kept for wire compat). */
+export type FetchEnvelopeResponse = { trusted: boolean; wrappedCK: string; attestation: string | null }
+
 /** GET /v1/encryption/keys — the full keyring for staging (`stageKeyring`). */
 export type WrappedKeysListResponse = {
   keys: WrappedKeyResponse[]

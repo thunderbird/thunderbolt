@@ -850,6 +850,7 @@ Add the table and column name to `encryptedColumnsMap` in [shared/e2ee-types.ts]
 | `src/db/encryption/config.ts`                | Encryption client config (encrypted-columns map re-export, setup checks)                                                                 |
 | `shared/sync/encryption/codec.ts`            | Dual-read AES-GCM codec factory (`createKeyringCodec`) with a key_id-indexed keyring cache                                               |
 | `src/db/encryption/codec.ts`                 | App binding: IndexedDB key storage plus the `thunderbolt-keys-sync` BroadcastChannel                                                     |
+| `shared/sync/keys/new-device.ts`             | New-device core: register, receive and check the AK envelope against the anchor and epoch floors, stage the keyring, `AKAnchorError`     |
 | `src/services/encryption.ts`                 | Service layer: setup, approve, recover, rotate, revoke, migrator + follower                                                              |
 | `src/services/revoke-failure.ts`             | Maps a failed revocation to a visible, resumable action                                                                                  |
 | `backend/src/api/encryption.ts`              | Backend API: devices, envelopes, keys, challenge, bind, rotate, step-up, upgrade                                                         |

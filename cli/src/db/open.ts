@@ -4,7 +4,7 @@
 
 /** Opens the CLI's local PowerSync database. It never connects: sync stays off. */
 
-import { PowerSyncDatabase } from '@powersync/node'
+import { LogLevels, PowerSyncDatabase, type PowerSyncLogger } from '@powersync/node'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { toDrizzle } from '../../../shared/sync/drizzle.ts'
@@ -39,13 +39,27 @@ const releaseTriggerTimer = (powerSync: PowerSyncDatabase): void => {
   ;(powerSync as unknown as { triggersImpl: { dispose: () => void } }).triggersImpl.dispose()
 }
 
+/**
+ * The SDK logs sync progress ("Could not apply checkpoint...") to the console, which lands in the middle of the TUI.
+ * Keep only its errors, and hand them to the caller.
+ */
+const errorsOnlyLogger = (report: ((message: string) => void) | undefined): PowerSyncLogger => ({
+  log: ({ level, message, error }) => {
+    if (level < LogLevels.error) return
+    report?.(`PowerSync: ${message}${error instanceof Error ? ` (${error.message})` : ''}\n`)
+  },
+})
+
 /** Opens (creating if needed) `<home>/db/thunderbolt.db` through a worker running on the bundled SQLite. */
 export const openLocalDatabase = async ({
   home,
   assets,
+  report,
 }: {
   home: string
   assets?: NativeAssets
+  /** Receives the SDK's error-level log lines; without it they are dropped. */
+  report?: (message: string) => void
 }): Promise<LocalDatabase> => {
   const dbLocation = databaseDir(home)
   await ensureSecureDir(dbLocation)
@@ -58,6 +72,7 @@ export const openLocalDatabase = async ({
   const onExit = (code: number) => workerFailure.reject(new Error(`the database worker exited with code ${code}`))
   const powerSync = new PowerSyncDatabase({
     schema: AppSchema,
+    logger: errorsOnlyLogger(report),
     database: {
       dbFilename: databaseFileName,
       dbLocation,

@@ -8,6 +8,9 @@ import { encryptedColumnsMap, type EncryptionCodec, type EncryptionContext } fro
 
 type SyncEntry = SyncDataBucket['data'][number]
 
+/** Where the middleware reports a quarantined or undecryptable entry. */
+export type MiddlewareLog = { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void }
+
 // =============================================================================
 // Plaintext quarantine
 //
@@ -94,8 +97,8 @@ const plaintextViolation = (entry: SyncEntry, row: Record<string, unknown>): str
  * into a NOT-NULL column (`models.name`/`url`), which a later upload of the row
  * would trip over server-side and wedge the CRUD queue.
  */
-const quarantineEntry = (entry: SyncEntry, column: string) => {
-  console.error(
+const quarantineEntry = (entry: SyncEntry, column: string, log: MiddlewareLog) => {
+  log.error(
     `[EncryptionMiddleware] Quarantined a server-supplied plaintext value in encrypted column ` +
       `${entry.object_type}.${column} (row ${entry.object_id}) — sync op suppressed`,
   )
@@ -143,7 +146,7 @@ const decryptEntry = async (entry: SyncEntry, row: Record<string, unknown>, code
   }
 }
 
-const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: boolean) => {
+const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: boolean, log: MiddlewareLog) => {
   if (!entry.data) {
     return
   }
@@ -153,14 +156,14 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
     if (armed) {
       const column = plaintextViolation(entry, row)
       if (column) {
-        quarantineEntry(entry, column)
+        quarantineEntry(entry, column, log)
         return
       }
     }
 
     await decryptEntry(entry, row, codec)
   } catch (err) {
-    console.warn('[EncryptionMiddleware] Failed to decrypt entry, leaving unchanged:', err)
+    log.warn('[EncryptionMiddleware] Failed to decrypt entry, leaving unchanged:', err)
   }
 }
 
@@ -187,15 +190,17 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
  *
  * The codec and the armed-check are injected so tests can supply fakes without
  * `mock.module`, which leaks across test files in a non-isolated runner and corrupts
- * the real codec's suite.
+ * the real codec's suite. The log defaults to the console; a terminal UI passes its own so the output
+ * does not land in the middle of the screen.
  */
 export const createEncryptionMiddleware = (
   codec: EncryptionCodec,
   isArmed: () => Promise<boolean>,
+  log: MiddlewareLog = console,
 ): DataTransformMiddleware => ({
   async transform(bucket) {
     const armed = await isArmed()
-    await Promise.all(bucket.data.map((entry) => transformEntry(entry, codec, armed)))
+    await Promise.all(bucket.data.map((entry) => transformEntry(entry, codec, armed, log)))
     return bucket
   },
 })

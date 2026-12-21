@@ -26,6 +26,10 @@ export const authConfigPath = (env: Readonly<Record<string, string | undefined>>
 export const keyStorePath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
   join(thunderboltHomeDir(env), 'e2ee-keys.json')
 
+/** Resolves the file that records whether sync is on and which account owns the local copy. */
+export const syncStatePath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
+  join(thunderboltHomeDir(env), 'sync.json')
+
 /** Directory holding the local PowerSync database. */
 export const databaseDir = (home: string = thunderboltHomeDir()): string => join(home, 'db')
 

@@ -162,6 +162,19 @@ import { SharedSyncImplementation } from 'powersync-web-internal/worker/sync/Sha
 >
 > Both hooks are declared `override`, so a renamed one fails to compile. `ThunderboltSharedSyncImplementation.test.ts` and `ThunderboltPowerSyncDatabase.test.ts` fail if a hook stops wrapping the adapter it builds; neither proves upstream still calls the hook.
 
+### The CLI (Node SDK) uses the same middleware
+
+The CLI's local database runs on `@powersync/node` and installs the same `createEncryptionMiddleware` with `installDecryption` in `cli/src/sync/engine.ts`. There is no worker hook, so it casts the database to reach the protected `bucketStorageAdapter` field (defined in `@powersync/shared-internals`' `BasePowerSyncDatabase`) and wraps its `control()` through `installSyncTransformers`. The Node client is the Rust one, so lines arrive as `control(PROCESS_BSON_LINE, bytes)` when the service answers `application/vnd.powersync.bson-stream`, and as `PROCESS_TEXT_LINE` for NDJSON; both are transformed.
+
+> **Node SDK upgrade note**: when upgrading `@powersync/node`, check in `cli/node_modules/@powersync/`:
+>
+> - `bucketStorageAdapter` is still a field on the database that `installDecryption` casts to, and `control()` on it is still what the Rust client calls for each line.
+> - `PowerSyncControlCommand.PROCESS_BSON_LINE` / `PROCESS_TEXT_LINE` still carry one sync line each, with `data` buckets shaped as `SyncDataBucket`.
+> - `@powersync/common` and `@powersync/shared-internals` resolve to the same versions in `cli/node_modules` as in the root `node_modules` (the `cli` job in `ci.yml` compares them), so the adapter types the shared code uses match the instance the SDK builds.
+> - `bson`, which the shared transform loads on the first binary line, is not a `cli/` dependency; it resolves from the root `package.json`.
+>
+> The cast compiles whatever the field is called at runtime. A renamed `bucketStorageAdapter` throws when the hook installs; a changed `control()` payload shape is the silent case, and a missed hook stores `__enc:` ciphertext as the row value without any error. `cli/src/sync/engine.test.ts` is the guard: it syncs an encrypted row from a fake service into a real database and fails if the view holds ciphertext, if a `ps_data__*` blob contains `__enc:`, or if a plaintext value in a mapped column is stored. Its no-hook case proves the check can fail. The same file pins that rows written through the chat DAL upload with every mapped column encrypted.
+
 ---
 
 ## Local Storage

@@ -230,6 +230,22 @@ describe('encryptionMiddleware', () => {
       }
     }
 
+    it('reports through an injected log instead of the console', async () => {
+      const errors: string[] = []
+      const spy = spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const injected = createEncryptionMiddleware(fakeCodec, async () => true, {
+          warn: () => {},
+          error: (message) => errors.push(String(message)),
+        })
+        await injected.transform(makeBucket(makeEntry('models', { name: 'attacker model' })))
+        expect(spy).not.toHaveBeenCalled()
+      } finally {
+        spy.mockRestore()
+      }
+      expect(errors.some((line) => line.includes('models.name'))).toBe(true)
+    })
+
     it('suppresses a PUT carrying a plaintext string in a mapped column (op → MOVE, data stripped)', async () => {
       const entry = makeEntry('models', { name: 'attacker model', provider: 'custom' })
       const logs = await withSilencedConsoleError(async () => {

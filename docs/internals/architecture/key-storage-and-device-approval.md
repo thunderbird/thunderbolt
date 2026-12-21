@@ -150,9 +150,13 @@ The lock orders writers. It does not make two separate reads one snapshot; that 
   key-store lock before registering it, so two first-time runs register one pair.
 - The HTTP client over the CLI's account transport, and mapping an envelope 404 to pending and a 422 to denied.
 - `userId`, read from `get-session`.
-- The `get-session` revocation probe and the wipe it triggers. The CLI wipes its keys and sign-in on three
-  triggers: a 403 `DEVICE_DISCONNECTED`, a 401 that the probe confirms is a revoked device (from a `/sync` command or a rejected managed-inference call), and a move to a new
-  `cli-` id (`DEVICE_ID_TAKEN`, a failed key proof, or a `/login` that mints one or binds without proof). A `/login`
-  that reuses the id keeps the keys and proves it holds them.
+- The `get-session` revocation probe and the wipe it triggers. The CLI wipes its keys, sign-in, local database
+  (`db/`) and `sync.json` (the home's record of whether sync is on and which account owns the copy; `config.json`
+  stays) and exits, on four triggers: a 410, a 403 `DEVICE_DISCONNECTED`, the sync engine's `devices` watch seeing
+  this CLI's `revoked_at`, and a 401 that the probe confirms is a revoked device (from a `/sync` command, the sync
+  connector or a rejected managed-inference call). A signed-out CLI keeps its data. A move to a new `cli-` id
+  (`DEVICE_ID_TAKEN`, a failed key proof, or a `/login` that mints one or binds without proof) only forgets the keys.
+  A `/login` that reuses the id keeps the keys and proves it holds them.
 - No telemetry on a refused AK.
-- No codec hooks until sync lands.
+- The codec hooks are the sync codec's (`cli/src/sync/codec.ts`): the shared approval core calls them when it adopts
+  or replaces keys, so the running engine never keeps a stale keyring.

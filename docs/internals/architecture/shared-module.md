@@ -108,7 +108,7 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 ## `shared/sync` is the other exception
 
 The sync core both the app and the CLI run: the crypto primitives, errors, keyring anchor, device-approval code and fingerprint, and canary in `shared/sync/crypto/`, the key storage contract, keyring rules and
-key-store lifetime and new-device approval in `shared/sync/keys/`, the Drizzle
+key-store lifetime, new-device approval and the trusted-device key-request responder (the app and the CLI each bind it) in `shared/sync/keys/`, the Drizzle
 table definitions (`tables.ts`, `relations.ts`) and PowerSync schema (`powersync-schema.ts`), the chat data-access
 layer in `dal/` and the `toDrizzle` wrapper (`drizzle.ts`), the encryption rules in
 `shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), and the download path

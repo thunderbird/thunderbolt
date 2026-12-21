@@ -28,7 +28,7 @@ export const slashCommands = [
     serveInputHint: 'Optional instructions for the summary',
   },
   { name: 'resume', description: 'Continue an earlier chat', mode: 'resume', argumentHint: '[--all]' },
-  { name: 'sync', description: 'Approve this CLI for encrypted sync', mode: 'sync', argumentHint: 'on|status' },
+  { name: 'sync', description: 'Sync chats with your account', mode: 'sync', argumentHint: 'on|off|status' },
 ] satisfies RoutedSlashCommand[]
 
 /** Commands the interactive front end runs itself, without the provider manager. */

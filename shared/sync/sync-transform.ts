@@ -68,8 +68,8 @@ const transformLine = async (
     if (!(payload instanceof Uint8Array)) {
       throw unexpectedPayloadError(op, payload)
     }
-    // Loaded on the first binary line, not at module load: bson's Node entry can't load under
-    // Bun, and every test importing the database layer would otherwise trip over it.
+    // Loaded on the first binary line, not at module load, so JSON-only paths and the tests
+    // importing the database layer never pay for it.
     const { BSON: bson } = await import('bson')
     const line = bson.deserialize(payload) as { data?: SyncDataBucket }
     if (!line.data) {

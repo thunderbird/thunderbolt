@@ -12,12 +12,12 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { constants } from 'node:fs'
 import * as fsPromises from 'node:fs/promises'
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { toError } from '@earendil-works/pi-agent-core'
 import { thunderboltHomeDir } from '../paths.ts'
-import { readFileOrNull, withSecureFileLock, writeSecureFile } from './secure-fs.ts'
+import { readFileOrNull, tryAcquireSecureFileLock, withSecureFileLock, writeSecureFile } from './secure-fs.ts'
 
 let dir: string
 
@@ -354,5 +354,53 @@ describe('writeSecureFile', () => {
     } finally {
       rename.mockRestore()
     }
+  })
+})
+
+describe('tryAcquireSecureFileLock', () => {
+  it('returns null while a live process holds the lock, and acquires again after the release', async () => {
+    const lockPath = join(dir, 'sync.lock')
+    const release = await tryAcquireSecureFileLock(lockPath)
+    expect(release).not.toBeNull()
+    expect(await tryAcquireSecureFileLock(lockPath)).toBeNull()
+
+    await release?.()
+    const again = await tryAcquireSecureFileLock(lockPath)
+    expect(again).not.toBeNull()
+    await again?.()
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('reclaims a lock whose recorded owner process no longer exists', async () => {
+    const lockPath = join(dir, 'sync.lock')
+    await writeFile(lockPath, '2147483647\n')
+
+    const release = await tryAcquireSecureFileLock(lockPath)
+
+    expect(release).not.toBeNull()
+    expect(Number((await readFile(lockPath, 'utf8')).trim())).toBe(process.pid)
+    await release?.()
+  })
+
+  it('lets exactly one of two concurrent callers reclaim a stale lock', async () => {
+    const lockPath = join(dir, 'sync.lock')
+    await writeFile(lockPath, '2147483647\n')
+
+    const results = await Promise.all([tryAcquireSecureFileLock(lockPath), tryAcquireSecureFileLock(lockPath)])
+
+    expect(results.filter((release) => release !== null)).toHaveLength(1)
+    for (const release of results) await release?.()
+  })
+
+  it('keeps a fresh malformed lock but reclaims one that has gone stale', async () => {
+    const lockPath = join(dir, 'sync.lock')
+    await writeFile(lockPath, 'not-a-pid')
+    expect(await tryAcquireSecureFileLock(lockPath)).toBeNull()
+
+    const old = new Date(Date.now() - 120_000)
+    await utimes(lockPath, old, old)
+    const release = await tryAcquireSecureFileLock(lockPath)
+    expect(release).not.toBeNull()
+    await release?.()
   })
 })

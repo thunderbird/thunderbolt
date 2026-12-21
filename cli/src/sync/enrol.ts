@@ -23,6 +23,7 @@ import type {
   AccountFetch,
   CommandOutcome,
   ProviderManagerIO,
+  ProviderManagerItem,
   ResolvedAccountCredential,
   SessionCredential,
 } from '../provider-runtime/types.ts'
@@ -35,16 +36,26 @@ import {
   fetchEncryptionMetadata,
   fetchMyApprovalSession,
   fetchMyEnvelope,
-  fetchWrappedKeys,
   getSessionUserId,
-  registerDevice,
   revealApprovalSession,
   startApprovalSession,
   type BackendClient,
 } from './encryption-client.ts'
-import { forgetRevokedDevice, isDeviceRevoked, revokedMessage } from './revocation.ts'
+import type { StartOutcome, SyncStatus } from './engine.ts'
+import { forgetRevokedDevice, hasLiveSession, isDeviceRevoked, isRevokedRefusal, revokedMessage } from './revocation.ts'
+import { createCliApproval, type CodecHooks, type SyncSession } from './session.ts'
+import { loadSyncState, storeSyncState } from './sync-state.ts'
 
-type SyncIO = Pick<ProviderManagerIO, 'write'>
+type SyncIO = Pick<ProviderManagerIO, 'write' | 'choose'>
+
+/** The part of the interactive session that `/sync` drives. */
+export type SyncHandle = Pick<SyncSession, 'codecHooks' | 'start' | 'stop' | 'status'>
+
+const noCodecHooks: CodecHooks = {
+  dropCachedPrimary: () => {},
+  invalidateAdoptedKeyring: () => {},
+  invalidateKeyringCache: () => {},
+}
 
 export type SyncDependencies = {
   readonly environment: Readonly<Record<string, string | undefined>>
@@ -99,6 +110,10 @@ const replacedMessage = 'A newer approval request replaced this one. Run /sync o
 const sessionInvalidMessage = 'Your Thunderbolt session is no longer valid. Run /login.'
 const keyUnreadableMessage =
   'Could not open the account key sent to this CLI. Nothing was saved. Run /logout, then /login, then /sync on.'
+const ownerMessage =
+  "This computer's Thunderbolt data belongs to another account. Run /logout and choose Delete data first."
+const offMessage = 'Sync is off. Chats you write now upload when you run /sync on.'
+const usageMessage = 'Usage: /sync on|off|status'
 const notTold = ' (the server could not be told; the request will expire on its own)'
 
 const statusMessages = {
@@ -106,6 +121,7 @@ const statusMessages = {
   revoked:
     'Sync: revoked. This CLI was removed from your account and its keys were deleted. Run /login to sign in again.',
   approved: 'Sync: approved.',
+  approvedNotSyncing: 'Sync: approved. Run /sync on to start syncing.',
   notEnrolled: 'Sync: not enrolled. Run /sync on to approve this CLI from a trusted device.',
   pending: 'Sync: pending approval. Run /sync on to show the approval code.',
   needsApproval: 'Sync: approval was reset on the server. Run /sync on to approve this CLI again.',
@@ -119,20 +135,18 @@ type SyncContext = {
   readonly http: BackendClient
   readonly keys: ReturnType<typeof createDeviceKeys>
   readonly approval: ReturnType<typeof createNewDeviceApproval<BackendClient>>
+  readonly userId: string
+  readonly sync: SyncHandle | undefined
 }
 
 /** Matches a failed backend request with the given HTTP status. */
 const isStatus = (error: unknown, status: number): boolean =>
   error instanceof BackendRequestError && error.status === status
 
-/** Matches the backend response for a revoked device. */
-const isDisconnected = (error: unknown): boolean =>
-  error instanceof BackendRequestError && error.status === 403 && error.code === 'DEVICE_DISCONNECTED'
-
 /** A failure the next poll will likely not hit again: no connection, rate limiting, a server error, an unbound session. */
 const isTransient = (error: unknown): boolean => {
   if (error instanceof BackendNetworkError) return true
-  if (!(error instanceof BackendRequestError) || isDisconnected(error)) return false
+  if (!(error instanceof BackendRequestError) || isRevokedRefusal(error)) return false
   return error.status === 403 || error.status === 408 || error.status === 429 || error.status >= 500
 }
 
@@ -222,7 +236,7 @@ const cancelRequest = async (context: SyncContext): Promise<boolean> => {
     return true
   } catch (error) {
     if (isStatus(error, 409)) return true
-    if (isDisconnected(error) || isStatus(error, 401)) throw error
+    if (isRevokedRefusal(error) || isStatus(error, 401)) throw error
     return false
   }
 }
@@ -236,7 +250,7 @@ type PollState = {
 }
 
 /** How a wait ends: the line to print, if any, and whether the pending request must be cancelled. */
-type Ending = { readonly message: string | null; readonly cancel: boolean }
+type Ending = { readonly message: string | null; readonly cancel: boolean; readonly approved?: true }
 
 const expired: Ending = { message: expiredMessage, cancel: true }
 
@@ -307,14 +321,14 @@ const pollOnce = async (context: SyncContext, state: PollState): Promise<Ending 
   if (envelope === 404) return null
   if (envelope === 422) return { message: deniedMessage, cancel: false }
   const received = await receiveEnvelope(context, envelope, assertCurrent)
-  return { message: received ? approvedMessage : null, cancel: false }
+  return received ? { message: approvedMessage, cancel: false, approved: true } : { message: null, cancel: false }
 }
 
 /** Whether the server still holds an envelope for this device: false once its row was reset or denied. */
 const hasEnvelope = async (http: BackendClient): Promise<boolean> => typeof (await readEnvelope(http)) === 'object'
 
-/** Waits for the approving device. A request left unanswered is cancelled so the row does not stay pending. */
-const waitForApproval = async (context: SyncContext, signal: AbortSignal | undefined): Promise<void> => {
+/** Waits for the approving device; true once this CLI holds the account key. An unanswered request is cancelled. */
+const waitForApproval = async (context: SyncContext, signal: AbortSignal | undefined): Promise<boolean> => {
   const { io, deps } = context
   const state: PollState = {
     sessionId: createApprovalSessionId(),
@@ -354,13 +368,14 @@ const waitForApproval = async (context: SyncContext, signal: AbortSignal | undef
 
 /** A wait that hit an error nobody expects: cancel the request so the row does not stay pending, then raise it. */
 const abandon = async (context: SyncContext, error: unknown): Promise<never> => {
-  if (!isDisconnected(error) && !isStatus(error, 401)) await cancelRequest(context)
+  if (!isRevokedRefusal(error) && !isStatus(error, 401)) await cancelRequest(context)
   throw error
 }
 
-const finish = async (context: SyncContext, ending: Ending): Promise<void> => {
+const finish = async (context: SyncContext, ending: Ending): Promise<boolean> => {
   const told = ending.cancel ? await cancelRequest(context) : true
   if (ending.message !== null) context.io.write(`${ending.message}${told ? '' : notTold}\n`)
+  return ending.approved === true
 }
 
 /** Whether the account has v2 encryption metadata. The route answers 404 before encryption is set up. */
@@ -373,63 +388,151 @@ const isEncryptionSetUp = async (http: BackendClient): Promise<boolean> => {
   }
 }
 
-/** `/sync on`: asks a trusted device to approve this CLI and stores the account key it sends. */
-const enrol = async (context: SyncContext, signal: AbortSignal | undefined): Promise<void> => {
+/** Asks a trusted device to approve this CLI and stores the account key it sends. True when this CLI holds the key. */
+const enrol = async (context: SyncContext, signal: AbortSignal | undefined): Promise<boolean> => {
   const { io, keys, approval, http } = context
   if (!(await isEncryptionSetUp(http))) {
     io.write(`${notSetUp}\n`)
-    return
+    return false
   }
   if ((await keys.keys.getAK()) !== null && (await hasEnvelope(http))) {
     io.write('This CLI is already approved for encrypted sync.\n')
-    return
+    return true
   }
 
   const registration = await approval.registerThisDevice(http)
   if (registration.trusted) {
-    if (await fetchAndReceive(context)) io.write(`${approvedMessage}\n`)
+    const received = await fetchAndReceive(context)
+    if (received) io.write(`${approvedMessage}\n`)
+    return received
+  }
+  return waitForApproval(context, signal)
+}
+
+const startMessages: Record<StartOutcome, string> = {
+  started: 'Sync is on.',
+  'already-running': 'Sync is on.',
+  locked: 'Sync is on, but another Thunderbolt session on this computer is syncing. This one stays local.',
+  'no-keys': 'Sync is on, but this CLI has no account key yet. Run /sync on again.',
+  cancelled: 'Sync was stopped before it started.',
+}
+
+/** `/sync on`: approves this CLI if needed, records that sync is on and starts it in this session. */
+const turnOn = async (context: SyncContext, signal: AbortSignal | undefined): Promise<void> => {
+  const { io, userId, sync, session } = context
+  const settings = await loadSyncState()
+  if (settings !== null && settings.userId !== userId) {
+    io.write(`${ownerMessage}\n`)
     return
   }
-  await waitForApproval(context, signal)
+  if (!(await enrol(context, signal))) return
+  await storeSyncState({ enabled: true, userId })
+  if (sync) io.write(`${startMessages[await sync.start(session, userId)]}\n`)
+}
+
+/** `/sync off`: stops syncing and records it. The database and the keys stay. */
+const turnOff = async (io: SyncIO, sync: SyncHandle | undefined): Promise<void> => {
+  await sync?.stop()
+  const settings = await loadSyncState()
+  if (settings?.enabled) await storeSyncState({ ...settings, enabled: false })
+  io.write(`${offMessage}\n`)
+}
+
+/** The line for how this session is connected. */
+const connectionLine = (enabled: boolean, status: SyncStatus): string => {
+  if (!enabled) return 'Syncing: off. Run /sync on to start syncing.'
+  if (status.lockedByOtherSession) return 'Syncing: another Thunderbolt session on this computer is syncing.'
+  if (status.state === 'connected') return 'Syncing: connected.'
+  if (status.state === 'connecting') return 'Syncing: connecting…'
+  if (status.state === 'offline') return 'Syncing: offline, will retry.'
+  return 'Syncing: stopped. Run /sync on to start again.'
+}
+
+/** Adds the connection, last sync and upload queue to `/sync status`. */
+const reportConnection = async (context: SyncContext): Promise<void> => {
+  if (!context.sync) return
+  const settings = await loadSyncState()
+  const status = await context.sync.status()
+  context.io.write(
+    [
+      connectionLine(settings?.enabled === true, status),
+      `Last synced: ${status.lastSyncedAt?.toLocaleString() ?? 'never'}`,
+      `Waiting to upload: ${status.pendingUploads}`,
+      '',
+    ].join('\n'),
+  )
 }
 
 /** `/sync status`: where this CLI stands, from local keys and the server's envelope state. */
 const status = async (context: SyncContext): Promise<void> => {
   const { io, keys } = context
   if ((await keys.keys.getAK()) !== null) {
-    return io.write(`${(await hasEnvelope(context.http)) ? statusMessages.approved : statusMessages.needsApproval}\n`)
+    if (!(await hasEnvelope(context.http))) return io.write(`${statusMessages.needsApproval}\n`)
+    io.write(`${statusMessages.approved}\n`)
+    return reportConnection(context)
   }
   if ((await keys.keys.getKeyPair()) === null) return io.write(`${statusMessages.notEnrolled}\n`)
   const assertCurrent = captureKeyStorageLifetime()
   const envelope = await readEnvelope(context.http)
   if (envelope === 404) return io.write(`${statusMessages.pending}\n`)
   if (envelope === 422) return io.write(`${statusMessages.notEnrolled}\n`)
-  if (await receiveEnvelope(context, envelope, assertCurrent)) io.write(`${statusMessages.approved}\n`)
+  if (!(await receiveEnvelope(context, envelope, assertCurrent))) return
+  io.write(`${statusMessages.approvedNotSyncing}\n`)
+  await reportConnection(context)
 }
 
 /** Whether the error means this CLI was revoked. A 401 counts only when the session probe names the device revoked. */
 const isRevocation = async (session: SessionCredential, deps: SyncDependencies, error: unknown): Promise<boolean> =>
-  isDisconnected(error) ||
+  isRevokedRefusal(error) ||
   (isStatus(error, 401) && (await isDeviceRevoked(session.backendUrl, session.deviceId, deps.fetchFn)))
+
+const syncChoices: readonly ProviderManagerItem[] = [
+  {
+    id: 'on',
+    label: 'Turn sync on',
+    description: 'Sync your chats with your Thunderbolt account. A device you already use approves this CLI first.',
+  },
+  { id: 'off', label: 'Turn sync off', description: 'Stop syncing. Your chats and keys stay on this computer.' },
+  { id: 'status', label: 'Status', description: 'Show whether this CLI is approved and syncing.' },
+]
+
+type SyncAction = 'on' | 'off' | 'status'
+
+const isSyncAction = (value: string | null | undefined): value is SyncAction =>
+  value === 'on' || value === 'off' || value === 'status'
+
+/** The action to run: the typed argument, or the picker's choice for a bare `/sync`. Null when there is none. */
+const resolveAction = async (args: string | undefined, io: SyncIO): Promise<SyncAction | null> => {
+  if (args === undefined || args === '') {
+    const choice = await io.choose('Sync', syncChoices)
+    return isSyncAction(choice) ? choice : null
+  }
+  if (isSyncAction(args)) return args
+  io.write(`${usageMessage}\n`)
+  return null
+}
 
 const syncMessages: Record<'on' | 'status', SessionMessages> = {
   on: { notLoggedIn: loginFirst, revoked: revokedMessage },
   status: { notLoggedIn: statusMessages.notLoggedIn, revoked: statusMessages.revoked },
 }
 
-/** Runs `/sync on|status`. The arguments come from the slash command, trimmed. */
+/** Runs `/sync` and its `on`, `off` and `status` forms. The arguments come from the slash command, trimmed. */
 export const runSyncCommand = async (
   args: string | undefined,
   io: SyncIO,
   signal?: AbortSignal,
   deps: SyncDependencies = defaultSyncDependencies(),
+  sync?: SyncHandle,
 ): Promise<CommandOutcome> => {
   const handled: CommandOutcome = { kind: 'handled' }
-  if (args !== 'on' && args !== 'status') {
-    io.write('Usage: /sync on|status\n')
+  const action = await resolveAction(args, io)
+  if (action === null) return handled
+  if (action === 'off') {
+    await turnOff(io, sync)
     return handled
   }
-  const messages = syncMessages[args]
+  const messages = syncMessages[action]
   const session = await openSession(deps, io, signal, messages)
   if (session === null) return handled
 
@@ -437,19 +540,14 @@ export const runSyncCommand = async (
   const keys = createDeviceKeys()
   try {
     const userId = await getSessionUserId(http)
-    const approval = keys.createApproval<BackendClient>({
-      api: { registerDevice, fetchMyEnvelope, fetchWrappedKeys, fetchEncryptionMetadata },
-      identity: { userId: () => userId, deviceId: () => session.deviceId, deviceName: () => deps.metadata.deviceName },
-      capture: captureKeyStorageLifetime,
-      codec: { dropCachedPrimary: () => {}, invalidateAdoptedKeyring: () => {}, invalidateKeyringCache: () => {} },
-      onRefusal: () => {},
-    })
-    const context: SyncContext = { io, deps, session, http, keys, approval }
-    await (args === 'on' ? enrol(context, signal) : status(context))
+    const hooks = sync?.codecHooks ?? noCodecHooks
+    const approval = createCliApproval(keys, session, userId, deps.metadata.deviceName, hooks)
+    const context: SyncContext = { io, deps, session, http, keys, approval, userId, sync }
+    await (action === 'on' ? turnOn(context, signal) : status(context))
   } catch (error) {
     if (await isRevocation(session, deps, error)) {
       await forgetRevokedDevice(session.deviceId)
-      io.write(`${messages.revoked}\n`)
+      if (!hasLiveSession()) io.write(`${messages.revoked}\n`)
       return handled
     }
     if (!isStatus(error, 401)) throw error

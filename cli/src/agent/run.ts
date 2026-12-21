@@ -26,7 +26,9 @@ import { attachRenderer, formatCompactionOutcome } from '../ui/render.ts'
 import { sanitizeTerminalText } from './terminal-text.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
-import { runSyncCommand } from '../sync/enrol.ts'
+import { runSyncCommand, type SyncHandle } from '../sync/enrol.ts'
+import { revokedMessage, setLiveSession } from '../sync/revocation.ts'
+import { createSyncSession, type SyncSession } from '../sync/session.ts'
 import { createResumeHandler, type ResumeHandler } from '../ui/resume-picker.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
@@ -51,6 +53,7 @@ export type RunAgentDependencies = {
   readonly createTerminalIO: () => TerminalIO
   readonly createHarnessRuntime: typeof createHarnessRuntime
   readonly openLocalDatabase: typeof openLocalDatabase
+  readonly createSyncSession: typeof createSyncSession
   readonly runTuiRepl: typeof runTuiRepl
   readonly runProviderManager: typeof runProviderManager
   readonly attachRenderer: typeof attachRenderer
@@ -72,7 +75,7 @@ const openDatabase = async (
   warn: (message: string) => void,
 ): Promise<DatabaseState> => {
   try {
-    return { database: await dependencies.openLocalDatabase({ home: thunderboltHomeDir() }) }
+    return { database: await dependencies.openLocalDatabase({ home: thunderboltHomeDir(), report: warn }) }
   } catch (error) {
     const failure = toError(error)
     warn(
@@ -93,16 +96,46 @@ const startRecording = (
     return { resume: createResumeHandler({ target: state, harness, cwd }), stop: async () => {} }
   }
   const recorder = createSessionRecorder({ db: state.database.db, harness, cwd, warn })
+  const close = async (): Promise<void> => {
+    try {
+      await recorder.close()
+    } finally {
+      await state.database.close()
+    }
+  }
+  let closing: Promise<void> | undefined
   return {
     resume: createResumeHandler({ target: { db: state.database.db, recorder }, harness, cwd }),
-    stop: async () => {
-      try {
-        await recorder.close()
-      } finally {
-        await state.database.close()
-      }
-    },
+    stop: () => (closing ??= close()),
   }
+}
+
+/** The sync wiring of an interactive session: the engine handle and the teardown that stops it before the database closes. */
+type SessionSync = { readonly sync: SyncSession | null; readonly stop: () => Promise<void> }
+
+/**
+ * Creates the session's sync over its open database, lends it to the revoked-device reset and starts it when
+ * `sync.json` says it is on. Without a database there is nothing to sync.
+ */
+const startSync = (
+  state: DatabaseState,
+  recording: { readonly stop: () => Promise<void> },
+  dependencies: RunAgentDependencies,
+  warn: (message: string) => void,
+  leave: () => void,
+): SessionSync => {
+  if (!('database' in state)) return { sync: null, stop: recording.stop }
+  const sync = dependencies.createSyncSession({ powerSync: state.database.powerSync, write: warn })
+  const stop = async (): Promise<void> => {
+    try {
+      await sync.stop()
+    } finally {
+      await recording.stop()
+    }
+  }
+  setLiveSession({ stopSync: sync.stop, release: stop, leave })
+  void sync.autoStart()
+  return { sync, stop }
 }
 
 /** Decides whether an interactive REPL should use the rich TUI. */
@@ -261,6 +294,7 @@ const runPlainRepl = async (
   permissionState: PermissionModeState,
   manager: typeof runProviderManager,
   resume: ResumeHandler,
+  sync: SyncHandle | null,
 ): Promise<boolean> => {
   const { signal } = terminal
   const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
@@ -279,7 +313,7 @@ const runPlainRepl = async (
       return { kind: 'handled' }
     },
     resume: (args) => resume(args, managerIO),
-    sync: (args) => runSyncCommand(args, managerIO, signal),
+    sync: (args) => runSyncCommand(args, managerIO, signal, undefined, sync ?? undefined),
   })
   const cancellation = abortOnSignal(harness, signal)
   try {
@@ -321,12 +355,13 @@ const runTuiSession = async (
   let stopRecording: () => Promise<void> = async () => {}
   const createdHarness = (): HarnessRuntime | null => harness
   let deleteLocalData = false
+  let revoked = false
   try {
     await dependencies.runTuiRepl(runtime, {
       onDeleteLocalData: () => {
         deleteLocalData = true
       },
-      connect: async (io, signal) => {
+      connect: async (io, signal, requestExit) => {
         const bootstrapped = await bootstrapBeforeHarness(
           config,
           runtime,
@@ -340,8 +375,17 @@ const runTuiSession = async (
         const warn = (message: string) => io.write(message)
         const database = await openDatabase(dependencies, warn)
         const recording = startRecording(database, connectedHarness, config.cwd, warn)
-        stopRecording = recording.stop
-        return { harness: connectedHarness, model: bootstrapped.binding.wireModel, resume: recording.resume }
+        const session = startSync(database, recording, dependencies, warn, () => {
+          revoked = true
+          requestExit()
+        })
+        stopRecording = session.stop
+        return {
+          harness: connectedHarness,
+          model: bootstrapped.binding.wireModel,
+          resume: recording.resume,
+          sync: session.sync ?? undefined,
+        }
       },
       initialPermissionMode: config.yolo ? 'yolo' : 'ask',
       fullscreen: config.fullscreen,
@@ -350,12 +394,14 @@ const runTuiSession = async (
         applyCommandOutcome(outcome, runtime, connectedHarness, { signal }),
     })
   } finally {
+    setLiveSession(null)
     try {
       await stopRecording()
     } finally {
       await createdHarness()?.dispose()
     }
   }
+  if (revoked) dependencies.writeOut(`${revokedMessage}\n`)
   if (deleteLocalData) await deleteLocalDataAndReport(dependencies)
 }
 
@@ -370,6 +416,7 @@ const runPlainSession = async (
   let harness: HarnessRuntime | null = null
   let stopRecording: () => Promise<void> = async () => {}
   let deleteLocalData = false
+  let revoked = false
   try {
     const managerIO = createPlainProviderManagerIO(terminal)
     const bootstrapped = await bootstrapBeforeHarness(
@@ -403,8 +450,13 @@ const runPlainSession = async (
     }
 
     const database = await openDatabase(dependencies, (message) => terminal.write(message))
-    const recording = startRecording(database, harness, bootstrapped.config.cwd, (message) => terminal.write(message))
-    stopRecording = recording.stop
+    const warn = (message: string) => terminal.write(message)
+    const recording = startRecording(database, harness, bootstrapped.config.cwd, warn)
+    const session = startSync(database, recording, dependencies, warn, () => {
+      revoked = true
+      terminal.close()
+    })
+    stopRecording = session.stop
     dependencies.printBanner()
     deleteLocalData = await runPlainRepl(
       harness,
@@ -414,8 +466,10 @@ const runPlainSession = async (
       permissionState,
       dependencies.runProviderManager,
       recording.resume,
+      session.sync,
     )
   } finally {
+    setLiveSession(null)
     try {
       await stopRecording()
     } finally {
@@ -426,6 +480,7 @@ const runPlainSession = async (
       }
     }
   }
+  if (revoked) dependencies.writeOut(`${revokedMessage}\n`)
   if (deleteLocalData) await deleteLocalDataAndReport(dependencies)
 }
 
@@ -449,6 +504,7 @@ const defaultDependencies: RunAgentDependencies = {
   createTerminalIO,
   createHarnessRuntime,
   openLocalDatabase,
+  createSyncSession,
   runTuiRepl,
   runProviderManager,
   attachRenderer,

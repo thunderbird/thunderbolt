@@ -173,7 +173,7 @@ The CLI's local database runs on `@powersync/node` and installs the same `create
 > - `@powersync/common` and `@powersync/shared-internals` resolve to the same versions in `cli/node_modules` as in the root `node_modules` (the `cli` job in `ci.yml` compares them), so the adapter types the shared code uses match the instance the SDK builds.
 > - `bson`, which the shared transform loads on the first binary line, is not a `cli/` dependency; it resolves from the root `package.json`.
 >
-> The cast compiles whatever the field is called at runtime, and a missed hook stores `__enc:` ciphertext as the row value without any error. `cli/src/sync/engine.test.ts` is the guard: it syncs an encrypted row from a fake service into a real database and fails if the view holds ciphertext, if a `ps_data__*` blob contains `__enc:`, or if a plaintext value in a mapped column is stored. Its no-hook case proves the check can fail. The same file pins that rows written through the chat DAL upload with every mapped column encrypted.
+> The cast compiles whatever the field is called at runtime. A renamed `bucketStorageAdapter` throws when the hook installs; a changed `control()` payload shape is the silent case, and a missed hook stores `__enc:` ciphertext as the row value without any error. `cli/src/sync/engine.test.ts` is the guard: it syncs an encrypted row from a fake service into a real database and fails if the view holds ciphertext, if a `ps_data__*` blob contains `__enc:`, or if a plaintext value in a mapped column is stored. Its no-hook case proves the check can fail. The same file pins that rows written through the chat DAL upload with every mapped column encrypted.
 
 ---
 

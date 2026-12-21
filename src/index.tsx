@@ -15,6 +15,10 @@ import { markBundleEvaluated } from './lib/init-timing'
 import { initializeLinkInterception } from './lib/intercept-links'
 import { isMacDesktop, isMobile as isPlatformMobile, isTauri, isTauriDesktop } from './lib/platform'
 import { handlePostUpdateRedirect } from './lib/post-update-redirect'
+import { handleDesktopOAuthRelay } from './lib/desktop-oauth-relay'
+
+// A desktop sign-in that returns through the hosted callback leaves before anything else runs.
+const relaying = handleDesktopOAuthRelay()
 
 // The macOS desktop window is transparent with a native blur layer behind it
 // (see src-tauri/src/lib.rs). This class makes the body transparent and the
@@ -56,7 +60,7 @@ void activateLocale(bootLocale)
 
 // After an update+relaunch, the WebView may restore a stale route (e.g. /sign-in
 // verify screen). Detect this and force a clean start at root.
-const redirecting = handlePostUpdateRedirect()
+const redirecting = relaying || handlePostUpdateRedirect()
 
 if (!redirecting) {
   initializeLinkInterception()

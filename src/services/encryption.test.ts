@@ -4,7 +4,7 @@
 
 import { describe, expect, it, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
-import { invalidateEncryptionOperations, EncryptionOperationCancelledError } from '@/crypto/key-storage-lifetime'
+import { invalidateEncryptionOperations, EncryptionOperationCancelledError } from '@shared/sync/keys/lifetime'
 import { getAuthToken } from '@/lib/auth-token'
 import { setCachedSession, clearCachedSession } from '@/lib/session-cache'
 import { createAuthenticatedClient, type HttpClient } from '@/lib/http'

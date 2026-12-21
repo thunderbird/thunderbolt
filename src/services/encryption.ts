@@ -67,7 +67,7 @@ import {
   captureKeyStorageLifetime,
   EncryptionOperationCancelledError,
   getEncryptionOperationSignal,
-} from '@/crypto/key-storage-lifetime'
+} from '@shared/sync/keys/lifetime'
 import { getAuthToken, getDeviceId } from '@/lib/auth-token'
 import {
   clearRecoveryPhrasePending,

@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react'
 import { HttpError, isFetchNetworkError } from '@/lib/http'
 import { DeviceApprovalError } from '@shared/sync/crypto/errors'
-import { EncryptionOperationCancelledError } from '@/crypto/key-storage-lifetime'
+import { EncryptionOperationCancelledError } from '@shared/sync/keys/lifetime'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
 
 type UseApprovalPollingOptions = {

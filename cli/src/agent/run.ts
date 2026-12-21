@@ -25,6 +25,7 @@ import { attachRenderer, formatCompactionOutcome } from '../ui/render.ts'
 import { sanitizeTerminalText } from './terminal-text.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
+import { runSyncCommand } from '../sync/enrol.ts'
 import { createResumeHandler, type ResumeHandler } from '../ui/resume-picker.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
@@ -274,6 +275,7 @@ const runPlainRepl = async (
       return { kind: 'handled' }
     },
     resume: (args) => resume(args, managerIO),
+    sync: (args) => runSyncCommand(args, managerIO, signal),
   })
   const cancellation = abortOnSignal(harness, signal)
   try {

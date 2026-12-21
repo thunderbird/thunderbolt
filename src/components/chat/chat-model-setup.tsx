@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { useAppName } from '@/lib/branding-selectors'
+import { useSessionEnded } from '@/lib/session-ended'
 import { cn } from '@/lib/utils'
 import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
 
@@ -35,6 +36,10 @@ export const ChatModelSetup = () => {
   const showSignIn = !isPending && (!session?.user || session.user.isAnonymous)
   const { openCreateItem } = useCreateItem()
   const emailDescription = t`Sign in with your email to use the built-in models.`
+  // The server ended this device's session: say so instead of the first-run pitch.
+  const sessionEnded = useSessionEnded()
+  const showSessionEnded = showSignIn && sessionEnded !== null
+  const email = sessionEnded?.email
 
   return (
     <section aria-labelledby={titleId} className="my-auto flex w-full max-w-sm flex-col items-center py-4 text-center">
@@ -55,50 +60,73 @@ export const ChatModelSetup = () => {
           <ProviderConnectionIcon provider="openrouter" />
         </div>
       </div>
-      <Dialog>
-        <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-x-1">
-          <h2 id={titleId} className="col-start-2 font-heading text-3xl font-medium tracking-tight text-balance">
-            <Trans>Connect your AI</Trans>
+      {showSessionEnded ? (
+        <div className="flex flex-col gap-2">
+          <h2 id={titleId} className="font-heading text-3xl font-medium tracking-tight text-balance">
+            <Trans>Your session ended</Trans>
           </h2>
-          <DialogTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t`Learn more`}
-              className="rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <Info aria-hidden="true" />
-            </Button>
-          </DialogTrigger>
+          <p className="text-[length:var(--font-size-body)] text-balance text-muted-foreground">
+            {email ? (
+              <Trans>
+                You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here.
+              </Trans>
+            ) : (
+              <Trans>Sign in again to keep syncing. Your chats on this device are still here.</Trans>
+            )}
+          </p>
         </div>
-        <DialogContent className="pt-4">
-          <DialogHeader className="text-left">
-            <DialogTitle className="mr-12 flex min-h-[var(--touch-height-lg)] items-center leading-tight md:mr-8 md:min-h-[var(--touch-height-sm)]">
+      ) : (
+        <Dialog>
+          <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-x-1">
+            <h2 id={titleId} className="col-start-2 font-heading text-3xl font-medium tracking-tight text-balance">
               <Trans>Connect your AI</Trans>
-            </DialogTitle>
-            <DialogDescription asChild className="space-y-3 text-sm leading-relaxed">
-              <div>
-                <p>
-                  <Trans>
-                    {appName} is free to use without an account. It runs on your device as a client for the AI and
-                    search providers you connect. Those providers may charge for usage.
-                  </Trans>
-                </p>
-                {showSignIn && <p>{emailDescription}</p>}
-              </div>
-            </DialogDescription>
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
+            </h2>
+            <DialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t`Learn more`}
+                className="rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <Info aria-hidden="true" />
+              </Button>
+            </DialogTrigger>
+          </div>
+          <DialogContent className="pt-4">
+            <DialogHeader className="text-left">
+              <DialogTitle className="mr-12 flex min-h-[var(--touch-height-lg)] items-center leading-tight md:mr-8 md:min-h-[var(--touch-height-sm)]">
+                <Trans>Connect your AI</Trans>
+              </DialogTitle>
+              <DialogDescription asChild className="space-y-3 text-sm leading-relaxed">
+                <div>
+                  <p>
+                    <Trans>
+                      {appName} is free to use without an account. It runs on your device as a client for the AI and
+                      search providers you connect. Those providers may charge for usage.
+                    </Trans>
+                  </p>
+                  {showSignIn && <p>{emailDescription}</p>}
+                </div>
+              </DialogDescription>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+      )}
       <div className="mt-6 grid w-full max-w-56 max-md:max-w-60 auto-rows-fr gap-3">
+        {showSessionEnded && (
+          <Button className={setupAction} onClick={openSignInModal}>
+            <Trans>Sign in again</Trans>
+          </Button>
+        )}
         <Button
+          variant={showSessionEnded ? 'ghost' : 'default'}
           className={setupAction}
           aria-description={showSignIn ? t`No ${appName} account needed` : undefined}
           onClick={() => openCreateItem({ kind: 'connection' })}
         >
           <Trans>Use my own provider</Trans>
         </Button>
-        {showSignIn && (
+        {showSignIn && !showSessionEnded && (
           <Button
             variant="ghost"
             className={cn(setupAction, 'flex-wrap gap-x-2 gap-y-1 px-2')}

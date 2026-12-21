@@ -14,6 +14,8 @@ import { eq } from 'drizzle-orm'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { takeUndeliveredCredentialsInvalid } from '@/lib/held-credentials-invalid'
+import { setCachedSession } from '@/lib/session-cache'
+import { getSessionEnded } from '@/lib/session-ended'
 import { showSignInModalEvent, signInSuccessEvent } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
 import { getDb } from '@/db/database'
@@ -169,6 +171,63 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       expect(mockReplace).not.toHaveBeenCalled()
 
       window.removeEventListener(showSignInModalEvent, signInModalListener)
+    })
+
+    it('records that the session ended, naming the cached account', () => {
+      setAuthToken(authToken)
+      setCachedSession({ user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false } })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('records no ended session when no token was stored (another tab signed out)', () => {
+      setCachedSession({ user: { id: 'user-1', email: 'ada@example.com' } })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('records no ended session for an anonymous session', () => {
+      setAuthToken(authToken)
+      setCachedSession({ user: { id: 'anon', email: 'x@anonymous.placeholder.invalid', isAnonymous: true } })
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
+    })
+
+    it('records no ended session when the device is revoked', async () => {
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('device_revoked')
+      })
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(getSessionEnded()).toBeNull()
     })
 
     it('handles a session rejection that arrived before the listener mounted', () => {

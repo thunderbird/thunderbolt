@@ -24,6 +24,7 @@ import { isMobile, isTauri } from '@/lib/platform'
 import {
   connectOtari,
   defaultOtariOrigin,
+  getOtariAuthorizationOrigin,
   getOtariEndpoints,
   isHostedOtariOrigin,
   normalizeOtariOrigin,
@@ -130,7 +131,8 @@ export const useOtariConnectionState = (
   }
   const [returned] = useState(() => getOtariBrowserReturn(context))
   const [draft] = useState(() => getOtariBrowserDraft(context))
-  const initialOrigin = returned?.origin ?? draft?.origin ?? defaultOtariOrigin
+  // The US API host and otari.ai are one region, and the picker lists only otari.ai.
+  const initialOrigin = getOtariAuthorizationOrigin(returned?.origin ?? draft?.origin ?? defaultOtariOrigin)
   const [state, update] = useReducer((state: State, action: Partial<State>) => ({ ...state, ...action }), {
     origin: initialOrigin,
     isCustomUrl: !isHostedOtariOrigin(initialOrigin),

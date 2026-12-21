@@ -56,13 +56,14 @@ export const useProviderConnectionFields = ({
   definition: ProviderDefinition<ConnectionProviderId>
   connection?: ProviderConnectionFieldsSource
   initialAuthMethod?: ProviderAuthMethod
-  /** A new connection's starting URL, when the form reopens after an authorization redirect. */
+  /** A new connection's starting URL: the region an authorization returned from, or the saved sign-in's. */
   initialUrl?: string
   mode?: 'connect' | 'edit'
   /** Whether a save may go without a key, a URL change included: a provider whose key is optional. */
   keyOptional?: boolean
 }) => {
   const [opened] = useState(connection)
+  const startUrl = opened?.url ?? initialUrl
   const [state, dispatch] = useReducer(
     (state: FormState, action: FormAction): FormState => ({ ...state, [action.field]: action.value }),
     {
@@ -71,9 +72,9 @@ export const useProviderConnectionFields = ({
         opened?.authMethod ??
         initialAuthMethod ??
         (definition.oauth && (definition.id !== 'openai' || canConnectChatGPT()) ? 'oauth' : 'api_key'),
-      url: opened?.url ?? initialUrl ?? definition.defaultUrl ?? '',
+      url: startUrl ?? definition.defaultUrl ?? '',
       apiKey: '',
-      customUrl: Boolean(opened?.url && isCustomProviderUrl(definition, opened.url)),
+      customUrl: Boolean(startUrl && isCustomProviderUrl(definition, startUrl)),
     },
   )
   const editing = mode === 'edit'
@@ -125,7 +126,8 @@ export const useProviderConnectionForm = ({
     definition,
     connection,
     initialAuthMethod,
-    initialUrl: provider === 'otari' ? authorization.returnedOtariUrl : undefined,
+    // A failed sign-in reopens in the region it tried, which may not be the saved sign-in's.
+    initialUrl: provider === 'otari' ? (authorization.returnedOtariUrl ?? existingOAuth?.url ?? undefined) : undefined,
     mode,
   })
   const { editing, credentialsChanged } = state
@@ -211,7 +213,8 @@ export const useProviderConnectionForm = ({
       void authorization.authorize({
         provider: provider as OAuthProviderType,
         name: existingOAuth?.name ?? state.name.trim(),
-        url: existingOAuth?.url ?? state.url,
+        // Otari shows its region picker for a saved sign-in too, so the field holds the choice.
+        url: provider === 'otari' ? state.url : (existingOAuth?.url ?? state.url),
         id: existingOAuth?.id ?? connection?.id,
       })
       return

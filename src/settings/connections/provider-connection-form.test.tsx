@@ -749,6 +749,44 @@ describe('provider connection form', () => {
     expect(onSaved).not.toHaveBeenCalled()
   })
 
+  it('retries a saved US sign-in that returned from the EU region in the EU region', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'otari',
+      name: 'Otari',
+      url: 'https://api.otari.ai/api/v1',
+      authMethod: 'oauth',
+      credentials: { access_token: 'old-key' },
+    })
+    await disconnectProviderConnection(getDb(), id)
+    renderWithReactivity(
+      <ProviderConnectionForm
+        provider="otari"
+        existingOAuth={(await getProviderConnection(getDb(), id))!}
+        authorization={{ ...authorization, returnedOtariUrl: 'https://eu.api.otari.ai/api/v1' }}
+        onSaved={onSaved}
+        onCancel={onCancel}
+      />,
+    )
+    expect(screen.getByRole('combobox', { name: 'Data region' })).toHaveTextContent('European Union')
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
+    expect(authorization.authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ url: 'https://eu.api.otari.ai/api/v1', id }),
+    )
+  })
+
+  it('shows the server a returned custom authorization used before an API key can go to it', () => {
+    renderWithReactivity(
+      <ProviderConnectionForm
+        provider="otari"
+        authorization={{ ...authorization, returnedOtariUrl: 'https://otari.example/api/v1' }}
+        onSaved={onSaved}
+        onCancel={onCancel}
+      />,
+    )
+    expect(screen.queryByRole('combobox', { name: 'Data region' })).toBeNull()
+    expect(screen.getByLabelText('Server URL')).toHaveValue('https://otari.example/api/v1')
+  })
+
   // On a phone `DetailPanel` pins the footer with `inset-x-4`; a width utility overrides the right inset and pushes
   // Continue past the screen edge.
   it.each(['custom', 'openrouter'] as const)('leaves the %s footer width to the panel insets', (provider) => {

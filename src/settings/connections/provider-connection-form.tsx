@@ -220,7 +220,7 @@ export const ProviderConnectionFormView = ({
             />
           </div>
         )}
-      {!existingSignIn && provider === 'otari' && !state.editing && !state.customUrl && (
+      {provider === 'otari' && !state.editing && !state.customUrl && (
         <OtariRegionSelect
           id="connection-region"
           origin={getOtariAuthorizationOrigin(state.url)}

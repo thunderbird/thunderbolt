@@ -49,6 +49,7 @@ export type BackendIdentity = {
 export type BackendClient = {
   readonly get: <Body>(path: string) => Promise<Body>
   readonly post: <Body = null>(path: string, body: unknown) => Promise<Body>
+  readonly put: <Body = null>(path: string, body: unknown) => Promise<Body>
 }
 
 const malformedBodyCode = 'MALFORMED_BODY'
@@ -107,6 +108,8 @@ export const createBackendClient = (
     get: async <Body>(path: string) => (await send(path, { method: 'GET' })) as Body,
     post: async <Body>(path: string, body: unknown) =>
       (await send(path, { method: 'POST', body: JSON.stringify(body) })) as Body,
+    put: async <Body>(path: string, body: unknown) =>
+      (await send(path, { method: 'PUT', body: JSON.stringify(body) })) as Body,
   }
 }
 

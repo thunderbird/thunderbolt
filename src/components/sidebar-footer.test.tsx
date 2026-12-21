@@ -17,6 +17,8 @@ import { useConfigStore } from '@/api/config-store'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import type { HttpClient } from '@/lib/http'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import { getClock } from '@/testing-library'
 
@@ -63,8 +65,8 @@ const MobileSidebarStateProbe = () => {
   )
 }
 
-const renderWithProviders = (authClient: AuthClient, children?: ReactNode) => {
-  const TestProvider = createTestProvider({ authClient })
+const renderWithProviders = (authClient: AuthClient, children?: ReactNode, httpClient?: HttpClient) => {
+  const TestProvider = createTestProvider({ authClient, httpClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
       <TestProvider>
@@ -357,7 +359,7 @@ describe('sync retry flow', () => {
   //
   // The premise is a device that HOLDS its keyring but is offline, so one is
   // staged for real (fake-indexeddb) so the global encryption gate does not
-  // open enrollment over the account menu.
+  // open enrollment over the account menu; a keyless device is a different state.
   beforeEach(async () => {
     const ak = await generateAK()
     await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
@@ -369,6 +371,9 @@ describe('sync retry flow', () => {
     await clearAllKeys()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
   })
+
+  // The wizard cannot be dismissed while it prepares, so answer its encryption-metadata probe.
+  const keylessSetupHttpClient = () => createMockHttpClient(null)
 
   const openAccountMenu = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -419,6 +424,53 @@ describe('sync retry flow', () => {
     } finally {
       delete database.reconnect
     }
+  })
+
+  it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off', async () => {
+    await clearAllKeys()
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
+    // The re-enrollment prompt opens the wizard on its own, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+
+    fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+    await openAccountMenu()
+    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+
+  it('offers no Retry while the keyring is gone, since a reconnect can only fail', async () => {
+    await clearAllKeys()
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
+    // The wizard the re-enrollment prompt opens is still up, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.getByText('Sync is off. You can enable it in Settings.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
+  })
+
+  it('treats a device that kept its AK but lost its wrapped DEKs as syncing, since the connect restores them', async () => {
+    await clearAllKeys()
+    await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+    renderWithProviders(loggedInAuthClient(), undefined, keylessSetupHttpClient())
+    await act(async () => getClock().runAllAsync())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
+    await act(async () => getClock().runAllAsync())
+
+    // Not the keyless "Sync is off" state: the preference is on and the device can connect.
+    expect(screen.queryByText('Sync is off. You can enable it in Settings.')).toBeNull()
+    expect(screen.getByText('Offline. Changes will sync when back online.')).toBeInTheDocument()
   })
 
   it('does not offer Retry when sync is disabled', async () => {

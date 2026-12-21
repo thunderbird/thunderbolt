@@ -305,7 +305,7 @@ describe('encryptionMiddleware', () => {
       expect(entry.op).toBe('REMOVE')
     })
 
-    it('disarmed (no AK): plaintext in a mapped column persists — the pre-E2EE account by design', async () => {
+    it('disarmed (no AK): plaintext in a mapped column persists, the guard being off without a key', async () => {
       const disarmed = createEncryptionMiddleware(fakeCodec, async () => false)
       const entry = makeEntry('models', { name: 'my plaintext model' })
       const result = await disarmed.transform(makeBucket(entry))

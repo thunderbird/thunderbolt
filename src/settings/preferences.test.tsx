@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import 'fake-indexeddb/auto'
 import { unitDefaultsForRegion } from '@/i18n/region-units'
+import { clearAllKeys, generateAK, storeAK, storeDEK, wrapDEK, generateDEK } from '@/crypto'
 import { getSettingsRecords, updateSettings } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -11,8 +13,10 @@ import { reconcileDefaults } from '@/lib/reconcile-defaults'
 import { getClock } from '@/testing-library'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
+import type { HttpClient } from '@/lib/http'
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { type ReactNode } from 'react'
 
@@ -38,8 +42,8 @@ afterEach(() => {
   useLocalSettingsStore.setState({ cloudUrl: originalCloudUrl })
 })
 
-const renderPage = (authClient: AuthClient, isStandalone = () => false) => {
-  const TestProvider = createTestProvider({ authClient })
+const renderPage = (authClient: AuthClient, isStandalone = () => false, httpClient?: HttpClient) => {
+  const TestProvider = createTestProvider({ authClient, httpClient })
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <TestProvider>
       <SignInModalProvider>{children}</SignInModalProvider>
@@ -103,6 +107,58 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
 
     expect(screen.queryByRole('button', { name: 'Sign In' })).toBeNull()
     expect(screen.getByText('Sync This Device With Cloud')).toBeInTheDocument()
+  })
+
+  describe('with the sync preference on', () => {
+    beforeEach(() => {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+    })
+
+    afterEach(async () => {
+      await clearAllKeys()
+      useLocalSettingsStore.setState({ syncEnabled: false })
+    })
+
+    it('shows sync as off and hides the recovery phrase section when the keyring is gone', async () => {
+      await clearAllKeys()
+      // The wizard cannot be dismissed while it prepares, so answer its encryption-metadata probe.
+      renderPage(createMockAuthClient({ session: authedSession }), undefined, createMockHttpClient(null))
+      // The re-enrollment prompt opens the wizard on its own; dismiss it, as a user would.
+      await act(async () => getClock().runAllAsync())
+      const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
+      fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
+      await act(async () => getClock().runAllAsync())
+
+      expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud' })).not.toBeChecked()
+      expect(screen.queryByText('Change Recovery Phrase')).toBeNull()
+    })
+
+    it('shows sync as on and offers the recovery phrase section when the device holds its keys', async () => {
+      const ak = await generateAK()
+      await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+      await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+      renderPage(createMockAuthClient({ session: authedSession }))
+      await act(async () => getClock().runAllAsync())
+
+      expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud' })).toBeChecked()
+      expect(screen.getAllByText('Change Recovery Phrase').length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('with an Account Key but no wrapped DEKs', () => {
+    afterEach(async () => {
+      await clearAllKeys()
+      useLocalSettingsStore.setState({ syncEnabled: false })
+    })
+
+    it('shows sync as on, since the connect only needs the AK and restores the DEKs itself', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+      await storeAK(await generateAK(), { keyVersion: null, primaryKeyId: '0' })
+      renderPage(createMockAuthClient({ session: authedSession }), undefined, createMockHttpClient(null))
+      await act(async () => getClock().runAllAsync())
+
+      expect(screen.getByRole('switch', { name: 'Sync This Device With Cloud', hidden: true })).toBeChecked()
+    })
   })
 
   it('shows the cloud proxy setting in Network immediately above Data', () => {

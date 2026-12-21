@@ -78,7 +78,20 @@ export type KeysSyncChannel = {
 }
 
 /** A keys-sync channel plus the handle needed to close its underlying BroadcastChannel. */
-type OwnedKeysSyncChannel = { channel: KeysSyncChannel; close: () => void }
+export type OwnedKeysSyncChannel = { channel: KeysSyncChannel; close: () => void }
+
+/**
+ * Whether a keys-sync message means key material may just have landed in IndexedDB. The
+ * main-thread paths that finish storing an AK or DEKs post one of these
+ * (`invalidateKeyringCache`, `invalidateAdoptedKeyring`, the AK refresh), so another context
+ * uses it as its cue to re-check a keyless state (a keyless tab never connects).
+ *
+ * Only a completed store announces. `publishAK` saves the AK and posts `primary-dropped`, which
+ * does not count, and a failure before the announcing step leaves the keys unannounced. A keyless
+ * tab therefore also re-checks when it becomes visible (`PowerSyncDatabaseImpl.startKeyringListener`).
+ */
+export const announcesStoredKeys = (message: KeysSyncMessage): boolean =>
+  message.type === 'invalidate' || message.type === 'primary-adopted' || message.type === 'ak-refreshed'
 
 /**
  * The single owner of `new BroadcastChannel(keysSyncChannelName)`. Everything
@@ -289,8 +302,9 @@ const getCachedAK = async (): Promise<CryptoKey | null> => {
  * arms the download-side plaintext quarantine (THU-874). Deliberately NOT the
  * server-supplied `scheme_version`: a gate the server can switch off by lying
  * about the account is no gate (the config-flag-downgrade shape). Errors read
- * as "no key" so a broken IndexedDB degrades to pre-E2EE passthrough rather
- * than a sync outage — an error is not a state an attacker can induce remotely.
+ * as "no key", which is the legacy fail-open default rather than a sync outage.
+ * A keyless device never reaches it while syncing: the connect refuses before
+ * any stream opens, so no row is downloaded for the quarantine to inspect.
  */
 export const hasStagedAK = async (): Promise<boolean> => {
   try {
@@ -372,8 +386,11 @@ const resolvePrimaryKeyId = async (): Promise<KeyId | null> => {
 }
 
 /**
- * Fail-open before setup, fail-closed after: plaintext may pass through only on
- * an account that never completed E2EE setup.
+ * Fail-open before setup, fail-closed after: plaintext may pass through only
+ * when this device holds no key material at all. That is the legacy default,
+ * not a state a syncing device is in: the connect and upload gates
+ * (`PowerSyncDatabaseImpl.connectToSyncNow`, `ensureUploadEncryptionReady`)
+ * refuse a keyless device before any row is encoded.
  */
 const encodeWithoutKeys = async (plaintext: string): Promise<string> => {
   // Fail closed if E2EE setup has completed at any point. The in-memory flag
@@ -424,9 +441,10 @@ export const codec: EncryptionCodec = {
     }
     const keyId = await resolvePrimaryKeyId()
     if (!keyId) {
-      // No primary key resolvable — a genuinely pre-E2EE account (plaintext
-      // passes through) or a half-provisioned device (encodeWithoutKeys fails
-      // closed if a staged AK / prior unlock signals setup already happened).
+      // No primary key resolvable: `encodeWithoutKeys` decides. It fails closed
+      // for a half-provisioned device (a staged AK / prior unlock signals setup
+      // already happened) and passes plaintext only for a device with no key
+      // material, which the upload gate never lets reach this point.
       return encodeWithoutKeys(plaintext)
     }
     // A persisted primary key_id proves E2EE setup completed. If the DEK can't

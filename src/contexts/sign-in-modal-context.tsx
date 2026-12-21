@@ -8,7 +8,7 @@ import { SignInModal } from '@/components/sign-in-modal'
 import { SyncSetupModal } from '@/components/sync-setup/sync-setup-modal'
 import { useAuth } from '@/contexts/auth-context'
 import { isSyncEnabled, setSyncEnabled } from '@/db/powersync/sync-state'
-import { needsSyncSetupWizard } from '@/db/encryption'
+import { hasAccountKey, needsSyncSetupWizard } from '@/db/encryption'
 import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
 import { captureAuthRequestLifetime } from '@/lib/auth-token'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -29,7 +29,10 @@ export type ReEnrollmentCheckDeps = {
   isSignedIn: boolean
   syncEnabled: () => boolean
   syncRequested?: boolean
+  /** The full wizard rule: the device lacks its AK or any wrapped DEK. Used when setup was asked for. */
   needsWizard: () => Promise<boolean>
+  /** The device cannot sync because it holds no Account Key. Used for the standing prompt. */
+  keyless: () => Promise<boolean>
 }
 
 /**
@@ -41,17 +44,23 @@ export type ReEnrollmentCheckDeps = {
  * that deliberately keep sync off (a missing keyring is not a problem until
  * something is replicating), and without `isSignedIn` the wizard's calls would
  * fire unauthenticated against a stale local sync preference.
+ *
+ * The standing prompt asks only whether the device can sync (`keyless`): one that kept its AK
+ * connects and restores its wrapped DEKs itself, and dismissing the wizard cannot turn sync off for
+ * it, so prompting would repeat on every launch. A sign-in that asked for setup wants the full
+ * wizard (`needsWizard`).
  */
 export const shouldPromptReEnrollment = async ({
   isSignedIn,
   syncEnabled,
   syncRequested = false,
   needsWizard,
+  keyless,
 }: ReEnrollmentCheckDeps): Promise<boolean> => {
   if (!isSignedIn || (!syncRequested && !syncEnabled())) {
     return false
   }
-  return needsWizard()
+  return syncRequested ? needsWizard() : keyless()
 }
 
 const SignInModalContext = createContext<SignInModalContextValue | null>(null)
@@ -144,6 +153,7 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
           syncEnabled: isSyncEnabled,
           syncRequested: syncSetupPending,
           needsWizard: needsSyncSetupWizard,
+          keyless: async () => !(await hasAccountKey()),
         })
         if (cancelled || !isCurrentAuth()) {
           return

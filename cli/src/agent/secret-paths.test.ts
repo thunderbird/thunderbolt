@@ -64,7 +64,7 @@ describe('secret paths', () => {
   })
 
   test('refuses auth.json, the lock files and everything under db/', async () => {
-    for (const name of ['auth.json', 'e2ee-keys.json.lock', 'e2ee-keys.json.op.lock', 'db/powersync.db']) {
+    for (const name of ['auth.json', 'sync.json', 'e2ee-keys.json.lock', 'e2ee-keys.json.op.lock', 'db/powersync.db']) {
       await expect(run('read', { path: join(home, name) })).rejects.toThrow('secrets')
     }
   })

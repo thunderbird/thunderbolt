@@ -26,8 +26,15 @@ export const authConfigPath = (env: Readonly<Record<string, string | undefined>>
 export const keyStorePath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
   join(thunderboltHomeDir(env), 'e2ee-keys.json')
 
+/** Resolves the file that records whether sync is on and which account owns the local copy. */
+export const syncStatePath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
+  join(thunderboltHomeDir(env), 'sync.json')
+
 /** Directory holding the local PowerSync database. */
 export const databaseDir = (home: string = thunderboltHomeDir()): string => join(home, 'db')
+
+/** The PID lock file that keeps one CLI process syncing per database. */
+export const syncLockPath = (home: string = thunderboltHomeDir()): string => join(databaseDir(home), 'sync.lock')
 
 /** Directory the bundled native libraries are extracted into, one subfolder per content hash. */
 export const nativeLibDir = (home: string = thunderboltHomeDir()): string => join(home, 'lib')

@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
-import { authConfigPath, databaseDir, keyStorePath, thunderboltHomeDir } from '../paths.ts'
+import { authConfigPath, databaseDir, keyStorePath, syncStatePath, thunderboltHomeDir } from '../paths.ts'
 
 const fileToolNames = new Set(['read', 'write', 'edit'])
 
@@ -46,7 +46,9 @@ const toolPath = (cwd: string, input: string): string => {
  */
 export const guardSecretPaths = (tools: AgentTool[], cwd: string, home: string = thunderboltHomeDir()): AgentTool[] => {
   const env = { THUNDERBOLT_HOME: home }
-  const secretFiles = [authConfigPath(env), keyStorePath(env)].map((path) => basename(path).toLowerCase())
+  const secretFiles = [authConfigPath(env), keyStorePath(env), syncStatePath(env)].map((path) =>
+    basename(path).toLowerCase(),
+  )
   const databaseName = basename(databaseDir(home)).toLowerCase()
 
   const isProtected = (realHome: string, target: string): boolean => {

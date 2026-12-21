@@ -57,7 +57,7 @@ SUBCOMMANDS
   agent       run the coding agent (default when omitted)
   config      manage Thunderbolt and provider profiles
   login       authenticate this CLI with your Thunderbolt account in the browser
-  logout      revoke and clear the stored Thunderbolt web session
+  logout      revoke and clear the stored Thunderbolt web session; keep or delete local data
   update      replace this release binary with the latest release
   acp serve   expose THIS coding agent, rooted at current directory, as a stdio ACP server
   acp         bridge a local stdio ACP agent over the network the app can reach
@@ -96,7 +96,7 @@ INTERACTIVE COMMANDS
   /providers   manage and switch provider profiles
   /models      select a model for the active provider
   /login       authenticate a Thunderbolt account with web login
-  /logout      revoke and clear the stored Thunderbolt web session
+  /logout      revoke and clear the stored Thunderbolt web session; keep or delete local data
   /permissions choose any permission mode
   /compact [instructions]
                summarize earlier conversation to free up context

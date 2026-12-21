@@ -22,6 +22,7 @@ import { runBridge } from './commands/bridge.ts'
 import { loadConfig, saveConfig } from './config/config.ts'
 import { runDbCheck } from './db/check.ts'
 import { runIrohAdmin } from './iroh/admin.ts'
+import { deleteThunderboltHome } from './local-data.ts'
 import { runIrohBridge } from './iroh/bridge.ts'
 import { runIrohConnect } from './iroh/connect.ts'
 import { createByokBinding } from './provider-runtime/byok.ts'
@@ -105,6 +106,8 @@ export type RunCliDependencies = {
   /** Explains a backend version rejection, offers the update, and returns the exit code. */
   readonly offerUpdate: (rejection: AppVersionUnsupportedError, argv: readonly string[]) => Promise<number>
   readonly log: (text: string) => void
+  /** Removes the whole Thunderbolt home directory and returns the line to show. */
+  readonly removeLocalData: () => Promise<string>
   readonly writeError: (text: string) => void
   readonly setExitCode: (code: number) => void
 }
@@ -125,6 +128,7 @@ const defaultDependencies: RunCliDependencies = {
   runUpdateCommand: () => runUpdateCommand((text) => process.stdout.write(text)),
   offerUpdate: (rejection, argv) => createOfferUpdate(argv)(rejection),
   log: console.log,
+  removeLocalData: () => deleteThunderboltHome(),
   writeError: (text) => process.stderr.write(text),
   setExitCode: (code) => {
     process.exitCode = code
@@ -135,6 +139,7 @@ const defaultDependencies: RunCliDependencies = {
 const applyStandaloneOutcome = async (
   outcome: CommandOutcome,
   runtime: ProviderRuntime,
+  dependencies: RunCliDependencies,
   signal?: AbortSignal,
 ): Promise<void> => {
   if (outcome.kind === 'deactivate') {
@@ -147,6 +152,12 @@ const applyStandaloneOutcome = async (
       throw error
     }
     if (outcome.failure !== undefined) throw outcome.failure
+    return
+  }
+  if (outcome.kind === 'exit') {
+    if (outcome.deleteLocalData) {
+      dependencies.log(await dependencies.removeLocalData())
+    }
     return
   }
   if (outcome.kind !== 'switch') return
@@ -173,7 +184,7 @@ const runStandaloneProviderManager = async (
       mode,
       terminal.signal,
     )
-    await applyStandaloneOutcome(outcome, runtime, terminal.signal)
+    await applyStandaloneOutcome(outcome, runtime, dependencies, terminal.signal)
   } finally {
     terminal.close()
   }

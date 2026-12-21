@@ -415,6 +415,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           }
         }
         const result = await performLogout()
+        requested.onResult?.(result)
         if (result === 'pat-managed-externally') {
           requested.signal?.throwIfAborted()
           return snapshot()

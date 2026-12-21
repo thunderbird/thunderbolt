@@ -117,7 +117,13 @@ export type ProviderCommand =
   | { readonly type: 'remove-byok'; readonly providerId: string }
   | { readonly type: 'load-models'; readonly providerId: 'thunderbolt' | string }
   | { readonly type: 'login'; readonly presentation: DeviceGrantPresentation; readonly signal?: AbortSignal }
-  | { readonly type: 'logout'; readonly presentation: DeviceGrantPresentation; readonly signal?: AbortSignal }
+  | {
+      readonly type: 'logout'
+      readonly presentation: DeviceGrantPresentation
+      readonly signal?: AbortSignal
+      /** Receives the remote logout result, which the snapshot does not carry. */
+      readonly onResult?: (result: LogoutResult) => void
+    }
   | { readonly type: 'clear-active' }
   | { readonly type: 'rollback-persistence'; readonly revision: number }
   | { readonly type: 'finalize-persistence'; readonly revision: number }
@@ -265,7 +271,7 @@ export type CommandOutcome =
     }
   | { readonly kind: 'handled' }
   | { readonly kind: 'forward'; readonly text: string }
-  | { readonly kind: 'exit' }
+  | { readonly kind: 'exit'; readonly deleteLocalData?: true }
 export type ProviderManagerMode = 'providers' | 'models' | 'first-run' | 'login' | 'logout'
 export type ProviderManagerRunner = (mode: ProviderManagerMode) => Promise<CommandOutcome>
 export type AccountActions = {

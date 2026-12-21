@@ -41,6 +41,8 @@ const localUnused = {
 describe('createCommandRouter', () => {
   test('applies deactivation reconciliation after cancellation but skips other outcomes', () => {
     expect(mustApplyAfterCancellation({ kind: 'deactivate', persist: { type: 'clear-active' } })).toBeTrue()
+    expect(mustApplyAfterCancellation({ kind: 'exit', deleteLocalData: true })).toBeTrue()
+    expect(mustApplyAfterCancellation({ kind: 'exit' })).toBeFalse()
     expect(mustApplyAfterCancellation({ kind: 'handled' })).toBeFalse()
     expect(mustApplyAfterCancellation({ kind: 'forward', text: 'hello' })).toBeFalse()
     expect(

@@ -598,6 +598,8 @@ export const runTuiRepl = async (
     readonly fullscreen: boolean
     readonly thinking: ThinkingLevel
     readonly terminal?: Terminal
+    /** Called when the user chose to delete local data on the way out. */
+    readonly onDeleteLocalData?: () => void
     readonly applyOutcome: (
       outcome: CommandOutcome,
       harness: HarnessRuntime,
@@ -809,6 +811,7 @@ export const runTuiRepl = async (
         const outcome = await router.handle(text)
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
         if (outcome.kind === 'exit') {
+          if (outcome.deleteLocalData) options.onDeleteLocalData?.()
           requestExit()
           return
         }

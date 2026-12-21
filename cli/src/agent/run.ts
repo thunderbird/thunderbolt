@@ -8,6 +8,7 @@ import { toError } from '@earendil-works/pi-agent-core'
 import { printBanner } from '../banner.ts'
 import { openLocalDatabase, type LocalDatabase } from '../db/open.ts'
 import { createSessionRecorder } from '../db/session-recorder.ts'
+import { deleteThunderboltHome } from '../local-data.ts'
 import { thunderboltHomeDir } from '../paths.ts'
 import { createCommandRouter, mustApplyAfterCancellation } from '../provider-runtime/commands.ts'
 import { runProviderManager } from '../provider-runtime/manager.ts'
@@ -56,6 +57,9 @@ export type RunAgentDependencies = {
   readonly attachPermissionGate: typeof attachPermissionGate
   readonly printBanner: typeof printBanner
   readonly setExitCode: (code: number) => void
+  /** Removes the whole Thunderbolt home directory. */
+  readonly removeLocalData: () => Promise<string>
+  readonly writeOut: (text: string) => void
   readonly terminalEnvironment: () => TerminalEnvironment
 }
 
@@ -248,7 +252,7 @@ const promptOneShot = async (
   }
 }
 
-/** Drives the plain readline command router until EOF or an explicit exit. */
+/** Drives the plain readline command router until EOF or an explicit exit; true when the exit asks to delete local data. */
 const runPlainRepl = async (
   harness: HarnessRuntime,
   runtime: ProviderRuntime,
@@ -257,7 +261,7 @@ const runPlainRepl = async (
   permissionState: PermissionModeState,
   manager: typeof runProviderManager,
   resume: ResumeHandler,
-): Promise<void> => {
+): Promise<boolean> => {
   const { signal } = terminal
   const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
     permissions: async () => {
@@ -281,17 +285,17 @@ const runPlainRepl = async (
   try {
     while (true) {
       const line = await terminal.readLine('› ')
-      if (line === null) return
+      if (line === null) return false
       if (line.trim() === '') continue
 
       try {
         const outcome = await router.handle(line)
-        if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
-        if (outcome.kind === 'exit') return
+        if (signal.aborted && !mustApplyAfterCancellation(outcome)) return false
+        if (outcome.kind === 'exit') return outcome.deleteLocalData === true
         await applyCommandOutcome(outcome, runtime, harness, { signal })
         throwIfAppVersionRejected()
       } catch (error) {
-        if (signal.aborted) return
+        if (signal.aborted) return false
         // Leave the REPL so the entrypoint can offer the update.
         if (findAppVersionRejection(error)) throw error
         terminal.write(interactiveError(toError(error)))
@@ -300,6 +304,11 @@ const runPlainRepl = async (
   } finally {
     await cancellation.settle()
   }
+}
+
+/** Removes the Thunderbolt home once the database is closed, then says so. */
+const deleteLocalDataAndReport = async (dependencies: RunAgentDependencies): Promise<void> => {
+  dependencies.writeOut(`${await dependencies.removeLocalData()}\n`)
 }
 
 /** Runs the TUI session and disposes any harness created during connection. */
@@ -311,8 +320,12 @@ const runTuiSession = async (
   let harness: HarnessRuntime | null = null
   let stopRecording: () => Promise<void> = async () => {}
   const createdHarness = (): HarnessRuntime | null => harness
+  let deleteLocalData = false
   try {
     await dependencies.runTuiRepl(runtime, {
+      onDeleteLocalData: () => {
+        deleteLocalData = true
+      },
       connect: async (io, signal) => {
         const bootstrapped = await bootstrapBeforeHarness(
           config,
@@ -343,6 +356,7 @@ const runTuiSession = async (
       await createdHarness()?.dispose()
     }
   }
+  if (deleteLocalData) await deleteLocalDataAndReport(dependencies)
 }
 
 /** Runs the plain session with one terminal owned and closed by this path. */
@@ -355,6 +369,7 @@ const runPlainSession = async (
   const terminal = dependencies.createTerminalIO()
   let harness: HarnessRuntime | null = null
   let stopRecording: () => Promise<void> = async () => {}
+  let deleteLocalData = false
   try {
     const managerIO = createPlainProviderManagerIO(terminal)
     const bootstrapped = await bootstrapBeforeHarness(
@@ -391,7 +406,7 @@ const runPlainSession = async (
     const recording = startRecording(database, harness, bootstrapped.config.cwd, (message) => terminal.write(message))
     stopRecording = recording.stop
     dependencies.printBanner()
-    await runPlainRepl(
+    deleteLocalData = await runPlainRepl(
       harness,
       runtime,
       terminal,
@@ -411,6 +426,7 @@ const runPlainSession = async (
       }
     }
   }
+  if (deleteLocalData) await deleteLocalDataAndReport(dependencies)
 }
 
 /** Builds a run function around injectable terminal/harness seams for ordering tests. */
@@ -440,6 +456,10 @@ const defaultDependencies: RunAgentDependencies = {
   printBanner,
   setExitCode: (code) => {
     process.exitCode = code
+  },
+  removeLocalData: () => deleteThunderboltHome(),
+  writeOut: (text) => {
+    process.stdout.write(text)
   },
   terminalEnvironment: () => ({
     interactive: Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY),

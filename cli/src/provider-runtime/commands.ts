@@ -59,7 +59,8 @@ export const parseSlashCommand = (
 }
 
 /** Identifies state reconciliation that must complete even when cancellation raced with its response. */
-export const mustApplyAfterCancellation = (outcome: CommandOutcome): boolean => outcome.kind === 'deactivate'
+export const mustApplyAfterCancellation = (outcome: CommandOutcome): boolean =>
+  outcome.kind === 'deactivate' || (outcome.kind === 'exit' && outcome.deleteLocalData === true)
 
 /** Creates the shared pure text router for provider commands and agent input. */
 export const createCommandRouter = (manager: ProviderManagerRunner, local: LocalCommandHandlers) => ({

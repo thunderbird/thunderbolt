@@ -339,6 +339,7 @@ A hard delete, deliberately narrow: only a **revoked bridge** device (**409** ot
 - `PUT /v1/account/devices/cli` needs a valid non-anonymous persisted web session plus canonical CLI device, device-name and app-version headers. Registers or touches the installation and binds that session to the device. A session binding for the first time to a row that holds keys must send `X-Device-Bind-Nonce` or gets 409 `DEVICE_KEY_PROOF_REQUIRED` (see [CLI Devices](#cli-devices)); a repeat call from the bound session needs no proof.
 - `POST /v1/encryption/devices` with a `cli-` id enrols the CLI and only from the session bound to that row. Deny and cancel-pending return a CLI to account-only (envelope deleted).
 - `POST /v1/account/devices/cli/logout` is remote-first: revokes the bound CLI device and all its sessions, then **204**.
+- After a confirmed remote logout (or a session the server no longer accepts) the CLI removes its key file and `auth.json`. `/logout` then asks whether to leave the rest or delete it. **Delete** closes the local database, removes the whole `THUNDERBOLT_HOME` directory and exits; `thunderbolt logout` removes it right after. A failed remote logout removes nothing. A second Thunderbolt process still running can write files there again.
 - Revoked devices return `DEVICE_DISCONNECTED`; invalid or expired sessions return **401**. Clients do not replay a failed inference request after login.
 
 ### Managed Catalog Privacy

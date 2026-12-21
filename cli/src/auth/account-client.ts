@@ -289,8 +289,8 @@ export const createAccountActions = (dependencies: AccountActionDependencies): A
         signal,
       })
     },
-    logout: async (presentation, signal) =>
-      performLogout({
+    logout: async (presentation, signal) => {
+      const result = await performLogout({
         auth: await loadAuthConfig(),
         patToken: dependencies.patToken,
         fetchFn: dependencies.fetchFn,
@@ -298,6 +298,14 @@ export const createAccountActions = (dependencies: AccountActionDependencies): A
         compareAndSetAuth: compareAndSetAuthConfig,
         presentation,
         signal,
-      }),
+      }).catch(async (error: unknown) => {
+        // A confirmed remote logout revoked the session, so its keys go even if local auth could not be cleared.
+        if (error instanceof Error && isConfirmedLogoutPersistenceError(error)) await forgetDeviceKeys()
+        throw error
+      })
+      // The session is gone either way, so the keys it approved go with it.
+      if (result === 'logged-out' || result === 'authentication-required') await forgetDeviceKeys()
+      return result
+    },
   }
 }

@@ -11,6 +11,7 @@ import { usePowerSyncCredentialsInvalidListener } from '@/hooks/use-powersync-cr
 import { appVersionHeader } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { isSsoMode } from '@/lib/auth-mode'
+import { markSessionEnded } from '@/lib/session-ended'
 import {
   captureAuthRequestLifetime,
   clearAuthToken,
@@ -193,18 +194,25 @@ export const hydrateSessionFromCache = (
 }
 
 /**
- * Show a cleared bearer token as signed out. Clearing it marks every auth request in flight as
+ * Show a removed bearer token as signed out. Removing it marks every auth request in flight as
  * stale, so a session check that was about to answer null is dropped, and without this the
- * cached user would stay on screen with no token behind it. Cookie (SSO) sessions have no token.
+ * session would stay as it was: the cached user on screen, or pending with nothing left to
+ * settle it. A cookie-only session never had a token, so it is left alone.
  */
-export const subscribeSignOutOnTokenClear = (client: ReturnType<typeof createAuthClient>): (() => void) =>
-  subscribeAuthToken(() => {
+export const subscribeSignOutOnTokenClear = (client: ReturnType<typeof createAuthClient>): (() => void) => {
+  let previousToken = getAuthToken()
+  return subscribeAuthToken(() => {
+    const token = getAuthToken()
+    const removed = Boolean(previousToken) && !token
+    previousToken = token
     const sessionAtom = client.$store.atoms.session
-    if (getAuthToken() || isSsoMode() || !sessionAtom.get().data) {
+    const state = sessionAtom.get()
+    if (!removed || (!state.data && !state.isPending)) {
       return
     }
-    sessionAtom.set({ ...sessionAtom.get(), data: null, isPending: false, isRefetching: false, error: null })
+    sessionAtom.set({ ...state, data: null, isPending: false, isRefetching: false, error: null })
   })
+}
 
 /**
  * Subscribe to the session atom and mirror every authenticated payload back to
@@ -359,6 +367,8 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
  */
 export const checkSessionOnBoot = async (httpClient: HttpClient): Promise<void> => {
   const token = getAuthToken()
+  // Read before the request: when Better Auth's own null answer lands first, it clears the cache.
+  const user = getCachedSession()?.user
   try {
     // Runs without a token too, so a revoked device hears its 403. Only a token needs the body.
     const response = await httpClient.get('api/auth/get-session')
@@ -368,6 +378,9 @@ export const checkSessionOnBoot = async (httpClient: HttpClient): Promise<void> 
     const session: unknown = await response.json()
     // A sign-in or sign-out while the request was in flight makes the answer stale.
     if (session === null && getAuthToken() === token) {
+      if (!user?.isAnonymous) {
+        markSessionEnded(user?.email ?? undefined)
+      }
       window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
     }
   } catch {
@@ -476,7 +489,8 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
         window.location.reload()
         return
       }
-      if (!next && prev) {
+      // A late removal event can arrive after a sign-in in another tab. The token is the truth.
+      if (!next && prev && !getAuthToken()) {
         clearIdentityScopedMemory()
         window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
       }

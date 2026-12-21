@@ -18,6 +18,7 @@ import {
   listDevicesAwaitingLockout,
   markDeviceTrusted,
   registerDevice,
+  resetCliEnrolment,
   revokeDevice,
   setDeviceNodeId,
   touchDevice,
@@ -153,6 +154,8 @@ describe('devices DAL', () => {
   })
 
   describe('CLI devices', () => {
+    const readCliRow = async (id: string) => (await db.select().from(devicesTable).where(eq(devicesTable.id, id)))[0]
+
     it('accepts only cli- followed by a canonical lowercase UUID', () => {
       expect(isCliDeviceId('cli-019f0000-0000-7000-8000-000000000001')).toBe(true)
       expect(isCliDeviceId('cli-019F0000-0000-7000-8000-000000000001')).toBe(false)
@@ -208,6 +211,33 @@ describe('devices DAL', () => {
         deviceType: 'cli',
         trusted: true,
         approvalPending: false,
+      })
+    })
+
+    it('a conflicting upsert touches name/lastSeen/appVersion and keeps keys and trust', async () => {
+      const now = new Date()
+      const id = 'cli-019f0000-0000-7000-8000-000000000010'
+      await db.insert(devicesTable).values({
+        id,
+        userId,
+        name: 'Enrolled CLI',
+        deviceType: 'cli',
+        trusted: true,
+        publicKey: 'pk',
+        mlkemPublicKey: 'mk',
+        lastSeen: now,
+        createdAt: now,
+      })
+      const row = { id, userId, name: 'Enrolled CLI', appVersion: '1.0.0', lastSeen: now, createdAt: now }
+
+      await upsertCliDevice(db, { ...row, name: 'Renamed', appVersion: '2.0.0' })
+
+      expect(await readCliRow(id)).toMatchObject({
+        name: 'Renamed',
+        appVersion: '2.0.0',
+        trusted: true,
+        publicKey: 'pk',
+        mlkemPublicKey: 'mk',
       })
     })
 
@@ -622,7 +652,7 @@ describe('devices DAL', () => {
       expect(rows[0].nodeIdAttestedAt).toBeNull()
     })
 
-    it('does not convert an existing CLI row into a normal encryption device', async () => {
+    it('puts an existing CLI row to pending with its keys, keeping it a CLI', async () => {
       const now = new Date()
       const id = 'cli-019f0000-0000-7000-8000-000000000005'
       await db.insert(devicesTable).values({
@@ -635,17 +665,22 @@ describe('devices DAL', () => {
         createdAt: now,
       })
 
-      expect(
-        await registerDevice(db, {
-          id,
-          userId,
-          name: 'Encryption Attempt',
-          publicKey: 'pk',
-          mlkemPublicKey: 'mlkem',
-        }),
-      ).toEqual([])
+      const rows = await registerDevice(db, {
+        id,
+        userId,
+        name: 'Encryption Attempt',
+        publicKey: 'pk',
+        mlkemPublicKey: 'mlkem',
+      })
+      expect(rows).toHaveLength(1)
       const [persisted] = await db.select().from(devicesTable).where(eq(devicesTable.id, id))
-      expect(persisted).toMatchObject({ deviceType: 'cli', publicKey: null, mlkemPublicKey: null, trusted: true })
+      expect(persisted).toMatchObject({
+        deviceType: 'cli',
+        publicKey: 'pk',
+        mlkemPublicKey: 'mlkem',
+        trusted: false,
+        approvalPending: true,
+      })
     })
 
     it('does not update a revoked normal device during a stale registration race', async () => {
@@ -680,6 +715,63 @@ describe('devices DAL', () => {
         revokedAt: now,
         approvalPending: false,
       })
+    })
+  })
+
+  describe('resetCliEnrolment', () => {
+    const seedCli = async (overrides: Partial<typeof devicesTable.$inferInsert> = {}) => {
+      const now = new Date()
+      const id = overrides.id ?? 'cli-019f0000-0000-7000-8000-000000000020'
+      await db.insert(devicesTable).values({
+        id,
+        userId,
+        name: 'CLI',
+        deviceType: 'cli',
+        trusted: false,
+        approvalPending: true,
+        publicKey: 'pk',
+        mlkemPublicKey: 'mk',
+        nodeId: 'n',
+        lastSeen: now,
+        createdAt: now,
+        ...overrides,
+      })
+      return id
+    }
+
+    it('puts a pending CLI back to account-only', async () => {
+      const id = await seedCli()
+      const rows = await resetCliEnrolment(db, id, userId)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        trusted: true,
+        approvalPending: false,
+        publicKey: null,
+        mlkemPublicKey: null,
+        nodeId: null,
+      })
+    })
+
+    it('resets only the registration the expected lastSeen belongs to', async () => {
+      const id = await seedCli({ lastSeen: new Date('2026-01-01T00:00:00Z') })
+      expect(await resetCliEnrolment(db, id, userId, new Date('2025-01-01T00:00:00Z'))).toEqual([])
+      expect(await resetCliEnrolment(db, id, userId, new Date('2026-01-01T00:00:00Z'))).toHaveLength(1)
+    })
+
+    it('leaves an approved, revoked, other-user or non-CLI row alone', async () => {
+      const approved = await seedCli({ trusted: true, approvalPending: false })
+      expect(await resetCliEnrolment(db, approved, userId)).toEqual([])
+      expect((await getDeviceById(db, approved))?.publicKey).toBe('pk')
+
+      await db.update(devicesTable).set({ trusted: false, revokedAt: new Date() }).where(eq(devicesTable.id, approved))
+      expect(await resetCliEnrolment(db, approved, userId)).toEqual([])
+
+      const pending = await seedCli({ id: 'cli-019f0000-0000-7000-8000-000000000021' })
+      expect(await resetCliEnrolment(db, pending, 'someone-else')).toEqual([])
+      expect((await getDeviceById(db, pending))?.publicKey).toBe('pk')
+
+      await db.insert(devicesTable).values({ id: 'normal-pending', userId, name: 'N', approvalPending: true })
+      expect(await resetCliEnrolment(db, 'normal-pending', userId)).toEqual([])
     })
   })
 

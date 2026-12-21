@@ -8,6 +8,7 @@ type CliRegistrationOptions = {
   name?: string
   appVersion?: string | null
   apiPrefix?: string
+  bindNonce?: string
 }
 
 /** Send a CLI device-registration request through a test app. */
@@ -23,6 +24,9 @@ export const registerCliDevice = (
     'X-Device-Name': options.name ?? 'Thunderbolt CLI',
   })
   const appVersion = options.appVersion === undefined ? '1.0.0-test' : options.appVersion
+  if (options.bindNonce) {
+    headers.set('X-Device-Bind-Nonce', options.bindNonce)
+  }
   if (appVersion !== null) {
     headers.set('X-App-Version', appVersion)
   }

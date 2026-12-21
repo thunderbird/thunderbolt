@@ -30,8 +30,8 @@ const hex64Schema = t.String({ pattern: '^[0-9a-f]{64}$' })
 
 type DeviceRow = NonNullable<Awaited<ReturnType<typeof getDeviceById>>>
 
-const isPendingAppDevice = (device: DeviceRow): boolean =>
-  device.approvalPending && !device.trusted && device.revokedAt == null && device.deviceType !== 'cli'
+const isPendingDevice = (device: DeviceRow): boolean =>
+  device.approvalPending && !device.trusted && device.revokedAt == null
 
 const isExpired = (session: { expiresAt: Date }): boolean => session.expiresAt.getTime() <= Date.now()
 
@@ -46,7 +46,7 @@ const resolvePendingCaller = async (
   if ('error' in caller) {
     return caller
   }
-  if (!isPendingAppDevice(caller.device)) {
+  if (!isPendingDevice(caller.device)) {
     return { status: 409 as const, error: 'Device is not pending approval' }
   }
   return caller
@@ -68,7 +68,7 @@ const resolveApprover = async (
     return { status: 403 as const, error: 'Only trusted devices can approve pending devices' }
   }
   const target = await getDeviceById(database, targetDeviceId)
-  if (!target || target.userId !== userId || !isPendingAppDevice(target)) {
+  if (!target || target.userId !== userId || !isPendingDevice(target)) {
     return { status: 404 as const, error: 'Device not found' }
   }
   return { callerDeviceId: caller.deviceId }

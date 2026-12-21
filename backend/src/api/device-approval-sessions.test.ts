@@ -49,13 +49,18 @@ describe('Device approval session routes', () => {
   }
 
   /** One bound session per device, as `POST /devices/me/bind` leaves it in production. */
-  const createDevice = async (userId: string, deviceId: string, options: { trusted: boolean }) => {
+  const createDevice = async (
+    userId: string,
+    deviceId: string,
+    options: { trusted: boolean; deviceType?: 'normal' | 'cli' },
+  ) => {
     await db.insert(devicesTable).values({
       id: deviceId,
       userId,
       name: 'Test Device',
       trusted: options.trusted,
       approvalPending: !options.trusted,
+      deviceType: options.deviceType ?? 'normal',
       publicKey: 'pk-test',
       mlkemPublicKey: 'mlkem-pk-test',
       lastSeen: now,
@@ -229,5 +234,37 @@ describe('Device approval session routes', () => {
       .from(deviceApprovalSessionsTable)
       .where(eq(deviceApprovalSessionsTable.deviceId, p('pending')))
     expect(rows).toEqual([])
+  })
+
+  describe('a pending CLI', () => {
+    beforeEach(async () => {
+      await createDevice(p('u'), p('cli'), { trusted: false, deviceType: 'cli' })
+    })
+
+    it('commits, gets challenged by an app device and reveals', async () => {
+      expect((await start(p('cli'))).status).toBe(204)
+      expect(await (await readPending(p('trusted'), p('cli'))).json()).toEqual({
+        sessionId,
+        commitment,
+        reveal: null,
+        expired: false,
+      })
+      expect((await challengeAs(p('trusted'), p('cli'))).status).toBe(204)
+      expect((await (await readMine(p('cli'))).json()).challengerDeviceId).toBe(p('trusted'))
+      expect((await revealAs(p('cli'))).status).toBe(204)
+      expect((await (await readPending(p('trusted'), p('cli'))).json()).reveal).toBe(reveal)
+    })
+
+    it('cannot challenge or read another device, even a trusted CLI', async () => {
+      await createDevice(p('u'), p('cli-trusted'), { trusted: true, deviceType: 'cli' })
+      await start(p('pending'))
+      expect((await readPending(p('cli-trusted'), p('pending'))).status).toBe(403)
+      expect((await challengeAs(p('cli-trusted'), p('pending'))).status).toBe(403)
+    })
+
+    it('is refused a session once it is account-only or approved', async () => {
+      await createDevice(p('u'), p('cli-approved'), { trusted: true, deviceType: 'cli' })
+      expect((await start(p('cli-approved'))).status).toBe(409)
+    })
   })
 })

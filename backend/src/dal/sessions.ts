@@ -4,7 +4,7 @@
 
 import type { QueryableDatabase } from '@/db/client'
 import { session } from '@/db/auth-schema'
-import { and, eq, gt, isNull, or } from 'drizzle-orm'
+import { and, eq, gt, isNull, ne, or } from 'drizzle-orm'
 import { isCliDeviceId } from '@shared/cli-device-id'
 
 export type SessionDeviceBindingResult = { status: 'bound' } | { status: 'conflict' } | { status: 'invalid-session' }
@@ -97,3 +97,14 @@ export const linkCliSessionToDevice = async (
 /** Revoke (delete) all sessions linked to a specific device for a given user. */
 export const revokeDeviceSessions = async (database: QueryableDatabase, deviceId: string, userId: string) =>
   database.delete(session).where(and(eq(session.deviceId, deviceId), eq(session.userId, userId)))
+
+/** Revoke every session bound to a device except one, so nothing else rides along on that device. */
+export const revokeOtherDeviceSessions = async (
+  database: QueryableDatabase,
+  deviceId: string,
+  userId: string,
+  keepSessionId: string,
+) =>
+  database
+    .delete(session)
+    .where(and(eq(session.deviceId, deviceId), eq(session.userId, userId), ne(session.id, keepSessionId)))

@@ -166,6 +166,111 @@ describe('PowerSync API', () => {
     })
   }
 
+  type CliState = 'account-only' | 'pending' | 'approved' | 'revoked'
+
+  const cliDeviceIds: Record<CliState, string> = {
+    'account-only': 'cli-019f0000-0000-7000-8000-000000000201',
+    pending: 'cli-019f0000-0000-7000-8000-000000000202',
+    approved: 'cli-019f0000-0000-7000-8000-000000000203',
+    revoked: 'cli-019f0000-0000-7000-8000-000000000204',
+  }
+
+  /** Seed a CLI device row in the given enrolment state, with a session bound to it. */
+  const seedCli = async (state: CliState) => {
+    const userId = `user-cli-${state}`
+    const token = `bearer-cli-${state}`
+    const deviceId = cliDeviceIds[state]
+    const now = new Date()
+    await insertTestUsers(db, {
+      id: userId,
+      name: 'CLI User',
+      email: `${userId}@example.com`,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await db.insert(sessionTable).values({
+      id: `session-cli-${state}`,
+      expiresAt: new Date(now.getTime() + 3600_000),
+      token,
+      createdAt: now,
+      updatedAt: now,
+      userId,
+      deviceId,
+    })
+    const hasKeys = state !== 'account-only'
+    await db.insert(devicesTable).values({
+      id: deviceId,
+      userId,
+      name: 'Thunderbolt CLI',
+      deviceType: 'cli',
+      trusted: state === 'account-only' || state === 'approved',
+      approvalPending: state === 'pending',
+      publicKey: hasKeys ? 'cli-public-key' : null,
+      mlkemPublicKey: hasKeys ? 'cli-mlkem-public-key' : null,
+      revokedAt: state === 'revoked' ? now : null,
+      lastSeen: now,
+      createdAt: now,
+    })
+    return { token, deviceId }
+  }
+
+  const cliRefusals: Array<[CliState, number, string]> = [
+    ['account-only', 403, 'DEVICE_NOT_TRUSTED'],
+    ['pending', 403, 'DEVICE_NOT_TRUSTED'],
+    ['revoked', 403, 'DEVICE_DISCONNECTED'],
+  ]
+
+  describe('CLI devices', () => {
+    it('issues a token to an approved CLI', async () => {
+      const { token, deviceId } = await seedCli('approved')
+      const response = await app.handle(
+        new Request('http://localhost/powersync/token', {
+          headers: { Authorization: `Bearer ${signToken(token)}`, 'x-device-id': deviceId },
+        }),
+      )
+      expect(response.status).toBe(200)
+    })
+
+    it('accepts uploads from an approved CLI', async () => {
+      const { token, deviceId } = await seedCli('approved')
+      const response = await app.handle(
+        new Request('http://localhost/powersync/upload', {
+          method: 'PUT',
+          headers: uploadHeaders(token, deviceId),
+          body: JSON.stringify({ operations: [] }),
+        }),
+      )
+      expect(response.status).toBe(200)
+    })
+
+    for (const [state, status, code] of cliRefusals) {
+      it(`refuses a token to a ${state} CLI`, async () => {
+        const { token, deviceId } = await seedCli(state)
+        const response = await app.handle(
+          new Request('http://localhost/powersync/token', {
+            headers: { Authorization: `Bearer ${signToken(token)}`, 'x-device-id': deviceId },
+          }),
+        )
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({ code })
+      })
+
+      it(`refuses uploads from a ${state} CLI`, async () => {
+        const { token, deviceId } = await seedCli(state)
+        const response = await app.handle(
+          new Request('http://localhost/powersync/upload', {
+            method: 'PUT',
+            headers: uploadHeaders(token, deviceId),
+            body: JSON.stringify({ operations: [] }),
+          }),
+        )
+        expect(response.status).toBe(status)
+        expect(await response.json()).toEqual({ code })
+      })
+    }
+  })
+
   describe('GET /powersync/token', () => {
     it('returns 401 when no session and no Bearer token', async () => {
       const response = await app.handle(new Request('http://localhost/powersync/token'))
@@ -474,48 +579,6 @@ describe('PowerSync API', () => {
 
       expect(response.status).toBe(403)
       expect(await response.json()).toEqual({ code: 'DEVICE_NOT_BOUND' })
-    })
-
-    it('rejects a registered CLI device from PowerSync token issuance', async () => {
-      const userId = 'user-cli-token-rejected'
-      const token = 'bearer-cli-token-rejected'
-      const deviceId = 'cli-019f0000-0000-7000-8000-000000000101'
-      const now = new Date()
-      await insertTestUsers(db, {
-        id: userId,
-        name: 'CLI Token User',
-        email: 'cli-token-rejected@example.com',
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      })
-      await db.insert(sessionTable).values({
-        id: 'session-cli-token-rejected',
-        expiresAt: new Date(now.getTime() + 3600_000),
-        token,
-        createdAt: now,
-        updatedAt: now,
-        userId,
-        deviceId,
-      })
-      await db.insert(devicesTable).values({
-        id: deviceId,
-        userId,
-        name: 'Thunderbolt CLI',
-        deviceType: 'cli',
-        trusted: true,
-        lastSeen: now,
-        createdAt: now,
-      })
-
-      const response = await app.handle(
-        new Request('http://localhost/powersync/token', {
-          headers: { Authorization: `Bearer ${signToken(token)}`, 'x-device-id': deviceId },
-        }),
-      )
-
-      expect(response.status).toBe(403)
-      expect(await response.json()).toEqual({ code: 'DEVICE_NOT_TRUSTED' })
     })
 
     it('returns 400 when x-device-id is missing', async () => {
@@ -1326,50 +1389,6 @@ describe('PowerSync API', () => {
       expect(response.status).toBe(403)
       const data = (await response.json()) as { code: string }
       expect(data.code).toBe('DEVICE_NOT_TRUSTED')
-    })
-
-    it('rejects uploads authenticated by a CLI device', async () => {
-      const userId = 'user-cli-upload-rejected'
-      const token = 'bearer-cli-upload-rejected'
-      const deviceId = 'cli-019f0000-0000-7000-8000-000000000102'
-      const now = new Date()
-      await insertTestUsers(db, {
-        id: userId,
-        name: 'CLI Upload User',
-        email: 'cli-upload-rejected@example.com',
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      })
-      await db.insert(sessionTable).values({
-        id: 'session-cli-upload-rejected',
-        expiresAt: new Date(now.getTime() + 3600_000),
-        token,
-        createdAt: now,
-        updatedAt: now,
-        userId,
-        deviceId,
-      })
-      await db.insert(devicesTable).values({
-        id: deviceId,
-        userId,
-        name: 'Thunderbolt CLI',
-        deviceType: 'cli',
-        trusted: true,
-        lastSeen: now,
-        createdAt: now,
-      })
-
-      const response = await app.handle(
-        new Request('http://localhost/powersync/upload', {
-          method: 'PUT',
-          headers: uploadHeaders(token, deviceId),
-          body: JSON.stringify({ operations: [] }),
-        }),
-      )
-
-      expect(response.status).toBe(403)
-      expect(await response.json()).toEqual({ code: 'DEVICE_NOT_TRUSTED' })
     })
 
     it('returns 422 when body schema is invalid (operations not an array)', async () => {

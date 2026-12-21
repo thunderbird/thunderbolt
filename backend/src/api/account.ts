@@ -7,6 +7,7 @@ import { createAuthMacro, resolveAuthSession } from '@/auth/elysia-plugin'
 import { verifySignedBearerToken } from '@/auth/bearer-token'
 import type { Settings } from '@/config/settings'
 import {
+  consumeChallengeNonce,
   countActiveDevices,
   deleteUser,
   revokeDevice,
@@ -18,6 +19,7 @@ import {
   isCliDeviceId,
   isTrustedAppDevice,
   maxActiveDevicesPerUser,
+  maxDeviceIdLength,
   upsertCliDevice,
   withUserDeviceRegistrationLock,
 } from '@/dal'
@@ -32,7 +34,7 @@ import { hasAccess, isIdpManaged, isIdpManagedUser } from '@/identity/access'
 import { lockAccessState } from '@/identity/lock-access-state'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { safeErrorHandler } from '@/middleware/error-handling'
-import { challengeOperations } from '@shared/e2ee-types'
+import { bindOperation, challengeOperations } from '@shared/e2ee-types'
 import { sessionRejectedCode } from '@shared/session-rejected'
 import { eq } from 'drizzle-orm'
 import { Elysia, t } from 'elysia'
@@ -72,7 +74,7 @@ const proofSchema = t.Object({
   signature: t.String({ maxLength: 200 }),
   nonce: t.String({ maxLength: 128 }),
   operation: t.Union(challengeOperations.map((op) => t.Literal(op))),
-  deviceId: t.String({ maxLength: 36 }),
+  deviceId: t.String({ maxLength: maxDeviceIdLength }),
 })
 
 class SessionDeviceBindingConflictError extends Error {}
@@ -215,6 +217,23 @@ export const createAccountRoutes = (
                   ok: false as const,
                   status: 403 as const,
                   body: { code: 'DEVICE_DISCONNECTED' as const },
+                }
+              }
+              // Binding is not proof of key possession, so a first bind to a keyed row must open its sealed nonce.
+              if (persistedSession.deviceId !== deviceId && existingDevice.publicKey) {
+                const nonce = request.headers.get('x-device-bind-nonce')?.trim()
+                const consumed = nonce ? await consumeChallengeNonce(txDb, nonce) : null
+                if (
+                  !consumed ||
+                  consumed.userId !== userId ||
+                  consumed.operation !== bindOperation ||
+                  consumed.deviceId !== deviceId
+                ) {
+                  return {
+                    ok: false as const,
+                    status: 409 as const,
+                    body: { code: 'DEVICE_KEY_PROOF_REQUIRED' as const },
+                  }
                 }
               }
             } else {

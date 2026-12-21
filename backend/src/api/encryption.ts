@@ -9,14 +9,19 @@ import {
   cliDeviceIdPrefix,
   isPendingRegularAppDevice,
   isTrustedAppDevice,
+  isUnenrolledCliDevice,
   maxActiveDevicesPerUser,
+  maxDeviceIdLength,
   countActiveDevices,
   getDeviceById,
   linkSessionToDevice,
+  revokeOtherDeviceSessions,
   registerDevice,
   registerBridgeDevice,
   deleteRevokedBridgeDevice,
   denyDevice,
+  resetCliEnrolment,
+  deleteEnvelope,
   markDeviceTrusted,
   requireMigrationSiblingApproval,
   setDeviceNodeId,
@@ -112,7 +117,7 @@ const proofSchema = t.Object({
   signature: t.String({ maxLength: 200 }),
   nonce: t.String({ maxLength: 128 }),
   operation: t.Union(challengeOperations.map((op) => t.Literal(op))),
-  deviceId: t.String({ maxLength: 36 }),
+  deviceId: t.String({ maxLength: maxDeviceIdLength }),
 })
 
 /**
@@ -141,7 +146,7 @@ const newPrimaryKeySchema = t.Object({
 
 /** Elysia schema for one AK envelope (`wrappedCK` historically named — it carries the AK). */
 const envelopeEntrySchema = t.Object({
-  deviceId: t.String({ maxLength: 36 }),
+  deviceId: t.String({ maxLength: maxDeviceIdLength }),
   wrappedCK: t.String({ maxLength: 2200 }),
   /**
    * Signature over `userId ‖ deviceId ‖ the device's public keys`, made with the
@@ -539,6 +544,18 @@ const notifyBestEffort = (label: string, send: Promise<void>): void => {
   send.catch((err) => console.error(`[security-email] ${label} failed:`, err))
 }
 
+/** Reset a pending CLI to account-only and drop its envelope together: keys cleared means envelope gone. */
+export const resetCliAndDropEnvelope = (database: typeof DbType, deviceId: string, userId: string) =>
+  database.transaction((tx) =>
+    // Serialised with approval, and the envelope goes only if the reset matched: a CLI approved in the
+    // meantime keeps the envelope that was sealed for it.
+    withUserDeviceRegistrationLock(tx, userId, async () => {
+      const reset = await resetCliEnrolment(tx, deviceId, userId)
+      if (reset.length > 0) await deleteEnvelope(tx, deviceId, userId)
+      return reset
+    }),
+  )
+
 export const createEncryptionRoutes = (
   auth: Auth,
   database: typeof DbType,
@@ -563,14 +580,16 @@ export const createEncryptionRoutes = (
         // A pending device can only be recovering a v1 account. It must show the
         // possession proof first, so a session alone cannot email the owner or
         // replace the code they are about to type.
+        // A CLI never changes the phrase, even when approved and holding the AK.
+        const callerIsTrustedApp = isTrustedAppDevice(caller.device, userId)
         if (
-          !caller.device.trusted &&
+          !callerIsTrustedApp &&
           !(await canRecoverWithV1Phrase(database, caller.device, userId, body?.possessionProof))
         ) {
           set.status = 403
           return { error: stepUpCallerRefusedMessage }
         }
-        const action: StepUpAction = caller.device.trusted ? phraseChangeStepUpAction : v1RecoveryStepUpAction
+        const action: StepUpAction = callerIsTrustedApp ? phraseChangeStepUpAction : v1RecoveryStepUpAction
         try {
           const cooldown = await sendStepUpCode(database, notifications, action, {
             email: sessionUser!.email,
@@ -597,10 +616,15 @@ export const createEncryptionRoutes = (
         const userId = sessionUser!.id
         const { deviceId, publicKey, mlkemPublicKey, name } = body
 
-        // CLI devices register through the dedicated account flow, never here.
+        // A CLI id registers only from the CLI's own bound session, and only onto an existing CLI row
+        // (`PUT /devices/cli` made both). An unbound or other session can never claim it, and this route
+        // never creates a CLI row. Read outside the lock on purpose: a row's type and owner never change.
         if (deviceId.startsWith(cliDeviceIdPrefix)) {
-          set.status = 400
-          return { error: 'CLI device IDs must use account registration' }
+          const cliRow = session.deviceId === deviceId ? await getDeviceById(database, deviceId) : null
+          if (cliRow?.deviceType !== 'cli' || cliRow.userId !== userId) {
+            set.status = 403
+            return { code: 'SESSION_DEVICE_MISMATCH' }
+          }
         }
 
         // EVERY read that a branch decides on happens INSIDE the lock. There used
@@ -669,6 +693,11 @@ export const createEncryptionRoutes = (
                 return { invalidSession: true as const }
               }
 
+              // A session that bound while the CLI row was account-only must not outlive its first keys.
+              if (deviceId.startsWith(cliDeviceIdPrefix) && !existingDevice?.publicKey) {
+                await revokeOtherDeviceSessions(txDb, deviceId, userId, session.id)
+              }
+
               const registered = await registerDevice(txDb, {
                 id: deviceId,
                 userId,
@@ -730,7 +759,7 @@ export const createEncryptionRoutes = (
       {
         auth: true,
         body: t.Object({
-          deviceId: t.String({ maxLength: 36 }),
+          deviceId: t.String({ maxLength: maxDeviceIdLength }),
           publicKey: t.String({ maxLength: 200 }),
           mlkemPublicKey: t.String({ maxLength: 1700 }),
           name: t.Optional(t.String({ maxLength: 100 })),
@@ -772,23 +801,23 @@ export const createEncryptionRoutes = (
           orgEnvelope,
         } = body
 
+        const callerDeviceId = request.headers.get('x-device-id')?.trim()
+        if (!callerDeviceId) {
+          set.status = 400
+          return { error: 'X-Device-ID header is required' }
+        }
+
         // Pre-transaction fast-path rejection; re-checked inside tx to close race window.
-        // CLI devices never carry E2EE envelopes — they are excluded here so a CLI
-        // row can neither bootstrap, self-recover, nor be approved.
+        // A CLI row is only ever a target approved by another device: it can neither
+        // bootstrap, self-recover nor re-key its own envelope.
         const device = await getDeviceById(database, deviceId)
-        if (!device || device.userId !== userId || device.deviceType === 'cli') {
+        if (!device || device.userId !== userId || (device.deviceType === 'cli' && callerDeviceId === deviceId)) {
           set.status = 404
           return { error: 'Device not found' }
         }
         if (device.revokedAt != null) {
           set.status = 403
           return { error: 'Device has been revoked' }
-        }
-
-        const callerDeviceId = request.headers.get('x-device-id')?.trim()
-        if (!callerDeviceId) {
-          set.status = 400
-          return { error: 'X-Device-ID header is required' }
         }
         // THU-873: the header is a claim; the session's bound device is the
         // identity. First registration binds the session, so an enrolling
@@ -908,7 +937,7 @@ export const createEncryptionRoutes = (
 
             // Re-check target device inside transaction to close race window
             const targetDevice = await getDeviceById(txDb, deviceId)
-            if (!targetDevice || targetDevice.deviceType === 'cli' || targetDevice.revokedAt != null) {
+            if (!targetDevice || targetDevice.revokedAt != null) {
               throw new ForbiddenError('Device has been revoked')
             }
             // Honest-server race defense; a malicious server can replace its verification metadata.
@@ -1039,8 +1068,9 @@ export const createEncryptionRoutes = (
           return { error: 'Device has been revoked', code: 'DEVICE_DISCONNECTED' }
         }
 
-        // Device was denied or cancelled — not pending, not trusted, not revoked
-        if (!device.approvalPending && !device.trusted) {
+        // Device was denied or cancelled — not pending, not trusted, not revoked. A denied CLI is reset
+        // to account-only (trusted, no keys), so a keyless CLI reads the same way.
+        if ((!device.approvalPending && !device.trusted) || isUnenrolledCliDevice(device)) {
           set.status = 422
           return { error: 'Approval not pending' }
         }
@@ -1263,7 +1293,8 @@ export const createEncryptionRoutes = (
           set.status = caller.status
           return { error: caller.error }
         }
-        if (!caller.device.trusted) {
+        // An approved CLI holds the AK and could sign a rotation, so it is excluded by type.
+        if (!isTrustedAppDevice(caller.device, userId)) {
           set.status = 403
           return { error: 'Only trusted devices can rotate keys' }
         }
@@ -1662,7 +1693,7 @@ export const createEncryptionRoutes = (
 
         // Target must be a pending device belonging to the same user
         const targetDevice = await getDeviceById(database, params.deviceId)
-        if (!targetDevice || targetDevice.userId !== userId || targetDevice.deviceType === 'cli') {
+        if (!targetDevice || targetDevice.userId !== userId) {
           set.status = 404
           return { error: 'Device not found' }
         }
@@ -1671,7 +1702,10 @@ export const createEncryptionRoutes = (
           return { error: 'Device is not pending approval' }
         }
 
-        const rows = await denyDevice(database, params.deviceId, userId)
+        const rows =
+          targetDevice.deviceType === 'cli'
+            ? await resetCliAndDropEnvelope(database, params.deviceId, userId)
+            : await denyDevice(database, params.deviceId, userId)
         if (rows.length === 0) {
           set.status = 404
           return { error: 'Device not found' }
@@ -2014,7 +2048,7 @@ export const createEncryptionRoutes = (
       {
         auth: true,
         body: t.Object({
-          deviceId: t.String({ maxLength: 36 }),
+          deviceId: t.String({ maxLength: maxDeviceIdLength }),
           nonce: t.String({ maxLength: 128 }),
         }),
       },
@@ -2052,12 +2086,12 @@ export const createEncryptionRoutes = (
         // without awaiting it (the modal closes immediately), so a slow cancel
         // could otherwise land after the user retried and wipe the FRESH pending
         // request — the retry vanished with the peer showing "Request denied".
-        const cancelled = await denyDevice(
-          database,
-          deviceId,
-          userId,
-          body?.pendingSince ? new Date(body.pendingSince) : undefined,
-        )
+        const expectedLastSeen = body?.pendingSince ? new Date(body.pendingSince) : undefined
+        const cancelled =
+          device.deviceType === 'cli'
+            ? // Unscoped by design: a CLI's lastSeen moves on every sign-in, so it has no stable registration to pin.
+              await resetCliAndDropEnvelope(database, deviceId, userId)
+            : await denyDevice(database, deviceId, userId, expectedLastSeen)
         if (cancelled.length === 0) {
           // Superseded by a newer registration — leave it alone. Not an error:
           // the request this cancel referred to is already gone.

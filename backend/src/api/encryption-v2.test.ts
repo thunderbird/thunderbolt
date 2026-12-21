@@ -16,6 +16,7 @@ import { devicesTable } from '@/db/schema'
 import { maxActiveDevicesPerUser } from '@/dal'
 import { createTestDb, getSharedIsolatedTestDb } from '@/test-utils/db'
 import { exportSigningPublicKey, generateSigningKeypair, signChallenge } from '@/test-utils/e2ee'
+import { registerCliDevice } from '@/test-utils/cli-device'
 import { createTestSettings } from '@/test-utils/settings'
 import {
   deviceBindHkdfInfo,
@@ -30,7 +31,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
 import type { SecurityNotifications } from '@/lib/security-notifications'
 import { mintStepUpOtp, stepUpIdentifier, verifyStepUpOtp } from '@/lib/step-up-otp'
-import { createEncryptionRoutes } from './encryption'
+import { createAccountRoutes } from './account'
+import { createDeviceApprovalSessionRoutes } from './device-approval-sessions'
+import { createEncryptionRoutes, resetCliAndDropEnvelope } from './encryption'
+import { createPowerSyncRoutes } from './powersync'
 
 const baseUrl = 'http://localhost'
 
@@ -137,9 +141,10 @@ describe('Encryption API (v2)', () => {
       keyless?: boolean
       /** A REAL base64 raw P-256 point — required by the bind handshake, which seals to it. */
       publicKey?: string
+      deviceType?: 'normal' | 'bridge' | 'cli'
     } = {},
   ) => {
-    const { trusted = false, approvalPending = !trusted, revokedAt, keyless = false } = options
+    const { trusted = false, approvalPending = !trusted, revokedAt, keyless = false, deviceType = 'normal' } = options
     await db.insert(devicesTable).values({
       id,
       userId,
@@ -150,6 +155,7 @@ describe('Encryption API (v2)', () => {
       // never published v2 keys: trusted, but no envelope can be built for it.
       publicKey: keyless ? null : (options.publicKey ?? 'pk-test'),
       mlkemPublicKey: keyless ? null : 'mlkem-pk-test',
+      deviceType,
       lastSeen: now,
       createdAt: now,
       ...(revokedAt ? { revokedAt } : {}),
@@ -158,6 +164,42 @@ describe('Encryption API (v2)', () => {
 
   const insertEnvelope = async (deviceId: string, userId: string, wrappedCk = 'wrapped-ak') => {
     await db.insert(envelopesTable).values({ deviceId, userId, wrappedCk, createdAt: now, updatedAt: now })
+  }
+
+  /** A device keypair as the client holds it: private half local, `raw` public half stored. */
+  const createDeviceKeys = async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
+    return { privateKey: pair.privateKey, publicKeyBase64: Buffer.from(raw).toString('base64') }
+  }
+
+  /** The client half of the handshake (ships as `openBindNonce` in shared/sync/crypto/device-bind.ts). */
+  const openSealed = async (
+    privateKey: CryptoKey,
+    sealed: { ephemeral_public_key: string; iv: string; ciphertext: string },
+  ): Promise<string> => {
+    const ephRaw = new Uint8Array(Buffer.from(sealed.ephemeral_public_key, 'base64'))
+    const eph = await crypto.subtle.importKey('raw', ephRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+    const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: eph }, privateKey, 256)
+    const hkdfKey = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
+    const key = await crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: ephRaw as BufferSource,
+        info: new TextEncoder().encode(deviceBindHkdfInfo),
+      },
+      hkdfKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt'],
+    )
+    const plaintext = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(Buffer.from(sealed.iv, 'base64')) },
+      key,
+      new Uint8Array(Buffer.from(sealed.ciphertext, 'base64')),
+    )
+    return new TextDecoder().decode(plaintext)
   }
 
   const insertWrappedKeyRow = async (userId: string, keyId: string, wrappedKey = `wrapped-${keyId}`) => {
@@ -2528,6 +2570,401 @@ describe('Encryption API (v2)', () => {
     })
   })
 
+  // ─── CLI devices ────────────────────────────────────────────────────
+
+  describe('CLI devices', () => {
+    const cliId = 'cli-019f0000-0000-7000-8000-000000000401'
+
+    /** An extra session bound to a device, for a caller that is not the user's primary test session. */
+    const addSession = async (userId: string, token: string, deviceId: string) => {
+      await db.insert(sessionTable).values({
+        id: `session-${token}`,
+        expiresAt,
+        token,
+        createdAt: now,
+        updatedAt: now,
+        userId,
+        deviceId,
+      })
+    }
+
+    const readDevice = async (deviceId: string) => {
+      const [row] = await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))
+      return row
+    }
+
+    const envelopeRows = (deviceId: string) =>
+      db.select().from(envelopesTable).where(eq(envelopesTable.deviceId, deviceId))
+
+    /** An app approver `caller` (trusted, with an envelope) and a signing keypair on a v2 account. */
+    const setupApprover = async () => {
+      const keypair = await generateSigningKeypair()
+      await createUserAndSession(p('u'), p('tok'), p('caller'))
+      await insertV2Metadata(p('u'), await exportSigningPublicKey(keypair))
+      await insertDevice(p('caller'), p('u'), { trusted: true })
+      await insertEnvelope(p('caller'), p('u'))
+      return keypair
+    }
+
+    const approve = async (keypair: CryptoKeyPair, targetId: string) =>
+      app.handle(
+        new Request(`${baseUrl}/devices/${targetId}/envelope`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), p('caller')),
+          body: JSON.stringify({
+            wrappedCK: 'cli-ak',
+            attestation: await deviceAttestationFor(keypair, targetId),
+            proof: await proofFor(p('tok'), p('caller'), 'approve', keypair),
+          }),
+        }),
+      )
+
+    const denyAs = async (keypair: CryptoKeyPair, targetId: string) =>
+      app.handle(
+        new Request(`${baseUrl}/devices/${targetId}/deny`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), p('caller')),
+          body: JSON.stringify({ proof: await proofFor(p('tok'), p('caller'), 'deny', keypair) }),
+        }),
+      )
+
+    const getOwnEnvelope = (token: string, deviceId: string) =>
+      app.handle(new Request(`${baseUrl}/devices/me/envelope`, { headers: authHeaders(token, deviceId) }))
+
+    it('is approved by an app device, which trusts the CLI and emails the account', async () => {
+      const keypair = await setupApprover()
+      await insertDevice(cliId, p('u'), { deviceType: 'cli' })
+
+      const response = await approve(keypair, cliId)
+
+      expect(response.status).toBe(200)
+      expect(await readDevice(cliId)).toMatchObject({ trusted: true, approvalPending: false, deviceType: 'cli' })
+      expect(await envelopeRows(cliId)).toHaveLength(1)
+      await flushNotifications()
+      expect(sentEmails.map((e) => e.kind)).toEqual(['device-approved'])
+    })
+
+    it('cannot bootstrap or re-key its own envelope', async () => {
+      const keypair = await generateSigningKeypair()
+      await createUserAndSession(p('u'), p('tok'), cliId)
+      await insertV2Metadata(p('u'), await exportSigningPublicKey(keypair))
+      await insertDevice(cliId, p('u'), { deviceType: 'cli' })
+
+      const response = await app.handle(
+        new Request(`${baseUrl}/devices/${cliId}/envelope`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+          body: JSON.stringify({
+            wrappedCK: 'self-ak',
+            attestation: 'att',
+            proof: await proofFor(p('tok'), cliId, 'approve', keypair),
+          }),
+        }),
+      )
+
+      expect(response.status).toBe(404)
+      expect(await envelopeRows(cliId)).toHaveLength(0)
+      expect((await readDevice(cliId)).trusted).toBe(false)
+    })
+
+    it('cannot approve or deny another device, even when approved', async () => {
+      const keypair = await generateSigningKeypair()
+      await createUserAndSession(p('u'), p('tok'), cliId)
+      await insertV2Metadata(p('u'), await exportSigningPublicKey(keypair))
+      await insertDevice(cliId, p('u'), { trusted: true, deviceType: 'cli' })
+      await insertEnvelope(cliId, p('u'))
+      await insertDevice(p('target'), p('u'))
+
+      const approveResponse = await app.handle(
+        new Request(`${baseUrl}/devices/${p('target')}/envelope`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+          body: JSON.stringify({
+            wrappedCK: 'ak',
+            attestation: await deviceAttestationFor(keypair, p('target')),
+            proof: await proofFor(p('tok'), cliId, 'approve', keypair),
+          }),
+        }),
+      )
+      const denyResponse = await app.handle(
+        new Request(`${baseUrl}/devices/${p('target')}/deny`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+          body: JSON.stringify({ proof: await proofFor(p('tok'), cliId, 'deny', keypair) }),
+        }),
+      )
+
+      expect(approveResponse.status).toBe(403)
+      expect(denyResponse.status).toBe(403)
+      expect(await readDevice(p('target'))).toMatchObject({ trusted: false, approvalPending: true })
+    })
+
+    it('is reset to account-only, envelope dropped, when an app device denies it', async () => {
+      const keypair = await setupApprover()
+      await insertDevice(cliId, p('u'), { deviceType: 'cli' })
+      await insertEnvelope(cliId, p('u'))
+      await addSession(p('u'), p('cli-tok'), cliId)
+
+      const response = await denyAs(keypair, cliId)
+
+      expect(response.status).toBe(204)
+      expect(await readDevice(cliId)).toMatchObject({
+        deviceType: 'cli',
+        trusted: true,
+        approvalPending: false,
+        publicKey: null,
+        mlkemPublicKey: null,
+        revokedAt: null,
+      })
+      expect(await envelopeRows(cliId)).toHaveLength(0)
+      expect((await getOwnEnvelope(p('cli-tok'), cliId)).status).toBe(422)
+    })
+
+    it('is reset to account-only, envelope dropped, when it cancels its own pending request', async () => {
+      await createUserAndSession(p('u'), p('tok'), cliId)
+      await insertDevice(cliId, p('u'), { deviceType: 'cli' })
+      await insertEnvelope(cliId, p('u'))
+
+      const response = await app.handle(
+        new Request(`${baseUrl}/devices/me/cancel-pending`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+          body: '{}',
+        }),
+      )
+
+      expect(response.status).toBe(204)
+      expect(await readDevice(cliId)).toMatchObject({
+        trusted: true,
+        approvalPending: false,
+        publicKey: null,
+        mlkemPublicKey: null,
+      })
+      expect(await envelopeRows(cliId)).toHaveLength(0)
+      expect((await getOwnEnvelope(p('tok'), cliId)).status).toBe(422)
+    })
+
+    it('keeps an approved CLI and its envelope when a late deny or cancel reaches the reset', async () => {
+      await createUserAndSession(p('u'), p('tok'), cliId)
+      await insertDevice(cliId, p('u'), { trusted: true, deviceType: 'cli' })
+      await insertEnvelope(cliId, p('u'))
+
+      const reset = await resetCliAndDropEnvelope(db, cliId, p('u'))
+
+      expect(reset).toHaveLength(0)
+      expect(await readDevice(cliId)).toMatchObject({ trusted: true, publicKey: expect.any(String) })
+      expect(await envelopeRows(cliId)).toHaveLength(1)
+    })
+
+    it('is an envelope-targets recipient once approved, and an account-only CLI is not', async () => {
+      await createUserAndSession(p('u'), p('tok'), p('caller'))
+      await insertDevice(p('caller'), p('u'), { trusted: true })
+      await insertDevice(cliId, p('u'), { trusted: true, deviceType: 'cli' })
+      const accountOnlyId = 'cli-019f0000-0000-7000-8000-000000000402'
+      await insertDevice(accountOnlyId, p('u'), { trusted: true, deviceType: 'cli', keyless: true })
+
+      const res = await app.handle(
+        new Request(`${baseUrl}/encryption/envelope-targets`, { headers: authHeaders(p('tok'), p('caller')) }),
+      )
+
+      const { devices } = (await res.json()) as { devices: Array<{ device_id: string }> }
+      expect(devices.map((device) => device.device_id).sort()).toEqual([p('caller'), cliId].sort())
+    })
+
+    it('is refused by /encryption/rotate and /encryption/step-up/request even when approved', async () => {
+      const keypair = await generateSigningKeypair()
+      await createUserAndSession(p('u'), p('tok'), cliId)
+      await insertV2Metadata(p('u'), await exportSigningPublicKey(keypair))
+      await insertDevice(cliId, p('u'), { trusted: true, deviceType: 'cli' })
+      await insertEnvelope(cliId, p('u'))
+
+      const rotate = await app.handle(
+        new Request(`${baseUrl}/encryption/rotate`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+          body: JSON.stringify({
+            proof: await proofFor(p('tok'), cliId, 'rotate', keypair),
+            envelopes: [{ deviceId: cliId, wrappedCK: 'new-ak', attestation: 'att' }],
+            wrappedKeys: [{ keyId: initialKeyId, wrappedKey: 'rewrapped' }],
+            canaryIv: 'iv',
+            canaryCtext: 'ctext',
+            signingPublicKey: await exportSigningPublicKey(keypair),
+            kdfSalt: 'salt',
+            ...recoverySlot,
+          }),
+        }),
+      )
+      const stepUp = await app.handle(
+        new Request(`${baseUrl}/encryption/step-up/request`, {
+          method: 'POST',
+          headers: authHeaders(p('tok'), cliId),
+        }),
+      )
+
+      expect(rotate.status).toBe(403)
+      expect(stepUp.status).toBe(403)
+      expect(sentEmails).toEqual([])
+    })
+
+    describe('end to end, from account-only to a PowerSync token', () => {
+      let chainApp: Pick<ReturnType<typeof createEncryptionRoutes>, 'handle'>
+
+      beforeEach(() => {
+        const settings = createTestSettings({
+          betterAuthSecret,
+          cliDeviceRegistrationEnabled: true,
+          powersyncJwtSecret: 'test-jwt-secret-min-32-chars-long',
+          powersyncJwtKid: 'test-kid',
+          powersyncUrl: 'https://powersync.example.com',
+        })
+        chainApp = new Elysia()
+          .use(createEncryptionRoutes(auth, db, settings, mockNotifications))
+          .use(createDeviceApprovalSessionRoutes(auth, db))
+          .use(createAccountRoutes(auth, settings, db, { notifications: mockNotifications }))
+          .use(createPowerSyncRoutes(auth, settings, db))
+        app = chainApp
+      })
+
+      const call = (token: string, deviceId: string, method: string, path: string, body?: unknown) =>
+        chainApp.handle(
+          new Request(`${baseUrl}${path}`, {
+            method,
+            headers: authHeaders(token, deviceId),
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+        )
+
+      it('registers, shows the code, is approved by an app device, and then syncs', async () => {
+        const keypair = await setupApprover()
+        // The CLI's own device-grant session starts unbound; PUT /devices/cli binds it.
+        await db.insert(sessionTable).values({
+          id: 'session-cli-chain',
+          expiresAt,
+          token: p('cli-tok'),
+          createdAt: now,
+          updatedAt: now,
+          userId: p('u'),
+        })
+
+        const registered = await registerCliDevice(chainApp, signToken(p('cli-tok')), cliId, { apiPrefix: '' })
+        expect(registered.status).toBe(200)
+        expect((await call(p('cli-tok'), cliId, 'GET', '/powersync/token')).status).toBe(403)
+
+        const enrolled = await call(p('cli-tok'), cliId, 'POST', '/devices', {
+          deviceId: cliId,
+          publicKey: 'cli-public-key',
+          mlkemPublicKey: 'cli-mlkem-public-key',
+          name: 'Thunderbolt CLI',
+        })
+        expect(enrolled.status).toBe(200)
+        expect((await enrolled.json()).trusted).toBe(false)
+        expect((await call(p('cli-tok'), cliId, 'GET', '/powersync/token')).status).toBe(403)
+
+        const sessionId = '0123456789abcdef0123456789abcdef'
+        const commit = await call(p('cli-tok'), cliId, 'POST', '/devices/me/approval-session', {
+          sessionId,
+          commitment: 'c'.repeat(64),
+        })
+        expect(commit.status).toBe(204)
+        const challenged = await call(p('tok'), p('caller'), 'POST', `/devices/${cliId}/approval-session/challenge`, {
+          sessionId,
+          challenge: 'a'.repeat(64),
+        })
+        expect(challenged.status).toBe(204)
+        const revealed = await call(p('cli-tok'), cliId, 'POST', '/devices/me/approval-session/reveal', {
+          sessionId,
+          reveal: 'b'.repeat(64),
+        })
+        expect(revealed.status).toBe(204)
+
+        expect((await approve(keypair, cliId)).status).toBe(200)
+
+        const envelope = await getOwnEnvelope(p('cli-tok'), cliId)
+        expect(envelope.status).toBe(200)
+        expect(await envelope.json()).toMatchObject({ trusted: true, wrappedCK: 'cli-ak' })
+        const token = await call(p('cli-tok'), cliId, 'GET', '/powersync/token')
+        expect(token.status).toBe(200)
+        expect(typeof (await token.json()).token).toBe('string')
+      })
+
+      /** An approved CLI with a real P-256 key, bound to its own session. */
+      const seedApprovedCli = async (keys: Awaited<ReturnType<typeof createDeviceKeys>>) => {
+        await setupApprover()
+        await insertDevice(cliId, p('u'), { trusted: true, deviceType: 'cli', publicKey: keys.publicKeyBase64 })
+        await insertEnvelope(cliId, p('u'), 'cli-ak')
+        await addSession(p('u'), p('victim-tok'), cliId)
+      }
+
+      const grantSession = (token: string) =>
+        db.insert(sessionTable).values({
+          id: `session-${token}`,
+          expiresAt,
+          token,
+          createdAt: now,
+          updatedAt: now,
+          userId: p('u'),
+          deviceId: 'cli-registration-pending',
+        })
+
+      it('a second grant session cannot take over an approved CLI id without its key', async () => {
+        const keys = await createDeviceKeys()
+        await seedApprovedCli(keys)
+        await grantSession(p('attack-tok'))
+
+        const takeover = await registerCliDevice(chainApp, signToken(p('attack-tok')), cliId, { apiPrefix: '' })
+
+        expect(takeover.status).toBe(409)
+        expect(await takeover.json()).toEqual({ code: 'DEVICE_KEY_PROOF_REQUIRED' })
+        expect(await envelopeRows(cliId)).toHaveLength(1)
+        expect((await call(p('victim-tok'), cliId, 'GET', '/powersync/token')).status).toBe(200)
+        expect((await getOwnEnvelope(p('victim-tok'), cliId)).status).toBe(200)
+      })
+
+      it('drops a session that bound while the CLI row was account-only once the real CLI enrols', async () => {
+        const keypair = await setupApprover()
+        await grantSession(p('victim-tok'))
+        expect((await registerCliDevice(chainApp, signToken(p('victim-tok')), cliId, { apiPrefix: '' })).status).toBe(
+          200,
+        )
+        await grantSession(p('attack-tok'))
+        expect((await registerCliDevice(chainApp, signToken(p('attack-tok')), cliId, { apiPrefix: '' })).status).toBe(
+          200,
+        )
+
+        const enrolled = await call(p('victim-tok'), cliId, 'POST', '/devices', {
+          deviceId: cliId,
+          publicKey: 'victim-public-key',
+          mlkemPublicKey: 'victim-mlkem-public-key',
+          name: 'Thunderbolt CLI',
+        })
+        expect(enrolled.status).toBe(200)
+        expect((await approve(keypair, cliId)).status).toBe(200)
+
+        expect((await call(p('attack-tok'), cliId, 'GET', '/powersync/token')).status).toBe(401)
+        expect((await call(p('attack-tok'), cliId, 'POST', '/devices/me/cancel-pending', {})).status).toBe(401)
+        expect((await call(p('victim-tok'), cliId, 'GET', '/powersync/token')).status).toBe(200)
+      })
+
+      it('rebinds a new CLI session once it opens the sealed bind nonce', async () => {
+        const keys = await createDeviceKeys()
+        await seedApprovedCli(keys)
+        await grantSession(p('new-tok'))
+
+        const challenge = await call(p('new-tok'), cliId, 'GET', '/devices/me/bind-challenge')
+        expect(challenge.status).toBe(200)
+        const nonce = await openSealed(keys.privateKey, (await challenge.json()).sealed)
+        const rebound = await registerCliDevice(chainApp, signToken(p('new-tok')), cliId, {
+          apiPrefix: '',
+          bindNonce: nonce,
+        })
+
+        expect(rebound.status).toBe(200)
+        expect(await readDevice(cliId)).toMatchObject({ trusted: true, publicKey: keys.publicKeyBase64 })
+        expect((await call(p('new-tok'), cliId, 'GET', '/powersync/token')).status).toBe(200)
+      })
+    })
+  })
+
   // ─── Org escrow (THU-804) ───────────────────────────────────────────
 
   describe('org escrow', () => {
@@ -2805,42 +3242,6 @@ describe('Encryption API (v2)', () => {
   // ─── Device–session binding (THU-873) ───────────────────────────────
 
   describe('device–session binding', () => {
-    /** A device keypair as the client holds it: private half local, `raw` public half stored. */
-    const createDeviceKeys = async () => {
-      const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
-      const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
-      return { privateKey: pair.privateKey, publicKeyBase64: Buffer.from(raw).toString('base64') }
-    }
-
-    /** The client half of the handshake (ships as `openBindNonce` in src/crypto/device-bind.ts). */
-    const openSealed = async (
-      privateKey: CryptoKey,
-      sealed: { ephemeral_public_key: string; iv: string; ciphertext: string },
-    ): Promise<string> => {
-      const ephRaw = new Uint8Array(Buffer.from(sealed.ephemeral_public_key, 'base64'))
-      const eph = await crypto.subtle.importKey('raw', ephRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
-      const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: eph }, privateKey, 256)
-      const hkdfKey = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
-      const key = await crypto.subtle.deriveKey(
-        {
-          name: 'HKDF',
-          hash: 'SHA-256',
-          salt: ephRaw as BufferSource,
-          info: new TextEncoder().encode(deviceBindHkdfInfo),
-        },
-        hkdfKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['decrypt'],
-      )
-      const plaintext = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: new Uint8Array(Buffer.from(sealed.iv, 'base64')) },
-        key,
-        new Uint8Array(Buffer.from(sealed.ciphertext, 'base64')),
-      )
-      return new TextDecoder().decode(plaintext)
-    }
-
     const bindChallenge = (deviceId: string) =>
       app.handle(new Request(`${baseUrl}/devices/me/bind-challenge`, { headers: authHeaders(p('tok'), deviceId) }))
 

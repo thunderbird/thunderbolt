@@ -15,12 +15,15 @@ import type {
 } from '../provider-runtime/types.ts'
 import { isSessionRejection } from '../provider-runtime/session-rejection.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
+import { createDeviceKeys } from '../sync/device-keys.ts'
+import { BackendRequestError, createBackendClient } from '../sync/encryption-client.ts'
+import { forgetRevokedDevice, isDeviceRevoked } from '../sync/revocation.ts'
 import { assertSupportedAppVersion } from '../update/version-gate.ts'
 import { apiBaseUrl, authBaseUrl, backendHeaders } from './config.ts'
 import { systemClock } from './device-grant.ts'
 import { createHttpTransport } from './http-transport.ts'
 import { createTerminalQrBlock, performLogin } from './login.ts'
-import { performLogout } from './logout.ts'
+import { isConfirmedLogoutPersistenceError, performLogout } from './logout.ts'
 import { compareAndSetAuthConfig, loadAuthConfig, toAuth, type AuthStateExpectation } from './token-store.ts'
 
 type AccountClientError = Error & ProviderRuntimeError
@@ -28,6 +31,9 @@ type AccountClientError = Error & ProviderRuntimeError
 export type CliDeviceMetadata = {
   readonly deviceName: string
 }
+
+/** What the CLI calls itself on the backend. */
+export const cliDeviceMetadata: CliDeviceMetadata = { deviceName: 'Thunderbolt CLI' }
 
 export type AccountActionDependencies = {
   readonly backendUrl: string
@@ -37,6 +43,9 @@ export type AccountActionDependencies = {
 }
 
 const defaultRegistrationTimeoutMs = 10_000
+
+/** Keys never outlive the session and the device id they were approved for. */
+const forgetDeviceKeys = (): Promise<void> => createDeviceKeys().forgetDeviceKeys()
 
 /** Creates a stable provider-runtime error for account lifecycle failures. */
 const createAccountClientError = (code: ProviderRuntimeError['code'], message: string): AccountClientError =>
@@ -73,11 +82,14 @@ const jsonBodyOrNull = async (response: Response): Promise<unknown | null> => {
 }
 
 /** Identifies server responses that require a fresh local installation identity. */
-const installationConflict = async (response: Response): Promise<'device-disconnected' | 'device-id-taken' | null> => {
+const installationConflict = async (
+  response: Response,
+): Promise<'device-disconnected' | 'device-id-taken' | 'key-proof-required' | null> => {
   const body = await jsonBodyOrNull(response)
   if (!isRecord(body)) return null
   if (response.status === 403 && body.code === 'DEVICE_DISCONNECTED') return 'device-disconnected'
   if (response.status === 409 && body.code === 'DEVICE_ID_TAKEN') return 'device-id-taken'
+  if (response.status === 409 && body.code === 'DEVICE_KEY_PROOF_REQUIRED') return 'key-proof-required'
   return null
 }
 
@@ -101,6 +113,7 @@ const registerSession = async (
   metadata: CliDeviceMetadata,
   request: AccountFetch,
   signal?: AbortSignal,
+  bindNonce?: string,
 ): Promise<Response> => {
   const backendUrl = apiBaseUrl(credential.backendUrl)
 
@@ -113,6 +126,7 @@ const registerSession = async (
           Authorization: `Bearer ${credential.bearer}`,
           'X-Device-ID': credential.deviceId,
           'X-Device-Name': metadata.deviceName,
+          ...(bindNonce === undefined ? {} : { 'X-Device-Bind-Nonce': bindNonce }),
         }),
         redirect: 'error',
         signal,
@@ -134,7 +148,9 @@ const isRegisteredResponse = async (response: Response, credential: SessionCrede
 
 /**
  * Registers or touches a session-backed CLI installation before managed use.
- * A conflicting or revoked installation identity is rotated and retried exactly once.
+ * A conflicting or revoked installation identity is rotated and retried exactly once. A row that holds keys
+ * asks a new session to prove it holds them, and that is retried once with the opened nonce.
+ * `newSession` marks a login: one that binds without proof drops any stored keys, which belong to another row.
  */
 export const ensureRegisteredSession = async (
   credential: SessionCredential,
@@ -142,6 +158,7 @@ export const ensureRegisteredSession = async (
   fetchFn: AccountFetch = fetch as AccountFetch,
   signal?: AbortSignal,
   existingAuth?: CliAuth | null,
+  newSession = false,
 ): Promise<SessionCredential> => {
   apiBaseUrl(credential.backendUrl)
   signal?.throwIfAborted()
@@ -155,6 +172,7 @@ export const ensureRegisteredSession = async (
     current: SessionCredential,
     rotated: boolean,
     durableAuth: CliAuth | null,
+    bindNonce?: string,
   ): Promise<SessionCredential> => {
     /** Applies one durable state transition only while its expected predecessor is still current. */
     const persistAuth = async (expected: AuthStateExpectation, auth: CliAuth): Promise<void> => {
@@ -173,17 +191,23 @@ export const ensureRegisteredSession = async (
     const expectedAuth = attemptAuth
     signal?.throwIfAborted()
 
-    const response = await registerSession(current, metadata, fetchFn, signal)
+    const response = await registerSession(current, metadata, fetchFn, signal, bindNonce)
     signal?.throwIfAborted()
     await assertSupportedAppVersion(response)
 
     if (await abortable(isRegisteredResponse(response, current), signal)) {
       signal?.throwIfAborted()
+      if (newSession && bindNonce === undefined) await forgetDeviceKeys()
       await persistAuth({ kind: 'exact', auth: expectedAuth }, toAuth(current, 'registered'))
       return current
     }
 
     if (await abortable(isSessionRejection(response), signal)) {
+      // A revoked device loses its sessions, so its 401 is told apart by the session probe.
+      if (await abortable(isDeviceRevoked(current.backendUrl, current.deviceId, fetchFn), signal)) {
+        await forgetRevokedDevice(current.deviceId)
+        throw createAccountClientError('device-disconnected', 'the Thunderbolt CLI device was disconnected')
+      }
       // A login registering a new bearer must not clear the older one it was about to replace.
       if (expectedAuth.bearer === current.bearer) {
         await persistAuth({ kind: 'exact', auth: expectedAuth }, toAuth(current, 'authentication-required'))
@@ -195,8 +219,23 @@ export const ensureRegisteredSession = async (
       response.status === 403 || response.status === 409
         ? await abortable(installationConflict(response), signal)
         : null
-    if (conflict !== null) {
-      if (!rotated) return ensure(rotateInstallation(current), true, expectedAuth)
+    if (conflict === 'key-proof-required' && bindNonce === undefined) {
+      const identity = { ...current, deviceName: metadata.deviceName }
+      const nonce = await abortable(
+        createDeviceKeys().answerBindChallenge(createBackendClient(identity, fetchFn, signal)),
+        signal,
+      ).catch((error: unknown) => {
+        signal?.throwIfAborted()
+        const status = error instanceof BackendRequestError ? error.status : 500
+        throw createAccountClientError(status < 500 ? 'authentication-rejected' : 'network', toError(error).message)
+      })
+      if (nonce !== null) return ensure(current, rotated, expectedAuth, nonce)
+    }
+    if (conflict !== null && !(conflict === 'key-proof-required' && bindNonce !== undefined)) {
+      if (!rotated) {
+        await forgetDeviceKeys()
+        return ensure(rotateInstallation(current), true, expectedAuth)
+      }
       await persistAuth({ kind: 'exact', auth: expectedAuth }, toAuth(current, 'authentication-required'))
       if (conflict === 'device-disconnected') {
         throw createAccountClientError('device-disconnected', 'the Thunderbolt CLI device was disconnected')
@@ -233,12 +272,17 @@ export const createAccountActions = (dependencies: AccountActionDependencies): A
           const registrationSignal = signal === undefined ? deadline : AbortSignal.any([signal, deadline])
           registrationSignal.throwIfAborted()
           const existingAuth = await abortable(loadAuthConfig(), registrationSignal)
+          const credential = createSessionCredential(backendUrl, bearer, existingAuth)
+          // Keys stay across a login that reuses the device id, where the server asks for proof of them. A new id
+          // drops them first, so they are never left under the new sign-in.
+          if (credential.deviceId !== existingAuth?.deviceId) await forgetDeviceKeys()
           return ensureRegisteredSession(
-            createSessionCredential(backendUrl, bearer, existingAuth),
+            credential,
             dependencies.metadata,
             request,
             registrationSignal,
             existingAuth,
+            true,
           )
         },
         createQrBlock: createTerminalQrBlock,

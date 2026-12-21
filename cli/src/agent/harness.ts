@@ -21,6 +21,7 @@ import { createPiHarnessRuntime, installPreparedBinding } from '../provider-runt
 import type { HarnessRuntime, PreparedPiBinding } from '../provider-runtime/types.ts'
 import { cleanupFailure, collectCleanupErrors } from './cleanup-errors.ts'
 import { configureNativeWebSearch } from './model.ts'
+import { guardSecretPaths } from './secret-paths.ts'
 import { createSkillTool } from './skill-tool.ts'
 import { buildSystemPrompt } from './system-prompt.ts'
 import type { HarnessConfig } from './types.ts'
@@ -28,10 +29,22 @@ import { createWorkspaceTools } from './workspace-jail.ts'
 import { createWebFetchTool } from './webfetch.ts'
 
 /** Build complete toolset shared by local CLI and ACP-served harnesses. */
-export const createHarnessTools = (config: Pick<HarnessConfig, 'cwd' | 'workspaceRoot' | 'skills'>): AgentTool[] => {
-  const codingTools = config.workspaceRoot
-    ? createWorkspaceTools(config.workspaceRoot)
-    : [createBashTool(config.cwd), createReadTool(config.cwd), createWriteTool(config.cwd), createEditTool(config.cwd)]
+export const createHarnessTools = (
+  config: Pick<HarnessConfig, 'cwd' | 'workspaceRoot' | 'skills'>,
+  home?: string,
+): AgentTool[] => {
+  const codingTools = guardSecretPaths(
+    config.workspaceRoot
+      ? createWorkspaceTools(config.workspaceRoot)
+      : [
+          createBashTool(config.cwd),
+          createReadTool(config.cwd),
+          createWriteTool(config.cwd),
+          createEditTool(config.cwd),
+        ],
+    config.workspaceRoot ?? config.cwd,
+    home,
+  )
   const skillTools = config.skills?.length ? [createSkillTool(config.skills)] : []
   return [...codingTools, createWebFetchTool(), ...skillTools]
 }

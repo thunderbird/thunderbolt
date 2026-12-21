@@ -22,7 +22,15 @@ import {
 
 const authTokenKey = 'thunderbolt_auth_token'
 
-const fireStorageEvent = (newValue: string | null, oldValue: string | null, key = authTokenKey) => {
+/** Another tab's write, as the browser reports it: storage already holds `stored`, a later write's value when the event is late. */
+const fireStorageEvent = (newValue: string | null, oldValue: string | null, key = authTokenKey, stored = newValue) => {
+  if (key === authTokenKey) {
+    if (stored === null) {
+      localStorage.removeItem(key)
+    } else {
+      localStorage.setItem(key, stored)
+    }
+  }
   window.dispatchEvent(
     new StorageEvent('storage', {
       key,
@@ -287,6 +295,20 @@ describe('onAuthTokenChangedInOtherTab', () => {
     const unsub = onAuthTokenChangedInOtherTab(listener)
 
     fireStorageEvent('same-token', 'same-token')
+
+    expect(listener).not.toHaveBeenCalled()
+    unsub()
+  })
+
+  it.each([
+    ['a removal', null, 'new-token'],
+    ['a rotation', 'old-rotation', 'new-token'],
+    ['a rotation after a removal', 'new-token', null],
+  ])('does not fire for %s a later write has replaced', (_case, next, stored) => {
+    const listener = mock(() => {})
+    const unsub = onAuthTokenChangedInOtherTab(listener)
+
+    fireStorageEvent(next, 'old-token', authTokenKey, stored)
 
     expect(listener).not.toHaveBeenCalled()
     unsub()

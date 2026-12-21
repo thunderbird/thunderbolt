@@ -198,8 +198,9 @@ export const onAuthTokenChangedInOtherTab = (
     const next = event.newValue
     const prev = event.oldValue
 
-    // Skip same-value writes (no real change).
-    if (next === prev) {
+    // Skip same-value writes (no real change), and events a later write has already replaced:
+    // acting on a late one would cancel the session that replaced it.
+    if (next === prev || next !== localStorage.getItem(authTokenKey)) {
       return
     }
 

@@ -450,7 +450,9 @@ canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw 
 
 - **C10 — Key material at rest.** Non-extractable where it must be; the ML-KEM secret is encrypted at
   rest and its wrapping key is itself non-extractable; `rewrapKeyring`'s temporary extractability is
-  never persisted; sign-out leaves no orphaned key.
+  never persisted; sign-out leaves no orphaned key. This is the app's claim. The CLI keeps its keys
+  in a `0600` JSON key file and re-imports them non-extractable, but the wrapping key is stored in the
+  same file and adds no protection at rest; the CLI relies on file permissions only (see Known and accepted).
 - **C11 — Escrow does not break C1.** The server holds only the public half, and pinning is what
   carries the weight the claim always needed: the client wraps the AK to the key **its own build
   pins** (`VITE_ORG_ESCROW_PUBLIC_KEY`) — and there is no longer any endpoint serving one, nor an
@@ -486,7 +488,9 @@ canary_secret_hash` stops an adversary that cannot rewrite the DB and never saw 
   (`GET /powersync/token`, `PUT /powersync/upload`) are pinned to the same binding, so a revoked
   device with a surviving unlinked session cannot name a trusted sibling to keep reading or writing
   the stream. Accepted constraint: a client that holds no device keypair (an API-key job, a future
-  headless integration) cannot bind and therefore cannot sync — it must enrol as a device.
+  headless integration) cannot bind and therefore cannot sync — it must enrol as a device. A first CLI
+  bind to a row that holds keys needs the same sealed-nonce proof; an account-only row binds freely,
+  and enrolling keys on it signs out every other session bound to it.
 - **C15 — Keyring integrity and DEK-minting soundness.** A `wrapped_keys` row the account cannot
   open — planted in the DB by A2, or minted by A6 from a trusted device — cannot brick the account.
   Minting a DEK always yields a key the account actually holds: `key_id`s come from a bounded
@@ -538,6 +542,13 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
   quantify under A6 and device theft; out of scope to fix here.
 - **The `"v1"` DEK slot is AAD-free, permanently.** Legacy rows carry no AAD and are read in place
   forever; there is no bulk re-upload. Only _new_ exposure through that slot is a finding.
+- **The CLI key file holds the Account Key and private JWKs in plaintext.** `<THUNDERBOLT_HOME>/e2ee-keys.json` is
+  protected by mode 0600 and a 0700 directory only, like the CLI's other credentials; a process running as the same
+  user can read it; this is the local-malware case, not the XSS adversary A6.
+  The CLI agent's file tools (`read`, `write`, `edit`) refuse that file, `auth.json`, the lock files and `db/` under any spelling the tools accept (`file://`, `@`,
+  `~`, unicode spaces), because the guard hands the tool the absolute real path it checked, so a
+  server-driven or prompt-injected tool call cannot send the key into an inference request. A shell command the user
+  approves, or any command in yolo mode, can still read them; that is accepted, like A6.
 - **Escrow is classical P-256, not hybrid.** An account with escrow enabled forfeits post-quantum
   protection for its AK — accepted POC trade-off, documented in `e2e-encryption.md`.
 - **Escrow POC non-goals:** no end-user disclosure UI, no backfill for pre-escrow accounts, no

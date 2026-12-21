@@ -42,6 +42,7 @@ import type {
 } from './provider-runtime/types.ts'
 import { createPlainProviderManagerIO } from './ui/provider-manager.ts'
 import { createTerminalIO } from './ui/prompt.ts'
+import { forgetDeviceIfRevoked } from './sync/revocation.ts'
 import { createOfferUpdate, runUpdateCommand } from './update/offer-update.ts'
 import { findAppVersionRejection, type AppVersionUnsupportedError } from './update/version-gate.ts'
 
@@ -54,6 +55,8 @@ const markSessionAuthenticationRequired = async (
       ? await loadAuthConfig()
       : toAuth(credential, 'registered')
   if (auth === null || auth.registration === 'authentication-required') return
+  // A revoked CLI's inference 401 must wipe its keys too, or /sync status would only ever say "not logged in".
+  if (await forgetDeviceIfRevoked(auth)) return
   await compareAndSetAuthConfig(
     { kind: 'exact', auth },
     { ...auth, registration: 'authentication-required', bearer: null },

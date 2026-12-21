@@ -147,15 +147,20 @@ export const storeAuthConfig = (auth: CliAuth, path: string = authConfigPath()):
   return withSecureFileLock(path, () => writeSecureFile(path, `${JSON.stringify(canonical, null, 2)}\n`))
 }
 
-/** Conditionally replaces durable auth while holding the same lane as stores, clears, and migration. */
+/**
+ * Conditionally replaces durable auth while holding the same lane as stores, clears, and migration.
+ * `beforeChange` runs inside that lane once the expectation holds, so cleanup it does is tied to the same check.
+ */
 export const compareAndSetAuthConfig = (
   expected: AuthStateExpectation,
   next: CliAuth | null,
   path: string = authConfigPath(),
+  beforeChange?: () => Promise<void>,
 ): Promise<boolean> =>
   withSecureFileLock(path, async () => {
     const current = await loadAuthConfigUnlocked(path)
     if (!authMatchesExpectation(current, expected)) return false
+    await beforeChange?.()
 
     if (next === null) {
       await removeSecureFile(path)

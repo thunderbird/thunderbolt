@@ -125,10 +125,29 @@ device and its web session before clearing local authentication. Removing or
 revoking this CLI from the web app also invalidates its session; run
 `thunderbolt login` to bind it again.
 
+Logout asks what to do with the data on this computer. Either way the
+encryption key file and the stored sign-in are removed, and a failed remote
+logout removes nothing. **Leave data on device** keeps your chats, settings,
+providers and saved sessions for next time. **Delete data from device**
+removes the whole `THUNDERBOLT_HOME` directory (chats, settings, provider API
+keys, paired devices and the extracted libraries) and exits; a second
+Thunderbolt process that is still running can write files there again.
+
+Run `/sync on` to approve this CLI as an encrypted device. It shows a code to
+check in the Thunderbolt app under Settings → Devices; `/sync status` shows
+where the request stands. After approval the keys are kept in
+`<THUNDERBOLT_HOME>/e2ee-keys.json` (mode `0600`). They are wiped when you log
+out, when the device is revoked, and when the CLI moves to a new device id.
+A login keeps them when the CLI proves to the server that it still holds them. If the key file is lost, the next login adds
+a new device, so revoke the old one under Settings → Devices.
+The agent's file tools refuse the key file, the sign-in file and the local database; its shell tool does not.
+
 Provider configuration lives at `~/.thunderbolt/config.json`, and account
 authentication has a separate file under the same directory. Set
-`THUNDERBOLT_HOME` to move that state root. Provider config, account
-authentication, and the iroh identity and allowlist are written with mode `0600` because BYOK profiles may contain plaintext API keys.
+`THUNDERBOLT_HOME` to move that state root; it must be an absolute path to a
+directory only Thunderbolt uses, because deleting local data removes all of it.
+Provider config, account authentication, the encryption key file, and the iroh
+identity and allowlist are written with mode `0600` because they hold secrets.
 The local database lives at `<THUNDERBOLT_HOME>/db/thunderbolt.db` (directory
 mode `0700`). The binary extracts its native database libraries to
 `<THUNDERBOLT_HOME>/lib/<version>-<hash>/`, which the process loads as code, so `THUNDERBOLT_HOME` must be writable by you alone; each update leaves one such folder behind.
@@ -171,7 +190,7 @@ thunderbolt
 | `thunderbolt agent [options] [prompt]`                                       | Run coding agent; `agent` is optional/default.                 |
 | `thunderbolt config`                                                         | Manage the Thunderbolt account and local BYOK profiles.        |
 | `thunderbolt login`                                                          | Bind this CLI to a Thunderbolt account through web login.      |
-| `thunderbolt logout`                                                         | Revoke and clear the stored Thunderbolt web session.           |
+| `thunderbolt logout`                                                         | Revoke the web session; keep or delete local data.             |
 | `thunderbolt acp serve [options]`                                            | Expose built-in coding agent as stdio ACP server.              |
 | `thunderbolt acp --transport <wss\|iroh> [--port N] -- <agent-cmd...>`       | Bridge stdio ACP agent.                                        |
 | `thunderbolt mcp --transport <wss\|iroh> [--port N] -- <server-cmd...>`      | Bridge stdio MCP server.                                       |
@@ -187,10 +206,11 @@ The TUI and plain REPL share these commands:
 | `/providers`              | Manage the account connection and local BYOK profiles.    |
 | `/models`                 | Select a model for the active provider.                   |
 | `/login`                  | Bind this CLI to a Thunderbolt account through web login. |
-| `/logout`                 | Revoke and clear the stored Thunderbolt web session.      |
+| `/logout`                 | Revoke the web session; keep or delete local data.        |
 | `/permissions`            | Choose any tool permission mode.                          |
 | `/compact [instructions]` | Summarize earlier conversation to free up context.        |
 | `/resume [--all]`         | Continue an earlier chat from this folder, or any chat.   |
+| `/sync on\|status`        | Approve this CLI for encrypted sync, or show its state.   |
 
 While a TUI turn is running, Enter queues another message. Press ↑ to select a
 queued message, then Enter to send it immediately, Backspace/Delete to remove

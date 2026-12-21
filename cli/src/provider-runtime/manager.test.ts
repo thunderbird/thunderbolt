@@ -480,7 +480,7 @@ describe('provider manager deferred outcomes', () => {
   })
 
   test('returns deactivate for active Thunderbolt logout but leaves an active BYOK profile live', async () => {
-    const thunderboltIO = scriptedIO({})
+    const thunderboltIO = scriptedIO({ choices: ['leave'] })
     const thunderbolt = runtimeHarness(snapshot('thunderbolt'))
 
     const activeThunderboltLogout = await runProviderManager(thunderboltIO.io, thunderbolt.runtime, 'logout')
@@ -489,7 +489,7 @@ describe('provider manager deferred outcomes', () => {
     expect(thunderbolt.managed).toHaveLength(1)
     expect(thunderbolt.managed[0]).toMatchObject({ type: 'logout', presentation: thunderboltIO.io })
 
-    const byokIO = scriptedIO({})
+    const byokIO = scriptedIO({ choices: ['leave'] })
     const byok = runtimeHarness(snapshot(byokId))
     const byokActiveLogout = await runProviderManager(byokIO.io, byok.runtime, 'logout')
     expect(byokActiveLogout).toEqual({ kind: 'handled' })
@@ -504,7 +504,7 @@ describe('provider manager deferred outcomes', () => {
       return snapshot('thunderbolt')
     })
 
-    const outcome = await runProviderManager(scriptedIO({}).io, runtime, 'logout')
+    const outcome = await runProviderManager(scriptedIO({ choices: ['leave'] }).io, runtime, 'logout')
 
     expect(outcome).toEqual({
       kind: 'deactivate',
@@ -521,7 +521,13 @@ describe('provider manager deferred outcomes', () => {
     })
 
     expect(
-      await liveByokManager(scriptedIO({}).io, savedThunderbolt.runtime, 'logout', undefined, () => byokId),
+      await liveByokManager(
+        scriptedIO({ choices: ['leave'] }).io,
+        savedThunderbolt.runtime,
+        'logout',
+        undefined,
+        () => byokId,
+      ),
     ).toEqual({
       kind: 'handled',
     })
@@ -533,7 +539,13 @@ describe('provider manager deferred outcomes', () => {
     })
 
     expect(
-      await liveThunderboltManager(scriptedIO({}).io, savedByok.runtime, 'logout', undefined, () => 'thunderbolt'),
+      await liveThunderboltManager(
+        scriptedIO({ choices: ['leave'] }).io,
+        savedByok.runtime,
+        'logout',
+        undefined,
+        () => 'thunderbolt',
+      ),
     ).toEqual({
       kind: 'deactivate',
       persist: null,

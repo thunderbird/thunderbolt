@@ -136,6 +136,7 @@ const dispatchProbe = (outcome: CommandOutcome = { kind: 'handled' }): DispatchP
     runUpdateCommand: async () => 0,
     offerUpdate: async () => 1,
     log: () => {},
+    removeLocalData: async () => '',
     writeError: (text) => errors.push(text),
     setExitCode: (code) => exitCodes.push(code),
   }

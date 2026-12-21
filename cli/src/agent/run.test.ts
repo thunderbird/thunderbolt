@@ -271,6 +271,8 @@ const makeRunner = (overrides: Partial<RunAgentDependencies> = {}) =>
     attachPermissionGate: () => {},
     printBanner: () => {},
     setExitCode: () => {},
+    removeLocalData: async () => '',
+    writeOut: () => {},
     terminalEnvironment: () => ({ interactive: true, stdoutIsTty: false, noTuiEnv: true }),
     ...overrides,
   })
@@ -609,6 +611,84 @@ describe('runAgent orchestration', () => {
     expect(tuiCalls[0]).toMatchObject(expected)
   })
 
+  test('TUI deletes local data only after the database is closed, then says so', async () => {
+    const events: string[] = []
+    const output: string[] = []
+    const runner = makeRunner({
+      openLocalDatabase: async () =>
+        ({
+          db: {},
+          close: async () => {
+            events.push('db-closed')
+          },
+        }) as unknown as LocalDatabase,
+      runTuiRepl: async (_runtime, options) => {
+        await options.connect(managerIO(), new AbortController().signal)
+        options.onDeleteLocalData?.()
+      },
+      removeLocalData: async () => {
+        events.push('removed')
+        return 'Removed it.'
+      },
+      writeOut: (text) => output.push(text),
+      terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+    })
+
+    await runner(repl(), runtime().runtime)
+
+    expect(events).toEqual(['db-closed', 'removed'])
+    expect(output).toEqual(['Removed it.\n'])
+  })
+
+  test('TUI leaves local data alone when the session ends without a delete request', async () => {
+    const events: string[] = []
+    const runner = makeRunner({
+      runTuiRepl: async (_runtime, options) => {
+        await options.connect(managerIO(), new AbortController().signal)
+      },
+      removeLocalData: async () => {
+        events.push('removed')
+        return 'Removed it.'
+      },
+      terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+    })
+
+    await runner(repl(), runtime().runtime)
+
+    expect(events).toEqual([])
+  })
+
+  test('plain REPL deletes local data only after the database is closed when logout asks for it', async () => {
+    const events: string[] = []
+    const terminal = terminalIO(['/logout'])
+    const state = runtime({
+      manage: async (command) => {
+        if (command.type === 'logout') command.onResult?.('logged-out')
+        return snapshot()
+      },
+    })
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      openLocalDatabase: async () =>
+        ({
+          db: {},
+          close: async () => {
+            events.push('db-closed')
+          },
+        }) as unknown as LocalDatabase,
+      runProviderManager: async () => ({ kind: 'exit', deleteLocalData: true }),
+      removeLocalData: async () => {
+        events.push('removed')
+        return 'Removed it.'
+      },
+    })
+
+    await runner(repl({ noTui: true }), state.runtime)
+
+    expect(events).toEqual(['db-closed', 'removed'])
+    expect(terminal.writes.join('')).not.toContain('error')
+  })
+
   test('uses the plain path and rejects first-run setup when stdin is piped but stdout is a TTY', async () => {
     const terminal = terminalIO()
     const state = runtime({ initial: snapshot(null) })
@@ -671,7 +751,8 @@ describe('runAgent orchestration', () => {
 
   test('closes the history database after a plain REPL and never opens it for a one-shot run', async () => {
     const closes: string[] = []
-    const openDatabase = async () => ({ db: {}, close: async () => void closes.push('closed') }) as unknown as LocalDatabase
+    const openDatabase = async () =>
+      ({ db: {}, close: async () => void closes.push('closed') }) as unknown as LocalDatabase
     const state = runtime({ initial: snapshot('thunderbolt') })
 
     await makeRunner({
@@ -811,7 +892,7 @@ describe('runAgent orchestration', () => {
   })
 
   test('deactivates a live Thunderbolt override on logout without clearing the saved BYOK default', async () => {
-    const terminal = terminalIO(['/logout', 'exit'])
+    const terminal = terminalIO(['/logout', '1', 'exit'])
     const state = runtime({ initial: snapshot(activeProviderId) })
     let deactivations = 0
     const runner = makeRunner({
@@ -834,7 +915,7 @@ describe('runAgent orchestration', () => {
   })
 
   test('plain REPL applies authoritative logout deactivation when terminal cancellation races with its response', async () => {
-    const terminal = terminalIO(['/logout'])
+    const terminal = terminalIO(['/logout', '1'])
     const state = runtime({
       initial: snapshot('thunderbolt'),
       manage: async (command) => {
@@ -1267,7 +1348,7 @@ describe('runAgent orchestration', () => {
   test.each(['login', 'logout'] as const)(
     'plain REPL passes the terminal abort signal through /%s and waits for its settlement',
     async (action) => {
-      const terminal = terminalIO([`/${action}`, null])
+      const terminal = terminalIO(action === 'logout' ? ['/logout', '1', null] : ['/login', null])
       const started = Promise.withResolvers<void>()
       const settled = Promise.withResolvers<void>()
       let receivedSignal: AbortSignal | undefined

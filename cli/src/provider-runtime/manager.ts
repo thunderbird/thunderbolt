@@ -5,6 +5,7 @@
 import { isConfirmedLogoutPersistenceError, type ConfirmedLogoutPersistenceError } from '../auth/logout.ts'
 import { listModels } from '../config/model-listing.ts'
 import { collectByokProfile, collectByokRepair } from '../config/wizard.ts'
+import { thunderboltHomeDir } from '../paths.ts'
 import { defaultProviderStageContext, prepareProviderBinding, type ProviderStageContext } from './provider-stage.ts'
 import type {
   CommandOutcome,
@@ -100,6 +101,21 @@ const login = async (
   }
 }
 
+/** Built per use so the picker names the directory `THUNDERBOLT_HOME` resolves to now. */
+const logoutChoices = (): readonly ProviderManagerItem[] => [
+  {
+    id: 'leave',
+    label: 'Leave data on device',
+    description: 'Your chats, settings and providers stay on this computer for next time.',
+  },
+  {
+    id: 'delete',
+    label: 'Delete data from device',
+    description:
+      `Remove everything Thunderbolt keeps in ${thunderboltHomeDir()}: chats, settings, saved sessions, encryption keys, provider API keys and paired devices. The CLI exits afterwards.`,
+  },
+]
+
 /** Logs out the stored session while leaving a currently active BYOK binding untouched. */
 const logout = async (
   io: ProviderManagerIO,
@@ -107,11 +123,21 @@ const logout = async (
   liveProviderId: LiveProviderId | undefined,
   signal?: AbortSignal,
 ): Promise<CommandOutcome> => {
+  const choice = await io.choose('Log out', logoutChoices())
+  if (choice !== 'leave' && choice !== 'delete') return handled
   const before = runtime.snapshot()
   const wasThunderboltActive = activeProviderId(before, liveProviderId) === 'thunderbolt'
+  let loggedOut = false
   const logoutFailure = async (): Promise<ConfirmedLogoutPersistenceError | undefined> => {
     try {
-      await runtime.manage({ type: 'logout', presentation: io, signal })
+      await runtime.manage({
+        type: 'logout',
+        presentation: io,
+        signal,
+        onResult: (result) => {
+          loggedOut = result === 'logged-out' || result === 'authentication-required'
+        },
+      })
       return undefined
     } catch (error) {
       if (!(error instanceof Error) || !isConfirmedLogoutPersistenceError(error)) throw error
@@ -119,6 +145,7 @@ const logout = async (
     }
   }
   const failure = await logoutFailure()
+  if (choice === 'delete' && failure === undefined && loggedOut) return { kind: 'exit', deleteLocalData: true }
   if (failure !== undefined && !wasThunderboltActive) throw failure
   if (!wasThunderboltActive) return handled
   const outcome = {

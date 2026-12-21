@@ -22,6 +22,10 @@ export const configPath = (env: Readonly<Record<string, string | undefined>> = p
 export const authConfigPath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
   join(thunderboltHomeDir(env), 'auth.json')
 
+/** Resolves the encryption key file path. */
+export const keyStorePath = (env: Readonly<Record<string, string | undefined>> = process.env): string =>
+  join(thunderboltHomeDir(env), 'e2ee-keys.json')
+
 /** Directory holding the local PowerSync database. */
 export const databaseDir = (home: string = thunderboltHomeDir()): string => join(home, 'db')
 

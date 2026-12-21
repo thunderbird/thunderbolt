@@ -4,14 +4,23 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadAuthConfig, storeAuthConfig } from '../auth/token-store.ts'
-import { keyStorePath } from '../paths.ts'
+import { configPath, databaseDir, keyStorePath, syncStatePath } from '../paths.ts'
 import { createDeviceKeys } from './device-keys.ts'
+import { BackendRequestError } from './encryption-client.ts'
 import type { AccountFetch, CliAuth } from '../provider-runtime/types.ts'
-import { forgetDeviceIfRevoked, forgetRevokedDevice, isDeviceRevoked } from './revocation.ts'
+import {
+  forgetDeviceIfRevoked,
+  forgetRevokedDevice,
+  isDeviceRevoked,
+  isRevokedRefusal,
+  setLiveSession,
+  stopLiveSync,
+} from './revocation.ts'
+import { storeSyncState } from './sync-state.ts'
 
 const answering =
   (response: () => Response): AccountFetch =>
@@ -48,6 +57,16 @@ describe('isDeviceRevoked', () => {
     }
 
     expect(await isDeviceRevoked('https://api.test/v1', 'cli-1', fetchFn)).toBe(false)
+  })
+})
+
+describe('isRevokedRefusal', () => {
+  it('matches the disconnected 403 and a 410, and nothing else', () => {
+    expect(isRevokedRefusal(new BackendRequestError(403, 'DEVICE_DISCONNECTED'))).toBe(true)
+    expect(isRevokedRefusal(new BackendRequestError(410, null))).toBe(true)
+    expect(isRevokedRefusal(new BackendRequestError(403, 'DEVICE_NOT_TRUSTED'))).toBe(false)
+    expect(isRevokedRefusal(new BackendRequestError(401, null))).toBe(false)
+    expect(isRevokedRefusal(new Error('offline'))).toBe(false)
   })
 })
 
@@ -91,6 +110,140 @@ describe('forgetRevokedDevice', () => {
 
     expect(existsSync(keyStorePath())).toBe(true)
     expect((await loadAuthConfig())?.deviceId).toBe('cli-00000000-0000-4000-8000-000000000002')
+  })
+
+  it('deletes the synced data and the sync state but keeps config.json', async () => {
+    const id = 'cli-00000000-0000-4000-8000-000000000001'
+    await storeAuthConfig(auth(id))
+    await mkdir(databaseDir(), { recursive: true })
+    await writeFile(join(databaseDir(), 'thunderbolt.db'), 'rows')
+    await storeSyncState({ enabled: true, userId: 'user-1' })
+    await writeFile(configPath(), '{}\n')
+
+    await forgetRevokedDevice(id)
+
+    expect(existsSync(databaseDir())).toBe(false)
+    expect(existsSync(syncStatePath())).toBe(false)
+    expect(existsSync(configPath())).toBe(true)
+  })
+
+  it('keeps the synced data when a newer login owns the device', async () => {
+    await storeAuthConfig(auth('cli-00000000-0000-4000-8000-000000000002'))
+    await mkdir(databaseDir(), { recursive: true })
+    await storeSyncState({ enabled: true, userId: 'user-1' })
+
+    await forgetRevokedDevice('cli-00000000-0000-4000-8000-000000000001')
+
+    expect(existsSync(databaseDir())).toBe(true)
+    expect(existsSync(syncStatePath())).toBe(true)
+  })
+
+  it('releases the live session before deleting the database, then ends it', async () => {
+    const id = 'cli-00000000-0000-4000-8000-000000000001'
+    await storeAuthConfig(auth(id))
+    await mkdir(databaseDir(), { recursive: true })
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => {},
+      release: async () => void events.push(`release:${existsSync(databaseDir())}`),
+      leave: () => void events.push(`leave:${existsSync(databaseDir())}`),
+    })
+
+    try {
+      await forgetRevokedDevice(id)
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual(['release:true', 'leave:false'])
+  })
+
+  it('keeps the data a signed-out CLI left on the device', async () => {
+    await mkdir(databaseDir(), { recursive: true })
+    await storeSyncState({ enabled: true, userId: 'user-1' })
+
+    await forgetRevokedDevice('cli-00000000-0000-4000-8000-000000000001')
+
+    expect(existsSync(databaseDir())).toBe(true)
+    expect(existsSync(syncStatePath())).toBe(true)
+  })
+
+  it('shares one reset between concurrent triggers', async () => {
+    const id = 'cli-00000000-0000-4000-8000-000000000001'
+    await storeAuthConfig(auth(id))
+    await mkdir(databaseDir(), { recursive: true })
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => void events.push('stop'),
+      release: async () => void events.push('release'),
+      leave: () => void events.push('leave'),
+    })
+
+    try {
+      await Promise.all([forgetRevokedDevice(id), forgetRevokedDevice(id), forgetRevokedDevice(id)])
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual(['stop', 'release', 'leave'])
+  })
+
+  it('leaves the session running when a newer login won the race', async () => {
+    await storeAuthConfig(auth('cli-00000000-0000-4000-8000-000000000002'))
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => void events.push('stop'),
+      release: async () => void events.push('release'),
+      leave: () => void events.push('leave'),
+    })
+
+    try {
+      await forgetRevokedDevice('cli-00000000-0000-4000-8000-000000000001')
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual([])
+  })
+
+  it('still removes the sync state and ends the session when closing the database fails', async () => {
+    const id = 'cli-00000000-0000-4000-8000-000000000001'
+    await storeAuthConfig(auth(id))
+    await storeSyncState({ enabled: true, userId: 'user-1' })
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => {},
+      release: async () => {
+        throw new Error('close failed')
+      },
+      leave: () => void events.push('leave'),
+    })
+
+    try {
+      await expect(forgetRevokedDevice(id)).rejects.toThrow('close failed')
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual(['leave'])
+    expect(existsSync(syncStatePath())).toBe(false)
+  })
+
+  it('stops live sync without ending the session', async () => {
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => void events.push('stop'),
+      release: async () => void events.push('release'),
+      leave: () => void events.push('leave'),
+    })
+
+    try {
+      await stopLiveSync()
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual(['stop'])
   })
 
   it('wipes after an inference rejection only when the app confirms the revocation', async () => {

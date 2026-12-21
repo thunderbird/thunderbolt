@@ -4,6 +4,10 @@
 
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { databaseDir, syncLockPath } from '../paths.ts'
 import { bundledManagedCatalog } from './catalog.ts'
 import type {
   ByokProfile,
@@ -15,6 +19,7 @@ import type {
   ProviderRuntime,
   ProviderSnapshot,
 } from './types.ts'
+import { setLiveSession } from '../sync/revocation.ts'
 import { providerRuntimeError } from './types.ts'
 import { createProviderManager, runProviderManager } from './manager.ts'
 import { createProviderStageContext } from './provider-stage.ts'
@@ -495,6 +500,73 @@ describe('provider manager deferred outcomes', () => {
     expect(byokActiveLogout).toEqual({ kind: 'handled' })
     expect(byok.managed).toHaveLength(1)
     expect(byok.managed[0]).toMatchObject({ type: 'logout', presentation: byokIO.io })
+  })
+
+  test.each(['leave', 'delete'])('stops live sync before the server revokes the device on %s', async (choice) => {
+    const events: string[] = []
+    setLiveSession({
+      stopSync: async () => void events.push('sync-stopped'),
+      release: async () => {},
+      leave: () => {},
+    })
+    const { runtime } = runtimeHarness(snapshot('thunderbolt'), async (command) => {
+      events.push(command.type)
+      return snapshot('thunderbolt')
+    })
+
+    try {
+      await runProviderManager(scriptedIO({ choices: [choice] }).io, runtime, 'logout')
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual(['sync-stopped', 'logout'])
+  })
+
+  test('refuses to log out while another live session holds the sync lock', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'tb-logout-'))
+    const previousHome = process.env.THUNDERBOLT_HOME
+    process.env.THUNDERBOLT_HOME = home
+    const events: string[] = []
+    setLiveSession({ stopSync: async () => void events.push('sync-stopped'), release: async () => {}, leave: () => {} })
+    await mkdir(databaseDir(), { recursive: true })
+    await writeFile(syncLockPath(), `${process.ppid}\n`)
+    const { runtime } = runtimeHarness(snapshot('thunderbolt'), async (command) => {
+      events.push(command.type)
+      return snapshot('thunderbolt')
+    })
+    const harness = scriptedIO({ choices: ['leave'] })
+
+    try {
+      expect(await runProviderManager(harness.io, runtime, 'logout')).toEqual({ kind: 'handled' })
+    } finally {
+      setLiveSession(null)
+      if (previousHome === undefined) delete process.env.THUNDERBOLT_HOME
+      else process.env.THUNDERBOLT_HOME = previousHome
+      await rm(home, { recursive: true, force: true })
+    }
+
+    expect(events).toEqual([])
+    expect(harness.writes.join('')).toContain(
+      `(pid ${process.ppid}) is syncing. Quit it first, then run /logout again.`,
+    )
+  })
+
+  test('does not stop sync when the logout menu is dismissed', async () => {
+    const events: string[] = []
+    setLiveSession({ stopSync: async () => void events.push('sync-stopped'), release: async () => {}, leave: () => {} })
+
+    try {
+      await runProviderManager(
+        scriptedIO({ choices: [] }).io,
+        runtimeHarness(snapshot('thunderbolt')).runtime,
+        'logout',
+      )
+    } finally {
+      setLiveSession(null)
+    }
+
+    expect(events).toEqual([])
   })
 
   test('returns an irreversible deactivate outcome when remote logout succeeded but local auth clear failed', async () => {

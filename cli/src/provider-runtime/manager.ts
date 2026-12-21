@@ -6,6 +6,7 @@ import { isConfirmedLogoutPersistenceError, type ConfirmedLogoutPersistenceError
 import { listModels } from '../config/model-listing.ts'
 import { collectByokProfile, collectByokRepair } from '../config/wizard.ts'
 import { thunderboltHomeDir } from '../paths.ts'
+import { otherSyncSessionRefusal, stopLiveSync } from '../sync/revocation.ts'
 import { defaultProviderStageContext, prepareProviderBinding, type ProviderStageContext } from './provider-stage.ts'
 import type {
   CommandOutcome,
@@ -123,8 +124,15 @@ const logout = async (
   liveProviderId: LiveProviderId | undefined,
   signal?: AbortSignal,
 ): Promise<CommandOutcome> => {
+  const refusal = await otherSyncSessionRefusal('/logout')
+  if (refusal !== null) {
+    io.write(`${refusal}\n`)
+    return handled
+  }
   const choice = await io.choose('Log out', logoutChoices())
   if (choice !== 'leave' && choice !== 'delete') return handled
+  // Stop syncing before the device is revoked on the server, or the sync loop would see its own revocation.
+  await stopLiveSync()
   const before = runtime.snapshot()
   const wasThunderboltActive = activeProviderId(before, liveProviderId) === 'thunderbolt'
   let loggedOut = false

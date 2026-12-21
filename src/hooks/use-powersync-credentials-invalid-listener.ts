@@ -15,7 +15,7 @@ import {
   type CredentialsInvalidReason,
 } from '@/lib/held-credentials-invalid'
 import { getLocalDataStatus, isOpenLocalDataAnonymous, subscribeLocalDataStatus } from '@/lib/local-data-owner'
-import { getCachedSession } from '@/lib/session-cache'
+import { getStoredTokenAccount } from '@/lib/session-cache'
 import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
@@ -110,9 +110,9 @@ export const usePowerSyncCredentialsInvalidListener = ({
         hasDispatchedSignInModalRef.current = true
         // A token still here means the server just refused it. Without one this is another tab
         // signing out, which needs no notice. An anonymous session has no account to return to.
-        // A note already here came from the boot check, which read the account before the cache.
-        // The cache may be gone by now, and the open slot still says whether its owner was anonymous.
-        const user = getCachedSession()?.user
+        // A note already here came from the boot check. Without a known account, the open slot
+        // still says whether its owner was anonymous.
+        const user = getStoredTokenAccount()
         if (getAuthToken() && !(user?.isAnonymous ?? isOpenLocalDataAnonymous()) && !getSessionEnded()) {
           markSessionEnded(user?.email ?? undefined)
         }

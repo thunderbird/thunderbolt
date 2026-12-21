@@ -34,6 +34,7 @@ import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import {
   clearCachedSession,
   getCachedSession,
+  getStoredTokenAccount,
   getUsableCachedSession,
   isCurrentSession,
   setCachedSession,
@@ -383,8 +384,8 @@ export const checkSessionOnBoot = async (
     return
   }
   const token = getAuthToken()
-  // Read before the request: when Better Auth's own null answer lands first, it clears the cache.
-  const user = getCachedSession()?.user
+  // Read before the request, so a sign-in meanwhile can't name its account here.
+  const user = getStoredTokenAccount()
   const signInsBefore = signInRequestsSent
   try {
     // Runs without a token too, so a revoked device hears its 403. Only a token needs the body.

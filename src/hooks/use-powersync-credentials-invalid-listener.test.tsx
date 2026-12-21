@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { takeUndeliveredCredentialsInvalid } from '@/lib/held-credentials-invalid'
-import { setCachedSession } from '@/lib/session-cache'
+import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { showSignInModalEvent, signInSuccessEvent } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
@@ -185,6 +185,55 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       })
 
       expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('names the account when a null session cleared the cache before the 401 arrived', () => {
+      setAuthToken(authToken)
+      setCachedSession({
+        user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+        session: { token: authToken },
+      })
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('never names the account an older token was cached for', () => {
+      setAuthToken('older-token')
+      setCachedSession({ user: { id: 'user-a', email: 'a@example.com' }, session: { token: 'older-token' } })
+      clearCachedSession()
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired' })
+    })
+
+    it('records no ended session for an anonymous account whose cache a null session cleared', () => {
+      setAuthToken(authToken)
+      setCachedSession({ user: { id: 'anon', isAnonymous: true }, session: { token: authToken } })
+      clearCachedSession()
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toBeNull()
     })
 
     it('keeps the note the boot check already wrote', () => {

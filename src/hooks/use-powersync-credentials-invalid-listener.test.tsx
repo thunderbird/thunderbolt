@@ -15,7 +15,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { takeUndeliveredCredentialsInvalid } from '@/lib/held-credentials-invalid'
 import { setCachedSession } from '@/lib/session-cache'
-import { getSessionEnded } from '@/lib/session-ended'
+import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { showSignInModalEvent, signInSuccessEvent } from './use-credential-events'
 import { usePowerSyncCredentialsInvalidListener } from './use-powersync-credentials-invalid-listener'
 import { getDb } from '@/db/database'
@@ -185,6 +185,21 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       })
 
       expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('keeps the note the boot check already wrote', () => {
+      setAuthToken(authToken)
+      markSessionEnded('ada@example.com')
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+      expect(getAuthToken()).toBeNull()
     })
 
     it('records no ended session when no token was stored (another tab signed out)', () => {

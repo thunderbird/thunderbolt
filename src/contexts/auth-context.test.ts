@@ -20,6 +20,7 @@ import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { getOAuthState, setOAuthState } from '@/lib/oauth-state'
 import { getMcpOAuthState, isMcpOAuthCallback, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { clearCachedSession, getCachedSession, setCachedSession } from '@/lib/session-cache'
+import { clearSessionEnded, getSessionEnded } from '@/lib/session-ended'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { localDataKey, readLocalDataRecord } from '@/test-utils/local-data'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -343,6 +344,26 @@ describe('checkSessionOnBoot', () => {
     expect((sessionExpiredDispatches()[0][0] as CustomEvent).type).toBe(powersyncCredentialsInvalid)
   })
 
+  it('names the account it read before the request, even if the cache is cleared meanwhile', async () => {
+    setAuthToken('dead-token')
+    setCachedSession({ user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false } })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
+
+    expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    clearSessionEnded()
+  })
+
+  it('leaves no note for an anonymous session', async () => {
+    setAuthToken('dead-token')
+    setCachedSession({ user: { id: 'anon-1', email: 'anon@example.com', isAnonymous: true } })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
+
+    expect(getSessionEnded()).toBeNull()
+    expect(sessionExpiredDispatches()).toHaveLength(1)
+  })
+
   it('stays quiet when the server still knows the session', async () => {
     setAuthToken('live-token')
 
@@ -617,6 +638,28 @@ describe('subscribeSignOutOnTokenClear', () => {
     const stop = subscribeSignOutOnTokenClear(client)
 
     setAuthToken('token-b')
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
+    stop()
+  })
+
+  it('settles a pending session whose request the cleared token cancelled', () => {
+    setAuthToken('token-a')
+    const client = createAuthClient({ baseURL: 'https://api.example.com/v1/api/auth' })
+    client.$store.atoms.session.set({ data: null, isPending: true, isRefetching: false, error: null })
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get()).toMatchObject({ data: null, isPending: false })
+    stop()
+  })
+
+  it('leaves a cookie-only session alone, since it never had a token', () => {
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
 
     expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
     stop()

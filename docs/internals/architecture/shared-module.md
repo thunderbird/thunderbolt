@@ -107,13 +107,13 @@ algorithm invalidates every hash in the wild. The backend reaches it transitivel
 
 ## `shared/sync` is the other exception
 
-The sync core both the app and the CLI run: the crypto primitives and errors in `shared/sync/crypto/`, the Drizzle
+The sync core both the app and the CLI run: the crypto primitives, errors, keyring anchor, device-approval code and fingerprint, and canary in `shared/sync/crypto/`, the Drizzle
 table definitions (`tables.ts`, `relations.ts`) and PowerSync schema (`powersync-schema.ts`), the chat data-access
 layer in `dal/` and the `toDrizzle` wrapper (`drizzle.ts`), the encryption rules in
 `shared/sync/encryption/` (wire format, the keyring codec factory and the upload encoder), and the download path
-(`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `drizzle-orm`,
+(`sync-transform.ts` and `encryption-middleware.ts`). It imports `@noble/post-quantum`, `@noble/curves`, `drizzle-orm`,
 `@powersync/drizzle-driver`, `bson` and `@powersync/shared-internals` at runtime and resolves them from the root
-install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. The first four are pinned only by the
+install, which `ci.yml` (the `cli` job) and `cli-release.yml` already install. The first five are pinned only by the
 root lockfile (`bun.lock`). `@powersync/common` and `@powersync/shared-internals` are pinned to the same exact versions
 in `bun.lock` and `cli/bun.lock`, and a CI step compares the resolved versions across the two installs.
 

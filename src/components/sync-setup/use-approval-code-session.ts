@@ -9,7 +9,7 @@ import {
   createApprovalNonce,
   createApprovalSessionId,
   deriveApprovalCode,
-} from '@/crypto/device-approval-code'
+} from '@shared/sync/crypto/device-approval-code'
 import { HttpError } from '@/lib/http'
 import { getThisDeviceApprovalCodeContext } from '@/services/encryption'
 import { approvalSessionTtlMs } from '@shared/e2ee-types'

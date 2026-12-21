@@ -33,7 +33,7 @@ import {
   exportPublicKey,
   exportMlKemPublicKey,
 } from '@/crypto'
-import { createDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
+import { createDeviceApprovalFingerprint } from '@shared/sync/crypto/device-approval-fingerprint'
 import { setCachedSession, clearCachedSession } from '@/lib/session-cache'
 import { approvalCodeAttemptsKey } from '@/components/approve-device/approval-code-attempts'
 

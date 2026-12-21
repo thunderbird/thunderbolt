@@ -6,7 +6,7 @@ import { isMintableKeyId, type KeyId, type WrappedKeyEntry } from '@shared/e2ee-
 
 import { supportsKeyStoreLock, withKeyStoreLock, type KeyStoreLock } from './key-store-lock'
 import { StorageError } from '@shared/sync/crypto/errors'
-import { type KeyringAnchor } from './keyring-anchor'
+import { type KeyringAnchor } from '@shared/sync/crypto/keyring-anchor'
 import { decryptBytes, deriveMlKemAtRestKey, encryptBytes, type EncryptedBytes } from '@shared/sync/crypto/primitives'
 import { captureKeyStorageLifetime, invalidateEncryptionOperations } from './key-storage-lifetime'
 
@@ -24,7 +24,7 @@ const storeName = 'keys'
 // mint it once; every AK rotation re-wraps the same key). A v3 that re-mints
 // DEK "0" — or any re-key / crypto-shred of it — MUST delete the anchor in the
 // same step, or every established device on the account refuses every Account
-// Key from then on. See `src/crypto/keyring-anchor.ts`.
+// Key from then on. See `shared/sync/crypto/keyring-anchor.ts`.
 const dbVersion = 2
 
 const privateKeyId = 'thunderbolt_private_key'

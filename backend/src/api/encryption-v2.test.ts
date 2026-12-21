@@ -46,7 +46,7 @@ const counterKey = Symbol.for('encryption-v2-test-runId')
  * them, and the attestation over them (THU-865). The attestation is opaque to
  * the backend — it only stores and serves it, so a placeholder is faithful here.
  * Its signature is verified CLIENT-side, against a key derived from local key
- * material; see `src/crypto/canary.test.ts`.
+ * material; see `shared/sync/crypto/canary.test.ts`.
  */
 const recoverySlot = {
   recoveryEcdhPublicKey: 'recovery-ecdh-pk',

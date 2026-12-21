@@ -92,7 +92,7 @@ export const isMintableKeyId = (keyId: string): boolean => keyIdRegExp.test(keyI
  *
  * Clients depend on this to authenticate an inbound Account Key: each device
  * keeps a local ciphertext witness under DEK `"0"` and refuses an AK that cannot
- * reproduce it (THU-869, `src/crypto/keyring-anchor.ts`). It is why the witness
+ * reproduce it (`shared/sync/crypto/keyring-anchor.ts`). It is why the witness
  * survives legitimate rotations — and it means anything that gives DEK `"0"`
  * NEW material makes every established device on that account refuse every
  * future AK, permanently.
@@ -294,7 +294,7 @@ export const encodeAAD = (table: string, column: string, rowId: string, keyId: K
  * `akCanaryAnchor` (`'__ak'`) for every v2 canary — see it for why the anchor is
  * the AK and not a DEK id; a real keyId appears here only for the historical
  * DEK-anchored blobs the attack specs reconstruct. Single source of truth —
- * `mintCanary`/`unwrapCanaryKey` (`src/crypto/canary.ts`) MUST build canary AAD
+ * `mintCanary`/`unwrapCanaryKey` (`shared/sync/crypto/canary.ts`) MUST build canary AAD
  * through this helper, never inline, or verification silently fails across
  * devices.
  */

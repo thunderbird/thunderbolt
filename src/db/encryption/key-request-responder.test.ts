@@ -26,7 +26,7 @@ import {
   wrapAK,
   wrapDEK,
 } from '@/crypto'
-import { mintCanary, signDeviceAttestation } from '@/crypto/canary'
+import { mintCanary, signDeviceAttestation } from '@shared/sync/crypto/canary'
 import { getAuthToken } from '@/lib/auth-token'
 import { createAuthenticatedClient, type HttpClient } from '@/lib/http'
 import { clearCachedSession, setCachedSession } from '@/lib/session-cache'

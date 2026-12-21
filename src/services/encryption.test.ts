@@ -41,7 +41,7 @@ import {
   signPasskeyAttestation,
   signRecoveryAttestation,
   unwrapCanaryKey,
-} from '@/crypto/canary'
+} from '@shared/sync/crypto/canary'
 import {
   decodeRecoveryKey,
   deriveRecoveryKeyPairFromSeed,
@@ -58,14 +58,14 @@ import {
   passkeyContinuityHolds,
   sealPasskeyContinuity,
 } from '@/crypto/passkey-key'
-import { createDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
+import { createDeviceApprovalFingerprint } from '@shared/sync/crypto/device-approval-fingerprint'
 import {
   createApprovalCodeContext,
   createApprovalCommitment,
   createApprovalNonce,
   createApprovalSessionId,
   deriveApprovalCode,
-} from '@/crypto/device-approval-code'
+} from '@shared/sync/crypto/device-approval-code'
 import { clearRecoveryPhrasePending, isRecoveryPhrasePending } from '@/lib/recovery-phrase-pending'
 import { type KeyId, deviceBindHkdfInfo, ecdhKeyAlgorithm, initialKeyId, isMintableKeyId } from '@shared/e2ee-types'
 

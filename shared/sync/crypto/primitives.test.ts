@@ -524,7 +524,7 @@ describe('importOrgPublicKey / wrapAKForOrg (THU-804 org escrow)', () => {
       {
         name: 'HKDF',
         hash: 'SHA-256',
-        salt: ephPubRaw as BufferSource,
+        salt: ephPubRaw,
         info: new TextEncoder().encode(orgEscrowHkdfInfo),
       },
       hkdfKey,
@@ -532,10 +532,7 @@ describe('importOrgPublicKey / wrapAKForOrg (THU-804 org escrow)', () => {
       false,
       ['unwrapKey'],
     )
-    return crypto.subtle.unwrapKey('raw', wrappedAKBytes as BufferSource, kwKey, 'AES-KW', 'AES-GCM', true, [
-      'wrapKey',
-      'unwrapKey',
-    ])
+    return crypto.subtle.unwrapKey('raw', wrappedAKBytes, kwKey, 'AES-KW', 'AES-GCM', true, ['wrapKey', 'unwrapKey'])
   }
 
   it('round-trips the AK through the org envelope (inverted locally in the test)', async () => {

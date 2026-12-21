@@ -4,7 +4,7 @@
 
 import { type HttpClient } from '@/contexts'
 // Type only: canary itself stays lazy-loaded (loadCanary below).
-import type { DeviceAnchor } from '@/crypto/canary'
+import type { DeviceAnchor } from '@shared/sync/crypto/canary'
 import { createHandleError } from '@/lib/error-utils'
 import { HttpError } from '@/lib/http'
 import { trackError } from '@/lib/posthog'
@@ -78,13 +78,16 @@ import { getDeviceDisplayName } from '@/lib/platform'
 import { getCachedSession } from '@/lib/session-cache'
 import { pinnedOrgEscrowPublicKey } from '@/lib/org-escrow'
 import { DeviceApprovalError } from '@shared/sync/crypto/errors'
-import { createDeviceApprovalFingerprint, matchesDeviceApprovalFingerprint } from '@/crypto/device-approval-fingerprint'
+import {
+  createDeviceApprovalFingerprint,
+  matchesDeviceApprovalFingerprint,
+} from '@shared/sync/crypto/device-approval-fingerprint'
 import {
   type ApprovalCodeConfirmation,
   createApprovalCodeContext,
   deriveVerifiedApprovalCode,
   matchesApprovalCode,
-} from '@/crypto/device-approval-code'
+} from '@shared/sync/crypto/device-approval-code'
 import { StepUpVerificationError, stepUpRefusalCode } from '@/lib/step-up'
 import {
   bindSession,
@@ -135,7 +138,7 @@ import {
  * load lazily to stay out of the entry bundle (see src/crypto/index.ts).
  * Every caller is already network-bound, so the one-time chunk fetch is free.
  */
-const loadCanary = () => import('@/crypto/canary')
+const loadCanary = () => import('@shared/sync/crypto/canary')
 const loadRecoveryKey = () => import('@/crypto/recovery-key')
 const loadPasskeyKey = () => import('@/crypto/passkey-key')
 

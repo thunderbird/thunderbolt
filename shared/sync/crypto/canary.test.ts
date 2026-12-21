@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { ecdsaKeyAlgorithm, ecdsaSignAlgorithm, encodeChallengePayload } from '@shared/e2ee-types'
+import { ecdsaKeyAlgorithm, ecdsaSignAlgorithm, encodeChallengePayload } from '../../e2ee-types'
 
 import {
   mintCanary,
@@ -16,7 +16,7 @@ import {
   signPasskeyAttestation,
   verifyPasskeyAttestation,
 } from './canary'
-import { base64ToUint8Array, encrypt, generateAK, generateDEK } from '@shared/sync/crypto/primitives'
+import { base64ToUint8Array, encrypt, generateAK, generateDEK } from './primitives'
 
 const userId = 'user-123'
 
@@ -139,7 +139,7 @@ describe('signChallenge', () => {
       ecdsaSignAlgorithm,
       await importPublicKey(publicKeySpki),
       signature,
-      encodeChallengePayload('nonce-123', 'revoke', 'device-abc') as BufferSource,
+      new Uint8Array(encodeChallengePayload('nonce-123', 'revoke', 'device-abc')),
     )
     expect(valid).toBe(true)
   })
@@ -155,7 +155,7 @@ describe('signChallenge', () => {
       encodeChallengePayload('nonce-123', 'approve', 'device-abc'),
       encodeChallengePayload('nonce-123', 'revoke', 'device-xyz'),
     ]) {
-      expect(await crypto.subtle.verify(ecdsaSignAlgorithm, publicKey, signature, payload as BufferSource)).toBe(false)
+      expect(await crypto.subtle.verify(ecdsaSignAlgorithm, publicKey, signature, new Uint8Array(payload))).toBe(false)
     }
   })
 })

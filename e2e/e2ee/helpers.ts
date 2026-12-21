@@ -22,7 +22,7 @@ import {
   wrapDEK,
   wrapLegacyCK,
 } from '../../shared/sync/crypto/primitives'
-import { deriveSigningKeyPair, mintCanary, signRecoveryAttestation } from '../../src/crypto/canary'
+import { deriveSigningKeyPair, mintCanary, signRecoveryAttestation } from '@shared/sync/crypto/canary'
 import {
   deriveRecoveryKeyPairFromSeed,
   encodeRecoverySeed,

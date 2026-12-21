@@ -37,7 +37,7 @@ import {
   createApprovalNonce,
   createApprovalSessionId,
   deriveApprovalCode,
-} from '../../../src/crypto/device-approval-code'
+} from '@shared/sync/crypto/device-approval-code'
 import {
   exportMlKemPublicKey,
   exportPublicKey,

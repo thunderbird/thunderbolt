@@ -32,9 +32,11 @@ import {
   AuthProvider,
   authRequestHeaders,
   buildFetchOptions,
+  checkSessionOnBoot,
   createAuthClientInstance,
   hydrateSessionFromCache,
   subscribeSessionCachePersist,
+  subscribeSignOutOnTokenClear,
   requestSyncOnSignIn,
   standaloneAuthFetch,
   type AuthClient,
@@ -53,6 +55,7 @@ import { spyOn } from 'bun:test'
 import { createElement } from 'react'
 import { createAuthClient } from 'better-auth/react'
 import { getClock } from '@/testing-library'
+import { createClient } from '@/lib/http'
 
 const authTokenKey = 'thunderbolt_auth_token'
 const sessionCacheKey = 'thunderbolt_session_cache'
@@ -305,6 +308,73 @@ describe('buildFetchOptions onError', () => {
   })
 })
 
+describe('checkSessionOnBoot', () => {
+  let dispatchSpy: ReturnType<typeof mock>
+
+  beforeEach(() => {
+    dispatchSpy = mock(() => true)
+    window.dispatchEvent = dispatchSpy as unknown as typeof window.dispatchEvent
+    clearAuthToken()
+  })
+
+  afterEach(() => {
+    window.dispatchEvent = originalDispatch
+    clearAuthToken()
+  })
+
+  const clientAnswering = (body: string, status = 200, onRequest?: () => void) =>
+    createClient({
+      prefixUrl: 'https://api.example.com/v1',
+      fetch: async () => {
+        onRequest?.()
+        return new Response(body, { status, headers: { 'Content-Type': 'application/json' } })
+      },
+    })
+
+  const sessionExpiredDispatches = () =>
+    dispatchSpy.mock.calls.filter(([event]) => (event as CustomEvent).detail?.reason === 'session_expired')
+
+  it('reports an expired session when the server has no session for the stored token', async () => {
+    setAuthToken('dead-token')
+
+    await checkSessionOnBoot(clientAnswering('null'))
+
+    expect(sessionExpiredDispatches()).toHaveLength(1)
+    expect((sessionExpiredDispatches()[0][0] as CustomEvent).type).toBe(powersyncCredentialsInvalid)
+  })
+
+  it('stays quiet when the server still knows the session', async () => {
+    setAuthToken('live-token')
+
+    await checkSessionOnBoot(clientAnswering(JSON.stringify({ session: { id: 's1' }, user: { id: 'u1' } })))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('stays quiet without a stored token', async () => {
+    await checkSessionOnBoot(clientAnswering('null'))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('ignores the answer when the token changed while the request was in flight', async () => {
+    setAuthToken('old-token')
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => setAuthToken('new-token')))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('treats a server error as no signal', async () => {
+    setAuthToken('live-token')
+
+    await checkSessionOnBoot(clientAnswering('oops', 503))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+    expect(getAuthToken()).toBe('live-token')
+  })
+})
+
 describe('auth client server isolation', () => {
   const firstServer = 'https://first.example/v1'
   const nextServer = 'https://next.example/v1'
@@ -509,6 +579,57 @@ describe('hydrateSessionFromCache', () => {
 
     expect(atom.get().data).toBeNull()
     expect(getCachedSession()).toBeNull()
+  })
+})
+
+describe('subscribeSignOutOnTokenClear', () => {
+  const signedIn = {
+    data: { user: { id: 'user-a' }, session: { id: 'session-a', token: 'token-a' } },
+    isPending: false,
+    isRefetching: false,
+    error: null,
+  }
+
+  const signedInClient = () => {
+    const client = createAuthClient({ baseURL: 'https://api.example.com/v1/api/auth' })
+    client.$store.atoms.session.set(signedIn)
+    return client
+  }
+
+  afterEach(() => {
+    clearAuthToken()
+  })
+
+  it('shows a cleared token as signed out', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get().data).toBeNull()
+    stop()
+  })
+
+  it('keeps the session when a new token replaces the old one', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    setAuthToken('token-b')
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
+    stop()
+  })
+
+  it('stops acting once unsubscribed', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    subscribeSignOutOnTokenClear(client)()
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
   })
 })
 

@@ -304,6 +304,15 @@ The Otari deployment must register the `thunderbolt` client, the web deployment'
 need their origin in Otari's CORS configuration. The app uses Otari's standard
 `/api/v1/oauth/apps/authorize` and `/api/v1/oauth/apps/token` endpoints.
 
+The official server has two regions. An account and its keys belong to one
+region. The user picks the region before signing in. A US account signs
+in and runs on `https://api.otari.ai`, and an EU account on
+`https://eu.api.otari.ai`. `otari.ai` itself serves only the dashboard, and
+both regions link there. The callback's `iss` must equal the API origin where
+authorization started, so a region switch on Otari's side fails closed instead
+of exchanging the code at the wrong host. A custom server is its own API origin
+and issuer, as before.
+
 After workspace approval, the user chooses a searchable catalog model and
 Thunderbolt verifies its tool support before saving it. The model keeps the
 first-class `otari` provider identity and the catalog's display name, with a

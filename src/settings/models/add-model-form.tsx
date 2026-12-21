@@ -141,9 +141,7 @@ export const AddModelForm = ({
                     <Input
                       {...field}
                       placeholder={
-                        provider === 'otari'
-                          ? getOtariEndpoints(defaultOtariOrigin).inference
-                          : 'http://localhost:11434/v1'
+                        provider === 'otari' ? getOtariEndpoints(defaultOtariOrigin).api : 'http://localhost:11434/v1'
                       }
                       className="rounded-lg pr-10"
                       onChange={(event) => {

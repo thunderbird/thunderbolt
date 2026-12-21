@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { otariRegionOrigins } from '@/lib/otari-auth'
 import { cn } from '@/lib/utils'
 import { getModelDisplayName } from '@/settings/models/model-display-name'
 import { useOtariConnectionState } from './use-otari-connection-state'
@@ -149,7 +151,7 @@ export const OtariConnection = ({ onSaved, onboarding = false, onBack, onSkip, c
           </>
         ) : (
           <>
-            {state.isCustomUrl && (
+            {state.isCustomUrl ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor={`${id}-origin`}>
                   <Trans>Otari server URL</Trans>
@@ -164,6 +166,25 @@ export const OtariConnection = ({ onSaved, onboarding = false, onBack, onSkip, c
                   disabled={state.busy}
                   onChange={(event) => state.setOrigin(event.target.value)}
                 />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`${id}-region`}>
+                  <Trans>Data region</Trans>
+                </Label>
+                <Select value={state.origin} disabled={state.busy} onValueChange={state.setOrigin}>
+                  <SelectTrigger id={`${id}-region`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={otariRegionOrigins.us}>
+                      <Trans>United States</Trans>
+                    </SelectItem>
+                    <SelectItem value={otariRegionOrigins.eu}>
+                      <Trans>European Union</Trans>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             )}
             <ProviderConnectionButton

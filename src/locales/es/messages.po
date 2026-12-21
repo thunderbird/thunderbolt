@@ -3778,6 +3778,10 @@ msgstr "Datos"
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Los datos se guardan de forma segura en tu dispositivo."
 
+#: src/components/otari-connection/otari-connection.tsx
+msgid "Data region"
+msgstr ""
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
 msgstr ""
@@ -4724,6 +4728,10 @@ msgstr "Introduce tu correo de trabajo para continuar con el inicio de sesión d
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
 #~ msgstr ""
+
+#: src/components/otari-connection/otari-connection.tsx
+msgid "European Union"
+msgstr ""
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Event"
@@ -11907,6 +11915,10 @@ msgstr ""
 #: src/components/app-error-screen.tsx
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Por desgracia, la base de datos local tuvo un error al migrarse a la última versión de esta app. Eliminar tus datos locales resolverá el problema, pero perderás de forma permanente tus ajustes y tu historial de chats. Esta acción no se puede deshacer."
+
+#: src/components/otari-connection/otari-connection.tsx
+msgid "United States"
+msgstr ""
 
 #: src/components/context-overflow-modal.tsx
 msgid "unknown"

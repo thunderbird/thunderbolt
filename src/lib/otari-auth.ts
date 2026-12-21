@@ -13,15 +13,24 @@ import {
 
 export const defaultOtariOrigin = 'https://otari.ai'
 
-/** Resolve the hosted dashboard and inference service, or a self-hosted gateway. */
+/** otari.ai keeps each region's accounts, keys and sign-in server apart. Both regions share the otari.ai dashboard. */
+export const otariRegionOrigins = { us: defaultOtariOrigin, eu: 'https://eu.api.otari.ai' } as const
+
+/** Resolve the dashboard, API and OAuth issuer for either otari.ai region, or for a self-hosted gateway. */
 export const getOtariEndpoints = (origin: string) => {
   const base = normalizeOtariOrigin(origin)
+  // otari.ai itself serves no API: US accounts sign in and run on api.otari.ai.
+  const issuer = base === defaultOtariOrigin ? 'https://api.otari.ai' : base
   return {
-    dashboard: base === defaultOtariOrigin ? `${base}/dashboard/` : `${base}/`,
-    api: `${base}/api/v1`,
-    inference: base === defaultOtariOrigin ? 'https://api.otari.ai/api/v1' : `${base}/api/v1`,
+    dashboard: isHostedOtariOrigin(base) ? `${defaultOtariOrigin}/dashboard/` : `${base}/`,
+    issuer,
+    api: `${issuer}/api/v1`,
   }
 }
+
+/** True for the otari.ai regions, false for a self-hosted gateway. */
+export const isHostedOtariOrigin = (origin: string): boolean =>
+  (Object.values(otariRegionOrigins) as string[]).includes(origin)
 
 /** Require an explicit secure Otari origin, allowing loopback development. */
 export const normalizeOtariOrigin = (value: string): string => {
@@ -53,7 +62,7 @@ export const getOtariAuthorizationOrigin = (value?: string | null): string => {
     throw new Error('Invalid Otari URL')
   }
   const origin = normalizeOtariOrigin(url.origin)
-  return origin === new URL(getOtariEndpoints(defaultOtariOrigin).inference).origin ? defaultOtariOrigin : origin
+  return origin === getOtariEndpoints(defaultOtariOrigin).issuer ? defaultOtariOrigin : origin
 }
 
 /** Build the same PKCE authorization request for browser redirects and native loopback flows. */
@@ -81,7 +90,7 @@ export const connectOtari = async (
   const flow = createProviderAuthorization(
     {
       authorizationEndpoint: `${endpoints.api}/oauth/apps/authorize`,
-      authorizationResponseIssuer: normalizeOtariOrigin(origin),
+      authorizationResponseIssuer: endpoints.issuer,
       buildUrl: (challenge, redirectUri, state) => getOtariAuthorizationUrl(origin, { challenge, redirectUri, state }),
     },
     dependencies,

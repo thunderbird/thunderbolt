@@ -13,7 +13,9 @@ import {
   getOtariAuthorizationUrl,
   getOtariEndpoints,
   getOtariAuthorizationOrigin,
+  isHostedOtariOrigin,
   normalizeOtariOrigin,
+  otariRegionOrigins,
   revokeOtariToken,
 } from './otari-auth'
 
@@ -52,6 +54,7 @@ describe('Otari authorization boundary', () => {
     [' https://api.otari.ai/api/v1/ ', defaultOtariOrigin],
     ['https://api.otari.ai/', defaultOtariOrigin],
     ['https://OTARI.AI:443/', defaultOtariOrigin],
+    ['https://eu.api.otari.ai/api/v1', otariRegionOrigins.eu],
     ['http://localhost:8099/api/v1', 'http://localhost:8099'],
     ['http://localhost:8099/api/v1///', 'http://localhost:8099'],
     ['https://otari.example', 'https://otari.example'],
@@ -64,17 +67,29 @@ describe('Otari authorization boundary', () => {
       expect(() => getOtariAuthorizationOrigin(value)).toThrow()
     },
   )
-  test('uses the hosted dashboard and separate inference service by default', () => {
+  test('signs in and runs each otari.ai region on its own API host, behind the shared dashboard', () => {
     expect(getOtariEndpoints(defaultOtariOrigin)).toEqual({
       dashboard: 'https://otari.ai/dashboard/',
-      api: 'https://otari.ai/api/v1',
-      inference: 'https://api.otari.ai/api/v1',
+      issuer: 'https://api.otari.ai',
+      api: 'https://api.otari.ai/api/v1',
     })
+    expect(getOtariEndpoints(otariRegionOrigins.eu)).toEqual({
+      dashboard: 'https://otari.ai/dashboard/',
+      issuer: 'https://eu.api.otari.ai',
+      api: 'https://eu.api.otari.ai/api/v1',
+    })
+  })
+  test('keeps a self-hosted gateway on its own origin', () => {
     expect(getOtariEndpoints('http://localhost:8099/')).toEqual({
       dashboard: 'http://localhost:8099/',
+      issuer: 'http://localhost:8099',
       api: 'http://localhost:8099/api/v1',
-      inference: 'http://localhost:8099/api/v1',
     })
+  })
+  test('tells the otari.ai regions apart from self-hosted gateways', () => {
+    expect(isHostedOtariOrigin(otariRegionOrigins.us)).toBe(true)
+    expect(isHostedOtariOrigin(otariRegionOrigins.eu)).toBe(true)
+    expect(isHostedOtariOrigin('https://otari.example')).toBe(false)
   })
   test('accepts secure origins and loopback development', () => {
     expect(normalizeOtariOrigin('https://otari.example/')).toBe('https://otari.example')
@@ -100,7 +115,7 @@ describe('Otari authorization boundary', () => {
       const url = new URL(
         getOtariAuthorizationUrl(defaultOtariOrigin, { challenge: 'challenge', redirectUri, state: 'nonce' }),
       )
-      expect(url.origin + url.pathname).toBe('https://otari.ai/api/v1/oauth/apps/authorize')
+      expect(url.origin + url.pathname).toBe('https://api.otari.ai/api/v1/oauth/apps/authorize')
       expect(Object.fromEntries(url.searchParams)).toEqual({
         client_id: 'thunderbolt',
         response_type: 'code',
@@ -114,23 +129,29 @@ describe('Otari authorization boundary', () => {
 })
 
 describe('Otari native authorization', () => {
-  test.each(['', 'https://attacker.example', 'https://api.otari.ai', 'https://otari.ai&iss=https://otari.ai'])(
-    'rejects a different or repeated issuer without sending the code: %s',
-    async (issuer) => {
-      const harness = nativeAuthorization(`code=one-use-code&state=nonce&iss=${issuer}`)
-      const transport = spyOn(globalThis, 'fetch')
-      await expect(
-        connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies),
-      ).rejects.toThrow('Could not connect to Otari')
-      expect(transport).not.toHaveBeenCalled()
-    },
-  )
-  test('accepts the exact authorization issuer', async () => {
-    const harness = nativeAuthorization('code=one-use-code&state=nonce&iss=https://otari.ai')
-    spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'delegated-key' }))
-    expect(await connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies)).toBe(
-      'delegated-key',
+  test.each([
+    '',
+    'https://attacker.example',
+    'https://otari.ai',
+    'https://eu.api.otari.ai',
+    'https://api.otari.ai&iss=https://api.otari.ai',
+  ])('rejects a different or repeated issuer without sending the code: %s', async (issuer) => {
+    const harness = nativeAuthorization(`code=one-use-code&state=nonce&iss=${issuer}`)
+    const transport = spyOn(globalThis, 'fetch')
+    await expect(connectOtari(defaultOtariOrigin, new AbortController().signal, harness.dependencies)).rejects.toThrow(
+      'Could not connect to Otari',
     )
+    expect(transport).not.toHaveBeenCalled()
+  })
+  test.each([
+    [defaultOtariOrigin, 'https://api.otari.ai'],
+    [otariRegionOrigins.eu, 'https://eu.api.otari.ai'],
+  ])('accepts the exact authorization issuer for %s and exchanges the code there', async (origin, issuer) => {
+    const harness = nativeAuthorization(`code=one-use-code&state=nonce&iss=${issuer}`)
+    const transport = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'delegated-key' }))
+    expect(await connectOtari(origin, new AbortController().signal, harness.dependencies)).toBe('delegated-key')
+    expect(new URL(harness.state.authorizationUrl).origin).toBe(issuer)
+    expect((transport.mock.calls[0][0] as Request).url).toBe(`${issuer}/api/v1/oauth/apps/token`)
   })
   test('revokes a native token issued just before cancellation reaches its caller', async () => {
     const controller = new AbortController()
@@ -153,7 +174,7 @@ describe('Otari native authorization', () => {
     ).rejects.toHaveProperty('name', 'AbortError')
     expect(transport).toHaveBeenCalledTimes(2)
     const revoke = transport.mock.calls[1][0] as Request
-    expect(revoke.url).toBe('https://otari.ai/api/v1/oauth/apps/revoke')
+    expect(revoke.url).toBe('https://api.otari.ai/api/v1/oauth/apps/revoke')
     expect(new URLSearchParams(await revoke.text()).get('token')).toBe('unused-token')
     expect(revoke.signal.aborted).toBe(false)
   })

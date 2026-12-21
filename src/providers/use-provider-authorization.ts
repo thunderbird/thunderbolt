@@ -129,8 +129,7 @@ export const useProviderAuthorization = ({
     controller: AuthorizationController,
   ) => {
     controller.signal.throwIfAborted()
-    const url =
-      input.provider === 'otari' ? getOtariEndpoints(getOtariAuthorizationOrigin(input.url)).inference : undefined
+    const url = input.provider === 'otari' ? getOtariEndpoints(getOtariAuthorizationOrigin(input.url)).api : undefined
     const existing = await getProviderConnection(db, `oauth:${input.provider}`)
     const { id, revision } = await saveProviderConnectionWithRevision(db, {
       ...input,

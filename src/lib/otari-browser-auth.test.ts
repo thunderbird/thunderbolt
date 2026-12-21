@@ -73,16 +73,30 @@ afterEach(() => {
 })
 
 describe('Otari same-tab authorization', () => {
-  test.each(['https://wrong.example', '', 'https://otari.ai&iss=https://otari.ai'])(
-    'rejects an unexpected authorization issuer: %s',
-    async (issuer) => {
-      const { deps, exchange } = setup()
-      await startOtariBrowserConnection('https://otari.ai', 'connections', new AbortController().signal, attempt, deps)
-      const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
-      await expect(result.complete()).rejects.toThrow('Otari authorization failed')
-      expect(exchange).not.toHaveBeenCalled()
-    },
-  )
+  test.each([
+    'https://wrong.example',
+    '',
+    'https://otari.ai',
+    'https://eu.api.otari.ai',
+    'https://api.otari.ai&iss=https://api.otari.ai',
+  ])('rejects an unexpected authorization issuer: %s', async (issuer) => {
+    const { deps, exchange } = setup()
+    await startOtariBrowserConnection('https://otari.ai', 'connections', new AbortController().signal, attempt, deps)
+    const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
+    await expect(result.complete()).rejects.toThrow('Otari authorization failed')
+    expect(exchange).not.toHaveBeenCalled()
+  })
+  test.each([
+    ['https://otari.ai', 'https://api.otari.ai'],
+    ['https://eu.api.otari.ai', 'https://eu.api.otari.ai'],
+  ])('accepts the %s region issuer and its own authorization host', async (origin, issuer) => {
+    const { deps, exchange, navigate } = setup()
+    await startOtariBrowserConnection(origin, 'connections', new AbortController().signal, attempt, deps)
+    expect(new URL(navigate.mock.calls[0][0]).origin).toBe(issuer)
+    const result = captureOtariBrowserReturn(callback(`code=one-use&state=${nonce}&iss=${issuer}`), deps)!
+    expect(await result.complete()).toBe('delegated-key')
+    expect(exchange.mock.calls[0][0]).toBe(origin)
+  })
   test('accepts the custom authorization issuer', async () => {
     const { deps } = setup()
     await startOtariBrowserConnection(

@@ -91,6 +91,7 @@ export const connectOtari = async (
     {
       authorizationEndpoint: `${endpoints.api}/oauth/apps/authorize`,
       authorizationResponseIssuer: endpoints.issuer,
+      requireAuthorizationResponseIssuer: isHostedOtariOrigin(normalizeOtariOrigin(origin)),
       buildUrl: (challenge, redirectUri, state) => getOtariAuthorizationUrl(origin, { challenge, redirectUri, state }),
     },
     dependencies,

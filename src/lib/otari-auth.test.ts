@@ -23,7 +23,7 @@ const grant = { code: 'one-use-code', verifier: 'secret-verifier', redirectUri: 
 afterEach(() => mock.restore())
 
 /** Drive the real shared native authorization transport through an owned loopback listener. */
-const nativeAuthorization = (response = 'code=one-use-code&state=nonce') => {
+const nativeAuthorization = (response = 'code=one-use-code&state=nonce&iss=https://api.otari.ai') => {
   const state = { callback: (_url: string) => {}, authorizationUrl: '' }
   const stop = mock(async () => {})
   const unlisten = mock(() => {})
@@ -143,6 +143,17 @@ describe('Otari native authorization', () => {
     )
     expect(transport).not.toHaveBeenCalled()
   })
+  test.each([defaultOtariOrigin, otariRegionOrigins.eu])(
+    'rejects a %s callback that omits the issuer without sending the code',
+    async (origin) => {
+      const harness = nativeAuthorization('code=one-use-code&state=nonce')
+      const transport = spyOn(globalThis, 'fetch')
+      await expect(connectOtari(origin, new AbortController().signal, harness.dependencies)).rejects.toThrow(
+        'Could not connect to Otari',
+      )
+      expect(transport).not.toHaveBeenCalled()
+    },
+  )
   test.each([
     [defaultOtariOrigin, 'https://api.otari.ai'],
     [otariRegionOrigins.eu, 'https://eu.api.otari.ai'],

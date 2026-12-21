@@ -10,6 +10,7 @@ import {
   exchangeOtariCode,
   getOtariAuthorizationUrl,
   getOtariEndpoints,
+  isHostedOtariOrigin,
   normalizeOtariOrigin,
   revokeOtariToken,
 } from '@/lib/otari-auth'
@@ -235,7 +236,11 @@ export const captureOtariBrowserReturn = (
         : url.searchParams.has('error') ||
             !code?.trim() ||
             url.searchParams.getAll('code').length !== 1 ||
-            !isAuthorizationResponseIssuerValid(url.searchParams, getOtariEndpoints(flow.origin).issuer)
+            !isAuthorizationResponseIssuerValid(
+              url.searchParams,
+              getOtariEndpoints(flow.origin).issuer,
+              isHostedOtariOrigin(flow.origin),
+            )
           ? msg`Otari returned an invalid response. Please connect again.`
           : null
   const controller = new AbortController()

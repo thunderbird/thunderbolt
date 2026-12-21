@@ -14,6 +14,7 @@ import { getIdentitySignal } from '@/lib/identity-lifetime'
 export type ProviderAuthorizationConfig = {
   authorizationEndpoint: string
   authorizationResponseIssuer?: string
+  requireAuthorizationResponseIssuer?: boolean
   loopbackHostname?: 'localhost' | '127.0.0.1'
   buildUrl?: (challenge: string, redirectUri: string, state: string) => string
 }
@@ -252,7 +253,11 @@ export const createProviderAuthorization = (
             url.searchParams.getAll('state').length > 1 ||
             url.searchParams.getAll('client_id').length > 1 ||
             (config.authorizationResponseIssuer &&
-              !isAuthorizationResponseIssuerValid(url.searchParams, config.authorizationResponseIssuer))
+              !isAuthorizationResponseIssuerValid(
+                url.searchParams,
+                config.authorizationResponseIssuer,
+                config.requireAuthorizationResponseIssuer,
+              ))
           ) {
             deliver({ error: 'invalid_response' })
             return
@@ -288,9 +293,12 @@ export const createProviderAuthorization = (
   return { startConnection }
 }
 
-/** Validate RFC 9207 when supplied, while supporting servers predating issuer responses. */
-export const isAuthorizationResponseIssuerValid = (params: URLSearchParams, expected: string): boolean =>
-  !params.has('iss') || (params.getAll('iss').length === 1 && params.get('iss') === expected)
+/** Validate RFC 9207 when supplied. Only a server known to send `iss` may require it; older ones omit it. */
+export const isAuthorizationResponseIssuerValid = (
+  params: URLSearchParams,
+  expected: string,
+  required = false,
+): boolean => (!required && !params.has('iss')) || (params.getAll('iss').length === 1 && params.get('iss') === expected)
 
 /** Creates the configured OpenRouter PKCE-to-key flow. */
 export const createOpenRouterAuth = (overrides: Partial<OpenRouterAuthDependencies> = {}) => {

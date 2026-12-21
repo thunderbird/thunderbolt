@@ -9547,6 +9547,14 @@ msgstr ""
 msgid "Service provider metadata"
 msgstr ""
 
+#: src/components/sidebar-footer.tsx
+msgid "Session ended"
+msgstr ""
+
+#: src/components/sidebar-footer.tsx
+msgid "Session ended. Sign in again"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr ""
@@ -9745,6 +9753,14 @@ msgstr "Iniciar sesión"
 #: src/settings/preferences.tsx
 msgid "Sign In"
 msgstr "Iniciar sesión"
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again"
+msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again to keep syncing. Your chats on this device are still here."
+msgstr ""
 
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -12749,6 +12765,10 @@ msgstr ""
 #~ msgid "You must be signed in to import data."
 #~ msgstr "Tienes que iniciar sesión para importar datos."
 
+#: src/components/chat/chat-model-setup.tsx
+msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+msgstr ""
+
 #: src/settings/encryption/passkey-section.tsx
 msgid "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
 msgstr "Ya no podrás iniciar sesión ni desbloquear la sincronización con esta llave de acceso. Los dispositivos que ya están configurados seguirán funcionando."
@@ -13096,6 +13116,10 @@ msgstr ""
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Otro dispositivo denegó tu solicitud para sincronizar este dispositivo. Puedes intentarlo de nuevo o cerrar este diálogo."
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Your session ended"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."

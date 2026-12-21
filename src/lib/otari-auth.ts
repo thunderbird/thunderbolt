@@ -16,12 +16,13 @@ export const defaultOtariOrigin = 'https://otari.ai'
 
 /** otari.ai keeps each region's accounts, keys and sign-in server apart. Both regions share the otari.ai dashboard. */
 export const otariRegionOrigins = { us: defaultOtariOrigin, eu: 'https://eu.api.otari.ai' } as const
+const otariUsApiOrigin = 'https://api.otari.ai'
 
 /** Resolve the dashboard, API and OAuth issuer for either otari.ai region, or for a self-hosted gateway. */
 export const getOtariEndpoints = (origin: string) => {
   const base = normalizeOtariOrigin(origin)
   // otari.ai itself serves no API: US accounts sign in and run on api.otari.ai.
-  const issuer = base === defaultOtariOrigin ? 'https://api.otari.ai' : base
+  const issuer = base === defaultOtariOrigin ? otariUsApiOrigin : base
   return {
     dashboard: isHostedOtariOrigin(base) ? `${defaultOtariOrigin}/dashboard/` : `${base}/`,
     issuer,
@@ -29,9 +30,9 @@ export const getOtariEndpoints = (origin: string) => {
   }
 }
 
-/** True for the otari.ai regions, false for a self-hosted gateway. */
+/** True for the otari.ai regions, including the US API host typed as a custom URL; false for a self-hosted gateway. */
 export const isHostedOtariOrigin = (origin: string): boolean =>
-  (Object.values(otariRegionOrigins) as string[]).includes(origin)
+  origin === otariUsApiOrigin || (Object.values(otariRegionOrigins) as string[]).includes(origin)
 
 /** Require an explicit secure Otari origin, allowing loopback development. */
 export const normalizeOtariOrigin = (value: string): string => {

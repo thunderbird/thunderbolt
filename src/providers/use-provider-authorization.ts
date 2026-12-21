@@ -416,6 +416,8 @@ export const useProviderAuthorization = ({
   return {
     authorize,
     processMcpCallback,
+    /** The API URL of the Otari region a browser return came back from, so a failed attempt retries there. */
+    returnedOtariUrl: returned && 'origin' in returned ? getOtariEndpoints(returned.origin).api : undefined,
     isPending: state.isPending,
     error: state.error,
     cancel: () => {

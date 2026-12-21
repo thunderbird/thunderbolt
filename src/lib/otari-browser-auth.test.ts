@@ -273,18 +273,19 @@ describe('Otari same-tab authorization', () => {
     },
   )
 
-  test.each([`state=${nonce}`, `code=%20&state=${nonce}`, `code=one&code=two&state=${nonce}`])(
-    'rejects malformed success responses: %s',
-    async (query) => {
-      const { deps, storage, exchange } = setup()
-      await startOtariBrowserConnection('https://otari.ai', 'models', new AbortController().signal, attempt, deps)
-      const result = captureOtariBrowserReturn(callback(query), deps)!
-      await expect(result.complete()).rejects.toThrow('Otari authorization failed')
-      expect(english._(result.error!)).toContain('invalid response')
-      expect(storage.length).toBe(0)
-      expect(exchange).not.toHaveBeenCalled()
-    },
-  )
+  test.each([
+    `state=${nonce}&iss=https://api.otari.ai`,
+    `code=%20&state=${nonce}&iss=https://api.otari.ai`,
+    `code=one&code=two&state=${nonce}&iss=https://api.otari.ai`,
+  ])('rejects malformed success responses: %s', async (query) => {
+    const { deps, storage, exchange } = setup()
+    await startOtariBrowserConnection('https://otari.ai', 'models', new AbortController().signal, attempt, deps)
+    const result = captureOtariBrowserReturn(callback(query), deps)!
+    await expect(result.complete()).rejects.toThrow('Otari authorization failed')
+    expect(english._(result.error!)).toContain('invalid response')
+    expect(storage.length).toBe(0)
+    expect(exchange).not.toHaveBeenCalled()
+  })
 
   test.each([-1, 600_001])('rejects a request age outside its lifetime: %s', async (age) => {
     const { deps, exchange } = setup()

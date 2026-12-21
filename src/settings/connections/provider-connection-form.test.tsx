@@ -30,6 +30,7 @@ import { ProviderConnectionForm } from './provider-connection-form'
 const authorization = {
   authorize: mock(async () => {}),
   cancel: mock(() => {}),
+  returnedOtariUrl: undefined,
   isPending: false,
   error: null,
   manual: null,
@@ -320,6 +321,44 @@ describe('provider connection form', () => {
     expect(authorization.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ provider: 'otari', url: 'https://eu.api.otari.ai/api/v1' }),
     )
+  })
+
+  it('retries a returned EU authorization in the EU region', () => {
+    renderWithReactivity(
+      <ProviderConnectionForm
+        provider="otari"
+        authorization={{ ...authorization, returnedOtariUrl: 'https://eu.api.otari.ai/api/v1' }}
+        onSaved={onSaved}
+        onCancel={onCancel}
+      />,
+    )
+    expect(screen.getByRole('combobox', { name: 'Data region' })).toHaveTextContent('European Union')
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Otari' }))
+    expect(authorization.authorize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: 'otari', url: 'https://eu.api.otari.ai/api/v1' }),
+    )
+  })
+
+  it('reconnects a saved EU connection through the region picker, not as a custom server', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'otari',
+      name: 'Otari',
+      url: 'https://eu.api.otari.ai/api/v1',
+      authMethod: 'oauth',
+      credentials: { access_token: 'private-token' },
+    })
+    await disconnectProviderConnection(getDb(), id)
+    renderWithReactivity(
+      <ProviderConnectionForm
+        provider="otari"
+        connection={(await getProviderConnection(getDb(), id))!}
+        authorization={authorization}
+        onSaved={onSaved}
+        onCancel={onCancel}
+      />,
+    )
+    expect(screen.getByRole('combobox', { name: 'Data region' })).toHaveTextContent('European Union')
+    expect(screen.queryByLabelText('Server URL')).toBeNull()
   })
 
   it.each(['otari', 'tinfoil', 'openrouter'] as const)(

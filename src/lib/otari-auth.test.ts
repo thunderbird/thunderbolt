@@ -90,6 +90,7 @@ describe('Otari authorization boundary', () => {
     expect(isHostedOtariOrigin(otariRegionOrigins.us)).toBe(true)
     expect(isHostedOtariOrigin(otariRegionOrigins.eu)).toBe(true)
     expect(isHostedOtariOrigin('https://otari.example')).toBe(false)
+    expect(isHostedOtariOrigin('https://api.otari.ai')).toBe(true)
   })
   test('accepts secure origins and loopback development', () => {
     expect(normalizeOtariOrigin('https://otari.example/')).toBe('https://otari.example')
@@ -208,6 +209,18 @@ describe('Otari native authorization', () => {
     )
     expect(harness.unlisten).toHaveBeenCalledTimes(1)
     expect(harness.stop).toHaveBeenCalledWith('nonce')
+  })
+
+  test('treats the US API host typed as a custom URL as hosted Otari', async () => {
+    const harness = nativeAuthorization('code=one-use-code&state=loopback.17421.nonce')
+    const transport = spyOn(globalThis, 'fetch')
+    await expect(
+      connectOtari('https://api.otari.ai', new AbortController().signal, harness.dependencies),
+    ).rejects.toThrow('Could not connect to Otari')
+    expect(new URL(harness.state.authorizationUrl).searchParams.get('redirect_uri')).toBe(
+      'https://app.thunderbolt.io/oauth/callback',
+    )
+    expect(transport).not.toHaveBeenCalled()
   })
 
   test('keeps the plain loopback redirect for a self-hosted gateway', async () => {

@@ -23,6 +23,7 @@ import { getProviderDefinition, type ProviderDefinition } from '@/providers/regi
 import type { ProviderAuthMethod, ProviderConnection, ProviderType, OAuthProviderType } from '@/providers/types'
 import type { useProviderAuthorization } from '@/providers/use-provider-authorization'
 import type { ConnectionProviderId } from '@/providers/catalog'
+import { getOtariAuthorizationOrigin, isHostedOtariOrigin } from '@/lib/otari-auth'
 
 type FormState = { name: string; authMethod: ProviderAuthMethod; url: string; apiKey: string; customUrl: boolean }
 type FormAction = { [Key in keyof FormState]: { field: Key; value: FormState[Key] } }[keyof FormState]
@@ -34,6 +35,10 @@ type ProviderConnectionFieldsSource = {
   authMethod?: ProviderAuthMethod | null
 }
 
+/** Whether a URL is the user's own server rather than one the form offers: either otari.ai region counts as offered. */
+const isCustomProviderUrl = (definition: ProviderDefinition<ConnectionProviderId>, url: string): boolean =>
+  definition.id === 'otari' ? !isHostedOtariOrigin(getOtariAuthorizationOrigin(url)) : url !== definition.defaultUrl
+
 /**
  * The provider form's field state and its validity, with no save: the caller owns where the
  * connection is stored. A new key is required unless the key is optional (`custom` by default), the
@@ -44,12 +49,15 @@ export const useProviderConnectionFields = ({
   definition,
   connection,
   initialAuthMethod,
+  initialUrl,
   mode = 'connect',
   keyOptional = definition.id === 'custom',
 }: {
   definition: ProviderDefinition<ConnectionProviderId>
   connection?: ProviderConnectionFieldsSource
   initialAuthMethod?: ProviderAuthMethod
+  /** A new connection's starting URL, when the form reopens after an authorization redirect. */
+  initialUrl?: string
   mode?: 'connect' | 'edit'
   /** Whether a save may go without a key, a URL change included: a provider whose key is optional. */
   keyOptional?: boolean
@@ -63,9 +71,9 @@ export const useProviderConnectionFields = ({
         opened?.authMethod ??
         initialAuthMethod ??
         (definition.oauth && (definition.id !== 'openai' || canConnectChatGPT()) ? 'oauth' : 'api_key'),
-      url: opened?.url ?? definition.defaultUrl ?? '',
+      url: opened?.url ?? initialUrl ?? definition.defaultUrl ?? '',
       apiKey: '',
-      customUrl: Boolean(opened?.url && opened.url !== definition.defaultUrl),
+      customUrl: Boolean(opened?.url && isCustomProviderUrl(definition, opened.url)),
     },
   )
   const editing = mode === 'edit'
@@ -113,7 +121,13 @@ export const useProviderConnectionForm = ({
   const definition = getProviderDefinition(provider)
   const pending = useRef<ReturnType<typeof createIdentityController> | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
-  const state = useProviderConnectionFields({ definition, connection, initialAuthMethod, mode })
+  const state = useProviderConnectionFields({
+    definition,
+    connection,
+    initialAuthMethod,
+    initialUrl: provider === 'otari' ? authorization.returnedOtariUrl : undefined,
+    mode,
+  })
   const { editing, credentialsChanged } = state
   const mutation = useMutation({
     mutationFn: async (controller: ReturnType<typeof createIdentityController>) => {

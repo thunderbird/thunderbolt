@@ -103,8 +103,9 @@ INTERACTIVE COMMANDS
                (also runs automatically when the context is nearly full)
   /resume [--all]
                continue an earlier chat from this folder (--all: every chat)
-  /sync on|status
-               approve this CLI as an encrypted device, or show where it stands
+  /sync on|off|status
+               sync chats with your account, stop syncing, or show where it stands
+               (no argument opens a menu)
   Shift+Tab    cycle ask → accept-edits → read-only → yolo (TUI only)
 
 BRIDGE OPTIONS (acp / mcp)

@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -26,11 +26,13 @@ import {
 } from '../../../shared/sync/crypto/primitives.ts'
 import { cliDeviceMetadata, ensureRegisteredSession } from '../auth/account-client.ts'
 import { loadAuthConfig, resolveAccountCredential, storeAuthConfig } from '../auth/token-store.ts'
-import { authConfigPath, keyStorePath } from '../paths.ts'
+import { authConfigPath, databaseDir, keyStorePath, syncLockPath } from '../paths.ts'
 import type { AccountFetch } from '../provider-runtime/types.ts'
 import { createDeviceKeys } from './device-keys.ts'
-import { forgetRevokedDevice } from './revocation.ts'
-import { runSyncCommand, type SyncDependencies } from './enrol.ts'
+import type { StartOutcome } from './engine.ts'
+import { forgetRevokedDevice, setLiveSession } from './revocation.ts'
+import { runSyncCommand, type SyncDependencies, type SyncHandle } from './enrol.ts'
+import { loadSyncState, storeSyncState } from './sync-state.ts'
 
 const backendUrl = 'https://api.test/v1'
 const userId = 'user-1'
@@ -240,10 +242,14 @@ type RunOptions = {
   readonly onSleep?: (count: number, clock: { advance: (ms: number) => void }) => Promise<void> | void
   readonly signal?: AbortSignal
   readonly environment?: Readonly<Record<string, string | undefined>>
+  /** The picker's answer for a bare `/sync`. */
+  readonly choice?: string | null
+  readonly sync?: SyncHandle
 }
 
 const run = async (args: string | undefined, backend: Backend, options: RunOptions = {}) => {
   const written: string[] = []
+  const picked: { title: string; ids: string[] }[] = []
   let sleeps = 0
   let now = 1_000_000
   const clock = {
@@ -264,8 +270,15 @@ const run = async (args: string | undefined, backend: Backend, options: RunOptio
       await options.onSleep?.(sleeps, clock)
     },
   }
-  const outcome = await runSyncCommand(args, { write: (text) => written.push(text) }, options.signal, deps)
-  return { outcome, output: written.join('') }
+  const io = {
+    write: (text: string) => written.push(text),
+    choose: async (title: string, items: readonly { id: string }[]) => {
+      picked.push({ title, ids: items.map((item) => item.id) })
+      return options.choice ?? null
+    },
+  }
+  const outcome = await runSyncCommand(args, io, options.signal, deps, options.sync)
+  return { outcome, output: written.join(''), picked }
 }
 
 const keys = () => createDeviceKeys().keys
@@ -455,9 +468,15 @@ describe('/sync on', () => {
     }
     const controller = new AbortController()
 
-    const { output } = await run('on', { ...backend, fetchFn }, { signal: controller.signal, onSleep: () => controller.abort() })
+    const { output } = await run(
+      'on',
+      { ...backend, fetchFn },
+      { signal: controller.signal, onSleep: () => controller.abort() },
+    )
 
-    expect(output).toContain('Approval request cancelled. (the server could not be told; the request will expire on its own)')
+    expect(output).toContain(
+      'Approval request cancelled. (the server could not be told; the request will expire on its own)',
+    )
   })
 
   it('cancels the pending request and raises on an answer it cannot read', async () => {
@@ -505,12 +524,195 @@ describe('/sync on', () => {
     expect(output).toBe('Encrypted sync needs a web login (THUNDERBOLT_TOKEN cannot approve a device). Run /login.\n')
   })
 
-  it('prints the usage for anything but on or status', async () => {
+  it('prints the usage for anything but on, off or status', async () => {
     const backend = createFakeBackend({ account: await createAccount() })
 
-    expect((await run(undefined, backend)).output).toBe('Usage: /sync on|status\n')
-    expect((await run('off', backend)).output).toBe('Usage: /sync on|status\n')
+    expect((await run('start', backend)).output).toBe('Usage: /sync on|off|status\n')
     expect(backend.state.requests).toHaveLength(0)
+  })
+})
+
+/** A sync handle that records its calls; `start` answers with the given outcome. */
+const createFakeSync = (outcome: StartOutcome = 'started') => {
+  const calls: string[] = []
+  const sync: SyncHandle = {
+    codecHooks: { dropCachedPrimary: () => {}, invalidateAdoptedKeyring: () => {}, invalidateKeyringCache: () => {} },
+    start: async (_session, id) => {
+      calls.push(`start:${id}`)
+      return outcome
+    },
+    stop: async () => {
+      calls.push('stop')
+    },
+    status: async () => ({ state: 'connected', lockedByOtherSession: false, lastSyncedAt: null, pendingUploads: 3 }),
+  }
+  return { sync, calls }
+}
+
+describe('/sync picker', () => {
+  it('offers on, off and status for a bare /sync and runs the choice', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    const { sync, calls } = createFakeSync()
+
+    const { output, picked } = await run(undefined, backend, { choice: 'off', sync })
+
+    expect(picked).toEqual([{ title: 'Sync', ids: ['on', 'off', 'status'] }])
+    expect(calls).toEqual(['stop'])
+    expect(output).toContain('Sync is off.')
+  })
+
+  it('refuses to turn sync off while another live session holds the sync lock', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    const { sync, calls } = createFakeSync()
+    await storeSyncState({ enabled: true, userId })
+    await mkdir(databaseDir(), { recursive: true })
+    await writeFile(syncLockPath(), `${process.ppid}\n`)
+
+    const { output } = await run('off', backend, { sync })
+
+    expect(output).toContain(`(pid ${process.ppid}) is syncing. Quit it first, then run /sync off again.`)
+    expect(calls).toEqual([])
+    expect(await loadSyncState()).toEqual({ enabled: true, userId })
+  })
+
+  it('does nothing when the picker is dismissed', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+
+    const { output } = await run(undefined, backend, { choice: null })
+
+    expect(output).toBe('')
+    expect(backend.state.requests).toHaveLength(0)
+  })
+
+  it('does not open the picker for a typed argument', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+
+    const { picked } = await run('off', backend)
+
+    expect(picked).toEqual([])
+  })
+})
+
+describe('/sync on starting the engine', () => {
+  it('records that sync is on and starts it as this account', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    const { sync, calls } = createFakeSync()
+
+    const { output } = await run('on', backend, { onSleep: approveAfterChallenge(backend), sync })
+
+    expect(calls).toEqual([`start:${userId}`])
+    expect(output).toContain('Sync is on.')
+    expect(await loadSyncState()).toEqual({ enabled: true, userId })
+  })
+
+  it('records and starts on the already-approved path too', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    await run('on', backend, { onSleep: approveAfterChallenge(backend) })
+    await storeSyncState({ enabled: false, userId })
+    const { sync, calls } = createFakeSync()
+
+    await run('on', backend, { sync })
+
+    expect(calls).toEqual([`start:${userId}`])
+    expect(await loadSyncState()).toEqual({ enabled: true, userId })
+  })
+
+  it('says another session is syncing when the lock is held', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    const { sync } = createFakeSync('locked')
+
+    const { output } = await run('on', backend, { onSleep: approveAfterChallenge(backend), sync })
+
+    expect(output).toContain('another Thunderbolt session on this computer is syncing')
+  })
+
+  it('refuses when the local data belongs to another account and starts nothing', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    await storeSyncState({ enabled: true, userId: 'someone-else' })
+    const { sync, calls } = createFakeSync()
+
+    const { output } = await run('on', backend, { sync })
+
+    expect(output).toContain(
+      "This computer's Thunderbolt data belongs to another account. Run /logout and choose Delete data first.",
+    )
+    expect(calls).toEqual([])
+    expect(await keys().getAK()).toBeNull()
+    expect(await loadSyncState()).toEqual({ enabled: true, userId: 'someone-else' })
+  })
+
+  it('does not record sync as on when approval fails', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    const { sync, calls } = createFakeSync()
+
+    await run('on', backend, {
+      onSleep: () => {
+        backend.state.envelope = 'denied'
+      },
+      sync,
+    })
+
+    expect(calls).toEqual([])
+    expect(await loadSyncState()).toBeNull()
+  })
+})
+
+describe('/sync off', () => {
+  it('stops syncing and records it without needing a login', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    await storeSyncState({ enabled: true, userId })
+    const { sync, calls } = createFakeSync()
+
+    const { output } = await run('off', backend, { sync })
+
+    expect(calls).toEqual(['stop'])
+    expect(await loadSyncState()).toEqual({ enabled: false, userId })
+    expect(output).toContain('Sync is off.')
+    expect(backend.state.requests).toHaveLength(0)
+  })
+
+  it('writes no state when sync was never on', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+
+    await run('off', backend)
+
+    expect(await loadSyncState()).toBeNull()
+  })
+})
+
+describe('/sync status connection lines', () => {
+  it('adds the connection, last sync and upload queue when sync is on', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    await run('on', backend, { onSleep: approveAfterChallenge(backend) })
+    await storeSyncState({ enabled: false, userId })
+    const { sync } = createFakeSync()
+
+    const { output } = await run('status', backend, { sync })
+
+    expect(output).toContain('Sync: approved.')
+    expect(output).toContain('Syncing: off.')
+    await storeSyncState({ enabled: true, userId })
+    const again = (await run('status', backend, { sync })).output
+    expect(again).toContain('Syncing: connected.')
+    expect(again).toContain('Last synced: never')
+    expect(again).toContain('Waiting to upload: 3')
+  })
+
+  it('does not turn sync on when status completes an approval', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    await run('on', backend, {
+      onSleep: () => {
+        throw new Error('stop')
+      },
+    }).catch(() => {})
+    await backend.approve()
+    const { sync, calls } = createFakeSync()
+
+    const { output } = await run('status', backend, { sync })
+
+    expect(output).toContain('Sync: approved. Run /sync on to start syncing.')
+    expect(calls).toEqual([])
+    expect(await loadSyncState()).toBeNull()
   })
 })
 
@@ -525,7 +727,7 @@ describe('revocation', () => {
     })
 
     expect(output).toContain(
-      'This CLI was removed from your Thunderbolt account. Its keys and sign-in were deleted. Run /login to sign in again.',
+      'This CLI was removed from your Thunderbolt account. Its keys, sign-in and synced data were deleted. Run /login to sign in again.',
     )
     expect(existsSync(keyStorePath())).toBe(false)
     expect(await loadAuthConfig()).toBeNull()
@@ -544,6 +746,23 @@ describe('revocation', () => {
     expect(output).toContain('This CLI was removed from your Thunderbolt account.')
     expect(existsSync(keyStorePath())).toBe(false)
     expect(await loadAuthConfig()).toBeNull()
+  })
+
+  it('stays quiet about the revocation when a live session prints it as it ends', async () => {
+    const backend = createFakeBackend({ account: await createAccount() })
+    setLiveSession({ stopSync: async () => {}, release: async () => {}, leave: () => {} })
+    try {
+      const { output } = await run('on', backend, {
+        onSleep: () => {
+          backend.state.envelope = 'revoked'
+        },
+      })
+
+      expect(output).not.toContain('This CLI was removed')
+      expect(await loadAuthConfig()).toBeNull()
+    } finally {
+      setLiveSession(null)
+    }
   })
 
   it('leaves a newer login alone when a stale process wipes an older device id', async () => {
@@ -624,7 +843,7 @@ describe('/sync status', () => {
 
     const { output } = await run('status', backend)
 
-    expect(output).toBe('Sync: approved.\n')
+    expect(output).toBe('Sync: approved. Run /sync on to start syncing.\n')
     expect(await keys().getAK()).not.toBeNull()
   })
 

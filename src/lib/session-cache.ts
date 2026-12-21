@@ -88,11 +88,7 @@ const rememberTokenAccount = (data: CachedSessionData | null) => {
  * that clear. Only the token it was cached for gets it back, so another account never shows.
  */
 export const getStoredTokenAccount = (): CachedSessionData['user'] => {
-  const cached = getCachedSession()
-  rememberTokenAccount(cached)
-  if (cached?.user) {
-    return cached.user
-  }
+  rememberTokenAccount(getCachedSession())
   const bearer = getAuthToken()
   return bearer && tokenAccount?.bearer === bearer ? tokenAccount.user : undefined
 }

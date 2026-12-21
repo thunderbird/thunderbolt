@@ -352,7 +352,10 @@ describe('checkSessionOnBoot', () => {
 
   it('names the account it read before the request, even if the cache is cleared meanwhile', async () => {
     setAuthToken('dead-token')
-    setCachedSession({ user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false } })
+    setCachedSession({
+      user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+      session: { token: 'dead-token' },
+    })
 
     await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
 
@@ -362,7 +365,10 @@ describe('checkSessionOnBoot', () => {
 
   it('leaves no note for an anonymous session', async () => {
     setAuthToken('dead-token')
-    setCachedSession({ user: { id: 'anon-1', email: 'anon@example.com', isAnonymous: true } })
+    setCachedSession({
+      user: { id: 'anon-1', email: 'anon@example.com', isAnonymous: true },
+      session: { token: 'dead-token' },
+    })
 
     await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
 

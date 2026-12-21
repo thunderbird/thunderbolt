@@ -175,7 +175,10 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
 
     it('records that the session ended, naming the cached account', () => {
       setAuthToken(authToken)
-      setCachedSession({ user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false } })
+      setCachedSession({
+        user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+        session: { token: authToken },
+      })
       renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
         wrapper: createQueryTestWrapper(),
       })
@@ -203,6 +206,21 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       })
 
       expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    })
+
+    it('never names the account a cache still held for the previous token', () => {
+      setAuthToken('older-token')
+      setCachedSession({ user: { id: 'user-a', email: 'a@example.com' }, session: { token: 'older-token' } })
+      setAuthToken(authToken)
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper(),
+      })
+
+      act(() => {
+        dispatchCredentialsInvalid('session_expired')
+      })
+
+      expect(getSessionEnded()).toEqual({ reason: 'session_expired' })
     })
 
     it('never names the account an older token was cached for', () => {
@@ -266,7 +284,10 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
 
     it('records no ended session for an anonymous session', () => {
       setAuthToken(authToken)
-      setCachedSession({ user: { id: 'anon', email: 'x@anonymous.placeholder.invalid', isAnonymous: true } })
+      setCachedSession({
+        user: { id: 'anon', email: 'x@anonymous.placeholder.invalid', isAnonymous: true },
+        session: { token: authToken },
+      })
       renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
         wrapper: createQueryTestWrapper(),
       })

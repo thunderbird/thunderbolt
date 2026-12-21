@@ -2,18 +2,51 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { createDesktopRelayState, getDesktopRelayUrl, handleDesktopOAuthRelay } from './desktop-oauth-relay'
+import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createDesktopRelayState } from './desktop-oauth-relay'
 
-describe('desktop OAuth relay', () => {
+const indexHtml = readFileSync(join(import.meta.dir, '..', '..', 'index.html'), 'utf8')
+const scripts = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body)
+const relayScript = scripts.find((body) => body.includes('loopback'))!
+
+/** Runs the index.html relay script against a page URL and reports where it sent the browser. */
+const runRelay = (
+  pageUrl: string,
+  { tauri = false } = {},
+): { target: string | null; calls: number; flagged: boolean } => {
+  const url = new URL(pageUrl)
+  const replaced: string[] = []
+  const dataset: Record<string, string> = {}
+  const location = { pathname: url.pathname, search: url.search, replace: (to: string) => replaced.push(to) }
+  // Runs the shipped inline script as written, with the page globals swapped for fakes.
+  new Function('window', 'location', 'document', relayScript)({ isTauri: tauri }, location, {
+    documentElement: { dataset },
+  })
+  return { target: replaced[0] ?? null, calls: replaced.length, flagged: dataset.oauthRelay === 'true' }
+}
+
+const callback = (search: string) => `https://app.thunderbolt.io/oauth/callback${search}`
+
+describe('index.html desktop OAuth relay', () => {
+  it('is the first script on the page, so it runs before any module or storage access', () => {
+    expect(scripts[0]).toBe(relayScript)
+    expect(indexHtml.indexOf(relayScript)).toBeLessThan(indexHtml.indexOf('<link'))
+  })
+
   it.each([17421, 17422, 17423])('forwards a callback for port %d with its query unchanged', (port) => {
     const search = `?code=abc&state=${createDesktopRelayState(port, 'n0-nce_x')}&iss=https%3A%2F%2Fapi.example`
-    expect(getDesktopRelayUrl(search)).toBe(`http://localhost:${port}/${search}`)
+    expect(runRelay(callback(search))).toEqual({
+      target: `http://localhost:${port}/${search}`,
+      calls: 1,
+      flagged: true,
+    })
   })
 
   it('forwards provider errors, including their description', () => {
     const search = '?error=access_denied&error_description=User+denied&state=loopback.17421.nonce'
-    expect(getDesktopRelayUrl(search)).toBe(`http://localhost:17421/${search}`)
+    expect(runRelay(callback(search)).target).toBe(`http://localhost:17421/${search}`)
   })
 
   it.each([
@@ -29,51 +62,11 @@ describe('desktop OAuth relay', () => {
     ['a nonce with URL characters', '?code=abc&state=loopback.17421.x%2F%40evil.example'],
     ['a duplicated state', '?code=abc&state=loopback.17421.a&state=loopback.17422.b'],
   ])('leaves a callback with %s to the app', (_, search) => {
-    expect(getDesktopRelayUrl(search)).toBeNull()
-  })
-})
-
-describe('desktop OAuth relay at boot', () => {
-  const originalLocation = window.location
-  const replace = mock((_url: string) => {})
-  const visit = (pathname: string, search: string) => {
-    replace.mockClear()
-    Object.defineProperty(window, 'location', {
-      value: { ...originalLocation, pathname, search, replace },
-      writable: true,
-      configurable: true,
-    })
-  }
-
-  afterEach(() => {
-    Object.defineProperty(window, 'location', { value: originalLocation, writable: true, configurable: true })
+    expect(runRelay(callback(search))).toEqual({ target: null, calls: 0, flagged: false })
   })
 
-  it('leaves for the loopback listener without touching browser storage', () => {
-    const storage = Object.getOwnPropertyDescriptor(window, 'localStorage')
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      get: () => {
-        throw new DOMException('Storage is disabled', 'SecurityError')
-      },
-    })
-    try {
-      visit('/oauth/callback', '?code=abc&state=loopback.17421.nonce')
-      expect(handleDesktopOAuthRelay()).toBe(true)
-      expect(replace).toHaveBeenCalledWith('http://localhost:17421/?code=abc&state=loopback.17421.nonce')
-    } finally {
-      if (storage) {
-        Object.defineProperty(window, 'localStorage', storage)
-      }
-    }
-  })
-
-  it.each([
-    ['another callback on the same route', '/oauth/callback', '?code=abc&state=mcp-nonce'],
-    ['a relay state on another route', '/oauth/tinfoil', '?code=abc&state=loopback.17421.nonce'],
-  ])('lets the app handle %s', (_, pathname, search) => {
-    visit(pathname, search)
-    expect(handleDesktopOAuthRelay()).toBe(false)
-    expect(replace).not.toHaveBeenCalled()
+  it('leaves a relay state on another route, and every page inside the native app, to the app', () => {
+    expect(runRelay('https://app.thunderbolt.io/oauth/tinfoil?code=abc&state=loopback.17421.nonce').calls).toBe(0)
+    expect(runRelay(callback('?code=abc&state=loopback.17421.nonce'), { tauri: true }).calls).toBe(0)
   })
 })

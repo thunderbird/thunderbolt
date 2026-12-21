@@ -84,27 +84,27 @@ Some providers print the redirect host on their consent page, so a plain loopbac
 "redirect to localhost:17421", and the official Otari server rejects loopback redirects. With the
 hosted Tinfoil client and both official Otari regions, the desktop app instead sends
 `https://app.thunderbolt.io/oauth/callback` as its redirect and still waits on the loopback
-listener. The authorization `state` is `loopback.<port>.<nonce>`. When the web app loads at
-`/oauth/callback` with that prefix, the entry script ([`index.tsx`](../../../src/index.tsx)) replaces
-the page with `http://localhost:<port>/` plus the query exactly as received, so `code`, `state`,
-`iss` and `error` reach the listener as a direct redirect would deliver them. This runs before
-storage, analytics and React start: a browser that blocks IndexedDB can still finish desktop
-sign-in, and the analytics SDK never sees the code. The token exchange sends the same hosted
-`redirect_uri`.
+listener. The authorization `state` is `loopback.<port>.<nonce>`
+([`createDesktopRelayState`](../../../src/lib/desktop-oauth-relay.ts)). The first script in
+[`index.html`](../../../index.html) checks for that state at `/oauth/callback` and replaces the page
+with `http://localhost:<port>/` plus the query exactly as received, so `code`, `state`, `iss` and
+`error` reach the listener as a direct redirect would deliver them. It runs before any module
+loads, so a browser that blocks storage can still finish desktop sign-in, and the analytics SDK
+never sees the code. The token exchange sends the same hosted `redirect_uri`.
 
-[`getDesktopRelayUrl`](../../../src/lib/desktop-oauth-relay.ts) only targets `localhost` on ports
-17421–17423 and needs exactly one `state` in that form. Anything else boots the app and reaches
-the callback route as before. The random states used by other flows are UUIDs or base64url,
-which never contain a dot, so they cannot match. A crafted link can at most send a code to the
-user's own listener, which rejects it because the nonce differs, and PKCE keeps a stolen code
-useless. Nothing on the relay path logs the URL.
+The script only targets `localhost` on ports 17421–17423 and needs exactly one `state` in that
+form. Anything else boots the app and reaches the callback route as before, and the script does
+nothing inside the native app. The random states used by other flows are UUIDs or base64url, which
+never contain a dot, so they cannot match. A crafted link can at most send a code to the user's own
+listener, which rejects it because the nonce differs, and PKCE keeps a stolen code useless. Nothing
+on the relay path logs the URL.
 
 A build that sets `VITE_TINFOIL_CLIENT_ID`, and a custom Otari URL, keep the plain loopback
 redirect, because only the hosted app serves the relay. Otari still checks `iss` against the
-region's API host, which the relay passes through. The macOS app's entitlements claim `webcredentials` only. Adding
-`applinks:app.thunderbolt.io` there would make macOS open the app instead of the relay page. The
-web app deploys from every `main` commit, so the relay is live before a desktop release depends on
-it.
+region's API host, which the relay passes through. The macOS app's entitlements claim
+`webcredentials` only. Adding `applinks:app.thunderbolt.io` there would make macOS open the app
+instead of the relay page. The web app deploys from every `main` commit, so the relay is live before
+a desktop release depends on it.
 
 ### Tinfoil sign-in on mobile
 

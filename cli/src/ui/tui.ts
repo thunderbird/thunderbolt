@@ -74,7 +74,7 @@ import {
 } from './render.ts'
 import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
-import { runSyncCommand } from '../sync/enrol.ts'
+import { runSyncCommand, type SyncHandle } from '../sync/enrol.ts'
 import type { ResumeHandler } from './resume-picker.ts'
 import {
   amber,
@@ -593,7 +593,13 @@ export const runTuiRepl = async (
     readonly connect: (
       io: ProviderManagerIO,
       signal: AbortSignal,
-    ) => Promise<{ readonly harness: HarnessRuntime; readonly model: string; readonly resume?: ResumeHandler }>
+      requestExit: () => void,
+    ) => Promise<{
+      readonly harness: HarnessRuntime
+      readonly model: string
+      readonly resume?: ResumeHandler
+      readonly sync?: SyncHandle
+    }>
     readonly initialPermissionMode: PermissionMode
     readonly fullscreen: boolean
     readonly thinking: ThinkingLevel
@@ -744,7 +750,7 @@ export const runTuiRepl = async (
   tui.start()
   tui.requestRender(true)
   try {
-    const connected = await options.connect(managerIO, connectController.signal)
+    const connected = await options.connect(managerIO, connectController.signal, requestExit)
     harness = connected.harness
     if (connectController.signal.aborted) throw providerSetupCancellation()
     currentModel = connected.model
@@ -785,7 +791,7 @@ export const runTuiRepl = async (
           managerIO.write('Chat history is unavailable.\n')
           return { kind: 'handled' }
         },
-        sync: (args) => runSyncCommand(args, managerIO, activeController?.signal),
+        sync: (args) => runSyncCommand(args, managerIO, activeController?.signal, undefined, connected.sync),
       },
     )
     const selectedModel = modelPresentation(runtime, currentModel)

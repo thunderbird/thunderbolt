@@ -3,10 +3,16 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { LocalDatabase } from '../db/open.ts'
+import { forgetRevokedDevice, revokedMessage } from '../sync/revocation.ts'
+import type { SyncSession } from '../sync/session.ts'
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { storeAuthConfig } from '../auth/token-store.ts'
 import { PassThrough } from 'node:stream'
 import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { bundledManagedCatalog } from '../provider-runtime/catalog.ts'
@@ -258,13 +264,26 @@ const repl = (overrides: Partial<CommandSyntaxRunConfig> = {}): CommandSyntaxRun
     ...overrides,
   }) as CommandSyntaxRunConfig
 
+const idleSyncStatus = { state: 'stopped', lockedByOtherSession: false, lastSyncedAt: null, pendingUploads: 0 } as const
+
+/** A sync session that does nothing, so a test that is not about sync never touches `sync.json` or the network. */
+const idleSyncSession = (overrides: Partial<SyncSession> = {}): SyncSession => ({
+  codecHooks: { dropCachedPrimary: () => {}, invalidateAdoptedKeyring: () => {}, invalidateKeyringCache: () => {} },
+  start: async () => 'started',
+  stop: async () => {},
+  status: async () => idleSyncStatus,
+  autoStart: async () => {},
+  ...overrides,
+})
+
 const makeRunner = (overrides: Partial<RunAgentDependencies> = {}) =>
   createRunAgent({
     createTerminalIO: () => terminalIO().terminal,
     createHarnessRuntime: async () => harnessRuntime(),
     openLocalDatabase: async () => ({ db: {}, close: async () => {} }) as unknown as LocalDatabase,
+    createSyncSession: () => idleSyncSession(),
     runTuiRepl: async (_runtime, options) => {
-      await options.connect(managerIO(), new AbortController().signal)
+      await options.connect(managerIO(), new AbortController().signal, () => {})
     },
     runProviderManager,
     attachRenderer: () => {},
@@ -600,7 +619,7 @@ describe('runAgent orchestration', () => {
     const runner = makeRunner({
       runTuiRepl: async (_runtime, options) => {
         tuiCalls.push(options)
-        await options.connect(managerIO(), new AbortController().signal)
+        await options.connect(managerIO(), new AbortController().signal, () => {})
       },
       terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
     })
@@ -623,7 +642,7 @@ describe('runAgent orchestration', () => {
           },
         }) as unknown as LocalDatabase,
       runTuiRepl: async (_runtime, options) => {
-        await options.connect(managerIO(), new AbortController().signal)
+        await options.connect(managerIO(), new AbortController().signal, () => {})
         options.onDeleteLocalData?.()
       },
       removeLocalData: async () => {
@@ -644,7 +663,7 @@ describe('runAgent orchestration', () => {
     const events: string[] = []
     const runner = makeRunner({
       runTuiRepl: async (_runtime, options) => {
-        await options.connect(managerIO(), new AbortController().signal)
+        await options.connect(managerIO(), new AbortController().signal, () => {})
       },
       removeLocalData: async () => {
         events.push('removed')
@@ -720,7 +739,7 @@ describe('runAgent orchestration', () => {
           },
         }),
       runTuiRepl: async (_runtime, options) => {
-        await options.connect(managerIO(), new AbortController().signal)
+        await options.connect(managerIO(), new AbortController().signal, () => {})
         throw cancellation
       },
       terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
@@ -767,6 +786,125 @@ describe('runAgent orchestration', () => {
         throw new Error('a one-shot run must not open the database')
       },
     })(oneshot(), state.runtime)
+  })
+
+  test('starts the sync session at launch and stops it before the database closes', async () => {
+    const events: string[] = []
+    const state = runtime({ initial: snapshot('thunderbolt') })
+
+    await makeRunner({
+      createTerminalIO: () => terminalIO(['exit']).terminal,
+      openLocalDatabase: async () =>
+        ({
+          db: {},
+          powerSync: {},
+          close: async () => void events.push('db-closed'),
+        }) as unknown as LocalDatabase,
+      createSyncSession: () =>
+        idleSyncSession({
+          autoStart: async () => void events.push('auto-start'),
+          stop: async () => void events.push('sync-stopped'),
+        }),
+    })(repl({ noTui: true }), state.runtime)
+
+    expect(events).toEqual(['auto-start', 'sync-stopped', 'db-closed'])
+  })
+
+  test('does not create a sync session when the database could not open', async () => {
+    let created = 0
+    const state = runtime({ initial: snapshot('thunderbolt') })
+
+    await makeRunner({
+      createTerminalIO: () => terminalIO(['exit']).terminal,
+      openLocalDatabase: async () => {
+        throw new Error('no sqlite')
+      },
+      createSyncSession: () => {
+        created += 1
+        return idleSyncSession()
+      },
+    })(repl({ noTui: true }), state.runtime)
+
+    expect(created).toBe(0)
+  })
+
+  test('a revoked-device reset ends a plain session and says what happened', async () => {
+    const deviceId = 'cli-00000000-0000-4000-8000-000000000001'
+    const home = await mkdtemp(join(tmpdir(), 'tb-run-revoked-'))
+    const previousHome = process.env.THUNDERBOLT_HOME
+    process.env.THUNDERBOLT_HOME = home
+    try {
+      await storeAuthConfig({
+        version: 2,
+        backendUrl: 'https://api.test/v1',
+        deviceId,
+        userCacheSecret: '00'.repeat(32),
+        registration: 'registered',
+        bearer: 'signed.jwt',
+      })
+      const events: string[] = []
+      const output: string[] = []
+      const idle = Promise.withResolvers<null>()
+      const state = runtime({ initial: snapshot('thunderbolt') })
+
+      await makeRunner({
+        createTerminalIO: () => ({
+          ...terminalIO().terminal,
+          readLine: () => idle.promise,
+          close: () => idle.resolve(null),
+        }),
+        openLocalDatabase: async () =>
+          ({ db: {}, powerSync: {}, close: async () => void events.push('db-closed') }) as unknown as LocalDatabase,
+        createSyncSession: () => idleSyncSession({ autoStart: () => forgetRevokedDevice(deviceId) }),
+        writeOut: (text) => output.push(text),
+      })(repl({ noTui: true }), state.runtime)
+
+      expect(events).toEqual(['db-closed'])
+      expect(output).toEqual([`${revokedMessage}\n`])
+    } finally {
+      if (previousHome === undefined) delete process.env.THUNDERBOLT_HOME
+      else process.env.THUNDERBOLT_HOME = previousHome
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
+  test('a revoked-device reset asks the TUI to exit and says what happened', async () => {
+    const deviceId = 'cli-00000000-0000-4000-8000-000000000001'
+    const home = await mkdtemp(join(tmpdir(), 'tb-run-revoked-tui-'))
+    const previousHome = process.env.THUNDERBOLT_HOME
+    process.env.THUNDERBOLT_HOME = home
+    try {
+      await storeAuthConfig({
+        version: 2,
+        backendUrl: 'https://api.test/v1',
+        deviceId,
+        userCacheSecret: '00'.repeat(32),
+        registration: 'registered',
+        bearer: 'signed.jwt',
+      })
+      const events: string[] = []
+      const output: string[] = []
+      const exited = Promise.withResolvers<void>()
+
+      await makeRunner({
+        runTuiRepl: async (_runtime, options) => {
+          await options.connect(managerIO(), new AbortController().signal, () => exited.resolve())
+          await exited.promise
+        },
+        openLocalDatabase: async () =>
+          ({ db: {}, powerSync: {}, close: async () => void events.push('db-closed') }) as unknown as LocalDatabase,
+        createSyncSession: () => idleSyncSession({ autoStart: () => forgetRevokedDevice(deviceId) }),
+        writeOut: (text) => output.push(text),
+        terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+      })(repl(), runtime().runtime)
+
+      expect(events).toEqual(['db-closed'])
+      expect(output).toEqual([`${revokedMessage}\n`])
+    } finally {
+      if (previousHome === undefined) delete process.env.THUNDERBOLT_HOME
+      else process.env.THUNDERBOLT_HOME = previousHome
+      await rm(home, { recursive: true, force: true })
+    }
   })
 
   test('plain REPL /compact passes its instructions and reports a result or a cancellation', async () => {
@@ -999,6 +1137,7 @@ describe('runAgent orchestration', () => {
         await options.connect(
           managerIO(['thunderbolt-account', account.selectedModel.id]),
           new AbortController().signal,
+          () => {},
         )
       },
       terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
@@ -1568,7 +1707,7 @@ describe('runAgent orchestration', () => {
       const runner = makeRunner({
         createHarnessRuntime: async () => observed.harness,
         runTuiRepl: async (_runtime, options) => {
-          await options.connect(managerIO(), new AbortController().signal)
+          await options.connect(managerIO(), new AbortController().signal, () => {})
           observed.emit(toolStarted)
         },
         terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),

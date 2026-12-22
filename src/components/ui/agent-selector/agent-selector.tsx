@@ -10,11 +10,12 @@ import { cn } from '@/lib/utils'
 import type { Agent } from '@/types/acp'
 import { iconForAgent } from '@/components/agent-icon'
 import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, CircleOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 export type AgentSelectorProps = {
-  selectedAgent: Agent
+  /** `null` selects the `noDefault` item. */
+  selectedAgent: Agent | null
   agents: Agent[]
   onSelect: (agent: Agent) => void
   onAddAgent?: () => void
@@ -28,11 +29,16 @@ export type AgentSelectorProps = {
   mobileJoined?: boolean
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
+  /** Adds a first "unset" item (project defaults); selecting it calls `onSelect` instead of picking an agent. */
+  noDefault?: { label: string; onSelect: () => void }
 }
 
 type AgentItemData = {
-  agent: Agent
+  agent?: Agent
 }
+
+// Sentinel item id for "No default"; kept apart from real agent ids.
+const noDefaultItemId = 'no-default'
 
 const toMenuItem = (agent: Agent): SearchableMenuItem<AgentItemData> => {
   const Icon = iconForAgent(agent)
@@ -57,8 +63,9 @@ const renderAgentItem = (item: SearchableMenuItem<AgentItemData>, isSelected: bo
 
 /** Flatten agents into one unlabeled list. Order mirrors `composeAllAgents`:
  *  Built-in → System (the org's agents among them) → Custom — no section
- *  headers, the flavors just read as one continuous menu. */
-export const buildAgentItems = (agents: Agent[]): SearchableMenuItem<AgentItemData>[] => {
+ *  headers, the flavors just read as one continuous menu. A "No default" item
+ *  is prepended when `noDefaultLabel` is given. */
+export const buildAgentItems = (agents: Agent[], noDefaultLabel?: string): SearchableMenuItem<AgentItemData>[] => {
   const builtIn: SearchableMenuItem<AgentItemData>[] = []
   const system: SearchableMenuItem<AgentItemData>[] = []
   const custom: SearchableMenuItem<AgentItemData>[] = []
@@ -74,7 +81,17 @@ export const buildAgentItems = (agents: Agent[]): SearchableMenuItem<AgentItemDa
     }
   }
 
-  return [...builtIn, ...system, ...custom]
+  const noDefaultItem: SearchableMenuItem<AgentItemData>[] = noDefaultLabel
+    ? [
+        {
+          id: noDefaultItemId,
+          label: noDefaultLabel,
+          icon: <CircleOff className="size-3.5 text-muted-foreground" />,
+        },
+      ]
+    : []
+
+  return [...noDefaultItem, ...builtIn, ...system, ...custom]
 }
 
 export const AgentSelector = ({
@@ -87,9 +104,10 @@ export const AgentSelector = ({
   mobileJoined = false,
   side,
   align,
+  noDefault,
 }: AgentSelectorProps) => {
   const { t } = useLingui()
-  const items = useMemo(() => buildAgentItems(agents), [agents])
+  const items = useMemo(() => buildAgentItems(agents, noDefault?.label), [agents, noDefault?.label])
 
   const [open, setOpen] = useState(false)
   // Radix keeps a tooltip's open state even while its content isn't rendered, so
@@ -110,8 +128,8 @@ export const AgentSelector = ({
   // the hosted agent as the only agent on offer the menu stays as the one way
   // to switch. The chat's agent is deliberately not switched
   // for the user: that is a persisted write.
-  const soleAgentIsOther = agents.length === 1 && agents[0].id !== selectedAgent.id
-  const isLabel = !soleAgentIsOther && agents.length <= 1 && !onAddAgent
+  const soleAgentIsOther = agents.length === 1 && agents[0].id !== selectedAgent?.id
+  const isLabel = !soleAgentIsOther && agents.length <= 1 && !onAddAgent && !noDefault
   const dimmed = disabled && !isLabel
   // The tooltip is controlled, so Radix won't report a close that its `open` prop already shows.
   // Clear the request here, or a hover from this reply would reopen the hint at the next one.
@@ -120,17 +138,18 @@ export const AgentSelector = ({
   }
 
   const handleAgentChange = (_id: string, item: SearchableMenuItem<AgentItemData>) => {
+    triggerSelection()
     const agent = item.data?.agent
     if (!agent) {
+      noDefault?.onSelect()
       return
     }
-    triggerSelection()
     onSelect(agent)
   }
 
   const renderTrigger = (selected: SearchableMenuItem<AgentItemData> | undefined, isOpen: boolean) => {
     const triggerAgent = selected?.data?.agent ?? selectedAgent
-    const Icon = iconForAgent(triggerAgent)
+    const Icon = triggerAgent ? iconForAgent(triggerAgent) : CircleOff
     const triggerInner = (
       <div
         data-testid="agent-selector-trigger"
@@ -163,11 +182,11 @@ export const AgentSelector = ({
           <Icon
             className={cn(
               'max-w-none shrink-0 text-muted-foreground',
-              triggerAgent.type === 'built-in' ? 'size-4' : 'size-3.5',
+              triggerAgent?.type === 'built-in' ? 'size-4' : 'size-3.5',
             )}
           />
           <span className="min-w-0 truncate pl-2 font-medium text-muted-foreground">
-            {selected?.label ?? selectedAgent.name}
+            {selected?.label ?? selectedAgent?.name}
           </span>
           {/* Hidden on mobile: the menu opens as an animated card there, so the
               chevron affordance is redundant. */}
@@ -225,7 +244,7 @@ export const AgentSelector = ({
   return (
     <SearchableMenu
       items={items}
-      value={selectedAgent.id}
+      value={selectedAgent?.id ?? noDefaultItemId}
       onValueChange={handleAgentChange}
       searchable={agents.length > 10}
       searchPlaceholder={t`Search agents`}

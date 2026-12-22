@@ -3,3 +3,5 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export { EffortSelector } from './effort-selector'
+export { EffortControls } from './effort-controls'
+export { useEffortChoices } from './use-effort-selector-state'

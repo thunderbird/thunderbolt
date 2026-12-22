@@ -3755,6 +3755,10 @@ msgstr ""
 msgid "Default setting"
 msgstr "既定の設定"
 
+#: src/projects/project-form.tsx
+msgid "Defaults for new chats"
+msgstr ""
+
 #: admin/screens/identity-providers/expiry-field.tsx
 #~ msgid "Defaults to one year."
 #~ msgstr ""
@@ -6919,6 +6923,10 @@ msgstr ""
 
 #: admin/screens/identity-providers/scim-credential-list.tsx
 msgid "No credentials."
+msgstr ""
+
+#: src/projects/project-form.tsx
+msgid "No default"
 msgstr ""
 
 #: src/settings/devices.tsx

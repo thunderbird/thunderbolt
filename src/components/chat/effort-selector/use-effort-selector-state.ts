@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useState } from 'react'
+import type { Model } from '@/types'
 import { useQuery } from '@tanstack/react-query'
 import { useQuery as usePowerSyncQuery } from '@powersync/tanstack-react-query'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
@@ -21,6 +22,35 @@ import {
   preferredReasoningEffort,
   resolveReasoningEffort,
 } from '@shared/reasoning-effort'
+
+/** Built-in effort choices from the model's catalog; needs no chat session, so the project form shares it. */
+export const useEffortChoices = (model: Model | null, enabled: boolean) => {
+  const { t } = useLingui()
+  const catalog = useQuery({
+    queryKey: ['reasoning-capabilities', model?.provider, model?.model, model?.vendor],
+    queryFn: () => loadReasoningCapabilities(model!),
+    enabled: enabled && !!model,
+    staleTime: 300_000,
+    retry: false,
+  })
+  const capabilities = catalog.data ?? noReasoningEffort
+  const labels = {
+    none: t`Off`,
+    minimal: t`Minimal`,
+    low: t`Low`,
+    medium: t`Medium`,
+    high: t`High`,
+    xhigh: t`Extra high`,
+    max: t`Maximum`,
+  }
+  const choices = enabled
+    ? capabilities.efforts.map((value) => ({
+        value,
+        name: capabilities.kind === 'toggle' && value !== 'none' ? t`On` : labels[value],
+      }))
+    : []
+  return { capabilities, choices, kind: enabled ? capabilities.kind : undefined }
+}
 
 /** Resolve supported controls and commit changes between turns; ACP stays server-authoritative. */
 export const useEffortSelectorState = () => {
@@ -41,16 +71,9 @@ export const useEffortSelectorState = () => {
     query: toCompilableQuery(getModelProviderOptionsQuery(db, selectedModel.id)),
     enabled: builtIn,
   })
-  const catalog = useQuery({
-    queryKey: ['reasoning-capabilities', selectedModel.provider, selectedModel.model, selectedModel.vendor],
-    queryFn: () => loadReasoningCapabilities(selectedModel),
-    enabled: builtIn,
-    staleTime: 300_000,
-    retry: false,
-  })
+  const { capabilities, choices: builtInChoices, kind } = useEffortChoices(selectedModel, builtIn)
   const remote = useSessionConfigStore((state) => state.sessions.get(sessionConfigKey(selectedAgent.id, id)))
   const option = remote?.options.find((item) => item.category === 'thought_level' && item.type === 'select')
-  const capabilities = catalog.data ?? noReasoningEffort
   const projectEffort =
     reasoningEffortOverride?.modelId === selectedModel.id
       ? resolveReasoningEffort(reasoningEffortOverride.effort, capabilities)
@@ -77,23 +100,7 @@ export const useEffortSelectorState = () => {
     chatInstance.status === 'submitted' ||
     chatInstance.status === 'streaming' ||
     compactionStatus === 'compacting'
-  const labels = {
-    none: t`Off`,
-    minimal: t`Minimal`,
-    low: t`Low`,
-    medium: t`Medium`,
-    high: t`High`,
-    xhigh: t`Extra high`,
-    max: t`Maximum`,
-  }
-  const choices = builtIn
-    ? capabilities.efforts.map((value) => ({
-        value,
-        name: capabilities.kind === 'toggle' && value !== 'none' ? t`On` : labels[value],
-      }))
-    : option
-      ? configSelectOptions(option)
-      : []
+  const choices = builtIn ? builtInChoices : option ? configSelectOptions(option) : []
   const value = builtIn ? effort : option?.currentValue
   const resolvedValue = typeof value === 'string' ? value : undefined
   const optimistic = pending.get(writeScope)
@@ -132,7 +139,7 @@ export const useEffortSelectorState = () => {
   return {
     error: failure?.scope === scope ? failure.message : null,
     dismissError: () => setFailure(null),
-    kind: builtIn ? capabilities.kind : undefined,
+    kind,
     choices,
     value: displayValue,
     busy,

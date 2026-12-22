@@ -186,8 +186,8 @@ env:
 # Return submits the email form. With the keyboard up the wizard lifts its content, and a tap aimed at
 # Continue lands beside it and only closes the keyboard.
 - pressKey: Enter
-# A slow runner can take longer than the app waits for its first server reply. The form then asks to try again,
-# with the keyboard still up; a tap on that message closes it.
+# A slow runner can take longer than the app waits for its first server reply. The form then asks to try again.
+# Tapping that message first closes the keyboard if it is still up.
 - retry:
     maxRetries: 2
     commands:

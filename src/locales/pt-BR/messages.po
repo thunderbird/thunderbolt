@@ -498,6 +498,10 @@ msgstr[0] "# habilidade"
 msgstr[1] "# habilidades"
 msgstr[2] "# habilidades"
 
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "{fallbackName} becomes the default model for members."
+msgstr ""
+
 #: src/mini-apps/mini-app-download-prompt.tsx
 msgid "{fileName} will be saved to your Downloads folder."
 msgstr ""
@@ -3787,9 +3791,9 @@ msgstr ""
 #~ msgid "Decided {decidedAt}"
 #~ msgstr ""
 
-#: src/components/chat/effort-selector/use-effort-selector-state.ts
-#~ msgid "Default"
-#~ msgstr ""
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Default"
+msgstr ""
 
 #: src/components/modification-indicator.tsx
 msgid "Default setting"
@@ -6447,8 +6451,16 @@ msgid "Members lose it on their next refresh, and its key is deleted."
 msgstr ""
 
 #: admin/screens/org-connections/org-connections-page.tsx
-#: admin/screens/org-models/org-models-page.tsx
+#: admin/screens/org-models/use-org-models-page-state.ts
 msgid "Members lose it on their next refresh."
+msgstr ""
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members lose it on their next refresh. {fallbackName} becomes the default model for members."
+msgstr ""
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members lose it on their next refresh. Members will have no model to use."
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
@@ -6457,6 +6469,10 @@ msgstr ""
 
 #: admin/screens/org-models/org-model-visibility-labels.ts
 msgid "Members only"
+msgstr ""
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members will have no model to use."
 msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
@@ -9548,6 +9564,10 @@ msgstr ""
 msgid "Session revoked"
 msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Set as default"
+msgstr ""
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
 msgstr ""
@@ -9905,6 +9925,10 @@ msgstr ""
 #: src/components/signed-out.tsx
 msgid "Signed Out"
 msgstr "Sessão encerrada"
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Signed-out visitors get a different default model."
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 msgid "Signing certificate"
@@ -11845,8 +11869,20 @@ msgstr "Modelo de TTS"
 msgid "TTS voice"
 msgstr "Voz de TTS"
 
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off"
+msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off {turningOffName}?"
+msgstr ""
+
 #: admin/screens/agents/agent-editor.tsx
 msgid "Turn off agent"
+msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off this model?"
 msgstr ""
 
 #: src/components/chat/error-message.tsx

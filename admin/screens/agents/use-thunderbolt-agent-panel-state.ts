@@ -20,7 +20,7 @@ export const useThunderboltAgentPanelState = () => {
 
   const skillCount = skills.data?.filter((skill) => skill.enabled).length
   const mcpServerCount = mcpServers.data?.filter((server) => server.enabled).length
-  const modelCount = orgModels.data?.filter((model) => model.enabled && model.connectionEnabled).length
+  const modelCount = orgModels.data?.items.filter((model) => model.enabled && model.connectionEnabled).length
 
   return { skillCount, mcpServerCount, modelCount }
 }

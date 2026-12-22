@@ -486,6 +486,10 @@ msgid_plural "# skills"
 msgstr[0] "# skill"
 msgstr[1] "# skills"
 
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "{fallbackName} becomes the default model for members."
+msgstr "{fallbackName} becomes the default model for members."
+
 #: src/mini-apps/mini-app-download-prompt.tsx
 msgid "{fileName} will be saved to your Downloads folder."
 msgstr "{fileName} will be saved to your Downloads folder."
@@ -3771,9 +3775,9 @@ msgstr "Debug transcript sharing is turned off on this server."
 #~ msgid "Decided {decidedAt}"
 #~ msgstr "Decided {decidedAt}"
 
-#: src/components/chat/effort-selector/use-effort-selector-state.ts
-#~ msgid "Default"
-#~ msgstr "Default"
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Default"
+msgstr "Default"
 
 #: src/components/modification-indicator.tsx
 msgid "Default setting"
@@ -6431,9 +6435,17 @@ msgid "Members lose it on their next refresh, and its key is deleted."
 msgstr "Members lose it on their next refresh, and its key is deleted."
 
 #: admin/screens/org-connections/org-connections-page.tsx
-#: admin/screens/org-models/org-models-page.tsx
+#: admin/screens/org-models/use-org-models-page-state.ts
 msgid "Members lose it on their next refresh."
 msgstr "Members lose it on their next refresh."
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members lose it on their next refresh. {fallbackName} becomes the default model for members."
+msgstr "Members lose it on their next refresh. {fallbackName} becomes the default model for members."
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members lose it on their next refresh. Members will have no model to use."
+msgstr "Members lose it on their next refresh. Members will have no model to use."
 
 #: admin/screens/agents/agents-page.tsx
 msgid "Members of its groups lose access to it. Its group grants are kept, unused."
@@ -6442,6 +6454,10 @@ msgstr "Members of its groups lose access to it. Its group grants are kept, unus
 #: admin/screens/org-models/org-model-visibility-labels.ts
 msgid "Members only"
 msgstr "Members only"
+
+#: admin/screens/org-models/use-org-models-page-state.ts
+msgid "Members will have no model to use."
+msgstr "Members will have no model to use."
 
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
@@ -9540,6 +9556,10 @@ msgstr "Session expired"
 msgid "Session revoked"
 msgstr "Session revoked"
 
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Set as default"
+msgstr "Set as default"
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "Set by server settings"
 msgstr "Set by server settings"
@@ -9897,6 +9917,10 @@ msgstr "Signed out"
 #: src/components/signed-out.tsx
 msgid "Signed Out"
 msgstr "Signed Out"
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Signed-out visitors get a different default model."
+msgstr "Signed-out visitors get a different default model."
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 msgid "Signing certificate"
@@ -11837,9 +11861,21 @@ msgstr "TTS model"
 msgid "TTS voice"
 msgstr "TTS voice"
 
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off"
+msgstr "Turn off"
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off {turningOffName}?"
+msgstr "Turn off {turningOffName}?"
+
 #: admin/screens/agents/agent-editor.tsx
 msgid "Turn off agent"
 msgstr "Turn off agent"
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn off this model?"
+msgstr "Turn off this model?"
 
 #: src/components/chat/error-message.tsx
 msgid "Turn off tools and retry"

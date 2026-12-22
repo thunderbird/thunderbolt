@@ -117,7 +117,7 @@ const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
 const persistentSearchSessionsCap = 1_000
 
 /**
- * Module-level mapping of `[userId, pipelineId, sessionId]` → Deepset search session. This
+ * Module-level mapping of `[userId, deploymentId, sessionId]` → Deepset search session. This
  * survives individual WebSocket connections so `session/load` can restore the
  * upstream history after a transport-level reconnect. Tests get a fresh map
  * via `HaystackAcpDeps.persistentSearchSessions` (DI).
@@ -165,15 +165,13 @@ export type HaystackAcpServerOptions = {
   send: Sender
   /** Authenticated owner of every session created or resumed on this connection. */
   userId: string
-  /** Deepset pipeline UUID — used as `pipeline_id` body when creating a search session. */
-  pipelineId: string
-  /** Deepset pipeline URL slug — used in the `/pipelines/${pipelineName}/chat-stream` path. */
-  pipelineName: string
+  /** Deepset service (deployment) id — used in the `/deployments/${deploymentId}/...` paths. */
+  deploymentId: string
   /**
-   * Whether this pipeline accepts file attachments. When true, the server
-   * advertises ACP `promptCapabilities.embeddedContext` and runs prompts via
-   * `temporary_files` upload + `search-stream` (generative pipelines) instead
-   * of `search_sessions` + `chat-stream`. Defaults to false.
+   * Whether this service accepts file attachments. When true, the server
+   * advertises ACP `promptCapabilities.embeddedContext` and uploads attached
+   * resources to `temporary_files`, passing their ids as `files` to
+   * `chat-stream`. Defaults to false.
    */
   supportsFiles?: boolean
   /**
@@ -212,12 +210,12 @@ const jsonHeaders = (upstream: HaystackUpstream): Record<string, string> => ({
  * the in-flight turn and the session remains usable for the next prompt.
  *
  * Upstream wire (Deepset Cloud):
- *  1. `POST {base}/api/v1/workspaces/{workspace}/search_sessions`
- *     body `{ pipeline_id: <uuid> }` → returns `{ search_session_id }`.
+ *  1. `POST {base}/api/v1/workspaces/{workspace}/deployments/{deploymentId}/search_sessions`
+ *     empty body → returns `{ search_session_id }`.
  *     Bootstrapped lazily on the first `session/prompt`, reused thereafter
  *     so multi-turn chat history is preserved server-side.
- *  2. `POST {base}/api/v1/workspaces/{workspace}/pipelines/{pipelineName}/chat-stream`
- *     body `{ query, search_session_id, include_result: true }` with
+ *  2. `POST {base}/api/v1/workspaces/{workspace}/deployments/{deploymentId}/chat-stream`
+ *     body `{ query, search_session_id, files?, include_result: true }` with
  *     `Accept: text/event-stream`. SSE response → translated into ACP
  *     `session/update` notifications.
  *
@@ -230,8 +228,7 @@ export class HaystackAcpServer {
   private readonly sessions = new Map<string, HaystackSessionContext>()
   private readonly send: Sender
   private readonly userId: string
-  private readonly pipelineId: string
-  private readonly pipelineName: string
+  private readonly deploymentId: string
   private readonly supportsFiles: boolean
   private readonly loadUpstream: () => Promise<HaystackUpstream>
   private readonly fetchFn: typeof fetch
@@ -242,8 +239,7 @@ export class HaystackAcpServer {
   constructor(opts: HaystackAcpServerOptions) {
     this.send = opts.send
     this.userId = opts.userId
-    this.pipelineId = opts.pipelineId
-    this.pipelineName = opts.pipelineName
+    this.deploymentId = opts.deploymentId
     this.supportsFiles = opts.supportsFiles ?? false
     this.loadUpstream = opts.loadUpstream
     this.fetchFn = createOrgUpstreamFetch({ fetchFn: opts.deps?.fetchFn, dnsLookup: opts.deps?.dnsLookup })
@@ -330,9 +326,9 @@ export class HaystackAcpServer {
    * module-level `persistentSearchSessions` map that retains the Deepset
    * `search_session_id` for each ACP session id across socket lifetimes.
    *
-   * `embeddedContext` mirrors {@link supportsFiles}: file-capable pipelines
+   * `embeddedContext` mirrors {@link supportsFiles}: file-capable services
    * advertise it so the client sends PDFs as embedded `resource` blocks, which
-   * we forward via `temporary_files` + `search-stream`.
+   * we forward via `temporary_files` + the `files` param of `chat-stream`.
    */
   private buildInitializeResponse(): InitializeResponse {
     return {
@@ -374,18 +370,6 @@ export class HaystackAcpServer {
       this.sendResult(req.id, {} satisfies LoadSessionResponse)
       return
     }
-    // File-capable (generative) pipelines never bootstrap a Deepset
-    // `search_session_id` — each turn re-uploads its files to `temporary_files`
-    // and runs `search-stream` statelessly — so they're absent from the
-    // persistent map. They're still resumable: restore with a null search
-    // session and the next prompt proceeds normally. Without this, a persisted
-    // file-pipeline session would `resourceNotFound` on every `session/load`
-    // and the client would keep retrying a doomed restore.
-    if (this.supportsFiles) {
-      this.registerSession(params.sessionId, null)
-      this.sendResult(req.id, {} satisfies LoadSessionResponse)
-      return
-    }
     const searchSession = this.persistentSearchSessions.get(this.persistentSessionKey(params.sessionId))
     if (!searchSession) {
       this.sendError(req.id, rpcErrors.resourceNotFound, `unknown session: ${params.sessionId}`)
@@ -400,8 +384,7 @@ export class HaystackAcpServer {
   private registerSession(sessionId: string, searchSession: HaystackSearchSession | null): void {
     this.sessions.set(sessionId, {
       sessionId,
-      pipelineId: this.pipelineId,
-      pipelineName: this.pipelineName,
+      deploymentId: this.deploymentId,
       searchSession,
       currentTurnAbort: null,
     })
@@ -423,9 +406,9 @@ export class HaystackAcpServer {
     this.persistentSearchSessions.set(key, searchSession)
   }
 
-  /** Scope the resume capability to its authenticated owner and upstream pipeline. */
+  /** Scope the resume capability to its authenticated owner and upstream service. */
   private persistentSessionKey(sessionId: string): string {
-    return JSON.stringify([this.userId, this.pipelineId, sessionId])
+    return JSON.stringify([this.userId, this.deploymentId, sessionId])
   }
 
   /**
@@ -435,7 +418,7 @@ export class HaystackAcpServer {
    *     for this ACP session. Reusing the id preserves multi-turn chat
    *     history server-side.
    *  3. Concatenate text content blocks into a single query string.
-   *  4. POST to `/pipelines/{pipelineName}/chat-stream` with SSE accept.
+   *  4. POST to `/deployments/{deploymentId}/chat-stream` with SSE accept.
    *  5. Stream events; for each `delta` emit `session/update` with an
    *     `agent_message_chunk`. On `result`, attach citation metadata as
    *     `_meta` on a terminal chunk + the prompt response. On `done` or
@@ -500,11 +483,9 @@ export class HaystackAcpServer {
   }
 
   /**
-   * Open the upstream SSE stream for a turn, picking the run path by pipeline
-   * type. File-capable (generative) pipelines upload any attached resources to
-   * `temporary_files` and run `search-stream` with their ids — no
-   * `search_session`, since generative pipelines don't carry chat history.
-   * Chat pipelines keep the lazy `search_session` bootstrap + `chat-stream`.
+   * Open the upstream SSE stream for a turn: bootstrap the search session if there is none on this workspace URL,
+   * upload any attached resources to `temporary_files` (ephemeral, never indexed), then open `chat-stream`
+   * with the session id and the uploaded file ids as `files`.
    */
   private async openStream(
     ctx: HaystackSessionContext,
@@ -513,46 +494,22 @@ export class HaystackAcpServer {
     signal: AbortSignal,
   ): Promise<Response> {
     const upstream = await this.loadUpstream()
-    if (this.supportsFiles) {
-      return this.openSearchStream(upstream, ctx, query, extractResources(params), signal)
-    }
-    return this.openChatStreamWithSession(upstream, ctx, query, signal)
-  }
-
-  /** Bootstrap the search session if there is none on this workspace URL, then open the chat stream. */
-  private async openChatStreamWithSession(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<Response> {
     const workspaceUrl = haystackWorkspaceUrl(upstream)
     if (ctx.searchSession?.workspaceUrl !== workspaceUrl) {
       ctx.searchSession = { id: await this.createSearchSession(upstream, ctx, signal), workspaceUrl }
       this.rememberSearchSession(ctx.sessionId, ctx.searchSession)
     }
-    return this.openChatStream(upstream, ctx, ctx.searchSession.id, query, signal)
-  }
-
-  /**
-   * Open the SSE search stream for a generative pipeline. Uploads each attached
-   * resource to `temporary_files` (ephemeral, never indexed) and passes their
-   * ids as `files`, so the file reaches the pipeline run without ever being
-   * persisted in a workspace.
-   */
-  private async openSearchStream(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    query: string,
-    resources: PromptResource[],
-    signal: AbortSignal,
-  ): Promise<Response> {
+    const resources = this.supportsFiles ? extractResources(params) : []
     const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(upstream, resource, signal)))
-    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/search-stream`
-    return this.fetchWithPipelineRetry(url, {
+    return this.fetchWithPipelineRetry(`${workspaceUrl}/deployments/${ctx.deploymentId}/chat-stream`, {
       method: 'POST',
       headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
-      body: JSON.stringify({ query, files, include_result: true }),
+      body: JSON.stringify({
+        query,
+        search_session_id: ctx.searchSession.id,
+        ...(files.length > 0 && { files }),
+        include_result: true,
+      }),
       signal,
     })
   }
@@ -587,37 +544,16 @@ export class HaystackAcpServer {
     ctx: HaystackSessionContext,
     signal: AbortSignal,
   ): Promise<string> {
-    const url = `${haystackWorkspaceUrl(upstream)}/search_sessions`
+    const url = `${haystackWorkspaceUrl(upstream)}/deployments/${ctx.deploymentId}/search_sessions`
     const response = await this.fetchWithPipelineRetry(url, {
       method: 'POST',
       headers: jsonHeaders(upstream),
-      body: JSON.stringify({ pipeline_id: ctx.pipelineId }),
+      body: '{}',
       signal,
     })
     const data = (await response.json()) as unknown
     const parsed = searchSessionResponseSchema.parse(data)
     return parsed.search_session_id
-  }
-
-  /** Open the SSE chat stream for a single prompt turn. */
-  private openChatStream(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    searchSessionId: string,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<Response> {
-    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/chat-stream`
-    return this.fetchWithPipelineRetry(url, {
-      method: 'POST',
-      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
-      body: JSON.stringify({
-        query,
-        search_session_id: searchSessionId,
-        include_result: true,
-      }),
-      signal,
-    })
   }
 
   /**

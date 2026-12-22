@@ -17,9 +17,7 @@ import postgres from 'postgres'
 import { type DeploymentImportLog, importDeploymentProviders } from './deployment-import'
 
 const anthropicKey = 'sk-ant-deployment-key-0123'
-const pipelines = [
-  { id: 'hr-docs', name: 'HR Docs', pipelineName: 'hr-rag', pipelineId: 'uuid-hr', supportedContent: { files: true } },
-]
+const pipelines = [{ id: 'hr-docs', name: 'HR Docs', deploymentId: 'uuid-hr', supportedContent: { files: true } }]
 
 /** A logger that keeps every entry, to assert what was logged and that no key ever was. */
 const createCapturingLogger = () => {
@@ -274,7 +272,7 @@ describe('importDeploymentProviders', () => {
           origin: 'deployment',
           enabled: true,
           providerConnectionId: connection.id,
-          config: { pipelineName: 'hr-rag', pipelineId: 'uuid-hr', supportedContent: { text: true, files: true } },
+          config: { deploymentId: 'uuid-hr', supportedContent: { text: true, files: true } },
         }),
       ])
       const [created] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'org_agent.created'))
@@ -293,7 +291,7 @@ describe('importDeploymentProviders', () => {
       await importDeploymentProviders(db, haystack(), createCapturingLogger().logger, {})
       const next = [
         { ...pipelines[0], name: 'Renamed' },
-        { id: 'legal', name: 'Legal', pipelineName: 'legal-rag', pipelineId: 'uuid-legal' },
+        { id: 'legal', name: 'Legal', deploymentId: 'uuid-legal' },
       ]
       const log = createCapturingLogger()
       await importDeploymentProviders(db, haystack({ haystackPipelines: JSON.stringify(next) }), log.logger, {})

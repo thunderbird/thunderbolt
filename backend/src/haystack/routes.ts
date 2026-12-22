@@ -284,8 +284,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
               ws.send(payload)
             }
           },
-          pipelineId: descriptor.pipelineId,
-          pipelineName: descriptor.pipelineName,
+          deploymentId: descriptor.deploymentId,
           supportsFiles: descriptor.supportedContent.files,
           loadUpstream: () => loadPipelineUpstream(user.id, pipelineSlug),
           deps,
@@ -294,7 +293,7 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           return
         }
         state.server = server
-        log.debug({ pipelineSlug, pipelineName: descriptor.pipelineName, userId: user.id }, 'haystack ws opened')
+        log.debug({ pipelineSlug, deploymentId: descriptor.deploymentId, userId: user.id }, 'haystack ws opened')
         const queued = state.pending
         state.pending = []
         state.pendingBytes = 0

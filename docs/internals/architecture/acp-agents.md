@@ -372,26 +372,24 @@ member's app gets it from `GET /v1/org/resources` as a `managed-acp` agent point
   {
     "id": "support",
     "name": "Support Assistant",
-    "pipelineName": "support-rag",
-    "pipelineId": "3f0c2b4e-...",
+    "deploymentId": "3f0c2b4e-...",
     "description": "Answers from the support knowledge base"
   }
 ]
 ```
 
-The three id-like fields are not interchangeable:
+The two id-like fields are not interchangeable:
 
 | Field          | Is                                                                                                          |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
 | `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS`. Also the `org_agent` id and `deployment_key` |
-| `pipelineName` | The Deepset URL slug                                                                                        |
-| `pipelineId`   | The Deepset UUID                                                                                            |
+| `deploymentId` | The Deepset service (deployment) id, used in `/deployments/{id}/chat-stream`                                |
 
 - **Imported per pipeline.** The import is keyed by `deployment_key` = `id`, and the unique index
   counts soft-deleted rows, so an entry added later is imported on the next boot. A changed entry, or
   one whose row was removed, leaves the stored row alone and logs `deployment_pipeline_ignored`; an
   entry dropped from the list is silent. The row's id is the slug,
-  so `chat_threads.agent_id` from before the import still resolves. `pipelineName`, `pipelineId`
+  so `chat_threads.agent_id` from before the import still resolves. `deploymentId`
   and `supportedContent` live in the row's `config` (`OrgDeploymentAgentConfig`), and the category
   is `extensible`, so the member's skills reach it as they did before.
 - **Every member, gated three ways.** A pipeline needs no grant. `listMemberAgents` lists it while

@@ -599,9 +599,9 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     )
     await reached.promise
     expect(upstream[0]).toEqual({
-      url: 'https://haystack.test/api/v1/workspaces/ws-test/search_sessions',
+      url: 'https://haystack.test/api/v1/workspaces/ws-test/deployments/rag-uuid/search_sessions',
       authorization: null,
-      body: { pipeline_id: 'rag-uuid' },
+      body: {},
     })
     client.close()
   }, 15000)

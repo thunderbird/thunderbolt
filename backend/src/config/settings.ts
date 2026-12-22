@@ -454,8 +454,8 @@ const settingsSchema = z
     /** Deepset workspace slug, imported once at startup into the connection's config. */
     haystackWorkspace: z.string().default(''),
     /**
-     * JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}]. `id` is
-     * the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID. Each entry is
+     * JSON array of pipeline descriptors: [{id, name, deploymentId, description?, icon?}]. `id` is
+     * the public slug; `deploymentId` is the Deepset service (deployment) id. Each entry is
      * imported once at startup as a deployment org agent keyed by `id`; one added later is imported on the next start.
      */
     haystackPipelines: z.string().default(''),

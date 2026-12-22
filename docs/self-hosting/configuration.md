@@ -401,15 +401,15 @@ Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports t
 
 Pipelines reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack pipelines; set `MIN_APP_VERSION` if your users depend on them.
 
-| Variable             | What it is                                                                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `HAYSTACK_BASE_URL`  | Deepset Cloud API root, for example `https://api.cloud.deepset.ai`.                                                                       |
-| `HAYSTACK_API_KEY`   | Deepset API token.                                                                                                                        |
-| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                           |
-| `HAYSTACK_PIPELINES` | JSON array of pipelines to offer. Each entry needs `id`, `name`, `pipelineName`, and `pipelineId`; `description` and `icon` are optional. |
+| Variable             | What it is                                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HAYSTACK_BASE_URL`  | Deepset Cloud API root, for example `https://api.cloud.deepset.ai`.                                                                                  |
+| `HAYSTACK_API_KEY`   | Deepset API token.                                                                                                                                   |
+| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                                      |
+| `HAYSTACK_PIPELINES` | JSON array of pipelines to offer. Each entry needs `id`, `name`, and `deploymentId` (the Deepset service id); `description` and `icon` are optional. |
 
 ```bash
-HAYSTACK_PIPELINES='[{"id":"rag-chat","name":"RAG Chat","pipelineName":"rag-chat-pipeline","pipelineId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'
+HAYSTACK_PIPELINES='[{"id":"rag-chat","name":"RAG Chat","deploymentId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'
 ```
 
 A pipeline that should accept file attachments needs `"supportedContent": {"text": true, "files": true}`. Without it attachments never reach the pipeline, and it is run as a chat pipeline rather than a generative one.

@@ -59,8 +59,7 @@ export type MemberOrgAgent = {
 
 /** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */
 export type OrgDeploymentAgentConfig = {
-  pipelineName: string
-  pipelineId: string
+  deploymentId: string
   supportedContent: { text: boolean; files: boolean }
 }
 

@@ -9,30 +9,21 @@ import { z } from 'zod'
  * environment variable. The variable is a JSON array of these objects. Each
  * pipeline becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
  *
- * Deepset Cloud surfaces pipelines under two identifiers:
- *  - `pipelineName` — URL slug used in `/pipelines/${pipelineName}/chat-stream`.
- *  - `pipelineId`   — the workspace-scoped UUID, used as the `pipeline_id`
- *                     body field when bootstrapping a `search_session`.
- *
- * We keep them as separate fields because Deepset can rename a pipeline (slug
- * changes) without re-issuing its UUID, and vice versa.
+ * Each entry points at a Deepset service (deployment), reached through
+ * `/deployments/${deploymentId}/chat-stream`.
  *
  *  - `id`          — public slug we surface to the FE (`rag-chat`, etc). The
  *                    only identifier the FE sees.
  *  - `name`        — human-readable label for the agent picker.
- *  - `pipelineName`— Deepset URL slug.
- *  - `pipelineId`  — Deepset UUID.
+ *  - `deploymentId`— Deepset service (deployment) id.
  *  - `description` — optional one-line description shown in the picker.
  *  - `icon`        — optional Phosphor icon name; defaults applied by the
  *                    provider when omitted.
- *  - `supportedContent` — which prompt content the pipeline accepts. `files:
- *                    true` is load-bearing: it both advertises ACP
- *                    `promptCapabilities.embeddedContext` to the client AND
- *                    switches the run path to `temporary_files` upload +
- *                    `search-stream` (generative pipelines), instead of the
- *                    `search_sessions` + `chat-stream` path used by chat
- *                    pipelines. Absent → `{ text: true, files: false }`, so
- *                    existing chat configs need no change.
+ *  - `supportedContent` — which prompt content the service accepts. `files:
+ *                    true` advertises ACP `promptCapabilities.embeddedContext`
+ *                    to the client AND uploads attachments to
+ *                    `temporary_files`, passed as `files` to `chat-stream`.
+ *                    Absent → `{ text: true, files: false }`.
  */
 const supportedContentSchema = z
   .object({
@@ -44,8 +35,7 @@ const supportedContentSchema = z
 export const haystackPipelineDescriptorSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  pipelineName: z.string().min(1),
-  pipelineId: z.string().min(1),
+  deploymentId: z.string().min(1),
   description: z.string().optional(),
   icon: z.string().optional(),
   supportedContent: supportedContentSchema,
@@ -159,10 +149,8 @@ export type HaystackSearchSession = { id: string; workspaceUrl: string }
 export type HaystackSessionContext = {
   /** ACP session id (UUID generated on `session/new`). */
   sessionId: string
-  /** Deepset pipeline UUID (used for `search_session` bootstrap). */
-  pipelineId: string
-  /** Deepset pipeline URL slug (used for `/chat-stream`). */
-  pipelineName: string
+  /** Deepset service (deployment) id, used in the `/deployments/{id}/...` paths. */
+  deploymentId: string
   /**
    * Deepset search session, lazily bootstrapped on the first prompt.
    * Reused across prompts on the same workspace URL so multi-turn chat history is preserved upstream.

@@ -222,8 +222,7 @@ const pipelineRow = (pipeline: HaystackPipelineDescriptor) => ({
   description: pipeline.description ?? null,
   icon: pipeline.icon ?? null,
   config: {
-    pipelineName: pipeline.pipelineName,
-    pipelineId: pipeline.pipelineId,
+    deploymentId: pipeline.deploymentId,
     supportedContent: pipeline.supportedContent,
   } satisfies OrgDeploymentAgentConfig,
 })

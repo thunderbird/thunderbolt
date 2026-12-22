@@ -60,10 +60,10 @@ rows.
 
 | Field          | Rule                                                                                                                                                                                                                                                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name`         | The **slug** (the `/token`), stored bare. 1–64 characters, lowercase `a–z`, digits and hyphens, no leading, trailing or doubled hyphen ([AgentSkills spec](https://agentskills.io/specification#name-field), enforced by [`validateSkillName`](../../../src/dal/skills.ts#L53)).                                                           |
+| `name`         | The **slug** (the `/token`), stored bare. 1–64 characters, lowercase `a–z`, digits and hyphens, no leading, trailing or doubled hyphen ([AgentSkills spec](https://agentskills.io/specification#name-field), enforced by [`validateSkillName`](../../../shared/sync/dal/skills.ts#L24)).                                                           |
 | `label`        | Free-text display name ("Daily Brief"). Nullable; rows predating the column read as `null`.                                                                                                                                                                                                                                                |
-| `pinned_order` | Order of the chips in the composer's skills bar. Capped at `maxPinnedSkills = 10` ([`src/dal/skills.ts:14`](../../../src/dal/skills.ts#L14)).                                                                                                                                                                                              |
-| `deleted_at`   | Soft-delete tombstone. [`softDeleteSkill`](../../../src/dal/skills.ts#L220) stamps it and nulls `name`, `label`, `description`, `instruction` and `pinned_order`. The row keeps `(id, user_id, deleted_at)` for PowerSync to propagate; with `name` `NULL`, `assertNameAvailable` needs no `deleted_at` filter and the slug is free again. |
+| `pinned_order` | Order of the chips in the composer's skills bar. Capped at `maxPinnedSkills = 10` ([`src/dal/skills.ts:18`](../../../src/dal/skills.ts#L18)).                                                                                                                                                                                              |
+| `deleted_at`   | Soft-delete tombstone. [`softDeleteSkill`](../../../src/dal/skills.ts#L190) stamps it and nulls `name`, `label`, `description`, `instruction` and `pinned_order`. The row keeps `(id, user_id, deleted_at)` for PowerSync to propagate; with `name` `NULL`, `assertNameAvailable` needs no `deleted_at` filter and the slug is free again. |
 
 The leading `/` is added at display and parse time, never stored. A missing `label` cannot be
 backfilled (adding it to the hash would make every legacy row look user-edited), so
@@ -104,15 +104,15 @@ explicit `/research` token uses ([chat-runtime.md](chat-runtime.md)).
 
 ## How `/slug` tokens are parsed
 
-[`skillTokenRegex`](../../../src/skills/parse-skill-tokens.ts#L23): `/` plus `[\w-]+`, matched only
+[`skillTokenRegex`](../../../shared/agent-core/skills.ts#L142): `/` plus `[\w-]+`, matched only
 after whitespace or start-of-input and terminated by whitespace or end-of-input. The lookbehind
 stops `docs/meeting-notes` injecting a skill the user never invoked; the trailing boundary stops a
 sentence-final period eating the last character of a slug.
 
 The composer inserts human titles while the model sees only slugs, so
-[`findSkillTokens`](../../../src/skills/parse-skill-tokens.ts#L102) matches **display tokens** (`/Daily
+[`findSkillTokens`](../../../src/skills/parse-skill-tokens.ts#L87) matches **display tokens** (`/Daily
 Brief`, resolved longest-first through a display-name → slug map) as well as hand-typed **slug
-tokens**; [`normalizeSkillTokensToSlugs`](../../../src/skills/parse-skill-tokens.ts#L167) rewrites the
+tokens**; [`normalizeSkillTokensToSlugs`](../../../src/skills/parse-skill-tokens.ts#L188) rewrites the
 former at send time. Display names are not unique, so
 [`buildDisplayNameToSlug`](../../../src/skills/display.ts#L50) drops any name claimed by two skills: an
 unresolvable token degrading to plain text beats sending the wrong instructions.

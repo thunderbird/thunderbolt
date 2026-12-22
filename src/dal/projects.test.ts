@@ -271,6 +271,34 @@ describe('updateProject error surface', () => {
     expect(updated?.updatedAt).toBeTruthy()
   })
 
+  it('sets, reads back and clears the default agent, model and effort', async () => {
+    const db = getDb()
+    const project = await createProject(db, { name: 'Defaults', description: 'keep' })
+    expect(project.defaultAgentId).toBeNull()
+
+    await updateProject(db, project.id, {
+      defaultAgentId: 'agent-1',
+      defaultModelId: 'model-1',
+      defaultReasoningEffort: 'high',
+    })
+    const set = await getProject(db, project.id)
+    expect(set?.defaultAgentId).toBe('agent-1')
+    expect(set?.defaultModelId).toBe('model-1')
+    expect(set?.defaultReasoningEffort).toBe('high')
+    expect(set?.description).toBe('keep')
+    expect(set?.updatedAt).toBeTruthy()
+
+    await updateProject(db, project.id, { name: 'Renamed' })
+    expect((await getProject(db, project.id))?.defaultModelId).toBe('model-1')
+
+    await updateProject(db, project.id, { defaultAgentId: null, defaultModelId: null, defaultReasoningEffort: null })
+    const cleared = await getProject(db, project.id)
+    expect(cleared?.defaultAgentId).toBeNull()
+    expect(cleared?.defaultModelId).toBeNull()
+    expect(cleared?.defaultReasoningEffort).toBeNull()
+    expect(cleared?.name).toBe('Renamed')
+  })
+
   it('caps instructions on create as well as on update', async () => {
     const db = getDb()
     const overLong = 'x'.repeat(maxProjectInstructionsLength + 500)

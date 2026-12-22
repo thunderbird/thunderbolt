@@ -141,7 +141,11 @@ nothing. Once the image is live PowerSync re-processes and the gap self-heals,
 with no migration or manual repair. Procedure, including the manual Render roll (beta first):
 [powersync-account-devices.md](powersync-account-devices.md#pr-flow-for-adding-tables).
 
-`chat_threads.project_id` needs no sync-rule change; those rules are `SELECT *`.
+`chat_threads.project_id` and the `default_agent_id`, `default_model_id` and
+`default_reasoning_effort` columns need no sync-rule change; those rules are `SELECT *`.
+The columns are nullable, so a previous-release device ignores them. All three are in
+`encryptedColumnsMap` with `name`, `description` and `instructions`, so the server cannot choose a
+project's default agent or model.
 Account deletion needs no code: the table cascades on `user_id`. Export derives
 from the PowerSync schema, whose allowlist test forces a conscious
 include/exclude on any future table.

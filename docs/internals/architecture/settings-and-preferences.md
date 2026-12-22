@@ -97,6 +97,10 @@ constraint for two dependent writes that cannot be batched.
 Inserts use insert-then-catch-conflict rather than upsert: PowerSync exposes tables as views, and
 views do not support `ON CONFLICT`.
 
+The CLI is a synced device and reads only `selected_model`, `models.reasoning_effort` and the model's
+profile; it writes only `selected_model`, when the user picks a model on the Thunderbolt provider. That
+pick is account-wide and counts as a user pick for `hasModelPick`, exactly like one made in the app.
+
 ### `settings.value` is encrypted, so the backend cannot read it
 
 `settings: ['value']` is the first entry in `encryptedColumnsMap`

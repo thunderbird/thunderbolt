@@ -162,9 +162,10 @@ mode `0700`). The binary extracts its native database libraries to
 Persisted ACP session logs under `<THUNDERBOLT_HOME>/acp/sessions/` are the
 exception: the Pi session repo passes no mode, so they land at whatever the
 process umask allows (typically `0644` files in `0755` directories) — treat them
-as readable by other users on a shared host. Profiles, selected models, and
-account authentication are local to this CLI installation and are not synced to
-other devices. The chat database is a local PowerSync database; it connects to
+as readable by other users on a shared host. The Thunderbolt model and its
+reasoning effort follow your account while `/sync` is on. BYOK profiles, keys,
+the active provider, and account authentication are local to this CLI
+installation and are not synced to other devices. The chat database is a local PowerSync database; it connects to
 your account's sync service only while `/sync` is on. When the CLI is removed
 from your account (Settings → Devices), it deletes `db/` and `sync.json` and
 exits; `config.json` stays.
@@ -214,7 +215,7 @@ The TUI and plain REPL share these commands:
 | Command                   | Purpose                                                    |
 | ------------------------- | ---------------------------------------------------------- |
 | `/providers`              | Manage the account connection and local BYOK profiles.     |
-| `/models`                 | Select a model for the active provider.                    |
+| `/models`                 | Select a model for the active provider; on Thunderbolt it is saved to your account. |
 | `/login`                  | Bind this CLI to a Thunderbolt account through web login.  |
 | `/logout`                 | Revoke the web session; keep or delete local data.         |
 | `/permissions`            | Choose any tool permission mode.                           |
@@ -440,7 +441,7 @@ The startup banner reports which mode is live:
 | `--base-url <url>`          | Custom endpoint URL (required for `openai-compat`).                          |
 | `--context-window <tokens>` | `openai-compat` context window for this process (default: saved, else 128K). |
 | `--api-key <key>`           | Compatibility-only provider key override; may leak via shell history.        |
-| `--thinking <level>`        | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: `medium`).   |
+| `--thinking <level>`        | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: the account's effort for the model, else `medium`). |
 | `-y`, `--yolo`              | Start in yolo permission mode (alias: `--dangerously-skip-permissions`).     |
 | `--no-tui`                  | Force plain readline REPL (`agent` only).                                    |
 | `--fullscreen`              | Use the alternate screen; native scrollback is unavailable (`agent` only).   |

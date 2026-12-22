@@ -1024,8 +1024,8 @@ describe('ProviderRuntime account registration and rejection policy', () => {
   })
 
   test('persists the login-selected managed UUID in the same activation transaction', async () => {
-    const selected = bundledManagedCatalog.data[1]
-    if (!selected) throw new Error('managed catalog fixture needs two models')
+    const selected = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
+    if (!selected) throw new Error('managed catalog fixture needs its default model')
     const { runtime, saved } = await createRuntimeHarness({
       initialConfig: config({ activeProviderId: null }),
       credential: sessionCredential,

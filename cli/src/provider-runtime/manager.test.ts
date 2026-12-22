@@ -175,8 +175,8 @@ describe('provider manager deferred outcomes', () => {
   })
 
   test('uses the live Thunderbolt owner for models when persisted active remains BYOK', async () => {
-    const selectedModel = bundledManagedCatalog.data[1]
-    if (!selectedModel) throw new Error('managed catalog fixture needs two models')
+    const selectedModel = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
+    if (!selectedModel) throw new Error('managed catalog fixture needs its default model')
     const { io, menus } = scriptedIO({ choices: [selectedModel.id] })
     const initial = snapshot(byokId)
     const { runtime, managed } = runtimeHarness(initial, async (command) =>
@@ -230,8 +230,8 @@ describe('provider manager deferred outcomes', () => {
   })
 
   test('lists the complete managed catalog and persists its stable UUID instead of free text', async () => {
-    const chosen = bundledManagedCatalog.data[1]
-    if (!chosen) throw new Error('managed catalog fixture needs two models')
+    const chosen = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
+    if (!chosen) throw new Error('managed catalog fixture needs its default model')
     const managedSnapshot: ProviderSnapshot = {
       ...snapshot('thunderbolt'),
       thunderbolt: {
@@ -246,7 +246,7 @@ describe('provider manager deferred outcomes', () => {
     const outcome = await runProviderManager(io, runtime, 'models')
 
     expect(menus[0]?.items).toHaveLength(bundledManagedCatalog.data.length)
-    expect(menus[0]?.items[1]).toMatchObject({ id: chosen.id, label: chosen.name })
+    expect(menus[0]?.items.find(({ id }) => id === chosen.id)).toMatchObject({ id: chosen.id, label: chosen.name })
     expect(outcome).toEqual({
       kind: 'switch',
       selection: { providerId: 'thunderbolt', model: chosen.id },
@@ -330,8 +330,8 @@ describe('provider manager deferred outcomes', () => {
   })
 
   test('refreshes the live binding when login starts with Thunderbolt active', async () => {
-    const selectedModel = bundledManagedCatalog.data[1]
-    if (!selectedModel) throw new Error('managed catalog fixture needs two models')
+    const selectedModel = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
+    if (!selectedModel) throw new Error('managed catalog fixture needs its default model')
     const { io, menus, verifications, statuses } = scriptedIO({ choices: [selectedModel.id] })
     const initial = snapshot('thunderbolt')
     const { runtime, managed } = runtimeHarness(initial, async (command) => {
@@ -370,8 +370,8 @@ describe('provider manager deferred outcomes', () => {
   })
 
   test('activates Thunderbolt when standalone login starts without an active provider', async () => {
-    const selectedModel = bundledManagedCatalog.data[1]
-    if (!selectedModel) throw new Error('managed catalog fixture needs two models')
+    const selectedModel = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
+    if (!selectedModel) throw new Error('managed catalog fixture needs its default model')
     const { io } = scriptedIO({ choices: [selectedModel.id] })
     const { runtime, managed } = runtimeHarness(snapshot(null))
 

@@ -4,10 +4,10 @@ User preferences live in one of two stores.
 
 ## Which store?
 
-| Store                                                                                                              | Scope                            | Persistence                                     | Reset by                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Synced `settings` table ([`src/dal/settings.ts`](../../../src/dal/settings.ts))                                    | Per account, every device        | SQLite → PowerSync → Postgres                   | `reset()` restores the shipped default row                                                                                                |
-| Zustand `localSettingsStore` ([`src/stores/local-settings-store.ts`](../../../src/stores/local-settings-store.ts)) | Per device (per browser profile) | `localStorage` key `thunderbolt-local-settings` | `clearLocalData`, when it wipes the database, writes `initialLocalSettings` back ([`src/lib/cleanup.ts:71`](../../../src/lib/cleanup.ts)) |
+| Store                                                                                                                                                                      | Scope                            | Persistence                                     | Reset by                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Synced `settings` table ([`src/dal/settings.ts`](../../../src/dal/settings.ts), reads and writes in [`shared/sync/dal/settings.ts`](../../../shared/sync/dal/settings.ts)) | Per account, every device        | SQLite → PowerSync → Postgres                   | `reset()` restores the shipped default row                                                                                                |
+| Zustand `localSettingsStore` ([`src/stores/local-settings-store.ts`](../../../src/stores/local-settings-store.ts))                                                         | Per device (per browser profile) | `localStorage` key `thunderbolt-local-settings` | `clearLocalData`, when it wipes the database, writes `initialLocalSettings` back ([`src/lib/cleanup.ts:71`](../../../src/lib/cleanup.ts)) |
 
 **The rule:** credentials, machine-specific URLs and per-device choices stay local; anything
 describing the _user_ (name, location, units, language, opt-ins, telemetry consent) is synced.
@@ -65,16 +65,16 @@ export const settingsTable = sqliteTable('settings', {
   a default row whose `updatedAt` is `null`). Convergence comes from the version markers below.
 - **Values are strings in and out.** `serializeValue` stores strings unquoted, JSON-encodes the
   rest, and reads apply a type hint from your schema
-  ([`src/lib/serialization.ts`](../../../src/lib/serialization.ts)): `content_view_width: Number` yields
+  ([`shared/sync/serialization.ts`](../../../shared/sync/serialization.ts)): `content_view_width: Number` yields
   `number | null` ([`src/layout/main-layout.tsx:34`](../../../src/layout/main-layout.tsx)), `50` yields
   a non-nullable `number` defaulting to 50.
 
 ### Reading and writing
 
-| Caller    | API                                                                                                                                             |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Component | `useSettings(schema)`, reactive through PowerSync, so a write on another device updates the UI with no invalidation                             |
-| Non-React | `getSettings(db, schema)` one-shot read, `updateSettings(db, record)` write ([`src/dal/settings.ts:136`, `:316`](../../../src/dal/settings.ts)) |
+| Caller    | API                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Component | `useSettings(schema)`, reactive through PowerSync, so a write on another device updates the UI with no invalidation                                             |
+| Non-React | `getSettings(db, schema)` one-shot read, `updateSettings(db, record)` write ([`shared/sync/dal/settings.ts:127`, `:214`](../../../shared/sync/dal/settings.ts)) |
 
 Each key returns a hook object: `value`, `isModified`, `setValue`, `reset`,
 `isLoading` / `isSaving`, raw row.
@@ -210,17 +210,18 @@ was retired): [AGENTS.md](../../../AGENTS.md#localization-i18n).
 
 ## Where the code lives
 
-| File                                                                                | Role                                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`shared/sync/tables.ts`](../../../shared/sync/tables.ts)                                     | `settingsTable` (frontend SQLite)                                         |
-| [`backend/src/db/powersync-schema.ts`](../../../backend/src/db/powersync-schema.ts) | `settings` (Postgres, composite PK)                                       |
-| [`src/dal/settings.ts`](../../../src/dal/settings.ts)                               | `getSettings`, `updateSettings`, `createSetting`, `resetSettingToDefault` |
-| [`src/hooks/use-settings.ts`](../../../src/hooks/use-settings.ts)                   | The reactive per-key hook components use                                  |
-| [`src/defaults/settings.ts`](../../../src/defaults/settings.ts)                     | Shipped rows and `defaultSettingsVersion`                                 |
-| [`src/defaults/settings.test.ts`](../../../src/defaults/settings.test.ts)           | Snapshot pinning defaults to the version                                  |
-| [`src/lib/reconcile-defaults.ts`](../../../src/lib/reconcile-defaults.ts)           | Version markers, the overwrite gate, `wouldOverwriteUserValue`            |
-| [`src/lib/serialization.ts`](../../../src/lib/serialization.ts)                     | String storage format and type hints                                      |
-| [`src/stores/local-settings-store.ts`](../../../src/stores/local-settings-store.ts) | Device-local store, `initialLocalSettings`, `getLocalSetting`             |
-| [`src/settings/preferences.tsx`](../../../src/settings/preferences.tsx)             | The Preferences page                                                      |
-| [`src/hooks/use-unit-defaults.ts`](../../../src/hooks/use-unit-defaults.ts)         | Region-seeded unit settings, the group-write pattern                      |
-| [`src/hooks/use-language-setting.ts`](../../../src/hooks/use-language-setting.ts)   | The `language` setting and its publish-then-persist ordering              |
+| File                                                                                | Role                                                                  |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [`shared/sync/tables.ts`](../../../shared/sync/tables.ts)                           | `settingsTable` (frontend SQLite)                                     |
+| [`backend/src/db/powersync-schema.ts`](../../../backend/src/db/powersync-schema.ts) | `settings` (Postgres, composite PK)                                   |
+| [`shared/sync/dal/settings.ts`](../../../shared/sync/dal/settings.ts)               | `getSettings`, `updateSettings`                                       |
+| [`src/dal/settings.ts`](../../../src/dal/settings.ts)                               | `createSetting`, `resetSettingToDefault`, re-exports the shared reads |
+| [`src/hooks/use-settings.ts`](../../../src/hooks/use-settings.ts)                   | The reactive per-key hook components use                              |
+| [`src/defaults/settings.ts`](../../../src/defaults/settings.ts)                     | Shipped rows and `defaultSettingsVersion`                             |
+| [`src/defaults/settings.test.ts`](../../../src/defaults/settings.test.ts)           | Snapshot pinning defaults to the version                              |
+| [`src/lib/reconcile-defaults.ts`](../../../src/lib/reconcile-defaults.ts)           | Version markers, the overwrite gate, `wouldOverwriteUserValue`        |
+| [`shared/sync/serialization.ts`](../../../shared/sync/serialization.ts)             | String storage format and type hints                                  |
+| [`src/stores/local-settings-store.ts`](../../../src/stores/local-settings-store.ts) | Device-local store, `initialLocalSettings`, `getLocalSetting`         |
+| [`src/settings/preferences.tsx`](../../../src/settings/preferences.tsx)             | The Preferences page                                                  |
+| [`src/hooks/use-unit-defaults.ts`](../../../src/hooks/use-unit-defaults.ts)         | Region-seeded unit settings, the group-write pattern                  |
+| [`src/hooks/use-language-setting.ts`](../../../src/hooks/use-language-setting.ts)   | The `language` setting and its publish-then-persist ordering          |

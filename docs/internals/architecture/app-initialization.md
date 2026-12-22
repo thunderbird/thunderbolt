@@ -7,23 +7,23 @@ analytics after a rendering opportunity. Auth routing and chat hydration follow 
 
 ## The steps, in execution order
 
-| Label                         | What it does                                                                  | On failure                                                                                |
-| ----------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `step0_fetch_config`          | Fire-and-forget `/config` fetch; hydrates the persisted `useConfigStore`      | Logged; only a boot with no cached models waits for it (`step2c_await_first_config`, 5 s) |
-| `step0_5_storage_check`       | `isIndexedDbAvailable()` probe (`src/lib/platform.ts:203`)                    | Fatal: `STORAGE_UNAVAILABLE`                                                              |
-| `step6_create_http_client`    | `createAuthenticatedClient`; skipped when a client was injected (tests)       | Fatal: `HTTP_CLIENT_INIT_FAILED`                                                          |
-| `step6a_bind_session`         | Device/session challenge and response, when a device key pair exists          | Logged, boot continues                                                                    |
-| `step1_create_app_dir`        | `createAppDir()` (Tauri app dir, or OPFS on web)                              | Fatal: `APP_DIR_CREATION_FAILED`                                                          |
-| `step2_initialize_database`   | Opens the database and registers the singleton                                | Fatal: `DATABASE_INIT_FAILED`                                                             |
-| `step2b_db_ready`             | `select 1` against the fresh handle, bounded at `dbReadyTimeoutMs` (30 s)     | Fatal: `DATABASE_INIT_FAILED`                                                             |
-| `step2d_build_search_index`   | Builds or validates the search index before content                           | Logged; boot continues                                                                    |
-| `step2c_returning_boot_probe` | `hasCurrentDefaultsVersions` (`src/dal/settings.ts:256`): fresh or returning? | n/a                                                                                       |
-| `step3_wait_for_initial_sync` | Awaits or skips PowerSync's priority-1 first sync                             | `waitForInitialSync` never rejects                                                        |
-| `step4_reconcile_defaults`    | `reconcileDefaults` (`src/lib/reconcile-defaults.ts`)                         | Fatal: `RECONCILE_DEFAULTS_FAILED`                                                        |
-| `step4b_run_data_migrations`  | `runDataMigrations` (`src/lib/data-migrations/index.ts:53`)                   | Swallowed per migration; never fatal                                                      |
-| `step5_get_settings`          | Reads feature flags and the initial `sidebar_state`                           | n/a                                                                                       |
-| `step7_initialize_tray`       | Awaits native desktop tray creation or a refresh of its translated labels     | Logged; boot continues                                                                    |
-| `step8_initialize_posthog`    | Deferred PostHog client                                                       | Logged; boots with a null client                                                          |
+| Label                         | What it does                                                                 | On failure                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `step0_fetch_config`          | Fire-and-forget `/config` fetch; hydrates the persisted `useConfigStore`     | Logged; only a boot with no cached models waits for it (`step2c_await_first_config`, 5 s) |
+| `step0_5_storage_check`       | `isIndexedDbAvailable()` probe (`src/lib/platform.ts:203`)                   | Fatal: `STORAGE_UNAVAILABLE`                                                              |
+| `step6_create_http_client`    | `createAuthenticatedClient`; skipped when a client was injected (tests)      | Fatal: `HTTP_CLIENT_INIT_FAILED`                                                          |
+| `step6a_bind_session`         | Device/session challenge and response, when a device key pair exists         | Logged, boot continues                                                                    |
+| `step1_create_app_dir`        | `createAppDir()` (Tauri app dir, or OPFS on web)                             | Fatal: `APP_DIR_CREATION_FAILED`                                                          |
+| `step2_initialize_database`   | Opens the database and registers the singleton                               | Fatal: `DATABASE_INIT_FAILED`                                                             |
+| `step2b_db_ready`             | `select 1` against the fresh handle, bounded at `dbReadyTimeoutMs` (30 s)    | Fatal: `DATABASE_INIT_FAILED`                                                             |
+| `step2d_build_search_index`   | Builds or validates the search index before content                          | Logged; boot continues                                                                    |
+| `step2c_returning_boot_probe` | `hasCurrentDefaultsVersions` (`src/dal/settings.ts:78`): fresh or returning? | n/a                                                                                       |
+| `step3_wait_for_initial_sync` | Awaits or skips PowerSync's priority-1 first sync                            | `waitForInitialSync` never rejects                                                        |
+| `step4_reconcile_defaults`    | `reconcileDefaults` (`src/lib/reconcile-defaults.ts`)                        | Fatal: `RECONCILE_DEFAULTS_FAILED`                                                        |
+| `step4b_run_data_migrations`  | `runDataMigrations` (`src/lib/data-migrations/index.ts:53`)                  | Swallowed per migration; never fatal                                                      |
+| `step5_get_settings`          | Reads feature flags and the initial `sidebar_state`                          | n/a                                                                                       |
+| `step7_initialize_tray`       | Awaits native desktop tray creation or a refresh of its translated labels    | Logged; boot continues                                                                    |
+| `step8_initialize_posthog`    | Deferred PostHog client                                                      | Logged; boots with a null client                                                          |
 
 Several steps sit where they do because moving them breaks something no test and no type will
 catch, mostly multi-device convergence of default data.

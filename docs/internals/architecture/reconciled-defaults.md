@@ -177,7 +177,7 @@ themselves stays deleted, because `deleteModel` scrubs `default_hash`.
 ## The `/config` channel (models only)
 
 Every model reaches the app through `GET /config`, as `defaults.models`,
-`{ version, defaultModelId, data, imageSupport }` ([`backend/src/api/config.ts`](../../../backend/src/api/config.ts)).
+`{ version, defaultModelId?, data, imageSupport }` (`defaultModelId` is omitted when the lineup is empty) ([`backend/src/api/config.ts`](../../../backend/src/api/config.ts)).
 The client caches the whole config in a `persist`-backed zustand store
 ([`src/api/config-store.ts`](../../../src/api/config-store.ts)), so later boots read the last-known
 payload synchronously. The device has no bundled lineup and never imports `shared/defaults/models.ts`
@@ -215,7 +215,7 @@ Reconcile on the device, for models:
 - **Cleanup is unconditional.** A system row missing from the payload is soft-deleted, as a retired
   default is.
 - **The marker** advances by the ordinary rule above, with no extra condition.
-- **`defaultModelId`** is read from the cached payload, not from a constant.
+- **`defaultModelId`** is read from the cached payload, not from a constant. It is the admin's pick when the caller can use it, else the first served model, and is omitted when the caller can use none.
 - **Reset** on a Customized model looks the row up in the cached payload, and is hidden when there is
   none.
 
@@ -243,6 +243,10 @@ something ships a newer version and picks the slug up without one. Editing or re
 slug reaches no running deployment, bump or not, since the seed inserts each slug once. Changing a
 running deployment's lineup is an Admin → Models action, or a one-off backend data migration. Never
 change a bundled `model`: it is the seed key.
+
+The array order does reach running deployments: the backend sorts the seeded rows by index at read time, so
+index 0 is the default model when no admin pick applies. The coded `defaultModelId` (read by the CLI and test
+utilities) must name the same model.
 
 **Model profiles** bump `defaultModelProfilesVersion` when a bundled profile changes (the snapshot test pins
 it); a models bump does not cover them, because `/config` ships an epoch after any admin change. They are device data keyed by

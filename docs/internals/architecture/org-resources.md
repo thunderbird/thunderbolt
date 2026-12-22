@@ -37,7 +37,9 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
   `org_resource_grant.resource_id` has no foreign key, so a grant on a removed resource stays inert.
 - **Policies** are a registry in [`shared/org-policies.ts`](../../../shared/org-policies.ts): each key,
   its default and its parser: `personal_models_allowed`, `personal_agents_allowed` and
-  `builtin_agent_allowed`, all default `true`. They hide UI only; the server refuses nothing by them. An unknown or unparsable row reads as the default.
+  `builtin_agent_allowed`, all default `true`, plus `default_model_id`, a model id that defaults to none. The
+  boolean policies hide UI only; the server refuses nothing by them. `default_model_id` is checked on write: the
+  route refuses an id that isn't a usable model, and `/config` falls back to the first shipped model at read time. An unknown or unparsable row reads as the default.
 
 ## Secrets
 
@@ -167,7 +169,7 @@ OpenTelemetry upgrade.
   [e2ee-threat-model.md](e2ee-threat-model.md#known-and-accepted).
 - **Sealed agents still get the chat's project context**, since that is context the member chose,
   not a skill ([acp-agents.md](acp-agents.md#sealed-and-extensible)).
-- **Policies are UI only.** Nothing on the server refuses a personal model or agent.
+- **The boolean policies are UI only.** Nothing on the server refuses a personal model or agent. `default_model_id` is the exception: `PATCH /admin/policies` refuses an id that isn't a usable model.
 - **Older app builds lose the Haystack agents.** Pipelines left agent discovery for
   `GET /v1/org/resources`; `MIN_APP_VERSION` is the lever
   ([upgrading.md](../../self-hosting/upgrading.md#provider-keys-move-into-the-database)).

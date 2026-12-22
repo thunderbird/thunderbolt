@@ -12,7 +12,7 @@ import type { BuiltinProvider } from '../agent/types.ts'
 import type { LogoutResult } from '../auth/logout.ts'
 
 export type AccountFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
-export type ManagedCatalog = Readonly<ConfigModels>
+export type ManagedCatalog = Readonly<Required<ConfigModels>>
 export type ManagedCatalogLoader = (
   backendUrl: string,
   credential: ResolvedAccountCredential | null,

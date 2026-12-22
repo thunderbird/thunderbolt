@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useAppName } from '@/lib/branding-selectors'
-import type { OrgPolicyKey } from '@shared/org-policies'
+import type { BooleanOrgPolicyKey } from '@shared/org-policies'
 import { useAdminOrgPolicies } from '../../api/use-admin-org-policies'
 import { InlineError } from '../../components/inline-error'
 import { PolicyPopover } from '../../components/policy-popover'
@@ -15,7 +15,7 @@ export const AgentPolicy = () => {
   const { t } = useLingui()
   const builtInAgentName = useAppName()
   const { policies, update } = useAdminOrgPolicies()
-  const switchProps = (policy: OrgPolicyKey) => ({
+  const switchProps = (policy: BooleanOrgPolicyKey) => ({
     checked: policies.data?.[policy] ?? false,
     disabled: !policies.data || update.isPending,
     onCheckedChange: (checked: boolean) => update.mutate({ [policy]: checked }),

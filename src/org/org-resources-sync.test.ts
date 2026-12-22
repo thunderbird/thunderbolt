@@ -63,6 +63,7 @@ describe('fetchAndStoreOrgResources', () => {
       { id: 'personal_models_allowed', value: 'false' },
       { id: 'personal_agents_allowed', value: 'true' },
       { id: 'builtin_agent_allowed', value: 'true' },
+      { id: 'default_model_id', value: '' },
     ])
     expect(await db.select().from(orgMcpServersTable)).toEqual([
       { id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test/mcp', viaProxy: 1 },
@@ -90,7 +91,7 @@ describe('fetchAndStoreOrgResources', () => {
       agents: [{ ...reply.agents[0], id: 'agent-2', name: 'Writer' }],
     }
     expect((await store(json(empty))).status).toBe('stored')
-    expect(await rowCounts()).toEqual([3, 0, 0, 1])
+    expect(await rowCounts()).toEqual([4, 0, 0, 1])
     expect((await getDb().select().from(orgAgentsTable)).map((agent) => agent.id)).toEqual(['agent-2'])
   })
 
@@ -106,7 +107,7 @@ describe('fetchAndStoreOrgResources', () => {
       await store(json(reply))
       expect((await store(() => Promise.reject(new TypeError('Failed to fetch')))).status).toBe('kept')
       expect((await store(json({}, 503))).status).toBe('kept')
-      expect(await rowCounts()).toEqual([3, 1, 1, 1])
+      expect(await rowCounts()).toEqual([4, 1, 1, 1])
     } finally {
       warn.mockRestore()
     }
@@ -116,7 +117,7 @@ describe('fetchAndStoreOrgResources', () => {
     await store(json(reply))
     const notJson = () => Promise.resolve(new Response('<html>', { status: 200 }))
     await expect(store(notJson)).rejects.toBeInstanceOf(SyntaxError)
-    expect(await rowCounts()).toEqual([3, 1, 1, 1])
+    expect(await rowCounts()).toEqual([4, 1, 1, 1])
   })
 
   it('writes nothing when the refresh was aborted before its reply landed', async () => {

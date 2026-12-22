@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { reasoningEfforts } from '@shared/reasoning-effort'
+import { reasoningEfforts } from '../reasoning-effort.ts'
 import { resolveProfileReasoningEffort, readProfileThinkingLevel } from './profile-thinking-level'
 
 describe('readProfileThinkingLevel', () => {

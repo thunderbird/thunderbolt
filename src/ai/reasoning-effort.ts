@@ -9,7 +9,7 @@ import type { Model } from '@/types'
 import { getSettings } from '@/dal/settings'
 import { getModel } from '@/dal/models'
 import { getModelProviderOptionsQuery } from '@/dal/model-profiles'
-import { resolveProfileReasoningEffort } from './profile-thinking-level'
+import { resolveProfileReasoningEffort } from '@shared/agent-core/profile-thinking-level'
 import { getDb } from '@/db/database'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import {

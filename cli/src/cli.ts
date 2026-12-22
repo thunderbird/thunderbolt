@@ -80,7 +80,7 @@ OPTIONS
                         profile's saved size, else 128K); sizes automatic compaction
       --api-key <key>   compatibility-only per-process provider key override;
                         command-line keys may appear in shell history or process listings
-      --thinking <lvl>  reasoning depth: ${thinkingLevels.join(' | ')} (default: medium)
+      --thinking <lvl>  reasoning depth: ${thinkingLevels.join(' | ')}
                         Levels follow model support and may be mapped to a supported level.
                         When off is unsupported (e.g. GLM 5.3), uses medium if available,
                         otherwise the lowest enabled level; reasoning remains on.
@@ -158,7 +158,7 @@ type Flags = {
   readonly yolo: boolean
   readonly noTui: boolean
   readonly fullscreen: boolean
-  readonly thinking: ThinkingLevel
+  readonly thinking?: ThinkingLevel
   readonly provider?: string
   readonly baseUrl?: string
   readonly contextWindow?: number
@@ -170,7 +170,6 @@ const defaultFlags: Flags = {
   yolo: false,
   noTui: false,
   fullscreen: false,
-  thinking: 'medium',
   positionals: [],
 }
 

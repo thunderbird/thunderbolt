@@ -140,7 +140,7 @@ settings-only `wouldOverwriteUserValue` branch).
 | Pass outcome                    | Marker   | Why                                                                                                                                                                                                  |
 | ------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mutated                         | advances | The ordinary version bump                                                                                                                                                                            |
-| At target, nothing written      | advances | Existing-user upgrade; otherwise `hasCurrentDefaultsVersions` ([`src/dal/settings.ts:256`](../../../src/dal/settings.ts)) never passes and those devices sit on the slow sync-wait path indefinitely |
+| At target, nothing written      | advances | Existing-user upgrade; otherwise `hasCurrentDefaultsVersions` ([`src/dal/settings.ts:78`](../../../src/dal/settings.ts)) never passes and those devices sit on the slow sync-wait path indefinitely |
 | Neither (every row user-edited) | refuses  | Stamping would tell fresh-install peers the version was applied and stop them seeding their own rows                                                                                                 |
 
 Models and profiles each decide their own marker (`reconcileModels` in `src/lib/reconcile-defaults.ts`), so
@@ -265,7 +265,8 @@ why missing it would strand every version bump on returning devices.
 | [`shared/defaults/models.ts`](../../../shared/defaults/models.ts)                                                 | The seed lineup and `defaultModelsVersion`; read by the backend seed, not the app      |
 | [`shared/models.ts`](../../../shared/models.ts)                                                                   | `SharedModel`, `hashModel` and the image-support helpers, shared with the app          |
 | [`src/defaults/`](../../../src/defaults)                                                                          | Shipped tasks, skills, settings, model profiles and their hashes                       |
-| [`src/dal/settings.ts`](../../../src/dal/settings.ts)                                                             | `hasCurrentDefaultsVersions`, `updateSettings`'s `recomputeHash`                       |
+| [`src/dal/settings.ts`](../../../src/dal/settings.ts)                                                             | `hasCurrentDefaultsVersions`                                                           |
+| [`shared/sync/dal/settings.ts`](../../../shared/sync/dal/settings.ts)                                             | `updateSettings`'s `recomputeHash`                                                     |
 | [`src/api/config-store.ts`](../../../src/api/config-store.ts)                                                     | Persisted `/config` cache carrying the models payload                                  |
 | [`backend/src/api/config.ts`](../../../backend/src/api/config.ts)                                                 | The `/config` endpoint that publishes the models payload                               |
 | [`src/lib/data-migrations/upgrade-model-defaults.ts`](../../../src/lib/data-migrations/upgrade-model-defaults.ts) | Model-id lineages: moves a reused id past legacy slugs even when edits block reconcile |

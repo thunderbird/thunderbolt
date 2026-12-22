@@ -9,14 +9,9 @@ import { defaultModelProfiles, hashModelProfile } from '../defaults/model-profil
 import { clearNullableColumns, nowIso } from '../lib/utils'
 import type { ModelProfile, ModelProfileRow } from '../types'
 
-const mapProfile = (row: ModelProfileRow): ModelProfile => row as ModelProfile
+export * from '@shared/sync/dal/model-profiles'
 
-/** Query only provider options for reasoning controls, including live synced profile updates. */
-export const getModelProviderOptionsQuery = (db: AnyDrizzleDatabase, modelId: string) =>
-  db
-    .select({ providerOptions: modelProfilesTable.providerOptions })
-    .from(modelProfilesTable)
-    .where(and(eq(modelProfilesTable.modelId, modelId), isNull(modelProfilesTable.deletedAt)))
+const mapProfile = (row: ModelProfileRow): ModelProfile => row as ModelProfile
 
 /** Get profile for a model (excluding soft-deleted) */
 export const getModelProfile = async (db: AnyDrizzleDatabase, modelId: string): Promise<ModelProfile | null> => {

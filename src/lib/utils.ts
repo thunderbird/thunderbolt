@@ -6,6 +6,7 @@ import type { ChatMessage } from '@/types'
 import type { UIMessage } from 'ai'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { camelCased } from '../../shared/sync/serialization'
 import {
   type CamelCasedProperties,
   type CamelCasedPropertiesDeep,
@@ -94,9 +95,7 @@ export const snakeCasedPropertiesDeep = <T extends Record<string, any>>(obj: T):
   return result as SnakeCasedPropertiesDeep<T>
 }
 
-export const camelCased = (str: string): string => {
-  return str.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())
-}
+export { camelCased } from '../../shared/sync/serialization'
 
 export const camelCasedProperties = <T extends Record<string, any>>(obj: T): CamelCasedProperties<T> => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {

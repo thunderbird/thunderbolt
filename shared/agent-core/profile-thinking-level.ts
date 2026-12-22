@@ -8,9 +8,8 @@ import {
   resolveReasoningEffort,
   type ReasoningCapabilities,
   type ReasoningEffort,
-} from '@shared/reasoning-effort'
+} from '../reasoning-effort.ts'
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core'
-import type { ModelProfile } from '@/types'
 
 const piThinkingLevelSchema = z.enum(piThinkingLevels)
 const profileThinkingOptionsSchema = z
@@ -74,7 +73,7 @@ const effortToThinkingLevel = (value: string | undefined): ThinkingLevel | null 
  *  (`{ type: 'disabled' }` → off; `{ budgetTokens }` → bucketed level). Returns
  *  null when no reasoning config is present. */
 export const readProfileThinkingLevel = (
-  providerOptions: ModelProfile['providerOptions'] | undefined,
+  providerOptions: Record<string, unknown> | null | undefined,
 ): ThinkingLevel | null => {
   if (!providerOptions) {
     return null
@@ -118,7 +117,7 @@ export const readProfileThinkingLevel = (
 /** Represent configured reasoning with supported controls. Undefined means no configured default;
  * null means an existing profile cannot be represented without changing its native options. */
 export const resolveProfileReasoningEffort = (
-  providerOptions: ModelProfile['providerOptions'] | undefined,
+  providerOptions: Record<string, unknown> | null | undefined,
   capabilities: ReasoningCapabilities,
 ): ReasoningEffort | null | undefined => {
   const level = readProfileThinkingLevel(providerOptions)

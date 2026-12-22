@@ -132,6 +132,7 @@ jobs:
               - 'shared/agent-core/**'
               - 'shared/reasoning-effort*.ts'
               - 'shared/cli-device-id.ts'
+              - 'shared/lib/hash.ts'
               - 'shared/e2ee-types.ts'
               - 'shared/sync/**'
               - 'shared/acp-types.ts'

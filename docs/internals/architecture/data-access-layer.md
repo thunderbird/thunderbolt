@@ -24,7 +24,7 @@ Thunderbolt has two directories called `dal`, and they are not the same kind of 
   `getDb()` ([`src/db/database.ts`](../../../src/db/database.ts)). A transaction client `tx` satisfies
   the same `AnyDrizzleDatabase` ([`shared/sync/database.ts`](../../../shared/sync/database.ts)), so
   `deleteModel` can call `deleteModelProfileForModel(tx, id)` in one commit.
-- The chat threads and messages DAL and the skills read DAL (`getAllSkills`, `validateSkillName`) live in [`shared/sync/dal/`](../../../shared/sync/dal) so the CLI shares them; `src/dal/chat-*.ts` and `src/dal/skills.ts` re-export them.
+- The chat threads and messages DAL, the skills read DAL (`getAllSkills`, `validateSkillName`), the settings reads and writes (`getSettings`, `getSettingsRecords`, `updateSettings`), and the model reasoning-effort and profile provider-options reads (`getModelReasoningEffortQuery`, `getModelProviderOptionsQuery`) live in [`shared/sync/dal/`](../../../shared/sync/dal) so the CLI shares them; the matching `src/dal/*.ts` files re-export them.
 - The public surface is re-exported from [`src/dal/index.ts`](../../../src/dal/index.ts); barrel
   (`from '@/dal'`) and deep (`from '@/dal/skills'`) imports are both in use.
 - Business rules a caller must distinguish get typed errors, not booleans: `SkillNameTakenError`,
@@ -67,7 +67,7 @@ Two emulations are sanctioned:
 | Emulation                                                  | Correct when                                       | Call sites                                                                                                                                                                                                                                                                                                                                |
 | ---------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **SELECT-then-INSERT/UPDATE**: read the row, branch, write | The write path is single-writer                    | `updateModel` for `models_secrets` ([`src/dal/models.ts:151`](../../../src/dal/models.ts)), `setAgentSecrets` ([`src/dal/agents.ts:238`](../../../src/dal/agents.ts)), `saveIntegrationCredentials` ([`src/dal/integrations.ts`](../../../src/dal/integrations.ts)), the importer ([`src/dal/import.ts:180`](../../../src/dal/import.ts)) |
-| **Insert-first, catch the conflict**, then UPDATE          | Callers can race, so check-then-write has a TOCTOU | `createSetting` and `updateSettings` ([`src/dal/settings.ts:274`](../../../src/dal/settings.ts), `:342`), the message writers ([`shared/sync/dal/chat-messages.ts:132`](../../../shared/sync/dal/chat-messages.ts), `:185`)                                                                                                               |
+| **Insert-first, catch the conflict**, then UPDATE          | Callers can race, so check-then-write has a TOCTOU | `createSetting` ([`src/dal/settings.ts:98`](../../../src/dal/settings.ts)) and `updateSettings` ([`shared/sync/dal/settings.ts:214`](../../../shared/sync/dal/settings.ts)), the message writers ([`shared/sync/dal/chat-messages.ts:132`](../../../shared/sync/dal/chat-messages.ts), `:185`)                                            |
 
 Narrow the catch with `isInsertConflictError`
 ([`shared/sync/sqlite-errors.ts`](../../../shared/sync/sqlite-errors.ts)) and rethrow the rest, so a disk-full
@@ -75,13 +75,13 @@ or corruption is not swallowed as "row already exists". It matches numeric errno
 `SQLITE_CONSTRAINT_*` codes and message text; the shape is backend-specific.
 
 **One module breaks the rule, latently.** In
-[`src/dal/model-profiles.ts`](../../../src/dal/model-profiles.ts), `upsertModelProfile` (`:33`) uses
-`onConflictDoUpdate` and `createDefaultModelProfile` (`:52`) uses `onConflictDoNothing`, both against
+[`src/dal/model-profiles.ts`](../../../src/dal/model-profiles.ts), `upsertModelProfile` (`:27`) uses
+`onConflictDoUpdate` and `createDefaultModelProfile` (`:42`) uses `onConflictDoNothing`, both against
 `model_profiles`, a synced table and therefore a view. Neither fires in a shipping build:
 `upsertModelProfile` has no caller outside the barrel and its test, and `createDefaultModelProfile`'s
 only production caller `createModel` ([`models.ts:221`](../../../src/dal/models.ts)) passes a fresh
 `uuidv7()` ([`use-add-model-form.ts:152`](../../../src/settings/models/use-add-model-form.ts)), so the
-`defaultModelProfiles.find(...)` at `model-profiles.ts:41` misses and it returns before the insert. Not precedent:
+`defaultModelProfiles.find(...)` at `model-profiles.ts:43` misses and it returns before the insert. Not precedent:
 convert them before routing a new caller through them, and note that tests will not warn you
 ([Testing](#testing-the-client-dal)).
 
@@ -121,7 +121,7 @@ await db
 - Hard `DELETE` is for local-only secret tables, where the point is that the credential stops
   existing: `deleteMcpServer` deletes the `mcp_secrets` row and
   soft-deletes the `mcp_servers` row in one transaction.
-- Exception: `deleteSetting` ([`src/dal/settings.ts:372`](../../../src/dal/settings.ts)) drops a synced
+- Exception: `deleteSetting` ([`src/dal/settings.ts:112`](../../../src/dal/settings.ts)) drops a synced
   `settings` row outright so the code default applies again (no production caller today).
 
 ### Synced config, local-only secret

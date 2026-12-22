@@ -410,6 +410,8 @@ export const createHarnessCompaction = (
     tokensBefore: restored?.tokensBefore ?? 0,
     controller: null as AbortController | null,
     overheadTokens: 0,
+    /** The overhead the last request carried, which the newest provider usage already includes; null until one ran. */
+    requestOverheadTokens: null as number | null,
     revision: 0,
     /**
      * The context size at which automatic compaction tries again: set after an
@@ -428,12 +430,17 @@ export const createHarnessCompaction = (
 
   /**
    * Estimate the next request's tokens. Once the provider has reported usage, that
-   * count already includes the system prompt and tool schemas, so `overheadTokens`
-   * is added only while every message is still a local estimate.
+   * count already includes the system prompt and tool schemas as that request sent
+   * them, so `overheadTokens` is added whole while every message is a local
+   * estimate, and afterwards only for the amount the prompt has grown since.
    */
   const estimateContext = (messages: AgentMessage[], overheadTokens: number): number => {
     const estimate = estimateContextTokens(messages)
-    return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)
+    if (estimate.lastUsageIndex === null) {
+      return estimate.tokens + overheadTokens
+    }
+    const grown = state.requestOverheadTokens === null ? 0 : Math.max(0, overheadTokens - state.requestOverheadTokens)
+    return estimate.tokens + grown
   }
 
   const buildCheckpoint = async (summary: string): Promise<CompactionCheckpoint> => {
@@ -626,6 +633,7 @@ export const createHarnessCompaction = (
       const visible = withClearedToolResults(messages, state.clearedToolResults)
       // Provider usage already includes the system prompt and tool schemas.
       const estimated = estimateContext(visible, overheadTokens)
+      state.requestOverheadTokens = overheadTokens
       if (estimated < threshold) {
         return visible
       }

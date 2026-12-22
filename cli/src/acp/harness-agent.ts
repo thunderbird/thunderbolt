@@ -368,7 +368,7 @@ export const createHarnessAgent = (
     workspaceRoot,
     thinking: config.thinking,
     announceModel: true,
-    skills,
+    skills: skills.length ? () => skills : undefined,
   })
 
   /** Build the harness on `session`, wire its run events + permission gate to the

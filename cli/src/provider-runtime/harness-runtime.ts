@@ -36,8 +36,8 @@ export type PiHarnessRuntimeOptions = {
   readonly cleanupHarness: () => Promise<void>
   /** Session-backed compaction for this harness; the runtime owns when it runs and how it is cancelled. */
   readonly compaction: HarnessCompaction
-  /** Estimated system-prompt and tool-schema tokens, counted before any provider usage is known. */
-  readonly overheadTokens: number
+  /** Estimated system-prompt and tool-schema tokens, counted before any provider usage is known; read per use as the prompt changes. */
+  readonly overheadTokens: () => number
   /** The session the harness writes to; `loadHistory` rewrites it. */
   readonly session: Session
 }
@@ -239,7 +239,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
   runtimeSubscriptions.add(
     compactBeforeEachRequest(harness, options.compaction, () => ({
       signal: operationController?.signal,
-      overheadTokens: options.overheadTokens,
+      overheadTokens: options.overheadTokens(),
       onStatus: compactionStatusEmitter('automatic'),
     })),
   )
@@ -279,7 +279,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
         return await options.compaction.compact({
           instructions,
           signal,
-          overheadTokens: options.overheadTokens,
+          overheadTokens: options.overheadTokens(),
           onStatus: compactionStatusEmitter('manual'),
         })
       } catch (error) {
@@ -291,7 +291,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     })
 
   const contextUsage: HarnessRuntime['contextUsage'] = async () => ({
-    used: await options.compaction.contextTokens(options.overheadTokens),
+    used: await options.compaction.contextTokens(options.overheadTokens()),
     size: harness.getModel().contextWindow,
   })
 

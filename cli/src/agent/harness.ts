@@ -11,6 +11,7 @@
  * app's session-backed implementation, so both agents summarize the same way.
  */
 
+import { parseSkillTokens } from '../../../shared/agent-core/skills.ts'
 import { createHarnessCompaction, estimatePromptOverhead } from '../../../shared/agent-core/compaction.ts'
 import { isReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import { AgentHarness, InMemorySessionRepo, toError } from '@earendil-works/pi-agent-core'
@@ -45,7 +46,7 @@ export const createHarnessTools = (
     config.workspaceRoot ?? config.cwd,
     home,
   )
-  const skillTools = config.skills?.length ? [createSkillTool(config.skills)] : []
+  const skillTools = config.skills ? [createSkillTool(config.skills)] : []
   return [...codingTools, createWebFetchTool(), ...skillTools]
 }
 
@@ -64,12 +65,20 @@ export const createHarnessRuntime = async (
     const models = createModels()
     installPreparedBinding(models, binding)
     const tools = createHarnessTools(config)
-    const systemPrompt = buildSystemPrompt({
-      cwd: config.cwd,
-      modelId: config.announceModel ? binding.wireModel : undefined,
-      bashEnabled: tools.some((tool) => tool.name === 'bash'),
-      skills: config.skills,
-    })
+    // Pi applies a before_agent_start prompt to the first model call only and rebuilds from this
+    // function before every later tool step, so the run's skill instructions live in the closure.
+    let runSkillInstructions: readonly string[] = []
+    const systemPromptFor = (): string =>
+      [
+        buildSystemPrompt({
+          cwd: config.cwd,
+          modelId: config.announceModel ? binding.wireModel : undefined,
+          bashEnabled: tools.some((tool) => tool.name === 'bash'),
+          skills: config.skills?.(),
+          skillToolEnabled: tools.some((tool) => tool.name === 'skill'),
+        }),
+        ...runSkillInstructions,
+      ].join('\n\n')
     const harness = new AgentHarness({
       session: activeSession,
       models,
@@ -77,20 +86,30 @@ export const createHarnessRuntime = async (
       tools,
       activeToolNames: tools.map((tool) => tool.name),
       thinkingLevel,
-      systemPrompt,
+      systemPrompt: systemPromptFor,
     })
     const unsubscribeWebSearch = harness.on('before_provider_payload', ({ model: requestModel, payload }) => ({
       payload: configureNativeWebSearch(requestModel, payload),
     }))
+    const { resolveSkillToken } = config
+    const unsubscribeSkills = resolveSkillToken
+      ? harness.on('before_agent_start', ({ prompt }) => {
+          runSkillInstructions = parseSkillTokens(prompt, resolveSkillToken).systemMessages
+          return { systemPrompt: systemPromptFor() }
+        })
+      : undefined
     return await createPiHarnessRuntime({
       harness,
       models,
       binding,
       compaction: createHarnessCompaction(harness, activeSession),
-      overheadTokens: estimatePromptOverhead(systemPrompt, tools),
+      overheadTokens: () => estimatePromptOverhead(systemPromptFor(), tools),
       session: activeSession,
       cleanupHarness: async () => {
-        const errors = await collectCleanupErrors([unsubscribeWebSearch])
+        const errors = await collectCleanupErrors([
+          unsubscribeWebSearch,
+          ...(unsubscribeSkills ? [unsubscribeSkills] : []),
+        ])
         if (errors.length > 0) throw cleanupFailure('Harness cleanup failed.', errors)
       },
     })

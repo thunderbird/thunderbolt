@@ -304,6 +304,19 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(0)
   })
 
+  it('adds only the prompt growth since the request that provider usage describes', async () => {
+    const f = await fixture()
+    await f.seed(fixtureThreshold - 500)
+    const { messages } = await f.session.buildContext()
+    await f.compaction.prepareRequest(messages, { overheadTokens: 1_000 })
+    expect(f.requests).toHaveLength(0)
+    const before = await f.compaction.contextTokens(1_000)
+
+    expect(await f.compaction.contextTokens(1_500)).toBe(before + 500)
+    await f.compaction.prepareRequest(messages, { overheadTokens: 1_900 })
+    expect(f.requests).toHaveLength(1)
+  })
+
   it('counts prompt overhead before and after alike when the provider reports no usage', async () => {
     const f = await fixture()
     await f.harness.appendMessage({ role: 'user', content: 'Old project detail. '.repeat(800), timestamp: 1 })

@@ -11,6 +11,8 @@ type BuildSystemPromptParams = {
   modelId?: string
   bashEnabled?: boolean
   skills?: readonly SkillDefinition[]
+  /** Whether the harness registers the `skill` tool; defaults to whether any skill exists. */
+  skillToolEnabled?: boolean
 }
 
 /** Describe only tools registered on the harness. */
@@ -58,6 +60,7 @@ read before edit. Make the smallest change that fully solves the task.`
  *   agent can self-identify; omitted for the standalone CLI
  * @param params.bashEnabled - whether the harness exposes shell execution
  * @param params.skills - wire-delivered skills available through skill tool
+ * @param params.skillToolEnabled - whether the skill tool is registered, even with no skills yet
  * @returns the system prompt string
  */
 export const buildSystemPrompt = ({
@@ -65,6 +68,7 @@ export const buildSystemPrompt = ({
   modelId,
   bashEnabled = true,
   skills = [],
+  skillToolEnabled = skills.length > 0,
 }: BuildSystemPromptParams): string => {
   const skillListing = buildSkillListing(skills)
   const clientIdentity = buildClientIdentityBlock({ environment: 'cli', appVersion: packageJson.version })
@@ -77,7 +81,7 @@ ${clientIdentity}
 Working directory: ${cwd}
 
 # Tools
-${toolInstructions(bashEnabled, skills.length > 0)}
+${toolInstructions(bashEnabled, skillToolEnabled)}
 ${skillListing ? `\n${skillListing}\n` : ''}
 
 # How to work

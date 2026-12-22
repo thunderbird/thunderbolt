@@ -11,18 +11,20 @@ const skillSchema = Type.Object({
 })
 
 /**
- * Create Pi tool that resolves full instructions from wire-delivered skills.
+ * Create Pi tool that resolves full instructions from the current skills.
  *
- * @param skills - skill definitions received during ACP session setup
+ * @param getSkills - reads the skills available now; called on every execution so a live source is honored
  * @returns read-only skill lookup tool
  */
-export const createSkillTool = (skills: readonly SkillDefinition[]): AgentTool<typeof skillSchema, string> => ({
+export const createSkillTool = (
+  getSkills: () => readonly SkillDefinition[],
+): AgentTool<typeof skillSchema, string> => ({
   name: 'skill',
   label: 'skill',
   description: 'Load full instructions for an available skill using its exact name.',
   parameters: skillSchema,
   execute: async (_toolCallId, { name }) => {
-    const skill = resolveSkill(skills, name)
+    const skill = resolveSkill(getSkills(), name)
     if (!skill) {
       throw new Error(`Skill "${name}" was not found or is disabled.`)
     }

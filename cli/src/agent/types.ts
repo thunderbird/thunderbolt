@@ -12,7 +12,7 @@
  */
 
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core'
-import type { SkillDefinition } from '../../../shared/agent-core/skills.ts'
+import type { SkillDefinition, SkillResolver } from '../../../shared/agent-core/skills.ts'
 import type { InvocationSelection } from '../provider-runtime/types.ts'
 
 /** Reasoning depth passed to the Pi harness (`thinkingLevel`). */
@@ -104,8 +104,12 @@ export type HarnessConfig = {
   /** When true, the system prompt names the underlying model so an exposed ACP
    *  agent can self-identify. The standalone CLI leaves this off. */
   readonly announceModel?: boolean
-  /** Skill definitions delivered by ACP session metadata. */
-  readonly skills?: readonly SkillDefinition[]
+  /** Reads the skills available now, so the `skill` tool and the prompt listing follow a live source.
+   *  Its presence registers the tool, even while the list is empty. */
+  readonly skills?: () => readonly SkillDefinition[]
+  /** Turns on `/slug` expansion in the user's prompt. Resolves a slug to an enabled skill, or `null`
+   *  to leave the token as literal text. Omitted where the client already inlines instructions (ACP). */
+  readonly resolveSkillToken?: SkillResolver
 }
 
 type CommandExecutionConfig = Pick<HarnessConfig, 'cwd' | 'thinking'> & {

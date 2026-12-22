@@ -19,7 +19,7 @@ describe('wire-delivered CLI skills', () => {
   test('lists compact metadata and resolves full instructions through tool', async () => {
     const wireSkills = readWireSkills(buildWireSkillsMeta(skills))
     const prompt = buildSystemPrompt({ cwd: '/work', skills: wireSkills })
-    const result = await createSkillTool(wireSkills).execute('call-1', { name: '/daily-brief' })
+    const result = await createSkillTool(() => wireSkills).execute('call-1', { name: '/daily-brief' })
 
     expect(prompt).toContain('- daily-brief: Build a concise daily rundown.')
     expect(prompt).not.toContain('Gather current weather')
@@ -27,8 +27,21 @@ describe('wire-delivered CLI skills', () => {
   })
 
   test('rejects unavailable skill names', async () => {
-    await expect(createSkillTool(skills).execute('call-1', { name: 'unknown' })).rejects.toThrow(
+    await expect(createSkillTool(() => skills).execute('call-1', { name: 'unknown' })).rejects.toThrow(
       'Skill "unknown" was not found or is disabled.',
     )
+  })
+
+  test('reads the getter at execute time', async () => {
+    let current: SkillDefinition[] = []
+    const tool = createSkillTool(() => current)
+    await expect(tool.execute('call-1', { name: 'daily-brief' })).rejects.toThrow('not found')
+
+    current = skills
+    const loaded = await tool.execute('call-2', { name: 'daily-brief' })
+    expect(loaded.content).toEqual([{ type: 'text', text: skills[0].instruction }])
+
+    current = []
+    await expect(tool.execute('call-3', { name: 'daily-brief' })).rejects.toThrow('not found')
   })
 })

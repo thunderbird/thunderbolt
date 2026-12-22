@@ -95,8 +95,13 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
   }
 }
 
-const runHarnessTui = (terminal: MemoryTerminal, harness: HarnessRuntime): Promise<void> =>
+const runHarnessTui = (
+  terminal: MemoryTerminal,
+  harness: HarnessRuntime,
+  applySynced?: Parameters<typeof runTuiRepl>[1]['applySynced'],
+): Promise<void> =>
   runTuiRepl(providerRuntime(), {
+    applySynced,
     connect: async () => ({ harness, model: 'managed-default' }),
     initialPermissionMode: 'yolo',
     fullscreen: false,
@@ -482,6 +487,39 @@ describe('runTuiRepl', () => {
     await queuedPromptStarted.promise
     expect(prompts).toEqual(['first prompt', 'kept prompt'])
 
+    terminal.send('\x04')
+    await running
+  })
+
+  test('Escape keeps queued text even when a synced apply runs after the turn', async () => {
+    const terminal = new MemoryTerminal()
+    const firstPromptStarted = Promise.withResolvers<void>()
+    const firstPromptFinished = Promise.withResolvers<void>()
+    const prompts: string[] = []
+    const events = tuiHarness({
+      prompt: async (text) => {
+        prompts.push(text)
+        firstPromptStarted.resolve()
+        await firstPromptFinished.promise
+        return assistantMessage()
+      },
+      abort: async () => {
+        firstPromptFinished.resolve()
+      },
+    })
+    const running = runHarnessTui(terminal, events.harness, async () => null)
+    await settleTuiSetup()
+
+    terminal.send('first prompt')
+    terminal.send('\r')
+    await firstPromptStarted.promise
+    terminal.send('kept prompt')
+    terminal.send('\r')
+    terminal.send('\x1b')
+    await settleTuiSetup()
+    await settleTuiSetup()
+
+    expect(prompts).toEqual(['first prompt'])
     terminal.send('\x04')
     await running
   })
@@ -1282,7 +1320,7 @@ describe('TUI skills menu', () => {
       current: () => initial,
       subscribe: (listener) => {
         listeners.add(listener)
-        return () => listeners.delete(listener)
+        return () => void listeners.delete(listener)
       },
       watch: async () => {},
       stop: () => {},
@@ -1364,5 +1402,170 @@ describe('TUI skills menu', () => {
     await running
 
     expect(listeners.size).toBe(0)
+  })
+})
+
+describe('TUI synced settings', () => {
+  const waitUntil = async (condition: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 200 && !condition(); attempt += 1) await settleTuiSetup()
+    expect(condition()).toBe(true)
+  }
+
+  const start = (
+    terminal: MemoryTerminal,
+    options: {
+      applySynced: () => Promise<{ providerId: string; model?: string } | null>
+      applyOutcome?: Parameters<typeof runTuiRepl>[1]['applyOutcome']
+      harness?: HarnessRuntime
+    },
+  ) => {
+    const listeners = new Set<(snapshot: { selectedModel: string | null }) => void>()
+    const settings = {
+      subscribe: (listener: (snapshot: { selectedModel: string | null }) => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+    }
+    const running = runTuiRepl(providerRuntime(), {
+      connect: async () => ({ harness: options.harness ?? tuiHarness().harness, model: 'managed-default', settings }),
+      initialPermissionMode: 'yolo',
+      fullscreen: false,
+      terminal,
+      applyOutcome: options.applyOutcome ?? (async () => null),
+      applySynced: options.applySynced,
+    })
+    return { running, listeners, change: () => listeners.forEach((listener) => listener({ selectedModel: null })) }
+  }
+
+  const effortHarness = (initial: 'low' | 'high') => {
+    let effort: 'low' | 'high' = initial
+    const events = tuiHarness({
+      reasoning: {
+        capabilities: () => ({ efforts: ['low', 'high'] }),
+        current: () => effort,
+        set: async () => {},
+      },
+    })
+    return { harness: events.harness, setEffort: (next: 'low' | 'high') => void (effort = next) }
+  }
+
+  test('applies what the account holds at connect and the footer follows', async () => {
+    const terminal = new MemoryTerminal()
+    const { harness, setEffort } = effortHarness('low')
+    const { running } = start(terminal, {
+      harness,
+      applySynced: async () => {
+        setEffort('high')
+        return null
+      },
+    })
+
+    await terminal.waitForOutput('thinking high')
+
+    terminal.send('\x04')
+    await running
+  })
+
+  test('applies a synced change when idle, and subscribes only while the session runs', async () => {
+    const terminal = new MemoryTerminal()
+    const { harness, setEffort } = effortHarness('low')
+    let calls = 0
+    const { running, listeners, change } = start(terminal, {
+      harness,
+      applySynced: async () => {
+        calls += 1
+        if (calls === 2) setEffort('high')
+        return null
+      },
+    })
+    await waitUntil(() => calls === 1)
+    expect(listeners.size).toBe(1)
+
+    change()
+    await terminal.waitForOutput('thinking high')
+    expect(calls).toBe(2)
+
+    terminal.send('\x04')
+    await running
+    expect(listeners.size).toBe(0)
+  })
+
+  test('defers a synced change while a turn runs and applies it when the turn ends', async () => {
+    const terminal = new MemoryTerminal()
+    let calls = 0
+    const turn = Promise.withResolvers<void>()
+    const { running, change } = start(terminal, {
+      applySynced: async () => {
+        calls += 1
+        return null
+      },
+      applyOutcome: async (outcome) => {
+        if (outcome.kind === 'forward') await turn.promise
+        return null
+      },
+    })
+    await waitUntil(() => calls === 1)
+
+    terminal.send('hello')
+    terminal.send('\r')
+    await terminal.waitForOutput('hello')
+    change()
+    await settleTuiSetup()
+    expect(calls).toBe(1)
+
+    turn.resolve()
+    await waitUntil(() => calls === 2)
+    await settleTuiSetup()
+    expect(calls).toBe(2)
+
+    terminal.send('\x04')
+    await running
+  })
+
+  test('says which model the account switched the session to', async () => {
+    const terminal = new MemoryTerminal()
+    let calls = 0
+    const { running } = start(terminal, {
+      applySynced: async () => {
+        calls += 1
+        return calls === 1 ? { providerId: 'thunderbolt', model: 'managed-default' } : null
+      },
+    })
+
+    await terminal.waitForOutput('(from your account)')
+
+    terminal.send('\x04')
+    await running
+  })
+
+  test('queues a prompt sent while a synced apply runs and sends it afterwards', async () => {
+    const terminal = new MemoryTerminal()
+    const prompts: string[] = []
+    const apply = Promise.withResolvers<void>()
+    let calls = 0
+    const { running } = start(terminal, {
+      applySynced: async () => {
+        calls += 1
+        if (calls === 1) await apply.promise
+        return null
+      },
+      applyOutcome: async (outcome) => {
+        if (outcome.kind === 'forward') prompts.push(outcome.text)
+        return null
+      },
+    })
+    await waitUntil(() => calls === 1)
+
+    terminal.send('hi there')
+    terminal.send('\r')
+    await terminal.waitForOutput('[queued]')
+    expect(prompts).toEqual([])
+
+    apply.resolve()
+    await waitUntil(() => prompts.length === 1)
+    expect(prompts).toEqual(['hi there'])
+
+    terminal.send('\x04')
+    await running
   })
 })

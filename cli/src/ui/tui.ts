@@ -48,9 +48,10 @@ import {
   cyclePermissionMode,
   type PermissionMode,
 } from '../agent/permissions.ts'
-import type { PermissionDecision, PermissionPrompt, PermissionRequest, ThinkingLevel } from '../agent/types.ts'
+import { defaultThinkingLevel, type PermissionDecision, type PermissionPrompt, type PermissionRequest, type ThinkingLevel } from '../agent/types.ts'
 import { bannerText } from '../banner.ts'
 import { createCommandRouter, mustApplyAfterCancellation, slashMenuItems } from '../provider-runtime/commands.ts'
+import type { SettingsLibrary } from '../settings/library.ts'
 import type { SkillLibrary, SkillSnapshot } from '../skills/library.ts'
 import { runProviderManager } from '../provider-runtime/manager.ts'
 import type {
@@ -587,6 +588,7 @@ export const submitTuiText = (
  * @param options.initialPermissionMode - permission mode selected for this launch
  * @param options.fullscreen - when true, own the alternate screen for the session
  * @param options.applyOutcome - the sole live transition/persistence owner
+ * @param options.applySynced - applies the account's synced model and effort in the input lane
  */
 export const runTuiRepl = async (
   runtime: ProviderRuntime,
@@ -602,10 +604,12 @@ export const runTuiRepl = async (
       readonly sync?: SyncHandle
       /** The account's skills; the `/` menu follows it. */
       readonly skills?: SkillLibrary
+      /** The account's synced settings; a change is applied when the input lane is idle. */
+      readonly settings?: Pick<SettingsLibrary, 'subscribe'>
     }>
     readonly initialPermissionMode: PermissionMode
     readonly fullscreen: boolean
-    readonly thinking: ThinkingLevel
+    readonly thinking?: ThinkingLevel
     readonly terminal?: Terminal
     /** Called when the user chose to delete local data on the way out. */
     readonly onDeleteLocalData?: () => void
@@ -614,6 +618,8 @@ export const runTuiRepl = async (
       harness: HarnessRuntime,
       signal: AbortSignal,
     ) => Promise<InvocationSelection | null>
+    /** Follows the account's model and reasoning effort; runs only while the input lane is idle. */
+    readonly applySynced?: (harness: HarnessRuntime, signal: AbortSignal) => Promise<InvocationSelection | null>
   },
 ): Promise<void> => {
   const terminal = options.terminal ?? new ProcessTerminal()
@@ -638,6 +644,7 @@ export const runTuiRepl = async (
     completions = createCompletions(snapshot)
   }
   let unsubscribeSkills: (() => void) | undefined
+  let unsubscribeSettings: (() => void) | undefined
   editor.disableSubmit = true
   const connectController = new AbortController()
   let activeController: AbortController | undefined = connectController
@@ -660,7 +667,7 @@ export const runTuiRepl = async (
     {
       model: 'not connected',
       confidential: false,
-      thinking: options.thinking,
+      thinking: options.thinking ?? defaultThinkingLevel,
       permissionMode,
     },
     () => {
@@ -832,6 +839,46 @@ export const runTuiRepl = async (
     // Set by agent_end: a model turn finished, so its queued text may be sent.
     let agentEnded = false
 
+    const refreshFooter = (): void => {
+      const model = modelPresentation(runtime, currentModel ?? connected.model)
+      footer.setIdentity({
+        model: model.label,
+        confidential: model.confidential,
+        thinking: runtimeThinking(connected.harness),
+        permissionMode,
+      })
+    }
+    // A synced change that arrived while the lane was busy waits for the lane to go idle.
+    let syncedPending = false
+    // Whether the synced apply that follows may send queued text: not after a cancelled or crashed input.
+    let syncedMayDrain = true
+
+    /** Frees the lane after a user input or a synced apply, then sends queued text or applies a waiting change. */
+    const endInput = (signal: AbortSignal, afterUserInput: boolean): void => {
+      if (activeController?.signal === signal) activeController = undefined
+      const ranTurn = lane === 'turn'
+      lane = 'idle'
+      // A model turn drains on agent_end, so a turn that crashed doesn't send
+      // queued text. A local command never emits agent_end: it drains once it
+      // ends, failed or not, unless it left no provider to send to (/logout,
+      // removing the active profile). Cancelling either keeps the queue.
+      const hasProvider = connected.harness.currentProviderId() !== null
+      const canSend = afterUserInput ? (ranTurn ? agentEnded : hasProvider) : syncedMayDrain && hasProvider
+      const shouldDrain = canSend && !signal.aborted
+      agentEnded = false
+      const next = shouldDrain ? messageQueue.dequeue() : undefined
+      // Input that ran may have changed the binding, so the account's effort applies again after it.
+      if (afterUserInput && options.applySynced) {
+        syncedPending = true
+        syncedMayDrain = shouldDrain
+      } else if (!afterUserInput) {
+        syncedMayDrain = true
+      }
+      if (next !== undefined) startInput(next)
+      else if (syncedPending && !exiting) startSynced()
+      tui.requestRender()
+    }
+
     const runInput = async (text: string, signal: AbortSignal): Promise<void> => {
       scrollback.addChild(new Text(`\n${formatTuiInputEcho(text)}`))
       tui.requestRender()
@@ -854,13 +901,7 @@ export const runTuiRepl = async (
         }
         if (selection?.model !== undefined) {
           currentModel = selection.model
-          const model = modelPresentation(runtime, currentModel)
-          footer.setIdentity({
-            model: model.label,
-            confidential: model.confidential,
-            thinking: runtimeThinking(connected.harness),
-            permissionMode,
-          })
+          refreshFooter()
         }
       } catch (error) {
         if (signal.aborted) return
@@ -871,22 +912,57 @@ export const runTuiRepl = async (
         }
         renderError(toError(error))
       } finally {
-        if (activeController?.signal === signal) activeController = undefined
-        const ranTurn = lane === 'turn'
-        lane = 'idle'
-        // A model turn drains on agent_end, so a turn that crashed doesn't send
-        // queued text. A local command never emits agent_end: it drains once it
-        // ends, failed or not, unless it left no provider to send to (/logout,
-        // removing the active profile). Cancelling either keeps the queue.
-        const canSend = ranTurn ? agentEnded : connected.harness.currentProviderId() !== null
-        const shouldDrain = canSend && !signal.aborted
-        agentEnded = false
-        if (shouldDrain) {
-          const next = messageQueue.dequeue()
-          if (next !== undefined) startInput(next)
-        }
-        tui.requestRender()
+        endInput(signal, true)
       }
+    }
+
+    /**
+     * Applies the account's synced model and effort in the input lane, so a prompt the user sends meanwhile
+     * is queued behind it instead of racing the switch.
+     */
+    const runSynced = async (signal: AbortSignal, applySynced: NonNullable<typeof options.applySynced>) => {
+      lane = 'command'
+      try {
+        const selection = await applySynced(connected.harness, signal)
+        if (selection?.model !== undefined) {
+          currentModel = selection.model
+          scrollback.addChild(
+            new Text(
+              dim(
+                `Switched to ${sanitizeTerminalText(modelPresentation(runtime, selection.model).label)} (from your account)`,
+              ),
+            ),
+          )
+        }
+        refreshFooter()
+      } catch (error) {
+        if (signal.aborted) return
+        const rejection = findAppVersionRejection(error)
+        if (rejection) {
+          requestExit(rejection)
+          return
+        }
+        renderError(toError(error))
+      } finally {
+        endInput(signal, false)
+      }
+    }
+
+    const startSynced = (): void => {
+      const { applySynced } = options
+      syncedPending = false
+      if (!applySynced) return
+      const controller = new AbortController()
+      activeController = controller
+      const operation = runSynced(controller.signal, applySynced)
+      activeOperation = operation
+      void reportDetachedFailure(operation, requestExit)
+    }
+
+    /** Runs a synced apply now when the lane is idle, else leaves it pending for the end of the current input. */
+    const requestSynced = (): void => {
+      syncedPending = true
+      if (!activeController && lane === 'idle' && !exiting) startSynced()
     }
 
     const startInput = (text: string): void => {
@@ -943,6 +1019,12 @@ export const runTuiRepl = async (
       startInput(text)
     }
 
+    if (options.applySynced) {
+      unsubscribeSettings = connected.settings?.subscribe(requestSynced)
+      // The first read finished before this subscription, so apply what the account already holds.
+      requestSynced()
+    }
+
     await done.promise
   } catch (error) {
     // The caller explains a version rejection and offers the update once the TUI is gone.
@@ -954,6 +1036,7 @@ export const runTuiRepl = async (
     throw error
   } finally {
     unsubscribeSkills?.()
+    unsubscribeSettings?.()
     removeListener()
     if (quitResetTimer) clearTimeout(quitResetTimer)
     if (clearResetTimer) clearTimeout(clearResetTimer)

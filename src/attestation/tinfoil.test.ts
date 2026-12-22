@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import { AttestationError, RouterHTTPClient, EnclaveHTTPClient } from 'tinfoil'
+import { AttestationError, NetworkError, RouterHTTPClient, EnclaveHTTPClient } from 'tinfoil'
 import { getClock } from '@/testing-library'
 import { testTinfoilVerification } from '@/test-utils/tinfoil'
 import { createAttestationStore } from './store'
@@ -16,12 +16,10 @@ const setup = () => {
   const sdk = {
     baseURL: 'https://router.tinfoil.sh/',
     enclave: 'router.tinfoil.sh',
-    ensureVerified: mock(async () => proof),
+    // Like the real SDK, every call resolves to a new copy of the report.
+    ensureVerified: mock(async () => proof.clone()),
     fetch: mock(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('result')),
     close: mock(async () => {}),
-    get current(): never {
-      throw new Error('Unchecked current evidence must never be used')
-    },
   }
   const reporter = store.open('test')
   const client = new AttestedTinfoilClient(sdk, reporter, 1_000)
@@ -31,18 +29,20 @@ afterEach(() => mock.restore())
 
 describe('Tinfoil v3 evidence', () => {
   it('copies only public verification facts and preserves the verifier timestamp', () => {
-    const proof = testTinfoilVerification('secret-hpke-key', {
-      metadata: {
-        verifiedAt: new Date('2026-11-10T12:00:00Z'),
-        verifier: { name: 'Verifier', version: '2' },
-      },
-    })
+    const proof = testTinfoilVerification(
+      { hpkePublicKey: 'secret-hpke-key', hpkePQPublicKey: 'secret-hpke-pq-key' },
+      new Date('2026-11-10T12:00:00Z'),
+    )
     const result = readTinfoilEvidence(proof, 'router.tinfoil.sh')
     expect(result.checks).toEqual(['hardware', 'code', 'measurement', 'channel'])
     expect(result.endpoint).toBe('router.tinfoil.sh')
     expect(result.verifiedAt).toBe(Date.parse('2026-11-10T12:00:00Z'))
-    expect(JSON.stringify(result)).not.toContain('secret-hpke-key')
-    expect(result.details).toContainEqual({ label: 'release', value: proof.codeDigest })
+    expect(JSON.stringify(result)).not.toContain('secret-hpke')
+    expect(result.details).toEqual([
+      { label: 'source', value: 'tinfoilsh/confidential-inference-proxy' },
+      { label: 'release', value: 'aa'.repeat(32) },
+      { label: 'measurement', value: `sev-snp\nlaunch: ${'01'.repeat(48)}` },
+    ])
   })
 
   it('keeps the same evidence on cache reuse, then expires it before another request', async () => {
@@ -50,7 +50,7 @@ describe('Tinfoil v3 evidence', () => {
     await client.ensureVerified()
     const first = snapshot()
     await getClock().tickAsync(500)
-    await client.ensureVerified()
+    await client.fetch('https://router.tinfoil.sh/v1/chat/completions')
     expect(snapshot()).toBe(first)
     await getClock().tickAsync(59_500)
     expect(snapshot()).toEqual({ status: 'idle' })
@@ -97,7 +97,7 @@ describe('observed SDK lifecycle', () => {
   it('publishes replacement evidence only after the SDK fetch has bound rotated keys', async () => {
     const { client, sdk, snapshot } = setup()
     await client.ensureVerified()
-    const next = testTinfoilVerification(undefined, { codeDigest: 'new-release' })
+    const next = testTinfoilVerification({ codeDigest: 'new-release' }, new Date(Date.now() + 1))
     sdk.fetch.mockImplementation(async () => {
       sdk.ensureVerified.mockResolvedValue(next)
       return new Response('rotated response')
@@ -116,6 +116,37 @@ describe('observed SDK lifecycle', () => {
     await expect(client.fetch('https://router.tinfoil.sh/v1/chat/completions')).rejects.toThrow('rejected rotated key')
     expect(snapshot()).toEqual({ status: 'failed', reason: 'verification' })
     expect(sdk.close).toHaveBeenCalled()
+  })
+
+  it.each([
+    { error: new AttestationError('chunk did not decrypt'), status: 'failed' },
+    { error: new NetworkError('stream ended early'), status: 'verified' },
+  ])('retires the client when a later chunk fails only if it did not authenticate: $status', async (test) => {
+    const { client, sdk, snapshot } = setup()
+    const chunks = [new TextEncoder().encode('first')]
+    sdk.fetch.mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          pull(stream) {
+            const chunk = chunks.shift()
+            if (!chunk) {
+              throw test.error
+            }
+            stream.enqueue(chunk)
+          },
+        }),
+        { status: 201, headers: { 'x-upstream': 'kept' } },
+      ),
+    )
+    const response = await client.fetch('https://router.tinfoil.sh/v1/chat/completions')
+    expect(response.status).toBe(201)
+    expect(response.headers.get('x-upstream')).toBe('kept')
+    const reader = response.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('first')
+    await expect(reader.read()).rejects.toBe(test.error)
+    expect(snapshot().status).toBe(test.status)
+    expect(sdk.close).toHaveBeenCalledTimes(test.status === 'failed' ? 1 : 0)
+    await client.close()
   })
 
   it('discards the response body if verification fails after its headers arrive', async () => {
@@ -211,8 +242,11 @@ describe('observed SDK lifecycle', () => {
       const settings = (kind === 'router' ? factory.mock.calls[0][0] : factory.mock.calls[0][2]) as Parameters<
         typeof RouterHTTPClient.create
       >[0]
-      expect(settings).toMatchObject({ transportMode: 'ehbp' })
-      await settings!.verificationCheck!(testTinfoilVerification())
+      expect(settings).toMatchObject({ transport: { kind: 'ehbp' } })
+      if (kind === 'enclave') {
+        expect(factory.mock.calls[0].slice(0, 2)).toEqual([sdk.enclave, { kind: 'repoPin', repo: 'tinfoilsh/repo' }])
+      }
+      await settings!.verificationCheck!(testTinfoilVerification().verifiedFacts!)
       expect(snapshot().status).toBe('verifying')
       created.resolve(sdk as unknown as RouterHTTPClient)
       const client = await result
@@ -221,6 +255,21 @@ describe('observed SDK lifecycle', () => {
       await client.close()
     },
   )
+
+  it('addresses a proxied router under the proxy, without the API path of a direct one', async () => {
+    const { sdk, reporter } = setup()
+    const factory = spyOn(RouterHTTPClient, 'create').mockResolvedValue({
+      ...sdk,
+      baseURL: 'https://cloud.example/v1/tinfoil/',
+    } as unknown as RouterHTTPClient)
+    const client = await AttestedTinfoilClient.create({ proxyURL: 'https://cloud.example/v1/tinfoil' }, reporter, 1_000)
+    expect(factory.mock.calls[0][0]?.transport).toMatchObject({
+      kind: 'ehbp',
+      proxyURL: 'https://cloud.example/v1/tinfoil',
+    })
+    expect(client.baseURL).toBe('https://cloud.example/v1/tinfoil')
+    await client.close()
+  })
 
   it('releases a factory result that arrives after the initialization deadline', async () => {
     const { sdk, reporter, snapshot } = setup()

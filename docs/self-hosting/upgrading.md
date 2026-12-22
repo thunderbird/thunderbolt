@@ -176,6 +176,12 @@ The release that encrypts stored secrets needs `SECRETS_ENCRYPTION_KEY`, and the
 - **Do not roll back past this release.** An earlier release reads a sealed value as if it were the key or client secret, so provider calls and SSO sign-in fail until you restore a database backup taken before the upgrade.
 - OAuth access and refresh tokens for linked accounts are now encrypted by Better Auth. Existing rows stay plain until the user next signs in.
 
+## Tinfoil attestation change
+
+From January 16, 2027, Tinfoil accepts only its current attestation format. The CLI and the server used the old one before this release. After that date, confidential models stop working in older CLI versions. On an older server they fail the [`/v1/health/models`](#after-the-upgrade) check, and an admin can't list or test Tinfoil models under **Admin → Models**.
+
+Upgrade the server, and have your users update the app and the CLI, before that date. The app has used the current format since version 0.1.164, so confidential models stop working in anything older.
+
 ## Order of upgrade
 
 Within a single version, apply in this order:

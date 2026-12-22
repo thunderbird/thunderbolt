@@ -3,9 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, mock, spyOn, test } from 'bun:test'
-import { createModels } from '@earendil-works/pi-ai'
-import { AttestationError } from '@tinfoilsh/verifier'
-import { SecureClient } from 'tinfoil'
+import { createModels, type Context } from '@earendil-works/pi-ai'
+import { AttestationError, NetworkError, RouterHTTPClient, type RouterOptions } from 'tinfoil'
 import { defaultModelGlm53, defaultModelDeepSeekV41Flash } from '../../../shared/defaults/models.ts'
 import { type SharedModel } from '../../../shared/models.ts'
 import { inferenceModelHeader } from '../../../shared/inference-usage.ts'
@@ -116,12 +115,13 @@ const hangingCompletion = (request: Request): Response =>
 const secureClientFactory =
   (
     respond: (request: Request) => Promise<Response> | Response,
-    reset: () => void = () => {},
-    observedOptions?: ConstructorParameters<typeof SecureClient>[0][],
+    close: () => void = () => {},
+    observedOptions?: (RouterOptions | undefined)[],
+    isVerified: () => boolean = () => true,
   ): NonNullable<CreateTinfoilBindingOptions['createSecureClient']> =>
-  (options) => {
+  async (options) => {
     observedOptions?.push(options)
-    const client = Object.create(SecureClient.prototype) as SecureClient
+    const client = Object.create(RouterHTTPClient.prototype) as RouterHTTPClient
     Object.defineProperties(client, {
       fetch: {
         value: Object.assign(
@@ -129,10 +129,13 @@ const secureClientFactory =
           { preconnect: () => {} },
         ),
       },
-      reset: { value: reset },
+      currentVerification: { value: () => (isVerified() ? {} : undefined) },
+      close: { value: async () => close() },
     })
     return client
   }
+
+const userContext = (text: string): Context => ({ messages: [{ role: 'user', content: text, timestamp: 0 }] })
 
 /** Build the production AgentHarness runtime around one Tinfoil binding. */
 const createRuntime = (binding: PreparedPiBinding, thinking: ThinkingLevel = 'high'): Promise<HarnessRuntime> =>
@@ -168,7 +171,7 @@ describe('createTinfoilBinding', () => {
     const discoveryStarted = Promise.withResolvers<void>()
     const pendingDiscovery = Promise.withResolvers<ReasoningCapabilities>()
     const disposed = Promise.withResolvers<void>()
-    const reset = mock(() => disposed.resolve())
+    const createSecureClient = mock(secureClientFactory(() => successfulCompletion()))
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     const { runtime } = await createTestProviderRuntime({
       resolveAccountCredential: async () => sessionCredential(),
@@ -178,16 +181,24 @@ describe('createTinfoilBinding', () => {
         data: [confidentialModel],
         imageSupport: {},
       }),
-      createTinfoilBinding: (options) =>
-        createTinfoilBinding({
+      createTinfoilBinding: async (options) => {
+        const binding = await createTinfoilBinding({
           ...bindingOptions(),
           ...options,
           loadReasoningCapabilities: async () => {
             discoveryStarted.resolve()
             return pendingDiscovery.promise
           },
-          createSecureClient: secureClientFactory(() => successfulCompletion(), reset),
-        }),
+          createSecureClient,
+        })
+        return {
+          ...binding,
+          dispose: async () => {
+            await binding.dispose()
+            disposed.resolve()
+          },
+        }
+      },
     })
     try {
       const pending = prepareProviderBinding(
@@ -199,7 +210,7 @@ describe('createTinfoilBinding', () => {
       controller.abort()
       await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
       await disposed.promise
-      expect(reset).toHaveBeenCalledTimes(1)
+      expect(createSecureClient).not.toHaveBeenCalled()
     } finally {
       pendingDiscovery.resolve(noReasoningEffort)
       warn.mockRestore()
@@ -374,7 +385,7 @@ describe('createTinfoilBinding', () => {
         ...bindingOptions(),
         model: { ...confidentialModel, model: 'unknown-model', vendor: 'unknown' },
         createSecureClient: () => {
-          throw new Error('SecureClient must not be constructed for invalid model metadata.')
+          throw new Error('The secure client must not be created for invalid model metadata.')
         },
       }),
     ).rejects.toMatchObject({
@@ -424,15 +435,15 @@ describe('createTinfoilBinding', () => {
     }
   })
 
-  test('builds a confidential Thunderbolt Pi binding and resets its SecureClient once', async () => {
-    let resets = 0
-    const clientOptions: ConstructorParameters<typeof SecureClient>[0][] = []
+  test('builds a confidential Thunderbolt Pi binding that attests on the first request and closes its client once', async () => {
+    let closes = 0
+    const clientOptions: (RouterOptions | undefined)[] = []
     const binding = await createTinfoilBinding({
       ...bindingOptions(),
       createSecureClient: secureClientFactory(
         () => successfulCompletion(),
         () => {
-          resets += 1
+          closes += 1
         },
         clientOptions,
       ),
@@ -453,17 +464,146 @@ describe('createTinfoilBinding', () => {
       input: ['text'],
     })
     expect(models.getProvider('thunderbolt')).toBeDefined()
+    expect(clientOptions).toEqual([])
+
+    await models.completeSimple(binding.piModel, userContext('first'))
+    await models.completeSimple(binding.piModel, userContext('second'))
     expect(clientOptions).toEqual([
       {
-        baseURL: 'https://app.example.com/v1/tinfoil',
+        transport: { kind: 'ehbp', proxyURL: 'https://app.example.com/v1/tinfoil' },
         userCacheSecret: 'ab'.repeat(32),
+        signal: expect.any(AbortSignal),
       },
     ])
 
     await binding.dispose()
     await binding.dispose()
-    expect(resets).toBe(1)
+    expect(closes).toBe(1)
   })
+
+  test('shares one client creation between concurrent first requests', async () => {
+    const requested = Promise.withResolvers<void>()
+    const created = Promise.withResolvers<RouterHTTPClient>()
+    const createSecureClient = mock(async () => {
+      requested.resolve()
+      return created.promise
+    })
+    const binding = await createTinfoilBinding({ ...bindingOptions(), createSecureClient })
+    const models = createModels()
+    binding.install(models)
+    const requests = ['one', 'two'].map((text) => models.completeSimple(binding.piModel, userContext(text)))
+    await requested.promise
+    // Let the second request reach the pending creation too.
+    await new Promise((resolve) => setImmediate(resolve))
+    created.resolve(await secureClientFactory(() => successfulCompletion())())
+
+    expect((await Promise.all(requests)).map(({ stopReason }) => stopReason)).toEqual(['stop', 'stop'])
+    expect(createSecureClient).toHaveBeenCalledTimes(1)
+    await binding.dispose()
+  })
+
+  test('creates the client again on the request after a failed creation', async () => {
+    const createSecureClient = mock(secureClientFactory(() => successfulCompletion()))
+    createSecureClient.mockImplementationOnce(async () => {
+      throw new NetworkError('router unreachable')
+    })
+    const binding = await createTinfoilBinding({ ...bindingOptions(), createSecureClient })
+    const models = createModels()
+    binding.install(models)
+
+    expect((await models.completeSimple(binding.piModel, userContext('one'))).stopReason).toBe('error')
+    expect((await models.completeSimple(binding.piModel, userContext('two'))).stopReason).toBe('stop')
+    expect(createSecureClient).toHaveBeenCalledTimes(2)
+    await binding.dispose()
+  })
+
+  test.each([
+    ['replaces the client after a request leaves its router unverified', false, 2],
+    ['keeps the client after a request fails with its router still verified', true, 1],
+  ] as const)('%s', async (_name, isVerified, creations) => {
+    const respond = mock(() => successfulCompletion())
+    respond.mockImplementationOnce(() => {
+      throw new NetworkError('router unreachable')
+    })
+    const createSecureClient = mock(secureClientFactory(respond, undefined, undefined, () => isVerified))
+    const binding = await createTinfoilBinding({ ...bindingOptions(), createSecureClient })
+    const models = createModels()
+    binding.install(models)
+
+    expect((await models.completeSimple(binding.piModel, userContext('one'))).stopReason).toBe('error')
+    expect((await models.completeSimple(binding.piModel, userContext('two'))).stopReason).toBe('stop')
+    expect(createSecureClient).toHaveBeenCalledTimes(creations)
+    await binding.dispose()
+  })
+
+  test('reports a failed attestation of the first client creation without its details', async () => {
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: async () => {
+        throw new AttestationError('measurement mismatch: private detail')
+      },
+    })
+    const models = createModels()
+    binding.install(models)
+
+    expect(await models.completeSimple(binding.piModel, userContext('private request'))).toMatchObject({
+      stopReason: 'error',
+      errorMessage: 'Confidential model attestation failed.',
+    })
+    await binding.dispose()
+  })
+
+  test('an aborted request stops waiting for the client and leaves its creation to the next one', async () => {
+    const requested = Promise.withResolvers<void>()
+    const created = Promise.withResolvers<RouterHTTPClient>()
+    const createSecureClient = mock(async () => {
+      requested.resolve()
+      return created.promise
+    })
+    const binding = await createTinfoilBinding({ ...bindingOptions(), createSecureClient })
+    const models = createModels()
+    binding.install(models)
+    const controller = new AbortController()
+    const aborted = models.completeSimple(binding.piModel, userContext('one'), { signal: controller.signal })
+    await requested.promise
+    controller.abort()
+    expect((await aborted).stopReason).toBe('aborted')
+
+    const next = models.completeSimple(binding.piModel, userContext('two'))
+    created.resolve(await secureClientFactory(() => successfulCompletion())())
+    expect((await next).stopReason).toBe('stop')
+    expect(createSecureClient).toHaveBeenCalledTimes(1)
+    await binding.dispose()
+  })
+
+  test.each(['rejects on cancellation', 'finishes anyway'] as const)(
+    'dispose cancels a client creation that %s and refuses later requests',
+    async (outcome) => {
+      const respond = mock(() => successfulCompletion())
+      const close = mock(() => {})
+      const requested = Promise.withResolvers<void>()
+      const createSecureClient = mock(async (options?: RouterOptions) => {
+        const cancelled = Promise.withResolvers<void>()
+        options?.signal?.addEventListener('abort', () => cancelled.resolve())
+        requested.resolve()
+        await cancelled.promise
+        if (outcome === 'rejects on cancellation') throw options?.signal?.reason
+        return secureClientFactory(respond, close)()
+      })
+      const binding = await createTinfoilBinding({ ...bindingOptions(), createSecureClient })
+      const models = createModels()
+      binding.install(models)
+      const pending = models.completeSimple(binding.piModel, userContext('one'))
+      await requested.promise
+      await Promise.all([binding.dispose(), binding.dispose()])
+
+      expect(close).toHaveBeenCalledTimes(outcome === 'finishes anyway' ? 1 : 0)
+      expect((await pending).stopReason).toBe('error')
+      expect((await models.completeSimple(binding.piModel, userContext('two'))).stopReason).toBe('error')
+      expect(createSecureClient).toHaveBeenCalledTimes(1)
+      expect(respond).not.toHaveBeenCalled()
+    },
+  )
 
   test.each([
     ['glm-5-3', 'off', undefined, 'low'],
@@ -640,6 +780,12 @@ describe('createTinfoilBinding', () => {
     ).rejects.toMatchObject({ code: 'config-invalid' })
   })
 
+  test('names the hosts that work when the backend is plain HTTP on a .localhost name', async () => {
+    await expect(
+      createTinfoilBinding(bindingOptions(sessionCredential({ backendUrl: 'http://api.localhost:8000/v1' }))),
+    ).rejects.toMatchObject({ code: 'config-invalid', message: expect.stringContaining('api.localhost') })
+  })
+
   test('allows loopback HTTP and scopes the secure client to the backend tinfoil route', async () => {
     const binding = await createTinfoilBinding(
       bindingOptions(sessionCredential({ backendUrl: 'http://127.0.0.1:8000' })),
@@ -781,16 +927,16 @@ describe('createTinfoilBinding', () => {
     }
   })
 
-  test('dispose aborts the stream and resets SecureClient idempotently', async () => {
+  test('dispose aborts the stream and closes the client idempotently', async () => {
     const responseStarted = Promise.withResolvers<void>()
-    let resets = 0
+    let closes = 0
     const ready = secureClientFactory(
       (request) => {
         responseStarted.resolve()
         return hangingCompletion(request)
       },
       () => {
-        resets += 1
+        closes += 1
       },
     )
     const binding = await createTinfoilBinding({
@@ -804,7 +950,7 @@ describe('createTinfoilBinding', () => {
     try {
       await Promise.all([runtime.dispose(), runtime.dispose()])
       expect((await prompt).stopReason).toBe('aborted')
-      expect(resets).toBe(1)
+      expect(closes).toBe(1)
     } finally {
       await runtime.dispose()
     }

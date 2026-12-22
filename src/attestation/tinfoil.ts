@@ -2,18 +2,19 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { EnclaveHTTPClient, RouterHTTPClient, type RouterOptions } from 'tinfoil'
+import { EnclaveHTTPClient, RouterHTTPClient, type EHBP, type RouterOptions, type VerificationReport } from 'tinfoil'
 import { getErrorName } from '@/lib/error-utils'
 import { withDeadline } from '@/lib/timeout'
 import type { AttestationEvidence, AttestationReporter } from './types'
 
-export type TinfoilVerification = Awaited<ReturnType<RouterHTTPClient['ensureVerified']>>
+/** Clients only resolve reports of verifications that passed, whose `verifiedFacts` are always set. */
+export type TinfoilVerification = VerificationReport
 type HttpClient = Pick<RouterHTTPClient, 'fetch' | 'baseURL' | 'enclave' | 'ensureVerified' | 'close'>
-type Options = RouterOptions & { enclave?: { host: string; repo: string } }
+type Options = Omit<RouterOptions, 'transport'> & Omit<EHBP, 'kind'> & { enclave?: { host: string; repo: string } }
 
 /** Format only the public registers attested by the verifier, without channel keys. */
 export const tinfoilMeasurement = (verification: TinfoilVerification): string => {
-  const { platform, ...registers } = verification.toJSON().enclaveMeasurement
+  const { platform, ...registers } = verification.verifiedFacts!.toJSON().enclave_measurement
   return [platform, ...Object.entries(registers).map(([register, value]) => `${register}: ${value}`)].join('\n')
 }
 
@@ -24,8 +25,8 @@ export const readTinfoilEvidence = (verification: TinfoilVerification, enclave: 
   endpoint: enclave,
   checks: ['hardware', 'code', 'measurement', 'channel'],
   details: [
-    { label: 'source', value: verification.configRepo },
-    { label: 'release', value: verification.codeDigest },
+    { label: 'source', value: verification.verifiedFacts!.configRepo },
+    { label: 'release', value: verification.verifiedFacts!.codeDigest },
     { label: 'measurement', value: tinfoilMeasurement(verification) },
   ],
 })
@@ -52,7 +53,7 @@ export class AttestedTinfoilClient {
 
   /** Creates a verified SDK client, explicitly retaining sealed HTTP bodies on every platform. */
   static async create(
-    options: Options,
+    { enclave, proxyURL, fetch, ...options }: Options,
     reporter: AttestationReporter,
     timeoutMs: number,
   ): Promise<AttestedTinfoilClient> {
@@ -60,7 +61,7 @@ export class AttestedTinfoilClient {
     const signal = AbortSignal.any([controller.signal, ...(options.signal ? [options.signal] : [])])
     const settings: RouterOptions = {
       ...options,
-      transportMode: 'ehbp',
+      transport: { kind: 'ehbp', proxyURL, fetch },
       signal,
       verificationCheck: async (verification) => {
         signal.throwIfAborted()
@@ -70,8 +71,8 @@ export class AttestedTinfoilClient {
       },
     }
     reporter.publish({ status: 'verifying' })
-    const pending: Promise<HttpClient> = options.enclave
-      ? EnclaveHTTPClient.create(options.enclave.host, options.enclave.repo, settings)
+    const pending: Promise<HttpClient> = enclave
+      ? EnclaveHTTPClient.create(enclave.host, { kind: 'repoPin', repo: enclave.repo }, settings)
       : RouterHTTPClient.create(settings)
     try {
       const client = await withDeadline(pending, timeoutMs, () => {
@@ -80,7 +81,7 @@ export class AttestedTinfoilClient {
         return error
       })
       signal.throwIfAborted()
-      const baseURL = options.baseURL ?? (options.enclave ? client.baseURL : new URL('v1/', client.baseURL).href)
+      const baseURL = proxyURL || enclave ? client.baseURL : new URL('v1/', client.baseURL).href
       const observed = new AttestedTinfoilClient(client, reporter, timeoutMs, baseURL.replace(/\/$/, ''))
       await observed.ensureVerified()
       return observed
@@ -107,7 +108,7 @@ export class AttestedTinfoilClient {
   }
 
   private async verify(): Promise<TinfoilVerification> {
-    if (!this.verification || Date.now() >= this.verification.freshnessExpiresAt!.getTime()) {
+    if (!this.verification || Date.now() >= this.verification.verifiedFacts!.freshnessExpiresAt!.getTime()) {
       this.reporter.publish({ status: 'verifying' })
     }
     const controller = new AbortController()
@@ -122,7 +123,8 @@ export class AttestedTinfoilClient {
         },
       )
       this.lifetime.signal.throwIfAborted()
-      if (verification !== this.verification) {
+      // The SDK returns a new copy of the same report on every call, so object identity proves nothing.
+      if (verification.metadata.verifiedAt.getTime() !== this.verification?.metadata.verifiedAt.getTime()) {
         this.verification = verification
         this.reporter.publish({ status: 'verified', evidence: readTinfoilEvidence(verification, this.enclave) })
         clearTimeout(this.expiration)
@@ -131,7 +133,7 @@ export class AttestedTinfoilClient {
             this.verification = undefined
             this.reporter.publish({ status: 'idle' })
           },
-          Math.max(0, verification.freshnessExpiresAt!.getTime() - Date.now()),
+          Math.max(0, verification.verifiedFacts!.freshnessExpiresAt!.getTime() - Date.now()),
         )
       }
       return verification
@@ -152,19 +154,48 @@ export class AttestedTinfoilClient {
     signal.throwIfAborted()
     try {
       const response = await this.client.fetch(input, { ...init, signal })
-      // Fetch may have rotated the enclave's keys internally. Read checked evidence, never current.
+      // Fetch may have verified the enclave again after a key rotation, so ask the SDK for the evidence once more.
       try {
         await this.ensureVerified()
       } catch (error) {
         await response.body?.cancel().catch(() => {})
         throw error
       }
-      return response
+      return this.watchBody(response)
     } catch (error) {
-      if (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation') {
-        this.fail(error)
-      }
+      this.failIfUntrusted(error)
       throw error
+    }
+  }
+
+  /** A later chunk that does not authenticate rejects the body read, after `fetch` has already resolved. */
+  private watchBody(response: Response): Response {
+    if (!response.body) {
+      return response
+    }
+    const reader = response.body.getReader()
+    const body = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        try {
+          const { done, value } = await reader.read()
+          if (done) {
+            controller.close()
+          } else {
+            controller.enqueue(value)
+          }
+        } catch (error) {
+          this.failIfUntrusted(error)
+          throw error
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    })
+    return new Response(body, response)
+  }
+
+  private failIfUntrusted(error: unknown): void {
+    if (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation') {
+      this.fail(error)
     }
   }
 

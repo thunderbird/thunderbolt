@@ -12,12 +12,12 @@ import {
   EXPORT_LENGTH,
   hexToBytes,
   HPKE_REQUEST_INFO,
-  Identity,
   RESPONSE_NONCE_LENGTH,
 } from 'ehbp'
 import { AEAD_AES_256_GCM, CipherSuite, KDF_HKDF_SHA256, KEM_DHKEM_X25519_HKDF_SHA256, type Key } from 'hpke'
+import { KEM_MLKEM768_X25519 } from '@panva/hpke-noble'
 import { EnclaveHTTPClient, RouterHTTPClient, AttestationError, ConfigurationError, NetworkError } from 'tinfoil'
-import { testTinfoilVerification, testTinfoilVerifier } from '@/test-utils/tinfoil'
+import { stubTinfoilVerifier, testTinfoilVerification } from '@/test-utils/tinfoil'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { classifyErrorKind, getChatErrorKind } from '@/lib/error-utils'
 import { createTinfoilClientLifecycle as createLifecycle, isTinfoilAttestationFailure } from './tinfoil-client'
@@ -44,7 +44,6 @@ const createClient = (ready: () => Promise<void> = async () => {}): AttestedTinf
     close: mock(async () => {}),
   }) as unknown as AttestedTinfoilClient
 
-const responseSuite = new CipherSuite(KEM_DHKEM_X25519_HKDF_SHA256, KDF_HKDF_SHA256, AEAD_AES_256_GCM)
 const responseInfo = new TextEncoder().encode(HPKE_REQUEST_INFO)
 const responseExportLabel = new TextEncoder().encode(EXPORT_LABEL)
 
@@ -63,31 +62,45 @@ const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
   return copy.buffer
 }
 
+const responseSuites = {
+  hpke: new CipherSuite(KEM_DHKEM_X25519_HKDF_SHA256, KDF_HKDF_SHA256, AEAD_AES_256_GCM),
+  'hpke-pq': new CipherSuite(KEM_MLKEM768_X25519, KDF_HKDF_SHA256, AEAD_AES_256_GCM),
+}
+type EnclaveKey = { suite: CipherSuite; privateKey: Key }
+
 /** Use the public SDK factory with injected attestation facts and its real EHBP implementation. */
-const createReadyAttestedTinfoilClient = async (): Promise<{ client: EnclaveHTTPClient; privateKey: Key }> => {
-  const { publicKey, privateKey } = await responseSuite.GenerateKeyPair(true)
-  const publicKeyBytes = new Uint8Array(await responseSuite.SerializePublicKey(publicKey))
-  const identity = await Identity.fromPublicKeyHex(bytesToHex(publicKeyBytes))
-  const hpkePublicKey = await identity.getPublicKeyHex()
+const createReadyAttestedTinfoilClient = async (
+  endorsed: keyof typeof responseSuites = 'hpke',
+): Promise<{ client: EnclaveHTTPClient; key: EnclaveKey }> => {
+  const suite = responseSuites[endorsed]
+  const { publicKey, privateKey } = await suite.GenerateKeyPair(true)
+  const publicKeyHex = bytesToHex(new Uint8Array(await suite.SerializePublicKey(publicKey)))
+  stubTinfoilVerifier(async () =>
+    testTinfoilVerification(endorsed === 'hpke' ? { hpkePublicKey: publicKeyHex } : { hpkePQPublicKey: publicKeyHex }),
+  )
   const documentFetch = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array([1])))
-  const client = await EnclaveHTTPClient.create('enclave.example.com', 'tinfoilsh/test', {
-    transportMode: 'ehbp',
-    baseURL: 'https://proxy.example.com/v1',
-    userCacheSecret: 'test-secret',
-    verifier: testTinfoilVerifier(async () => testTinfoilVerification(hpkePublicKey)),
-  })
+  const client = await EnclaveHTTPClient.create(
+    'enclave.example.com',
+    { kind: 'repoPin', repo: 'tinfoilsh/test' },
+    { transport: { kind: 'ehbp', proxyURL: 'https://proxy.example.com/v1' } },
+  )
   documentFetch.mockRestore()
-  return { client, privateKey }
+  return { client, key: { suite, privateKey } }
 }
 
-/** Build the enclave's encrypted response from the real request HPKE context. */
-const buildEncryptedResponse = async (request: Request, privateKey: Key, plaintext: string): Promise<Response> => {
+/** Build the enclave's encrypted response from the real request HPKE context, one frame per plaintext. */
+const buildEncryptedResponse = async (
+  request: Request,
+  { suite, privateKey }: EnclaveKey,
+  plaintexts: string[],
+  corrupt: (frames: Uint8Array[]) => void = () => {},
+): Promise<Response> => {
   const encapsulatedKey = request.headers.get('Ehbp-Encapsulated-Key')
   if (!encapsulatedKey) {
     throw new Error('Expected a real EHBP request')
   }
   const requestEnc = hexToBytes(encapsulatedKey)
-  const recipientContext = await responseSuite.SetupRecipient(privateKey, requestEnc, { info: responseInfo })
+  const recipientContext = await suite.SetupRecipient(privateKey, requestEnc, { info: responseInfo })
   const encryptedRequest = new Uint8Array(await request.arrayBuffer())
   const requestChunkLength = new DataView(encryptedRequest.buffer, encryptedRequest.byteOffset, 4).getUint32(0, false)
   await recipientContext.Open(encryptedRequest.slice(4, 4 + requestChunkLength))
@@ -95,21 +108,30 @@ const buildEncryptedResponse = async (request: Request, privateKey: Key, plainte
   const responseNonce = crypto.getRandomValues(new Uint8Array(RESPONSE_NONCE_LENGTH))
   const exportedSecret = await recipientContext.Export(responseExportLabel, EXPORT_LENGTH)
   const keyMaterial = await deriveResponseKeys(exportedSecret, requestEnc, responseNonce)
-  const ciphertext = await encryptChunk(keyMaterial, 0, new TextEncoder().encode(plaintext))
+  const frames = await Promise.all(
+    plaintexts.map(async (plaintext, index) =>
+      frameEncryptedChunk(await encryptChunk(keyMaterial, index, new TextEncoder().encode(plaintext))),
+    ),
+  )
+  corrupt(frames)
 
-  return new Response(toArrayBuffer(frameEncryptedChunk(ciphertext)), {
+  return new Response(new Blob(frames.map(toArrayBuffer)), {
     headers: { 'Ehbp-Response-Nonce': bytesToHex(responseNonce) },
   })
 }
 
 describe('AttestedTinfoilClient proxy response contract', () => {
-  it('decrypts a proxied response through the real EHBP path', async () => {
-    const { client, privateKey } = await createReadyAttestedTinfoilClient()
+  it.each([
+    { endorsed: 'hpke', encapsulatedBytes: 32 },
+    { endorsed: 'hpke-pq', encapsulatedBytes: 1120 },
+  ] as const)('seals to the endorsed $endorsed key and decrypts the proxied response', async (test) => {
+    const { client, key } = await createReadyAttestedTinfoilClient(test.endorsed)
     const originalFetch = globalThis.fetch
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL) => {
         const request = input instanceof Request ? input : new Request(input)
-        return buildEncryptedResponse(request, privateKey, 'decrypted response')
+        expect(request.headers.get('Ehbp-Encapsulated-Key')).toHaveLength(test.encapsulatedBytes * 2)
+        return buildEncryptedResponse(request, key, ['decrypted response'])
       },
       { preconnect: originalFetch.preconnect },
     )
@@ -124,6 +146,51 @@ describe('AttestedTinfoilClient proxy response contract', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  it.each([
+    {
+      failure: 'does not authenticate',
+      corrupt: (frames: Uint8Array[]) => void (frames[1][10] ^= 1),
+      evicted: true,
+    },
+    {
+      failure: 'is cut short',
+      corrupt: (frames: Uint8Array[]) => void (frames[1] = frames[1].slice(0, 10)),
+      evicted: false,
+    },
+  ])('surfaces a later chunk that $failure while the body is read', async ({ corrupt, evicted }) => {
+    const { client, key } = await createReadyAttestedTinfoilClient()
+    const attestations = createAttestationStore()
+    const lifecycle = createTinfoilClientLifecycle({
+      attestations,
+      createClient: async (_type, _cloudUrl, reporter) => new AttestedTinfoilClient(client, reporter, 1_000),
+      getCloudUrl: () => '',
+      trackAttestation: () => {},
+    })
+    const attested = await lifecycle.getTinfoilClient()
+    const send = spyOn(globalThis, 'fetch').mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL) => buildEncryptedResponse(input as Request, key, ['first', 'second'], corrupt),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+    const response = await attested.fetch('https://proxy.example.com/v1/chat/completions', {
+      method: 'POST',
+      body: '{}',
+    })
+    const reader = response.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('first')
+    const error = await reader.read().catch((error: unknown) => error)
+    send.mockRestore()
+
+    expect(isTinfoilAttestationFailure(error)).toBe(evicted)
+    expect(classifyErrorKind(error)).toBe(evicted ? 'attestation' : 'network')
+    // Pi hands the chat only the message of a stream error.
+    expect(getChatErrorKind(new Error((error as Error).message))).toBe(evicted ? 'attestation' : undefined)
+    expect(attestations.getSnapshot('tinfoil:user').status).toBe(evicted ? 'failed' : 'verified')
+    const next = await lifecycle.getTinfoilClient().catch(() => 'closed')
+    expect(next === attested).toBe(!evicted)
   })
 
   it('passes a plaintext quota rejection through as a readable response', async () => {
@@ -505,7 +572,7 @@ describe('Tinfoil client lifecycle', () => {
 
   it('tracks successful system attestation', async () => {
     const client = createClient()
-    const verification = testTinfoilVerification(undefined, { codeDigest: 'release-digest' })
+    const verification = testTinfoilVerification({ codeDigest: 'release-digest' })
     spyOn(client, 'ensureVerified').mockResolvedValue(verification)
     const trackAttestation = mock(() => {})
     const lifecycle = createTinfoilClientLifecycle({
@@ -522,7 +589,7 @@ describe('Tinfoil client lifecycle', () => {
       client: 'system',
       enclave_host: client.enclave,
       release_digest: 'release-digest',
-      enclave_measurement: JSON.stringify(verification.toJSON().enclaveMeasurement),
+      enclave_measurement: JSON.stringify({ platform: 'sev-snp', launch: '01'.repeat(48) }),
     })
   })
 

@@ -7,7 +7,7 @@ import { loadInferencePrice, type InferenceDatabase } from '@/inference/usage-le
 import type { ProbeTarget } from '@/org/builtin-models'
 import { randomBytes } from 'node:crypto'
 import OpenAI from 'openai'
-import { SecureClient } from 'tinfoil'
+import { RouterHTTPClient } from 'tinfoil'
 import { openAIEnvDefaultsOff, withWireHeaders } from '@/org/model-upstream'
 import { managedProviderBaseUrl } from './client'
 
@@ -29,7 +29,7 @@ export type ModelProbeDeps = {
   deploymentConnections: DeploymentConnectionReader
   /** Transport for the Anthropic OpenAI-compatible client (tests inject a fake). */
   fetchFn: typeof fetch
-  /** Attested Tinfoil transport; defaults to a fresh SecureClient per run. */
+  /** Attested Tinfoil transport; defaults to a fresh RouterHTTPClient per run. */
   confidentialTransport?: { fetch: typeof fetch; baseURL: string }
   logger?: { warn: (context: Record<string, string | number>, message: string) => void }
   /** Per-model deadline, default 30_000. */
@@ -44,9 +44,11 @@ const modelProbeMaxTokens = 256
 
 /** Pair the encrypted transport with the enclave whose key was attested. */
 export const createConfidentialTransport = async () => {
-  const secure = new SecureClient({ userCacheSecret: randomBytes(32).toString('hex') })
-  await secure.ready()
-  return { fetch: secure.fetch, baseURL: secure.getBaseURL()! }
+  const client = await RouterHTTPClient.create({
+    transport: { kind: 'ehbp' },
+    userCacheSecret: randomBytes(32).toString('hex'),
+  })
+  return { fetch: client.fetch as typeof fetch, baseURL: new URL('v1/', client.baseURL).href }
 }
 
 /** Probe the given built-in models once; returns the failing ones (empty = all healthy). */
@@ -121,7 +123,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
       if (!isDirect) {
         request.thinking = { type: 'disabled' }
       }
-      // SDK attestation cannot be cancelled; bound the wait. Its key-rotation recovery is not a completion retry.
+      // The SDK's key-rotation recovery is not a completion retry.
       const { data, response } = await Promise.race([
         client.chat.completions.create(request, { signal }).withResponse(),
         deadline.promise,

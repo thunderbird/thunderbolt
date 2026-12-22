@@ -6,10 +6,17 @@ import { isTinfoilAttestationRequest } from './tinfoil-isolation'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Response } from '@playwright/test'
 import { defaultModelDeepSeekV41Flash } from '../shared/defaults/models'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 import { importBackup } from './import-backup'
 import { expect, isolateProviderRequests, resetOriginStorage, test, type Page } from './test'
+
+/** Match the SDK's router discovery, whose nonce changes on every request. */
+const isRouterDiscovery = (response: Response) => {
+  const { origin, pathname } = new URL(response.url())
+  return origin === 'https://atc.tinfoil.sh' && pathname === '/router-attestation'
+}
 
 /** Boot the real app and wait until its default-model prewarm has handled attestation failure. */
 const expectIsolatedPrewarm = async (page: Page) => {
@@ -19,12 +26,11 @@ const expectIsolatedPrewarm = async (page: Page) => {
     localStorage.setItem('thunderbolt-local-settings', JSON.stringify({ state: { hapticsEnabled: false }, version: 0 }))
   })
   const [response] = await Promise.all([
-    page.waitForResponse((response) => new URL(response.url()).hostname === 'atc.tinfoil.sh'),
+    page.waitForResponse(isRouterDiscovery),
     page.waitForEvent('console', (message) => message.text().includes('prewarmTinfoilModel: warm-up skipped')),
     loginViaEmailCode(page),
   ])
   await expect(page.getByTestId('model-selector-trigger')).toContainText(defaultModelDeepSeekV41Flash.name)
-  expect(response.url()).toBe('https://atc.tinfoil.sh/routers')
   expect(response.status()).toBe(503)
   expect(await response.json()).toEqual({ error: 'Attestation is disabled in this test project' })
   expect(errors).toEqual([])
@@ -78,7 +84,7 @@ for (const viewport of [
       await selector.click()
       await expect(page.getByRole('button', { name: 'Verification failed', exact: true })).toBeVisible()
 
-      const attestation = () => page.waitForResponse((response) => response.url() === 'https://atc.tinfoil.sh/routers')
+      const attestation = () => page.waitForResponse(isRouterDiscovery)
       await Promise.all([
         attestation(),
         page.getByRole('button', { name: `${model.name} Tinfoil`, exact: true }).click(),

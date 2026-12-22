@@ -189,6 +189,8 @@ describe('getChatErrorKind', () => {
 
   it('classifies pi-ai errors from embedded HTTP statuses', () => {
     expect(getChatErrorKind(new Error("404: model 'llama3' not found"))).toBeUndefined()
+    expect(getChatErrorKind(new Error('attestation error: failed to read the response: bad chunk'))).toBe('attestation')
+    expect(getChatErrorKind(new Error('network error: failed to read the response: cut short'))).toBeUndefined()
     expect(getChatErrorKind(new Error('anthropic (429): rate limited'))).toBe('rate-limit')
     expect(getChatErrorKind(new Error('openai (500): Internal Server Error'))).toBe('provider')
     expect(getChatErrorKind(new Error('openai (408): Request Timeout'))).toBe('timeout')

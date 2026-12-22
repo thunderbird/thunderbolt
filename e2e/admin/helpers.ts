@@ -276,7 +276,7 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
       return groups.items.find((group) => group.name === name)!.id
     },
     /** Change an organization policy, which records one `org_policy.updated` event when the value differs. */
-    setPolicy: (key: string, value: boolean) => call('PATCH', 'admin/policies', { [key]: value }),
+    setPolicy: (key: string, value: boolean | string | null) => call('PATCH', 'admin/policies', { [key]: value }),
     grantAdmin: (userId: string) => call<AdminMember>('POST', `admin/members/${userId}/roles`, { role: 'admin' }),
     revokeAdmin: (userId: string) => call<AdminMember>('DELETE', `admin/members/${userId}/roles/admin`),
     seedGroup: async ({ name = uniqueName('Group'), memberIds = [] }: { name?: string; memberIds?: string[] } = {}) => {

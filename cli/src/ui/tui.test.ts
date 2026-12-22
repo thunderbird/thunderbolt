@@ -18,6 +18,7 @@ import {
 import { compactingStatusText, workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { symbols } from './theme.ts'
+import type { SkillLibrary, SkillSnapshot } from '../skills/library.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
 test('sanitizes terminal control sequences in the displayed prompt echo', () => {
@@ -1271,5 +1272,97 @@ describe('runTuiRepl', () => {
 
     terminal.send('\x04')
     await running
+  })
+})
+
+describe('TUI skills menu', () => {
+  const fakeLibrary = (initial: SkillSnapshot) => {
+    const listeners = new Set<(snapshot: SkillSnapshot) => void>()
+    const library: SkillLibrary = {
+      current: () => initial,
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      watch: () => {},
+      stop: () => {},
+    }
+    return {
+      library,
+      publish: (snapshot: SkillSnapshot) => listeners.forEach((listener) => listener(snapshot)),
+      listeners,
+    }
+  }
+
+  const startTui = (terminal: MemoryTerminal, library: SkillLibrary) =>
+    runTuiRepl(providerRuntime(), {
+      connect: async () => ({ harness: tuiHarness().harness, model: 'managed-default', skills: library }),
+      initialPermissionMode: 'yolo',
+      fullscreen: false,
+      thinking: 'medium',
+      terminal,
+      applyOutcome: async () => null,
+    })
+
+  test('offers the skills known at connect', async () => {
+    const terminal = new MemoryTerminal()
+    const { library } = fakeLibrary({
+      skills: [{ name: 'alphareview', description: 'Reviews the alpha', instruction: 'x' }],
+      shadowed: [],
+    })
+    const running = startTui(terminal, library)
+    await settleTuiSetup()
+
+    terminal.send('/alpha')
+    await terminal.waitForOutput('Reviews the alpha')
+
+    terminal.send('\x1b')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('offers a skill created after connect without a restart', async () => {
+    const terminal = new MemoryTerminal()
+    const { library, publish } = fakeLibrary({ skills: [], shadowed: [] })
+    const running = startTui(terminal, library)
+    await settleTuiSetup()
+
+    publish({ skills: [{ name: 'zetaship', description: 'Ships the zeta', instruction: 'x' }], shadowed: [] })
+    terminal.send('/zeta')
+    await terminal.waitForOutput('Ships the zeta')
+
+    terminal.send('\x1b')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('labels the built-in that wins a name clash', async () => {
+    const terminal = new MemoryTerminal()
+    const { library } = fakeLibrary({
+      skills: [{ name: 'sync', description: 'mine', instruction: 'x' }],
+      shadowed: ['sync'],
+    })
+    const running = startTui(terminal, library)
+    await settleTuiSetup()
+
+    terminal.send('/syn')
+    await terminal.waitForOutput('built-in wins')
+
+    terminal.send('\x1b')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('unsubscribes from the library when the session ends', async () => {
+    const terminal = new MemoryTerminal()
+    const { library, listeners } = fakeLibrary({ skills: [], shadowed: [] })
+    const running = startTui(terminal, library)
+    await settleTuiSetup()
+    expect(listeners.size).toBe(1)
+
+    terminal.send('\x04')
+    await running
+
+    expect(listeners.size).toBe(0)
   })
 })

@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useQuery as usePowerSyncQuery } from '@powersync/tanstack-react-query'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useLingui } from '@lingui/react/macro'
-import { useCurrentChatSession } from '@/chats/chat-store'
+import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
 import { useSettings } from '@/hooks/use-settings'
 import { useDatabase } from '@/contexts/database-context'
 import { getModelReasoningEffortQuery, updateModel } from '@/dal/models'
@@ -15,14 +15,19 @@ import { getModelProviderOptionsQuery } from '@/dal/model-profiles'
 import { resolveProfileReasoningEffort } from '@/ai/profile-thinking-level'
 import { loadReasoningCapabilities, queueReasoningEffortWrite } from '@/ai/reasoning-effort'
 import { configSelectOptions, sessionConfigKey, useSessionConfigStore } from '@/acp/session-config-store'
-import { noReasoningEffort, reasoningEffortSettingKey, preferredReasoningEffort } from '@shared/reasoning-effort'
+import {
+  noReasoningEffort,
+  reasoningEffortSettingKey,
+  preferredReasoningEffort,
+  resolveReasoningEffort,
+} from '@shared/reasoning-effort'
 
 /** Resolve supported controls and commit changes between turns; ACP stays server-authoritative. */
 export const useEffortSelectorState = () => {
   const { t } = useLingui()
   const db = useDatabase()
   const session = useCurrentChatSession()
-  const { id, selectedModel, selectedAgent, chatInstance, compactionStatus } = session
+  const { id, selectedModel, selectedAgent, chatInstance, compactionStatus, reasoningEffortOverride } = session
   const builtIn = selectedAgent.type === 'built-in'
   const legacyKey = reasoningEffortSettingKey(id, selectedModel.id)
   const legacySetting = useSettings({ [legacyKey]: String }, { camelCase: false })[legacyKey]
@@ -46,11 +51,17 @@ export const useEffortSelectorState = () => {
   const remote = useSessionConfigStore((state) => state.sessions.get(sessionConfigKey(selectedAgent.id, id)))
   const option = remote?.options.find((item) => item.category === 'thought_level' && item.type === 'select')
   const capabilities = catalog.data ?? noReasoningEffort
-  const effort = preferredReasoningEffort(
-    modelQuery.data?.[0]?.reasoningEffort ?? legacySetting.value,
-    capabilities,
-    resolveProfileReasoningEffort(profileQuery.data?.[0]?.providerOptions, capabilities),
-  )
+  const projectEffort =
+    reasoningEffortOverride?.modelId === selectedModel.id
+      ? resolveReasoningEffort(reasoningEffortOverride.effort, capabilities)
+      : undefined
+  const effort =
+    projectEffort ??
+    preferredReasoningEffort(
+      modelQuery.data?.[0]?.reasoningEffort ?? legacySetting.value,
+      capabilities,
+      resolveProfileReasoningEffort(profileQuery.data?.[0]?.providerOptions, capabilities),
+    )
   const scope = `${selectedAgent.id}:${selectedModel.id}`
   const [failure, setFailure] = useState<{ scope: string; message: string } | null>(null)
   const [pending, setPending] = useState<ReadonlyMap<string, { scope: string; value: string }>>(() => new Map())
@@ -95,6 +106,8 @@ export const useEffortSelectorState = () => {
     setPending((current) => new Map(current).set(writeScope, { scope, value: next }))
     try {
       if (builtIn) {
+        // Clear before queueing: a send made while the write is pending must not read the old override.
+        useChatStore.getState().updateSession(id, { reasoningEffortOverride: undefined })
         await queueReasoningEffortWrite(db, selectedModel.id, async () => {
           await updateModel(db, selectedModel.id, { reasoningEffort: next })
           await modelQuery.refetch()
@@ -105,6 +118,9 @@ export const useEffortSelectorState = () => {
     } catch (error) {
       console.error('Could not change reasoning effort', error)
       setFailure({ scope, message: t`Could not change reasoning effort` })
+      if (builtIn) {
+        useChatStore.getState().updateSession(id, { reasoningEffortOverride })
+      }
     } finally {
       setPending((current) => {
         const remaining = new Map(current)

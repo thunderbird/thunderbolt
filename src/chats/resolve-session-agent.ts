@@ -20,6 +20,7 @@ export type AgentPreference = {
  * Pick the agent a chat session opens on. A persisted thread keeps its own
  * agent. When that no longer resolves (a new chat, a deleted custom, an
  * unsynced system agent, or a built-in the deployment disabled), prefer the
+ * project's default agent (new chats started from a project), then the
  * user's last-used agent, then the built-in when the user picked a model, so a
  * deliberate choice survives, then the agent the backend's discovery names as
  * default, so a first-time visitor lands on it, then the first available agent,
@@ -35,12 +36,17 @@ export type AgentPreference = {
  */
 export const resolveSessionAgent = (
   allAgents: Agent[],
-  candidates: AgentPreference & { threadAgentId?: string | null; discoveredDefaultAgent?: Agent },
+  candidates: AgentPreference & {
+    threadAgentId?: string | null
+    projectAgentId?: string
+    discoveredDefaultAgent?: Agent
+  },
 ): Agent => {
   const findAgent = (agentId: string | null | undefined) =>
     agentId ? allAgents.find((a) => a.id === agentId) : undefined
   return (
     findAgent(candidates.threadAgentId) ??
+    findAgent(candidates.projectAgentId) ??
     findAgent(candidates.lastUsedAgentId) ??
     (candidates.hasModelPick ? findAgent(builtInAgent.id) : undefined) ??
     findAgent(candidates.discoveredDefaultAgent?.id) ??

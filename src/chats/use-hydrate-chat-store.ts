@@ -21,11 +21,14 @@ import {
   saveMessagesWithContextUpdate,
   saveStreamingAssistantMessage,
 } from '@/dal'
-import { builtInAgent } from '@/defaults/agents'
+import { builtInAgent, isBuiltInAgent } from '@/defaults/agents'
+import { isModelReady } from '@/settings/models/model-policy'
+import { isReasoningEffort } from '@shared/reasoning-effort'
 import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
 import { getAllOrgAgents, orgRowToAgent } from '@/dal/org-agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
 import { useConfigStore } from '@/api/config-store'
+import { getProject } from '@/dal/projects'
 import { getOrgPolicies } from '@/dal/org-policies'
 import { isBuiltInAgentIncluded } from '@/org/agent-policies'
 import { markChatReady } from '@/lib/init-timing'
@@ -266,6 +269,7 @@ export const useHydrateChatStore = ({
       systemAgentRows,
       orgAgentRows,
       orgPolicies,
+      project,
     ] = await Promise.all([
       getSettings(db, { selected_model: String, selected_agent: String }),
       isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
@@ -277,6 +281,7 @@ export const useHydrateChatStore = ({
       getAllSystemAgents(db),
       getAllOrgAgents(db),
       getOrgPolicies(db),
+      isNew && newChatProjectId ? getProject(db, newChatProjectId) : null,
     ])
     if (signal?.aborted) {
       return
@@ -314,13 +319,26 @@ export const useHydrateChatStore = ({
             ),
           ]
         : allAgents
+    // A project's defaults apply only when they still resolve to an enabled agent and a ready
+    // model; anything else falls through to the global chain.
+    const projectAgent = project?.defaultAgentId
+      ? knownAgents.find((agent) => agent.id === project.defaultAgentId && agent.enabled === 1)
+      : undefined
     const selectedAgent = resolveSessionAgent(knownAgents, {
       threadAgentId: chatThread?.agentId,
+      projectAgentId: projectAgent?.id,
       lastUsedAgentId: settings.selectedAgent,
       hasModelPick: !!settings.selectedModel,
       discoveredDefaultAgent,
     })
-    const selectedModel = resolveSessionModel(selectedAgent, defaultModel, models)
+    const projectModel =
+      projectAgent && isBuiltInAgent(projectAgent)
+        ? models.find((model) => model.id === project?.defaultModelId && isModelReady(model))
+        : undefined
+    const selectedModel = resolveSessionModel(selectedAgent, projectModel ?? defaultModel, models)
+    const projectEffort = project?.defaultReasoningEffort
+    const reasoningEffortOverride =
+      projectModel && isReasoningEffort(projectEffort) ? { modelId: projectModel.id, effort: projectEffort } : undefined
 
     // A persisted thread owns its project; a brand-new chat started from a
     // project carries it in the URL (`/chats/new?projectId=…`), which is the only
@@ -357,7 +375,8 @@ export const useHydrateChatStore = ({
       // Persisted via `chatThreads.agentId`; resolved above (first available
       // agent when the persisted id no longer matches).
       selectedAgent,
-      agentChosenByUser: false,
+      agentChosenByUser: !!projectAgent,
+      reasoningEffortOverride,
       selectedModel,
       projectId,
       miniAppId,

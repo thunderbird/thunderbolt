@@ -107,10 +107,14 @@ export const queueReasoningEffortWrite = (
   return write
 }
 
-/** Read at the send boundary, so reloads and other devices use the same saved preference. */
+/**
+ * Read at the send boundary, so reloads and other devices use the same saved preference.
+ * `override` (a project's default effort for this chat) wins over the saved preference.
+ */
 export const getChatReasoningEffort = async (
   threadId: string,
   model: Model,
+  override?: ReasoningEffort,
   loadCapabilities = loadReasoningCapabilities,
 ) => {
   const db = getDb()
@@ -125,7 +129,7 @@ export const getChatReasoningEffort = async (
   return resolveReasoningEffortFromCatalog(
     model,
     (capabilities) => {
-      const preference = resolveReasoningEffort(saved, capabilities)
+      const preference = resolveReasoningEffort(override, capabilities) ?? resolveReasoningEffort(saved, capabilities)
       const profileEffort = resolveProfileReasoningEffort(profile?.providerOptions, capabilities)
       // Leave configured profile options untouched unless the user chose an override.
       // This preserves native options such as an exact Anthropic thinking budget.
@@ -134,7 +138,7 @@ export const getChatReasoningEffort = async (
       }
       return preferredReasoningEffort(undefined, capabilities)
     },
-    saved,
+    override ?? saved,
     loadCapabilities,
   )
 }

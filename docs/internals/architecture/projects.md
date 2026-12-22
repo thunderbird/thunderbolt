@@ -11,10 +11,11 @@ projects
     └──< chat_threads.project_id   (membership, nullable)
 ```
 
-| Flows into each chat   | What it is                                             |
-| ---------------------- | ------------------------------------------------------ |
-| Instructions           | Injected into the system prompt on every send          |
-| `search_project_chats` | Tool for searching the project's _other_ conversations |
+| Flows into each chat            | What it is                                                                         |
+| ------------------------------- | ---------------------------------------------------------------------------------- |
+| Instructions                    | Injected into the system prompt on every send                                      |
+| `search_project_chats`          | Tool for searching the project's _other_ conversations                             |
+| Default agent, model and effort | Applied only when a new chat opens from the project; existing chats keep their own |
 
 Chats are otherwise isolated: one never sees another's transcript unless the
 model searches for it. Saved memory is account-wide, not per project: while it
@@ -94,6 +95,16 @@ project is read with the non-reactive `getProject`, which with the other
 the **first message save** (`getOrCreateChatThread`). Until then a chat carries
 `ChatSession.projectId`, resolved at hydration from the persisted row or, for a
 new chat, the `?projectId=` search param. `selectedAgent` works the same way.
+
+A new chat started from a project resolves its agent and model from the project's
+defaults (`default_agent_id`, `default_model_id`), ahead of the account-wide last
+used. A default that no longer resolves (agent missing or disabled, model deleted,
+disabled or not ready) falls through to the global choice. The default effort rides
+on `ChatSession.reasoningEffortOverride`, keyed to the default model: send time and
+the composer effort control use it only while that model is selected, and nothing
+is written to `selected_agent`, `selected_model` or the model's saved effort.
+Picking an effort in the composer writes the model row as before and clears the
+override.
 
 Dragging a chat into a project updates both the row and the live session;
 `updateSession` **throws** on a chat with no open session.

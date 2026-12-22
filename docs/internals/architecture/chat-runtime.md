@@ -36,7 +36,7 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    prewarm the built-in agent, return. Otherwise one `Promise.all` for messages,
    models, agents and trigger data, then `createSession`. Agent fallback chain
    (`resolveSessionAgent`, `src/chats/resolve-session-agent.ts`):
-   thread `agentId` → `selected_agent` setting → the built-in when
+   thread `agentId` → the project's default agent (new chats only, when it is enabled) → `selected_agent` setting → the built-in when
    `selected_model` is set (a model pick is a built-in pick) → the agent
    discovery names as default (`agents_system.is_default`, brand-new chats
    only) → first available agent → `builtInAgent`, so a deliberate choice wins,
@@ -52,7 +52,7 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    default is taken only when it is one of those agents. It also re-runs
    `resolveSessionAgent` against the refreshed agent list for chats with no
    thread row, no messages, and no agent or model the user picked in them
-   (`agentChosenByUser`). Once the agent is resolved, `resolveSessionModel`
+   or inherited from a project default (`agentChosenByUser`). Once the agent is resolved, `resolveSessionModel`
    (`src/chats/resolve-session-model.ts`) checks the built-in agent's model
    against the current model list. An edited model that is still usable keeps
    its id and picks up the edits. One that lost its credentials or was removed

@@ -586,6 +586,60 @@ describe('effort selector state', () => {
     expect(screen.queryByRole('button', { name: 'Default' })).toBeNull()
   })
 
+  it('shows a project effort override only for its own model, and choosing clears it', async () => {
+    renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
+    await waitForElement(() => screen.queryByText('high', { selector: 'output' }))
+    await act(async () => {
+      useChatStore
+        .getState()
+        .updateSession('effort-chat', { reasoningEffortOverride: { modelId: 'another-model', effort: 'low' } })
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('high')
+    await act(async () => {
+      useChatStore
+        .getState()
+        .updateSession('effort-chat', { reasoningEffortOverride: { modelId: model.id, effort: 'low' } })
+    })
+    await waitForElement(() => screen.queryByText('low', { selector: 'output' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Maximum' }))
+    })
+    await waitForElement(() => screen.queryByText('max', { selector: 'output' }))
+    expect((await modelsDal.getModel(getDb(), model.id))?.reasoningEffort).toBe('max')
+    expect(useChatStore.getState().sessions.get('effort-chat')?.reasoningEffortOverride).toBeUndefined()
+  })
+
+  it('drops the project override as soon as an effort is picked, so a send during the write cannot read it', async () => {
+    useChatStore
+      .getState()
+      .updateSession('effort-chat', { reasoningEffortOverride: { modelId: model.id, effort: 'low' } })
+    renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
+    await waitForElement(() => screen.queryByText('low', { selector: 'output' }))
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Maximum' }))
+    })
+    expect(useChatStore.getState().sessions.get('effort-chat')?.reasoningEffortOverride).toBeUndefined()
+    await waitForElement(() => screen.queryByText('max', { selector: 'output' }))
+  })
+
+  it('restores the project override when saving the picked effort fails', async () => {
+    const override = { modelId: model.id, effort: 'low' as const }
+    useChatStore.getState().updateSession('effort-chat', { reasoningEffortOverride: override })
+    const failing = spyOn(modelsDal, 'updateModel').mockRejectedValue(new Error('write failed'))
+    const logged = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
+      await waitForElement(() => screen.queryByText('low', { selector: 'output' }))
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Maximum' }))
+      })
+      expect(useChatStore.getState().sessions.get('effort-chat')?.reasoningEffortOverride).toEqual(override)
+    } finally {
+      failing.mockRestore()
+      logged.mockRestore()
+    }
+  })
+
   it('reacts to synced model preferences and gives them precedence over legacy chat choices', async () => {
     await settingsDal.updateSettings(getDb(), { [reasoningEffortSettingKey('effort-chat', model.id)]: 'max' })
     const { triggerChange } = renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })

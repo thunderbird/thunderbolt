@@ -490,11 +490,11 @@ describe('createAgentRoutingFetch — connection status', () => {
         ? route('https://backend.test', { body: JSON.stringify({ messages: [] }) })
         : route.compact([], undefined, new AbortController().signal)
     await Promise.resolve()
-    expect(getChatReasoningEffort).toHaveBeenCalledWith(sessionId, expect.objectContaining({ id: 'm1' }))
+    expect(getChatReasoningEffort).toHaveBeenCalledWith(sessionId, expect.objectContaining({ id: 'm1' }), undefined)
     expect(seen).toHaveLength(0)
     effort.resolve('high')
     await request
-    expect(getChatReasoningEffort).toHaveBeenCalledWith(sessionId, expect.objectContaining({ id: 'm1' }))
+    expect(getChatReasoningEffort).toHaveBeenCalledWith(sessionId, expect.objectContaining({ id: 'm1' }), undefined)
     expect(seen).toHaveLength(1)
     expect(seen[0]?.reasoningEffort).toBe('high')
   })
@@ -541,6 +541,35 @@ describe('createAgentRoutingFetch — connection status', () => {
     })
     await route('https://backend.test', { body: JSON.stringify({ messages: [] }) })
     expect(resolveEffort).not.toHaveBeenCalled()
+  })
+
+  it('passes the project effort override only to the model it was set for', async () => {
+    useChatStore.getState().updateSession(sessionId, {
+      reasoningEffortOverride: { modelId: 'm1', effort: 'high' },
+    })
+    const resolveEffort = mock(async () => undefined)
+    const route = createAgentRoutingFetch(
+      sessionId,
+      async () => {},
+      httpClient,
+      getProxyFetch,
+      {
+        isAgentActive,
+        getChatReasoningEffort: resolveEffort,
+        getOrConnectAdapter: async () => makeAdapter(builtInAgent),
+      },
+      { getTurnModel: () => testModels[1] },
+    )
+    await route('https://backend.test', { body: '{}' })
+    expect(resolveEffort).toHaveBeenLastCalledWith(sessionId, expect.objectContaining({ id: 'm2' }), undefined)
+
+    const ownModel = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
+      isAgentActive,
+      getChatReasoningEffort: resolveEffort,
+      getOrConnectAdapter: async () => makeAdapter(builtInAgent),
+    })
+    await ownModel('https://backend.test', { body: '{}' })
+    expect(resolveEffort).toHaveBeenLastCalledWith(sessionId, expect.objectContaining({ id: 'm1' }), 'high')
   })
 
   it.each([

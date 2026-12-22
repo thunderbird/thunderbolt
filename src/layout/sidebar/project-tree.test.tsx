@@ -138,6 +138,21 @@ it('closes mobile navigation after creating a project, then focuses its new-chat
   expect(document.querySelector('[data-slot="sidebar-main"]')?.firstElementChild).not.toHaveAttribute('inert')
 })
 
+it('shows a new-chat button on the project row on desktop', async () => {
+  await createProject(getDb(), { name: 'Research' })
+  render(tree(false, false), { wrapper: createWrapper() })
+  await waitForElement(() => screen.queryByRole('button', { name: 'Research' }))
+  expect(screen.getByRole('button', { name: 'New chat in Research' })).toBeInTheDocument()
+})
+
+it('has no row new-chat button on mobile', async () => {
+  forceMobileViewport()
+  await createProject(getDb(), { name: 'Research' })
+  render(tree(false, true), { wrapper: createWrapper() })
+  await waitForElement(() => screen.queryByRole('button', { name: 'Research' }))
+  expect(screen.queryByRole('button', { name: 'New chat in Research' })).not.toBeInTheDocument()
+})
+
 it.each(['context', 'overflow', 'mobile'])(
   'starts a chat from a closed project folder via its %s menu',
   async (menu) => {
@@ -155,7 +170,6 @@ it.each(['context', 'overflow', 'mobile'])(
     )
     const folder = await waitForElement(() => screen.queryByRole('button', { name: 'Research' }))
     expect(folder).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('button', { name: 'New chat in Research' })).not.toBeInTheDocument()
 
     if (menu === 'overflow') {
       fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
@@ -177,6 +191,27 @@ it.each(['context', 'overflow', 'mobile'])(
     expect(folder).toHaveAttribute('aria-expanded', 'true')
   },
 )
+
+it('starts a chat in a project with one click on the row button', async () => {
+  const project = await createProject(getDb(), { name: 'Research' })
+  render(
+    <>
+      {tree(false)}
+      <LocationProbe />
+    </>,
+    { wrapper: createWrapper() },
+  )
+  const folder = await waitForElement(() => screen.queryByRole('button', { name: 'Research' }))
+  expect(folder).toHaveAttribute('aria-expanded', 'false')
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'New chat in Research' }))
+    await getClock().runAllAsync()
+  })
+
+  expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent(`/chats/new?projectId=${project.id}`)
+  expect(folder).toHaveAttribute('aria-expanded', 'true')
+})
 
 it('preserves the visible project rows and open folders while dragging a recent chat', async () => {
   for (const index of Array.from({ length: 12 }, (_, index) => index + 1)) {

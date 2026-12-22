@@ -6763,6 +6763,11 @@ msgstr "新しいチャット"
 msgid "New Chat"
 msgstr "新しいチャット"
 
+#. placeholder {0}: project.name
+#: src/layout/sidebar/project-tree-row.tsx
+msgid "New chat in {0}"
+msgstr ""
+
 #: src/projects/project-detail-panel.tsx
 #: src/projects/project-workspace.tsx
 #~ msgid "New chat in this project"

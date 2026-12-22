@@ -47,8 +47,8 @@ test('a project opens new chats on its default agent, model and effort', async (
   await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(editor).toBeHidden()
 
-  await row.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'New chat', exact: true }).click()
+  await row.hover()
+  await page.getByRole('button', { name: `New chat in ${name}`, exact: true }).click()
   const composerModel = page.getByTestId('model-selector-trigger')
   await expect(composerModel).toContainText(defaultModelGlm53.name)
   await expect(composerModel).toHaveAttribute('title', 'Reasoning effort: High')

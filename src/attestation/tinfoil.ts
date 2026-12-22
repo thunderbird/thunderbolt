@@ -185,6 +185,8 @@ export class AttestedTinfoilClient {
           if (done) {
             controller.close()
           } else {
+            // WebKit can lose the abort of a combined signal, which leaves this read running after trust is lost.
+            this.lifetime.signal.throwIfAborted()
             controller.enqueue(value)
           }
         } catch (error) {

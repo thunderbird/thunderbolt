@@ -179,6 +179,19 @@ describe('observed SDK lifecycle', () => {
     },
   )
 
+  it('stops another reply at its next chunk when the browser loses the abort', async () => {
+    const { client, sdk } = setup()
+    const url = 'https://router.tinfoil.sh/v1/chat/completions'
+    const reply = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+    sdk.fetch.mockResolvedValueOnce(new Response(new ReadableStream({ start: reply.resolve })))
+    const reader = (await client.fetch(url)).body!.getReader()
+    const failure = new AttestationError('chunk did not decrypt')
+    sdk.fetch.mockRejectedValueOnce(failure)
+    await expect(client.fetch(url)).rejects.toBe(failure)
+    ;(await reply.promise).enqueue(new TextEncoder().encode('late'))
+    await expect(reader.read()).rejects.toBe(failure)
+  })
+
   it('discards the response body if verification fails after its headers arrive', async () => {
     const { client, sdk, proof } = setup()
     const cancel = mock(() => {})

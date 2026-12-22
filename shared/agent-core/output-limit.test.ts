@@ -176,6 +176,16 @@ describe('output limit hit while reasoning', () => {
     expect(bodies[0]).toMatchObject({ max_completion_tokens: 32_768 })
   })
 
+  it('asks for the budget a confidential model names', async () => {
+    const { harness, bodies } = await buildHarness([answer], (fetch) => ({
+      ...confidentialModel(fetch),
+      maxTokens: 8_192,
+    }))
+
+    await harness.prompt('hi')
+    expect(bodies[0]).toMatchObject({ max_completion_tokens: 8_192 })
+  })
+
   it('keeps the 8k output budget for a user endpoint', async () => {
     const { harness, bodies } = await buildHarness([answer], (fetch) => ({
       kind: 'openai-compat',

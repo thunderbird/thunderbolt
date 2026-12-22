@@ -54,6 +54,8 @@ export type BuildConfidentialModelOptions = {
   readonly thinkingLevelMap?: Model<'openai-completions'>['thinkingLevelMap']
   readonly reasoning: boolean
   readonly contextWindow?: number
+  /** Output budget sent on every request; defaults to {@link confidentialMaxTokens}. */
+  readonly maxTokens?: number
   readonly supportsImages: boolean
 }
 
@@ -258,7 +260,7 @@ export const buildConfidentialModel = (
     fetch,
     reasoning: options.reasoning,
     contextWindow: options.contextWindow,
-    maxTokens: confidentialMaxTokens,
+    maxTokens: options.maxTokens ?? confidentialMaxTokens,
     supportsImages: options.supportsImages,
     getReasoningEffort: options.getReasoningEffort,
     effortFormat: 'tinfoil',

@@ -149,6 +149,36 @@ describe('observed SDK lifecycle', () => {
     await client.close()
   })
 
+  it.each(['waiting for its reply', 'reading its reply'])(
+    'reports the trust failure to another request that is still %s',
+    async (stage) => {
+      const { client, sdk } = setup()
+      const url = 'https://router.tinfoil.sh/v1/chat/completions'
+      // Browsers can end an aborted request without passing on the reason.
+      const bareAbort = () => new DOMException('The operation was aborted.', 'AbortError')
+      const started = Promise.withResolvers<void>()
+      sdk.fetch.mockImplementationOnce(async (_input, init) => {
+        const ended = Promise.withResolvers<never>()
+        init!.signal!.addEventListener('abort', () => ended.reject(bareAbort()), { once: true })
+        started.resolve()
+        return stage === 'reading its reply'
+          ? new Response(new ReadableStream({ pull: () => ended.promise }))
+          : ended.promise
+      })
+      const other = client
+        .fetch(url)
+        .then((response) => response.body!.getReader().read())
+        .catch((error: unknown) => error)
+      await started.promise
+      const failure = new AttestationError('chunk did not decrypt')
+      sdk.fetch.mockRejectedValueOnce(failure)
+      await expect(client.fetch(url)).rejects.toBe(failure)
+      expect(await other).toBe(failure)
+      await expect(client.fetch(url)).rejects.toBe(failure)
+      expect(sdk.close).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('discards the response body if verification fails after its headers arrive', async () => {
     const { client, sdk, proof } = setup()
     const cancel = mock(() => {})
@@ -244,7 +274,10 @@ describe('observed SDK lifecycle', () => {
       >[0]
       expect(settings).toMatchObject({ transport: { kind: 'ehbp' } })
       if (kind === 'enclave') {
-        expect(factory.mock.calls[0].slice(0, 2)).toEqual([sdk.enclave, { kind: 'repoPin', repo: 'tinfoilsh/repo' }])
+        expect(factory.mock.calls[0].slice(0, 2)).toEqual([
+          sdk.enclave,
+          { kind: 'eitherPin', repo: 'tinfoilsh/repo', project: 'tinfoilsh/repo' },
+        ])
       }
       await settings!.verificationCheck!(testTinfoilVerification().verifiedFacts!)
       expect(snapshot().status).toBe('verifying')

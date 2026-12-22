@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
+import { attestationFailedMessage } from '@shared/agent-core/attestation-errors'
 import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
@@ -184,6 +185,7 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
   if (
     name === 'TinfoilAttestationError' ||
     name === 'AttestationError' ||
+    message === attestationFailedMessage ||
     message?.startsWith(attestationMessagePrefix) ||
     (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation')
   ) {

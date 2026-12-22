@@ -15,6 +15,7 @@ import {
   type StreamOptions,
 } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { attestationFailedMessage } from './attestation-errors.ts'
 import { buildOpenAiCompatModel, type OpenAiCompatFetch } from './openai-compat-model.ts'
 
 import type { ReasoningEffort } from '../reasoning-effort.ts'
@@ -126,7 +127,7 @@ export const resolveConfidentialModelCompatibility = (
 /** Replace enclave measurement details with the stable public failure contract. */
 const normalizeAttestationFailure = (error: Error): ConfidentialModelError<'attestation-failed'> | null => {
   if (error.name === 'AttestationError') {
-    return confidentialModelError('attestation-failed', 'Confidential model attestation failed.')
+    return confidentialModelError('attestation-failed', attestationFailedMessage)
   }
   return error.cause instanceof Error ? normalizeAttestationFailure(error.cause) : null
 }

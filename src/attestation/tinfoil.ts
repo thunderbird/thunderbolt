@@ -72,7 +72,12 @@ export class AttestedTinfoilClient {
     }
     reporter.publish({ status: 'verifying' })
     const pending: Promise<HttpClient> = enclave
-      ? EnclaveHTTPClient.create(enclave.host, { kind: 'repoPin', repo: enclave.repo }, settings)
+      ? // v2 collateral names a repository and v3 a registry project; Tinfoil uses the same name for both.
+        EnclaveHTTPClient.create(
+          enclave.host,
+          { kind: 'eitherPin', repo: enclave.repo, project: enclave.repo },
+          settings,
+        )
       : RouterHTTPClient.create(settings)
     try {
       const client = await withDeadline(pending, timeoutMs, () => {
@@ -163,8 +168,7 @@ export class AttestedTinfoilClient {
       }
       return this.watchBody(response)
     } catch (error) {
-      this.failIfUntrusted(error)
-      throw error
+      throw this.failureFor(error)
     }
   }
 
@@ -184,8 +188,7 @@ export class AttestedTinfoilClient {
             controller.enqueue(value)
           }
         } catch (error) {
-          this.failIfUntrusted(error)
-          throw error
+          throw this.failureFor(error)
         }
       },
       cancel: (reason) => reader.cancel(reason),
@@ -193,10 +196,18 @@ export class AttestedTinfoilClient {
     return new Response(body, response)
   }
 
-  private failIfUntrusted(error: unknown): void {
-    if (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation') {
+  /** Losing trust ends every request on this client, so the others report that failure instead of a bare abort. */
+  private failureFor(error: unknown): unknown {
+    if (
+      !this.failure &&
+      typeof error === 'object' &&
+      error !== null &&
+      'category' in error &&
+      error.category === 'attestation'
+    ) {
       this.fail(error)
     }
+    return this.failure ?? error
   }
 
   private fail(error: unknown): void {
@@ -207,7 +218,7 @@ export class AttestedTinfoilClient {
 
   /** Revoke evidence immediately and release the SDK's resources, including after eviction or logout. */
   async close(): Promise<void> {
-    this.lifetime.abort()
+    this.lifetime.abort(this.failure)
     clearTimeout(this.expiration)
     this.verification = undefined
     if (!this.failure) {

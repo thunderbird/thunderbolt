@@ -52,7 +52,11 @@ const prepareClient = async (httpClient: HttpClient) => {
   )
   const secure = await EnclaveHTTPClient.create(
     'websearch.tinfoil.sh',
-    { kind: 'repoPin', repo: 'tinfoilsh/confidential-websearch' },
+    {
+      kind: 'eitherPin',
+      repo: 'tinfoilsh/confidential-websearch',
+      project: 'tinfoilsh/confidential-websearch',
+    },
     { transport: { kind: 'ehbp', fetch: createSearchNetworkFetch(httpClient) } },
   )
   return { secure, privateKey, verify, attestation }

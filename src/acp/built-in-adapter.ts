@@ -43,7 +43,7 @@
  */
 
 import { bindModelProvider, type ModelProviderBinding } from '@/providers/model-connection'
-import { readProfileThinkingLevel } from '@/ai/profile-thinking-level'
+import { readProfileThinkingLevel } from '@shared/agent-core/profile-thinking-level'
 import {
   aiFetchStreamingResponse,
   prepareAiRequestConfig,

@@ -401,12 +401,12 @@ Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports t
 
 Pipelines reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack pipelines; set `MIN_APP_VERSION` if your users depend on them.
 
-| Variable             | What it is                                                                                                                                           |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HAYSTACK_BASE_URL`  | Deepset Cloud API root, for example `https://api.cloud.deepset.ai`.                                                                                  |
-| `HAYSTACK_API_KEY`   | Deepset API token.                                                                                                                                   |
-| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                                      |
-| `HAYSTACK_PIPELINES` | JSON array of pipelines to offer. Each entry needs `id`, `name`, and `deploymentId` (the Deepset service id); `description` and `icon` are optional. |
+| Variable             | What it is                                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HAYSTACK_BASE_URL`  | Haystack Enterprise API root, for example `https://api.cloud.deepset.ai`.                                                                                        |
+| `HAYSTACK_API_KEY`   | Haystack Enterprise API token.                                                                                                                                   |
+| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                                                  |
+| `HAYSTACK_PIPELINES` | JSON array of pipelines to offer. Each entry needs `id`, `name`, and `deploymentId` (the Haystack Enterprise service id); `description` and `icon` are optional. |
 
 ```bash
 HAYSTACK_PIPELINES='[{"id":"rag-chat","name":"RAG Chat","deploymentId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'

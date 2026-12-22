@@ -383,7 +383,7 @@ The two id-like fields are not interchangeable:
 | Field          | Is                                                                                                          |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
 | `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS`. Also the `org_agent` id and `deployment_key` |
-| `deploymentId` | The Deepset service (deployment) id, used in `/deployments/{id}/chat-stream`                                |
+| `deploymentId` | The Haystack Enterprise service (deployment) id, used in `/deployments/{id}/chat-stream`                    |
 
 - **Imported per pipeline.** The import is keyed by `deployment_key` = `id`, and the unique index
   counts soft-deleted rows, so an entry added later is imported on the next boot. A changed entry, or

@@ -117,7 +117,7 @@ const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
 const persistentSearchSessionsCap = 1_000
 
 /**
- * Module-level mapping of `[userId, deploymentId, sessionId]` → Deepset search session. This
+ * Module-level mapping of `[userId, deploymentId, sessionId]` → Haystack Enterprise search session. This
  * survives individual WebSocket connections so `session/load` can restore the
  * upstream history after a transport-level reconnect. Tests get a fresh map
  * via `HaystackAcpDeps.persistentSearchSessions` (DI).
@@ -165,7 +165,7 @@ export type HaystackAcpServerOptions = {
   send: Sender
   /** Authenticated owner of every session created or resumed on this connection. */
   userId: string
-  /** Deepset service (deployment) id — used in the `/deployments/${deploymentId}/...` paths. */
+  /** Haystack Enterprise service (deployment) id — used in the `/deployments/${deploymentId}/...` paths. */
   deploymentId: string
   /**
    * Whether this service accepts file attachments. When true, the server

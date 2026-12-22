@@ -9,13 +9,13 @@ import { z } from 'zod'
  * environment variable. The variable is a JSON array of these objects. Each
  * pipeline becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
  *
- * Each entry points at a Deepset service (deployment), reached through
+ * Each entry points at a Haystack Enterprise service (deployment), reached through
  * `/deployments/${deploymentId}/chat-stream`.
  *
  *  - `id`          — public slug we surface to the FE (`rag-chat`, etc). The
  *                    only identifier the FE sees.
  *  - `name`        — human-readable label for the agent picker.
- *  - `deploymentId`— Deepset service (deployment) id.
+ *  - `deploymentId`— Haystack Enterprise service (deployment) id.
  *  - `description` — optional one-line description shown in the picker.
  *  - `icon`        — optional Phosphor icon name; defaults applied by the
  *                    provider when omitted.
@@ -149,7 +149,7 @@ export type HaystackSearchSession = { id: string; workspaceUrl: string }
 export type HaystackSessionContext = {
   /** ACP session id (UUID generated on `session/new`). */
   sessionId: string
-  /** Deepset service (deployment) id, used in the `/deployments/{id}/...` paths. */
+  /** Haystack Enterprise service (deployment) id, used in the `/deployments/{id}/...` paths. */
   deploymentId: string
   /**
    * Deepset search session, lazily bootstrapped on the first prompt.

@@ -40,7 +40,21 @@ import {
   detectAppVersionRejection,
   resetAppVersionRejectionForTesting,
 } from '../update/version-gate.ts'
-import { applyCommandOutcome, bootstrapBeforeHarness, createRunAgent, shouldUseTui } from './run.ts'
+import { existsSync } from 'node:fs'
+import { eq } from 'drizzle-orm'
+import { modelProfilesTable, modelsTable, settingsTable } from '../../../shared/sync/tables.ts'
+import { openLocalDatabase } from '../db/open.ts'
+import { sharedTestHome } from '../db/test-home.ts'
+import type { SettingsLibrary, SettingsSnapshot } from '../settings/library.ts'
+import {
+  applyCommandOutcome,
+  bootstrapBeforeHarness,
+  createRunAgent,
+  applySyncedQuietly,
+  createSyncedSettings,
+  shouldUseTui,
+  syncedSettingsFor,
+} from './run.ts'
 import type { RunAgentDependencies } from './run.ts'
 import { permissionModeItems, type PermissionMode } from './permissions.ts'
 import { builtinProviders, type CommandSyntaxRunConfig, type HarnessConfig } from './types.ts'
@@ -958,7 +972,7 @@ describe('runAgent orchestration', () => {
         terminalEnvironment: tuiEnvironment,
       })(repl(), runtime().runtime)
 
-      expect(events).toEqual(['open', 'watch', 'library-stopped', 'db-closed'])
+      expect(events).toEqual(['open', 'watch', 'watch', 'library-stopped', 'library-stopped', 'db-closed'])
     })
 
     test('the plain REPL hands the harness the user skills and stops the library before the database closes', async () => {
@@ -973,7 +987,7 @@ describe('runAgent orchestration', () => {
         openLocalDatabase: async () => skillsDatabase([skillRow('review')], events),
       })(repl(), runtime().runtime)
 
-      expect(events).toEqual(['watch', 'library-stopped', 'db-closed'])
+      expect(events).toEqual(['watch', 'watch', 'library-stopped', 'library-stopped', 'db-closed'])
       expect(configs[0]?.resolveSkillToken?.('review')?.instruction).toBe('do review')
     })
 
@@ -1004,7 +1018,7 @@ describe('runAgent orchestration', () => {
           terminalEnvironment: tuiEnvironment,
         })(repl(), runtime().runtime)
 
-        expect(events).toEqual(['watch', 'library-stopped', 'db-closed'])
+        expect(events).toEqual(['watch', 'watch', 'library-stopped', 'library-stopped', 'db-closed'])
       } finally {
         if (previousHome === undefined) delete process.env.THUNDERBOLT_HOME
         else process.env.THUNDERBOLT_HOME = previousHome
@@ -1927,5 +1941,550 @@ describe('shouldUseTui — REPL mode selection', () => {
 
   test('oneshot runs never use the TUI, even on a TTY', () => {
     expect(shouldUseTui(oneshot(), { isTty: true, noTuiEnv: false })).toBe(false)
+  })
+})
+
+const missingVendoredSqlite =
+  process.platform === 'darwin' && !existsSync(join(import.meta.dir, '../../vendor/libsqlite3.dylib'))
+
+describe.skipIf(missingVendoredSqlite)('createSyncedSettings', () => {
+  let database: LocalDatabase
+
+  beforeEach(async () => {
+    database = await openLocalDatabase({ home: sharedTestHome })
+  })
+  afterEach(async () => {
+    await database.db.delete(settingsTable)
+    await database.db.delete(modelsTable)
+    await database.db.delete(modelProfilesTable)
+    await database.close()
+  })
+
+  const thunderbolt = (): ProviderSnapshot => ({
+    ...snapshot('thunderbolt'),
+    thunderbolt: {
+      status: 'authenticated',
+      defaultModelId: 'm1',
+      models: [
+        { id: 'm1', label: 'One' },
+        { id: 'm2', label: 'Two' },
+      ],
+    },
+  })
+
+  const slugCatalog = (): ProviderSnapshot => ({
+    ...snapshot('thunderbolt'),
+    thunderbolt: {
+      status: 'authenticated',
+      defaultModelId: 'm1',
+      models: [
+        { id: 'm1', label: 'One' },
+        { id: 'row-1', label: 'Row', wireModel: 'one-slug' },
+      ],
+    },
+  })
+
+  /** A library whose synced selection the test sets directly. */
+  const stubLibrary = (selected: string | null = null) => {
+    const state = { selected }
+    const listeners = new Set<(snapshot: SettingsSnapshot) => void>()
+    const library = {
+      current: (): SettingsSnapshot => ({ selectedModel: state.selected }),
+      subscribe: (listener: (snapshot: SettingsSnapshot) => void) => {
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+    } as unknown as SettingsLibrary
+    /** Moves the account's value and notifies, as the library does after a sync. */
+    const setSelected = (next: string | null) => {
+      state.selected = next
+      for (const listener of listeners) listener({ selectedModel: next })
+    }
+    return { state, library, setSelected }
+  }
+
+  /** A harness on `providerId` whose effort and switches the test can observe. */
+  const effortHarness = (providerId: string, current: string | undefined = 'medium') => {
+    const sets: string[] = []
+    const switches: string[] = []
+    let effort = current
+    const harness = harnessRuntime({
+      currentProviderId: () => providerId,
+      reasoning: {
+        capabilities: () => ({ efforts: ['low', 'medium', 'high'] }),
+        current: () => effort as never,
+        set: async (next) => {
+          sets.push(next)
+          effort = next
+        },
+      },
+      switchBinding: async (candidate, transaction) => {
+        switches.push(candidate.providerId)
+        await transaction.commit()
+        await transaction.finalize()
+      },
+    })
+    return { harness, sets, switches }
+  }
+
+  const build = (
+    selected: string | null,
+    options: { thinkingPinned?: boolean; explicitModel?: string; runtimeOptions?: Parameters<typeof runtime>[0] } = {},
+  ) => {
+    const state = runtime({ initial: thunderbolt(), ...options.runtimeOptions })
+    const { library, state: libraryState, setSelected } = stubLibrary(selected)
+    const warnings: string[] = []
+    const synced = createSyncedSettings({
+      database,
+      library,
+      runtime: state.runtime,
+      thinkingPinned: options.thinkingPinned ?? false,
+      explicitModel: options.explicitModel,
+      warn: (message) => warnings.push(message),
+    })
+    return { synced, state, libraryState, setSelected, warnings }
+  }
+
+  const selectedModelRow = async () =>
+    (await database.db.select().from(settingsTable).where(eq(settingsTable.key, 'selected_model')))[0]
+
+  const modelPick = (model: string): CommandOutcome => ({
+    kind: 'switch',
+    selection: { providerId: 'thunderbolt', model },
+    persist: { type: 'select-model', providerId: 'thunderbolt', model },
+    forceReplace: false,
+  })
+
+  test('switches to the synced model with one prepare, and writes nothing back', async () => {
+    const { synced, state } = build('m2')
+    const { harness, switches } = effortHarness('thunderbolt')
+
+    const selection = await synced.apply(harness)
+
+    expect(selection).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+    expect(switches).toEqual(['thunderbolt'])
+    expect(state.prepared).toEqual([{ providerId: 'thunderbolt', model: 'm2' }])
+    expect(await selectedModelRow()).toBeUndefined()
+    await synced.apply(harness)
+    expect(state.prepared).toHaveLength(1)
+  })
+
+  test('ignores an encrypted or empty synced value', async () => {
+    for (const value of ['__enc:abc', '', null]) {
+      const { synced, state } = build(value)
+      expect(await synced.apply(effortHarness('thunderbolt').harness)).toBeNull()
+      expect(state.prepared).toEqual([])
+    }
+  })
+
+  test('a model id that cannot be prepared is dropped quietly and not retried until it changes', async () => {
+    for (const code of ['model-not-found', 'WEB_LOGIN_REQUIRED'] as const) {
+      const { synced, state, libraryState } = build('gone', {
+        runtimeOptions: {
+          prepare: async () => {
+            throw providerRuntimeError(code, 'nope')
+          },
+        },
+      })
+      const { harness, switches } = effortHarness('thunderbolt')
+
+      expect(await synced.apply(harness)).toBeNull()
+      expect(await synced.apply(harness)).toBeNull()
+      expect(state.prepared).toHaveLength(1)
+      expect(switches).toEqual([])
+
+      libraryState.selected = 'again'
+      await synced.apply(harness)
+      expect(state.prepared).toHaveLength(2)
+    }
+  })
+
+  test('another failure surfaces', async () => {
+    const { synced } = build('m2', {
+      runtimeOptions: {
+        prepare: async () => {
+          throw new Error('boom')
+        },
+      },
+    })
+
+    await expect(synced.apply(effortHarness('thunderbolt').harness)).rejects.toThrow('boom')
+  })
+
+  test('an unreadable profile still lets the selected model apply', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm2' })
+    await database.db.insert(modelProfilesTable).values({ modelId: 'm2', providerOptions: '__enc:abc' as never })
+    const { synced } = build('m2')
+
+    expect(await synced.apply(effortHarness('thunderbolt').harness)).toEqual({
+      providerId: 'thunderbolt',
+      model: 'm2',
+    })
+  })
+
+  test('a BYOK provider is neither switched, written nor given a synced effort', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm1', reasoningEffort: 'high' })
+    const { synced, state } = build('m2')
+    const { harness, sets } = effortHarness('byok-work', 'low')
+
+    expect(await synced.apply(harness)).toBeNull()
+
+    expect(state.prepared).toEqual([])
+    expect(sets).toEqual([])
+    expect(await selectedModelRow()).toBeUndefined()
+  })
+
+  test('applies the effort in the order saved, profile, medium', async () => {
+    const { synced } = build(null)
+    const { harness, sets } = effortHarness('thunderbolt', 'high')
+
+    await synced.apply(harness)
+    expect(sets).toEqual(['medium'])
+
+    await database.db.insert(modelsTable).values({ id: 'm1' })
+    await database.db.insert(modelProfilesTable).values({ modelId: 'm1', providerOptions: { reasoningEffort: 'low' } })
+    await synced.apply(harness)
+    expect(sets).toEqual(['medium', 'low'])
+
+    await database.db.update(modelsTable).set({ reasoningEffort: 'high' }).where(eq(modelsTable.id, 'm1'))
+    await synced.apply(harness)
+    expect(sets).toEqual(['medium', 'low', 'high'])
+  })
+
+  test('an explicit --thinking is never replaced', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm1', reasoningEffort: 'high' })
+    const { synced } = build(null, { thinkingPinned: true })
+    const { harness, sets } = effortHarness('thunderbolt', 'low')
+
+    await synced.apply(harness)
+
+    expect(sets).toEqual([])
+  })
+
+  test('an explicit --model holds until the synced value changes', async () => {
+    const { synced, state, libraryState } = build('m2', { explicitModel: 'm1' })
+    const { harness } = effortHarness('thunderbolt')
+
+    expect(await synced.apply(harness)).toBeNull()
+    expect(state.prepared).toEqual([])
+
+    libraryState.selected = 'm3'
+    expect(await synced.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm3' })
+  })
+
+  test('a /models pick writes selected_model once and re-applies the effort', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm2', reasoningEffort: 'high' })
+    const { synced } = build('m1')
+    const { harness, sets } = effortHarness('thunderbolt', 'medium')
+
+    await synced.applyUser(modelPick('m2'), harness)
+
+    expect((await selectedModelRow())?.value).toBe('m2')
+    expect(sets).toEqual(['high'])
+
+    await database.db.update(settingsTable).set({ updatedAt: 'marker' }).where(eq(settingsTable.key, 'selected_model'))
+    await synced.applyUser(modelPick('m2'), harness)
+    expect((await selectedModelRow())?.updatedAt).toBe('marker')
+  })
+
+  test('the model picked in first-run setup is written to the account', async () => {
+    await database.db.insert(settingsTable).values({ key: 'selected_model', value: 'm1' })
+    const account = await accountFirstRunRuntime([])
+    const runner = makeRunner({
+      openLocalDatabase: async () => ({ ...database, close: async () => {} }) as LocalDatabase,
+      createHarnessRuntime: async () => harnessRuntime(),
+      runTuiRepl: async (_runtime, options) => {
+        await options.connect(
+          managerIO(['thunderbolt-account', account.selectedModel.id]),
+          new AbortController().signal,
+          () => {},
+        )
+      },
+      terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+    })
+
+    await runner(repl(), account.runtime)
+
+    expect((await selectedModelRow())?.value).toBe(account.selectedModel.id)
+  })
+
+  test('a /models pick updates an existing selected_model', async () => {
+    await database.db.insert(settingsTable).values({ key: 'selected_model', value: 'm1' })
+    await database.db.insert(modelsTable).values({ id: 'm2' })
+    const { synced, warnings } = build('m1')
+
+    await synced.applyUser(modelPick('m2'), effortHarness('thunderbolt').harness)
+
+    expect((await selectedModelRow())?.value).toBe('m2')
+    expect(warnings).toEqual([])
+  })
+
+  test('a BYOK /models pick writes nothing', async () => {
+    const { synced } = build(null)
+    const { harness } = effortHarness('byok-work')
+
+    await synced.applyUser(
+      {
+        kind: 'switch',
+        selection: { providerId: 'byok-work', model: 'gpt-test' },
+        persist: { type: 'select-model', providerId: 'byok-work', model: 'gpt-test' },
+        forceReplace: false,
+      },
+      harness,
+    )
+
+    expect(await selectedModelRow()).toBeUndefined()
+  })
+
+  test('a switch that is not a model pick writes nothing', async () => {
+    const { synced } = build(null)
+
+    await synced.applyUser(
+      {
+        kind: 'switch',
+        selection: { providerId: 'thunderbolt' },
+        persist: { type: 'use', providerId: 'thunderbolt' },
+        forceReplace: false,
+      },
+      effortHarness('thunderbolt').harness,
+    )
+
+    expect(await selectedModelRow()).toBeUndefined()
+  })
+
+  test('the account returning to its previous model after a CLI pick is followed', async () => {
+    const { synced, state, setSelected } = build('m1')
+    const { harness } = effortHarness('thunderbolt')
+
+    await synced.applyUser(modelPick('m2'), harness)
+    setSelected('m2')
+    expect(await synced.apply(harness)).toBeNull()
+
+    setSelected('m1')
+    expect(await synced.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm1' })
+    expect(state.prepared.at(-1)).toEqual({ providerId: 'thunderbolt', model: 'm1' })
+  })
+
+  test('a transient switch failure is retried on the next apply', async () => {
+    let fail = true
+    const { synced } = build('m2', {
+      runtimeOptions: {
+        prepare: async (selection) => {
+          if (fail) throw new Error('offline')
+          return { providerId: selection.providerId } as never
+        },
+      },
+    })
+    const { harness } = effortHarness('thunderbolt')
+
+    await expect(synced.apply(harness)).rejects.toThrow('offline')
+    fail = false
+    expect(await synced.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+  })
+
+  test('a switch to thunderbolt that is not a model pick does not mask the account value', async () => {
+    const { synced } = build('m2')
+    const { harness } = effortHarness('thunderbolt')
+
+    await synced.applyUser(
+      {
+        kind: 'switch',
+        selection: { providerId: 'thunderbolt' },
+        persist: { type: 'use', providerId: 'thunderbolt' },
+        forceReplace: false,
+      },
+      harness,
+    )
+
+    expect(await synced.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+  })
+
+  test('an effort failure after a switch still returns the switch and only warns', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm2' })
+    const { synced, warnings } = build('m2')
+    const { harness } = effortHarness('thunderbolt', 'low')
+    const failing = {
+      ...harness,
+      reasoning: {
+        ...harness.reasoning,
+        set: async () => {
+          throw new Error('set failed')
+        },
+      },
+    } as HarnessRuntime
+
+    expect(await synced.apply(failing)).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+    expect(warnings.join('')).toContain('set failed')
+  })
+
+  test('the synced effort applies when --model is given as a slug', async () => {
+    await database.db.insert(modelsTable).values({ id: 'row-1', model: 'one-slug', reasoningEffort: 'high' })
+    const { synced, state } = build('row-1', { explicitModel: 'one-slug', runtimeOptions: { initial: slugCatalog() } })
+    const { harness, sets } = effortHarness('thunderbolt', 'medium')
+
+    expect(await synced.apply(harness)).toBeNull()
+
+    expect(sets).toEqual(['high'])
+    expect(state.prepared).toEqual([])
+  })
+
+  test('a persistent switch failure is reported once per synced value and the effort still applies', async () => {
+    await database.db.insert(modelsTable).values({ id: 'm1', reasoningEffort: 'high' })
+    const { synced, state, setSelected } = build('m2', {
+      runtimeOptions: {
+        prepare: async () => {
+          throw new Error('read-only config')
+        },
+      },
+    })
+    const { harness, sets } = effortHarness('thunderbolt', 'low')
+
+    await expect(synced.apply(harness)).rejects.toThrow('read-only config')
+    expect(sets).toEqual(['high'])
+    expect(await synced.apply(harness)).toBeNull()
+    expect(await synced.apply(harness)).toBeNull()
+    expect(state.prepared).toHaveLength(3)
+
+    setSelected('m1')
+    setSelected('m2')
+    await expect(synced.apply(harness)).rejects.toThrow('read-only config')
+  })
+
+  test('a model chosen while logging in is written back like a /models pick', async () => {
+    const { synced, setSelected } = build('m2')
+    const { harness } = effortHarness('thunderbolt')
+
+    await synced.applyUser(
+      {
+        kind: 'switch',
+        selection: { providerId: 'thunderbolt', model: 'm1' },
+        persist: { type: 'use', providerId: 'thunderbolt', model: 'm1' },
+        forceReplace: true,
+      },
+      harness,
+    )
+
+    expect((await selectedModelRow())?.value).toBe('m1')
+    setSelected('m2')
+    expect(await synced.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+  })
+
+  test('a pick supersedes the account value stored in the database, not a stale library snapshot', async () => {
+    await database.db.insert(settingsTable).values({ key: 'selected_model', value: 'm2' })
+    const { synced, setSelected } = build(null)
+    const { harness } = effortHarness('thunderbolt')
+
+    await synced.applyUser(modelPick('m1'), harness)
+    setSelected('m2')
+
+    expect(await synced.apply(harness)).toBeNull()
+  })
+})
+
+describe.skipIf(missingVendoredSqlite)('syncedSettingsFor', () => {
+  const library = { current: () => ({ selectedModel: 'm2' }), subscribe: () => () => {} } as unknown as SettingsLibrary
+  const initial: ProviderSnapshot = {
+    ...snapshot('thunderbolt'),
+    thunderbolt: {
+      status: 'authenticated',
+      defaultModelId: 'm1',
+      models: [
+        { id: 'm1', label: 'One' },
+        { id: 'm2', label: 'Two' },
+      ],
+    },
+  }
+  const sets: string[] = []
+  const harness = harnessRuntime({
+    currentProviderId: () => 'thunderbolt',
+    reasoning: {
+      capabilities: () => ({ efforts: ['low', 'high'] }),
+      current: () => 'low' as never,
+      set: async (effort) => void sets.push(effort),
+    },
+  })
+  let database: LocalDatabase
+
+  beforeEach(async () => {
+    sets.length = 0
+    database = await openLocalDatabase({ home: sharedTestHome })
+    await database.db.insert(modelsTable).values({ id: 'm1', reasoningEffort: 'high' })
+  })
+  afterEach(async () => {
+    await database.db.delete(modelsTable)
+    await database.close()
+  })
+
+  const build = (overrides: { thinking?: HarnessConfig['thinking']; model?: string }) =>
+    syncedSettingsFor(
+      { database },
+      library,
+      runtime({ initial }).runtime,
+      repl({ thinking: overrides.thinking, selection: { model: overrides.model } }),
+      () => {},
+    )
+
+  test('an explicit --model holds against the account value at start', async () => {
+    const synced = build({ model: 'm1' })
+
+    expect(await synced?.apply(harness)).toBeNull()
+    expect(sets).toEqual(['high'])
+  })
+
+  test('without --model the account value wins, and an explicit --thinking keeps the run effort', async () => {
+    expect(await build({ thinking: 'off' })?.apply(harness)).toEqual({ providerId: 'thunderbolt', model: 'm2' })
+    expect(sets).toEqual([])
+  })
+
+  test('follows nothing without a database', () => {
+    expect(syncedSettingsFor({ error: new Error('no db') }, library, runtime().runtime, repl(), () => {})).toBeNull()
+  })
+})
+
+describe('applySyncedQuietly', () => {
+  test('says which model the account switched to', async () => {
+    const writes: string[] = []
+    const synced = {
+      apply: async () => ({ providerId: 'thunderbolt', model: 'm1' }),
+      applyUser: async () => null,
+      adoptFirstRunPick: async () => {},
+    }
+    const state = runtime({
+      initial: {
+        ...snapshot('thunderbolt'),
+        thunderbolt: { status: 'authenticated', defaultModelId: 'm1', models: [{ id: 'm1', label: 'One' }] },
+      },
+    })
+
+    await applySyncedQuietly(
+      synced,
+      harnessRuntime(),
+      { write: (text: string) => void writes.push(text) } as never,
+      state.runtime,
+      new AbortController().signal,
+    )
+
+    expect(writes.join('')).toBe('Switched to One (from your account).\n')
+  })
+
+  test('reports a failure and does not throw, so the line still runs', async () => {
+    const writes: string[] = []
+    const synced = {
+      apply: async () => {
+        throw new Error('broken read')
+      },
+      applyUser: async () => null,
+      adoptFirstRunPick: async () => {},
+    }
+
+    await applySyncedQuietly(
+      synced,
+      harnessRuntime(),
+      { write: (text: string) => void writes.push(text) } as never,
+      runtime().runtime,
+      new AbortController().signal,
+    )
+
+    expect(writes.join('')).toContain('broken read')
   })
 })

@@ -5,12 +5,13 @@
 import type { QueryableDatabase } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import { defaultModelId, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
+import { defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { type ConfigModels, type SharedModel } from '@shared/models'
 import { isOrgCreatableProvider, isOrgModelProvider } from '@shared/org-connections'
 import { orgModelWires } from '@shared/org-models'
 import { and, eq, isNotNull, type SQL } from 'drizzle-orm'
 import { fallbackContextWindow } from './models'
+import { getOrgPolicies } from './policies'
 
 /*
  * The built-in models are org models seeded once per slug (`catalog_model` is the slug). These reads
@@ -150,9 +151,9 @@ const isUntouched = (models: BuiltinModel[]) =>
 const changedVersion = (models: BuiltinModel[]) =>
   Math.max(...models.flatMap(({ row, connection }) => [row.updatedAt.getTime(), connection?.updatedAt.getTime() ?? 0]))
 
-/** The coded default while the caller can use it, else the first model they can, else the coded one. */
-const configDefaultModelId = (shipped: BuiltinModel[]) =>
-  shipped.some(({ row }) => row.id === defaultModelId) ? defaultModelId : (shipped[0]?.row.id ?? defaultModelId)
+/** The admin's pick when this caller can use it, else the first model served. */
+const configDefaultModelId = (shipped: BuiltinModel[], pick: string | null) =>
+  pick && shipped.some(({ row }) => row.id === pick) ? pick : shipped[0]?.row.id
 
 /**
  * The models lineup `/config` ships to a caller: every model they may use, whoever added it. While no admin
@@ -165,12 +166,14 @@ export const getConfigModels = async (
   database: SelectDatabase,
   { isMember }: { isMember: boolean },
 ): Promise<ConfigModels> => {
-  const named = (await selectModelRows(database)).filter(({ row }) => row.name !== null)
+  const [rows, policies] = await Promise.all([selectModelRows(database), getOrgPolicies(database)])
+  const named = rows.filter(({ row }) => row.name !== null)
   const shipped = named.filter((model) => isShippedTo(model, { isMember })).sort(byConfigOrder)
   const version = isUntouched(named) ? defaultModelsVersion : changedVersion(named) + (isMember ? 1 : 0)
+  const defaultModelId = configDefaultModelId(shipped, policies.default_model_id)
   return {
     version,
-    defaultModelId: configDefaultModelId(shipped),
+    defaultModelId,
     data: shipped.map(toSharedModel),
     imageSupport: Object.fromEntries(
       shipped.flatMap(({ row }) => (row.imageSupport ? [[row.id, row.imageSupport] as const] : [])),

@@ -43,7 +43,7 @@ import {
 import { applyCommandOutcome, bootstrapBeforeHarness, createRunAgent, shouldUseTui } from './run.ts'
 import type { RunAgentDependencies } from './run.ts'
 import { permissionModeItems, type PermissionMode } from './permissions.ts'
-import { builtinProviders, type CommandSyntaxRunConfig } from './types.ts'
+import { builtinProviders, type CommandSyntaxRunConfig, type HarnessConfig } from './types.ts'
 
 const activeProviderId = 'byok-work'
 
@@ -266,6 +266,9 @@ const repl = (overrides: Partial<CommandSyntaxRunConfig> = {}): CommandSyntaxRun
 
 const idleSyncStatus = { state: 'stopped', lockedByOtherSession: false, lastSyncedAt: null, pendingUploads: 0 } as const
 
+/** A PowerSync stand-in whose change subscription does nothing. */
+const fakePowerSync = { onChange: () => () => {} }
+
 /** A sync session that does nothing, so a test that is not about sync never touches `sync.json` or the network. */
 const idleSyncSession = (overrides: Partial<SyncSession> = {}): SyncSession => ({
   codecHooks: { dropCachedPrimary: () => {}, invalidateAdoptedKeyring: () => {}, invalidateKeyringCache: () => {} },
@@ -276,11 +279,35 @@ const idleSyncSession = (overrides: Partial<SyncSession> = {}): SyncSession => (
   ...overrides,
 })
 
+/**
+ * A database whose `skills` read returns `rows` and whose change subscription reports into `events`, so a test can
+ * see when the library starts following it and when that stops relative to the database closing.
+ */
+const skillsDatabase = (rows: readonly object[], events: string[] = []): LocalDatabase => {
+  const powerSync = {
+    onChange: (handler: { onChange: () => Promise<void> }, options: { signal: AbortSignal }) => {
+      events.push('watch')
+      options.signal.addEventListener('abort', () => events.push('library-stopped'))
+      void handler.onChange()
+      return () => {}
+    },
+  }
+  const query = { from: () => ({ where: () => ({ orderBy: async () => rows }) }) }
+  return {
+    db: { select: () => query },
+    powerSync,
+    close: async () => void events.push('db-closed'),
+  } as unknown as LocalDatabase
+}
+
+const skillRow = (name: string) => ({ id: `id-${name}`, name, description: '', instruction: `do ${name}`, enabled: 1 })
+
 const makeRunner = (overrides: Partial<RunAgentDependencies> = {}) =>
   createRunAgent({
     createTerminalIO: () => terminalIO().terminal,
     createHarnessRuntime: async () => harnessRuntime(),
-    openLocalDatabase: async () => ({ db: {}, close: async () => {} }) as unknown as LocalDatabase,
+    openLocalDatabase: async () =>
+      ({ db: {}, powerSync: fakePowerSync, close: async () => {} }) as unknown as LocalDatabase,
     createSyncSession: () => idleSyncSession(),
     runTuiRepl: async (_runtime, options) => {
       await options.connect(managerIO(), new AbortController().signal, () => {})
@@ -637,6 +664,7 @@ describe('runAgent orchestration', () => {
       openLocalDatabase: async () =>
         ({
           db: {},
+          powerSync: fakePowerSync,
           close: async () => {
             events.push('db-closed')
           },
@@ -691,6 +719,7 @@ describe('runAgent orchestration', () => {
       openLocalDatabase: async () =>
         ({
           db: {},
+          powerSync: fakePowerSync,
           close: async () => {
             events.push('db-closed')
           },
@@ -771,7 +800,7 @@ describe('runAgent orchestration', () => {
   test('closes the history database after a plain REPL and never opens it for a one-shot run', async () => {
     const closes: string[] = []
     const openDatabase = async () =>
-      ({ db: {}, close: async () => void closes.push('closed') }) as unknown as LocalDatabase
+      ({ db: {}, powerSync: fakePowerSync, close: async () => void closes.push('closed') }) as unknown as LocalDatabase
     const state = runtime({ initial: snapshot('thunderbolt') })
 
     await makeRunner({
@@ -797,7 +826,7 @@ describe('runAgent orchestration', () => {
       openLocalDatabase: async () =>
         ({
           db: {},
-          powerSync: {},
+          powerSync: fakePowerSync,
           close: async () => void events.push('db-closed'),
         }) as unknown as LocalDatabase,
       createSyncSession: () =>
@@ -854,7 +883,11 @@ describe('runAgent orchestration', () => {
           close: () => idle.resolve(null),
         }),
         openLocalDatabase: async () =>
-          ({ db: {}, powerSync: {}, close: async () => void events.push('db-closed') }) as unknown as LocalDatabase,
+          ({
+            db: {},
+            powerSync: fakePowerSync,
+            close: async () => void events.push('db-closed'),
+          }) as unknown as LocalDatabase,
         createSyncSession: () => idleSyncSession({ autoStart: () => forgetRevokedDevice(deviceId) }),
         writeOut: (text) => output.push(text),
       })(repl({ noTui: true }), state.runtime)
@@ -892,7 +925,11 @@ describe('runAgent orchestration', () => {
           await exited.promise
         },
         openLocalDatabase: async () =>
-          ({ db: {}, powerSync: {}, close: async () => void events.push('db-closed') }) as unknown as LocalDatabase,
+          ({
+            db: {},
+            powerSync: fakePowerSync,
+            close: async () => void events.push('db-closed'),
+          }) as unknown as LocalDatabase,
         createSyncSession: () => idleSyncSession({ autoStart: () => forgetRevokedDevice(deviceId) }),
         writeOut: (text) => output.push(text),
         terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
@@ -905,6 +942,138 @@ describe('runAgent orchestration', () => {
       else process.env.THUNDERBOLT_HOME = previousHome
       await rm(home, { recursive: true, force: true })
     }
+  })
+
+  describe('skills library', () => {
+    const tuiEnvironment = () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false })
+
+    test('TUI starts the library after the database opens and stops it before the database closes', async () => {
+      const events: string[] = []
+
+      await makeRunner({
+        openLocalDatabase: async () => {
+          events.push('open')
+          return skillsDatabase([], events)
+        },
+        terminalEnvironment: tuiEnvironment,
+      })(repl(), runtime().runtime)
+
+      expect(events).toEqual(['open', 'watch', 'library-stopped', 'db-closed'])
+    })
+
+    test('the plain REPL hands the harness the user skills and stops the library before the database closes', async () => {
+      const events: string[] = []
+      const configs: HarnessConfig[] = []
+
+      await makeRunner({
+        createHarnessRuntime: async (config) => {
+          configs.push(config)
+          return harnessRuntime()
+        },
+        openLocalDatabase: async () => skillsDatabase([skillRow('review')], events),
+      })(repl(), runtime().runtime)
+
+      expect(events).toEqual(['watch', 'library-stopped', 'db-closed'])
+      expect(configs[0]?.resolveSkillToken?.('review')?.instruction).toBe('do review')
+    })
+
+    test('a revoked-device reset stops the library before the database closes', async () => {
+      const deviceId = 'cli-00000000-0000-4000-8000-000000000002'
+      const home = await mkdtemp(join(tmpdir(), 'tb-run-skills-revoked-'))
+      const previousHome = process.env.THUNDERBOLT_HOME
+      process.env.THUNDERBOLT_HOME = home
+      try {
+        await storeAuthConfig({
+          version: 2,
+          backendUrl: 'https://api.test/v1',
+          deviceId,
+          userCacheSecret: '00'.repeat(32),
+          registration: 'registered',
+          bearer: 'signed.jwt',
+        })
+        const events: string[] = []
+        const exited = Promise.withResolvers<void>()
+
+        await makeRunner({
+          runTuiRepl: async (_runtime, options) => {
+            await options.connect(managerIO(), new AbortController().signal, () => exited.resolve())
+            await exited.promise
+          },
+          openLocalDatabase: async () => skillsDatabase([], events),
+          createSyncSession: () => idleSyncSession({ autoStart: () => forgetRevokedDevice(deviceId) }),
+          terminalEnvironment: tuiEnvironment,
+        })(repl(), runtime().runtime)
+
+        expect(events).toEqual(['watch', 'library-stopped', 'db-closed'])
+      } finally {
+        if (previousHome === undefined) delete process.env.THUNDERBOLT_HOME
+        else process.env.THUNDERBOLT_HOME = previousHome
+        await rm(home, { recursive: true, force: true })
+      }
+    })
+
+    test('TUI hands the harness the user skills, and a built-in name is not expanded', async () => {
+      const configs: HarnessConfig[] = []
+
+      await makeRunner({
+        createHarnessRuntime: async (config) => {
+          configs.push(config)
+          return harnessRuntime()
+        },
+        openLocalDatabase: async () => skillsDatabase([skillRow('review'), skillRow('sync')]),
+        runTuiRepl: async (_runtime, options) => {
+          const connected = await options.connect(managerIO(), new AbortController().signal, () => {})
+          await Bun.sleep(0)
+          expect(connected.skills?.current().shadowed).toEqual(['sync'])
+        },
+        terminalEnvironment: tuiEnvironment,
+      })(repl(), runtime().runtime)
+
+      const [config] = configs
+      expect(config?.skills?.().map(({ name }) => name)).toEqual(['review', 'sync'])
+      expect(config?.resolveSkillToken?.('review')?.instruction).toBe('do review')
+      expect(config?.resolveSkillToken?.('sync')).toBeNull()
+    })
+
+    test('a database that fails to open leaves an empty library and a working session', async () => {
+      const configs: HarnessConfig[] = []
+      await makeRunner({
+        createHarnessRuntime: async (config) => {
+          configs.push(config)
+          return harnessRuntime()
+        },
+        openLocalDatabase: async () => {
+          throw new Error('no sqlite')
+        },
+        runTuiRepl: async (_runtime, options) => {
+          await options.connect(managerIO(), new AbortController().signal, () => {})
+        },
+        terminalEnvironment: tuiEnvironment,
+      })(repl(), runtime().runtime)
+
+      expect(configs[0]?.skills?.()).toEqual([])
+      expect(configs[0]?.resolveSkillToken?.('review')).toBeNull()
+    })
+
+    test('one-shot never gets skills', async () => {
+      const configs: HarnessConfig[] = []
+      const opened: string[] = []
+
+      await makeRunner({
+        createHarnessRuntime: async (config) => {
+          configs.push(config)
+          return harnessRuntime()
+        },
+        openLocalDatabase: async () => {
+          opened.push('open')
+          return skillsDatabase([])
+        },
+      })({ ...repl(), mode: 'oneshot', prompt: '/review this' }, runtime().runtime)
+
+      expect(configs[0]?.skills).toBeUndefined()
+      expect(configs[0]?.resolveSkillToken).toBeUndefined()
+      expect(opened).toEqual([])
+    })
   })
 
   test('plain REPL /compact passes its instructions and reports a result or a cancellation', async () => {

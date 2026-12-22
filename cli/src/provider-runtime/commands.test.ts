@@ -4,7 +4,13 @@
 
 import { describe, expect, test } from 'bun:test'
 import { serveCommands } from '../acp/harness-agent.ts'
-import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand, slashCommands } from './commands.ts'
+import {
+  createCommandRouter,
+  mustApplyAfterCancellation,
+  parseSlashCommand,
+  slashCommands,
+  slashMenuItems,
+} from './commands.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
 const managerReturning =
@@ -268,5 +274,47 @@ describe('parseSlashCommand', () => {
 
   test('is offered in autocomplete with an argument hint', () => {
     expect(slashCommands.find(({ name }) => name === 'compact')).toMatchObject({ argumentHint: '[instructions]' })
+  })
+})
+
+describe('slashMenuItems', () => {
+  test('lists the built-ins first, then each skill in order', () => {
+    const items = slashMenuItems(
+      [
+        { name: 'review', description: 'Review code' },
+        { name: 'ship', description: 'Ship it' },
+      ],
+      [],
+    )
+
+    expect(items.slice(0, slashCommands.length).map(({ name }) => name)).toEqual(slashCommands.map(({ name }) => name))
+    expect(items.slice(slashCommands.length)).toEqual([
+      { name: 'review', description: 'Review code' },
+      { name: 'ship', description: 'Ship it' },
+    ])
+  })
+
+  test('collapses a skill description to one line and strips terminal escapes', () => {
+    const [item] = slashMenuItems([{ name: 'x', description: 'line one\n\n  line\ttwo\x1b]0;evil\x07 end' }], []).slice(
+      -1,
+    )
+
+    expect(item?.description).toBe('line one line two end')
+  })
+
+  test('keeps a built-in that shadows a skill and labels it, without listing the skill', () => {
+    const items = slashMenuItems([{ name: 'sync', description: 'my sync' }], ['sync'])
+    const sync = items.filter(({ name }) => name === 'sync')
+
+    expect(sync).toHaveLength(1)
+    expect(sync[0]?.description).toContain('skill /sync skipped (built-in wins)')
+    expect(sync[0]?.description).not.toContain('my sync')
+    expect(items.filter(({ name }) => name !== 'sync')).toHaveLength(slashCommands.length - 1)
+  })
+
+  test('does not label an unshadowed built-in', () => {
+    const items = slashMenuItems([], [])
+
+    expect(items.every(({ description }) => !description.includes('skipped'))).toBe(true)
   })
 })

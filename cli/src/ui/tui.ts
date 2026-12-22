@@ -50,7 +50,8 @@ import {
 } from '../agent/permissions.ts'
 import type { PermissionDecision, PermissionPrompt, PermissionRequest, ThinkingLevel } from '../agent/types.ts'
 import { bannerText } from '../banner.ts'
-import { createCommandRouter, mustApplyAfterCancellation, slashCommands } from '../provider-runtime/commands.ts'
+import { createCommandRouter, mustApplyAfterCancellation, slashMenuItems } from '../provider-runtime/commands.ts'
+import type { SkillLibrary, SkillSnapshot } from '../skills/library.ts'
 import { runProviderManager } from '../provider-runtime/manager.ts'
 import type {
   CommandOutcome,
@@ -599,6 +600,8 @@ export const runTuiRepl = async (
       readonly model: string
       readonly resume?: ResumeHandler
       readonly sync?: SyncHandle
+      /** The account's skills; the `/` menu follows it. */
+      readonly skills?: SkillLibrary
     }>
     readonly initialPermissionMode: PermissionMode
     readonly fullscreen: boolean
@@ -621,7 +624,20 @@ export const runTuiRepl = async (
   const statusContainer = new Container()
   const queueContainer = new Container()
   const editor = new Editor(tui, editorTheme)
-  editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands, process.cwd()))
+  const createCompletions = ({ skills, shadowed }: SkillSnapshot = { skills: [], shadowed: [] }) =>
+    new CombinedAutocompleteProvider(slashMenuItems(skills, shadowed), process.cwd())
+  let completions = createCompletions()
+  // Installed once: swapping the editor's provider would close any open popup.
+  editor.setAutocompleteProvider({
+    getSuggestions: (...args) => completions.getSuggestions(...args),
+    applyCompletion: (...args) => completions.applyCompletion(...args),
+    shouldTriggerFileCompletion: (...args) => completions.shouldTriggerFileCompletion(...args),
+  })
+  /** Points the `/` menu at the built-in commands and the given skills. */
+  const setSlashMenu = (snapshot?: SkillSnapshot): void => {
+    completions = createCompletions(snapshot)
+  }
+  let unsubscribeSkills: (() => void) | undefined
   editor.disableSubmit = true
   const connectController = new AbortController()
   let activeController: AbortController | undefined = connectController
@@ -754,6 +770,13 @@ export const runTuiRepl = async (
     harness = connected.harness
     if (connectController.signal.aborted) throw providerSetupCancellation()
     currentModel = connected.model
+    if (connected.skills) {
+      setSlashMenu(connected.skills.current())
+      unsubscribeSkills = connected.skills.subscribe((snapshot) => {
+        setSlashMenu(snapshot)
+        tui.requestRender()
+      })
+    }
     attachPermissionGate(harness, {
       getMode: () => permissionMode,
       ask: buildTuiPermissionPrompt(tui, scrollback, editor, () => activeController?.signal),
@@ -930,6 +953,7 @@ export const runTuiRepl = async (
     await new Promise<void>((resolve) => process.nextTick(resolve))
     throw error
   } finally {
+    unsubscribeSkills?.()
     removeListener()
     if (quitResetTimer) clearTimeout(quitResetTimer)
     if (clearResetTimer) clearTimeout(clearResetTimer)

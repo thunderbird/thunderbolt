@@ -106,6 +106,7 @@ INTERACTIVE COMMANDS
   /sync on|off|status
                sync chats with your account, stop syncing, or show where it stands
                (no argument opens a menu)
+  /<skill>     load an enabled skill from your account (not in one-shot runs)
   Shift+Tab    cycle ask → accept-edits → read-only → yolo (TUI only)
 
 BRIDGE OPTIONS (acp / mcp)

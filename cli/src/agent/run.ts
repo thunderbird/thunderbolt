@@ -5,6 +5,7 @@
 /** Provider-aware bootstrap and direct CLI run loops. */
 
 import { toError } from '@earendil-works/pi-agent-core'
+import { resolveSkill } from '../../../shared/agent-core/skills.ts'
 import { printBanner } from '../banner.ts'
 import { openLocalDatabase, type LocalDatabase } from '../db/open.ts'
 import { createSessionRecorder } from '../db/session-recorder.ts'
@@ -29,6 +30,7 @@ import { createTerminalIO } from '../ui/prompt.ts'
 import { runSyncCommand, type SyncHandle } from '../sync/enrol.ts'
 import { revokedMessage, setLiveSession } from '../sync/revocation.ts'
 import { createSyncSession, type SyncSession } from '../sync/session.ts'
+import { createSkillLibrary, type SkillLibrary } from '../skills/library.ts'
 import { createResumeHandler, type ResumeHandler } from '../ui/resume-picker.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
@@ -36,7 +38,7 @@ import { trackSessionProgress } from '../update/session-progress.ts'
 import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import { createHarnessRuntime } from './harness.ts'
 import { attachPermissionGate, choosePermissionMode, type PermissionMode } from './permissions.ts'
-import type { CommandSyntaxRunConfig } from './types.ts'
+import type { CommandSyntaxRunConfig, HarnessConfig } from './types.ts'
 
 type TerminalEnvironment = {
   readonly interactive: boolean
@@ -110,8 +112,26 @@ const startRecording = (
   }
 }
 
+/** Gives an interactive run the account's live skills: the `skill` tool, the listing and `/name` expansion. */
+const withSkills = <T extends object>(
+  config: T,
+  library: SkillLibrary,
+): T & Pick<HarnessConfig, 'skills' | 'resolveSkillToken'> => ({
+  ...config,
+  skills: () => library.current().skills,
+  resolveSkillToken: (slug) => {
+    const { skills, shadowed } = library.current()
+    return shadowed.includes(slug) ? null : resolveSkill(skills, slug)
+  },
+})
+
 /** The sync wiring of an interactive session: the engine handle and the teardown that stops it before the database closes. */
-type SessionSync = { readonly sync: SyncSession | null; readonly stop: () => Promise<void> }
+type SessionSync = {
+  readonly sync: SyncSession | null
+  readonly stop: () => Promise<void>
+  /** Settles once the first skills read has finished, so input is not accepted before `/name` can resolve. */
+  readonly skillsReady: Promise<void>
+}
 
 /**
  * Creates the session's sync over its open database, lends it to the revoked-device reset and starts it when
@@ -123,10 +143,13 @@ const startSync = (
   dependencies: RunAgentDependencies,
   warn: (message: string) => void,
   leave: () => void,
+  library: SkillLibrary,
 ): SessionSync => {
-  if (!('database' in state)) return { sync: null, stop: recording.stop }
+  if (!('database' in state)) return { sync: null, stop: recording.stop, skillsReady: Promise.resolve() }
   const sync = dependencies.createSyncSession({ powerSync: state.database.powerSync, write: warn })
+  const skillsReady = library.watch(state.database, warn)
   const stop = async (): Promise<void> => {
+    library.stop()
     try {
       await sync.stop()
     } finally {
@@ -135,7 +158,7 @@ const startSync = (
   }
   setLiveSession({ stopSync: sync.stop, release: stop, leave })
   void sync.autoStart()
-  return { sync, stop }
+  return { sync, stop, skillsReady }
 }
 
 /** Decides whether an interactive REPL should use the rich TUI. */
@@ -354,6 +377,7 @@ const runTuiSession = async (
   let harness: HarnessRuntime | null = null
   let stopRecording: () => Promise<void> = async () => {}
   const createdHarness = (): HarnessRuntime | null => harness
+  const library = createSkillLibrary()
   let deleteLocalData = false
   let revoked = false
   try {
@@ -369,22 +393,34 @@ const runTuiSession = async (
           { interactive: true, signal },
           dependencies.runProviderManager,
         )
-        const connectedHarness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+        const connectedHarness = await dependencies.createHarnessRuntime(
+          withSkills(bootstrapped.config, library),
+          bootstrapped.binding,
+        )
         trackSessionProgress(connectedHarness)
         harness = connectedHarness
         const warn = (message: string) => io.write(message)
         const database = await openDatabase(dependencies, warn)
         const recording = startRecording(database, connectedHarness, config.cwd, warn)
-        const session = startSync(database, recording, dependencies, warn, () => {
-          revoked = true
-          requestExit()
-        })
+        const session = startSync(
+          database,
+          recording,
+          dependencies,
+          warn,
+          () => {
+            revoked = true
+            requestExit()
+          },
+          library,
+        )
         stopRecording = session.stop
+        await session.skillsReady
         return {
           harness: connectedHarness,
           model: bootstrapped.binding.wireModel,
           resume: recording.resume,
           sync: session.sync ?? undefined,
+          skills: library,
         }
       },
       initialPermissionMode: config.yolo ? 'yolo' : 'ask',
@@ -427,7 +463,10 @@ const runPlainSession = async (
       dependencies.runProviderManager,
     )
 
-    harness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+    const library = createSkillLibrary()
+    const harnessConfig =
+      bootstrapped.config.mode === 'oneshot' ? bootstrapped.config : withSkills(bootstrapped.config, library)
+    harness = await dependencies.createHarnessRuntime(harnessConfig, bootstrapped.binding)
     trackSessionProgress(harness)
     const permissionState: PermissionModeState = {
       mode: bootstrapped.config.yolo ? 'yolo' : 'ask',
@@ -452,11 +491,19 @@ const runPlainSession = async (
     const database = await openDatabase(dependencies, (message) => terminal.write(message))
     const warn = (message: string) => terminal.write(message)
     const recording = startRecording(database, harness, bootstrapped.config.cwd, warn)
-    const session = startSync(database, recording, dependencies, warn, () => {
-      revoked = true
-      terminal.close()
-    })
+    const session = startSync(
+      database,
+      recording,
+      dependencies,
+      warn,
+      () => {
+        revoked = true
+        terminal.close()
+      },
+      library,
+    )
     stopRecording = session.stop
+    await session.skillsReady
     dependencies.printBanner()
     deleteLocalData = await runPlainRepl(
       harness,

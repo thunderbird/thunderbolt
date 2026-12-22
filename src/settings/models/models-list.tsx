@@ -40,6 +40,8 @@ type ModelsListProps = {
   onAdd?: () => void
   /** The row's leading icon; the model's provider tile by default. */
   renderLeading?: (row: ModelsListRow) => ReactNode
+  /** Extra content after the row's name, such as a badge. */
+  renderBadge?: (row: ModelsListRow) => ReactNode
   /** The row's subtitle; the model's provider by default. */
   getSubtitle?: (row: ModelsListRow) => string
   /** Why a row's switch is locked, if it is; the switch is then disabled and carries this as its hint. */
@@ -62,6 +64,7 @@ export const ModelsList = ({
   onEdit,
   onRemove,
   renderLeading,
+  renderBadge,
   getSubtitle,
   getToggleLockedReason,
   showKeyWarning = true,
@@ -107,6 +110,7 @@ export const ModelsList = ({
                 )}
                 <span className="truncate">{model.name}</span>
                 {!!model.isConfidential && <PrivateBadge />}
+                {renderBadge?.(model)}
               </span>
             }
             subtitle={

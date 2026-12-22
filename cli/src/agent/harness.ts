@@ -25,7 +25,7 @@ import { configureNativeWebSearch } from './model.ts'
 import { guardSecretPaths } from './secret-paths.ts'
 import { createSkillTool } from './skill-tool.ts'
 import { buildSystemPrompt } from './system-prompt.ts'
-import type { HarnessConfig } from './types.ts'
+import { defaultThinkingLevel, type HarnessConfig } from './types.ts'
 import { createWorkspaceTools } from './workspace-jail.ts'
 import { createWebFetchTool } from './webfetch.ts'
 
@@ -61,7 +61,7 @@ export const createHarnessRuntime = async (
     const savedThinking = (await activeSession.getBranch()).findLast((entry) => entry.type === 'thinking_level_change')
     const savedLevel = savedThinking?.type === 'thinking_level_change' ? savedThinking.thinkingLevel : undefined
     const thinkingLevel =
-      savedLevel === 'off' || (isReasoningEffort(savedLevel) && savedLevel !== 'none') ? savedLevel : config.thinking
+      savedLevel === 'off' || (isReasoningEffort(savedLevel) && savedLevel !== 'none') ? savedLevel : (config.thinking ?? defaultThinkingLevel)
     const models = createModels()
     installPreparedBinding(models, binding)
     const tools = createHarnessTools(config)

@@ -18,6 +18,9 @@ import type { InvocationSelection } from '../provider-runtime/types.ts'
 /** Reasoning depth passed to the Pi harness (`thinkingLevel`). */
 export type { ThinkingLevel } from '@earendil-works/pi-agent-core'
 
+/** The reasoning depth a session starts at when `--thinking` is omitted, until the account's effort applies. */
+export const defaultThinkingLevel = 'medium'
+
 /** Built-in Pi providers exposed by thunderbolt. */
 export const builtinProviders = [
   'anthropic',
@@ -99,8 +102,8 @@ export type HarnessConfig = {
   readonly cwd: string
   /** Trusted filesystem root for ACP path-tool confinement. Omitted by local CLI modes. */
   readonly workspaceRoot?: string
-  /** Reasoning depth for the harness. */
-  readonly thinking: ThinkingLevel
+  /** Reasoning depth from `--thinking`. When omitted the session starts at medium and, on the managed provider in an interactive session, the account's synced effort applies. */
+  readonly thinking?: ThinkingLevel
   /** When true, the system prompt names the underlying model so an exposed ACP
    *  agent can self-identify. The standalone CLI leaves this off. */
   readonly announceModel?: boolean

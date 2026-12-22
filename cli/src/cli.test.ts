@@ -172,7 +172,6 @@ describe('runCli provider-runtime dispatch', () => {
         cwd: '/repo',
         yolo: false,
         fullscreen: false,
-        thinking: 'medium',
         selection: {},
         mode: 'oneshot',
         prompt: 'summarize the diff',
@@ -190,7 +189,6 @@ describe('runCli provider-runtime dispatch', () => {
       {
         cwd: '/repo',
         yolo: false,
-        thinking: 'medium',
         selection: { providerId: 'work', model: 'custom' },
       },
     ])
@@ -354,7 +352,6 @@ describe('parseCommandSyntax — canonical provider inputs', () => {
       cwd: '/repo',
       yolo: false,
       fullscreen: false,
-      thinking: 'medium',
       selection: {},
       mode: 'repl',
       noTui: false,
@@ -406,7 +403,7 @@ describe('parseCommandSyntax — canonical provider inputs', () => {
     const parsed = parseCommandSyntax(['acp', 'serve'], '/repo')
     if (parsed.kind !== 'acp-serve') throw new Error(`expected acp-serve, got ${parsed.kind}`)
 
-    expect(parsed.config).toEqual({ cwd: '/repo', yolo: false, thinking: 'medium', selection: {} })
+    expect(parsed.config).toEqual({ cwd: '/repo', yolo: false, selection: {} })
     expect(parsed.config).not.toHaveProperty('provider')
     expect(parsed.config).not.toHaveProperty('model')
     expect(parsed.config).not.toHaveProperty('apiKey')
@@ -434,7 +431,6 @@ describe('parseCommandSyntax — canonical provider inputs', () => {
     expect(parsed.config).toEqual({
       cwd: '/repo',
       yolo: false,
-      thinking: 'medium',
       selection: {
         providerId: 'team-anthropic',
         model: 'claude-custom',

@@ -190,7 +190,8 @@ describe('createHarnessAgent (ACP server)', () => {
   test('session/new and session/resume pass wire-delivered skills into harness config', async () => {
     const capturedSkills: Array<readonly SkillDefinition[]> = []
     const capturingBuilder: BuildServeHarness = async (harnessConfig) => {
-      capturedSkills.push(harnessConfig.skills ?? [])
+      capturedSkills.push(harnessConfig.skills?.() ?? [])
+      expect(harnessConfig.resolveSkillToken).toBeUndefined()
       return fakeHarness()
     }
     const skills: SkillDefinition[] = [

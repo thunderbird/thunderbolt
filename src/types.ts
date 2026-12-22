@@ -21,6 +21,8 @@ import type {
   ChatThread,
   ChatThreadRow,
   DrizzleQueryWithPromise,
+  Skill,
+  SkillRow,
   WithRequired,
 } from '../shared/sync/dal/types'
 import type {
@@ -30,7 +32,6 @@ import type {
   projectsTable,
   promptsTable,
   settingsTable,
-  skillsTable,
   tasksTable,
   triggersTable,
 } from './db/tables'
@@ -112,13 +113,12 @@ export type SaveStreamingMessageFunction = (params: {
 export type { WithRequired }
 
 // Row types - Raw database row types matching the nullable schema
-export type { ChatMessageRow, ChatThreadRow }
+export type { ChatMessageRow, ChatThreadRow, Skill, SkillRow }
 export type Setting = InferSelectModel<typeof settingsTable>
 export type ModelRow = InferSelectModel<typeof modelsTable>
 export type TaskRow = InferSelectModel<typeof tasksTable>
 export type McpServerRow = InferSelectModel<typeof mcpServersTable>
 export type PromptRow = InferSelectModel<typeof promptsTable>
-export type SkillRow = InferSelectModel<typeof skillsTable>
 export type TriggerRow = InferSelectModel<typeof triggersTable>
 export type ModelProfileRow = InferSelectModel<typeof modelProfilesTable>
 export type ProjectRow = InferSelectModel<typeof projectsTable>
@@ -161,8 +161,6 @@ export const _sharedModelIsSubsetOfModel = (model: SharedModel): Omit<Model, 'ap
 export type Task = WithRequired<TaskRow, 'item' | 'order' | 'isComplete'>
 export type McpServer = WithRequired<McpServerRow, 'name' | 'type' | 'enabled'>
 export type Prompt = WithRequired<PromptRow, 'prompt' | 'modelId'>
-/** Skills are user-authored slash commands. `enabled` defaults to 1; `pinnedOrder` is NULL when unpinned. */
-export type Skill = WithRequired<SkillRow, 'name' | 'description' | 'instruction' | 'enabled'>
 export type Trigger = WithRequired<TriggerRow, 'triggerType' | 'isEnabled' | 'promptId'>
 export type ModelProfile = WithRequired<ModelProfileRow, 'modelId'>
 export type Project = WithRequired<ProjectRow, 'name'>

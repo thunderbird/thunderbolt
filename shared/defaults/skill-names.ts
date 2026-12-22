@@ -2,6 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+/** Every built-in skill id starts with this reserved prefix; user rows get a fresh uuidv7. */
+export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
+
+/** Whether `id` carries the reserved built-in prefix. */
+export const isBuiltInSkillId = (id: string): boolean => id.startsWith(builtInSkillIdPrefix)
+
 /**
  * The slugs of the skills every app ships (`src/defaults/skills.ts`). An org skill may not take one: the
  * built-in skill already answers to it. A parity test keeps this list equal to the shipped defaults.

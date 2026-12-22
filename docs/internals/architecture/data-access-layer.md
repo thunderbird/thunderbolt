@@ -24,7 +24,7 @@ Thunderbolt has two directories called `dal`, and they are not the same kind of 
   `getDb()` ([`src/db/database.ts`](../../../src/db/database.ts)). A transaction client `tx` satisfies
   the same `AnyDrizzleDatabase` ([`shared/sync/database.ts`](../../../shared/sync/database.ts)), so
   `deleteModel` can call `deleteModelProfileForModel(tx, id)` in one commit.
-- The chat threads and messages DAL lives in [`shared/sync/dal/`](../../../shared/sync/dal) so the CLI shares it; `src/dal/chat-*.ts` re-export it.
+- The chat threads and messages DAL and the skills read DAL (`getAllSkills`, `validateSkillName`) live in [`shared/sync/dal/`](../../../shared/sync/dal) so the CLI shares them; `src/dal/chat-*.ts` and `src/dal/skills.ts` re-export them.
 - The public surface is re-exported from [`src/dal/index.ts`](../../../src/dal/index.ts); barrel
   (`from '@/dal'`) and deep (`from '@/dal/skills'`) imports are both in use.
 - Business rules a caller must distinguish get typed errors, not booleans: `SkillNameTakenError`,

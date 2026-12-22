@@ -4,7 +4,7 @@
 
 import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
-import type { chatMessagesTable, chatThreadsTable } from '../tables'
+import type { chatMessagesTable, chatThreadsTable, skillsTable } from '../tables'
 
 /**
  * Helper type to make specific keys required (non-null).
@@ -16,6 +16,8 @@ export type WithRequired<T, K extends keyof T> = T & { [P in K]-?: NonNullable<T
 export type ChatMessageRow = InferSelectModel<typeof chatMessagesTable>
 export type ChatThreadRow = InferSelectModel<typeof chatThreadsTable>
 
+export type SkillRow = InferSelectModel<typeof skillsTable>
+
 export type ChatMessage = WithRequired<ChatMessageRow, 'content' | 'role' | 'chatThreadId'>
 export type ChatThread = WithRequired<ChatThreadRow, 'isEncrypted' | 'wasTriggeredByAutomation'>
 
@@ -24,3 +26,6 @@ export type ChatThread = WithRequired<ChatThreadRow, 'isEncrypted' | 'wasTrigger
  * When awaited, resolves to T[] without manual cast.
  */
 export type DrizzleQueryWithPromise<T> = DrizzleQuery<T> & PromiseLike<T[]>
+
+/** Skills are user-authored slash commands. `enabled` defaults to 1; `pinnedOrder` is NULL when unpinned. */
+export type Skill = WithRequired<SkillRow, 'name' | 'description' | 'instruction' | 'enabled'>

@@ -4,7 +4,7 @@
 
 import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
-import type { chatMessagesTable, chatThreadsTable, skillsTable } from '../tables'
+import type { chatMessagesTable, chatThreadsTable, settingsTable, skillsTable } from '../tables'
 
 /**
  * Helper type to make specific keys required (non-null).
@@ -17,6 +17,8 @@ export type ChatMessageRow = InferSelectModel<typeof chatMessagesTable>
 export type ChatThreadRow = InferSelectModel<typeof chatThreadsTable>
 
 export type SkillRow = InferSelectModel<typeof skillsTable>
+
+export type Setting = InferSelectModel<typeof settingsTable>
 
 export type ChatMessage = WithRequired<ChatMessageRow, 'content' | 'role' | 'chatThreadId'>
 export type ChatThread = WithRequired<ChatThreadRow, 'isEncrypted' | 'wasTriggeredByAutomation'>

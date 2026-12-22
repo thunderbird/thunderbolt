@@ -21,6 +21,7 @@ import type {
   ChatThread,
   ChatThreadRow,
   DrizzleQueryWithPromise,
+  Setting,
   Skill,
   SkillRow,
   WithRequired,
@@ -31,7 +32,6 @@ import type {
   modelsTable,
   projectsTable,
   promptsTable,
-  settingsTable,
   tasksTable,
   triggersTable,
 } from './db/tables'
@@ -113,8 +113,7 @@ export type SaveStreamingMessageFunction = (params: {
 export type { WithRequired }
 
 // Row types - Raw database row types matching the nullable schema
-export type { ChatMessageRow, ChatThreadRow, Skill, SkillRow }
-export type Setting = InferSelectModel<typeof settingsTable>
+export type { ChatMessageRow, ChatThreadRow, Setting, Skill, SkillRow }
 export type ModelRow = InferSelectModel<typeof modelsTable>
 export type TaskRow = InferSelectModel<typeof tasksTable>
 export type McpServerRow = InferSelectModel<typeof mcpServersTable>

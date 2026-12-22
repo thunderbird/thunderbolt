@@ -60,10 +60,10 @@ rows.
 
 | Field          | Rule                                                                                                                                                                                                                                                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name`         | The **slug** (the `/token`), stored bare. 1–64 characters, lowercase `a–z`, digits and hyphens, no leading, trailing or doubled hyphen ([AgentSkills spec](https://agentskills.io/specification#name-field), enforced by [`validateSkillName`](../../../src/dal/skills.ts#L53)).                                                           |
+| `name`         | The **slug** (the `/token`), stored bare. 1–64 characters, lowercase `a–z`, digits and hyphens, no leading, trailing or doubled hyphen ([AgentSkills spec](https://agentskills.io/specification#name-field), enforced by [`validateSkillName`](../../../shared/sync/dal/skills.ts#L22)).                                                   |
 | `label`        | Free-text display name ("Daily Brief"). Nullable; rows predating the column read as `null`.                                                                                                                                                                                                                                                |
-| `pinned_order` | Order of the chips in the composer's skills bar. Capped at `maxPinnedSkills = 10` ([`src/dal/skills.ts:14`](../../../src/dal/skills.ts#L14)).                                                                                                                                                                                              |
-| `deleted_at`   | Soft-delete tombstone. [`softDeleteSkill`](../../../src/dal/skills.ts#L220) stamps it and nulls `name`, `label`, `description`, `instruction` and `pinned_order`. The row keeps `(id, user_id, deleted_at)` for PowerSync to propagate; with `name` `NULL`, `assertNameAvailable` needs no `deleted_at` filter and the slug is free again. |
+| `pinned_order` | Order of the chips in the composer's skills bar. Capped at `maxPinnedSkills = 10` ([`src/dal/skills.ts:18`](../../../src/dal/skills.ts#L18)).                                                                                                                                                                                              |
+| `deleted_at`   | Soft-delete tombstone. [`softDeleteSkill`](../../../src/dal/skills.ts#L188) stamps it and nulls `name`, `label`, `description`, `instruction` and `pinned_order`. The row keeps `(id, user_id, deleted_at)` for PowerSync to propagate; with `name` `NULL`, `assertNameAvailable` needs no `deleted_at` filter and the slug is free again. |
 
 The leading `/` is added at display and parse time, never stored. A missing `label` cannot be
 backfilled (adding it to the hash would make every legacy row look user-edited), so
@@ -104,15 +104,15 @@ explicit `/research` token uses ([chat-runtime.md](chat-runtime.md)).
 
 ## How `/slug` tokens are parsed
 
-[`skillTokenRegex`](../../../src/skills/parse-skill-tokens.ts#L23): `/` plus `[\w-]+`, matched only
+[`skillTokenRegex`](../../../shared/agent-core/skills.ts#L142): `/` plus `[\w-]+`, matched only
 after whitespace or start-of-input and terminated by whitespace or end-of-input. The lookbehind
 stops `docs/meeting-notes` injecting a skill the user never invoked; the trailing boundary stops a
 sentence-final period eating the last character of a slug.
 
 The composer inserts human titles while the model sees only slugs, so
-[`findSkillTokens`](../../../src/skills/parse-skill-tokens.ts#L102) matches **display tokens** (`/Daily
+[`findSkillTokens`](../../../src/skills/parse-skill-tokens.ts#L87) matches **display tokens** (`/Daily
 Brief`, resolved longest-first through a display-name → slug map) as well as hand-typed **slug
-tokens**; [`normalizeSkillTokensToSlugs`](../../../src/skills/parse-skill-tokens.ts#L167) rewrites the
+tokens**; [`normalizeSkillTokensToSlugs`](../../../src/skills/parse-skill-tokens.ts#L188) rewrites the
 former at send time. Display names are not unique, so
 [`buildDisplayNameToSlug`](../../../src/skills/display.ts#L50) drops any name claimed by two skills: an
 unresolvable token degrading to plain text beats sending the wrong instructions.
@@ -308,7 +308,8 @@ its own memory.
 | External ACP agent declaring `{ skills: true }` | Full definitions ride `session/new` and `session/resume` as `_meta`         |
 | External ACP agent without the capability       | `buildFallbackSkillDisclosure` injected into the session, every body inline |
 | CLI harness                                     | Reads the delivered definitions back off the same wire protocol             |
-| Standalone CLI                                  | No client to send any: empty list, no `## Skills` section at all            |
+| Standalone CLI (interactive)                    | Reads the synced `skills` table live: the user's own enabled skills         |
+| Standalone CLI (one-shot prompt)                | No database opened: empty list, no `## Skills` section at all               |
 | Sealed org agent                                | None: no metadata, no disclosure, no `/slug` instructions, nothing offered  |
 | Extensible org agent                            | As any external ACP agent, from the member's own `skills` table only        |
 
@@ -330,6 +331,18 @@ response ([`harness-agent.ts:244`](../../../cli/src/acp/harness-agent.ts#L244)),
 `buildSkillListing` and registers its own `skill` tool
 ([`cli/src/agent/system-prompt.ts:69`](../../../cli/src/agent/system-prompt.ts#L69),
 [`cli/src/agent/skill-tool.ts:19`](../../../cli/src/agent/skill-tool.ts#L19)).
+
+The standalone CLI's interactive sessions have no client to send definitions, so
+[`cli/src/skills/library.ts`](../../../cli/src/skills/library.ts) reads them from the local PowerSync copy with
+`getAllSkills` and re-reads on every change to the `skills` table, so an edit in the app reaches a running
+session without a restart. It offers only the user's own enabled skills with a valid slug and an instruction:
+the built-in app skills (ids under `builtInSkillIdPrefix`) depend on widgets and app flows the terminal lacks.
+The harness takes the list through a getter, so the `skill` tool and the `## Skills` listing follow it. Each
+skill is also a `/name` command: typing `/name` anywhere in a message parses with the same `parseSkillTokens`
+as the app and appends that skill's instruction to the system prompt for that run, while the stored message
+stays verbatim. A built-in command wins a name clash (`/sync` stays `/sync`); the menu labels the built-in as
+having skipped the skill, and the model can still load the skill through the `skill` tool. One-shot runs (a
+positional prompt such as `thunderbolt "/name ..."`) do not load skills, and steered text sent during a turn is not expanded.
 
 The composer's slash menu merges skills with the agent's ACP commands
 ([`SlashItem`](../../../src/skills/use-slash-command.ts#L18)); commands insert their literal name,

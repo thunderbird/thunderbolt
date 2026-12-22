@@ -9,7 +9,10 @@ import { skillsTable } from '../db/tables'
 import { isContractSkillId, isUnshippedBuiltInSkillRow } from '../defaults/skills'
 import { orgSkillNameMaxLength } from '@shared/org-skills'
 import type { DrizzleQueryWithPromise, Skill } from '../types'
+import { validateSkillName } from '@shared/sync/dal/skills'
 import { nowIso } from '../lib/utils'
+
+export * from '@shared/sync/dal/skills'
 
 /** Maximum pinned skills per user (spec §Scope). */
 export const maxPinnedSkills = 10
@@ -38,38 +41,6 @@ export class PinLimitExceededError extends Error {
   }
 }
 
-const maxSkillNameLength = orgSkillNameMaxLength
-
-/**
- * Validate a skill slug against the [AgentSkills spec](https://agentskills.io/specification#name-field):
- * 1–64 chars; lowercase a–z, 0–9, hyphens only; no leading/trailing hyphen;
- * no consecutive hyphens.
- *
- * Slugs are stored in the `name` column as bare slugs (no leading `/`). The
- * slash is a chat trigger added at display + parse time only, not part of the
- * data.
- *
- * @returns A human-readable error string when invalid, or `null` when valid.
- */
-export const validateSkillName = (slug: string): string | null => {
-  if (slug.length === 0) {
-    return 'Slug is required.'
-  }
-  if (slug.length > maxSkillNameLength) {
-    return `Slug must be ${maxSkillNameLength} characters or fewer.`
-  }
-  if (!/^[a-z0-9-]+$/.test(slug)) {
-    return 'Slug may only contain lowercase letters, numbers, and hyphens.'
-  }
-  if (slug.startsWith('-') || slug.endsWith('-')) {
-    return 'Slug cannot start or end with a hyphen.'
-  }
-  if (slug.includes('--')) {
-    return 'Slug cannot contain consecutive hyphens.'
-  }
-  return null
-}
-
 /**
  * Derive a spec-valid slug from a free-text display name: lowercase, spaces
  * and invalid characters become hyphens, consecutive hyphens collapse, edge
@@ -82,18 +53,8 @@ export const slugifySkillName = (displayName: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, maxSkillNameLength)
+    .slice(0, orgSkillNameMaxLength)
     .replace(/-+$/, '')
-
-/**
- * Drizzle query for all non-deleted skills, ordered by name.
- * Use with PowerSync's `toCompilableQuery` or `await` for a one-shot read.
- */
-export const getAllSkills = (db: AnyDrizzleDatabase) => {
-  const query = db.select().from(skillsTable).where(isNull(skillsTable.deletedAt)).orderBy(asc(skillsTable.name))
-
-  return query as typeof query & DrizzleQueryWithPromise<Skill>
-}
 
 /** Drizzle query for pinned skills (non-null `pinned_order`), ordered by `pinned_order`. */
 export const getPinnedSkills = (db: AnyDrizzleDatabase) => {

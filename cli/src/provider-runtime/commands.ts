@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { sanitizeTerminalText } from '../agent/terminal-text.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
 type RoutedSlashCommand = {
@@ -56,6 +57,38 @@ export const parseSlashCommand = (
   if (!match || !command) return null
   if (match[2] !== undefined && !('argumentHint' in command)) return null
   return { command, args: match[2]?.trim() || undefined }
+}
+
+/** One entry of the `/` autocomplete menu. */
+export type SlashMenuItem = {
+  readonly name: string
+  readonly description: string
+  readonly argumentHint?: string
+}
+
+/**
+ * The `/` menu: the built-in commands, then one entry per skill. A skill that shares a name with a built-in is
+ * not listed; the built-in's description says it was skipped. Skill text is synced from other devices, so it is
+ * sanitized and collapsed to one line.
+ */
+export const slashMenuItems = (
+  skills: readonly { readonly name: string; readonly description: string }[],
+  shadowed: readonly string[],
+): SlashMenuItem[] => {
+  const builtIns = slashCommands.map((command): SlashMenuItem => {
+    const argumentHint = 'argumentHint' in command ? command.argumentHint : undefined
+    const description = shadowed.includes(command.name)
+      ? `${command.description} · skill /${command.name} skipped (built-in wins)`
+      : command.description
+    return argumentHint ? { name: command.name, description, argumentHint } : { name: command.name, description }
+  })
+  const own = skills
+    .filter(({ name }) => !shadowed.includes(name))
+    .map(({ name, description }) => ({
+      name,
+      description: sanitizeTerminalText(description).replace(/\s+/g, ' ').trim(),
+    }))
+  return [...builtIns, ...own]
 }
 
 /** Identifies state reconciliation that must complete even when cancellation raced with its response. */

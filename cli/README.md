@@ -234,6 +234,21 @@ In `ask` mode, `bash`, `write`, `edit`, and `webfetch` ask before each call unle
 allowed for the session. When stdin is closed, the prompt counts as a denial, so
 unattended runs that use those tools need `--yolo`.
 
+### Skills
+
+Your enabled skills from the account appear in the `/` menu as `/name`, and
+`/name` anywhere in a message loads that skill for the reply. They follow the
+app live: create, edit or disable one there and the menu updates without a
+restart. The skills come from this device's synced copy, so the list is empty
+until you have signed in and synced. The menu is part of the TUI; the plain REPL
+expands `/name` but has no menu. Only skills you created are offered, not the
+built-in app skills. If a skill shares a name with a built-in command, the
+built-in runs and its menu entry says the skill was skipped; the model can still
+load the skill itself. One-shot runs (a positional prompt such as
+`thunderbolt "/name ..."`) do not load skills, and text you steer into a running
+turn is not expanded. Text you queue is sent as a new prompt after the turn, and
+`/name` in it is expanded.
+
 ### Sessions
 
 Interactive sessions (the TUI and the plain REPL) are saved to a local database

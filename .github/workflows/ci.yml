@@ -144,6 +144,7 @@ jobs:
               - 'shared/org-skills.ts'
               - 'shared/powersync-tables.ts'
               - 'shared/defaults/models.ts'
+              - 'shared/defaults/skill-names.ts'
               - 'shared/models.ts'
               - 'shared/inference-usage.ts'
               - 'package.json'

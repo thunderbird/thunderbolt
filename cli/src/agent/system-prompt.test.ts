@@ -70,4 +70,11 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('- daily-brief: Build a concise daily rundown.')
     expect(prompt).not.toContain('Gather current weather')
   })
+
+  test('names the skill tool when it is registered before any skill exists', () => {
+    const prompt = buildSystemPrompt({ cwd: '/work', skillToolEnabled: true })
+
+    expect(prompt).toContain('You have six tools')
+    expect(prompt).toContain('- skill')
+  })
 })

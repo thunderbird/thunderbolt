@@ -9,6 +9,7 @@ import {
   thunderboltDocsUrl,
   thunderboltIdentity,
 } from '@/about-thunderbolt'
+import { builtInSkillIdPrefix, isBuiltInSkillId } from '@shared/defaults/skill-names'
 import { hashValues } from '@/lib/utils'
 import { officeSkillNames } from '@/office/constants'
 import { loadOfficeSkillBody, officeSkillLengths, type OfficeSkillFormat } from '@/office/skills'
@@ -430,9 +431,6 @@ export const skillInstruction = async (skill: Pick<Skill, 'id' | 'instruction'>)
 export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>): number =>
   shippedManuals.get(skill.id)?.length ?? skill.instruction.length
 
-/** Every built-in skill id starts with this reserved prefix; user rows get a fresh uuidv7. */
-export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
-
 /**
  * Whether a row is a built-in this build does not ship: it carries a reserved built-in id that is not in
  * `defaultSkills`. A newer build or device inserted it, and sync carried it here. It is only ever filtered out, never
@@ -440,7 +438,7 @@ export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
  * row is created, whereas the hash is cleared the moment a user edits a row.
  */
 export const isUnshippedBuiltInSkillRow = ({ id }: Pick<Skill, 'id'>): boolean =>
-  id.startsWith(builtInSkillIdPrefix) && !defaultSkills.some((skill) => skill.id === id)
+  isBuiltInSkillId(id) && !defaultSkills.some((skill) => skill.id === id)
 
 /**
  * {@link isUnshippedBuiltInSkillRow} as a SQL predicate over an `id` column, for a query that filters before its

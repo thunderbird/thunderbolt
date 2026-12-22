@@ -120,3 +120,69 @@ export const resolveSkill = <T extends SkillDefinition>(skills: readonly T[], re
   const name = requestedName.trim().replace(/^\//, '')
   return skills.find((skill) => skill.name === name) ?? null
 }
+
+/**
+ * Slash-token grammar: `/` followed by one or more `[a-z0-9-_]` chars,
+ * matched only when *preceded* by whitespace or start-of-input AND
+ * terminated by whitespace or end-of-input. Mirrors the AgentSkills spec
+ * name field — the parser intentionally does **not** match tokens followed
+ * by punctuation (`/foo.`) so a sentence-final period in prose doesn't
+ * accidentally consume the trailing char of the name.
+ *
+ * The lookbehind prevents `/slug` matches inside URLs or paths
+ * (e.g. `docs/meeting-notes`, `example.com/meeting-notes`) — without it,
+ * the parser would silently inject skill instructions for tokens the user
+ * never actually typed as commands. The composer and the CLI menu
+ * already require whitespace before `/`, so this keeps every surface in
+ * agreement.
+ *
+ * The captured group is the bare slug (no leading `/`), which is also how
+ * skills are stored (the `/` is display only).
+ */
+export const skillTokenRegex = /(?<=^|\s)\/([\w-]+)(?=\s|$)/g
+
+/**
+ * Resolve a bare slug to a skill's instruction text, or `null` if the slug
+ * doesn't name an enabled skill in the user's library.
+ */
+export type SkillResolver = (slug: string) => { instruction: string } | null
+
+export type ParsedSkills = {
+  /** The user's original text, untouched — sent to the model verbatim. */
+  text: string
+  /**
+   * One ephemeral system message per unique resolved skill, in first-seen
+   * order. Each message's content is the skill's `instruction`. Unresolved
+   * tokens (unknown or disabled) contribute nothing — they remain part of
+   * `text` and reach the model as literal characters.
+   */
+  systemMessages: string[]
+}
+
+/**
+ * Parse slash tokens out of a user message, dedupe by slug, and produce one
+ * system message per unique resolved skill.
+ *
+ * Per the Skills v1 spec, this runs at every send / regenerate: nothing
+ * about the resolution is persisted; the user's original text carries the
+ * slash tokens forward and re-resolution picks up whatever the user's
+ * library looks like at replay time.
+ *
+ * @see {@link https://github.com/thunderbird/thunderbolt-spec/blob/spec/skillsv1/specs/skills-v1.md#4-chat-skill-resolution-on-send Skills v1 §4}
+ */
+export const parseSkillTokens = (text: string, resolve: SkillResolver): ParsedSkills => {
+  const seen = new Set<string>()
+  const systemMessages: string[] = []
+  for (const match of text.matchAll(skillTokenRegex)) {
+    const slug = match[1]
+    if (!slug || seen.has(slug)) {
+      continue
+    }
+    seen.add(slug)
+    const resolved = resolve(slug)
+    if (resolved) {
+      systemMessages.push(resolved.instruction)
+    }
+  }
+  return { text, systemMessages }
+}

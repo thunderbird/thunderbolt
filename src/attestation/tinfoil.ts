@@ -190,6 +190,8 @@ export class AttestedTinfoilClient {
             controller.enqueue(value)
           }
         } catch (error) {
+          // A stream that errors in `pull` never calls its own `cancel`, so release the connection here.
+          void reader.cancel(error).catch(() => {})
           throw this.failureFor(error)
         }
       },

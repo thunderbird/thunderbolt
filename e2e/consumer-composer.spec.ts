@@ -5,6 +5,7 @@
 import { defaultModelDeepSeekV41Flash, defaultModelOpus55 } from '../shared/defaults/models'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 import { fakeProviderReply } from './fake-provider'
+import { importBackup } from './import-backup'
 import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './test'
 
@@ -132,6 +133,10 @@ for (const { width, desktopSizing } of [
       await page.keyboard.press('Escape')
       await send.click()
       await expect(page.getByText(fakeProviderReply, { exact: true })).toBeVisible()
+      const startupTiming = page.getByTestId('startup-timing').last()
+      await expect(startupTiming).toContainText('TTFB:')
+      await expect(startupTiming).toContainText('First token:')
+      await expect(startupTiming).toContainText('Setup:')
       await textarea.fill('Continue')
       if (desktopSizing) {
         // Only exercise native desktop CSS for geometry; opening a mobile JS
@@ -184,3 +189,77 @@ for (const { width, desktopSizing } of [
     })
   })
 }
+
+test('discovers local Ollama reasoning controls and remembers a choice', async ({ page }) => {
+  const email = await loginViaEmailCode(page)
+  const connectionId = crypto.randomUUID()
+  const url = 'http://localhost:18991/v1'
+  const name = 'Local Qwen fixture'
+  const requests: unknown[] = []
+  await page.route('http://localhost:18991/api/show', async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'content-type, authorization',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        },
+      })
+      return
+    }
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: {
+        capabilities: ['completion', 'tools', 'thinking'],
+        thinking: { values: [false, 'off', 'low', 'high', 'xhigh'], default: 'high' },
+      },
+    })
+  })
+  await importBackup(page, {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    user: { id: 'ollama-fixture', email },
+    tables: {
+      provider_connections: [
+        { id: connectionId, provider: 'custom', name: 'Local Ollama fixture', authMethod: 'api_key', url, enabled: 1 },
+      ],
+      provider_connection_secrets: [
+        {
+          id: connectionId,
+          binding: JSON.stringify(['custom', 'api_key', url]),
+          credentials: JSON.stringify({ apiKey: 'test-local-key' }),
+        },
+      ],
+      models: [
+        {
+          id: crypto.randomUUID(),
+          providerConnectionId: connectionId,
+          provider: 'custom',
+          name,
+          model: 'qwen4:latest',
+          enabled: 1,
+          isSystem: 0,
+          toolUsage: 1,
+        },
+      ],
+    },
+  })
+  await page.goto('/chats/new')
+  const selector = page.getByTestId('model-selector-trigger')
+  await selector.click()
+  await page.getByRole('button', { name: /Local Qwen fixture/ }).click()
+  await expect(selector).toHaveAttribute('title', 'Reasoning effort: High')
+  // The model selector stays open after switching.
+  const slider = page.getByRole('slider', { name: 'Reasoning effort' })
+  await expect(slider).toHaveAttribute('aria-valuetext', 'High')
+  await slider.press('ArrowLeft')
+  await expect(selector).toHaveAttribute('title', 'Reasoning effort: Low')
+  await page.keyboard.press('Escape')
+  await page.goto('/chats/new')
+  await expect(selector).toHaveAttribute('title', 'Reasoning effort: Low')
+  expect(requests.length).toBeGreaterThan(0)
+  expect(requests.every((request) => JSON.stringify(request) === JSON.stringify({ model: 'qwen4:latest' }))).toBe(true)
+})

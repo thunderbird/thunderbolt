@@ -1537,6 +1537,11 @@ msgstr "Apply the invitation to {title}?"
 msgid "Approval code"
 msgstr "Approval code"
 
+#. placeholder {0}: formatters.duration(timing.approvalMs)
+#: src/components/chat/reasoning-item.tsx
+msgid "Approval: {0}"
+msgstr "Approval: {0}"
+
 #: admin/screens/members/approve-waitlist-dialog.tsx
 #: admin/screens/members/link-review-confirm-dialog.tsx
 #: admin/screens/members/member-actions.tsx
@@ -2640,9 +2645,17 @@ msgstr "Connect and enable this provider to use memory."
 #~ msgid "Connect another account"
 #~ msgstr "Connect another account"
 
+#: src/computer-use/settings.tsx
+msgid "Connect computer use"
+msgstr "Connect computer use"
+
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Connect Google"
 msgstr "Connect Google"
+
+#: src/computer-use/settings.tsx
+msgid "Connect local computer controller"
+msgstr "Connect local computer controller"
 
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Connect Microsoft"
@@ -2682,6 +2695,14 @@ msgstr "Connect this provider on this device to add models."
 #: src/account-entry/account-entry-modal.tsx
 msgid "Connect to {appName}"
 msgstr "Connect to {appName}"
+
+#: src/computer-use/settings.tsx
+msgid "Connect to installed NOCA"
+msgstr "Connect to installed NOCA"
+
+#: src/computer-use/settings.tsx
+msgid "Connect to NVIDIA NOCA’s local computer controller to let the built-in agent inspect windows and propose clicks, typing, and other UI actions. Every operation requires your approval. Screenshots and accessibility data may be sent to your chosen model and saved in the chat. Use a test window without secrets."
+msgstr "Connect to NVIDIA NOCA’s local computer controller to let the built-in agent inspect windows and propose clicks, typing, and other UI actions. Every operation requires your approval. Screenshots and accessibility data may be sent to your chosen model and saved in the chat. Use a test window without secrets."
 
 #: src/components/server-connection/server-connection-form.tsx
 msgid "Connect to server"
@@ -2774,6 +2795,11 @@ msgstr "Connected agent · {host}"
 msgid "Connected to {0}"
 msgstr "Connected to {0}"
 
+#. placeholder {0}: connection.origin
+#: src/computer-use/settings.tsx
+msgid "Connected to {0} for this app session."
+msgstr "Connected to {0} for this app session."
+
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected to {connectedProviderName} Calendar"
 msgstr "Connected to {connectedProviderName} Calendar"
@@ -2832,6 +2858,7 @@ msgstr "Connecting to the new device…"
 #: src/components/provider-connection-button.tsx
 #: src/components/server-connection/server-connection-form.tsx
 #: src/components/sidebar-footer.tsx
+#: src/computer-use/settings.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connecting…"
@@ -3039,6 +3066,19 @@ msgstr "Continue with your email address."
 msgid "Continue with your organization's sign-in to connect to this server."
 msgstr "Continue with your organization's sign-in to connect to this server."
 
+#: src/computer-use/settings.tsx
+msgid "Controller bearer token"
+msgstr "Controller bearer token"
+
+#: src/computer-use/settings.tsx
+msgid "Controller HTTPS URL"
+msgstr "Controller HTTPS URL"
+
+#. placeholder {0}: formatters.duration(timing.controllerMs)
+#: src/components/chat/reasoning-item.tsx
+msgid "Controller: {0}"
+msgstr "Controller: {0}"
+
 #. placeholder {0}: reason.conversation
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "Conversation {0} is missing its message mapping."
@@ -3242,6 +3282,10 @@ msgstr "Could not delete the projects. Please try again."
 #: src/components/otari-connection/use-otari-connection-state.ts
 msgid "Could not disconnect Otari. Please try again."
 msgstr "Could not disconnect Otari. Please try again."
+
+#: src/computer-use/settings.tsx
+msgid "Could not disconnect the controller. Quit Thunderbolt to end the connection."
+msgstr "Could not disconnect the controller. Quit Thunderbolt to end the connection."
 
 #: src/components/onboarding/use-onboarding-provider-state.ts
 msgid "Could not disconnect this provider. Please try again."
@@ -4157,6 +4201,10 @@ msgstr "Discard"
 msgid "Disconnect"
 msgstr "Disconnect"
 
+#: src/computer-use/settings.tsx
+msgid "Disconnect computer use"
+msgstr "Disconnect computer use"
+
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Disconnect this device"
 msgstr "Disconnect this device"
@@ -5031,6 +5079,10 @@ msgstr "Firefox"
 msgid "First seen"
 msgstr "First seen"
 
+#: src/components/chat/assistant-message.tsx
+msgid "First token: {firstToken}"
+msgstr "First token: {firstToken}"
+
 #: src/projects/emoji-catalog.ts
 msgid "Flags"
 msgstr "Flags"
@@ -5071,6 +5123,18 @@ msgstr "From {name}"
 #: admin/screens/agents/agent-endpoint.tsx
 msgid "From ACP server"
 msgstr "From ACP server"
+
+#: src/components/chat/assistant-message.tsx
+msgid "From provider request to first response-body byte"
+msgstr "From provider request to first response-body byte"
+
+#: src/components/chat/assistant-message.tsx
+msgid "From sending the message to the first generated text or reasoning token"
+msgstr "From sending the message to the first generated text or reasoning token"
+
+#: src/components/chat/assistant-message.tsx
+msgid "From sending the message until the provider request began"
+msgstr "From sending the message until the provider request began"
 
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From the group {groupName} in {connectionName}. Change it in your identity provider."
@@ -6158,6 +6222,10 @@ msgstr "Loading…"
 #: src/components/onboarding/onboarding-server-step.tsx
 #~ msgid "Local"
 #~ msgstr "Local"
+
+#: src/computer-use/settings.tsx
+msgid "Local computer use (experimental)"
+msgstr "Local computer use (experimental)"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Local models can take a few minutes to load the first time."
@@ -9601,6 +9669,10 @@ msgstr "Settings, action needed"
 msgid "Setup instructions"
 msgstr "Setup instructions"
 
+#: src/components/chat/assistant-message.tsx
+msgid "Setup: {prep}"
+msgstr "Setup: {prep}"
+
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Shapes and text boxes"
 msgstr "Shapes and text boxes"
@@ -10118,6 +10190,10 @@ msgstr "Stacked area chart"
 msgid "Stacked line chart"
 msgstr "Stacked line chart"
 
+#: src/computer-use/settings.tsx
+msgid "Start the NOCA computer controller locally with its authorized token and HTTPS certificate first. Thunderbolt does not install the service or grant operating system permissions."
+msgstr "Start the NOCA computer controller locally with its authorized token and HTTPS certificate first. Thunderbolt does not install the service or grant operating system permissions."
+
 #: src/components/onboarding/onboarding-dialog.tsx
 #~ msgid "Start Using {appName}"
 #~ msgstr "Start Using {appName}"
@@ -10325,6 +10401,10 @@ msgstr "Tap to check for updates."
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Target"
 msgstr "Target"
+
+#: src/components/chat/reasoning-item.tsx
+msgid "Target refreshed"
+msgstr "Target refreshed"
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Target type"
@@ -11791,6 +11871,10 @@ msgstr "Travel & places"
 msgid "Treemap chart"
 msgstr "Treemap chart"
 
+#: src/computer-use/settings.tsx
+msgid "Trusted CA certificate (PEM)"
+msgstr "Trusted CA certificate (PEM)"
+
 #: src/settings/devices.tsx
 msgid "Trusted devices"
 msgstr "Trusted devices"
@@ -11827,6 +11911,10 @@ msgstr "Try anyway"
 #: src/components/provider-authorization-result.tsx
 msgid "Try connecting again"
 msgstr "Try connecting again"
+
+#: src/components/chat/assistant-message.tsx
+msgid "TTFB: {firstByte}"
+msgstr "TTFB: {firstByte}"
 
 #: src/settings/voice.tsx
 msgid "TTS model"
@@ -12214,6 +12302,10 @@ msgstr "Use your fingerprint, face, or device PIN to sign in instead of an email
 #: src/settings/preferences.tsx
 msgid "User Experience"
 msgstr "User Experience"
+
+#: src/computer-use/settings.tsx
+msgid "Uses the setup helper’s existing token and CA certificate directly on this Mac. Neither is copied into Thunderbolt’s webview or synced settings. Disconnect ends this session. For another controller, connect manually below."
+msgstr "Uses the setup helper’s existing token and CA certificate directly on this Mac. Neither is copied into Thunderbolt’s webview or synced settings. Disconnect ends this session. For another controller, connect manually below."
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"

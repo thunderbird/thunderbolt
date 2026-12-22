@@ -29,6 +29,8 @@ import type { AgentAdapterContext } from '@/types/acp'
 export type PendingPermission = {
   agentId: string
   requestId: string
+  /** Some privileged local tools only permit one-shot consent. */
+  allowRemembered?: boolean
   request: RequestPermissionRequest
   resolve: (response: RequestPermissionResponse) => void
 }

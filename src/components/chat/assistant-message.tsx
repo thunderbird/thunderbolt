@@ -27,6 +27,8 @@ import { CreatedFileVersionGroup } from './created-file-version-group'
 import { ReasoningGroup } from './reasoning-group'
 import { SyntheticLoadingPart } from './synthetic-loading-part'
 import { TextPart } from './text-part'
+import { useFormatters } from '@/i18n/use-formatters'
+import { useLingui } from '@lingui/react/macro'
 
 type AssistantMessageProps = {
   message: ThunderboltUIMessage
@@ -52,6 +54,37 @@ const lastMessageMinHeight = '72dvh'
 // Stable empty default so a message without reasoning timings keeps a constant
 // reference across renders (a fresh `{}` each render would defeat memoization).
 const emptyReasoningTime: Record<string, number> = {}
+
+/** Show first-response metrics on finished replies, independently of whether the model thinks aloud. */
+export const StartupTiming = ({ timing }: { timing: UIMessageMetadata['startupTiming'] }) => {
+  const { t } = useLingui()
+  const formatters = useFormatters()
+  const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+  const firstByte = valid(timing?.firstByteMs) ? formatters.duration(timing.firstByteMs) : undefined
+  const firstToken = valid(timing?.firstTokenMs) ? formatters.duration(timing.firstTokenMs) : undefined
+  const prep = valid(timing?.requestStartMs) ? formatters.duration(timing.requestStartMs) : undefined
+  if (firstByte === undefined && firstToken === undefined) {
+    return null
+  }
+  return (
+    <div
+      className="flex flex-wrap gap-x-3 gap-y-1 px-4 py-1 text-xs text-muted-foreground"
+      data-testid="startup-timing"
+    >
+      {firstByte !== undefined && (
+        <span title={t`From provider request to first response-body byte`}>{t`TTFB: ${firstByte}`}</span>
+      )}
+      {firstToken !== undefined && (
+        <span
+          title={t`From sending the message to the first generated text or reasoning token`}
+        >{t`First token: ${firstToken}`}</span>
+      )}
+      {prep !== undefined && (
+        <span title={t`From sending the message until the provider request began`}>{t`Setup: ${prep}`}</span>
+      )}
+    </div>
+  )
+}
 
 // Animation classes for subtle slide-in effect
 const animationClasses = 'animate-in slide-in-from-bottom-2 fade-in duration-300 ease-out'
@@ -277,6 +310,7 @@ export const AssistantMessage = memo(
         className={showCopyOnHover ? 'group/assistant-message' : undefined}
         style={isLastMessage && isStreaming && !hasArtifact ? { minHeight: lastMessageMinHeight } : undefined}
       >
+        {metadata?.startupTiming && <StartupTiming timing={metadata.startupTiming} />}
         {attachments.length > 0 && <AssistantAttachments attachments={attachments} />}
         {(groupedParts.length > 0 || !activity) && partElements}
         {activity}

@@ -28,7 +28,11 @@ import { getMemoryMcpProvider } from '@/memory/providers'
 import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memory/access'
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
+import { withProviderResponseTiming } from '@/ai/provider-response-timing'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { useComputerUseStore, isComputerUseCurrent } from '@/computer-use/connection'
+import { createComputerUseTools } from '@/computer-use/tools'
+import { getKnownImageSupport } from '@/ai/image-support'
 import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { WebToolBudget } from '@/ai/web-tool-budget'
 import { resolveSkillWebToolIntent } from '@/ai/turn-web-budget'
@@ -550,8 +554,9 @@ export const resolveManagedAnthropicConnection = (
   }
 }
 
-export const createModel = async (inputModel: Model, getProxyFetch: () => FetchFn) => {
-  const { model: modelConfig, wrapFetch } = await bindModelProvider(inputModel)
+export const createModel = async (inputModel: Model, getProxyFetch: () => FetchFn, telemetry?: TurnTelemetry) => {
+  const { model: modelConfig, wrapFetch: bindFetch } = await bindModelProvider(inputModel)
+  const wrapFetch = (transport: FetchFn) => withProviderResponseTiming(bindFetch(transport), () => telemetry)
   // Resolve transports lazily so cloudUrl and proxy_enabled changes are picked
   // up. Managed models use backend auth; own-key models use platform/toggle
   // routing, except loopback Custom models, which always stay device-direct.
@@ -559,7 +564,10 @@ export const createModel = async (inputModel: Model, getProxyFetch: () => FetchF
     case 'thunderbolt': {
       if (modelConfig.vendor === 'anthropic') {
         const connection = resolveManagedAnthropicConnection(modelConfig, getProxyFetch, 'ai-sdk')
-        const provider = createAnthropic(connection)
+        const provider = createAnthropic({
+          ...connection,
+          fetch: withProviderResponseTiming(connection.fetch, () => telemetry),
+        })
         return provider(modelConfig.model)
       }
       // SSO web flow authenticates via session cookies — the SSO callback is a
@@ -798,6 +806,18 @@ export const prepareAiRequestConfig = async ({
     webToolBudget,
     loadedSkills,
   )
+  // The local controller is opt-in, device-local and only callable from a live chat.
+  const computerConnection = useComputerUseStore.getState().connection
+  if (loadsSkillsByTool && chatThreadId && computerConnection && isComputerUseCurrent(computerConnection.generation)) {
+    Object.assign(
+      appToolset,
+      createComputerUseTools({
+        chatThreadId,
+        connection: computerConnection,
+        allowScreenshots: getKnownImageSupport(model) === 'supported',
+      }),
+    )
+  }
   // Editing the library goes through the same gate as reading it: a model that can load skills by tool, outside
   // minimal mode, in a chat that can show the confirmation.
   if (loadsSkillsByTool && chatThreadId) {
@@ -1104,7 +1124,7 @@ export const aiFetchStreamingResponse = async ({
   const historyLoadedTools = loadedToolNamesFromHistory(messages, connectionToolNames)
 
   try {
-    const baseModel = await createModel(model, getProxyFetch)
+    const baseModel = await createModel(model, getProxyFetch, telemetry)
 
     const wrappedModel = wrapLanguageModel({
       providerId: model.provider,

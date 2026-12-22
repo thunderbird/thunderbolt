@@ -176,6 +176,39 @@ describe('createPrompt', () => {
     expect(result.stablePrompt).not.toContain('Built-in web search is unavailable')
   })
 
+  test('directs desktop actions toward window discovery rather than prematurely declining', () => {
+    const semantic = createPromptParts({
+      ...baseParams,
+      availableToolNames: ['computer_list_windows', 'computer_inspect', 'computer_press', 'computer_set_text'],
+    }).stablePrompt
+    expect(semantic).toContain('first call computer_list_windows')
+    expect(semantic).toContain('opening a new document, tab, or terminal in an already-open app')
+    expect(semantic).toContain('even with identical inputs')
+    expect(semantic).toContain('per-operation user approval')
+    expect(semantic).not.toContain('computer_screenshot')
+    const visual = createPromptParts({
+      ...baseParams,
+      availableToolNames: [
+        'computer_list_windows',
+        'computer_inspect',
+        'computer_press',
+        'computer_screenshot',
+        'computer_click',
+      ],
+    }).stablePrompt
+    expect(visual).toContain('computer_screenshot')
+    expect(visual).toContain('computer_click')
+    expect(visual).not.toContain('computer_key')
+    const chain = createPromptParts({
+      ...baseParams,
+      availableToolNames: ['computer_find_and_inspect', 'computer_list_windows', 'computer_inspect', 'computer_press'],
+    }).stablePrompt
+    expect(chain).toContain('first call computer_find_and_inspect')
+    expect(chain).toContain('rather than doing a redundant inspection')
+
+    expect(createPromptParts(baseParams).stablePrompt).not.toContain('Local computer use (user’s actual desktop)')
+  })
+
   test('discloses selected provider memory only for authorized tools actually present in the request', () => {
     const active = createPromptParts({
       ...baseParams,

@@ -35,6 +35,12 @@ const defaultHandlers = {
 describe('PermissionDialog', () => {
   afterEach(cleanup)
 
+  it('does not offer remembered permissions for local computer actions', () => {
+    render(<PermissionDialog {...defaultHandlers} request={baseRequest} allowRemembered={false} />)
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull()
+  })
+
   it('renders the tool kind label, title, and location', () => {
     render(<PermissionDialog {...defaultHandlers} request={baseRequest} />)
 

@@ -1,7 +1,7 @@
 {
   "name": "thunderbolt",
   "private": true,
-  "version": "0.1.181",
+  "version": "0.1.182",
   "description": "Thunderbolt",
   "type": "module",
   "license": "SEE LICENSE IN LICENSING.md",

@@ -1516,11 +1516,35 @@ describe('ChatPromptInput', () => {
           fireEvent.click(screen.getByRole('menuitem', { name: 'Share local folder' }))
         })
         expect(invoke).toHaveBeenCalledWith('local_files_grant', expect.objectContaining({ chatThreadId: 'thread-1' }))
-        expect(screen.getByText('Shared folder: /Users/test/project')).toBeVisible()
+        const chip = screen.getByRole('button', { name: 'Shared folder: project' })
+        expect(chip).toBeVisible()
+        expect(chip).toHaveTextContent('project')
+        fireEvent.click(chip)
+        const details = screen.getByRole('dialog', { name: 'Shared folder' })
+        expect(details).toHaveTextContent('/Users/test/project')
+        invoke.mockImplementation(async (command) => (command === 'local_files_grant' ? null : undefined) as never)
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Change folder' }))
+        })
+        expect(invoke).toHaveBeenLastCalledWith(
+          'local_files_grant',
+          expect.objectContaining({ chatThreadId: 'thread-1' }),
+        )
+        expect(screen.getByRole('button', { name: 'Shared folder: project' })).toBeVisible()
+        fireEvent.click(screen.getByRole('button', { name: 'Shared folder: project' }))
+        invoke.mockImplementation(
+          async (command) =>
+            (command === 'local_files_grant' ? { generation: 5, root: '/Users/test/new-project' } : undefined) as never,
+        )
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Change folder' }))
+        })
+        expect(screen.queryByRole('button', { name: 'Shared folder: project' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Shared folder: new-project' })).toBeVisible()
         await act(async () => {
           fireEvent.click(screen.getByRole('button', { name: 'Revoke shared folder access' }))
         })
-        expect(screen.queryByText('Shared folder: /Users/test/project')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Shared folder: new-project' })).toBeNull()
         expect(invoke).toHaveBeenLastCalledWith('local_files_revoke')
       } finally {
         await revokeLocalFiles()

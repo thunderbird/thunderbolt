@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import '@/testing-library'
+import { getClock } from '@/testing-library'
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import * as platform from '@/lib/platform'
@@ -17,7 +17,14 @@ const Composer = ({ thread, enabled = true }: { thread: string; enabled?: boolea
   return (
     <>
       <ChatAddMenu onShareFolder={folder.canChoose ? () => void folder.choose() : undefined} />
-      {folder.grant && <LocalFolderChip root={folder.grant.root} onRemove={() => void folder.revoke()} />}
+      {folder.grant && (
+        <LocalFolderChip
+          key={folder.grant.generation}
+          root={folder.grant.root}
+          onChangeFolder={folder.canChoose ? () => void folder.choose() : undefined}
+          onRemove={() => void folder.revoke()}
+        />
+      )}
     </>
   )
 }
@@ -36,6 +43,27 @@ describe('composer folder sharing', () => {
       mac.mockRestore()
     }
   })
+  it('keeps the folder name compact and details keyboard-dismissible while changes are unavailable', async () => {
+    const root = '/Users/test/very-long-parent-folder/project'
+    const view = render(<LocalFolderChip root={root} onRemove={() => undefined} />)
+    const trigger = screen.getByRole('button', { name: 'Shared folder: project' })
+    expect(trigger).toHaveTextContent('project')
+    expect(trigger).not.toHaveTextContent(root)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    trigger.focus()
+    fireEvent.click(trigger)
+    const details = screen.getByRole('dialog', { name: 'Shared folder' })
+    expect(details).toHaveTextContent(root)
+    expect(screen.getByRole('button', { name: 'Change folder' })).toBeDisabled()
+    fireEvent.keyDown(details, { key: 'Escape' })
+    await act(async () => {
+      await getClock().tickAsync(20)
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    view.unmount()
+  })
+
   it('opens the native picker from the composer, binds the grant to one chat, and revokes from the chip', async () => {
     const mac = spyOn(platform, 'isMacDesktop').mockReturnValue(true)
     const invoke = spyOn(tauri, 'invoke').mockImplementation(
@@ -59,9 +87,9 @@ describe('composer folder sharing', () => {
       )
       expect(isLocalFilesCurrent(3, 'chat-1')).toBe(true)
       expect(isLocalFilesCurrent(3, 'chat-2')).toBe(false)
-      expect(screen.getByText('Shared folder: /Users/test/Desktop')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Shared folder: Desktop' })).toBeVisible()
       view.rerender(<Composer thread="chat-2" />)
-      expect(screen.queryByText('Shared folder: /Users/test/Desktop')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Shared folder: Desktop' })).toBeNull()
       // Cancelling a new picker preserves the prior chat grant.
       invoke.mockImplementation(async () => null as never)
       fireEvent.pointerDown(screen.getByRole('button', { name: 'Add to chat' }), { button: 0, ctrlKey: false })

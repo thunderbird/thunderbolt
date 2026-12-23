@@ -2001,6 +2001,10 @@ msgstr "Category"
 msgid "Celsius"
 msgstr "Celsius"
 
+#: src/local-files/folder-chip.tsx
+msgid "Change folder"
+msgstr "Change folder"
+
 #: src/settings/preferences.tsx
 msgid "Change Language?"
 msgstr "Change Language?"
@@ -9848,6 +9852,14 @@ msgstr "Share Folder"
 #: src/components/chat/chat-add-menu.tsx
 msgid "Share local folder"
 msgstr "Share local folder"
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder"
+msgstr "Shared folder"
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder: {folderName}"
+msgstr "Shared folder: {folderName}"
 
 #: src/local-files/folder-chip.tsx
 msgid "Shared folder: {root}"

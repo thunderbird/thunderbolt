@@ -1187,7 +1187,12 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
               attachments.length > 0 || quotes.length > 0 || localFolder.grant ? (
                 <div className="flex flex-col gap-2 pb-2">
                   {localFolder.grant && (
-                    <LocalFolderChip root={localFolder.grant.root} onRemove={() => void localFolder.revoke()} />
+                    <LocalFolderChip
+                      key={localFolder.grant.generation}
+                      root={localFolder.grant.root}
+                      onChangeFolder={localFolder.canChoose ? () => void localFolder.choose() : undefined}
+                      onRemove={() => void localFolder.revoke()}
+                    />
                   )}
                   {quotes.length > 0 && (
                     <div className="flex flex-col gap-1.5">

@@ -68,8 +68,8 @@ const getEnclaveIdentity = (
   verification: TinfoilVerification,
 ): Partial<TinfoilAttestationProperties> => ({
   enclave_host: client.enclave,
-  release_digest: verification.codeDigest,
-  enclave_measurement: JSON.stringify(verification.toJSON().enclaveMeasurement),
+  release_digest: verification.verifiedFacts!.codeDigest,
+  enclave_measurement: JSON.stringify(verification.verifiedFacts!.toJSON().enclave_measurement),
 })
 
 /** Observe the adapter's bounded readiness operation and emit structured telemetry. */
@@ -297,8 +297,8 @@ const lifecycle = createTinfoilClientLifecycle({
     }
     return AttestedTinfoilClient.create(
       {
-        // AttestedTinfoilClient rejects a relative baseURL with a ConfigurationError.
-        baseURL: `${resolveAbsoluteBackendUrl(cloudUrl)}/tinfoil`,
+        // AttestedTinfoilClient rejects a relative proxyURL with a ConfigurationError.
+        proxyURL: `${resolveAbsoluteBackendUrl(cloudUrl)}/tinfoil`,
         userCacheSecret: getUserCacheSecret(),
         signal,
       },

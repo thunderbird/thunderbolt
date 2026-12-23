@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
+import { attestationFailedMessage } from '@shared/agent-core/attestation-errors'
 import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
@@ -66,6 +67,8 @@ const parseJson = (str: string): Record<string, unknown> | undefined => {
 }
 const providerErrorNames = new Set(['KeyConfigMismatchError', 'ProtocolError', 'DecryptionError'])
 const timeoutMarkers = [tinfoilUpstreamTimeoutMessage, tinfoilUpstreamIdleTimeoutMessage]
+/** How the Tinfoil SDK starts every trust failure's message; Pi keeps only the text of an error raised mid-stream. */
+const attestationMessagePrefix = 'attestation error: '
 const networkErrorMarkers = ['failed to fetch', 'load failed', 'networkerror']
 
 /** Names for tool support as a whole. Singular `tool` is left out so one named tool
@@ -182,6 +185,8 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
   if (
     name === 'TinfoilAttestationError' ||
     name === 'AttestationError' ||
+    message === attestationFailedMessage ||
+    message?.startsWith(attestationMessagePrefix) ||
     (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation')
   ) {
     return 'attestation'

@@ -38,10 +38,17 @@ env:
 - extendedWaitUntil:
     visible: Continue with email
     timeout: 60000
-- tapOn: Use my own provider.*
-- extendedWaitUntil:
-    visible: How would you like to power your agent.*
-    timeout: 60000
+# The email field takes focus and opens the keyboard over this button. A tap on the title closes it.
+- retry:
+    maxRetries: 2
+    commands:
+      - waitForAnimationToEnd
+      - tapOn: Continue with email
+      - waitForAnimationToEnd
+      - tapOn: Use my own provider.*
+      - extendedWaitUntil:
+          visible: How would you like to power your agent.*
+          timeout: 30000
 - tapOn: Other provider
 - tapOn: Continue
 - extendedWaitUntil:
@@ -80,10 +87,15 @@ env:
       - inputText: fake-model
       - pressKey: Enter
       - assertVisible: Fake Model
-- tapOn: Test model
-- extendedWaitUntil:
-    visible: Test successful!.*
-    timeout: 60000
+# Picking a model closes the keyboard, which takes a tap that lands before it is gone.
+- retry:
+    maxRetries: 2
+    commands:
+      - waitForAnimationToEnd
+      - tapOn: Test model
+      - extendedWaitUntil:
+          visible: Test successful!.*
+          timeout: 30000
 - tapOn: Continue
 - extendedWaitUntil:
     visible: Add web search
@@ -174,9 +186,21 @@ env:
 # Return submits the email form. With the keyboard up the wizard lifts its content, and a tap aimed at
 # Continue lands beside it and only closes the keyboard.
 - pressKey: Enter
-- extendedWaitUntil:
-    visible: Check your email
-    timeout: 120000
+# A slow runner can take longer than the app waits for its first server reply. The form then asks to try again.
+# Tapping that message first closes the keyboard if it is still up.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            visible: Couldn't connect.*
+          commands:
+            - tapOn: Couldn't connect.*
+            - waitForAnimationToEnd
+            - tapOn: Continue
+      - extendedWaitUntil:
+          visible: Check your email
+          timeout: 40000
 - inputText: 12345678
 - extendedWaitUntil:
     visible: Set up sync

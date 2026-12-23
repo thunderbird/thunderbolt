@@ -351,14 +351,17 @@ const resolvePiModelDescriptor = async (
     }
     return {
       descriptor: {
-        kind: 'openai-compat',
+        kind: 'confidential',
         providerId: 'tinfoil',
         modelId: model.model,
+        vendor: null,
         baseURL: client.baseURL,
         apiKey,
         fetch: wrapFetch(Object.assign(fetch, { preconnect: async () => false })),
         reasoning: hasExplicitReasoning(profile),
         contextWindow: model.contextWindow ?? undefined,
+        // The user picks any Tinfoil model here, and one with a small output limit rejects a larger budget.
+        maxTokens: 8_192,
         supportsImages,
       },
       thinkingLevel,

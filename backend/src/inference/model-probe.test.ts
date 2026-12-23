@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import { SecureClient } from 'tinfoil'
+import { RouterHTTPClient } from 'tinfoil'
 import { and, eq, sql } from 'drizzle-orm'
 import { inferencePrices, orgProviderConnection } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
@@ -11,7 +11,7 @@ import { createDeploymentConnectionReader, type DeploymentConnectionReader } fro
 import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { defaultModels } from '@shared/defaults/models'
 import type { ProbeTarget } from '@/org/builtin-models'
-import { probeCatalogModels, type ModelProbeFailure } from './model-probe'
+import { createConfidentialTransport, probeCatalogModels, type ModelProbeFailure } from './model-probe'
 
 const confidentialModels = defaultModels
   .filter(({ provider, isConfidential }) => provider === 'tinfoil' && isConfidential === 1)
@@ -49,6 +49,25 @@ const failure = (
   elapsedMs: expect.any(Number),
   stage,
   ...(upstreamStatus === undefined ? {} : { upstreamStatus }),
+})
+
+describe('createConfidentialTransport', () => {
+  it('seals bodies with a fresh cache secret and serves the API under /v1', async () => {
+    const fetch = transport(async () => completion())
+    const create = spyOn(RouterHTTPClient, 'create').mockResolvedValue({
+      fetch,
+      baseURL: 'https://attested.test/',
+    } as unknown as RouterHTTPClient)
+    try {
+      expect(await createConfidentialTransport()).toEqual({ fetch, baseURL: 'https://attested.test/v1/' })
+      expect(create).toHaveBeenCalledWith({
+        transport: { kind: 'ehbp' },
+        userCacheSecret: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+    } finally {
+      create.mockRestore()
+    }
+  })
 })
 
 describe('probeCatalogModels', () => {
@@ -121,11 +140,11 @@ describe('probeCatalogModels', () => {
   )
 
   it.each(['failure', 'timeout'] as const)('bounds shared confidential initialization (%s)', async (kind) => {
-    const ready = spyOn(SecureClient.prototype, 'ready').mockImplementation(async () => {
+    const create = spyOn(RouterHTTPClient, 'create').mockImplementation(async () => {
       if (kind === 'failure') {
         throw new TypeError('secret attestation details')
       }
-      await new Promise<void>(() => {})
+      return new Promise<never>(() => {})
     })
     const logger = { warn: mock(() => {}) }
     const seen: string[] = []
@@ -148,7 +167,7 @@ describe('probeCatalogModels', () => {
           failure(model, kind === 'failure' ? 'upstream-error' : 'timeout', 'attestation'),
         ),
       )
-      expect(ready).toHaveBeenCalledTimes(1)
+      expect(create).toHaveBeenCalledTimes(1)
       expect(seen).toEqual([directWireModel])
       expect(logger.warn).toHaveBeenCalledTimes(confidentialModels.length)
       expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret attestation details')
@@ -162,7 +181,7 @@ describe('probeCatalogModels', () => {
         )
       }
     } finally {
-      ready.mockRestore()
+      create.mockRestore()
     }
   })
 

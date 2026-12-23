@@ -3573,6 +3573,7 @@ msgid "Couldn't update. Please try again."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
+#: src/integrations/tinfoil-search/api.ts
 msgid "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment."
 msgstr ""
 
@@ -9289,9 +9290,9 @@ msgstr ""
 msgid "Search provider"
 msgstr ""
 
-#: src/lib/tools.ts
-#~ msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
-#~ msgstr ""
+#: src/integrations/tinfoil-search/api.ts
+msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
+msgstr ""
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Search settings"
@@ -11633,8 +11634,8 @@ msgid "Tinfoil could not retrieve this page."
 msgstr ""
 
 #: src/integrations/tinfoil-search/api.ts
-msgid "Tinfoil returned an empty web tool response."
-msgstr ""
+#~ msgid "Tinfoil returned an empty web tool response."
+#~ msgstr ""
 
 #: src/integrations/tinfoil-search/attested-fetch.ts
 #~ msgid "Tinfoil search attestation could not be verified."

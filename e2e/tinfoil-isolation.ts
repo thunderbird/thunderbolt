@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/** Isolate current SDK discovery and attestation, plus the v1 endpoint in frozen performance baselines. */
+/** Isolate current SDK discovery and attestation, plus the older endpoints in frozen performance baselines. */
 export const isTinfoilAttestationRequest = (url: URL): boolean =>
-  (url.hostname === 'atc.tinfoil.sh' && ['/attestation', '/routers'].includes(url.pathname)) ||
+  (url.hostname === 'atc.tinfoil.sh' && ['/router-attestation', '/routers', '/attestation'].includes(url.pathname)) ||
   (url.hostname.endsWith('.tinfoil.sh') && url.pathname === '/.well-known/tinfoil-attestation')

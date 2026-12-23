@@ -6,6 +6,9 @@ import { isConnectionUsable } from '@/providers/credentials'
 import { getProviderDefinition } from '@/providers/registry'
 import type { ProviderConnection } from '@/providers/types'
 
+/** The user switched, edited or reconnected the search provider while a reply was using it. */
+export class SearchConnectionChangedError extends Error {}
+
 /** Search eligibility depends on the reusable connection, independently of its models. */
 export const canSupplySearch = (connection: ProviderConnection): boolean =>
   isConnectionUsable(connection) &&

@@ -513,7 +513,7 @@ describe('resolvePiModel — Tinfoil', () => {
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, {
         getTinfoilClient: async () => createAttestedClient(send),
       })
-      const descriptor = requireDescriptor(resolved, 'openai-compat')
+      const descriptor = requireDescriptor(resolved, 'confidential')
       expect(access).toHaveBeenCalledTimes(1)
       expect(descriptor.apiKey).toBe('initial')
       access.mockResolvedValue('refreshed')
@@ -566,7 +566,7 @@ describe('resolvePiModel — Tinfoil', () => {
         getTinfoilClient: async () => client,
         getSystemTinfoilClient: managed,
       })
-      const descriptor = requireDescriptor(resolved, 'openai-compat')
+      const descriptor = requireDescriptor(resolved, 'confidential')
       expect(descriptor.apiKey).toBe('initial')
       await descriptor.fetch('https://enclave.example.com/v1/chat/completions', {
         headers: { Authorization: 'Bearer initial' },
@@ -709,14 +709,16 @@ describe('resolvePiModel — Tinfoil', () => {
       evictUserTinfoilClient,
     })
     expect(resolved?.thinkingLevel).toBe(effort)
-    const descriptor = requireDescriptor(resolved, 'openai-compat')
+    const descriptor = requireDescriptor(resolved, 'confidential')
 
     expect(descriptor).toMatchObject({
       providerId: 'tinfoil',
       modelId: 'private-model',
+      vendor: null,
       baseURL: 'https://enclave.example.com/v1',
       apiKey: 'user-key',
       reasoning: true,
+      maxTokens: 8_192,
       supportsImages: true,
     })
     expect(getTinfoilClient).toHaveBeenCalledWith({
@@ -743,7 +745,7 @@ describe('resolvePiModel — Tinfoil', () => {
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, {
         getTinfoilClient: async () => client,
       })
-      await requireDescriptor(resolved, 'openai-compat').fetch('https://enclave.example.com/v1/chat/completions', {
+      await requireDescriptor(resolved, 'confidential').fetch('https://enclave.example.com/v1/chat/completions', {
         method: 'POST',
         body: JSON.stringify({ model: 'test', messages: [] }),
       })
@@ -789,7 +791,7 @@ describe('resolvePiModel — Tinfoil', () => {
       setCachedImageSupport(model, 'unsupported')
 
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, { getTinfoilClient })
-      expect(requireDescriptor(resolved, 'openai-compat')).toMatchObject({
+      expect(requireDescriptor(resolved, 'confidential')).toMatchObject({
         modelId: 'private-model',
         supportsImages: false,
       })

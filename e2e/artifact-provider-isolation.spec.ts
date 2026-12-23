@@ -12,7 +12,7 @@ for (const { projectName, attestationStatus, paths } of [
   {
     projectName: 'extended-real-chromium-desktop',
     attestationStatus: 200,
-    paths: ['/attestation', '/routers', '/.well-known/tinfoil-attestation'],
+    paths: ['/attestation', '/routers', '/router-attestation', '/.well-known/tinfoil-attestation'],
   },
 ]) {
   test(`provider policy for a secondary context in ${projectName}`, async ({ browser }) => {
@@ -30,12 +30,19 @@ for (const { projectName, attestationStatus, paths } of [
       const responses = await page.evaluate(async () => {
         const attestation = await fetch('https://atc.tinfoil.sh/attestation')
         const routers = await fetch('https://atc.tinfoil.sh/routers')
+        const routerAttestation = await fetch('https://atc.tinfoil.sh/router-attestation?nonce=test')
         const enclave = await fetch('https://inference.tinfoil.sh/.well-known/tinfoil-attestation?nonce=test')
-        return { attestation: attestation.status, routers: routers.status, enclave: enclave.status }
+        return {
+          attestation: attestation.status,
+          routers: routers.status,
+          routerAttestation: routerAttestation.status,
+          enclave: enclave.status,
+        }
       })
       expect(responses).toEqual({
         attestation: attestationStatus,
         routers: attestationStatus,
+        routerAttestation: attestationStatus,
         enclave: attestationStatus,
       })
       expect(upstreamPaths).toEqual(paths)

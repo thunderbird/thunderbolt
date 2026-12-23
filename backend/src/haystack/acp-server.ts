@@ -382,14 +382,8 @@ export class HaystackAcpServer {
       return
     }
     const searchSession = this.persistentSearchSessions.get(this.persistentSessionKey(params.sessionId))
-    // The map lives in memory, so a restart empties it. A file-capable service is still resumable: restore it
-    // without a search session and the next prompt starts a fresh one, rather than `resourceNotFound` on every
-    // `session/load` and a client retrying a restore that can never succeed.
-    if (!searchSession && this.supportsFiles) {
-      this.registerSession(params.sessionId, null)
-      this.sendResult(req.id, {} satisfies LoadSessionResponse)
-      return
-    }
+    // The map lives in memory, so a restart empties it. Answering `resourceNotFound` is deliberate, file services
+    // included: the client then starts a new session and replays the earlier messages as text.
     if (!searchSession) {
       this.sendError(req.id, rpcErrors.resourceNotFound, `unknown session: ${params.sessionId}`)
       return

@@ -962,6 +962,103 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(authorizationHeaders).toEqual(['Bearer first-token', 'Bearer second-token'])
   })
 
+  it.each(['compacted', 'failed', 'cancelled'] as const)(
+    'excludes automatic summary requests (%s) from the visible reply startup timings',
+    async (outcome) => {
+      let now = 0
+      const telemetry = createTurnTelemetry({ now: () => now })
+      const model = tinfoilModel()
+      const config = {
+        model,
+        profile: null,
+        supportsTools: true,
+        sourceCollector: [],
+        toolset: {},
+        skills: [],
+        mcpToolsMetadata: undefined,
+        connectionToolNames: new Set<string>(),
+        stableSystemPrompt: 'stable',
+        volatileSystemPrompt: 'volatile',
+        embeddedSurface: null,
+      } satisfies PreparedAiRequestConfig
+      const client = createAttestedClient(async () => {
+        now += now === 20 ? 20 : 40
+        return new Response('provider bytes')
+      })
+      let compactionRequest: Parameters<typeof realAgentCore.compactBeforeEachRequest>[2] | undefined
+      const agentCore = {
+        ...tinfoilAgentCore,
+        buildAppHarness: async (options: BuildAppHarnessOptions) =>
+          ({
+            ...compactionStub,
+            getTools: () => [],
+            setTools: async () => {},
+            prompt: async () => {
+              const onStatus = compactionRequest!().onStatus!
+              onStatus({ status: 'compacting' })
+              now = 20
+              await (await options.model.fetch('https://enclave.example.com/v1/chat/completions')).text()
+              expect(telemetry.getStartupTiming()).toEqual({})
+              if (outcome === 'compacted') {
+                onStatus({
+                  status: 'compacted',
+                  checkpoint: { version: 1, summary: 'short', tokensBefore: 100, contextTokens: 10, retainedTail: [] },
+                })
+              } else if (outcome === 'failed') {
+                onStatus({ status: 'failed', error: new Error('summary unavailable'), rethrown: false })
+              } else {
+                onStatus({ status: 'cancelled' })
+              }
+              now = 100
+              await (await options.model.fetch('https://enclave.example.com/v1/chat/completions')).text()
+              now = 155
+              telemetry.markFirstToken()
+            },
+            waitForIdle: async () => {},
+            on: () => () => {},
+            abort: async () => ({ aborted: true }),
+            env: { remove: async () => {} },
+          }) as never,
+        workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+        writeAgentWorkspaceFiles: async () => [],
+        toPiAgentTools: async () => [],
+        estimatePromptOverhead: () => 0,
+        compactBeforeEachRequest: (
+          _harness: AgentHarness,
+          _compaction: AppHarness['compaction'],
+          request: Parameters<typeof realAgentCore.compactBeforeEachRequest>[2],
+        ) => {
+          compactionRequest = request
+          return () => {}
+        },
+        toCompactionStatus: realAgentCore.toCompactionStatus,
+        piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+          new ReadableStream<Uint8Array>({
+            start: async (controller) => {
+              await runPrompt()
+              controller.close()
+            },
+          }),
+      } as never
+      const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+        loadAgentCore: async () => agentCore,
+        prepareConfig: async () => config,
+        getSystemTinfoilClient: async () => client,
+        getAuthToken: () => 'token',
+        isSsoMode: () => false,
+      })
+      try {
+        const request = {
+          body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hello' }] }] }),
+        }
+        await (await adapter.fetch(request, tinfoilContext(model, { telemetry }))).text()
+        expect(telemetry.getStartupTiming()).toEqual({ requestStartMs: 100, firstByteMs: 40, firstTokenMs: 155 })
+      } finally {
+        adapter.disconnect()
+      }
+    },
+  )
+
   it('keeps every harness tool inactive when Tinfoil tool usage is off', async () => {
     const model = tinfoilModel({ toolUsage: 0 })
     const config = {

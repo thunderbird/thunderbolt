@@ -14,6 +14,7 @@ type ComputerUseState = { connection: ComputerConnection | null }
 // follows the user to another device or survives a webview restart.
 export const useComputerUseStore = create<ComputerUseState>(() => ({ connection: null }))
 
+/** Check the desktop platform and connection generation, not controller readiness or approval. */
 export const isComputerUseCurrent = (generation: number) =>
   isTauriDesktop() && useComputerUseStore.getState().connection?.generation === generation
 

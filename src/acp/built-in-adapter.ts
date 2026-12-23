@@ -111,7 +111,7 @@ type HarnessRecord = {
   readonly baseTools: AgentHarnessTool<undefined>[]
   /** Mutable prompt cell read by the harness's per-turn system-prompt callback. */
   readonly systemPrompt: { current: string }
-  readonly turnTelemetry: { current: TurnTelemetry | undefined }
+  readonly turnTelemetry: { current: TurnTelemetry | undefined; compacting: boolean }
 }
 
 /** A thread's cached build, tagged with the config {@link harnessSignature} it was
@@ -544,11 +544,13 @@ const buildHarnessRecord = async (
   compaction?: CompactionCheckpoint,
 ): Promise<HarnessRecord> => {
   const systemPrompt = { current: composeAppHarnessSystemPrompt(config, notes) }
-  const turnTelemetry = { current: context.telemetry }
+  const turnTelemetry = { current: context.telemetry, compacting: false }
   const harness = await agentCore.buildAppHarness({
     model: {
       ...resolved.descriptor,
-      fetch: withProviderResponseTiming(resolved.descriptor.fetch, () => turnTelemetry.current),
+      fetch: withProviderResponseTiming(resolved.descriptor.fetch, () =>
+        turnTelemetry.compacting ? undefined : turnTelemetry.current,
+      ),
     },
     systemPrompt: () => systemPrompt.current,
     thinkingLevel: resolved.thinkingLevel,
@@ -862,6 +864,7 @@ const fetchViaHarness = async (
   const record = await cached.record
   init.signal?.throwIfAborted()
   record.turnTelemetry.current = context.telemetry
+  record.turnTelemetry.compacting = false
   await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
   init.signal?.throwIfAborted()
   await prepareHarnessForSend(agentCore, record, config, messages, notes)
@@ -896,6 +899,8 @@ const fetchViaHarness = async (
           signal: init.signal ?? undefined,
           overheadTokens: estimateHarnessOverhead(agentCore, record),
           onStatus: (event) => {
+            // The summary shares the provider transport, but startup metrics belong to the reply.
+            record.turnTelemetry.compacting = event.status === 'compacting'
             // Stop may close the UI stream before the checkpoint is published.
             // Rebuild from saved history next time, including after failed saves.
             if (event.status === 'compacted') {
@@ -929,6 +934,7 @@ const fetchViaHarness = async (
           cached.signature = null
           throw error
         } finally {
+          record.turnTelemetry.compacting = false
           removeBudgetFloor()
           removeToolLoader()
           removeContext()

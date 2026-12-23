@@ -205,13 +205,23 @@ export const createComputerUseTools = ({
     }
     try {
       const approvalStarted = now()
-      const granted = await approve(chatThreadId, operation, origin, signal, targetLabel)
+      const approval = await approve(chatThreadId, operation, origin, signal, targetLabel)
       timing.approvalMs = Math.max(0, now() - approvalStarted)
-      if (!granted) {
+      if (approval === 'busy') {
+        return {
+          status: 'not_run',
+          message:
+            'Another permission prompt is open. No approval was shown and no controller request was sent. Wait for that prompt to finish before requesting computer use.',
+        }
+      }
+      if (approval !== 'allowed') {
         refused = true
         return {
           status: 'not_run',
-          message: 'Approval was declined or unavailable. No controller request was sent. Do not retry in this turn.',
+          message:
+            approval === 'declined'
+              ? 'The user declined approval. No controller request was sent. Do not retry in this turn.'
+              : 'Approval was unavailable or cancelled. No controller request was sent. Do not retry in this turn.',
         }
       }
       if (signal?.aborted || !isCurrent(generation)) {

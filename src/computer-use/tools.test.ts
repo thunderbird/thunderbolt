@@ -4,6 +4,7 @@
 
 import { describe, expect, it, mock } from 'bun:test'
 import { createComputerUseTools } from './tools'
+import type { ComputerApprovalOutcome } from './approval'
 import type { ComputerOperation } from './connection'
 
 const connection = { generation: 1, origin: 'https://localhost:8000' }
@@ -28,7 +29,7 @@ const setup = (allowScreenshots = true) => {
   const advance = (ms: number) => {
     elapsed += ms
   }
-  const approve = mock(async () => true)
+  const approve = mock(async (): Promise<ComputerApprovalOutcome> => 'allowed')
   const isCurrent = mock(() => true)
   let snapshotCount = 0
   const request = mock(async (_generation: number, operation: ComputerOperation): Promise<unknown> => {
@@ -228,18 +229,30 @@ describe('local computer use tools', () => {
 
   it('never calls the controller after denial, even if the model retries', async () => {
     const { execute, approve, request } = setup()
-    approve.mockResolvedValueOnce(false)
+    approve.mockResolvedValueOnce('declined')
     expect(await execute('computer_list_windows', {})).toMatchObject({ status: 'not_run' })
     expect(await execute('computer_inspect', { root_id: rootId })).toMatchObject({ status: 'not_run' })
     expect(request).not.toHaveBeenCalled()
     expect(approve).toHaveBeenCalledTimes(1)
   })
 
+  it('distinguishes a busy permission request from a refusal and permits a later approved call', async () => {
+    const { execute, approve, request } = setup()
+    approve.mockResolvedValueOnce('busy')
+    expect(await execute('computer_list_windows', {})).toMatchObject({
+      status: 'not_run',
+      message: expect.stringContaining('No approval was shown'),
+    })
+    expect(request).not.toHaveBeenCalled()
+    await execute('computer_list_windows', {})
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
   it('checks revocation and cancellation again after consent', async () => {
     const { execute, approve, request, isCurrent } = setup()
     approve.mockImplementationOnce(async () => {
       isCurrent.mockReturnValue(false)
-      return true
+      return 'allowed'
     })
     expect(await execute('computer_list_windows', {})).toMatchObject({ status: 'not_run' })
     expect(request).not.toHaveBeenCalled()
@@ -247,7 +260,7 @@ describe('local computer use tools', () => {
     const controller = new AbortController()
     approve.mockImplementationOnce(async () => {
       controller.abort()
-      return true
+      return 'allowed'
     })
     expect(await execute('computer_list_windows', {}, controller.signal)).toMatchObject({
       status: 'not_run',
@@ -257,16 +270,16 @@ describe('local computer use tools', () => {
 
   it('serializes calls and does not issue multiple simultaneous approvals', async () => {
     const { execute, request, approve } = setup()
-    let answer: (allowed: boolean) => void = () => {}
+    let answer: (allowed: ComputerApprovalOutcome) => void = () => {}
     approve.mockImplementationOnce(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<ComputerApprovalOutcome>((resolve) => {
           answer = resolve
         }),
     )
     const first = execute('computer_list_windows', {})
     expect(await execute('computer_inspect', { root_id: rootId })).toMatchObject({ status: 'not_run' })
-    answer(true)
+    answer('allowed')
     await first
     expect(request).toHaveBeenCalledTimes(1)
   })
@@ -277,7 +290,7 @@ describe('local computer use tools', () => {
     await execute('computer_inspect', { root_id: rootId })
     approve.mockImplementationOnce(async () => {
       advance(31_000)
-      return true
+      return 'allowed'
     })
     request.mockImplementationOnce(async () => {
       advance(500)

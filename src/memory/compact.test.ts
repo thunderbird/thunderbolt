@@ -545,16 +545,40 @@ describe('memory document compaction', () => {
     compactMemories({
       content: 'A much longer personal memory document.',
       loadModel: loadModel(
-        createMockModel({ provider: 'custom', apiKey: 'local-key', url: 'http://localhost:11434/v1' }),
+        createMockModel({
+          id: crypto.randomUUID(),
+          provider: 'custom',
+          apiKey: 'local-key',
+          url: 'http://localhost:11434/v1',
+        }),
       ),
       getProxyFetch: () => mockProxyFetch,
     })
 
+  const mockLoopbackFetch = (content: string, finishReason: string) =>
+    spyOn(globalThis, 'fetch').mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL) => {
+          const url = input instanceof Request ? input.url : String(input)
+          if (new URL(url).pathname === '/api/show') {
+            return Response.json({ capabilities: ['completion'] })
+          }
+          expect(new URL(url).pathname).toBe('/v1/chat/completions')
+          return streamedReply(content, finishReason)
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    )
+
   it('sends no reasoning level and caps output at the model limit on the Pi path', async () => {
-    const request = spyOn(globalThis, 'fetch').mockResolvedValue(streamedReply('Short.', 'stop'))
+    const request = mockLoopbackFetch('Short.', 'stop')
     try {
       expect(await compactKeyedLoopback()).toBe('Short.')
-      const body = JSON.parse(String(request.mock.calls[0]?.[1]?.body))
+      const [discovery, inference] = request.mock.calls
+      expect(discovery?.[0]).toBeInstanceOf(Request)
+      expect((discovery?.[0] as Request).url).toBe('http://localhost:11434/api/show')
+      expect(String(inference?.[0])).toBe('http://localhost:11434/v1/chat/completions')
+      const body = JSON.parse(String(inference?.[1]?.body))
       expect(body.max_tokens ?? body.max_completion_tokens).toBe(8192)
       expect(body.reasoning_effort).toBeUndefined()
       expect(body.messages[0].content).toContain('Rewrite the user')
@@ -564,7 +588,7 @@ describe('memory document compaction', () => {
   })
 
   it('rejects a Pi-path reply that stopped for a tool call instead of taking its text as the rewrite', async () => {
-    const request = spyOn(globalThis, 'fetch').mockResolvedValue(streamedReply('I will check.', 'tool_calls'))
+    const request = mockLoopbackFetch('I will check.', 'tool_calls')
     try {
       await expect(compactKeyedLoopback()).rejects.toMatchObject({ reason: 'request' })
     } finally {

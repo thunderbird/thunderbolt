@@ -2,66 +2,20 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useState, useTransition, type FormEvent } from 'react'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { SectionCard } from '@/components/ui/section-card'
-import { isMacDesktop, isTauriDesktop } from '@/lib/platform'
-import {
-  connectComputerUse,
-  connectInstalledComputerUse,
-  disconnectComputerUse,
-  useComputerUseStore,
-} from './connection'
+import { useComputerUseSettingsState } from './use-computer-use-settings-state'
 
 /** Explicit per-app-session connection. No credentials are saved to localStorage, sync or chat. */
 export const ComputerUseSettings = () => {
   const { t } = useLingui()
-  const connection = useComputerUseStore((state) => state.connection)
-  const [error, setError] = useState('')
-  const [pending, startTransition] = useTransition()
-  if (!isTauriDesktop()) {
+  const { connection, error, pending, desktop, macDesktop, connect, connectInstalled, disconnect } =
+    useComputerUseSettingsState()
+  if (!desktop) {
     return null
-  }
-  const connect = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const form = event.currentTarget
-    setError('')
-    startTransition(async () => {
-      try {
-        await connectComputerUse(
-          String(data.get('origin')).trim(),
-          String(data.get('token')).trim(),
-          String(data.get('ca')).trim(),
-        )
-        form.reset()
-      } catch (error) {
-        setError(error instanceof Error ? error.message : String(error))
-      }
-    })
-  }
-  const connectInstalled = () => {
-    setError('')
-    startTransition(async () => {
-      try {
-        await connectInstalledComputerUse()
-      } catch (error) {
-        setError(error instanceof Error ? error.message : String(error))
-      }
-    })
-  }
-  const disconnect = () => {
-    setError('')
-    startTransition(async () => {
-      try {
-        await disconnectComputerUse()
-      } catch {
-        setError(t`Could not disconnect the controller. Quit Thunderbolt to end the connection.`)
-      }
-    })
   }
   return (
     <SectionCard title={t`Local computer use (experimental)`}>
@@ -90,7 +44,7 @@ export const ComputerUseSettings = () => {
                 Thunderbolt does not install the service or grant operating system permissions.
               </Trans>
             </p>
-            {isMacDesktop() && (
+            {macDesktop && (
               <div className="flex flex-col gap-2">
                 <Button type="button" onClick={connectInstalled} disabled={pending}>
                   {pending ? <Trans>Connecting…</Trans> : <Trans>Connect to installed NOCA</Trans>}

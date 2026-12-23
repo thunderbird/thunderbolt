@@ -374,6 +374,38 @@ describe('HaystackAcpServer', () => {
     expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([text])
   })
 
+  it('resumes a file-capable service via session/load after a restart emptied the session map', async () => {
+    const { server, sent, captures } = buildServer({
+      upstream: async (input) =>
+        input.toString().endsWith('/search_sessions')
+          ? jsonResponse(200, { search_session_id: 'sess-fresh' })
+          : sseResponse([{ type: 'delta', delta: { text: 'resumed' } }, '[DONE]']),
+      supportsFiles: true,
+    })
+
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: AGENT_METHODS.session_load,
+        params: { sessionId: 'old-file-ses', cwd: '/x', mcpServers: [] },
+      }),
+    )
+    expect(findResponse(sent, 1).error).toBeUndefined()
+
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'old-file-ses', prompt: [{ type: 'text', text: 'go' }] },
+      }),
+    )
+    // The next prompt starts a new search session.
+    expect(captures.some((c) => c.url?.endsWith('/search_sessions'))).toBe(true)
+    expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
+  })
+
   it('does not send the turn again when cold_start_failed arrives after part of the answer', async () => {
     let chatAttempts = 0
     const upstream: Upstream = (input) => {

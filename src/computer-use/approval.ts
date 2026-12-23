@@ -90,6 +90,22 @@ export const requestComputerApproval = (
   origin: string,
   signal?: AbortSignal,
   targetLabel?: string,
+): Promise<ComputerApprovalOutcome> =>
+  requestLocalApproval(
+    chatThreadId,
+    nocaApprovalAgentId,
+    approvalTitle(operation, origin, targetLabel),
+    operation,
+    signal,
+  )
+
+/** Shared one-shot local-tool consent; a busy dialog never dispatches another operation. */
+export const requestLocalApproval = (
+  chatThreadId: string,
+  agentId: string,
+  title: string,
+  rawInput: object,
+  signal?: AbortSignal,
 ): Promise<ComputerApprovalOutcome> => {
   const abort = AbortSignal.any([getIdentitySignal(), ...(signal ? [signal] : [])])
   const session = useChatStore.getState().sessions.get(chatThreadId)
@@ -124,7 +140,7 @@ export const requestComputerApproval = (
     const timer = setTimeout(onAbort, timeoutMs)
     abort.addEventListener('abort', onAbort, { once: true })
     useChatStore.getState().setPendingPermission(chatThreadId, {
-      agentId: nocaApprovalAgentId,
+      agentId,
       requestId,
       allowRemembered: false,
       request: {
@@ -135,10 +151,10 @@ export const requestComputerApproval = (
         ],
         toolCall: {
           toolCallId: requestId,
-          title: approvalTitle(operation, origin, targetLabel),
+          title,
           kind: 'other',
           status: 'pending',
-          rawInput: operation,
+          rawInput,
         },
       },
       resolve: settle,

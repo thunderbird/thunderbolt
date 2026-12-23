@@ -32,6 +32,8 @@ import { withProviderResponseTiming } from '@/ai/provider-response-timing'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useComputerUseStore, isComputerUseCurrent } from '@/computer-use/connection'
 import { createComputerUseTools } from '@/computer-use/tools'
+import { createLocalFileTools } from '@/local-files/tools'
+import { isLocalFilesCurrent, useLocalFilesStore } from '@/local-files/connection'
 import { getKnownImageSupport } from '@/ai/image-support'
 import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { WebToolBudget } from '@/ai/web-tool-budget'
@@ -817,6 +819,10 @@ export const prepareAiRequestConfig = async ({
         allowScreenshots: getKnownImageSupport(model) === 'supported',
       }),
     )
+  }
+  const localFiles = useLocalFilesStore.getState().grant
+  if (loadsSkillsByTool && chatThreadId && localFiles && isLocalFilesCurrent(localFiles.generation, chatThreadId)) {
+    Object.assign(appToolset, createLocalFileTools({ chatThreadId, grant: localFiles }))
   }
   // Editing the library goes through the same gate as reading it: a model that can load skills by tool, outside
   // minimal mode, in a chat that can show the confirmation.

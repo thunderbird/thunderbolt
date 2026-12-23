@@ -2178,6 +2178,10 @@ msgstr "Checking…"
 msgid "Choose a connection"
 msgstr "Choose a connection"
 
+#: src/local-files/use-local-file-share-state.ts
+msgid "Choose a folder to share with this chat."
+msgstr "Choose a folder to share with this chat."
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Choose a model"
 msgstr "Choose a model"
@@ -3234,6 +3238,10 @@ msgstr "Could not change reasoning effort"
 msgid "Could not check whether a removed device still holds your account key. Reload to try again."
 msgstr "Could not check whether a removed device still holds your account key. Reload to try again."
 
+#: src/local-files/use-local-file-share-state.ts
+msgid "Could not close folder access. Quit Thunderbolt to end the session."
+msgstr "Could not close folder access. Quit Thunderbolt to end the session."
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Could not compact context. Please try again."
 msgstr "Could not compact context. Please try again."
@@ -3416,6 +3424,10 @@ msgstr "Could not save the server"
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save your preference. Please try again."
 msgstr "Could not save your preference. Please try again."
+
+#: src/local-files/use-local-file-share-state.ts
+msgid "Could not share the folder. Choose an existing folder inside your home folder and check Thunderbolt’s permissions."
+msgstr "Could not share the folder. Choose an existing folder inside your home folder and check Thunderbolt’s permissions."
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "Could not start authorization. Please try again."
@@ -6311,6 +6323,26 @@ msgstr "Local computer use ({origin}): {label}. The observation or action result
 msgid "Local computer use (experimental)"
 msgstr "Local computer use (experimental)"
 
+#: src/local-files/tools.ts
+msgid "Local files: create folder {target}. Existing folders will not be changed."
+msgstr "Local files: create folder {target}. Existing folders will not be changed."
+
+#: src/local-files/tools.ts
+msgid "Local files: create text file {target}. Existing files will not be overwritten."
+msgstr "Local files: create text file {target}. Existing files will not be overwritten."
+
+#: src/local-files/tools.ts
+msgid "Local files: list {target}. File names may be sent to your selected AI model and stored in this chat."
+msgstr "Local files: list {target}. File names may be sent to your selected AI model and stored in this chat."
+
+#: src/local-files/tools.ts
+msgid "Local files: overwrite existing text file {target}. This replaces its current contents. The operation will stop if the file changed since it was read."
+msgstr "Local files: overwrite existing text file {target}. This replaces its current contents. The operation will stop if the file changed since it was read."
+
+#: src/local-files/tools.ts
+msgid "Local files: read {target}. File contents may be sent to your selected AI model and stored in this chat."
+msgstr "Local files: read {target}. File contents may be sent to your selected AI model and stored in this chat."
+
 #: src/settings/models/connection-test-section.tsx
 msgid "Local models can take a few minutes to load the first time."
 msgstr "Local models can take a few minutes to load the first time."
@@ -9050,6 +9082,10 @@ msgstr "Revoke invitation"
 #~ msgid "Revoke invitation to {email}"
 #~ msgstr "Revoke invitation to {email}"
 
+#: src/local-files/folder-chip.tsx
+msgid "Revoke shared folder access"
+msgstr "Revoke shared folder access"
+
 #: admin/screens/members/members-page.tsx
 msgid "Revoke the invitation to {removingName}?"
 msgstr "Revoke the invitation to {removingName}?"
@@ -9804,6 +9840,18 @@ msgstr "Shapes and text boxes"
 #: src/components/share-debug-transcript/share-debug-transcript-button.tsx
 msgid "Share debug transcript"
 msgstr "Share debug transcript"
+
+#: src/local-files/use-local-file-share-state.ts
+msgid "Share Folder"
+msgstr "Share Folder"
+
+#: src/components/chat/chat-add-menu.tsx
+msgid "Share local folder"
+msgstr "Share local folder"
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder: {root}"
+msgstr "Shared folder: {root}"
 
 #: src/projects/project-form.tsx
 msgid "Shared instructions for project chats"

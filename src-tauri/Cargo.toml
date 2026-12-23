@@ -79,6 +79,11 @@ base64 = "0.22.1"
 # Sets com.apple.quarantine on downloads (platform_utils::save_to_downloads). Already in the lock via tar.
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.6.1"
+# Descriptor-relative, no-follow filesystem operations for local agent access.
+rustix = { version = "1.1.4", features = ["fs"] }
+# Native directory picker, without granting the webview broad filesystem access.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSURL"] }
 
 # Reads the file manager's clipboard entry (platform_utils::copied_files). Already in the lock via tauri.
 [target.'cfg(target_os = "linux")'.dependencies]

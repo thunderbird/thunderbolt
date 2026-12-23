@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-files-request"
+description = "Enables the local_files_request command without any pre-configured scope."
+commands.allow = ["local_files_request"]
+
+[[permission]]
+identifier = "deny-local-files-request"
+description = "Denies the local_files_request command without any pre-configured scope."
+commands.deny = ["local_files_request"]

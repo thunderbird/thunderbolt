@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-files-revoke"
+description = "Enables the local_files_revoke command without any pre-configured scope."
+commands.allow = ["local_files_revoke"]
+
+[[permission]]
+identifier = "deny-local-files-revoke"
+description = "Denies the local_files_revoke command without any pre-configured scope."
+commands.deny = ["local_files_revoke"]

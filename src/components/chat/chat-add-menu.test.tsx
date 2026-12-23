@@ -58,6 +58,14 @@ describe('ChatAddMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Connections' })).toBeNull()
   })
 
+  it('offers a local folder action only when the composer supplies it', () => {
+    const onShareFolder = mock(() => {})
+    render(<ChatAddMenu onShareFolder={onShareFolder} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add to chat' }), { button: 0, ctrlKey: false })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Share local folder' }))
+    expect(onShareFolder).toHaveBeenCalledTimes(1)
+  })
+
   it('renders nothing when there are no actions', () => {
     render(<ChatAddMenu />)
 

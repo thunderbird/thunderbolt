@@ -39,6 +39,9 @@ import * as skillHooks from '@/skills/use-skills'
 import * as officeSkills from '@/office/skills'
 import * as adapterCache from '@/acp/adapter-cache'
 import * as attachmentStorage from '@/lib/file-blob-storage'
+import * as platform from '@/lib/platform'
+import * as tauri from '@tauri-apps/api/core'
+import { revokeLocalFiles } from '@/local-files/connection'
 import * as chatMessagesLoader from './chat-messages-loader'
 import type { Agent } from '@/types/acp'
 import type { PathFile } from '@/lib/native-files'
@@ -1491,6 +1494,39 @@ describe('ChatPromptInput', () => {
       })
       expect(openSocket).not.toHaveBeenCalled()
       openSocket.mockRestore()
+    })
+
+    it('selects a folder from the actual composer and shows a revocable chat-scoped chip', async () => {
+      const { mockUseChat } = setupStore()
+      const mac = spyOn(platform, 'isMacDesktop').mockReturnValue(true)
+      const invoke = spyOn(tauri, 'invoke').mockImplementation(
+        async (command) =>
+          (command === 'local_files_grant' ? { generation: 4, root: '/Users/test/project' } : undefined) as never,
+      )
+      try {
+        useChatStore
+          .getState()
+          .updateSession('thread-1', { selectedAgent: builtInAgent, selectedModel: createMockModel({ toolUsage: 1 }) })
+        render(
+          <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
+          { wrapper: TestWrapper },
+        )
+        openAddMenu()
+        await act(async () => {
+          fireEvent.click(screen.getByRole('menuitem', { name: 'Share local folder' }))
+        })
+        expect(invoke).toHaveBeenCalledWith('local_files_grant', expect.objectContaining({ chatThreadId: 'thread-1' }))
+        expect(screen.getByText('Shared folder: /Users/test/project')).toBeVisible()
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Revoke shared folder access' }))
+        })
+        expect(screen.queryByText('Shared folder: /Users/test/project')).toBeNull()
+        expect(invoke).toHaveBeenLastCalledWith('local_files_revoke')
+      } finally {
+        await revokeLocalFiles()
+        invoke.mockRestore()
+        mac.mockRestore()
+      }
     })
 
     it('hides Upload file for the hosted agent, which takes no attachments', () => {

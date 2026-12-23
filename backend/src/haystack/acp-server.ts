@@ -107,6 +107,12 @@ const isTransientServiceWake = (status: number, bodyText: string): boolean => {
   return /temporarily unavailable|restarting after being idle/i.test(bodyText)
 }
 
+/** Attempts per turn when the stream reports `cold_start_failed`, as the platform docs advise. */
+const maxColdStartAttempts = 3
+
+/** The platform gave up waking the service. The run never started, so sending it again is safe. */
+class ColdStartError extends Error {}
+
 /**
  * Soft cap on how many `(acpSessionId → deepsetSearchSessionId)` mappings the
  * server keeps in memory across WebSocket lifetimes. When exceeded, the
@@ -449,17 +455,8 @@ export class HaystackAcpServer {
     const userText = extractUserText(params)
 
     try {
-      const streamResponse = await this.openStream(ctx, params, userText, turnAbort.signal)
-      if (!streamResponse.body) {
-        this.sendError(req.id, rpcErrors.internalError, 'haystack service stream response has no body')
-        return
-      }
-
-      const { references, documents, stopReason } = await this.streamUpstream(
-        ctx,
-        streamResponse.body,
-        turnAbort.signal,
-      )
+      const openChatStream = await this.prepareChatStream(ctx, params, userText, turnAbort.signal)
+      const { references, documents, stopReason } = await this.runChatStream(ctx, openChatStream, turnAbort.signal)
       const promptResponse: PromptResponse = {
         stopReason,
         ...(references.length > 0 || documents.length > 0
@@ -483,16 +480,16 @@ export class HaystackAcpServer {
   }
 
   /**
-   * Open the upstream SSE stream for a turn: bootstrap the search session if there is none on this workspace URL,
-   * upload any attached resources to `temporary_files` (ephemeral, never indexed), then open `chat-stream`
-   * with the session id and the uploaded file ids as `files`.
+   * Prepare the upstream SSE stream for a turn: bootstrap the search session if there is none on this workspace URL,
+   * upload any attached resources to `temporary_files` (ephemeral, never indexed), then return a function that
+   * opens `chat-stream` with the session id and the uploaded file ids as `files`.
    */
-  private async openStream(
+  private async prepareChatStream(
     ctx: HaystackSessionContext,
     params: PromptRequest,
     query: string,
     signal: AbortSignal,
-  ): Promise<Response> {
+  ): Promise<() => Promise<Response>> {
     const upstream = await this.loadUpstream()
     const workspaceUrl = haystackWorkspaceUrl(upstream)
     if (ctx.searchSession?.workspaceUrl !== workspaceUrl) {
@@ -501,17 +498,37 @@ export class HaystackAcpServer {
     }
     const resources = this.supportsFiles ? extractResources(params) : []
     const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(upstream, resource, signal)))
-    return this.fetchWithServiceRetry(`${workspaceUrl}/deployments/${ctx.deploymentId}/chat-stream`, {
-      method: 'POST',
-      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
-      body: JSON.stringify({
-        query,
-        search_session_id: ctx.searchSession.id,
-        ...(files.length > 0 && { files }),
-        include_result: true,
-      }),
-      signal,
-    })
+    const searchSessionId = ctx.searchSession.id
+    return () =>
+      this.fetchWithServiceRetry(`${workspaceUrl}/deployments/${ctx.deploymentId}/chat-stream`, {
+        method: 'POST',
+        headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
+        body: JSON.stringify({
+          query,
+          search_session_id: searchSessionId,
+          ...(files.length > 0 && { files }),
+          include_result: true,
+        }),
+        signal,
+      })
+  }
+
+  /** Stream one turn, sending it again after 5s and then 15s while the service fails to cold start. */
+  private async runChatStream(ctx: HaystackSessionContext, open: () => Promise<Response>, signal: AbortSignal) {
+    for (let attempt = 1; ; attempt++) {
+      const response = await open()
+      if (!response.body) {
+        throw new Error('haystack service stream response has no body')
+      }
+      try {
+        return await this.streamUpstream(ctx, response.body, signal)
+      } catch (err) {
+        if (!(err instanceof ColdStartError) || attempt === maxColdStartAttempts) {
+          throw err
+        }
+        await this.abortableSleep(this.retryBaseDelayMs * (attempt === 1 ? 2.5 : 7.5), signal)
+      }
+    }
   }
 
   /** Upload one resource as an ephemeral Deepset temporary file, return its id. */
@@ -686,6 +703,9 @@ export class HaystackAcpServer {
       return 'end_turn'
     }
     // event.type === 'error'
+    if (event.errorCategory === 'cold_start_failed') {
+      throw new ColdStartError(event.error)
+    }
     throw new Error(event.error)
   }
 

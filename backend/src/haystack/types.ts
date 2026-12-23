@@ -118,6 +118,7 @@ export const haystackEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('error'),
     error: z.string(),
+    errorCategory: z.string().optional(),
   }),
   z.object({
     type: z.literal('done'),

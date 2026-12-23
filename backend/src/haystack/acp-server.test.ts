@@ -339,6 +339,41 @@ describe('HaystackAcpServer', () => {
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
+  it.each([
+    [2, 3, 'warmed'],
+    [3, 3, '[haystack error] did not start'],
+  ])('retries a cold_start_failed stream event (%i failures)', async (failures, attempts, text) => {
+    let chatAttempts = 0
+    const upstream: Upstream = (input) => {
+      if (input.toString().endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-cold' }))
+      }
+      chatAttempts += 1
+      return Promise.resolve(
+        sseResponse(
+          chatAttempts <= failures
+            ? [{ type: 'error', error: 'did not start', error_category: 'cold_start_failed' }]
+            : [{ type: 'delta', delta: { text: 'warmed' } }, '[DONE]'],
+        ),
+      )
+    }
+
+    const { server, sent } = buildServer({ upstream, sessionIds: ['ses-cold'] })
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-cold', prompt: [{ type: 'text', text: 'warm up' }] },
+      }),
+    )
+
+    expect(chatAttempts).toBe(attempts)
+    expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([text])
+  })
+
   it('fails fast on a non-transient 5xx (no cold-service marker, no retry)', async () => {
     // A genuine outage: 503 without the "temporarily unavailable" marker must
     // throw on the first response rather than triggering a retry storm.

@@ -347,7 +347,7 @@ msgstr "{agentName} no admite archivos adjuntos. Quita los archivos adjuntos par
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
-msgstr ""
+msgstr "{agentName} recibe este chat y gestiona su propia conexión con el modelo. Este dispositivo no ha verificado el entorno de ejecución del agente."
 
 #: src/settings/voice.tsx
 msgid "{appName} (hosted, private)"
@@ -1254,7 +1254,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
-msgstr ""
+msgstr "Privacidad del agente"
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "Agent sections"
@@ -1395,7 +1395,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "An encrypted agent connection alone does not verify the agent or its model provider."
-msgstr ""
+msgstr "Que la conexión con el agente esté cifrada no basta para verificar el agente ni su proveedor de modelos."
 
 #: src/lib/sso-error-messages.ts
 msgid "An existing {appName} account already uses this email. Your administrator needs to approve linking it to this sign-in."
@@ -2877,7 +2877,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Connection details"
-msgstr ""
+msgstr "Detalles de la conexión"
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Connection disabled"
@@ -2907,7 +2907,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-control.tsx
 msgid "Connection privacy: {label}"
-msgstr ""
+msgstr "Privacidad de la conexión: {label}"
 
 #: src/components/chat/error-message.tsx
 msgid "Connection problem. Check your internet and try again."
@@ -2948,11 +2948,11 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Connection verified"
-msgstr ""
+msgstr "Conexión verificada"
 
 #: src/components/chat/attestation/attestation-modal.tsx
 msgid "Connection Verified"
-msgstr ""
+msgstr "Conexión verificada"
 
 #: admin/screens/org-connections/org-connection-test-copy.ts
 msgid "Connection works"
@@ -3379,7 +3379,7 @@ msgstr ""
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "Could not verify Tinfoil's secure environment. Finish any macOS keychain prompts, then try again."
-msgstr ""
+msgstr "No se pudo verificar el entorno seguro de Tinfoil. Completa las solicitudes del llavero de macOS, si hay alguna, e inténtalo de nuevo."
 
 #: src/settings/passkeys.tsx
 #~ msgid "Couldn't add a passkey. Please try again."
@@ -3593,6 +3593,7 @@ msgid "Couldn't update. Please try again."
 msgstr "No se pudo actualizar. Inténtalo de nuevo."
 
 #: src/components/chat/error-message.tsx
+#: src/integrations/tinfoil-search/api.ts
 msgid "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment."
 msgstr "No se pudo verificar la conexión segura con la IA. Suele ser temporal: inténtalo de nuevo en un momento."
 
@@ -4578,7 +4579,7 @@ msgstr "Permite respuestas basadas en la ubicación"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave endpoint"
-msgstr ""
+msgstr "Endpoint del enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 #~ msgid "Enclave fingerprint"
@@ -4586,11 +4587,11 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave measurement"
-msgstr ""
+msgstr "Medición del enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Enclave-bound encryption key"
-msgstr ""
+msgstr "Clave de cifrado vinculada al enclave"
 
 #: src/components/chat/attestation/attestation-details.tsx
 #~ msgid "Encrypted connection"
@@ -5281,7 +5282,7 @@ msgstr "Respuesta háptica"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Hardware attestation"
-msgstr ""
+msgstr "Atestación de hardware"
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "Having a problem with this chat?"
@@ -6368,7 +6369,7 @@ msgstr "Coincide con la respuesta"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Matching measurements"
-msgstr ""
+msgstr "Mediciones coincidentes"
 
 #: src/components/window-controls.tsx
 msgid "Maximize"
@@ -8091,7 +8092,7 @@ msgstr "Privado"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Private inference"
-msgstr ""
+msgstr "Inferencia privada"
 
 #: src/lib/tool-metadata.ts
 msgid "Processing…"
@@ -8390,7 +8391,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Release digest"
-msgstr ""
+msgstr "Digest de la versión"
 
 #: admin/screens/domains/domain-claim-section.tsx
 msgid "Release the claim before removing this domain."
@@ -9887,7 +9888,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Signed build provenance"
-msgstr ""
+msgstr "Procedencia firmada de la compilación"
 
 #: admin/api/audit-action-labels.ts
 msgid "Signed in"
@@ -10080,7 +10081,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Source repository"
-msgstr ""
+msgstr "Repositorio de código fuente"
 
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Sparklines"
@@ -10538,7 +10539,7 @@ msgstr "La memoria compactada seguía superando el límite, así que no se modif
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
-msgstr ""
+msgstr "No se pudo verificar la conexión. Se necesita una conexión verificada antes de enviar nada a este proveedor."
 
 #: admin/screens/members/invitation-hold-labels.ts
 msgid "The connection they came through doesn't claim this address's domain."
@@ -11290,7 +11291,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "This model is marked private, but this device cannot verify its provider yet."
-msgstr ""
+msgstr "Este modelo está marcado como privado, pero este dispositivo todavía no puede verificar a su proveedor."
 
 #: src/components/chat/error-message.tsx
 msgid "This model is no longer available. Choose another model to continue."
@@ -11650,11 +11651,11 @@ msgstr ""
 
 #: src/integrations/tinfoil-search/api.ts
 msgid "Tinfoil could not retrieve this page."
-msgstr ""
+msgstr "Tinfoil no pudo obtener esta página."
 
 #: src/integrations/tinfoil-search/api.ts
-msgid "Tinfoil returned an empty web tool response."
-msgstr ""
+#~ msgid "Tinfoil returned an empty web tool response."
+#~ msgstr ""
 
 #: src/integrations/tinfoil-search/attested-fetch.ts
 #~ msgid "Tinfoil search attestation could not be verified."
@@ -11686,7 +11687,7 @@ msgstr ""
 
 #: src/integrations/tinfoil-search/api.ts
 msgid "Tinfoil web search failed. Check your connection and subscription, then try again."
-msgstr ""
+msgstr "La búsqueda web de Tinfoil falló. Comprueba tu conexión y tu suscripción, e inténtalo de nuevo."
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "To"
@@ -12243,11 +12244,11 @@ msgstr "Código de verificación"
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verification covers model inference. Connected tools and external services have their own privacy boundaries."
-msgstr ""
+msgstr "La verificación cubre la inferencia del modelo. Las herramientas conectadas y los servicios externos tienen sus propios límites de privacidad."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification failed"
-msgstr ""
+msgstr "No se pudo verificar"
 
 #: src/components/magic-link-verify.tsx
 msgid "Verification Failed"
@@ -12262,11 +12263,11 @@ msgstr "La verificación falló. Inténtalo de nuevo."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification timed out. A verified connection is required before sending to this provider."
-msgstr ""
+msgstr "Se agotó el tiempo de verificación. Se necesita una conexión verificada antes de enviar nada a este proveedor."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verification unavailable"
-msgstr ""
+msgstr "Verificación no disponible"
 
 #: admin/screens/domains/domain-status-badge.tsx
 msgid "Verified"
@@ -12274,7 +12275,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Verified on this device"
-msgstr ""
+msgstr "Verificada en este dispositivo"
 
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Verify"
@@ -12286,7 +12287,7 @@ msgstr ""
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verify connection"
-msgstr ""
+msgstr "Verificar la conexión"
 
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "Verify the domains your organization owns, then decide how people on each one join."
@@ -12306,7 +12307,7 @@ msgstr ""
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Verifying connection…"
-msgstr ""
+msgstr "Verificando la conexión…"
 
 #: src/account-entry/account-entry-content.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
@@ -12925,11 +12926,11 @@ msgstr "El servidor de tu despliegue"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Your device checks the enclave hardware and signed build before sending to {provider}."
-msgstr ""
+msgstr "Tu dispositivo comprueba el hardware del enclave y la compilación firmada antes de enviar nada a {provider}."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Your device verified {provider}'s confidential inference endpoint. Model request bodies are encrypted for that enclave."
-msgstr ""
+msgstr "Tu dispositivo verificó el endpoint de inferencia confidencial de {provider}. El contenido de las solicitudes al modelo se cifra para ese enclave."
 
 #: src/components/chat/attestation/attestation-control.tsx
 #~ msgid "Your device verified {provider}'s confidential inference endpoint. Requests are encrypted to that endpoint."
@@ -13095,7 +13096,7 @@ msgstr ""
 
 #: src/lib/tinfoil-auth.ts
 msgid "Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections."
-msgstr ""
+msgstr "Tu conexión con Tinfoil ha caducado. Vuelve a conectar Tinfoil en Ajustes → Conexiones."
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Zero Logs"

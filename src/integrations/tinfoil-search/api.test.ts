@@ -4,9 +4,11 @@
 
 import { expect, it } from 'bun:test'
 import { createTinfoilWebApi } from './api'
+import type { TinfoilToolResult } from './transport'
 import { createConfigs } from '@/integrations/thunderbolt-pro/tools'
 import { createMockHttpClient } from '@/test-utils/http-client'
 import type { SourceMetadata } from '@/types/source'
+import { TinfoilReauthorizationError } from '@/lib/tinfoil-auth'
 
 it('normalizes MCP results into ordinary search citations and fetch_content sources', async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
@@ -57,6 +59,48 @@ it('surfaces tool failures and never presents an error as search evidence', asyn
   const api = createTinfoilWebApi(
     async () => '',
     async () => ({ isError: true, content: [{ type: 'text', text: 'sensitive upstream details' }] }),
+  )
+  await expect(api.search({ query: 'test', max_results: 1 }, createMockHttpClient())).rejects.toThrow(
+    'Tinfoil web search failed',
+  )
+})
+
+it.each([
+  [
+    'lost trust',
+    Object.assign(new Error('attestation error: failed to read the response'), { category: 'attestation' }),
+    "Couldn't verify the secure AI connection. This is usually temporary — try again in a moment.",
+  ],
+  [
+    'an expired sign-in',
+    new TinfoilReauthorizationError(),
+    'Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections.',
+  ],
+  [
+    'any other failure',
+    new Error('MCP error -32001: Request timed out'),
+    'Tinfoil web search failed. Check your connection and subscription, then try again.',
+  ],
+])('replaces the technical error of %s with a translatable message', async (_, cause, message) => {
+  const api = createTinfoilWebApi(
+    async () => '',
+    async () => {
+      throw cause
+    },
+  )
+  const search = api.search({ query: 'test', max_results: 1 }, createMockHttpClient())
+  await expect(search).rejects.toMatchObject({ message, cause })
+  await expect(api.fetchContent({ url: 'https://example.com' }, createMockHttpClient())).rejects.toThrow(message)
+})
+
+it.each<TinfoilToolResult>([
+  { structuredContent: { results: 'none' } },
+  { content: [{ type: 'text', text: 'not JSON' }] },
+  {},
+])('hides parser errors when Tinfoil answers with %j', async (result) => {
+  const api = createTinfoilWebApi(
+    async () => '',
+    async () => result,
   )
   await expect(api.search({ query: 'test', max_results: 1 }, createMockHttpClient())).rejects.toThrow(
     'Tinfoil web search failed',

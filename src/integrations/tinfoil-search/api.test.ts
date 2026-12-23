@@ -4,7 +4,8 @@
 
 import { expect, it } from 'bun:test'
 import { createTinfoilWebApi } from './api'
-import type { TinfoilToolResult } from './transport'
+import { createTinfoilToolCaller, type TinfoilToolResult } from './transport'
+import { SearchConnectionChangedError } from '@/integrations/standalone-search/eligibility'
 import { createConfigs } from '@/integrations/thunderbolt-pro/tools'
 import { createMockHttpClient } from '@/test-utils/http-client'
 import type { SourceMetadata } from '@/types/source'
@@ -91,6 +92,20 @@ it.each([
   const search = api.search({ query: 'test', max_results: 1 }, createMockHttpClient())
   await expect(search).rejects.toMatchObject({ message, cause })
   await expect(api.fetchContent({ url: 'https://example.com' }, createMockHttpClient())).rejects.toThrow(message)
+})
+
+it('says to start a new turn when the search provider changes during a call', async () => {
+  const getApiKey = async () => {
+    throw new SearchConnectionChangedError()
+  }
+  const call = createTinfoilToolCaller(getApiKey, {
+    acquire: async () => ({ fetch: globalThis.fetch, baseURL: 'https://websearch.example' }),
+    evict: () => {},
+  })
+  const api = createTinfoilWebApi(getApiKey, call)
+  await expect(api.search({ query: 'test', max_results: 1 }, createMockHttpClient())).rejects.toThrow(
+    'Search provider changed or was disconnected. Start a new turn to use the current provider.',
+  )
 })
 
 it.each<TinfoilToolResult>([

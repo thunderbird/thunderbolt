@@ -9302,9 +9302,9 @@ msgstr "Search projects"
 msgid "Search provider"
 msgstr "Search provider"
 
-#: src/lib/tools.ts
-#~ msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
-#~ msgstr "Search provider changed or was disconnected. Start a new turn to use the current provider."
+#: src/integrations/tinfoil-search/api.ts
+msgid "Search provider changed or was disconnected. Start a new turn to use the current provider."
+msgstr "Search provider changed or was disconnected. Start a new turn to use the current provider."
 
 #: src/settings/connections/provider-connection-detail.tsx
 #~ msgid "Search settings"

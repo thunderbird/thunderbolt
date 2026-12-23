@@ -7,6 +7,7 @@ import { msg, t } from '@lingui/core/macro'
 
 import { z } from 'zod'
 import { isTinfoilAttestationFailure } from '@/ai/tinfoil-client'
+import { SearchConnectionChangedError } from '@/integrations/standalone-search/eligibility'
 import { isPublicWebUrl, publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import type { WebToolApi } from '@/integrations/thunderbolt-pro/tools'
 import type { SearchResultData } from '@/integrations/thunderbolt-pro/schemas'
@@ -53,6 +54,9 @@ const failureMessage = (error: unknown) => {
   }
   if (error instanceof TinfoilReauthorizationError) {
     return getTinfoilErrorMessage(error)
+  }
+  if (error instanceof SearchConnectionChangedError) {
+    return msg`Search provider changed or was disconnected. Start a new turn to use the current provider.`
   }
   return msg`Tinfoil web search failed. Check your connection and subscription, then try again.`
 }

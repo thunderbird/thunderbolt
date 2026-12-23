@@ -12,7 +12,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { agentNotFound } from './agents'
 
 /*
- * The agents the deployment ships (Haystack pipelines), imported at startup keyed by their public slug.
+ * The agents the deployment ships (Haystack services), imported at startup keyed by their public slug.
  * Admins turn them on or off; `ENABLED_AGENTS` still filters them on every request.
  */
 
@@ -29,7 +29,7 @@ const liveDeploymentAgentsWhere = () =>
 
 /**
  * The live, enabled deployment agent with this slug, on a live, enabled connection, or null. The
- * Haystack socket resolves a pipeline through it.
+ * Haystack socket resolves a service through it.
  */
 export const findUsableDeploymentAgent = async (database: Pick<QueryableDatabase, 'select'>, slug: string) => {
   const [row] = await database

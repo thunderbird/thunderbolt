@@ -80,7 +80,7 @@ export const adminQueryKeys = {
   orgSkills: {
     list: () => ['admin', 'org-skills', 'list'] as const,
   },
-  /** The deployment's Haystack pipelines, shown on the Haystack connection's panel. */
+  /** The deployment's Haystack services, shown on the Haystack connection's panel. */
   orgDeploymentAgents: ['admin', 'org-deployment-agents'] as const,
   orgAgents: {
     all: ['admin', 'org-agents'] as const,

@@ -9,7 +9,7 @@ import type { RemoteAgentDescriptor } from '@shared/acp-types'
  * An agent provider contributes one or more {@link RemoteAgentDescriptor} entries
  * to the `GET /agents` response. The hosted agent calls {@link registerAgentProvider}
  * at startup with its provider; future managed agents follow the same shape. Haystack
- * pipelines are org agents, listed through `GET /org/resources` instead.
+ * services are org agents, listed through `GET /org/resources` instead.
  */
 export type AgentProvider = {
   /** Stable identifier for the provider. Re-registering the same id is a no-op. */

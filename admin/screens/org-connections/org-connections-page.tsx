@@ -42,7 +42,7 @@ const stopFeatureCopy: Record<OrgConnectionStopFeature, MessageDescriptor> = {
   hostedAgent: msg`The hosted agent stops.`,
   voice: msg`Voice stops.`,
   webSearch: msg`Web search stops.`,
-  haystackAgents: msg`Haystack pipelines stop.`,
+  haystackAgents: msg`Haystack services stop.`,
 }
 
 /** What removing a row does for members: an MCP server with a key stops at once, at the proxy. */

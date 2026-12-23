@@ -139,7 +139,7 @@ const startGatedHaystack = async (
     app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve())
   })
   return {
-    url: `ws://127.0.0.1:${app.server?.port}/haystack/ws?pipeline=rag`,
+    url: `ws://127.0.0.1:${app.server?.port}/haystack/ws?service=rag`,
     releaseAuth: () => authGate.resolve(),
     failAuth: () => authGate.reject(new Error('database down')),
     stop: async () => {
@@ -176,7 +176,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   let iso: IsolatedTestDb
   let haystackConnectionId: string
 
-  // The pipeline `rag`, imported as the startup import writes it, on the stored Haystack connection.
+  // The service `rag`, imported as the startup import writes it, on the stored Haystack connection.
   beforeAll(async () => {
     iso = await getSharedIsolatedTestDb()
     haystackConnectionId = await seedDeploymentConnection(iso.db, {
@@ -221,7 +221,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       await handle.cleanup()
     })
 
-    const client = new WebSocket(`ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`)
+    const client = new WebSocket(`ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`)
     const term = await observeWsTermination(client)
     // Bun's native ws may surface either the application close (4001) or a
     // pre-upgrade abnormal (1006) depending on how the upgrade resolves.
@@ -238,7 +238,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
 
     // The server echoes `thunderbolt.v1`, so the upgrade succeeds; auth in
     // `open()` then rejects because no bearer subprotocol entry was offered.
-    const client = new WebSocket(`ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`, ['thunderbolt.v1'])
+    const client = new WebSocket(`ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`, ['thunderbolt.v1'])
     const term = await observeWsTermination(client)
     expect([4001, 1006]).toContain(term.code)
   })
@@ -252,7 +252,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     })
 
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`,
       bearerProtocols('not-a-real.signed-token'),
     )
     const term = await observeWsTermination(client)
@@ -288,7 +288,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     })
 
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`,
       bearerProtocols(signToken(sessionToken)),
     )
     const term = await observeWsTermination(client)
@@ -304,7 +304,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     })
 
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`,
       bearerProtocols(handle.bearerToken),
     )
     await new Promise<void>((resolve, reject) => {
@@ -340,7 +340,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     })
 
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`,
       bearerProtocols(handle.bearerToken),
     )
     await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
@@ -362,7 +362,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       await handle.cleanup()
     })
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=rag`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=rag`,
       bearerProtocols(handle.bearerToken),
     )
     await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
@@ -498,11 +498,11 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   }, 15000)
 
   it.each([
-    ['the pipeline is off', () => iso.db.update(orgAgent).set({ enabled: false }), {}],
+    ['the service is off', () => iso.db.update(orgAgent).set({ enabled: false }), {}],
     ['its connection is off', () => iso.db.update(orgProviderConnection).set({ enabled: false }), {}],
     ['ENABLED_AGENTS leaves it out', async () => {}, { enabledAgents: 'other-agent' }],
   ] as const)(
-    'closes 4001 as an unknown pipeline when %s',
+    'closes 4001 as an unknown service when %s',
     async (_case, change, settings) => {
       await change()
       const gated = await startGatedHaystack(iso.db, { settings })
@@ -510,12 +510,12 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       const client = await openGatedClient(gated.url)
       const term = observeWsTermination(client)
       gated.releaseAuth()
-      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown pipeline' }))
+      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown service' }))
     },
     15000,
   )
 
-  it('closes 4001 as an unknown pipeline for a signed-in user who is not a member', async () => {
+  it('closes 4001 as an unknown service for a signed-in user who is not a member', async () => {
     const membershipless = 'no-membership-user'
     const now = new Date()
     await iso.db.insert(userTable).values({
@@ -535,16 +535,16 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       cleanups.push(async () => {
         await Promise.race([app.stop(true), new Promise((r) => setTimeout(r, 500))])
       })
-      const client = await openGatedClient(`ws://127.0.0.1:${app.server?.port}/haystack/ws?pipeline=rag`)
+      const client = await openGatedClient(`ws://127.0.0.1:${app.server?.port}/haystack/ws?service=rag`)
       const term = observeWsTermination(client)
       authGate.resolve()
-      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown pipeline' }))
+      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown service' }))
     } finally {
       await iso.db.delete(userTable).where(eq(userTable.id, membershipless))
     }
   }, 15000)
 
-  it('closes 1013 when the pipeline lookup throws, rather than stay open with no server', async () => {
+  it('closes 1013 when the service lookup throws, rather than stay open with no server', async () => {
     const servers = countServersBuilt()
     const gated = await startGatedHaystack(iso.db, {
       deps: servers.deps,
@@ -606,7 +606,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     client.close()
   }, 15000)
 
-  it('refuses a prompt on an open socket once the admin turns the pipeline off', async () => {
+  it('refuses a prompt on an open socket once the admin turns the service off', async () => {
     let upstreamCalls = 0
     const gated = await startGatedHaystack(iso.db, {
       deps: {
@@ -646,12 +646,12 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       }),
     )
     await refused.promise
-    expect(replies.find((reply) => reply.id === 2)?.error?.message).toBe('This pipeline is off or no longer available')
+    expect(replies.find((reply) => reply.id === 2)?.error?.message).toBe('This service is off or no longer available')
     expect(upstreamCalls).toBe(0)
     client.close()
   }, 15000)
 
-  it('closes 4001 when the ?pipeline= slug names no imported pipeline', async () => {
+  it('closes 4001 when the ?service= slug names no imported service', async () => {
     const handle = await createTestApp({ database: iso.db })
     const port = await startApp(handle.app as unknown as RunningApp)
     cleanups.push(async () => {
@@ -662,7 +662,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     // `rag` is imported in beforeAll; `nope` is not — the route should reject
     // even with a valid bearer.
     const client = new WebSocket(
-      `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=nope`,
+      `ws://127.0.0.1:${port}/v1/haystack/ws?service=nope`,
       bearerProtocols(handle.bearerToken),
     )
     const term = await observeWsTermination(client)

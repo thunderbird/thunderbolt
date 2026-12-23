@@ -259,7 +259,7 @@ describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip,
       expect(await violatedConstraint(noEndpoint)).toBe('org_agent_endpoint')
       const noKey = db
         .insert(orgAgent)
-        .values({ id: 'agent-y', orgId, name: 'Pipeline', url: 'wss://agent.example.test', origin: 'deployment' })
+        .values({ id: 'agent-y', orgId, name: 'Service', url: 'wss://agent.example.test', origin: 'deployment' })
       expect(await violatedConstraint(noKey)).toBe('org_agent_origin_shape')
     })
 

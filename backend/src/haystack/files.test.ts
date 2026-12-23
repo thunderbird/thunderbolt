@@ -234,7 +234,7 @@ describe('GET /v1/haystack/files/:fileId', () => {
     expect(captures).toHaveLength(0)
   })
 
-  it('registers no agent discovery provider: pipelines reach members as org agents only', () => {
+  it('registers no agent discovery provider: services reach members as org agents only', () => {
     resetAgentProvidersForTesting()
     buildApp(
       buildAuth(null),

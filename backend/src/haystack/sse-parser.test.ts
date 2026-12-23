@@ -11,7 +11,7 @@
  *  - boundaries at the chunk seam,
  *  - mid-stream malformed JSON,
  *  - schema drift in the upstream wire,
- *  - the `result` payload → references/documents pipeline.
+ *  - the `result` payload → references/documents service.
  */
 
 import { describe, expect, it } from 'bun:test'
@@ -96,7 +96,7 @@ describe('parseHaystackSseStream', () => {
   })
 
   it('maps a Deepset error envelope to a normalized error event', async () => {
-    const stream = streamFromChunks(['data: {"type":"error","message":"upstream boom"}\n\n'])
+    const stream = streamFromChunks(['data: {"type":"error","error":"upstream boom"}\n\n'])
     const events = await collect(parseHaystackSseStream(stream))
     expect(events).toEqual([{ type: 'error', error: 'upstream boom' }])
   })

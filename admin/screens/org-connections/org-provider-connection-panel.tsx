@@ -30,7 +30,7 @@ import { type ItemAction, ItemActionsMenu } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { newConnectionItemId, providerConnectionItemId } from './org-connection-ids'
 import { providerTestMutationOutcome } from './org-connection-test-copy'
-import { OrgDeploymentPipelines } from './org-deployment-pipelines'
+import { OrgDeploymentServices } from './org-deployment-services'
 import { getOrgProviderDefinition } from './org-provider-definitions'
 import { useOrgDeploymentConnectionForm } from './use-org-deployment-connection-form'
 import { useOrgProviderConnectionForm } from './use-org-provider-connection-form'
@@ -164,7 +164,7 @@ const OrgProviderConnectionView = ({
           />
         </div>
       )}
-      {isDeployment && connection.provider === 'haystack' && <OrgDeploymentPipelines />}
+      {isDeployment && connection.provider === 'haystack' && <OrgDeploymentServices />}
       <ConfirmActionDialog
         open={isRemovingKey}
         title={t`Remove the key from ${connection.name}?`}

@@ -199,9 +199,9 @@ export type UIMessageMetadata = {
   reasoningTime?: Record<string, number>
   reasoningStartTimes?: Record<string, number>
   sources?: SourceMetadata[]
-  /** Inline citation markers emitted by the Haystack pipeline. */
+  /** Inline citation markers emitted by the Haystack service. */
   haystackReferences?: HaystackReferenceMeta[]
-  /** Source documents surfaced by the Haystack pipeline. */
+  /** Source documents surfaced by the Haystack service. */
   haystackDocuments?: HaystackDocumentMeta[]
   /**
    * Maps each MCP tool actually invoked in this message — keyed by its exact
@@ -235,7 +235,7 @@ export type UIMessageMetadata = {
 }
 
 /**
- * Inline citation reference emitted by the Haystack pipeline.
+ * Inline citation reference emitted by the Haystack service.
  * Each entry corresponds to a [N] marker in the message text.
  */
 export type HaystackReferenceMeta = {
@@ -250,7 +250,7 @@ export type HaystackReferenceMeta = {
 }
 
 /**
- * Source document surfaced by the Haystack pipeline.
+ * Source document surfaced by the Haystack service.
  */
 export type HaystackDocumentMeta = {
   /** Deepset document UUID. */

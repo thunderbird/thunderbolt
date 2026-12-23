@@ -6,8 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 
-/** The deployment's Haystack pipelines and their switches, and turning one on or off. */
-export const useOrgDeploymentPipelines = () => {
+/** The deployment's Haystack services and their switches, and turning one on or off. */
+export const useOrgDeploymentServices = () => {
   const api = useAdminApi()
   const queryClient = useQueryClient()
   const list = useQuery({

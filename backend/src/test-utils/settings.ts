@@ -108,7 +108,7 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   haystackBaseUrl: '',
   haystackApiKey: '',
   haystackWorkspace: '',
-  haystackPipelines: '',
+  haystackServices: '',
   agentEnabled: false,
   agentModel: '',
   agentMaxSteps: 8,

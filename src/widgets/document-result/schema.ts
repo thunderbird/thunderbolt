@@ -6,7 +6,7 @@ import { createParser } from '@/lib/create-parser'
 import { z } from 'zod'
 
 /**
- * Schema for the document-result widget, used by the Haystack pipeline to
+ * Schema for the document-result widget, used by the Haystack service to
  * surface a single source document inline with a chat response.
  *
  * Tag contract: `<widget:document-result name="..." fileId="..."

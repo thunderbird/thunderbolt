@@ -5268,7 +5268,11 @@ msgid "Having a problem with this chat?"
 msgstr ""
 
 #: admin/screens/org-connections/org-connections-page.tsx
-msgid "Haystack pipelines stop."
+#~ msgid "Haystack pipelines stop."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Haystack services stop."
 msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
@@ -5304,7 +5308,7 @@ msgstr "Helfen Sie uns, die App zu verbessern, indem Sie anonyme Nutzungsdaten w
 msgid "Helps the agent decide when to use this skill. Be specific about when it applies."
 msgstr "Hilft dem Agenten zu entscheiden, wann dieser Skill genutzt wird. Beschreiben Sie genau, wann er zutrifft."
 
-#: admin/screens/org-connections/org-deployment-pipelines.tsx
+#: admin/screens/org-connections/org-deployment-services.tsx
 msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
 msgstr ""
 
@@ -5822,7 +5826,11 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgid "Its models and pipelines return with it. Enter a key to use."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models and services return with it. Enter a key to use."
 msgstr ""
 
 #: admin/screens/members/members-page.tsx
@@ -5830,7 +5838,11 @@ msgid "Its name and groups never apply. The person who joined stays a member."
 msgstr ""
 
 #: admin/screens/org-connections/org-add-back-panel.tsx
-msgid "Its pipelines return with it. The key is optional."
+#~ msgid "Its pipelines return with it. The key is optional."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its services return with it. The key is optional."
 msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
@@ -7971,8 +7983,8 @@ msgid "Pinned skill {label}"
 msgstr "Angepinnter Skill {label}"
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "Pipelines"
-msgstr ""
+#~ msgid "Pipelines"
+#~ msgstr ""
 
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
@@ -9519,6 +9531,10 @@ msgstr ""
 msgid "Service provider metadata"
 msgstr ""
 
+#: admin/screens/org-connections/org-deployment-services.tsx
+msgid "Services"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr ""
@@ -11052,7 +11068,11 @@ msgid "This deployment has no admin server configured."
 msgstr ""
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
-msgid "This deployment has no pipelines."
+#~ msgid "This deployment has no pipelines."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-deployment-services.tsx
+msgid "This deployment has no services."
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

@@ -154,14 +154,14 @@ The admin API stays public until the API itself runs this release: an old API st
 
 ## Provider keys move into the database
 
-The release that adds admin-managed connections reads the provider variables once. On its first start, the API imports each one that is set (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`, `FIREWORKS_API_KEY`, `EXA_API_KEY`, the `HAYSTACK_*` settings and each `HAYSTACK_PIPELINES` entry) into a deployment connection, and serves from the database from then on. Nothing changes for users, and a deployment that sets none of them changes nothing at all.
+The release that adds admin-managed connections reads the provider variables once. On its first start, the API imports each one that is set (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`, `FIREWORKS_API_KEY`, `EXA_API_KEY`, the `HAYSTACK_*` settings and each `HAYSTACK_SERVICES` entry) into a deployment connection, and serves from the database from then on. Nothing changes for users, and a deployment that sets none of them changes nothing at all.
 
 What changes for you:
 
 - **Rotating a key through the environment stops working.** A new value in Helm values, a Pulumi secret, Compose's `.env` or `backend/.env` is ignored. Change the key under **Admin → Connections** instead. That needs an admin, so set `BOOTSTRAP_ADMIN_EMAILS` before you upgrade if nobody holds the role (see [Organizations and provisioning](#organizations-and-provisioning)).
 - **Removing a variable doesn't turn the provider off.** Turn its connection off, or remove it, under **Admin → Connections**; a removed connection is never imported again, and an admin can add it back with a key.
 - **Watch the startup log** for `deployment_env_ignored` (a variable differs from the stored connection), `deployment_env_outside_org_rules` (an imported value an admin couldn't have saved, such as a plain `http` URL; it keeps working) and `deployment_env_invalid` (a value that couldn't be imported). They name the variable, never its value. See [Configuration](./configuration.md#models-and-inference).
-- **Haystack pipelines leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A pipeline keeps its id, so open chats keep their agent.
+- **Haystack services leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A service keeps its id, so open chats keep their agent.
 - **The built-in models become rows in Admin → Models.** The first start seeds the four, visible to everyone, and from then on that list is the lineup: the defaults in a later release are read only for a slug that has no row. Every model, the built-ins included, is now priced and counted against the spend limits, and company models are no longer exempt. A model an admin never touches behaves as before.
 - **The hosted agent's boot check changes.** The API refuses to start only when the agent's provider has no deployment connection at all. One that is turned off lets the API start, and each reply gets `503 AGENT_PROVIDER_UNAVAILABLE`.
 

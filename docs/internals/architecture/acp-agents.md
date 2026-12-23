@@ -1,7 +1,7 @@
 # ACP Agents
 
 Thunderbolt can hand a chat thread to an external coding agent instead of the built-in AI-SDK
-pipeline. The wire is the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC
+service. The wire is the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC
 over a bidirectional byte stream. Client library: [`src/acp/`](../../../src/acp); the agent the CLI
 serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 
@@ -13,11 +13,11 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `built-in`     | The in-process Thunderbolt assistant. No ACP wire is involved.  | Nowhere: a hardcoded constant, `builtInAgent` in [src/defaults/agents.ts](../../../src/defaults/agents.ts) |
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
-| `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack pipeline is a deployment org agent)      |
+| `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `org_agents`, from `GET /v1/org/resources` (a Haystack service is a deployment org agent)       |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
 | org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
-- An org agent is a `remote-acp` (or, for a Haystack pipeline, `managed-acp`) agent whose row
+- An org agent is a `remote-acp` (or, for a Haystack service, `managed-acp`) agent whose row
   carries a `category`; it reads as a system agent, read-only to the member. See
   [Org agents](#org-agents).
 - The local-only tables sit under `localOnlyTables` in
@@ -339,17 +339,17 @@ cleared secret.
 
 Visibility settings ([backend/src/config/settings.ts](../../../backend/src/config/settings.ts)):
 
-| Env                      | Effect                                                                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered. Also filters Haystack pipelines, by slug, in the org resources and the socket. |
-| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                                      |
-| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list.                    |
+| Env                      | Effect                                                                                                                                              |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | Comma-separated descriptor ids to expose. Empty means all registered. Also filters Haystack services, by slug, in the org resources and the socket. |
+| `ALLOW_CUSTOM_AGENTS`    | Echoed into both the discovery response and `GET /v1/config`; the UI hides the add-agent affordance when false.                                     |
+| `DISABLE_BUILT_IN_AGENT` | Surfaced **inverted** on `GET /v1/config` as `builtInAgentEnabled`; the client then omits the built-in agent from its agent list.                   |
 
 Providers live in a module-level registry
 ([backend/src/agents/discovery.ts](../../../backend/src/agents/discovery.ts)). Registration is
 side-effectful (`createHostedAgentRoutes()` registers during construction) and idempotent on `id`, so
-HMR and repeated test setup cannot double-register. Haystack no longer registers one: its pipelines
-reach the app as org agents only, since `composeAllAgents` doesn't dedupe and a pipeline would list
+HMR and repeated test setup cannot double-register. Haystack no longer registers one: its services
+reach the app as org agents only, since `composeAllAgents` doesn't dedupe and a service would list
 twice. Until a device's first discovery refresh prunes its old `agents_system` row, it can still show
 twice; a thread resolves to the first match, on the same URL. A provider whose `list()` throws is logged and
 skipped.
@@ -361,11 +361,11 @@ skipped.
 ### Haystack / Deepset
 
 One of the two server-run agents today, alongside the hosted agent below. Each entry in the
-`HAYSTACK_PIPELINES` JSON array is imported once, at boot, as an `org_agent` row with
+`HAYSTACK_SERVICES` JSON array is imported once, at boot, as an `org_agent` row with
 `origin = 'deployment'` on the Haystack deployment connection
 ([backend/src/org/deployment-import.ts](../../../backend/src/org/deployment-import.ts)), and the
 member's app gets it from `GET /v1/org/resources` as a `managed-acp` agent pointing at
-`/v1/haystack/ws?pipeline=<id>` ([backend/src/haystack/](../../../backend/src/haystack)):
+`/v1/haystack/ws?service=<id>` ([backend/src/haystack/](../../../backend/src/haystack)):
 
 ```json
 [
@@ -385,27 +385,27 @@ The two id-like fields are not interchangeable:
 | `id`           | The public slug, appearing in the URL and in `ENABLED_AGENTS`. Also the `org_agent` id and `deployment_key` |
 | `deploymentId` | The Haystack Enterprise service (deployment) id, used in `/deployments/{id}/chat-stream`                    |
 
-- **Imported per pipeline.** The import is keyed by `deployment_key` = `id`, and the unique index
+- **Imported per service.** The import is keyed by `deployment_key` = `id`, and the unique index
   counts soft-deleted rows, so an entry added later is imported on the next boot. A changed entry, or
-  one whose row was removed, leaves the stored row alone and logs `deployment_pipeline_ignored`; an
+  one whose row was removed, leaves the stored row alone and logs `deployment_service_ignored`; an
   entry dropped from the list is silent. The row's id is the slug,
   so `chat_threads.agent_id` from before the import still resolves. `deploymentId`
   and `supportedContent` live in the row's `config` (`OrgDeploymentAgentConfig`), and the category
   is `extensible`, so the member's skills reach it as they did before.
-- **Every member, gated three ways.** A pipeline needs no grant. `listMemberAgents` lists it while
+- **Every member, gated three ways.** A service needs no grant. `listMemberAgents` lists it while
   it is on, its connection is on and not removed, and `ENABLED_AGENTS` (not imported, so it keeps filtering every request) lets
-  its slug through. Admins switch pipelines in the Haystack connection's Pipelines section
+  its slug through. Admins switch services in the Haystack connection's Services section
   (`/v1/admin/deployment-agents`).
 - **Parsing is fail-soft.** A missing, empty, malformed-JSON or schema-mismatched value imports
   nothing, with a WARN log and no error
-  ([provider.ts](../../../backend/src/haystack/provider.ts)). If pipelines do not appear, check the
-  log for `HAYSTACK_PIPELINES is not valid JSON` or `HAYSTACK_PIPELINES schema mismatch` first, then
-  for `deployment_pipeline_skipped`, which means no live Haystack connection exists.
+  ([provider.ts](../../../backend/src/haystack/provider.ts)). If services do not appear, check the
+  log for `HAYSTACK_SERVICES is not valid JSON` or `HAYSTACK_SERVICES schema mismatch` first, then
+  for `deployment_service_skipped`, which means no live Haystack connection exists.
 
 #### The `WS /v1/haystack/ws` wire
 
 `HaystackAcpServer` ([acp-server.ts](../../../backend/src/haystack/acp-server.ts)) implements the agent
-half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
+half of ACP over the socket's text frames, driving the Deepset service over SSE
 ([sse-parser.ts](../../../backend/src/haystack/sse-parser.ts)).
 
 - Auth uses the same bearer subprotocol the client attaches. The first validation runs in `open()`
@@ -420,7 +420,7 @@ half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
   result until a lookup succeeds or finds the session gone.
 - After auth, `open()` resolves the slug: `ENABLED_AGENTS` must allow it, the deployment agent and
   its connection must be live and on (`findUsableDeploymentAgent`), and `canUseOrgResource` must
-  find a member with access. Every refusal closes `4001 unknown pipeline`. The server then gets the
+  find a member with access. Every refusal closes `4001 unknown service`. The server then gets the
   connection's URL, workspace and key; an open socket keeps the key it opened with, and the next
   socket picks up a change.
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry

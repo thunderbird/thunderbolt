@@ -75,36 +75,36 @@ const rpcErrors = {
 } as const
 
 /**
- * HTTP statuses worth retrying for a cold/idling Deepset pipeline. Deepset
- * Cloud scales idle pipelines to zero replicas and, while a replica wakes,
+ * HTTP statuses worth retrying for a cold/idling Deepset service. Deepset
+ * Cloud scales idle services to zero replicas and, while a replica wakes,
  * answers with `503` and the body
- * `{"errors":["The pipeline '<name>' is temporarily unavailable. Try again
+ * `{"errors":["The service '<name>' is temporarily unavailable. Try again
  * in a few moments."]}` (verified against the live API). `502` is included
  * because the load balancer can briefly fail to route to a just-spawned
- * replica during the same wake. The legacy `591` from reference PR #531 was a
- * fiction — Deepset never sends it — so it is dropped here; retrying on status
- * alone masked genuine outages. Retry is additionally gated on the response
- * BODY (see {@link isTransientPipelineWake}) so a real 5xx fails fast.
+ * replica during the same wake. `591` is what the platform answers for a
+ * service that was stopped for being idle ("restarting after being idle").
+ * Retry is additionally gated on the response BODY (see
+ * {@link isTransientServiceWake}) so a real 5xx fails fast.
  */
-const retryablePipelineStatuses = new Set([502, 503])
+const retryableServiceStatuses = new Set([502, 503, 591])
 const maxRetryAttempts = 5
 const defaultRetryBaseDelayMs = 2_000
 /** Per-step backoff ceiling so a single wait never blows the total budget. */
 const maxRetryStepDelayMs = 16_000
 
 /**
- * Decide whether a non-OK Deepset response is a transient cold-pipeline wake
+ * Decide whether a non-OK Deepset response is a transient cold-service wake
  * (retry) versus a genuine error (fail fast). Gating on the body — not the
- * status alone — is the whole point of the fix: every wake carries the
- * "temporarily unavailable" marker, either as plain text or inside Deepset's
+ * status alone — is the whole point of the fix: every wake carries a
+ * "temporarily unavailable" or "restarting after being idle" marker, either as plain text or inside Deepset's
  * `{ errors: [...] }` envelope. Anything else (empty body, different message,
  * real outage) returns false and the caller throws immediately.
  */
-const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
-  if (!retryablePipelineStatuses.has(status)) {
+const isTransientServiceWake = (status: number, bodyText: string): boolean => {
+  if (!retryableServiceStatuses.has(status)) {
     return false
   }
-  return /temporarily unavailable/i.test(bodyText)
+  return /temporarily unavailable|restarting after being idle/i.test(bodyText)
 }
 
 /**
@@ -149,7 +149,7 @@ export type HaystackAcpDeps = {
   /** UUID generator override for deterministic session ids in tests. */
   generateSessionId?: () => string
   /**
-   * Base delay (ms) for the cold-pipeline retry backoff. Defaults to 2 s;
+   * Base delay (ms) for the cold-service retry backoff. Defaults to 2 s;
    * tests pin to 0 so the backoff doesn't add wall-clock seconds.
    */
   retryBaseDelayMs?: number
@@ -209,7 +209,7 @@ const jsonHeaders = (upstream: HaystackUpstream): Record<string, string> => ({
  * own short-lived AbortController so that `session/cancel` only interrupts
  * the in-flight turn and the session remains usable for the next prompt.
  *
- * Upstream wire (Deepset Cloud):
+ * Upstream wire (Haystack Enterprise):
  *  1. `POST {base}/api/v1/workspaces/{workspace}/deployments/{deploymentId}/search_sessions`
  *     empty body → returns `{ search_session_id }`.
  *     Bootstrapped lazily on the first `session/prompt`, reused thereafter
@@ -219,8 +219,8 @@ const jsonHeaders = (upstream: HaystackUpstream): Record<string, string> => ({
  *     `Accept: text/event-stream`. SSE response → translated into ACP
  *     `session/update` notifications.
  *
- * Both upstream calls go through {@link fetchWithPipelineRetry} which retries
- * a cold/idling pipeline — a `502`/`503` whose body carries Deepset's
+ * Both upstream calls go through {@link fetchWithServiceRetry} which retries
+ * a cold/idling service — a `502`/`503` whose body carries Deepset's
  * "temporarily unavailable" marker — with capped exponential backoff
  * (2 s → 4 s → 8 s → 16 s → 16 s, 5 attempts). Any other 5xx fails fast.
  */
@@ -391,7 +391,7 @@ export class HaystackAcpServer {
   }
 
   /**
-   * Record the user/pipeline-scoped session in the persistent map so
+   * Record the user/service-scoped session in the persistent map so
    * future `session/load` requests on a different WebSocket can resume this
    * session. Evicts the oldest entry once the soft cap is reached.
    */
@@ -451,7 +451,7 @@ export class HaystackAcpServer {
     try {
       const streamResponse = await this.openStream(ctx, params, userText, turnAbort.signal)
       if (!streamResponse.body) {
-        this.sendError(req.id, rpcErrors.internalError, 'haystack pipeline stream response has no body')
+        this.sendError(req.id, rpcErrors.internalError, 'haystack service stream response has no body')
         return
       }
 
@@ -501,7 +501,7 @@ export class HaystackAcpServer {
     }
     const resources = this.supportsFiles ? extractResources(params) : []
     const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(upstream, resource, signal)))
-    return this.fetchWithPipelineRetry(`${workspaceUrl}/deployments/${ctx.deploymentId}/chat-stream`, {
+    return this.fetchWithServiceRetry(`${workspaceUrl}/deployments/${ctx.deploymentId}/chat-stream`, {
       method: 'POST',
       headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
       body: JSON.stringify({
@@ -522,8 +522,8 @@ export class HaystackAcpServer {
   ): Promise<string> {
     const url = `${haystackWorkspaceUrl(upstream)}/temporary_files`
     // A FormData body is single-use, so build a fresh one per attempt — a cold-
-    // pipeline retry on a consumed multipart stream would otherwise upload nothing.
-    const response = await this.fetchWithPipelineRetry(url, () => {
+    // service retry on a consumed multipart stream would otherwise upload nothing.
+    const response = await this.fetchWithServiceRetry(url, () => {
       const form = new FormData()
       form.append('file', new Blob([resource.bytes], { type: resource.mimeType }), resource.filename)
       return {
@@ -545,7 +545,7 @@ export class HaystackAcpServer {
     signal: AbortSignal,
   ): Promise<string> {
     const url = `${haystackWorkspaceUrl(upstream)}/deployments/${ctx.deploymentId}/search_sessions`
-    const response = await this.fetchWithPipelineRetry(url, {
+    const response = await this.fetchWithServiceRetry(url, {
       method: 'POST',
       headers: jsonHeaders(upstream),
       body: '{}',
@@ -557,7 +557,7 @@ export class HaystackAcpServer {
   }
 
   /**
-   * Retry a fetch while a cold Deepset pipeline wakes from idle, then surface
+   * Retry a fetch while a cold Deepset service wakes from idle, then surface
    * a structured error on anything else.
    *
    * `init` may be a factory rather than a static object: a `FormData` (multipart)
@@ -567,12 +567,12 @@ export class HaystackAcpServer {
    * callers can keep passing a plain object since strings are freely re-sendable.
    *
    * The body is read exactly once per non-OK response because the retry
-   * decision depends on it (see {@link isTransientPipelineWake}) — status
+   * decision depends on it (see {@link isTransientServiceWake}) — status
    * alone is insufficient. Reading it to completion also drains and releases
    * the underlying socket, so a discarded retry response leaks nothing. When
    * we DON'T retry, the already-read text is reused in the thrown error.
    */
-  private async fetchWithPipelineRetry(url: string, init: RequestInit | (() => RequestInit)): Promise<Response> {
+  private async fetchWithServiceRetry(url: string, init: RequestInit | (() => RequestInit)): Promise<Response> {
     for (let attempt = 0; attempt < maxRetryAttempts; attempt++) {
       const requestInit = typeof init === 'function' ? init() : init
       const response = await this.fetchFn(url, requestInit)
@@ -581,7 +581,7 @@ export class HaystackAcpServer {
       }
       const bodyText = await response.text().catch(() => '')
       const isLastAttempt = attempt === maxRetryAttempts - 1
-      if (!isLastAttempt && isTransientPipelineWake(response.status, bodyText)) {
+      if (!isLastAttempt && isTransientServiceWake(response.status, bodyText)) {
         await this.abortableSleep(this.backoffDelayMs(attempt, response), requestInit.signal ?? null)
         continue
       }
@@ -589,7 +589,7 @@ export class HaystackAcpServer {
         `haystack upstream ${response.status} ${response.statusText}${bodyText ? `: ${bodyText.slice(0, 200)}` : ''}`,
       )
     }
-    throw new Error('haystack upstream: cold-pipeline retries exhausted')
+    throw new Error('haystack upstream: cold-service retries exhausted')
   }
 
   /**

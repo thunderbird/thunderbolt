@@ -25,9 +25,9 @@ export const OrgAddBackPanel = ({ page, removed }: { page: ResourcePageState; re
     <DetailPanel title={t`Add back ${name}`} onClose={page.close}>
       <p className="text-sm text-muted-foreground">
         {removed.provider === 'haystack' ? (
-          <Trans>Its pipelines return with it. The key is optional.</Trans>
+          <Trans>Its services return with it. The key is optional.</Trans>
         ) : (
-          <Trans>Its models and pipelines return with it. Enter a key to use.</Trans>
+          <Trans>Its models and services return with it. Enter a key to use.</Trans>
         )}
       </p>
       <div className="flex flex-col gap-2">

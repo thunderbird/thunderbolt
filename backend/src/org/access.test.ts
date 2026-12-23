@@ -169,15 +169,15 @@ describe('org resource access', () => {
       origin: 'deployment',
     })
     await db.insert(orgAgent).values({
-      id: 'pipeline-agent',
+      id: 'service-agent',
       orgId,
-      name: 'Pipeline',
+      name: 'Service',
       providerConnectionId: 'haystack',
       origin: 'deployment',
-      deploymentKey: 'pipeline-1',
+      deploymentKey: 'service-1',
     })
     const member = await seedMember()
-    expect(await canUse(member.userId, 'agent', 'pipeline-agent')).toBe(true)
+    expect(await canUse(member.userId, 'agent', 'service-agent')).toBe(true)
     expect(await canUse(member.userId, 'agent', 'missing-agent')).toBe(false)
   })
 

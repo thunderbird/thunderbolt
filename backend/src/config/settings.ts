@@ -445,7 +445,7 @@ const settingsSchema = z
     // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Surfaced
     // to the UI via GET /config as `branding`; see docs/self-hosting/configuration.md#branding.
     branding: brandingField,
-    // Haystack: imported once at startup into the Haystack deployment connection and its pipeline agents,
+    // Haystack: imported once at startup into the Haystack deployment connection and its service agents,
     // managed under Admin → Connections after.
     /** Imported once at startup as the Haystack deployment connection's URL; setting it imports the connection. */
     haystackBaseUrl: z.string().default(''),
@@ -454,11 +454,11 @@ const settingsSchema = z
     /** Deepset workspace slug, imported once at startup into the connection's config. */
     haystackWorkspace: z.string().default(''),
     /**
-     * JSON array of pipeline descriptors: [{id, name, deploymentId, description?, icon?}]. `id` is
+     * JSON array of service descriptors: [{id, name, deploymentId, description?, icon?}]. `id` is
      * the public slug; `deploymentId` is the Haystack Enterprise service (deployment) id. Each entry is
      * imported once at startup as a deployment org agent keyed by `id`; one added later is imported on the next start.
      */
-    haystackPipelines: z.string().default(''),
+    haystackServices: z.string().default(''),
 
     // Hosted agent settings (see `@/hosted-agent/routes`). Name, description, icon and anonymous discovery
     // feed `GET /agents` (see `@/hosted-agent/provider`).
@@ -812,7 +812,7 @@ const parseSettings = (): Settings => {
     haystackBaseUrl: process.env.HAYSTACK_BASE_URL || '',
     haystackApiKey: process.env.HAYSTACK_API_KEY || '',
     haystackWorkspace: process.env.HAYSTACK_WORKSPACE || '',
-    haystackPipelines: process.env.HAYSTACK_PIPELINES || '',
+    haystackServices: process.env.HAYSTACK_SERVICES || '',
     agentEnabled: process.env.AGENT_ENABLED === 'true',
     agentModel: process.env.AGENT_MODEL || '',
     agentMaxSteps: process.env.AGENT_MAX_STEPS || undefined,

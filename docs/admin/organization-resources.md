@@ -62,8 +62,8 @@ The provider keys in your server's environment (`ANTHROPIC_API_KEY`, `TINFOIL_AP
 tooltip on each says "Provided by your deployment". They are imported once, at the first start that sees them, and from
 then on the environment variable is no longer read. Change their key or URL here, turn them off, or
 remove them: a removed one is never imported again, and **New Connection** → **Add back** restores it
-with its models once you enter a key. The Haystack connection also has a **Pipelines** section, which turns each
-Haystack pipeline agent on or off. See
+with its models once you enter a key. The Haystack connection also has a **Services** section, which turns each
+Haystack service agent on or off. See
 [Configuration](../self-hosting/configuration.md#models-and-inference).
 
 ## Models

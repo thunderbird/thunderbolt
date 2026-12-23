@@ -118,9 +118,9 @@ describe('listMemberAgents', () => {
       origin: 'deployment',
     })
     await db.insert(orgAgent).values({
-      id: 'pipeline',
+      id: 'service',
       orgId,
-      name: 'Pipeline',
+      name: 'Service',
       providerConnectionId: 'haystack-connection',
       origin: 'deployment',
       deploymentKey: 'research',
@@ -128,21 +128,21 @@ describe('listMemberAgents', () => {
     const groups = await loadMemberGroups({ adapter, database: db }, member.userId)
     expect(await listMemberAgents(db, groups!, request)).toMatchObject([
       {
-        id: 'pipeline',
-        url: 'wss://app.example.test/v1/haystack/ws?pipeline=research',
+        id: 'service',
+        url: 'wss://app.example.test/v1/haystack/ws?service=research',
         type: 'managed-acp',
         origin: 'deployment',
       },
     ])
 
-    await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'pipeline'))
+    await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'service'))
     expect(await agentIdsOf(member.userId)).toEqual([])
-    await db.update(orgAgent).set({ enabled: true, deletedAt: new Date() }).where(eq(orgAgent.id, 'pipeline'))
+    await db.update(orgAgent).set({ enabled: true, deletedAt: new Date() }).where(eq(orgAgent.id, 'service'))
     expect(await agentIdsOf(member.userId)).toEqual([])
   })
 
-  describe('an imported pipeline', () => {
-    const seedPipeline = async () => {
+  describe('an imported service', () => {
+    const seedService = async () => {
       const connectionId = await seedDeploymentConnection(db, { provider: 'haystack' })
       await seedDeploymentAgent(db, { slug: 'hr-docs', connectionId })
     }
@@ -161,7 +161,7 @@ describe('listMemberAgents', () => {
     const everywhere = { member: ['hr-docs'], memberAccess: ['hr-docs'], openAccess: ['hr-docs'] }
 
     it('is listed for every member with no grant, as a managed agent', async () => {
-      await seedPipeline()
+      await seedService()
       const first = await seedMember()
       const second = await seedMember()
       expect(await agentIdsOf(first.userId)).toEqual(['hr-docs'])
@@ -169,7 +169,7 @@ describe('listMemberAgents', () => {
     })
 
     it('is listed nowhere while its connection is off or removed', async () => {
-      await seedPipeline()
+      await seedService()
       const member = await seedMember()
       expect(await listedEverywhere(member.userId)).toEqual(everywhere)
       await db.update(orgProviderConnection).set({ enabled: false })
@@ -179,7 +179,7 @@ describe('listMemberAgents', () => {
     })
 
     it('is listed nowhere while ENABLED_AGENTS leaves it out', async () => {
-      await seedPipeline()
+      await seedService()
       const member = await seedMember()
       const saved = process.env.ENABLED_AGENTS
       process.env.ENABLED_AGENTS = 'another-agent'

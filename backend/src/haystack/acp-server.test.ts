@@ -12,7 +12,7 @@
  *
  * Coverage focus:
  *  - 2-step Deepset flow (POST /search_sessions, then POST /chat-stream).
- *  - Cold-pipeline retry: a 503 whose body carries Deepset's "temporarily
+ *  - Cold-service retry: a 503 whose body carries Deepset's "temporarily
  *    unavailable" marker is retried; any other 5xx fails fast.
  *  - SSE delta translation into `session/update` notifications.
  *  - Authorization header propagation.
@@ -301,9 +301,12 @@ describe('HaystackAcpServer', () => {
     })
   })
 
-  it('retries a transient 503 (cold pipeline) on chat-stream until it warms up', async () => {
-    // Ground truth: Deepset answers a waking pipeline with 503 + body
-    // `{"errors":["The pipeline '<name>' is temporarily unavailable. ..."]}`.
+  it.each([
+    [503, "The service 'rag' is temporarily unavailable. Try again in a few moments."],
+    [591, 'The deployment is restarting after being idle. Please retry in a few moments.'],
+  ])('retries a transient %i (cold service) on chat-stream until it warms up', async (status, message) => {
+    // Ground truth: Deepset answers a waking service with 503 + body
+    // `{"errors":["The service '<name>' is temporarily unavailable. ..."]}`.
     // The retry is gated on that body marker, not the bare status.
     let chatAttempts = 0
     const upstream: Upstream = (input) => {
@@ -313,12 +316,7 @@ describe('HaystackAcpServer', () => {
       }
       chatAttempts += 1
       if (chatAttempts < 3) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({ errors: ["The pipeline 'rag' is temporarily unavailable. Try again in a few moments."] }),
-            { status: 503 },
-          ),
-        )
+        return Promise.resolve(new Response(JSON.stringify({ errors: [message] }), { status }))
       }
       return Promise.resolve(sseResponse([{ type: 'delta', delta: { text: 'warmed' } }, '[DONE]']))
     }
@@ -341,7 +339,7 @@ describe('HaystackAcpServer', () => {
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
-  it('fails fast on a non-transient 5xx (no cold-pipeline marker, no retry)', async () => {
+  it('fails fast on a non-transient 5xx (no cold-service marker, no retry)', async () => {
     // A genuine outage: 503 without the "temporarily unavailable" marker must
     // throw on the first response rather than triggering a retry storm.
     let chatAttempts = 0
@@ -373,9 +371,9 @@ describe('HaystackAcpServer', () => {
     expect(reply.error.message).toContain('upstream connect error')
   })
 
-  it('retries a transient 503 (cold pipeline) on the search_sessions bootstrap', async () => {
-    // The search_sessions call routes through fetchWithPipelineRetry too, so a
-    // cold pipeline on bootstrap must wake-and-retry the same way.
+  it('retries a transient 503 (cold service) on the search_sessions bootstrap', async () => {
+    // The search_sessions call routes through fetchWithServiceRetry too, so a
+    // cold service on bootstrap must wake-and-retry the same way.
     let searchAttempts = 0
     const upstream: Upstream = (input) => {
       const url = input.toString()
@@ -383,7 +381,7 @@ describe('HaystackAcpServer', () => {
         searchAttempts += 1
         if (searchAttempts < 2) {
           return Promise.resolve(
-            new Response('The pipeline is temporarily unavailable. Try again in a few moments.', { status: 503 }),
+            new Response('The service is temporarily unavailable. Try again in a few moments.', { status: 503 }),
           )
         }
         return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-warm' }))
@@ -815,7 +813,7 @@ describe('HaystackAcpServer', () => {
     })
   })
 
-  it('advertises embeddedContext on initialize when the pipeline supports files', async () => {
+  it('advertises embeddedContext on initialize when the service supports files', async () => {
     const { server, sent } = buildServer({
       upstream: () => Promise.resolve(sseResponse(['[DONE]'])),
       supportsFiles: true,
@@ -890,7 +888,7 @@ describe('HaystackAcpServer', () => {
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
-  it('rebuilds FormData on a cold-pipeline retry so the upload resends real bytes', async () => {
+  it('rebuilds FormData on a cold-service retry so the upload resends real bytes', async () => {
     // A FormData stream is single-use: reusing one init across retries would
     // resend an empty body. The upload must build a fresh FormData per attempt.
     const uploadBodies: FormData[] = []
@@ -902,7 +900,7 @@ describe('HaystackAcpServer', () => {
         expect(init?.body).toBeInstanceOf(FormData)
         uploadBodies.push(init?.body as FormData)
         if (uploadAttempts === 1) {
-          return new Response('The pipeline is temporarily unavailable. Try again in a few moments.', { status: 503 })
+          return new Response('The service is temporarily unavailable. Try again in a few moments.', { status: 503 })
         }
         return jsonResponse(200, { file_id: 'tmp-file-1' })
       }

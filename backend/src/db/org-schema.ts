@@ -213,7 +213,7 @@ export const orgSkill = pgTable(
 )
 
 /**
- * An ACP agent the org registers (`origin = 'admin'`, needs a group grant), or a Haystack pipeline
+ * An ACP agent the org registers (`origin = 'admin'`, needs a group grant), or a Haystack service
  * agent the deployment ships (`origin = 'deployment'`, open to every member with access). Haystack rows have no
  * `url`: it is built per request from the connection.
  */

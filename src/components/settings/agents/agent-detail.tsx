@@ -256,7 +256,7 @@ const BuiltInBody = () => {
   )
 }
 
-/** Who manages a read-only agent. An admin can switch a deployment pipeline off, so it isn't "always available". */
+/** Who manages a read-only agent. An admin can switch a deployment service off, so it isn't "always available". */
 const ManagedByLine = ({ agent }: { agent: Agent }) => {
   if (isAdminOrgAgent(agent)) {
     return <Trans>Managed by your organization</Trans>

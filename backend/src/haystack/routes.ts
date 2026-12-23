@@ -64,7 +64,7 @@ export type CreateHaystackRoutesOptions = {
 /**
  * Mount the Haystack ACP adapter routes.
  *
- *  - Exposes `WS /v1/haystack/ws?pipeline={id}`, by the pipeline's public slug, for the ACP wire. Pipelines are the deployment org
+ *  - Exposes `WS /v1/haystack/ws?service={id}`, by the service's public slug, for the ACP wire. Services are the deployment org
  *    agents imported at startup, which members get through `GET /v1/org/resources`, not agent discovery.
  *  - Exposes `GET /v1/haystack/files/:fileId`, on the stored Haystack connection.
  *
@@ -91,9 +91,9 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
    * The imported agent behind a public slug and the Haystack connection it runs on, or null. `ENABLED_AGENTS`
    * filters it, the admin's switches on the agent and its connection gate it, and the user needs access: anonymous
    * users were refused here before, and the identity plugin refuses any session without access. Every refusal reads
-   * as an unknown pipeline, to keep the error surface tight.
+   * as an unknown service, to keep the error surface tight.
    */
-  const resolvePipeline = async (userId: string, slug: string) => {
+  const resolveService = async (userId: string, slug: string) => {
     const agent = isAgentAllowed(settings, slug) ? await findUsableDeploymentAgent(database, slug) : null
     if (!agent) {
       return null
@@ -107,30 +107,30 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
   }
 
   /**
-   * The pipeline's Haystack connection, resolved again before each turn, so an admin turning off the pipeline or its
+   * The service's Haystack connection, resolved again before each turn, so an admin turning off the service or its
    * connection, changing the connection, or taking the user's access away reaches a socket already open.
    */
-  const loadPipelineUpstream = async (userId: string, slug: string): Promise<HaystackUpstream> => {
-    const resolved = await resolvePipeline(userId, slug)
+  const loadServiceUpstream = async (userId: string, slug: string): Promise<HaystackUpstream> => {
+    const resolved = await resolveService(userId, slug)
     if (!resolved) {
-      throw new Error('This pipeline is off or no longer available')
+      throw new Error('This service is off or no longer available')
     }
     const { connection } = resolved
     return { baseUrl: connection.url, workspace: connection.workspace, apiKey: connection.key }
   }
 
-  /** `resolvePipeline`, or `'unavailable'` when a lookup throws, logged by its error's class and the slug only. */
-  const lookUpPipeline = async (userId: string, slug: string) => {
+  /** `resolveService`, or `'unavailable'` when a lookup throws, logged by its error's class and the slug only. */
+  const lookUpService = async (userId: string, slug: string) => {
     try {
-      return await resolvePipeline(userId, slug)
+      return await resolveService(userId, slug)
     } catch (error) {
       log.error(
         {
-          event: 'haystack_pipeline_lookup_failed',
+          event: 'haystack_service_lookup_failed',
           errorName: error instanceof Error ? error.name : 'UnknownError',
-          pipelineSlug: slug,
+          serviceSlug: slug,
         },
-        'haystack pipeline lookup failed',
+        'haystack service lookup failed',
       )
       return 'unavailable' as const
     }
@@ -253,20 +253,20 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         }
 
         const url = new URL(data.request?.url ?? 'http://localhost/haystack/ws')
-        const pipelineSlug = url.searchParams.get('pipeline')
-        if (!pipelineSlug) {
-          refuse(ws, state, wsCloseUnauthorized, 'missing pipeline parameter')
+        const serviceSlug = url.searchParams.get('service')
+        if (!serviceSlug) {
+          refuse(ws, state, wsCloseUnauthorized, 'missing service parameter')
           return
         }
 
         // Fails closed: a lookup that throws refuses the socket rather than leave it open with no server.
-        const resolved = await lookUpPipeline(user.id, pipelineSlug)
+        const resolved = await lookUpService(user.id, serviceSlug)
         if (resolved === 'unavailable') {
           refuse(ws, state, wsCloseAuthUnavailable, 'unavailable')
           return
         }
         if (!resolved) {
-          refuse(ws, state, wsCloseUnauthorized, 'unknown pipeline')
+          refuse(ws, state, wsCloseUnauthorized, 'unknown service')
           return
         }
         const { agent } = resolved
@@ -286,14 +286,14 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
           },
           deploymentId: descriptor.deploymentId,
           supportsFiles: descriptor.supportedContent.files,
-          loadUpstream: () => loadPipelineUpstream(user.id, pipelineSlug),
+          loadUpstream: () => loadServiceUpstream(user.id, serviceSlug),
           deps,
         })
         if (!(await state.guard.check()) || state.closing) {
           return
         }
         state.server = server
-        log.debug({ pipelineSlug, deploymentId: descriptor.deploymentId, userId: user.id }, 'haystack ws opened')
+        log.debug({ serviceSlug, deploymentId: descriptor.deploymentId, userId: user.id }, 'haystack ws opened')
         const queued = state.pending
         state.pending = []
         state.pendingBytes = 0

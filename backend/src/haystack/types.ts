@@ -5,9 +5,9 @@
 import { z } from 'zod'
 
 /**
- * Haystack pipeline descriptor as configured via the `HAYSTACK_PIPELINES`
+ * Haystack service descriptor as configured via the `HAYSTACK_SERVICES`
  * environment variable. The variable is a JSON array of these objects. Each
- * pipeline becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
+ * service becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
  *
  * Each entry points at a Haystack Enterprise service (deployment), reached through
  * `/deployments/${deploymentId}/chat-stream`.
@@ -32,7 +32,7 @@ const supportedContentSchema = z
   })
   .default({ text: true, files: false })
 
-export const haystackPipelineDescriptorSchema = z.object({
+export const haystackServiceDescriptorSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   deploymentId: z.string().min(1),
@@ -41,19 +41,19 @@ export const haystackPipelineDescriptorSchema = z.object({
   supportedContent: supportedContentSchema,
 })
 
-export type HaystackPipelineDescriptor = z.infer<typeof haystackPipelineDescriptorSchema>
+export type HaystackServiceDescriptor = z.infer<typeof haystackServiceDescriptorSchema>
 
-export const haystackPipelinesEnvSchema = z.array(haystackPipelineDescriptorSchema)
+export const haystackServicesEnvSchema = z.array(haystackServiceDescriptorSchema)
 
 /**
  * SSE event types emitted by Deepset's `/chat-stream` endpoint. Mirrors the
- * shape exercised by Deepset Cloud production traffic and the upstream
+ * shape exercised by Haystack Enterprise production traffic and the upstream
  * reference client (PR #531 `backend/src/haystack/client.ts:parseSSE`):
  *
  *  - `{ type: "delta", delta: { text: string } }`  — partial answer chunk.
  *  - `{ type: "result", result: <DeepsetResultPayload> }` — final answers +
  *    documents with `_references` to source documents.
- *  - `{ type: "error", message: string }` — upstream surface error.
+ *  - `{ type: "error", error: string }` — upstream surface error.
  *  - `data: [DONE]` — sentinel line terminating the stream (no JSON object).
  *
  * The normalized event surface we propagate to the ACP server collapses these

@@ -567,7 +567,7 @@ describe('agents DAL', () => {
           name: 'RAG Chat',
           type: 'managed-acp',
           transport: 'websocket',
-          url: 'wss://thunderbolt.example/v1/haystack/ws?pipeline=rag',
+          url: 'wss://thunderbolt.example/v1/haystack/ws?service=rag',
           description: 'Retrieval-augmented chat',
           icon: null,
           isSystem: 1,

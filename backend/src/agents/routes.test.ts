@@ -38,7 +38,7 @@ const haystackDescriptor: RemoteAgentDescriptor = {
   name: 'RAG Chat',
   type: 'managed-acp',
   transport: 'websocket',
-  url: 'wss://example.test/v1/haystack/ws?pipeline=rag',
+  url: 'wss://example.test/v1/haystack/ws?service=rag',
   description: 'Retrieval-augmented chat',
   icon: null,
   isSystem: 1,

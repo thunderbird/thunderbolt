@@ -151,7 +151,7 @@ const messageText = (message: ThunderboltUIMessage): string =>
  * An ACP agent is itself a harness (it does its own file reading/parsing), so
  * the right default is native bytes: when the agent advertises `embeddedContext`
  * each attachment is hydrated from IndexedDB and sent as an embedded `resource`
- * block (base64) — the backend forwards these to the pipeline via
+ * block (base64) — the backend forwards these to the service via
  * `temporary_files`.
  *
  * Without `embeddedContext` (the ACP baseline — only `Text`/`ResourceLink` are

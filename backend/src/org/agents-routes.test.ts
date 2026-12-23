@@ -379,10 +379,10 @@ describe('/v1/admin/org-agents', () => {
     await harness.db.insert(orgAgent).values({
       id: 'haystack-agent',
       orgId,
-      name: 'Pipeline',
-      url: 'wss://pipeline.test',
+      name: 'Service',
+      url: 'wss://service.test',
       origin: 'deployment',
-      deploymentKey: 'pipeline',
+      deploymentKey: 'service',
     })
     for (const [method, path, body] of [
       ['GET', '/haystack-agent'],
@@ -437,10 +437,10 @@ describe('/v1/admin/org-agents', () => {
       await harness.db.insert(orgAgent).values({
         id: 'haystack-agent',
         orgId,
-        name: 'Pipeline',
-        url: 'wss://pipeline.test',
+        name: 'Service',
+        url: 'wss://service.test',
         origin: 'deployment',
-        deploymentKey: 'pipeline',
+        deploymentKey: 'service',
       })
       return created
     }
@@ -504,7 +504,7 @@ describe('/v1/admin/org-agents', () => {
       expect(response.status).toBe(200)
       const { items } = (await response.json()) as { items: MemberOrgAgentAccess[] }
       expect(items).toEqual([
-        { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
+        { agent: { id: 'haystack-agent', name: 'Service', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
         {
           agent: { id: granted.id, name: 'Granted', origin: 'admin' },
           sources: expect.arrayContaining([
@@ -524,7 +524,7 @@ describe('/v1/admin/org-agents', () => {
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({
         items: [
-          { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
+          { agent: { id: 'haystack-agent', name: 'Service', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
         ],
       })
     })

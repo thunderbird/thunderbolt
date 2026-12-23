@@ -7,7 +7,7 @@ import type { MemberOrgMcpServer } from './org-connections'
 import type { OrgPolicyValues } from './org-policies'
 import type { MemberOrgSkill } from './org-skills'
 
-/** Who made an org resource: an admin, or an import of what the deployment ships (its env keys, Haystack pipelines, catalog). */
+/** Who made an org resource: an admin, or an import of what the deployment ships (its env keys, Haystack services, catalog). */
 export const orgResourceOrigins = ['admin', 'deployment'] as const
 
 export type OrgResourceOrigin = (typeof orgResourceOrigins)[number]

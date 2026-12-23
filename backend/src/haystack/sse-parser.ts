@@ -35,7 +35,7 @@ export class HaystackSseParseError extends Error {
  * The Deepset envelopes we observe in production:
  *  - `{ type: "delta", delta: { text: string } }`
  *  - `{ type: "result", result: { answers, documents } }`
- *  - `{ type: "error", message: string }`
+ *  - `{ type: "error", error: string }`
  *
  * Any malformed `result` payload throws — that's a real upstream contract
  * break worth surfacing loudly.
@@ -62,7 +62,7 @@ const translateDeepsetEnvelope = (
     return { type: 'result', result: parsed.data }
   }
   if (type === 'error') {
-    const message = typeof raw.message === 'string' ? raw.message : 'unknown upstream error'
+    const message = typeof raw.error === 'string' ? raw.error : 'unknown upstream error'
     return { type: 'error', error: message }
   }
   // Forward-compatible: ignore envelope shapes we don't recognize.
@@ -70,7 +70,7 @@ const translateDeepsetEnvelope = (
 }
 
 /**
- * Streaming SSE parser for Deepset Cloud's `/chat-stream` endpoint.
+ * Streaming SSE parser for Haystack Enterprise's `/chat-stream` endpoint.
  *
  * Contract: standard `data: <json>\n\n` framing. Comments (`:` prefix),
  * keep-alives (blank lines), and `event:`/`id:`/`retry:` fields are accepted

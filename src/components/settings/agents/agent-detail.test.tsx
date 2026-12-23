@@ -68,7 +68,7 @@ describe('AgentDetail — system agents', () => {
     expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
   })
 
-  it('says a pipeline the deployment serves is managed by the deployment, never that it is always available', () => {
+  it('says a service the deployment serves is managed by the deployment, never that it is always available', () => {
     renderDetail(
       customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', orgOrigin: 'deployment', type: 'managed-acp' }),
     )

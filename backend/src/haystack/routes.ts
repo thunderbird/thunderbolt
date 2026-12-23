@@ -271,6 +271,12 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         }
         const { agent } = resolved
         const descriptor = agent.config
+        // A row imported before services have no `deploymentId`; say so rather than call `/deployments/undefined`.
+        if (!descriptor.deploymentId) {
+          log.error({ serviceSlug }, 'haystack service has no deploymentId; update its configuration')
+          refuse(ws, state, wsCloseUnauthorized, 'service is not configured with a deploymentId')
+          return
+        }
 
         // The client closed, or overflowed the queue, while the bearer check ran.
         if (state.closing) {

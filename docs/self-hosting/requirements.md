@@ -129,11 +129,11 @@ Plan outbound access from your server for the web app and desktop/mobile users w
 
 Pick one before you install, because the choice decides which environment variables you set.
 
-| Option                 | Notes                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------- |
+| Option                 | Notes                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
 | Bundled Keycloak       | Ships with a `thunderbolt` realm (self-registration off) and a demo user. Rotate every default first |
-| Your own OIDC provider | Needs an issuer URL, client ID and client secret                             |
-| Your own SAML provider | Needs an entry point, entity ID, issuer and signing certificate              |
+| Your own OIDC provider | Needs an issuer URL, client ID and client secret                                                     |
+| Your own SAML provider | Needs an entry point, entity ID, issuer and signing certificate                                      |
 
 The published web app image is built for single sign-on, which makes it the supported path for a self-hosted deployment. Emailed-code sign-in is a build-time choice rather than a setting, so using it means building the web app image yourself.
 

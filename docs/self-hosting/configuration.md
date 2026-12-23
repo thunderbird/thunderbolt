@@ -412,7 +412,7 @@ Services reach users through their organization's resources, not through agent d
 HAYSTACK_SERVICES='[{"id":"rag-chat","name":"RAG Chat","deploymentId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'
 ```
 
-A service that should accept file attachments needs `"supportedContent": {"text": true, "files": true}`. Without it attachments never reach the service.
+A service that should accept file attachments needs `"supportedContent": {"text": true, "files": true}`. Without it attachments never reach the service. Attachments are uploaded as temporary files and passed to the service with each question.
 
 ## Branding
 

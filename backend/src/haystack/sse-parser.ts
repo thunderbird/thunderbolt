@@ -62,7 +62,12 @@ const translateDeepsetEnvelope = (
     return { type: 'result', result: parsed.data }
   }
   if (type === 'error') {
-    const message = typeof raw.error === 'string' ? raw.error : 'unknown upstream error'
+    const message =
+      typeof raw.error === 'string'
+        ? raw.error
+        : typeof raw.message === 'string'
+          ? raw.message
+          : 'unknown upstream error'
     const errorCategory = typeof raw.error_category === 'string' ? raw.error_category : undefined
     return { type: 'error', error: message, errorCategory }
   }

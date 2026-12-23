@@ -163,4 +163,6 @@ export type HaystackSessionContext = {
    * turn never poisons subsequent turns on the same session.
    */
   currentTurnAbort: AbortController | null
+  /** Chunks sent to the client in the current attempt; a turn that already sent some can't be retried without duplicating them. */
+  emittedChunks: number
 }

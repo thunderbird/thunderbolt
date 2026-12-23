@@ -374,6 +374,45 @@ describe('HaystackAcpServer', () => {
     expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([text])
   })
 
+  it('does not send the turn again when cold_start_failed arrives after part of the answer', async () => {
+    let chatAttempts = 0
+    const upstream: Upstream = (input) => {
+      if (input.toString().endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-cold' }))
+      }
+      chatAttempts += 1
+      return Promise.resolve(
+        sseResponse([
+          { type: 'delta', delta: { text: 'partial' } },
+          { type: 'error', error: 'did not start', error_category: 'cold_start_failed' },
+        ]),
+      )
+    }
+    const { server, sent } = buildServer({ upstream, sessionIds: ['ses-partial'] })
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-partial', prompt: [{ type: 'text', text: 'hi' }] },
+      }),
+    )
+
+    expect(chatAttempts).toBe(1)
+    expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([
+      'partial',
+      '[haystack error] did not start',
+    ])
+  })
+
+  it('refuses to build a server without a deploymentId', () => {
+    expect(() => buildServer({ upstream: async () => sseResponse(['[DONE]']), deploymentId: '' })).toThrow(
+      'no deploymentId',
+    )
+  })
+
   it('fails fast on a non-transient 5xx (no cold-service marker, no retry)', async () => {
     // A genuine outage: 503 without the "temporarily unavailable" marker must
     // throw on the first response rather than triggering a retry storm.

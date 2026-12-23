@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { Paperclip, Plug, Plus } from 'lucide-react'
+import { FolderOpen, Paperclip, Plug, Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { ResponsiveActionMenu, type ResponsiveActionMenuAction } from '@/components/ui/responsive-action-menu'
@@ -11,6 +11,8 @@ import { ResponsiveActionMenu, type ResponsiveActionMenuAction } from '@/compone
 type ChatAddMenuProps = {
   /** Omitted when the selected agent takes no attachments, which hides the action. */
   onUploadFile?: () => void
+  /** Omitted when local directory sharing is unavailable. */
+  onShareFolder?: () => void
   /** Omitted when the Connections route is unreachable (minimal mode), which hides the action. */
   onOpenConnections?: () => void
 }
@@ -21,7 +23,7 @@ type ChatAddMenuProps = {
  * Each action is present only when its handler is given, mirroring `onUploadFile`, so the props
  * stay the single source of what the menu offers. With no actions it renders nothing.
  */
-export const ChatAddMenu = ({ onUploadFile, onOpenConnections }: ChatAddMenuProps) => {
+export const ChatAddMenu = ({ onUploadFile, onShareFolder, onOpenConnections }: ChatAddMenuProps) => {
   const { t } = useLingui()
   const [open, setOpen] = useState(false)
 
@@ -43,7 +45,16 @@ export const ChatAddMenu = ({ onUploadFile, onOpenConnections }: ChatAddMenuProp
         },
       ]
     : []
-  const actions = [...uploadAction, ...connectionsAction]
+  const folderAction: ResponsiveActionMenuAction[] = onShareFolder
+    ? [
+        {
+          label: t`Share local folder`,
+          icon: <FolderOpen className="size-[var(--icon-size-sm)] text-muted-foreground" />,
+          onSelect: onShareFolder,
+        },
+      ]
+    : []
+  const actions = [...uploadAction, ...folderAction, ...connectionsAction]
 
   if (actions.length === 0) {
     return null

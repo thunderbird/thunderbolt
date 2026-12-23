@@ -68,6 +68,8 @@ import {
 } from 'react'
 import { useLocation as useLocation_default, useNavigate as useNavigate_default } from 'react-router'
 import { ChatAddMenu } from './chat-add-menu'
+import { useLocalFileShareState } from '@/local-files/use-local-file-share-state'
+import { LocalFolderChip } from '@/local-files/folder-chip'
 import { ChatSkillsBar } from './chat-skills-bar'
 import { ContextOverflowModal } from '../context-overflow-modal'
 import { ContextUsageIndicator, useCompactionSummaryState } from '../context-usage'
@@ -389,6 +391,10 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const compacting = compactionStatus === 'compacting'
     const isBusy = isActive || compacting
     const builtIn = isBuiltInAgent(selectedAgent)
+    const localFolder = useLocalFileShareState(
+      chatThreadId,
+      builtIn && !minimalMode && selectedModel.toolUsage !== 0 && !isBusy,
+    )
     const acpSession = useAcpSessionStore((state) =>
       state.sessions.get(sessionConfigKey(selectedAgent.id, chatThreadId)),
     )
@@ -928,6 +934,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       <>
         <ChatAddMenu
           onUploadFile={acceptsAttachments ? () => fileInputRef.current?.click() : undefined}
+          onShareFolder={localFolder.canChoose ? () => void localFolder.choose() : undefined}
           onOpenConnections={minimalMode ? undefined : () => navigate('/settings/connections')}
         />
         {isConnecting ? (
@@ -1122,6 +1129,11 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
               </div>
             )}
             <AnimatePresence initial={false}>
+              {localFolder.error && (
+                <ComposerAlert key="folder-share-error" onDismiss={localFolder.clearError}>
+                  {localFolder.error}
+                </ComposerAlert>
+              )}
               {attachError && (
                 <ComposerAlert key="attach-error" onDismiss={() => setAttachError(null)}>
                   {attachError}
@@ -1172,8 +1184,16 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           <PromptInput
             ref={formRef}
             headerSlot={
-              attachments.length > 0 || quotes.length > 0 ? (
+              attachments.length > 0 || quotes.length > 0 || localFolder.grant ? (
                 <div className="flex flex-col gap-2 pb-2">
+                  {localFolder.grant && (
+                    <LocalFolderChip
+                      key={localFolder.grant.generation}
+                      root={localFolder.grant.root}
+                      onChangeFolder={localFolder.canChoose ? () => void localFolder.choose() : undefined}
+                      onRemove={() => void localFolder.revoke()}
+                    />
+                  )}
                   {quotes.length > 0 && (
                     <div className="flex flex-col gap-1.5">
                       {quotes.map((quote) => (

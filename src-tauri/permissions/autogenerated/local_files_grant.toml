@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-files-grant"
+description = "Enables the local_files_grant command without any pre-configured scope."
+commands.allow = ["local_files_grant"]
+
+[[permission]]
+identifier = "deny-local-files-grant"
+description = "Denies the local_files_grant command without any pre-configured scope."
+commands.deny = ["local_files_grant"]

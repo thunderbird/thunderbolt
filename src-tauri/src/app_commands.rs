@@ -21,6 +21,9 @@ pub const APP_COMMANDS: &[&str] = &[
     "noca_connect_installed",
     "noca_disconnect",
     "noca_request",
+    "local_files_grant",
+    "local_files_revoke",
+    "local_files_request",
     "retry_webview_after_crash",
 ];
 

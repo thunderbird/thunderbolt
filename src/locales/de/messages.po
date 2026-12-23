@@ -1997,6 +1997,10 @@ msgstr ""
 msgid "Celsius"
 msgstr "Celsius"
 
+#: src/local-files/folder-chip.tsx
+msgid "Change folder"
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Change Language?"
 msgstr "Sprache ändern?"
@@ -2172,6 +2176,10 @@ msgstr "Wird geprüft…"
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Choose a connection"
+msgstr ""
+
+#: src/local-files/use-local-file-share-state.ts
+msgid "Choose a folder to share with this chat."
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
@@ -3230,6 +3238,10 @@ msgstr ""
 msgid "Could not check whether a removed device still holds your account key. Reload to try again."
 msgstr ""
 
+#: src/local-files/use-local-file-share-state.ts
+msgid "Could not close folder access. Quit Thunderbolt to end the session."
+msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Could not compact context. Please try again."
 msgstr ""
@@ -3411,6 +3423,10 @@ msgstr ""
 
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save your preference. Please try again."
+msgstr ""
+
+#: src/local-files/use-local-file-share-state.ts
+msgid "Could not share the folder. Choose an existing folder inside your home folder and check Thunderbolt’s permissions."
 msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
@@ -6307,6 +6323,26 @@ msgstr ""
 msgid "Local computer use (experimental)"
 msgstr ""
 
+#: src/local-files/tools.ts
+msgid "Local files: create folder {target}. Existing folders will not be changed."
+msgstr ""
+
+#: src/local-files/tools.ts
+msgid "Local files: create text file {target}. Existing files will not be overwritten."
+msgstr ""
+
+#: src/local-files/tools.ts
+msgid "Local files: list {target}. File names may be sent to your selected AI model and stored in this chat."
+msgstr ""
+
+#: src/local-files/tools.ts
+msgid "Local files: overwrite existing text file {target}. This replaces its current contents. The operation will stop if the file changed since it was read."
+msgstr ""
+
+#: src/local-files/tools.ts
+msgid "Local files: read {target}. File contents may be sent to your selected AI model and stored in this chat."
+msgstr ""
+
 #: src/settings/models/connection-test-section.tsx
 msgid "Local models can take a few minutes to load the first time."
 msgstr ""
@@ -9038,6 +9074,10 @@ msgstr ""
 #~ msgid "Revoke invitation to {email}"
 #~ msgstr ""
 
+#: src/local-files/folder-chip.tsx
+msgid "Revoke shared folder access"
+msgstr ""
+
 #: admin/screens/members/members-page.tsx
 msgid "Revoke the invitation to {removingName}?"
 msgstr ""
@@ -9791,6 +9831,26 @@ msgstr "Formen und Textfelder"
 
 #: src/components/share-debug-transcript/share-debug-transcript-button.tsx
 msgid "Share debug transcript"
+msgstr ""
+
+#: src/local-files/use-local-file-share-state.ts
+msgid "Share Folder"
+msgstr ""
+
+#: src/components/chat/chat-add-menu.tsx
+msgid "Share local folder"
+msgstr ""
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder"
+msgstr ""
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder: {folderName}"
+msgstr ""
+
+#: src/local-files/folder-chip.tsx
+msgid "Shared folder: {root}"
 msgstr ""
 
 #: src/projects/project-form.tsx

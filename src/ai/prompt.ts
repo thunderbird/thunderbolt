@@ -6,6 +6,7 @@ import { aboutThunderboltSkillName, thunderboltDocsUrl, thunderboltIdentity } fr
 import { chatPrompt } from '@/ai/prompts/chat'
 import { buildWebToolsPrompt } from '@/ai/prompts/web-tools'
 import { buildComputerUsePrompt } from '@/ai/prompts/computer-use'
+import { buildLocalFilesPrompt } from '@/ai/prompts/local-files'
 import type { ModelProfile } from '@/types'
 import { buildFallbackSkillDisclosure, buildSkillListing, type SkillDefinition } from '@shared/agent-core/skills'
 import { currentDateTimeLine } from '@shared/i18n/current-date-time'
@@ -191,6 +192,7 @@ Widget components are \`<widget:…>\` tags you write inline in your reply; load
 Don't mention tool names unless asked.
 ${toolsOverride ? `\n${toolsOverride}` : ''}
 ${buildComputerUsePrompt(availableToolNames)}
+${buildLocalFilesPrompt(availableToolNames)}
 ${mcpServersSummary ? `\n## Connected MCP Servers\nTools from these external services must be loaded before use (tool names prefixed by server name):\n${mcpServersSummary}\nWhen the user asks about one of these services, call \`${loadToolsToolName}\` with the exact names you need unless an earlier \`load_tools\` call in this chat already loaded them, then call them. Loaded tools stay available for the rest of the chat.` : ''}
 ${skillDisclosure ? `\n${skillDisclosure}` : ''}
 

@@ -13,6 +13,8 @@ pub mod commands;
 mod engine_support;
 #[cfg(test)]
 mod frame_origin_acl;
+#[cfg(target_os = "macos")]
+mod local_files;
 mod navigation_guard;
 #[cfg(desktop)]
 mod noca;
@@ -48,6 +50,11 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
         }));
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.manage(local_files::LocalFilesState::default());
+    }
+
     // Core plugins that are always enabled
     builder = builder
         .plugin(tauri_plugin_http::init())
@@ -78,6 +85,12 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             noca::noca_disconnect,
             #[cfg(desktop)]
             noca::noca_request,
+            #[cfg(target_os = "macos")]
+            local_files::local_files_grant,
+            #[cfg(target_os = "macos")]
+            local_files::local_files_revoke,
+            #[cfg(target_os = "macos")]
+            local_files::local_files_request,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
         ]);

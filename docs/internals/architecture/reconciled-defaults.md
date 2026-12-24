@@ -245,7 +245,7 @@ running deployment's lineup is an Admin → Models action, or a one-off backend 
 change a bundled `model`: it is the seed key.
 
 The array order does reach running deployments: the backend sorts the seeded rows by index at read time, so
-index 0 is the default model when no admin pick applies. The coded `defaultModelId` (read by the CLI and test
+index 0 is the default model when no admin pick applies. The coded `defaultModelId` (what the CLI shows before a catalog loads, and test
 utilities) must name the same model.
 
 **Model profiles** bump `defaultModelProfilesVersion` when a bundled profile changes (the snapshot test pins

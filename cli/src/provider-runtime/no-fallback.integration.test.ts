@@ -61,7 +61,7 @@ const createPatRuntime = async (catalog: ManagedCatalog, respond: InferenceRespo
       },
     })
   const config: CliConfig = {
-    version: 3,
+    version: 4,
     activeProviderId: 'thunderbolt',
     thunderbolt: { defaultModelId: catalog.defaultModelId },
     providers: [],
@@ -184,7 +184,7 @@ describe('ProviderRuntime acceptance without fallback or replay', () => {
     }
     const dependencies: ProviderRuntimeDependencies = {
       loadConfig: async () => ({
-        version: 3,
+        version: 4,
         activeProviderId: profile.id,
         thunderbolt: { defaultModelId: bundledManagedCatalog.defaultModelId },
         providers: [profile],

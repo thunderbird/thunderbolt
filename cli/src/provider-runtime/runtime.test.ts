@@ -73,7 +73,7 @@ const profile = (overrides: Partial<ByokProfile> & Pick<ByokProfile, 'id' | 'lab
 }
 
 const config = (overrides: Partial<CliConfig> = {}): CliConfig => ({
-  version: 3,
+  version: 4,
   activeProviderId: 'work-openai',
   thunderbolt: { defaultModelId: directModel.id },
   providers: [
@@ -947,6 +947,73 @@ describe('ProviderRuntime one-producer managed dispatch', () => {
   })
 })
 
+describe('ProviderRuntime default managed model', () => {
+  test('uses the org default when nothing was saved', async () => {
+    const { runtime, directArguments } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: {} }),
+      credential: sessionCredential,
+      catalog: { ...bundledManagedCatalog, defaultModelId: directModel.id },
+    })
+
+    await runtime.prepare({})
+
+    expect(directArguments.map(({ model }) => model.id)).toEqual([directModel.id])
+  })
+
+  test('uses the saved pick over the org default', async () => {
+    if (!directModel) throw new Error('managed catalog fixture needs a direct model')
+    const orgDefault = { ...directModel, id: '00000000-0000-4000-8000-000000000001', model: 'org-default-model' }
+    const { runtime, directArguments } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: { defaultModelId: directModel.id } }),
+      credential: sessionCredential,
+      catalog: {
+        ...bundledManagedCatalog,
+        defaultModelId: orgDefault.id,
+        data: [...bundledManagedCatalog.data, orgDefault],
+      },
+    })
+
+    await runtime.prepare({})
+
+    expect(directArguments.map(({ model }) => model.id)).toEqual([directModel.id])
+  })
+
+  test('keeps the saved pick, or the empty config, when use names no model', async () => {
+    const saved = await createRuntimeHarness({
+      initialConfig: config({ thunderbolt: { defaultModelId: directModel.id } }),
+      credential: sessionCredential,
+    })
+    await saved.runtime.manage({ type: 'use', providerId: 'thunderbolt' })
+    const empty = await createRuntimeHarness({
+      initialConfig: config({ thunderbolt: {} }),
+      credential: sessionCredential,
+    })
+    await empty.runtime.manage({ type: 'use', providerId: 'thunderbolt' })
+
+    expect(saved.saved.at(-1)).toMatchObject({ thunderbolt: { defaultModelId: directModel.id } })
+    expect(empty.saved.at(-1)?.thunderbolt).toEqual({})
+  })
+
+  test('select-model saves the pick for a thunderbolt that is already active', async () => {
+    const { runtime, saved } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: {} }),
+      credential: sessionCredential,
+    })
+
+    await runtime.manage({ type: 'select-model', providerId: 'thunderbolt', model: directModel.id })
+
+    expect(saved.at(-1)).toMatchObject({ thunderbolt: { defaultModelId: directModel.id } })
+  })
+
+  test('reports the bundled default offline when nothing was saved', async () => {
+    const { runtime } = await createRuntimeHarness({
+      initialConfig: config({ thunderbolt: {} }),
+    })
+
+    expect(runtime.snapshot().thunderbolt.defaultModelId).toBe(bundledManagedCatalog.defaultModelId)
+  })
+})
+
 describe('ProviderRuntime account registration and rejection policy', () => {
   test('creates and manages providers/logout without eagerly loading an unavailable catalog', async () => {
     const { dependencies } = await createRuntimeHarness({
@@ -1023,7 +1090,7 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     )
   })
 
-  test('persists the login-selected managed UUID in the same activation transaction', async () => {
+  test('activates Thunderbolt in one transaction and saves no pick for the org default', async () => {
     const selected = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)
     if (!selected) throw new Error('managed catalog fixture needs its default model')
     const { runtime, saved } = await createRuntimeHarness({
@@ -1036,10 +1103,43 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     })
     await runtime.manage({ type: 'use', providerId: 'thunderbolt', model: selected.id })
 
-    expect(saved.at(-1)).toMatchObject({
-      activeProviderId: 'thunderbolt',
-      thunderbolt: { defaultModelId: selected.id },
+    expect(saved.at(-1)).toMatchObject({ activeProviderId: 'thunderbolt', thunderbolt: {} })
+  })
+
+  test('reports the live org default apart from a saved pick that left the catalog', async () => {
+    const orgDefault = bundledManagedCatalog.data.find(({ id }) => id !== bundledManagedCatalog.defaultModelId)
+    if (!orgDefault) throw new Error('managed catalog fixture needs a second model')
+    const liveCatalog = { ...bundledManagedCatalog, defaultModelId: orgDefault.id }
+    const { runtime } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: { defaultModelId: crypto.randomUUID() } }),
+      credential: sessionCredential,
+      catalog: liveCatalog,
     })
+
+    const loaded = await runtime.manage({ type: 'load-models', providerId: 'thunderbolt' })
+
+    expect(loaded.thunderbolt.defaultModelId).toBe(orgDefault.id)
+    expect(loaded.thunderbolt.orgDefaultModelId).toBe(orgDefault.id)
+  })
+
+  test('keeps a saved pick apart from the org default, and choosing the org default clears it', async () => {
+    const orgDefault = bundledManagedCatalog.data.find(({ id }) => id !== bundledManagedCatalog.defaultModelId)
+    if (!orgDefault) throw new Error('managed catalog fixture needs a second model')
+    const pick = bundledManagedCatalog.data.find(
+      ({ id }) => id !== orgDefault.id && id !== bundledManagedCatalog.defaultModelId,
+    )
+    if (!pick) throw new Error('managed catalog fixture needs a third model')
+    const { runtime, saved } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt', thunderbolt: { defaultModelId: pick.id } }),
+      credential: sessionCredential,
+      catalog: { ...bundledManagedCatalog, defaultModelId: orgDefault.id },
+    })
+
+    const loaded = await runtime.manage({ type: 'load-models', providerId: 'thunderbolt' })
+    await runtime.manage({ type: 'select-model', providerId: 'thunderbolt', model: orgDefault.id })
+
+    expect(loaded.thunderbolt).toMatchObject({ defaultModelId: pick.id, orgDefaultModelId: orgDefault.id })
+    expect(saved.at(-1)?.thunderbolt).toEqual({})
   })
 
   test('registers every session-backed managed prepare before its sole producer', async () => {

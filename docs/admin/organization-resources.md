@@ -99,6 +99,9 @@ model members can use. If there is none, members have no model to use. While the
 that replacement; turning it back on makes it the default again. A **Members only** default is not the default
 for signed-out people.
 
+The terminal app follows the default too: signed-in, it starts on the default model unless the person picked one
+themselves in the terminal, which then wins.
+
 ## Skills
 
 **Skills** → **New Skill** (on an empty list, **Create your first skill**) opens **Create Skill**, the

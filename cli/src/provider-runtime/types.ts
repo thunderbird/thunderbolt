@@ -66,9 +66,10 @@ export type ByokProfile = {
 )
 
 export type CliConfig = {
-  readonly version: 3
+  readonly version: 4
   readonly activeProviderId: 'thunderbolt' | string | null
-  readonly thunderbolt: { readonly defaultModelId: string }
+  /** `defaultModelId` is the user's explicit pick; absent, the org default applies. */
+  readonly thunderbolt: { readonly defaultModelId?: string }
   readonly providers: readonly ByokProfile[]
 }
 
@@ -127,7 +128,10 @@ export type ProviderSnapshot = {
   readonly activeProviderId: 'thunderbolt' | string | null
   readonly thunderbolt: {
     readonly status: ProviderStatus
+    /** The effective default: the user's pick when set, otherwise the org default. */
     readonly defaultModelId: string
+    /** The org default alone, ignoring the user's pick; what the choosers label and list first. */
+    readonly orgDefaultModelId: string
     readonly models?: readonly ProviderManagerItem[]
   }
   readonly providers: readonly {

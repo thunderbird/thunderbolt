@@ -27,6 +27,8 @@ A request resolves its model with `resolveModelForCall` ([`backend/src/org/model
 
 `GET /config` is how every model reaches the app. It builds `defaults.models` from the org models table for the caller: each model that is on, on a connection that is on, with `members`-only ones kept for a signed-in member, whoever added it. A removed or turned-off model is simply absent, and a device retires it like any default that leaves the lineup. Its `version` is `defaultModelsVersion` while no admin has changed a model or a connection, and the millisecond epoch of the latest change after that (one higher for a member's read, so a signed-out read of the same rows never overwrites what a member's device took). The version only grows ([reconciled-defaults.md](reconciled-defaults.md#the-config-channel-models-only)). The bundle is read only by the seed; the app never imports it.
 
+The CLI saves a managed model id in `config.json` only when the user picks one (`/models`, or a `/login` choice other than the org default); choosing the org default in either clears the saved pick. Both lists put the org default first and label it. Config version 4 started this: reading a version 3 file drops the saved id when it is the bundled default, which older CLIs seeded, and keeps any other. With none saved, or one that left the lineup, it runs the `/config` `defaultModelId`, so it follows the admin's default. The bundled default is only what the CLI shows before a catalog loads; a managed run needs the backend.
+
 ## The shipped lineup
 
 Four models ship as reconciled defaults in [`shared/defaults/models.ts`](../../../shared/defaults/models.ts), and a backend seeds them into org models once ([above](#built-in-models-are-org-models)):

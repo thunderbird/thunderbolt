@@ -357,7 +357,11 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
         // Dispatched before anything is cleared, so the listener still sees the refused token
         // and the cached account it names.
         window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
-        clearAuthToken()
+        // The listener clears the token, then asks whether this device was revoked. Clearing again
+        // would discard that answer, so clear only when no listener did.
+        if (getAuthToken()) {
+          clearAuthToken()
+        }
       } else if (isSsoMode() && getCachedSession()?.session?.token) {
         invalidateAuthRequests()
       }

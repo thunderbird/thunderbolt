@@ -2,12 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { buildFetchOptions } from '@/contexts/auth-context'
 import { getDevice } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { handleCredentialsInvalidIfNeeded, powersyncCredentialsInvalid } from '@/db/powersync/connector'
 import { devicesTable } from '@/db/tables'
 import { getAuthToken, setAuthToken } from '@/lib/auth-token'
-import { createClient } from '@/lib/http'
+import { createAuthenticatedClient, createClient } from '@/lib/http'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { getClock } from '@/testing-library'
 import { eq } from 'drizzle-orm'
@@ -420,6 +421,34 @@ describe('usePowerSyncCredentialsInvalidListener', () => {
       })
 
       expect(requestedUrls).toEqual(['http://test-api.local/api/auth/get-session'])
+    })
+
+    it('resets a revoked device whose refused session a Better Auth request found first', async () => {
+      setAuthToken(authToken)
+      const httpClient = createAuthenticatedClient('https://server.example/v1', getAuthToken, {
+        fetch: async () => Response.json({ code: 'DEVICE_DISCONNECTED' }, { status: 403 }),
+      })
+
+      renderHook(() => usePowerSyncCredentialsInvalidListener({ clearLocalData: mockClearLocalData }), {
+        wrapper: createQueryTestWrapper({ httpClient }),
+      })
+
+      const options = buildFetchOptions('web')
+      const request = {
+        url: 'https://server.example/v1/api/auth/passkey/list-user-passkeys',
+        headers: new Headers({ Authorization: `Bearer ${authToken}` }),
+      }
+      options.onRequest(request)
+      act(() => {
+        options.onError({ request, response: new Response(null, { status: 401 }) })
+      })
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(getAuthToken()).toBeNull()
+      expect(mockClearLocalData).toHaveBeenCalledTimes(1)
+      expect(mockReplace).toHaveBeenCalledWith('/device-revoked')
     })
 
     it('does not re-dispatch showSignInModalEvent for repeated session_expired events', () => {

@@ -8,8 +8,9 @@ import { join } from 'node:path'
 import { createDesktopRelayState } from './desktop-oauth-relay'
 
 const indexHtml = readFileSync(join(import.meta.dir, '..', '..', 'index.html'), 'utf8')
-const scripts = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body)
-const relayScript = scripts.find((body) => body.includes('loopback'))!
+const page = new DOMParser().parseFromString(indexHtml, 'text/html')
+const relayElement = [...page.querySelectorAll('script')].find((script) => script.textContent.includes('loopback'))!
+const relayScript = relayElement.textContent
 
 /** Runs the index.html relay script against a page URL and reports where it sent the browser. */
 const runRelay = (
@@ -30,9 +31,9 @@ const runRelay = (
 const callback = (search: string) => `https://app.thunderbolt.io/oauth/callback${search}`
 
 describe('index.html desktop OAuth relay', () => {
-  it('is the first script on the page, so it runs before any module or storage access', () => {
-    expect(scripts[0]).toBe(relayScript)
-    expect(indexHtml.indexOf(relayScript)).toBeLessThan(indexHtml.indexOf('<link'))
+  it('is a plain inline script before every other script and link, so it runs first', () => {
+    expect(page.querySelector('script, link')?.textContent).toBe(relayScript)
+    expect(relayElement.attributes).toHaveLength(0)
   })
 
   it.each([17421, 17422, 17423])('forwards a callback for port %d with its query unchanged', (port) => {

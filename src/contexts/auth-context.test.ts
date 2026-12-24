@@ -1225,7 +1225,8 @@ describe('AuthProvider — local data ownership (THU-963)', () => {
     resetLocalDataOwnerForTests()
     await openLocalData()
     bindLocalData('anon-1', { isAnonymous: true })
-    setAuthToken('dead-token')
+    // Used by no other test: the app remembers the account last cached for a token, even once the cache is gone.
+    setAuthToken('anonymous-owner-token')
     const client = createClient({ prefixUrl: 'https://api.test/v1', fetch: async () => new Response('null') })
 
     await checkSessionOnBoot(client)

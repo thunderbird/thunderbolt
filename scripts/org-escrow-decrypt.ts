@@ -19,13 +19,14 @@
  * taken from argv (see `resolveSecret`). Each comes from an env var or a file.
  *
  * Usage:
- *   ORG_ESCROW_PRIVATE_KEY=<base64-pkcs8> DATABASE_URL=postgresql://... \
+ *   ORG_ESCROW_PRIVATE_KEY=<base64 private key> DATABASE_URL=postgresql://... \
  *     bun scripts/org-escrow-decrypt.ts \
  *       --user-id <id> --table <table> --column <column> --row-id <id>
  */
 
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 import postgres from 'postgres'
 import {
   dekWrapAAD,
@@ -34,97 +35,182 @@ import {
   encodeAAD,
   encryptedColumnsMap,
   legacyKeyId,
+  mlkemCiphertextLength,
+  mlkemSecretKeyLength,
+  orgEnvelopeAAD,
+  orgEnvelopeLength,
   orgEnvelopeVersion,
-  orgEscrowHkdfInfo,
+  orgEscrowKeyVersion,
+  orgEscrowSealHkdfInfo,
   p256RawPublicKeyLength,
   type EncryptionContext,
   type KeyId,
   type WrappedKeyEntry,
 } from '../shared/e2ee-types'
 
-/** AES-KW of a 32-byte key adds an 8-byte integrity block. */
-const wrappedAkLength = 40
+const ivLength = 12
 
-/** Parsed org-escrow envelope: `[version 1B][ephPubRaw 65B][wrappedAk 40B]`. */
+/** A parsed org-escrow envelope: `[0x02][ephPub 65B][mlkemCiphertext 1088B][iv 12B][AES-GCM(AK) 48B]`. */
 export type OrgEnvelope = {
   ephPubRaw: Uint8Array
-  wrappedAk: Uint8Array
+  mlkemCiphertext: Uint8Array
+  iv: Uint8Array
+  sealed: Uint8Array
 }
+
+/** The operator's private escrow key: base64 `[0x02][ML-KEM-768 secret 2400B][P-256 PKCS8]`. */
+export type OperatorPrivateKey = { ecdhPkcs8: Uint8Array; mlkemSecretKey: Uint8Array }
 
 const base64ToBytes = (base64: string): Uint8Array => new Uint8Array(Buffer.from(base64, 'base64'))
 
+/** Format a byte as `0x..` for error messages. */
+const hexByte = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`
+
 /**
- * Parse and validate a base64 org-escrow envelope per the frozen wire contract.
- * Throws on a version or length mismatch — a malformed envelope means the DB
- * row was not written by the THU-804 wrap path.
+ * Parse and validate a base64 org-escrow envelope. Throws on a version or
+ * length mismatch — a malformed envelope means the DB row was not written by a
+ * Thunderbolt client.
  */
 export const parseOrgEnvelope = (wrappedAkBase64: string): OrgEnvelope => {
   const envelope = base64ToBytes(wrappedAkBase64)
-  const expectedLength = 1 + p256RawPublicKeyLength + wrappedAkLength
-  if (envelope.length !== expectedLength) {
-    throw new Error(`Invalid org envelope: ${envelope.length} bytes, expected ${expectedLength}`)
-  }
   if (envelope[0] !== orgEnvelopeVersion) {
-    throw new Error(`Unsupported org envelope version: 0x${envelope[0].toString(16).padStart(2, '0')}`)
+    throw new Error(`Unsupported org envelope version: ${hexByte(envelope[0] ?? 0)}`)
+  }
+  if (envelope.length !== orgEnvelopeLength) {
+    throw new Error(`Invalid org envelope: ${envelope.length} bytes, expected ${orgEnvelopeLength}`)
+  }
+  const mlkemStart = 1 + p256RawPublicKeyLength
+  const ivStart = mlkemStart + mlkemCiphertextLength
+  return {
+    ephPubRaw: envelope.slice(1, mlkemStart),
+    mlkemCiphertext: envelope.slice(mlkemStart, ivStart),
+    iv: envelope.slice(ivStart, ivStart + ivLength),
+    sealed: envelope.slice(ivStart + ivLength),
+  }
+}
+
+/** Split the operator private key into its ML-KEM and P-256 halves. */
+export const parseOperatorPrivateKey = (privateKeyBase64: string): OperatorPrivateKey => {
+  const bytes = base64ToBytes(privateKeyBase64)
+  if (bytes[0] !== orgEscrowKeyVersion || bytes.length <= 1 + mlkemSecretKeyLength) {
+    throw new Error(
+      'The operator private key is not a hybrid escrow key — use the private key printed by scripts/org-escrow-keygen.ts',
+    )
   }
   return {
-    ephPubRaw: envelope.slice(1, 1 + p256RawPublicKeyLength),
-    wrappedAk: envelope.slice(1 + p256RawPublicKeyLength),
+    mlkemSecretKey: bytes.slice(1, 1 + mlkemSecretKeyLength),
+    ecdhPkcs8: bytes.slice(1 + mlkemSecretKeyLength),
+  }
+}
+
+/** Import the P-256 half of the operator key (PKCS8) for ECDH; throws a descriptive error when it will not import. */
+const importEcdhPrivateKey = async (pkcs8: Uint8Array): Promise<CryptoKey> => {
+  try {
+    return await crypto.subtle.importKey('pkcs8', pkcs8 as BufferSource, { name: 'ECDH', namedCurve: 'P-256' }, false, [
+      'deriveBits',
+    ])
+  } catch (err) {
+    throw new Error(
+      'Failed to import the operator private key — expected the base64 key printed by scripts/org-escrow-keygen.ts',
+      { cause: err },
+    )
+  }
+}
+
+/** The error every failed open reports: wrong key, wrong account or tampered row look the same by design. */
+const mismatchError = (cause: unknown): Error =>
+  new Error(
+    'Failed to unwrap the Account Key — the private key does not match the escrow envelope ' +
+      '(wrong operator key, a row moved from another account or tampered with, or the account rotated ' +
+      'its AK while escrow was disabled)',
+    { cause },
+  )
+
+/** ECDH between the envelope's ephemeral key and the operator's P-256 key; an invalid point throws `mismatchError`. */
+const ecdhSharedSecret = async (ephPubRaw: Uint8Array, privateKey: CryptoKey): Promise<Uint8Array> => {
+  try {
+    const ephemeralPublicKey = await crypto.subtle.importKey(
+      'raw',
+      ephPubRaw as BufferSource,
+      { name: 'ECDH', namedCurve: 'P-256' },
+      false,
+      [],
+    )
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: ephemeralPublicKey }, privateKey, 256))
+  } catch (err) {
+    throw mismatchError(err)
+  }
+}
+
+/**
+ * Derive the client's hybrid seal key: ECDH and ML-KEM shared secrets →
+ * HKDF-SHA256(ikm = ssEcdh ‖ ssMlkem, salt = ephPub ‖ mlkemCiphertext,
+ * info = orgEscrowSealHkdfInfo). `openSealedAk` then opens the AK with it.
+ */
+const deriveSealKey = async (
+  envelope: OrgEnvelope,
+  ecdhPrivateKey: CryptoKey,
+  mlkemSecretKey: Uint8Array,
+): Promise<CryptoKey> => {
+  const ssEcdh = await ecdhSharedSecret(envelope.ephPubRaw, ecdhPrivateKey)
+  const ssMlkem = ml_kem768.decapsulate(envelope.mlkemCiphertext, mlkemSecretKey)
+  const ikm = new Uint8Array([...ssEcdh, ...ssMlkem])
+  try {
+    const hkdfKey = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey'])
+    return await crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: new Uint8Array([...envelope.ephPubRaw, ...envelope.mlkemCiphertext]),
+        info: new TextEncoder().encode(orgEscrowSealHkdfInfo),
+      },
+      hkdfKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt'],
+    )
+  } finally {
+    ssEcdh.fill(0)
+    ssMlkem.fill(0)
+    ikm.fill(0)
+  }
+}
+
+/** AES-GCM open of the sealed AK with AAD `[0x02] ‖ userId`; a tag failure throws `mismatchError`. */
+const openSealedAk = async (envelope: OrgEnvelope, sealKey: CryptoKey, userId: string): Promise<Uint8Array> => {
+  try {
+    const plaintext = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: envelope.iv as BufferSource, additionalData: orgEnvelopeAAD(userId) as BufferSource },
+      sealKey,
+      envelope.sealed as BufferSource,
+    )
+    return new Uint8Array(plaintext)
+  } catch (err) {
+    throw mismatchError(err)
   }
 }
 
 /**
  * Recover the Account Key from a parsed envelope using the operator's offline
- * private key: ECDH(ephemeralPub, operatorPriv) → HKDF-SHA256(info =
- * orgEscrowHkdfInfo, salt = ephPubRaw) → AES-KW-256 → unwrap the AK.
+ * private key. The envelope opens only for the `userId` it was sealed to.
  */
-export const unwrapEscrowedAK = async (envelope: OrgEnvelope, privateKeyBase64: string): Promise<CryptoKey> => {
-  const operatorPrivateKey = await crypto.subtle
-    .importKey('pkcs8', base64ToBytes(privateKeyBase64) as BufferSource, { name: 'ECDH', namedCurve: 'P-256' }, false, [
-      'deriveBits',
-    ])
-    .catch((err: unknown) => {
-      throw new Error('Failed to import the operator private key — expected base64 PKCS8 ECDH P-256', { cause: err })
-    })
-  const ephemeralPublicKey = await crypto.subtle.importKey(
-    'raw',
-    envelope.ephPubRaw as BufferSource,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    [],
-  )
-  const sharedSecret = await crypto.subtle.deriveBits({ name: 'ECDH', public: ephemeralPublicKey }, operatorPrivateKey, 256)
-  const hkdfKey = await crypto.subtle.importKey('raw', sharedSecret, 'HKDF', false, ['deriveKey'])
-  const kwKey = await crypto.subtle.deriveKey(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: envelope.ephPubRaw as BufferSource,
-      info: new TextEncoder().encode(orgEscrowHkdfInfo),
-    },
-    hkdfKey,
-    { name: 'AES-KW', length: 256 },
-    false,
-    ['unwrapKey'],
-  )
+export const unwrapEscrowedAK = async (
+  envelope: OrgEnvelope,
+  privateKeyBase64: string,
+  userId: string,
+): Promise<CryptoKey> => {
+  const { ecdhPkcs8, mlkemSecretKey } = parseOperatorPrivateKey(privateKeyBase64)
   try {
-    // The AK's own type is AES-GCM (it wraps DEKs with a key_id AAD, THU-893);
-    // the envelope wrapping it stays AES-KW.
-    return await crypto.subtle.unwrapKey(
-      'raw',
-      envelope.wrappedAk as BufferSource,
-      kwKey,
-      'AES-KW',
-      'AES-GCM',
-      false,
-      ['unwrapKey'],
-    )
-  } catch (err) {
-    throw new Error(
-      'Failed to unwrap the Account Key — the private key does not match the escrow envelope ' +
-        '(wrong operator key, or the account rotated its AK while escrow was disabled)',
-      { cause: err },
-    )
+    const sealKey = await deriveSealKey(envelope, await importEcdhPrivateKey(ecdhPkcs8), mlkemSecretKey)
+    const rawAk = await openSealedAk(envelope, sealKey, userId)
+    try {
+      return await crypto.subtle.importKey('raw', rawAk as BufferSource, 'AES-GCM', false, ['unwrapKey'])
+    } finally {
+      rawAk.fill(0)
+    }
+  } finally {
+    ecdhPkcs8.fill(0)
+    mlkemSecretKey.fill(0)
   }
 }
 
@@ -202,7 +288,11 @@ export const decryptCellValue = async (
     }
     try {
       const plaintext = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: base64ToBytes(ivBase64) as BufferSource, additionalData: additionalData as BufferSource },
+        {
+          name: 'AES-GCM',
+          iv: base64ToBytes(ivBase64) as BufferSource,
+          additionalData: additionalData as BufferSource,
+        },
         dek,
         base64ToBytes(ctBase64) as BufferSource,
       )
@@ -262,7 +352,7 @@ Recovers a user's Account Key from their org escrow envelope and decrypts one
 encrypted cell. Requires the operator's OFFLINE escrow private key.
 
 Usage:
-  ORG_ESCROW_PRIVATE_KEY=<base64 PKCS8> DATABASE_URL=postgresql://user:pass@host:port/db \\
+  ORG_ESCROW_PRIVATE_KEY=<base64 private key> DATABASE_URL=postgresql://user:pass@host:port/db \\
     bun scripts/org-escrow-decrypt.ts \\
       --user-id <user id> \\
       --table <table> --column <column> --row-id <row id>
@@ -271,7 +361,7 @@ Secrets are NEVER passed as arguments — argv is visible to every process on th
 machine (\`ps\`, /proc/<pid>/cmdline) and lands in shell history. Give each one
 either as the env var above, or as a file holding just that value:
 
-  --private-key-file <path>   file containing the base64 PKCS8 private key
+  --private-key-file <path>   file containing the base64 private key
   --db-url-file <path>        file containing the postgres connection URL
 
 Exactly one source per secret; passing both the file and the env var is an error.
@@ -449,7 +539,7 @@ const main = async (): Promise<void> => {
     }
     console.error('Found org envelope')
 
-    const ak = await unwrapEscrowedAK(parseOrgEnvelope(envelopeRow.wrapped_ak), args.privateKey)
+    const ak = await unwrapEscrowedAK(parseOrgEnvelope(envelopeRow.wrapped_ak), args.privateKey, args.userId)
     console.error('Account Key recovered')
 
     const keyRows = await sql<{ key_id: string; wrapped_key: string }[]>`

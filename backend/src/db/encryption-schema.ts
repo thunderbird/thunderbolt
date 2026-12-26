@@ -162,14 +162,15 @@ export const wrappedKeysTable = pgTable(
 
 /**
  * Org-escrow envelopes (THU-804 POC) — one row per user, the AK wrapped to the
- * operator's P-256 escrow public key. Recovery is a standalone offline tool run
- * by the operator holding the private key. Upserted inside the same transaction
- * as setup/rotate/upgrade whenever escrow is enabled.
+ * operator's hybrid (P-256 + ML-KEM-768) escrow public key and bound to the user
+ * id. Recovery is a standalone offline tool run by the operator holding the
+ * private keys. Upserted inside the same transaction as setup/rotate/upgrade
+ * whenever escrow is enabled. Rows are 0x02 envelopes, ~1.6 KB of base64.
  *
  * The server holds no escrow key at all (THU-866): the client wraps to the key
  * its own build pins, so the only thing stored here is opaque ciphertext. There
  * is deliberately no fingerprint column — the server cannot tell which public
- * key an ECDH envelope was wrapped to, so any fingerprint it recorded would be
+ * key an envelope was wrapped to, so any fingerprint it recorded would be
  * a restatement of its own config masquerading as a fact about the blob. The
  * offline tool proves the wrap target by unwrapping.
  */

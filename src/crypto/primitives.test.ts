@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { orgEnvelopeVersion, orgEscrowHkdfInfo, p256RawPublicKeyLength } from '@shared/e2ee-types'
+import { isOrgEnvelopeShape, orgEscrowPublicKeyLength, p256RawPublicKeyLength } from '@shared/e2ee-types'
+import { generateOrgEscrowKeys, openOrgEnvelope } from '@/test-utils/org-escrow'
 import {
   importOrgPublicKey,
   wrapAKForOrg,
@@ -501,72 +502,80 @@ describe('encryptBytes / decryptBytes', () => {
   })
 })
 
-describe('importOrgPublicKey / wrapAKForOrg (THU-804 org escrow)', () => {
-  // The inverse of wrapAKForOrg exists in the frontend ONLY here, for test
-  // verification — production decryption lives in the offline operator tool.
-  const unwrapOrgEnvelope = async (envelopeBase64: string, orgPrivateKey: CryptoKey): Promise<CryptoKey> => {
-    const envelope = base64ToUint8Array(envelopeBase64)
-    expect(envelope[0]).toBe(orgEnvelopeVersion)
-    expect(envelope.length).toBe(1 + p256RawPublicKeyLength + 40)
+describe('importOrgPublicKey / wrapAKForOrg (THU-804 org escrow, hybrid)', () => {
+  const exportRawAK = async (ak: CryptoKey) => new Uint8Array(await crypto.subtle.exportKey('raw', ak))
 
-    const ephPubRaw = envelope.slice(1, 1 + p256RawPublicKeyLength)
-    const wrappedAKBytes = envelope.slice(1 + p256RawPublicKeyLength)
-    const ephemeralPublicKey = await crypto.subtle.importKey(
-      'raw',
-      ephPubRaw,
-      { name: 'ECDH', namedCurve: 'P-256' },
-      false,
-      [],
-    )
-    const ssEcdh = await crypto.subtle.deriveBits({ name: 'ECDH', public: ephemeralPublicKey }, orgPrivateKey, 256)
-    const hkdfKey = await crypto.subtle.importKey('raw', ssEcdh, 'HKDF', false, ['deriveKey'])
-    const kwKey = await crypto.subtle.deriveKey(
-      {
-        name: 'HKDF',
-        hash: 'SHA-256',
-        salt: ephPubRaw as BufferSource,
-        info: new TextEncoder().encode(orgEscrowHkdfInfo),
-      },
-      hkdfKey,
-      { name: 'AES-KW', length: 256 },
-      false,
-      ['unwrapKey'],
-    )
-    return crypto.subtle.unwrapKey('raw', wrappedAKBytes as BufferSource, kwKey, 'AES-KW', 'AES-GCM', true, [
-      'wrapKey',
-      'unwrapKey',
-    ])
-  }
-
-  it('round-trips the AK through the org envelope (inverted locally in the test)', async () => {
-    const orgKeys = await generateKeyPair()
-    const orgPublicKey = await importOrgPublicKey(await exportPublicKey(orgKeys.publicKey))
+  it('round-trips the AK through a 0x02 envelope (inverted locally in the test)', async () => {
+    const { pin, privateKey } = await generateOrgEscrowKeys()
     const ak = await generateAK(true)
 
-    const recovered = await unwrapOrgEnvelope(await wrapAKForOrg(ak, orgPublicKey), orgKeys.privateKey)
-    const akRaw = new Uint8Array(await crypto.subtle.exportKey('raw', ak))
-    const recoveredRaw = new Uint8Array(await crypto.subtle.exportKey('raw', recovered))
-    expect(recoveredRaw).toEqual(akRaw)
+    const envelope = await wrapAKForOrg(ak, await importOrgPublicKey(pin), 'user-1')
+
+    expect(isOrgEnvelopeShape(envelope)).toBe(true)
+    expect(await openOrgEnvelope(envelope, privateKey, 'user-1')).toEqual(await exportRawAK(ak))
   })
 
-  it('rejects a wrong-length org public key', async () => {
-    const tooShort = uint8ArrayToBase64(new Uint8Array(64))
-    await expect(importOrgPublicKey(tooShort)).rejects.toThrow('Invalid org public key: 64 bytes, expected 65')
+  it('binds the envelope to the user id', async () => {
+    const { pin, privateKey } = await generateOrgEscrowKeys()
+    const envelope = await wrapAKForOrg(await generateAK(true), await importOrgPublicKey(pin), 'user-1')
+
+    await expect(openOrgEnvelope(envelope, privateKey, 'user-2')).rejects.toMatchObject({ name: 'OperationError' })
+  })
+
+  it('needs the ML-KEM half: the P-256 private key alone does not open the envelope', async () => {
+    const { pin, privateKey } = await generateOrgEscrowKeys()
+    const envelope = await wrapAKForOrg(await generateAK(true), await importOrgPublicKey(pin), 'user-1')
+    const wrongMlkem = generateMlKemKeyPair().secretKey
+
+    await expect(
+      openOrgEnvelope(envelope, { ecdhPrivateKey: privateKey.ecdhPrivateKey, mlkemSecretKey: wrongMlkem }, 'user-1'),
+    ).rejects.toMatchObject({ name: 'OperationError' })
+  })
+
+  it('refuses the old P-256-only pin by name', async () => {
+    const legacyPin = await exportPublicKey((await generateKeyPair()).publicKey)
+    await expect(importOrgPublicKey(legacyPin)).rejects.toThrow(/P-256 only, which is no longer accepted/)
+  })
+
+  it('rejects a pin of the wrong length or version', async () => {
+    await expect(importOrgPublicKey(uint8ArrayToBase64(new Uint8Array(64)))).rejects.toThrow(
+      /Invalid org escrow key: 64 bytes/,
+    )
+    const { pin } = await generateOrgEscrowKeys()
+    const wrongVersion = base64ToUint8Array(pin)
+    wrongVersion[0] = 0x03
+    await expect(importOrgPublicKey(uint8ArrayToBase64(wrongVersion))).rejects.toThrow(/with version 0x03/)
+  })
+
+  it('rejects a pin that is not base64', async () => {
+    await expect(importOrgPublicKey('not base64!')).rejects.toThrow(/not base64/)
+  })
+
+  it('rejects a pin whose P-256 half is not a curve point', async () => {
+    const { pin } = await generateOrgEscrowKeys()
+    const broken = base64ToUint8Array(pin)
+    broken.fill(0xff, 2, 1 + p256RawPublicKeyLength)
+    await expect(importOrgPublicKey(uint8ArrayToBase64(broken))).rejects.toThrow(/P-256 half/)
+  })
+
+  it('rejects a pin whose ML-KEM half is not a usable key', async () => {
+    const { pin } = await generateOrgEscrowKeys()
+    const broken = base64ToUint8Array(pin)
+    broken.fill(0xff, 1 + p256RawPublicKeyLength, orgEscrowPublicKeyLength)
+    await expect(importOrgPublicKey(uint8ArrayToBase64(broken))).rejects.toThrow(/ML-KEM/)
   })
 
   it('produces different envelopes per wrap (fresh ephemeral) that invert to the same AK', async () => {
-    const orgKeys = await generateKeyPair()
-    const orgPublicKey = await importOrgPublicKey(await exportPublicKey(orgKeys.publicKey))
+    const { pin, privateKey } = await generateOrgEscrowKeys()
+    const orgPublicKey = await importOrgPublicKey(pin)
     const ak = await generateAK(true)
 
-    const envelope1 = await wrapAKForOrg(ak, orgPublicKey)
-    const envelope2 = await wrapAKForOrg(ak, orgPublicKey)
+    const envelope1 = await wrapAKForOrg(ak, orgPublicKey, 'user-1')
+    const envelope2 = await wrapAKForOrg(ak, orgPublicKey, 'user-1')
     expect(envelope1).not.toBe(envelope2)
 
-    const akRaw = new Uint8Array(await crypto.subtle.exportKey('raw', ak))
     for (const envelope of [envelope1, envelope2]) {
-      const recovered = await unwrapOrgEnvelope(envelope, orgKeys.privateKey)
-      expect(new Uint8Array(await crypto.subtle.exportKey('raw', recovered))).toEqual(akRaw)
+      expect(await openOrgEnvelope(envelope, privateKey, 'user-1')).toEqual(await exportRawAK(ak))
     }
   })
 })

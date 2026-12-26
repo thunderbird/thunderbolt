@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { OrgEscrowKeyError } from '@/crypto'
 import { i18n } from '@/i18n'
 import {
   AKAnchorError,
@@ -32,6 +33,13 @@ describe('describeRevokeFailure', () => {
       )
       // Never a re-revoke — the device is already revoked, so only the rotation is owed.
       expect(describeRevokeFailure(err).action).toBe('finishLockout')
+    })
+
+    it('names a misconfigured escrow key, and offers no retry that cannot work', () => {
+      const err = new LockoutIncompleteError({ cause: new OrgEscrowKeyError('Org escrow key is P-256 only') })
+      expect(describeMessage(err)).toContain('organization escrow key')
+      expect(describeMessage(err)).toContain('administrator updates the app')
+      expect(describeRevokeFailure(err).action).toBe('updateApp')
     })
 
     it('keeps the phase clause when a wedge cause is named', () => {

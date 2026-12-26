@@ -5004,11 +5004,11 @@ msgstr ""
 msgid "Finish connecting in your browser, then paste the authorization code here."
 msgstr ""
 
-#: src/settings/devices.tsx
+#: src/settings/finish-lockout-notice.tsx
 msgid "Finish securing"
 msgstr ""
 
-#: src/settings/devices.tsx
+#: src/settings/finish-lockout-notice.tsx
 msgid "Finish securing after revoking {deviceName}"
 msgstr ""
 
@@ -9336,7 +9336,7 @@ msgstr "Suche nach „{query}“…"
 msgid "Searching…"
 msgstr "Wird gesucht…"
 
-#: src/settings/devices.tsx
+#: src/settings/finish-lockout-notice.tsx
 msgid "Securing…"
 msgstr ""
 
@@ -10538,6 +10538,10 @@ msgid "The device lost access, but your account key was not replaced, so it can 
 msgstr ""
 
 #: src/services/revoke-failure.ts
+msgid "The device lost access, but your account key was not replaced, so it can still read your data — this app is built with an organization escrow key it can no longer use. Finishing will keep failing until your administrator updates the app."
+msgstr ""
+
+#: src/services/revoke-failure.ts
 msgid "The device lost access, but your account key was not replaced, so it can still read your data — this device refused the account key the server offered. This can indicate tampering."
 msgstr ""
 
@@ -11097,8 +11101,12 @@ msgstr ""
 msgid "This device has not been approved yet. Please approve it from a trusted device first."
 msgstr "Dieses Gerät wurde noch nicht genehmigt. Bitte genehmigen Sie es zuerst auf einem vertrauenswürdigen Gerät."
 
-#: src/settings/devices.tsx
+#: src/settings/finish-lockout-notice.tsx
 msgid "This device lost access, but your account key was not replaced — so it can still read data it already has, and anything written since. Finish securing your account to lock it out."
+msgstr ""
+
+#: src/settings/finish-lockout-notice.tsx
+msgid "This device lost access, but your account key was not replaced — so it can still read data it already has, and anything written since. This app is built with an organization escrow key it can no longer use, so your account cannot be secured until your administrator updates the app."
 msgstr ""
 
 #: src/components/approve-device/approve-device-dialog.tsx

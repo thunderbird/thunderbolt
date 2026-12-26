@@ -4,6 +4,7 @@
 
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
+import { OrgEscrowKeyError } from '@/crypto'
 import {
   AKAnchorError,
   LockoutIncompleteError,
@@ -18,7 +19,7 @@ import {
  * navigations away (Settings → Preferences → Data), so a sentence that merely
  * says it is a dangling instruction.
  */
-export type RevokeFailureAction = 'retry' | 'phraseChange' | 'finishLockout' | 'refreshKeys'
+export type RevokeFailureAction = 'retry' | 'phraseChange' | 'finishLockout' | 'refreshKeys' | 'updateApp'
 
 export type RevokeFailure = {
   /**
@@ -80,6 +81,7 @@ const wedgeMessage: Record<'preCut' | 'postCut', Record<WedgeCause, MessageDescr
 
 const preCutUnknownCause = msg`Nothing was changed. The device was not revoked.`
 const postCutUnknownCause = msg`The device lost access, but your account key was not replaced, so it can still read your data.`
+const misconfiguredEscrowKey = msg`The device lost access, but your account key was not replaced, so it can still read your data — this app is built with an organization escrow key it can no longer use. Finishing will keep failing until your administrator updates the app.`
 const staleKeyMaterial = msg`Nothing was changed — this device's encryption keys are out of date.`
 
 /**
@@ -113,6 +115,11 @@ export const describeRevokeFailure = (err: unknown): RevokeFailure => {
   }
 
   if (err instanceof LockoutIncompleteError) {
+    // A build misconfiguration, not a transient failure: retrying the lockout
+    // runs the same escrow wrap and fails the same way until the app is rebuilt.
+    if (err.cause instanceof OrgEscrowKeyError) {
+      return { message: misconfiguredEscrowKey, action: 'updateApp' }
+    }
     const cause = wedgeCause(err.cause)
     return cause
       ? { message: wedgeMessage.postCut[cause], action: 'phraseChange' }

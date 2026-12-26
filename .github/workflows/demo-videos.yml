@@ -6,12 +6,12 @@ on:
     paths:
       - '.agents/skills/thunder-demo-videos/**'
       - '.github/workflows/demo-videos.yml'
-      - 'package.json'
   push:
     branches: [main]
     paths:
       - '.agents/skills/thunder-demo-videos/**'
       - '.github/workflows/demo-videos.yml'
+      # Only its `test:demo-videos` line matters here, so a PR that edits package.json does not start these jobs.
       - 'package.json'
 
 permissions:

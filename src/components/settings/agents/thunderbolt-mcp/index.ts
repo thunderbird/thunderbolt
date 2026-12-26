@@ -4,3 +4,5 @@
 
 export { ThunderboltMcpDetail } from './thunderbolt-mcp-detail'
 export { ThunderboltMcpRow } from './thunderbolt-mcp-row'
+export { ThunderboltMcpRemoteDetail } from './thunderbolt-mcp-remote-detail'
+export { ThunderboltMcpRemoteRow } from './thunderbolt-mcp-remote-row'

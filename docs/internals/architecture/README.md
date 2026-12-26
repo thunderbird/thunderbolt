@@ -228,7 +228,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [Skills](skills.md): instruction rows, `/slug` tokens, catalog vs body.
 - [HTML Artifacts](artifacts.md): model-authored HTML, sandboxed and verified.
 - [MCP Connections](mcp-connections.md): data model, three transports, OAuth, silent breakage.
-- [Thunderbolt MCP Server](thunderbolt-mcp.md): the desktop app's local read-only MCP endpoint, its loopback security checks and tools.
+- [Thunderbolt MCP Server](thunderbolt-mcp.md): the read-only MCP endpoint: the desktop app's loopback endpoint, plus remote access over iroh on every platform, with the loopback security checks, approval prompt and tools.
 - [ACP Agents](acp-agents.md): three agent kinds, transport routing, the iroh trust model.
 - [Organization Resources](org-resources.md): admin-set connections, models, skills and agents; server-only tables, one member read, checks at use.
 - [The In-Browser Agent Harness](in-browser-agent-harness.md): the Pi agent, its virtual filesystem, its workspace jail.

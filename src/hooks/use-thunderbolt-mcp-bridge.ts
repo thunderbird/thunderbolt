@@ -9,6 +9,7 @@ import { isSyncEnabled } from '@/db/powersync/sync-state'
 import { isTauriDesktop } from '@/lib/platform'
 import type { McpAccess } from '@/mcp-server/server'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { useMcpRemoteStore } from '@/stores/mcp-remote-store'
 
 type McpAccessInput = {
   cloudUrl: string
@@ -38,12 +39,18 @@ export const resolveMcpAccess = async ({
   return 'ready'
 }
 
-/** Desktop only: connects the Tauri shell's local MCP listener to the in-webview MCP server. */
+/**
+ * Connects the in-webview MCP server to its transports: the Tauri shell's local listener (desktop only) and the
+ * remote iroh listener (every platform, while remote access is on).
+ */
 export const useThunderboltMcpBridge = () => {
   const { data: session } = useAuth().useSession()
   const hasUser = !!session?.user
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const localMode = useLocalSettingsStore((state) => state.localMode)
+
+  const remoteEnabled = useMcpRemoteStore((state) => state.enabled)
+  const secretKeyHex = useMcpRemoteStore((state) => state.secretKeyHex)
 
   const getAccess = useEffectEvent(() =>
     resolveMcpAccess({
@@ -78,4 +85,22 @@ export const useThunderboltMcpBridge = () => {
       void stop()
     }
   }, [])
+
+  useEffect(() => {
+    if (!remoteEnabled || !secretKeyHex) {
+      return
+    }
+    const controller = new AbortController()
+    // A dynamic import keeps the MCP SDK and the wasm out of the entry chunk.
+    void import('@/mcp-server/remote-listener')
+      .then(({ startMcpRemoteListener }) =>
+        startMcpRemoteListener({ secretKeyHex, getAccess: () => getAccess(), signal: controller.signal }),
+      )
+      .catch((error) => {
+        console.error('Thunderbolt MCP remote listener failed', error)
+        // Closes a prompt left open by the dead loop. `enabled` stays set so a reload or off/on retries.
+        controller.abort()
+      })
+    return () => controller.abort()
+  }, [remoteEnabled, secretKeyHex])
 }

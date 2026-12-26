@@ -17,7 +17,12 @@ import {
   ThunderboltCliDetail,
   ThunderboltCliRow,
 } from '@/components/settings/agents/thunderbolt-cli'
-import { ThunderboltMcpDetail, ThunderboltMcpRow } from '@/components/settings/agents/thunderbolt-mcp'
+import {
+  ThunderboltMcpDetail,
+  ThunderboltMcpRemoteDetail,
+  ThunderboltMcpRemoteRow,
+  ThunderboltMcpRow,
+} from '@/components/settings/agents/thunderbolt-mcp'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { PageHeader } from '@/components/ui/page-header'
@@ -62,17 +67,19 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
     | { kind: 'agent'; id: string; action?: 'edit' | 'remove' }
     | { kind: 'cli' }
     | { kind: 'mcp' }
+    | { kind: 'mcp-remote' }
     | null
   >(null)
   const cliOpen = activePanel?.kind === 'cli'
   const mcpOpen = activePanel?.kind === 'mcp'
+  const mcpRemoteOpen = activePanel?.kind === 'mcp-remote'
   const addOpen = activePanel?.kind === 'add'
 
   // Deriving from the live list means the panel follows sync: if the active
   // agent is deleted on another device, `activeAgent` turns undefined and the
   // panel closes on its own.
   const activeAgent = activePanel?.kind === 'agent' ? agents.find((a) => a.id === activePanel.id) : undefined
-  const panelOpen = addOpen || activeAgent !== undefined || cliOpen || mcpOpen
+  const panelOpen = addOpen || activeAgent !== undefined || cliOpen || mcpOpen || mcpRemoteOpen
 
   const closePanel = () => setActivePanel(null)
   const openAddPanel = () => setActivePanel({ kind: 'add' })
@@ -81,6 +88,9 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
     setActivePanel((current) => (current?.kind === 'agent' && current.id === id ? null : { kind: 'agent', id }))
   const showMcpPanel = () => setActivePanel({ kind: 'mcp' })
   const toggleMcpPanel = () => setActivePanel((current) => (current?.kind === 'mcp' ? null : { kind: 'mcp' }))
+  const showMcpRemotePanel = () => setActivePanel({ kind: 'mcp-remote' })
+  const toggleMcpRemotePanel = () =>
+    setActivePanel((current) => (current?.kind === 'mcp-remote' ? null : { kind: 'mcp-remote' }))
   const toggleCliPanel = () => setActivePanel((current) => (current?.kind === 'cli' ? null : { kind: 'cli' }))
 
   // Palette (Cmd+K) create/edit intents arrive as one-shot router state and
@@ -127,6 +137,9 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
     if (mcpOpen) {
       return <ThunderboltMcpDetail onClose={closePanel} />
     }
+    if (mcpRemoteOpen) {
+      return <ThunderboltMcpRemoteDetail onClose={closePanel} />
+    }
     return null
   }
 
@@ -157,16 +170,18 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onRemoveAgent={(id) => setActivePanel({ kind: 'agent', id, action: 'remove' })}
               selectedId={activeAgent?.id ?? null}
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
-              // Gated here, not only inside the row: a row that renders nothing would still show "Your agents".
               yourAgentsExtra={
-                showCliRow || showMcpRow ? (
-                  <>
-                    {showCliRow && <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />}
-                    {showMcpRow && (
-                      <ThunderboltMcpRow isSelected={mcpOpen} onOpen={toggleMcpPanel} onShowPanel={showMcpPanel} />
-                    )}
-                  </>
-                ) : undefined
+                <>
+                  {showCliRow && <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />}
+                  {showMcpRow && (
+                    <ThunderboltMcpRow isSelected={mcpOpen} onOpen={toggleMcpPanel} onShowPanel={showMcpPanel} />
+                  )}
+                  <ThunderboltMcpRemoteRow
+                    isSelected={mcpRemoteOpen}
+                    onOpen={toggleMcpRemotePanel}
+                    onShowPanel={showMcpRemotePanel}
+                  />
+                </>
               }
             />
           </SettingsListBody>

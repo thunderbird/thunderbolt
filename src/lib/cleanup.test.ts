@@ -35,6 +35,7 @@ import { getOAuthState, setOAuthState } from './oauth-state'
 import { getMcpOAuthState, isMcpOAuthCallback, setMcpOAuthState } from './mcp-auth/mcp-oauth-state'
 import { providerAuthorizationDraftKey, providerAuthorizationDraftStorage } from '@/providers/authorization-draft'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
+import { useMcpRemoteStore } from '@/stores/mcp-remote-store'
 import type { exchangeOtariCode } from './otari-auth'
 
 const authorizationState = 'n'.repeat(43)
@@ -263,6 +264,13 @@ describe('clearLocalData', () => {
 
     expect(storageIntactAtTokenRemoval).toBe(true)
     expect(localStorage.length).toBe(0)
+  })
+
+  it('wipes the remote MCP store on the clearAuth path', async () => {
+    useMcpRemoteStore.getState().setEnabled(true)
+    useMcpRemoteStore.getState().approve('peer')
+    await clearLocalData({ ...onlyLocalSteps, clearAuth: true, clearDatabase: false })
+    expect(useMcpRemoteStore.getState()).toMatchObject({ enabled: false, secretKeyHex: null, approvedNodes: [] })
   })
 
   it('keeps the new account’s session but drops the old account’s device credentials', async () => {

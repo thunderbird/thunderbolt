@@ -99,9 +99,11 @@ export class IrohConnection {
     [Symbol.dispose](): void;
     /**
      * Close the connection: stop the outbound queue (finishing the send half)
-     * and close the QUIC connection.
+     * and close the QUIC connection. A `reason` closes with code 1 and that
+     * text, which the peer's CLI prints; without one the close is a plain
+     * client close (code 0).
      */
-    close(): void;
+    close(reason?: string | null): void;
     /**
      * The receive half as a `ReadableStream<Uint8Array>`. Consumed once — the JS
      * transport reads it for the lifetime of the session.
@@ -121,6 +123,37 @@ export class IrohConnection {
 }
 
 /**
+ * A relay-only iroh endpoint that accepts connections on the given ALPNs. The
+ * secret is supplied by the caller (never generated here), so the ticket stays
+ * stable across restarts for as long as the caller keeps the key.
+ */
+export class IrohListener {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Resolve to `{ remoteNodeId, connection }` for the next peer that opened its
+     * bidi stream. Rejects with "listener closed" once the listener is closed.
+     */
+    accept(): Promise<any>;
+    /**
+     * Stop accepting and close the endpoint.
+     */
+    close(): Promise<any>;
+    /**
+     * Bind the endpoint with `secret_key_hex` (32 bytes, required) and start
+     * accepting in the background. Like [`IrohClient::create`] it does not wait
+     * for the relay; use [`IrohListener::ticket`] for that.
+     */
+    static create(secret_key_hex: string, relay_url: string | null | undefined, alpns: string[]): Promise<IrohListener>;
+    /**
+     * Wait for the home relay, then return the `EndpointTicket` (NodeId + relay
+     * URL) a dialer needs. Pends while offline; the caller bounds it.
+     */
+    ticket(): Promise<any>;
+}
+
+/**
  * Installs a panic hook that surfaces Rust panics as readable console errors.
  */
 export function start(): void;
@@ -131,13 +164,18 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_irohclient_free: (a: number, b: number) => void;
     readonly __wbg_irohconnection_free: (a: number, b: number) => void;
+    readonly __wbg_irohlistener_free: (a: number, b: number) => void;
     readonly irohclient_connect: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly irohclient_create: (a: number, b: number, c: number, d: number) => number;
     readonly irohclient_nodeId: (a: number, b: number) => void;
     readonly irohclient_secretKeyHex: (a: number, b: number) => void;
-    readonly irohconnection_close: (a: number) => void;
+    readonly irohconnection_close: (a: number, b: number, c: number) => void;
     readonly irohconnection_readable: (a: number, b: number) => void;
     readonly irohconnection_send: (a: number, b: number, c: number) => number;
+    readonly irohlistener_accept: (a: number) => number;
+    readonly irohlistener_close: (a: number) => number;
+    readonly irohlistener_create: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly irohlistener_ticket: (a: number) => number;
     readonly start: () => void;
     readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
     readonly intounderlyingsource_cancel: (a: number) => void;
@@ -153,15 +191,15 @@ export interface InitOutput {
     readonly intounderlyingbytesource_start: (a: number, b: number) => void;
     readonly intounderlyingbytesource_type: (a: number) => number;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_16190: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_16174: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_5334: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4201: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_7197: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_5165: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_6317: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_6451: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_14858: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_16533: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_16517: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_5640: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4504: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_7505: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_5471: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_6624: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_6758: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15199: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

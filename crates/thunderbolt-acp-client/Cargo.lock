@@ -3130,6 +3130,7 @@ dependencies = [
  "iroh",
  "iroh-tickets",
  "js-sys",
+ "n0-future",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-streams",

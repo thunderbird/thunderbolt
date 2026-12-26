@@ -1,6 +1,6 @@
 # Thunderbolt MCP Server
 
-The desktop app serves a read-only [MCP](https://modelcontextprotocol.io) endpoint on loopback, so a tool on the same computer, such as Claude Code, can read the user's chats, projects, tasks, skills, automations, agents and saved memory. This is the opposite direction from [MCP Connections](mcp-connections.md), where Thunderbolt is the client. Desktop Tauri only; web and mobile never start it.
+The desktop app serves a read-only [MCP](https://modelcontextprotocol.io) endpoint on loopback, so a tool on the same computer, such as Claude Code, can read the user's chats, projects, tasks, skills, automations, agents and saved memory. This is the opposite direction from [MCP Connections](mcp-connections.md), where Thunderbolt is the client. The loopback endpoint below is desktop Tauri only; [remote access over iroh](#remote-access-iroh) works on every platform.
 
 ## How the pieces fit
 
@@ -104,3 +104,26 @@ Turn it on with the switch on the **Settings → Agents → Thunderbolt MCP** ro
 ```bash
 claude mcp add --transport http thunderbolt http://127.0.0.1:17430/mcp --header "Authorization: Bearer <token>"
 ```
+
+## Remote access (iroh)
+
+**Settings → Agents → Thunderbolt MCP (remote)** lets an AI tool on another computer read the same data through the relay, on desktop, web and mobile. The core and tools are the ones above; only the transport differs.
+
+The panel shows the ticket, a client config for any MCP tool, and a ready-made command for Claude Code:
+
+```bash
+claude mcp add thunderbolt -- thunderbolt mcp connect <ticket>
+```
+
+```
+AI tool -> thunderbolt mcp connect <ticket> (CLI, acp identity) -> relay -> wasm IrohListener.accept()
+  -> iroh-listener.ts: allowlist? -> prompt (60 s, deny default) -> refuse: close(reason) | serve: McpServer.connect(iroh server Transport)
+```
+
+- **Listener**: the webview binds a second relay-only iroh endpoint with ALPN `thunderbolt/mcp/0`. Its key is 32 random bytes generated in JS and kept in the device-local store [`mcp-remote-store.ts`](../../../src/stores/mcp-remote-store.ts). It is never the key used to dial ACP agents. **Reset key** replaces it and clears the ticket, so old connection commands stop working; approved devices stay approved, because they are client NodeIds that don't depend on the server key.
+- **Allowlist**: approved NodeIds live on this device only. The server's `/v1/devices/allowlist` is not used, so the server never decides who can read local data. Revoking removes the entry, so that peer is prompted again.
+- **Approval prompt** ([`remote-approvals.ts`](../../../src/mcp-server/remote-approvals.ts), shown by `McpRemoteApprovalDialog`): an unknown peer gets one global dialog with its full NodeId, to compare with `thunderbolt iroh id` on the other computer. It is deny by default (Deny is focused; Escape and a 60 s timeout also deny). One prompt at a time: the same NodeId shares the pending one, and a different NodeId gets `busy` and is closed with `approval already pending in Thunderbolt`. After an explicit Deny, that NodeId is refused without a prompt for 60 s (in memory, cleared when the listener restarts). If unexpected prompts keep coming, **Reset key** cuts off everyone holding the old ticket. An approval is saved even if the client gave up first, so its retry connects.
+- **One listening tab**: a Web Lock (`thunderbolt-mcp-remote`) elects the tab that binds; other tabs stay idle and take over, with the same key, when it closes. The approval prompt therefore appears only in that tab. The ticket is cleared when the lock holder starts and stops, so Settings in any tab shows Connecting… until the current bind publishes it.
+- **Listener failure**: a failed bind or load is logged, not shown. `enabled` stays true and persisted, the failing tab releases the lock so a waiting tab takes over, and a reload or off/on retries.
+- **Sign-out**: identity teardown (`clearAuth` in [`cleanup.ts`](../../../src/lib/cleanup.ts)) clears the store, which turns remote access off and drops the key and approvals, so a peer approved under one account can't read the next account's data.
+- **Availability**: it works only while the app is open (mobile backgrounding drops it), and only while unlocked and signed in, like the local endpoint.

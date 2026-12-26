@@ -37,6 +37,7 @@ and skip DNS; a custom discovery service removes that last n0 dependency.
 | -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
 | CLI (Bun)      | `THUNDERBOLT_IROH_RELAY_URL` (runtime) | `cli/src/iroh/endpoint.ts` `configureTransport`, replacing only the relay in the n0 preset |
 | Web app (wasm) | `VITE_IROH_RELAY_URL` (build time)     | `src/acp/iroh/iroh-transport.ts` → `crates/thunderbolt-acp-client` relay-only endpoint     |
+| MCP listener   | `VITE_IROH_RELAY_URL` (build time)     | `src/mcp-server/remote-listener.ts` → the same crate's relay-only listener                 |
 
 ## Local development
 

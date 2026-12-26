@@ -8,6 +8,7 @@ import {
   devicesTable,
   modelsTable,
   orgAgent,
+  orgBranding,
   orgMcpServer,
   orgModel,
   orgPolicy,
@@ -63,6 +64,7 @@ describe('powersync upload gate (applyOperation)', () => {
         org_agent: orgAgent,
         org_resource_grant: orgResourceGrant,
         org_policy: orgPolicy,
+        org_branding: orgBranding,
       }
       const data = { org_id: 'org-1', name: 'x', url: 'https://attacker.test', value: 'sk-test-attacker' }
       for (const [type, table] of Object.entries(orgTables)) {

@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { ReactElement } from 'react'
 import { render } from 'react-email'
 import type { AppLocale } from '@shared/i18n/locales'
-import { clearSettingsCache } from '@/config/settings'
 import { stepUpCopy } from '@/lib/security-notifications'
 import type { StepUpAction } from '@/lib/step-up-otp'
 import { getEmailI18n } from './i18n'
+import { setCurrentBranding } from '@/branding/current'
 import { emailLogoUrl } from '@/branding/email-logo'
 import { emailColorsFor } from './email-layout'
 import { InvitationEmail, invitationSubject } from './invitation'
@@ -144,13 +144,11 @@ describe('email rendering', () => {
 
 describe('branded email rendering', () => {
   beforeEach(() => {
-    process.env.BRANDING = JSON.stringify({ appName: 'Acme AI' })
-    clearSettingsCache()
+    setCurrentBranding({ appName: 'Acme AI' })
   })
 
   afterEach(() => {
-    delete process.env.BRANDING
-    clearSettingsCache()
+    setCurrentBranding(undefined)
   })
 
   it('names the deployment in the subject, preview, header and sign-off', async () => {
@@ -169,11 +167,10 @@ describe('branded email rendering', () => {
   })
 
   it('uses the branded light colors as hex, with readable button text', async () => {
-    process.env.BRANDING = JSON.stringify({
+    setCurrentBranding({
       appName: 'Acme AI',
       cssVars: { light: { primary: 'oklch(0.5 0.2 260)', brand: '#facc15' } },
     })
-    clearSettingsCache()
     const html = await renderCopy(magicLink('en'))
     // React Email writes Tailwind colors as rgb(): brand #facc15 fills the button and links,
     // and dark ink (#262120) reads on it where white would not.
@@ -183,8 +180,9 @@ describe('branded email rendering', () => {
   })
 
   it("links the backend's copy of the operator logo, never the logo host", async () => {
-    process.env.BRANDING = JSON.stringify({ logo: { light: 'https://acme.test/mark.png' } })
-    clearSettingsCache()
+    setCurrentBranding({
+      logo: { light: { file: '0123456789abcdef0123456789abcdef.png', type: 'image/png', name: 'mark.png', size: 3 } },
+    })
     const html = await renderCopy(magicLink('en'))
     expect(html).toContain('/v1/config/branding/email-logo"')
     expect(html).not.toContain('acme.test/mark.png')
@@ -270,9 +268,12 @@ describe('emailLogoUrl', () => {
   const urls = { appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test/auth' }
 
   it("names the API's email-logo route at the API's origin when the operator sets a logo", () => {
-    expect(emailLogoUrl({ ...urls, branding: { logo: { light: 'https://cdn.test/l.png' } } })).toBe(
-      'https://api.acme.test/v1/config/branding/email-logo',
-    )
+    expect(
+      emailLogoUrl({
+        ...urls,
+        branding: { logo: { light: { file: 'a.png', type: 'image/png', name: 'l.png', size: 3 } } },
+      }),
+    ).toBe('https://api.acme.test/v1/config/branding/email-logo')
   })
 
   it('names the bundled mark otherwise', () => {

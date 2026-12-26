@@ -167,7 +167,7 @@ The Target column says which compute target reads the value; anything marked Far
 | `adminAllowedCidrs`            | Fargate |        | CIDRs that may reach the [admin server](#admin-server). Empty by default.                            |
 | `adminApiUrl`                  | Both    |        | Admin server URL in admins' browsers, ending in `/v1`. Unset: no admin screens.                      |
 | `adminTrustedProxy`            | Both    |        | Proxy trust for the TLS proxy in front of the admin server. Empty by default.                        |
-| `branding`                     | Both    |        | [Branding](./configuration.md#branding) as a JSON string. See below.                                 |
+| `branding`                     | Both    |        | [Branding](./configuration.md#branding) seed as a JSON string, used once. See below.                 |
 
 Provider keys are optional. Leave them unset if your users will supply their own keys in the app. Everything else the services read is in the [Configuration reference](./configuration.md).
 

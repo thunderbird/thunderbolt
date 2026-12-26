@@ -62,6 +62,8 @@ import { createHaystackRoutes } from '@/haystack'
 import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
+import { startBranding } from '@/branding/start'
+import { seedOrgBranding } from '@/branding/seed'
 import { createSafeFetch } from '@/utils/url-validation'
 import { createEncryptionRoutes } from '@/api/encryption'
 import { createDeviceApprovalSessionRoutes } from '@/api/device-approval-sessions'
@@ -319,6 +321,10 @@ const startServer = async () => {
     // existing users' memberships must exist before the first request.
     const { db: bootDb } = await import('@/db/client')
     await ensureImplicitOrganization(bootDb)
+    await seedOrgBranding(bootDb, settings, {
+      fetchFn: createSafeFetch(globalThis.fetch, undefined, { httpsOnly: true }),
+      logger: log,
+    })
     // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
     await reencryptStoredSecrets(bootDb, log)
     await ensureEnvSsoConnection(bootDb, settings)
@@ -327,21 +333,18 @@ const startServer = async () => {
     await assertHostedAgentProvider(bootDb, settings)
     const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 
-    // Downloads the operator's fonts and logos before the server takes traffic, so
-    // a pod that joins a rolling deploy serves them from its first /config: a
-    // client fetches /config once per launch and caches it. The wait is capped,
-    // and a download still running (or failed, and retrying) lands later.
-    // Started here rather than in createApp, so apps built by tests never fetch.
-    const brandingAssets = createBrandingAssets(settings.branding, {
-      fetchFn: createSafeFetch(globalThis.fetch, undefined, { httpsOnly: true }),
-      logger: log,
-    })
-    if (!(await brandingAssets.loadWithin(brandingStartupWaitMs))) {
-      log.warn(
-        { waitedMs: brandingStartupWaitMs },
-        'Branding downloads still running; starting without them, they appear in /config once they land',
-      )
-    }
+    // Waits (capped) for the downloads so a pod that joins a rolling deploy serves them from its
+    // first /config: a client fetches /config once per launch and caches it. Started here rather
+    // than in createApp, so apps built by tests never fetch.
+    const brandingAssets = createBrandingAssets(bootDb)
+    await startBranding(
+      bootDb,
+      {
+        assets: brandingAssets,
+        fontDownloads: { fetchFn: createSafeFetch(globalThis.fetch, undefined, { httpsOnly: true }), logger: log },
+      },
+      brandingStartupWaitMs,
+    )
 
     const app = await createApp({ brandingAssets })
 

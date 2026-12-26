@@ -3,6 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createAdminApp } from '@/admin-server'
+import { createBrandingAssets } from '@/branding/assets'
+import { setCurrentBranding } from '@/branding/current'
+import { recordingLogger } from '@/test-utils/branding'
 import { adminApiKeyConfigId, createAuth } from '@/auth/auth'
 import { getSettings } from '@/config/settings'
 import { session as sessionTable, user } from '@/db/schema'
@@ -52,6 +55,15 @@ export const createAdminTestApp = async (options: Parameters<typeof createTestAp
     database: harness.db,
     logger: silentLogger,
     upstream: { fetchFn: options.fetchFn, dnsLookup: options.dnsLookup ?? e2eDnsLookup },
+    // A branding save starts font downloads; a test's fetch answers them, and the default is offline.
+    branding: {
+      assets: createBrandingAssets(harness.db),
+      fontDownloads: {
+        fetchFn: options.fetchFn ?? (async () => new Response('', { status: 503 })),
+        logger: recordingLogger(),
+        schedule: () => {},
+      },
+    },
   })
   const publicApp = harness.app
   const app = {
@@ -65,7 +77,15 @@ export const createAdminTestApp = async (options: Parameters<typeof createTestAp
       return publicApp.server
     },
   }
-  return { ...harness, app }
+  return {
+    ...harness,
+    app,
+    // The branding refresh a save runs sets the process-wide snapshot; later tests must not see it.
+    cleanup: async () => {
+      setCurrentBranding(undefined)
+      await harness.cleanup()
+    },
+  }
 }
 
 /** Issue an admin API key to the harness's user, as `POST /v1/admin/api-keys` does, whatever their role. */

@@ -69,6 +69,14 @@ export const floatingFormFooterClass = [
   'max-md:[&_[data-slot=form-footer]]:before:[-webkit-mask-image:linear-gradient(to_top,black_20%,transparent_100%)]',
 ].join(' ')
 
+const stickyFormFooterBase = [
+  'md:[&_[data-slot=form-footer]]:sticky',
+  'md:[&_[data-slot=form-footer]]:bottom-0',
+  'md:[&_[data-slot=form-footer]]:z-10',
+  'md:[&_[data-slot=form-footer]]:border-t',
+  'md:[&_[data-slot=form-footer]]:border-border/60',
+]
+
 /**
  * Desktop treatment for a `FormFooter` inside the `DetailPanelSurface` card: keep the actions in view at
  * the bottom of the panel's scroller while a long form scrolls behind them. The footer is opaque, on the
@@ -79,11 +87,14 @@ export const floatingFormFooterClass = [
  * `scroll-padding-bottom` past the footer's height, so a field scrolled into view on focus or validation
  * isn't left under it.
  */
-export const stickyFormFooterClass = [
-  'md:[&_[data-slot=form-footer]]:sticky',
-  'md:[&_[data-slot=form-footer]]:bottom-0',
-  'md:[&_[data-slot=form-footer]]:z-10',
-  'md:[&_[data-slot=form-footer]]:border-t',
-  'md:[&_[data-slot=form-footer]]:border-border/60',
-  'md:[&_[data-slot=form-footer]]:bg-panel',
+export const stickyFormFooterClass = [...stickyFormFooterBase, 'md:[&_[data-slot=form-footer]]:bg-panel'].join(' ')
+
+/**
+ * `stickyFormFooterClass` for a form that fills a page rather than a panel: the same pinned actions on
+ * the page's `bg-background`, with room below them so they don't sit on the scroller's edge.
+ */
+export const pageStickyFormFooterClass = [
+  ...stickyFormFooterBase,
+  'md:[&_[data-slot=form-footer]]:bg-background',
+  'md:[&_[data-slot=form-footer]]:pb-4',
 ].join(' ')

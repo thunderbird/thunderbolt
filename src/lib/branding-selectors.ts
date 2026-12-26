@@ -68,8 +68,12 @@ export const selectAppName = (config: AppConfig): string => resolveAppName(selec
  */
 export const selectOperatorAppName = (config: AppConfig): string | undefined => selectBranding(config)?.appName
 
-/** The deployment's app name, reactive to `/config` updates. */
-export const useAppName = (): string => useConfigStore((state) => selectAppName(state.config))
+/** The branding on screen: the admin's draft while one is previewed, else the saved one. */
+const selectDisplayedBranding = (state: ReturnType<typeof useConfigStore.getState>): PublicBranding | undefined =>
+  state.brandingPreview?.branding ?? selectBranding(state.config)
+
+/** The deployment's app name, reactive to `/config` updates and the admin's branding preview. */
+export const useAppName = (): string => useConfigStore((state) => resolveAppName(selectDisplayedBranding(state)))
 
 /** The app name for code outside React (event handlers, request builders); read at call time. */
 export const getAppName = (): string => selectAppName(useConfigStore.getState().config)
@@ -80,7 +84,7 @@ export const useDebugTranscriptRecipient = (): string =>
 
 /** Privacy policy, terms and support destinations: the operator's, else Thunderbolt's. */
 export const useBrandingLinks = (): Required<BrandingLinks> => {
-  const links = useConfigStore((state) => selectBranding(state.config)?.links)
+  const links = useConfigStore((state) => selectDisplayedBranding(state)?.links)
   return {
     privacyPolicy: links?.privacyPolicy ?? privacyPolicyUrl,
     termsOfService: links?.termsOfService ?? termsOfServiceUrl,

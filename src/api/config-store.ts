@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { PublicBranding } from '@shared/branding'
 import type { ConfigModels } from '@shared/models'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -74,6 +75,10 @@ type ConfigStore = {
    *  upgrade blocker. Optional — the response may omit it. */
   forceUpgradeMinVersion?: string
   setForceUpgrade: (minVersion?: string) => void
+  /** Transient (never persisted): the Admin → Branding draft, applied app-wide as a live preview.
+   *  `mode` is the theme the draft is being edited in. Cleared when the editor unmounts. */
+  brandingPreview?: { branding: PublicBranding; mode: 'light' | 'dark' }
+  setBrandingPreview: (preview?: { branding: PublicBranding; mode: 'light' | 'dark' }) => void
 }
 
 const initialState = { config: {} as AppConfig, configLoaded: false }
@@ -84,8 +89,9 @@ export const useConfigStore = create<ConfigStore>()(
       ...initialState,
       updateConfig: (config) => set({ config, configLoaded: true }),
       setForceUpgrade: (minVersion) => set({ forceUpgrade: true, forceUpgradeMinVersion: minVersion }),
+      setBrandingPreview: (brandingPreview) => set({ brandingPreview }),
     }),
-    // Persist only `config` — the transient upgrade flag must not survive a
+    // Persist only `config` — the transient upgrade flag and branding preview must not survive a
     // reload (the reload itself is the upgrade path once the build is updated).
     // index.html's pre-paint script reads this key (src/prepaint.test.ts).
     { name: 'thunderbolt-config', partialize: (state) => ({ config: state.config }) },

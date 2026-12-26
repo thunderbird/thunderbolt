@@ -56,6 +56,7 @@ export const adminQueryKeys = {
     detail: (eventId: string) => ['admin', 'audit-events', 'detail', eventId] as const,
   },
   breakGlass: ['admin', 'break-glass'] as const,
+  orgBranding: ['admin', 'org-branding'] as const,
   orgPolicies: ['admin', 'org-policies'] as const,
   orgConnections: {
     all: ['admin', 'org-connections'] as const,

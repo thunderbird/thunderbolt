@@ -6,46 +6,77 @@ import { msg } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { isTheme, themeIcons } from '@/components/theme-icons'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useTheme } from '@/lib/theme-provider'
+import { type Theme, useTheme } from '@/lib/theme-provider'
 import { trackEvent } from '@/lib/posthog'
 
-/** Three-way Light / Dark / System theme picker for the Preferences page. */
 const themeOptions = [
   { value: 'light', ariaLabel: msg`Light mode`, Icon: themeIcons.light, label: msg`Light` },
   { value: 'dark', ariaLabel: msg`Dark mode`, Icon: themeIcons.dark, label: msg`Dark` },
   { value: 'system', ariaLabel: msg`System theme`, Icon: themeIcons.system, label: msg`System` },
 ] as const
 
-export const ThemeToggleGroup = () => {
-  const { theme, setTheme } = useTheme()
+type ThemeModeToggleGroupProps = {
+  value?: Theme
+  defaultValue?: Theme
+  onValueChange?: (value: Theme) => void
+  /** The modes offered, in display order. */
+  modes?: readonly Theme[]
+  'aria-label'?: string
+}
+
+/** A Light / Dark / System segmented picker that holds no theme of its own. */
+export const ThemeModeToggleGroup = ({
+  value,
+  defaultValue,
+  onValueChange,
+  modes = ['light', 'dark', 'system'],
+  'aria-label': ariaLabel,
+}: ThemeModeToggleGroupProps) => {
   const { i18n } = useLingui()
 
   return (
     <ToggleGroup
       type="single"
       variant="outline"
-      value={theme}
-      onValueChange={(value) => {
+      value={value}
+      defaultValue={defaultValue}
+      aria-label={ariaLabel}
+      onValueChange={(next) => {
         // Radix reports '' when the active item is clicked again — ignore it.
-        if (!isTheme(value)) {
-          return
+        if (isTheme(next)) {
+          onValueChange?.(next)
         }
-        setTheme(value)
-        trackEvent('settings_theme_set', { theme: value })
       }}
       className="justify-start rounded-lg"
     >
-      {themeOptions.map(({ value, ariaLabel, Icon, label }) => (
-        <ToggleGroupItem
-          key={value}
-          value={value}
-          aria-label={i18n._(ariaLabel)}
-          className="gap-2 px-4 cursor-pointer first:rounded-l-lg last:rounded-r-lg"
-        >
-          <Icon className="h-4 w-4" />
-          {i18n._(label)}
-        </ToggleGroupItem>
-      ))}
+      {themeOptions
+        .filter((option) => modes.includes(option.value))
+        .map(({ value: mode, ariaLabel: itemLabel, Icon, label }) => (
+          <ToggleGroupItem
+            key={mode}
+            value={mode}
+            aria-label={i18n._(itemLabel)}
+            className="gap-2 px-4 cursor-pointer first:rounded-l-lg last:rounded-r-lg"
+          >
+            <Icon className="h-4 w-4" />
+            {i18n._(label)}
+          </ToggleGroupItem>
+        ))}
     </ToggleGroup>
+  )
+}
+
+/** Three-way Light / Dark / System theme picker for the Preferences page. */
+export const ThemeToggleGroup = () => {
+  const { theme, setTheme } = useTheme()
+
+  return (
+    <ThemeModeToggleGroup
+      value={theme}
+      onValueChange={(value) => {
+        setTheme(value)
+        trackEvent('settings_theme_set', { theme: value })
+      }}
+    />
   )
 }

@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { setCurrentBranding } from '@/branding/current'
 import { createHmac } from 'crypto'
 import { Elysia } from 'elysia'
 import type { Settings } from '@/config/settings'
@@ -256,14 +257,18 @@ describe('SSO desktop routes', () => {
 })
 
 describe('SSO desktop error page', () => {
+  afterEach(() => setCurrentBranding(undefined))
+
   it('titles the page with the branding app name, HTML-escaped', async () => {
-    const app = createApp({ ...ssoSettings, branding: { appName: 'Acme <AI> & Co' } } as Settings)
+    setCurrentBranding({ appName: 'Acme <AI> & Co' })
+    const app = createApp()
     const res = await app.handle(new Request('http://localhost/v1/api/auth/sso/desktop-initiate?loopback_port=1'))
     expect(await res.text()).toContain('<title>Acme &lt;AI&gt; &amp; Co</title>')
   })
 
   it('declares UTF-8, so a name in any script survives', async () => {
-    const app = createApp({ ...ssoSettings, branding: { appName: 'サンダー' } } as Settings)
+    setCurrentBranding({ appName: 'サンダー' })
+    const app = createApp()
     const res = await app.handle(new Request('http://localhost/v1/api/auth/sso/desktop-initiate?loopback_port=1'))
     expect(await res.text()).toContain('<meta charset="utf-8"><title>サンダー</title>')
   })

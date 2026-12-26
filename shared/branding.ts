@@ -5,8 +5,9 @@
 /**
  * Operator branding, declared and validated once for both ends.
  *
- * The operator writes {@link Branding} in the `BRANDING` env var; the backend
- * validates it strictly at boot and serves {@link PublicBranding} as `branding`
+ * The org's {@link Branding} lives in the database, edited from Admin → Branding;
+ * the `BRANDING` env var only seeds it once, on a first boot with no row. The
+ * backend validates it strictly and serves {@link PublicBranding} as `branding`
  * in `GET /config` — the same value with the logo URLs swapped for the files
  * the backend downloaded, plus the font faces it resolved. The client
  * re-validates that leniently (see {@link parsePublicBranding}).
@@ -84,12 +85,12 @@ type BrandingShadowToken =
   | 'shadow-offset-y'
 
 /** Font slots: shadcn's three plus our display headings. Each is the name of its CSS variable (`--font-sans`). */
-const brandingFontTokens = ['font-sans', 'font-serif', 'font-mono', 'font-heading'] as const
+export const brandingFontTokens = ['font-sans', 'font-serif', 'font-mono', 'font-heading'] as const
 export type BrandingFontToken = (typeof brandingFontTokens)[number]
 
 /** Mode-independent tokens: what `cssVars.theme` holds. Accepted in `light`/`dark` too, because tweakcn repeats them there. */
-const brandingThemeTokens = ['radius', 'letter-spacing', ...brandingFontTokens] as const
-type BrandingThemeToken = (typeof brandingThemeTokens)[number]
+export const brandingThemeTokens = ['radius', 'letter-spacing', ...brandingFontTokens] as const
+export type BrandingThemeToken = (typeof brandingThemeTokens)[number]
 
 /**
  * Keys shadcn/tweakcn exports carry that Thunderbolt does not apply, accepted
@@ -138,7 +139,7 @@ type BrandingLogoUrls = {
   dark?: string
 }
 
-/** Branding as the operator writes it in `BRANDING`. */
+/** Branding as the one-time `BRANDING` seed writes it; the stored shape swaps logo URLs for files. */
 export type Branding = {
   appName?: string
   /**
@@ -156,7 +157,7 @@ export type Branding = {
 
 /**
  * One downloadable font face. The backend fetches the faces from Google Fonts
- * at startup and serves the files itself at `config/branding/<file>`, so
+ * after a save (or the seed) and serves the files itself at `config/branding/<file>`, so
  * users' browsers never contact a third party.
  */
 export type BrandingFontFace = {
@@ -178,6 +179,9 @@ export const brandingLogoTypes = {
 } as const
 type BrandingLogoType = keyof typeof brandingLogoTypes
 
+/** The largest logo, in bytes. Real logos are a few KB; the cap keeps what every page load fetches small. */
+export const brandingLogoMaxBytes = 512 * 1024
+
 /** One downloaded logo, served at `/config/branding/<file>`. */
 export type BrandingLogoFile = { file: string; type: BrandingLogoType }
 
@@ -196,10 +200,10 @@ export type PublicBranding = Pick<Branding, (typeof publicFields)[number]> & {
 }
 
 /**
- * The public projection of the operator's branding, with the files the backend
+ * The public projection of the org's branding, with the files the backend
  * downloaded in place of the logo URLs.
  *
- * @param branding - The validated `BRANDING`.
+ * @param branding - The validated branding, from the database.
  * @param files - The font faces and logo manifest downloaded so far.
  */
 export const toPublicBranding = (
@@ -217,7 +221,8 @@ export const toPublicBranding = (
   return { ...fields, fonts: files.fonts, logo: files.logo }
 }
 
-const nameMaxLength = 60
+/** The longest app name. */
+export const nameMaxLength = 60
 
 /** The name the app shows when the operator sets none. */
 const defaultAppName = 'Thunderbolt'
@@ -267,6 +272,9 @@ export const isCssColor = (value: string): boolean => hexColorPattern.test(value
  * @param value - Candidate length.
  */
 export const isCssLength = (value: string): boolean => lengthPattern.test(value) || unitlessZeroPattern.test(value)
+
+// Generous for a font stack, far below what a regex-friendly padded value could carry.
+const maxTokenLength = 256
 
 const fontNamePattern = /^[A-Za-z0-9 _-]+$/
 
@@ -447,7 +455,7 @@ const parseTokens = (
       continue
     }
     const value = tokenValue(raw)
-    if (value === undefined || !rule.accepts(value)) {
+    if (value === undefined || value.length > maxTokenLength || !rule.accepts(value)) {
       issues.push(`${path}.${key}: ${rule.message}`)
       continue
     }
@@ -700,6 +708,9 @@ export const parsePublicBranding = (input: unknown): { branding?: PublicBranding
   return { branding: { ...fields, ...(fonts && { fonts }), ...(logo && { logo }) }, issues }
 }
 
+/** shadcn's default corner radius in rem, which is our radius scale 1. */
+export const defaultRadiusRem = 0.625
+
 /**
  * The radius scale multiplier for a shadcn `radius` length. shadcn's default
  * is 0.625rem, which is our scale 1; px assumes the 16px root.
@@ -709,7 +720,7 @@ export const parsePublicBranding = (input: unknown): { branding?: PublicBranding
 export const radiusScaleFor = (radius: string): number => {
   const amount = parseFloat(radius)
   const rem = radius.endsWith('px') ? amount / 16 : amount
-  return Math.round((rem / 0.625) * 1000) / 1000
+  return Math.round((rem / defaultRadiusRem) * 1000) / 1000
 }
 
 type Rgb = [number, number, number]
@@ -820,6 +831,30 @@ export const toHexColor = (color: string): string | undefined => {
         )
         .join('')}`
     : undefined
+}
+
+/** A color's alpha from its 4/8-digit hex or the argument after `/` or a fourth comma; NaN for `none`. */
+const parseAlpha = (color: string): number => {
+  if (color.startsWith('#')) {
+    const digits = color.slice(1)
+    const alpha = digits.length === 4 ? digits[3].repeat(2) : digits.slice(6)
+    return alpha ? parseInt(alpha, 16) / 255 : 1
+  }
+  const inner = color.slice(color.indexOf('(') + 1, -1)
+  const alpha = inner.includes('/') ? inner.split('/')[1] : inner.split(',')[3]
+  return alpha?.trim() ? clamp01(fraction(alpha.trim(), 1)) : 1
+}
+
+/**
+ * A validated branding color as sRGB channels plus alpha, each 0..1, for the
+ * color picker; undefined when it can't be evaluated.
+ *
+ * @param color - A color that passed {@link isCssColor}.
+ */
+export const toRgba = (color: string): [number, number, number, number] | undefined => {
+  const rgb = toRgb(color)
+  const alpha = parseAlpha(color)
+  return rgb && Number.isFinite(alpha) ? [...rgb, alpha] : undefined
 }
 
 // The default theme's off-white and ink (`--color-brand-foreground` and

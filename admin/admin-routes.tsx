@@ -5,6 +5,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { AgentsPage } from './screens/agents/agents-page'
 import { AuditLogPage } from './screens/audit-log/audit-log-page'
+import { BrandingPage } from './screens/branding/branding-page'
 import { GroupsPage } from './screens/groups/groups-page'
 import { MembersPage } from './screens/members/members-page'
 import { OrgConnectionsPage } from './screens/org-connections/org-connections-page'
@@ -25,6 +26,7 @@ const AdminRoutes = () => (
     <Route path="thunderbolt/models" element={<OrgModelsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
     <Route path="audit-log" element={<AuditLogPage />} />
+    <Route path="branding" element={<BrandingPage />} />
     <Route path="*" element={<Navigate to={adminPaths.members} replace />} />
   </Routes>
 )

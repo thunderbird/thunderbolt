@@ -525,6 +525,10 @@ msgstr "{kindLabel} : {title}"
 #~ msgid "{label} — already in this project"
 #~ msgstr "{label} — déjà dans ce projet"
 
+#: admin/screens/branding/logo-upload.tsx
+#~ msgid "{label} logo"
+#~ msgstr ""
+
 #: src/layout/sidebar/sidebar-section-toggle.tsx
 #~ msgid "{label} options"
 #~ msgstr ""
@@ -766,6 +770,10 @@ msgstr ""
 msgid "A code was just sent. Wait a moment and try again."
 msgstr ""
 
+#: admin/screens/branding/typography-section.tsx
+msgid "A comma-separated list of fonts. The first name is downloaded from Google Fonts."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "A connection with this name already exists."
 msgstr ""
@@ -848,6 +856,14 @@ msgstr "À propos"
 #: src/components/export-options/export-options-step.tsx
 #~ msgid "About {sizeLabel}"
 #~ msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Accent"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Accent text"
+msgstr ""
 
 #: admin/screens/invitations/invitations-page.tsx
 #~ msgid "Accepted"
@@ -958,6 +974,10 @@ msgstr "Ajoutez <0>~/.local/bin</0> à votre PATH, puis redémarrez votre shell 
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "Add a domain, verify it, then let people on it join or hand it to an identity provider."
 #~ msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Add a light logo to use a dark one."
+msgstr ""
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Add a model"
@@ -1304,6 +1324,14 @@ msgstr "Limite d'utilisation de l'IA atteinte"
 msgid "All agents"
 msgstr "Tous les agents"
 
+#: admin/screens/branding/colors-section.tsx
+msgid "All colors · {formattedColorCount}"
+msgstr ""
+
+#: admin/screens/branding/colors-section.tsx
+#~ msgid "All colors · {otherColorCount}"
+#~ msgstr ""
+
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "All identity providers"
 #~ msgstr ""
@@ -1531,9 +1559,18 @@ msgstr "Une clé API est requise pour ce fournisseur"
 msgid "API key not configured"
 msgstr "Clé API non configurée"
 
+#: admin/screens/branding/identity-section.tsx
+msgid "App name"
+msgstr ""
+
 #: src/settings/app-version-section.tsx
 msgid "App Version"
 msgstr "Version de l'application"
+
+#: admin/screens/branding/appearance-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Appearance"
+msgstr ""
 
 #: src/projects/project-form.tsx
 #~ msgid "Applied to every chat in this project."
@@ -1742,6 +1779,10 @@ msgstr "Autorisé. Relancez le flux OAuth si l'accès a été révoqué."
 msgid "Authorizing…"
 msgstr "Autorisation…"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Auto contrast"
+msgstr ""
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Available modes"
 msgstr ""
@@ -1767,6 +1808,10 @@ msgstr "Retour à l'application"
 #: src/components/sso-sign-in/sso-email-code-page.tsx
 msgid "Back to organization sign-in"
 msgstr "Retour à la connexion de l'organisation"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Background"
+msgstr ""
 
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Backup imported"
@@ -1812,6 +1857,18 @@ msgstr ""
 msgid "Blocked on {blockedOn}: {blockReason}"
 msgstr ""
 
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Blue"
+msgstr ""
+
+#: admin/screens/branding/shadows-section.tsx
+msgid "Blur"
+msgstr ""
+
+#: admin/screens/branding/typography-section.tsx
+msgid "Body"
+msgstr ""
+
 #: admin/screens/members/member-labels.ts
 #: admin/screens/members/member-roles-section.tsx
 msgid "Bootstrap admin"
@@ -1825,9 +1882,35 @@ msgstr ""
 #~ msgid "Bootstrap admin, from the deployment's settings"
 #~ msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Border"
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Box and whisker chart"
 msgstr "Graphique en boîte à moustaches"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Brand"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Brand gradient start"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Brand text"
+msgstr ""
+
+#: admin/admin-sidebar.tsx
+#: admin/api/audit-action-labels.ts
+#: admin/screens/branding/branding-page.tsx
+msgid "Branding"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Branding updated"
+msgstr ""
 
 #: src/components/search-provider-setup/search-provider-setup.tsx
 msgid "Brave provides search results. Choose Exa, Tavily, or Tinfoil to read full pages."
@@ -1845,6 +1928,10 @@ msgstr "Bridge"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Bridge target"
 msgstr "Cible du bridge"
+
+#: admin/screens/branding/typography-section.tsx
+msgid "Browse Google Fonts"
+msgstr ""
 
 #: src/components/external-link-toggle-group.tsx
 msgid "Browser"
@@ -1983,6 +2070,14 @@ msgstr "Impossible de changer d'agent pendant une réponse"
 msgid "Capabilities"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Card"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Card text"
+msgstr ""
+
 #: admin/screens/agents/agent-editor.tsx
 msgid "Category"
 msgstr ""
@@ -2028,6 +2123,30 @@ msgstr "Certains caractères, comme les chevrons, prennent plus de place."
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
 msgstr "Graphique"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Chart 1"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Chart 2"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Chart 3"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Chart 4"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Chart 5"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Charts"
+msgstr ""
 
 #: src/components/xlsx-preview/sheet-overlay.tsx
 msgid "Charts and pictures"
@@ -2451,6 +2570,7 @@ msgstr ""
 msgid "Cloud Sync"
 msgstr "Synchronisation cloud"
 
+#: admin/screens/branding/typography-section.tsx
 #: src/components/device-approval.tsx
 msgid "Code"
 msgstr "Code"
@@ -2470,6 +2590,19 @@ msgstr ""
 #: src/layout/sidebar/sidebar-header.tsx
 msgid "Collapse Sidebar"
 msgstr "Réduire la barre latérale"
+
+#: admin/screens/branding/shadows-section.tsx
+msgid "Color"
+msgstr ""
+
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Color format"
+msgstr ""
+
+#: admin/screens/branding/colors-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Colors"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Column chart"
@@ -3166,6 +3299,10 @@ msgstr "Copier dans le presse-papiers"
 msgid "Copy URL"
 msgstr "Copier l'URL"
 
+#: admin/screens/branding/appearance-section.tsx
+msgid "Corner radius"
+msgstr ""
+
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
 msgstr ""
@@ -3767,6 +3904,14 @@ msgstr "daily-brief"
 msgid "Dark"
 msgstr "Sombre"
 
+#: admin/screens/branding/identity-section.tsx
+msgid "Dark logo (optional)"
+msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "dark mode"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "Dark mode"
 msgstr "Mode sombre"
@@ -3787,13 +3932,21 @@ msgstr ""
 #~ msgid "Decided {decidedAt}"
 #~ msgstr ""
 
-#: src/components/chat/effort-selector/use-effort-selector-state.ts
-#~ msgid "Default"
-#~ msgstr ""
+#: admin/screens/branding/length-field.tsx
+msgid "Decrease {label}"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Default"
+msgstr ""
 
 #: src/components/modification-indicator.tsx
 msgid "Default setting"
 msgstr "Réglage par défaut"
+
+#: admin/screens/branding/appearance-section.tsx
+msgid "Default theme mode"
+msgstr ""
 
 #: admin/screens/identity-providers/expiry-field.tsx
 #~ msgid "Defaults to one year."
@@ -4040,6 +4193,14 @@ msgstr "Description"
 msgid "Description (optional)"
 msgstr "Description (facultative)"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Destructive"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Destructive text"
+msgstr ""
+
 #: admin/screens/members/member-sources-section.tsx
 msgid "Detach"
 msgstr ""
@@ -4158,6 +4319,7 @@ msgid "Disabled agents stay out of the chat agent picker."
 msgstr "Les agents désactivés n'apparaissent pas dans le sélecteur d'agent de la conversation."
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/branding/branding-page.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/skills/discard-create-dialog.tsx
 msgid "Discard"
@@ -4365,6 +4527,10 @@ msgstr "Téléchargez le fichier pour l'ouvrir dans un traitement de texte."
 msgid "Download update"
 msgstr "Télécharger la mise à jour"
 
+#: admin/screens/branding/font-status.tsx
+msgid "Downloading"
+msgstr ""
+
 #: src/components/update-notification.tsx
 msgid "Downloading update…"
 msgstr "Téléchargement de la mise à jour…"
@@ -4380,6 +4546,10 @@ msgstr "Téléchargement…"
 #: src/layout/sidebar/project-drop-row.tsx
 msgid "Drop"
 msgstr "Déposer"
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "Drop an image or <0>browse</0>"
+msgstr ""
 
 #: src/components/chat/chat-prompt-input.tsx
 msgid "Drop file to attach"
@@ -4483,9 +4653,17 @@ msgstr "Modifier la compétence"
 msgid "Edited"
 msgstr "Modifié"
 
+#: admin/screens/branding/editing-mode-toggle.tsx
+msgid "Editing"
+msgstr ""
+
 #: src/lib/tool-metadata.ts
 msgid "Editing {fileName}…"
 msgstr "Modification de {fileName}…"
+
+#: admin/screens/branding/editing-mode-toggle.tsx
+msgid "Editing mode"
+msgstr ""
 
 #: src/lib/tool-metadata.ts
 msgid "Editing…"
@@ -4625,12 +4803,36 @@ msgstr ""
 msgid "Enter a different code"
 msgstr "Saisir un autre code"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a hex, rgb(), hsl(), oklch() or oklab() color."
+msgstr ""
+
 #: src/settings/models/add-provider-models.tsx
 msgid "Enter a model ID"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a name of 1 to {nameMaxLength} characters."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+#~ msgid "Enter a name of 1 to 60 characters."
+#~ msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "Enter a name. The agent didn't report one."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number of 0 or more."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a number."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a percentage from 0 to 100."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -4649,6 +4851,14 @@ msgstr ""
 msgid "Enter a valid URL"
 msgstr "Saisissez une URL valide"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://, or a mailto: address."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter a web link starting with http:// or https://."
+msgstr ""
+
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Saisissez une URL wss:// ou ws://, ou un ticket iroh"
@@ -4664,6 +4874,10 @@ msgstr ""
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "Saisissez une clé API pour tester la connexion avant d'enregistrer."
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Enter font names separated by commas, using letters, digits, spaces and hyphens."
+msgstr ""
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Enter recovery phrase"
@@ -4737,6 +4951,10 @@ msgstr ""
 #: admin/screens/members/email-code-sign-in.tsx
 #~ msgid "Every admin signs in with an email code from the app's sign-in page."
 #~ msgstr ""
+
+#: admin/screens/branding/reset-all-button.tsx
+msgid "Every color, font, logo and link returns to its default. Nothing changes until you save."
+msgstr ""
 
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "Every member is an admin"
@@ -4879,6 +5097,10 @@ msgstr ""
 #: src/widgets/weather-forecast/display.tsx
 msgid "Fahrenheit"
 msgstr "Fahrenheit"
+
+#: admin/screens/branding/font-status.tsx
+msgid "Failed"
+msgstr ""
 
 #: src/settings/connections/index.tsx
 msgid "Failed to add MCP server"
@@ -5048,9 +5270,21 @@ msgstr ""
 msgid "First seen"
 msgstr ""
 
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} ({modeName}) before saving."
+msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Fix the invalid value in {sectionName} before saving."
+msgstr ""
+
 #: src/projects/emoji-catalog.ts
 msgid "Flags"
 msgstr "Drapeaux"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Focus ring"
+msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Foggy"
@@ -5087,6 +5321,18 @@ msgstr ""
 
 #: admin/screens/agents/agent-endpoint.tsx
 msgid "From ACP server"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "From background"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "From primary"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "From text"
 msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
@@ -5212,6 +5458,10 @@ msgstr ""
 msgid "Granted by an admin"
 msgstr ""
 
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Green"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 #: admin/screens/groups/group-view-panel.tsx
 msgid "Group"
@@ -5292,6 +5542,10 @@ msgstr ""
 msgid "Haystack pipelines stop."
 msgstr ""
 
+#: admin/screens/branding/typography-section.tsx
+msgid "Headings"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr "Pluie verglaçante forte"
@@ -5324,6 +5578,10 @@ msgstr "Aidez-nous à améliorer l'application en envoyant des informations d'ut
 #: src/skills/skill-form.tsx
 msgid "Helps the agent decide when to use this skill. Be specific about when it applies."
 msgstr "Aide l'agent à déterminer quand utiliser cette compétence. Soyez précis sur les cas où elle s'applique."
+
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Hex value"
+msgstr ""
 
 #: admin/screens/org-connections/org-deployment-pipelines.tsx
 msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
@@ -5369,12 +5627,20 @@ msgstr ""
 msgid "http://localhost:8099"
 msgstr ""
 
+#: admin/screens/branding/links-section.tsx
+msgid "https://… or mailto:…"
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "https://otari.example.com"
 msgstr ""
 
 #: src/components/server-connection/server-connection-form.tsx
 msgid "https://your-server.example"
+msgstr ""
+
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Hue"
 msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
@@ -5392,6 +5658,11 @@ msgstr "J'ai enregistré ma phrase de récupération"
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Identifies the provider and can't change later."
 #~ msgstr ""
+
+#: admin/screens/branding/identity-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Identity"
+msgstr ""
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/audit-log/audit-event-panel.tsx
@@ -5586,6 +5857,11 @@ msgstr "Incluez le préfixe de version (par ex. /v1). Cliquez ensuite sur « Cha
 #~ msgid "Incoming identity"
 #~ msgstr ""
 
+#: admin/screens/branding/length-field.tsx
+msgid "Increase {label}"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "Entrée"
@@ -6004,6 +6280,10 @@ msgstr ""
 msgid "Leave data on device"
 msgstr "Laisser les données sur l'appareil"
 
+#: admin/screens/branding/links-section.tsx
+msgid "Leave empty to use the default links."
+msgstr ""
+
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 msgid "Leave without copying the token?"
@@ -6016,6 +6296,7 @@ msgid "Leave without creating?"
 msgstr "Quitter sans créer ?"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx
@@ -6039,6 +6320,10 @@ msgstr ""
 msgid "Lets the model call tools like web search and integrations. Turn this off if the model rejects tool requests."
 msgstr ""
 
+#: admin/screens/branding/appearance-section.tsx
+msgid "Letter spacing"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "Light"
 msgstr "Clair"
@@ -6055,9 +6340,21 @@ msgstr "Bruine verglaçante légère"
 msgid "Light freezing rain"
 msgstr "Pluie verglaçante faible"
 
+#: admin/screens/branding/identity-section.tsx
+msgid "Light logo"
+msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "light mode"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "Light mode"
 msgstr "Mode clair"
+
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Lightness"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Line chart"
@@ -6093,6 +6390,11 @@ msgstr ""
 
 #: admin/screens/audit-log/audit-filter-options.ts
 msgid "Linking"
+msgstr ""
+
+#: admin/screens/branding/links-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Links"
 msgstr ""
 
 #: admin/components/audit-event-labels.ts
@@ -6360,6 +6662,14 @@ msgstr ""
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Match claim"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Matches brand"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Matches primary text"
 msgstr ""
 
 #: src/widgets/ask/display.tsx
@@ -6704,12 +7014,24 @@ msgstr ""
 #~ msgid "Move to project"
 #~ msgstr "Déplacer vers un projet"
 
+#: admin/screens/branding/typography-section.tsx
+#~ msgid "Mozilla Headline"
+#~ msgstr ""
+
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Must hold the person's SCIM externalId."
 msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 msgid "Must hold the person's SCIM externalId. Locks after the first sign-in."
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Muted"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Muted text"
 msgstr ""
 
 #: src/components/settings/agents/add-custom-agent-form.tsx
@@ -7420,6 +7742,14 @@ msgstr "Désactivé : les requêtes de modèles et MCP avec votre propre clé pa
 msgid "Offline. Changes will sync when back online."
 msgstr "Hors ligne. Les modifications seront synchronisées dès le retour de la connexion."
 
+#: admin/screens/branding/shadows-section.tsx
+msgid "Offset X"
+msgstr ""
+
+#: admin/screens/branding/shadows-section.tsx
+msgid "Offset Y"
+msgstr ""
+
 #: admin/screens/identity-providers/connection-labels.ts
 msgid "OIDC"
 msgstr ""
@@ -7474,6 +7804,11 @@ msgstr "Accès à OneDrive"
 #: src/settings/data-transfer/conversation-import-summary.tsx
 #~ msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
 #~ msgstr ""
+
+#: admin/screens/branding/color-picker-panel.tsx
+#: admin/screens/branding/shadows-section.tsx
+msgid "Opacity"
+msgstr ""
 
 #. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
@@ -7666,6 +8001,7 @@ msgstr "Ou cliquez sur le lien magique dans votre e-mail"
 msgid "Or enter the 8-digit code"
 msgstr "Ou saisissez le code à 8 chiffres"
 
+#: admin/admin-sidebar.tsx
 #: admin/api/audit-action-labels.ts
 #: src/skills/organization-badge.tsx
 #: src/skills/skills-list.tsx
@@ -7881,8 +8217,8 @@ msgid "Pending approvals"
 msgstr "Approbations en attente"
 
 #: admin/admin-sidebar.tsx
-msgid "People"
-msgstr ""
+#~ msgid "People"
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "People already sign in through this connection, so the match claim can't change."
@@ -7948,6 +8284,10 @@ msgstr ""
 #: src/settings/preferences.tsx
 msgid "Personalization"
 msgstr "Personnalisation"
+
+#: admin/screens/branding/color-field.tsx
+msgid "Pick a color for {label}"
+msgstr ""
 
 #: admin/screens/identity-providers/expiry-field.tsx
 msgid "Pick a date"
@@ -8031,6 +8371,14 @@ msgstr ""
 msgid "Policy updated"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Popover"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Popover text"
+msgstr ""
+
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/settings/preferences.tsx
@@ -8081,9 +8429,21 @@ msgstr "Question précédente"
 msgid "Prices"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Primary"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Primary text"
+msgstr ""
+
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
 msgstr "Confidentialité"
+
+#: admin/screens/branding/links-section.tsx
+msgid "Privacy policy"
+msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #: src/components/ui/private-badge.tsx
@@ -8319,6 +8679,10 @@ msgstr ""
 msgid "Recovery phrase updated."
 msgstr ""
 
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Red"
+msgstr ""
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Redirect URI"
@@ -8408,6 +8772,7 @@ msgid "Remembers context across a session"
 msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
+#: admin/screens/branding/logo-upload.tsx
 #: admin/screens/members/member-actions.tsx
 #: admin/screens/members/members-page.tsx
 #: admin/screens/org-connections/org-connections-page.tsx
@@ -8441,6 +8806,10 @@ msgstr "Retirer {filename}"
 
 #: src/settings/connections/integration-detail.tsx
 msgid "Remove {integrationName}?"
+msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "Remove {label}"
 msgstr ""
 
 #: admin/screens/groups/group-member-list.tsx
@@ -8628,6 +8997,10 @@ msgstr "Réordonner"
 msgid "Reorder skills"
 msgstr "Réordonner les compétences"
 
+#: admin/screens/branding/logo-upload.tsx
+msgid "Replace"
+msgstr ""
+
 #: src/components/chat/quote-reply-button.tsx
 msgid "Reply"
 msgstr "Répondre"
@@ -8679,6 +9052,34 @@ msgstr ""
 msgid "Resend Email"
 msgstr "Renvoyer l'e-mail"
 
+#: admin/screens/branding/reset-section-button.tsx
+msgid "Reset"
+msgstr ""
+
+#: admin/screens/branding/color-field.tsx
+msgid "Reset {label}"
+msgstr ""
+
+#: admin/screens/branding/reset-section-button.tsx
+msgid "Reset {section}"
+msgstr ""
+
+#: admin/screens/branding/reset-all-button.tsx
+msgid "Reset all"
+msgstr ""
+
+#: admin/screens/branding/reset-all-button.tsx
+msgid "Reset all branding?"
+msgstr ""
+
+#: admin/screens/branding/reset-all-button.tsx
+#~ msgid "Reset all…"
+#~ msgstr ""
+
+#: admin/screens/branding/reset-branding-section.tsx
+#~ msgid "Reset branding"
+#~ msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Reset Database"
 msgstr "Réinitialiser la base de données"
@@ -8689,6 +9090,10 @@ msgstr "Réinitialiser la base de données locale ?"
 
 #: src/components/chat/effort-selector/effort-selector.tsx
 #~ msgid "Reset reasoning effort"
+#~ msgstr ""
+
+#: admin/screens/branding/reset-section-button.tsx
+#~ msgid "Reset section"
 #~ msgstr ""
 
 #: src/components/modification-indicator.tsx
@@ -8798,9 +9203,17 @@ msgstr "Réessayer la connexion"
 msgid "Retry loading models"
 msgstr ""
 
+#: admin/screens/branding/font-status.tsx
+msgid "Retrying"
+msgstr ""
+
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Retrying…"
 msgstr "Nouvelle tentative…"
+
+#: admin/screens/branding/reset-branding-section.tsx
+#~ msgid "Return every value to its built-in default. Takes effect when you save."
+#~ msgstr ""
 
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
@@ -8957,6 +9370,10 @@ msgstr ""
 msgid "SAML single sign-on"
 msgstr ""
 
+#: admin/screens/branding/color-picker-panel.tsx
+msgid "Saturation"
+msgstr ""
+
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -8979,6 +9396,7 @@ msgid "Save and lose admin"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/branding/branding-page.tsx
 #: src/projects/project-form.tsx
 msgid "Save changes"
 msgstr "Enregistrer les modifications"
@@ -9356,6 +9774,14 @@ msgstr "Recherche de « {query} »…"
 msgid "Searching…"
 msgstr "Recherche…"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Secondary"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Secondary text"
+msgstr ""
+
 #: src/settings/devices.tsx
 msgid "Securing…"
 msgstr ""
@@ -9504,6 +9930,10 @@ msgstr "Envoyé sous forme de texte"
 msgid "Series {0}"
 msgstr "Série {0}"
 
+#: admin/screens/branding/typography-section.tsx
+msgid "Serif"
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Server name (used to prefix tools)"
 msgstr "Nom du serveur (utilisé comme préfixe des outils)"
@@ -9610,6 +10040,11 @@ msgstr ""
 msgid "Setup instructions"
 msgstr "Instructions de configuration"
 
+#: admin/screens/branding/shadows-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Shadows"
+msgstr ""
+
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Shapes and text boxes"
 msgstr "Formes et zones de texte"
@@ -9708,18 +10143,51 @@ msgstr "Affichage de 50 tâches sur {totalCount}"
 msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
 msgstr "Affichage des pages {first} à {last} sur {numPages}. Téléchargez le fichier pour les voir toutes."
 
+#: admin/screens/branding/identity-section.tsx
+#~ msgid "Shown in the window title, emails and the sign-in screen."
+#~ msgstr ""
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Shown on the sign-in screen."
 #~ msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
 #: src/components/external-link-toggle-group.tsx
 msgid "Sidebar"
 msgstr "Barre latérale"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar accent"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar accent text"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar border"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar focus ring"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar primary"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar primary text"
+msgstr ""
+
 #: src/layout/sidebar/nav-toggle.tsx
 msgid "Sidebar sections"
 msgstr "Sections de la barre latérale"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Sidebar text"
+msgstr ""
 
 #: src/components/signed-out.tsx
 msgid "Sign back in"
@@ -10038,6 +10506,10 @@ msgid "Snow grains"
 msgstr "Neige en grains"
 
 #: admin/api/error-messages.ts
+msgid "Some branding values aren't valid. Fix them and save again."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "Some of these values aren't valid. Check them and try again."
 msgstr ""
 
@@ -10095,6 +10567,10 @@ msgstr "Parle"
 msgid "Speech-to-text and text-to-speech run in Thunderbolt’s confidential enclave."
 msgstr "La reconnaissance et la synthèse vocales s'exécutent dans l'enclave confidentielle de Thunderbolt."
 
+#: admin/screens/branding/shadows-section.tsx
+msgid "Spread"
+msgstr ""
+
 #: admin/screens/org-connections/use-org-mcp-server-form.ts
 msgid "SSE servers can't use a key."
 msgstr ""
@@ -10148,6 +10624,7 @@ msgstr ""
 msgid "Starting…"
 msgstr "Démarrage…"
 
+#: admin/screens/branding/branding-fields.ts
 #: admin/screens/members/invitation-panel.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
@@ -10190,6 +10667,10 @@ msgstr ""
 msgid "Stream the model's reasoning text while it works"
 msgstr ""
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Strong border"
+msgstr ""
+
 #: src/settings/voice.tsx
 msgid "STT model"
 msgstr "Modèle STT"
@@ -10209,7 +10690,12 @@ msgstr "Envoyer"
 
 #: admin/components/audit-event-labels.ts
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/branding/branding-fields.ts
 msgid "Success"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Success text"
 msgstr ""
 
 #: src/components/settings/agents/add-custom-agent-form.tsx
@@ -10232,6 +10718,10 @@ msgstr ""
 msgid "Sunburst chart"
 msgstr "Graphique en rayons de soleil"
 
+#: admin/screens/branding/links-section.tsx
+msgid "Support"
+msgstr ""
+
 #: src/settings/models/supports-tools-switch.tsx
 msgid "Supports tools"
 msgstr ""
@@ -10240,9 +10730,25 @@ msgstr ""
 msgid "Surface chart"
 msgstr "Graphique en surface"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Surfaces and text"
+msgstr ""
+
 #: admin/screens/members/member-labels.ts
 msgid "Suspended"
 msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+#~ msgid "SVG, PNG, WebP or JPEG, up to {limit}"
+#~ msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "SVG, PNG, WebP or JPEG, up to {maxSize}"
+msgstr ""
+
+#: admin/screens/branding/logo-upload.tsx
+#~ msgid "SVG, PNG, WebP or JPEG, up to 512 KB"
+#~ msgstr ""
 
 #: src/components/ui/header.tsx
 #~ msgid "Switch Agent"
@@ -10311,6 +10817,18 @@ msgstr ""
 msgid "System agents"
 msgstr "Agents système"
 
+#: admin/screens/branding/typography-section.tsx
+msgid "System monospace"
+msgstr ""
+
+#: admin/screens/branding/typography-section.tsx
+msgid "System sans-serif"
+msgstr ""
+
+#: admin/screens/branding/typography-section.tsx
+msgid "System serif"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "System theme"
 msgstr "Thème du système"
@@ -10375,6 +10893,10 @@ msgstr "Unité de température"
 msgid "Temperature Unit"
 msgstr "Unité de température"
 
+#: admin/screens/branding/links-section.tsx
+msgid "Terms of service"
+msgstr ""
+
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -10414,6 +10936,10 @@ msgstr "Test du modèle…"
 msgid "Testing…"
 msgstr "Test…"
 
+#: admin/screens/branding/branding-fields.ts
+msgid "Text"
+msgstr ""
+
 #. placeholder {0}: formatters.number(cellChars)
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Text past the first {0} characters of a cell"
@@ -10428,6 +10954,19 @@ msgstr ""
 #: src/lib/device-grant.ts
 msgid "That code isn't valid or has already been used. Check your terminal and try again."
 msgstr "Ce code n'est pas valide ou a déjà été utilisé. Vérifiez votre terminal et réessayez."
+
+#. placeholder {0}: formatters.fileSize(brandingLogoMaxBytes)
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {0}."
+msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to {limit}."
+#~ msgstr ""
+
+#: admin/screens/branding/use-branding-page-state.ts
+#~ msgid "That file can't be used. Choose an SVG, PNG, WebP or JPEG up to 512 KB."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "That isn't a valid domain."
@@ -11496,6 +12035,10 @@ msgstr ""
 msgid "This URL points at an address this server isn't allowed to reach."
 msgstr "Cette URL pointe vers une adresse que ce serveur n'est pas autorisé à joindre."
 
+#: admin/screens/branding/branding-fields.ts
+msgid "This value isn't valid."
+msgstr ""
+
 #: src/components/upgrade-required.tsx
 msgid "This version of {appName} is no longer supported. Update the app to keep chatting and syncing."
 msgstr "Cette version de {appName} n'est plus prise en charge. Mettez l'application à jour pour continuer à discuter et à synchroniser."
@@ -11885,6 +12428,11 @@ msgstr "Désactiver la télémétrie désactivera toutes les fonctionnalités en
 msgid "Type"
 msgstr ""
 
+#: admin/screens/branding/typography-section.tsx
+#: admin/screens/branding/use-branding-page-state.ts
+msgid "Typography"
+msgstr ""
+
 #: src/components/sso-sign-in/sso-redirect.tsx
 msgid "Unable to connect to the identity provider. Check your network connection and SSO configuration."
 msgstr "Impossible de se connecter au fournisseur d'identité. Vérifiez votre connexion réseau et votre configuration SSO."
@@ -11908,6 +12456,10 @@ msgstr ""
 #: src/components/app-error-screen.tsx
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Malheureusement, la base de données locale a rencontré une erreur lors de sa migration vers la dernière version de cette application. Supprimer vos données locales résoudra le problème, mais vous perdrez définitivement vos paramètres et votre historique de conversations. Cette action est irréversible."
+
+#: admin/screens/branding/length-field.tsx
+msgid "Unit for {label}"
+msgstr ""
 
 #: src/components/context-overflow-modal.tsx
 msgid "unknown"
@@ -11953,6 +12505,10 @@ msgstr "Désépingler"
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Unreachable {relative}"
 msgstr "Injoignable {relative}"
+
+#: admin/screens/branding/branding-page.tsx
+#~ msgid "Unsaved changes"
+#~ msgstr ""
 
 #: src/lib/title-generator.ts
 #: src/mini-apps/mini-app-chat-history.tsx
@@ -12060,6 +12616,10 @@ msgstr ""
 #: src/settings/app-version-section.tsx
 msgid "Updates"
 msgstr "Mises à jour"
+
+#: admin/screens/branding/logo-upload.tsx
+msgid "Upload {label}"
+msgstr ""
 
 #: src/components/chat/chat-add-menu.tsx
 msgid "Upload file"
@@ -12220,9 +12780,17 @@ msgstr "Connectez-vous avec votre empreinte, votre visage ou le code PIN de l'ap
 #~ msgid "Use your passkey to turn on sync on new devices, without approving them from another device. Anyone who can use this passkey will be able to unlock your data."
 #~ msgstr ""
 
+#: admin/screens/branding/appearance-section.tsx
+#~ msgid "Used until a member picks their own theme."
+#~ msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "User Experience"
 msgstr "Expérience utilisateur"
+
+#: admin/screens/branding/identity-section.tsx
+#~ msgid "Uses the light logo when not set."
+#~ msgstr ""
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
@@ -12444,6 +13012,14 @@ msgstr ""
 #: src/waitlist/waitlist-content.tsx
 #~ msgid "Want early access?"
 #~ msgstr "Vous voulez un accès anticipé ?"
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Warning"
+msgstr ""
+
+#: admin/screens/branding/branding-fields.ts
+msgid "Warning text"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Waterfall chart"
@@ -12885,6 +13461,7 @@ msgid "Your call"
 msgstr "À vous de choisir"
 
 #: admin/components/resource-page-dialogs.tsx
+#: admin/screens/branding/branding-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: src/components/create-item/create-skill-panel.tsx
 #: src/components/create-item/skill-detail-panel.tsx

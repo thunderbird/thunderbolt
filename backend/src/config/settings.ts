@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { currentBranding } from '@/branding/current'
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
@@ -99,7 +100,8 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
 /**
  * `BRANDING`: empty means no branding; anything else must be valid JSON that
  * `parseBranding` (shared with the client) accepts. Every problem is reported
- * at once, so a pasted theme is fixed in one pass.
+ * at once, so a pasted theme is fixed in one pass. It only seeds the stored
+ * branding (see `seedOrgBranding`); the dashboard owns it after that.
  */
 const brandingField = z
   .string()
@@ -442,8 +444,9 @@ const settingsSchema = z
     brandLogoUrl: brandLogoUrlField('BRAND_LOGO_URL'),
     brandLogoDarkUrl: brandLogoUrlField('BRAND_LOGO_DARK_URL'),
     brandLogoAlt: z.string().trim().default(''),
-    // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Surfaced
-    // to the UI via GET /config as `branding`; see docs/self-hosting/configuration.md#branding.
+    // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Seeds the
+    // stored branding once; GET /config reads only the transcript recipient from it. See
+    // docs/self-hosting/configuration.md#branding.
     branding: brandingField,
     // Haystack: imported once at startup into the Haystack deployment connection and its pipeline agents,
     // managed under Admin → Connections after.
@@ -859,10 +862,11 @@ export const isPasskeyEnabled = (settings: Pick<Settings, 'passkeyEnabled' | 'au
 
 /**
  * The passkey Relying Party name the OS shows when saving a passkey:
- * `PASSKEY_RP_NAME`, else the branding app name, else Thunderbolt.
+ * `PASSKEY_RP_NAME`, else the stored branding's app name, else Thunderbolt. The name is read when
+ * auth is created, so a rename in the dashboard applies on the next restart.
  */
-export const getPasskeyRpName = (settings: Pick<Settings, 'passkeyRpName' | 'branding'>): string =>
-  settings.passkeyRpName || resolveAppName(settings.branding)
+export const getPasskeyRpName = (settings: Pick<Settings, 'passkeyRpName'>): string =>
+  settings.passkeyRpName || resolveAppName(currentBranding())
 
 /** Parse comma-separated CORS origins into a list. */
 export const getCorsOriginsList = (settings: Pick<Settings, 'corsOrigins'>): string[] => {

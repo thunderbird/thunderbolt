@@ -10,7 +10,7 @@ window regains focus, and every 5 minutes while it is open.
 
 ## Where the screens are
 
-Open the **Admin** section in the app's sidebar. Organization resources sit in two groups:
+Open the **Admin** section in the app's sidebar. Organization resources sit in two groups (the look of the app has its own [Branding](#branding) screen):
 
 | Group             | Screen      | What it holds                                                                     |
 | ----------------- | ----------- | --------------------------------------------------------------------------------- |
@@ -136,6 +136,15 @@ them, and what a member already set up keeps working.
 
 The built-in agent's switch, and the sidebar section for its skills, connections and models, carry your
 deployment's app name in place of "Thunderbolt" when you set one.
+
+## Branding
+
+**Branding**, in the Organization group, sets how the app looks for every member: the app name, light and dark logos, the default theme, colors, shadows, fonts, corner radius and the privacy, terms and support links. The page previews your draft across the whole app until you save or discard it. **Reset all** returns the draft to the default look; save to apply it.
+
+- Changes reach members' apps the next time they read the configuration: at launch, when the app comes to the foreground, or within five minutes. The save is recorded in the **Audit Log**.
+- Logos are uploaded (SVG, PNG, WebP or JPEG up to 512 KB). Google Fonts are downloaded once, when you save, and stored on your server. Each font shows its status (pending, retrying or failed; a downloaded font shows none). A temporary failure is retried in the background and a permanent one on the next save. A font Google does not host shows no status and is used from members' devices if installed.
+- The passkey prompt takes the new app name after the API restarts, unless `PASSKEY_RP_NAME` is set.
+- If the deployment still has `BRANDING` in its environment, it only seeded this screen the first time and is now ignored; remove it. `debugTranscriptRecipient` has no screen and stays in `BRANDING`. See [Branding in the configuration guide](../self-hosting/configuration.md#branding).
 
 ## What members see
 

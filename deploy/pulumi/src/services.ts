@@ -71,7 +71,7 @@ type ServiceArgs = {
   cliDeviceRegistrationEnabled: boolean
   /** Lets a personal access token reach the confidential (Tinfoil) routes. */
   confidentialApiKeysEnabled: boolean
-  /** Operator branding JSON (env: BRANDING). Empty ships the default look. */
+  /** One-time seed for Admin → Branding (env: BRANDING), ignored once stored. Empty ships the default look. */
   branding: string
   /** Optional transactional email delivery, configured per stack. */
   email?: EmailConfig

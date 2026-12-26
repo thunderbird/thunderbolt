@@ -7369,8 +7369,8 @@ msgid "Off"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
-msgstr "オフにすると、独自キーのモデルと MCP のリクエストはこのデバイスから直接送信されます。オンにすると、{appName} のバックエンドを経由します。ローカル（ループバック）モデルは常に直接接続します。"
+#~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+#~ msgstr "オフにすると、独自キーのモデルと MCP のリクエストはこのデバイスから直接送信されます。オンにすると、{appName} のバックエンドを経由します。ローカル（ループバック）モデルは常に直接接続します。"
 
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."
@@ -8874,6 +8874,10 @@ msgstr ""
 #: admin/screens/members/member-roles-section.tsx
 msgid "Roles"
 msgstr ""
+
+#: src/settings/preferences.tsx
+msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
+msgstr "モデルとツールのリクエストの大半を {appName} のバックエンド経由で送信します。プロバイダーには、お使いのデバイスではなくバックエンドの IP アドレスが表示されます。"
 
 #. placeholder {0}: formatters.number(maxRows)
 #. placeholder {1}: formatters.number(rows)

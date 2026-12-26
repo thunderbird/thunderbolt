@@ -907,8 +907,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             </label>
             <p className="text-sm text-muted-foreground">
               <Trans>
-                Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s
-                backend. Local (loopback) models always connect directly.
+                Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead
+                of yours.
               </Trans>
             </p>
           </div>

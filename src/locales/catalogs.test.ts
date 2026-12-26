@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const cloudProxyDescription =
-  "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
+  "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
 
 /** Live (non-obsolete) translations of a locale's shipped catalog, keyed by English source. */
 const loadTranslations = async (locale: string): Promise<Map<string | undefined, string | undefined>> => {

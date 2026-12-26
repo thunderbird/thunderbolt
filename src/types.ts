@@ -7,7 +7,7 @@ import type { SourceMetadata } from './types/source'
 import type { UIMessage, UITools } from 'ai'
 import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
-import type { PostHog } from 'posthog-js'
+import type { AnalyticsClient } from '@/lib/posthog'
 import type { z } from 'zod'
 import type { SharedModel } from '@shared/models'
 import type { CompactionCheckpoint } from '@shared/agent-core'
@@ -33,7 +33,7 @@ import type {
 export type InitData = {
   db: AnyDrizzleDatabase
   cloudUrl: string
-  posthogClient: PostHog | null
+  posthogClient: AnalyticsClient
   httpClient: HttpClient
   experimentalFeatureTasks: boolean
   experimentalFeatureVoice: boolean

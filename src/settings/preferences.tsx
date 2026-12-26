@@ -14,7 +14,7 @@ import { updateSettings } from '@/dal'
 import { useSettings } from '@/hooks/use-settings'
 import { getLocalSetting, initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { clearLocalData } from '@/lib/cleanup'
-import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
+import { trackEvent, useTelemetryStatus } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
@@ -184,7 +184,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const telemetryWarningModalRef = useRef<TelemetryWarningModalRef>(null)
 
   const postHog = usePostHogClient()
-  const telemetryAvailable = useTelemetryAvailable()
+  const telemetryAvailable = useTelemetryStatus() === 'available'
 
   const httpClient = useHttpClient()
   const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =

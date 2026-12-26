@@ -163,7 +163,7 @@ describe('useAppInitialization', () => {
       })
       expect(result.current.isInitializing).toBe(false)
       expect(result.current.initData).toBeDefined()
-      expect(result.current.initData?.posthogClient).toBeNull()
+      expect(result.current.initData?.posthogClient).toBeUndefined()
       expect(responses).toHaveLength(1)
 
       await act(async () => {
@@ -270,7 +270,7 @@ describe('useAppInitialization', () => {
     expect(responses).toHaveLength(1)
     expect(result.current.isInitializing).toBe(false)
     expect(result.current.initData?.db).toBeDefined()
-    expect(result.current.initData?.posthogClient).toBeNull()
+    expect(result.current.initData?.posthogClient).toBeUndefined()
     expect(result.current.initError).toBeUndefined()
     await act(async () => {
       responses[0].resolve(Response.json(mockPostHogConfig))

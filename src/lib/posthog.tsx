@@ -259,28 +259,38 @@ export const initPosthog = async (httpClient?: HttpClient): Promise<HandleResult
   }
 }
 
-const PostHogClientContext = createContext<PostHog | null>(null)
+/**
+ * The app's analytics client: `undefined` until {@link initPosthog} settles (analytics attaches
+ * a beat after first paint), then the client, or `null` when analytics is disabled.
+ */
+export type AnalyticsClient = PostHog | null | undefined
+
+export type TelemetryStatus = 'pending' | 'available' | 'unavailable'
+
+const PostHogClientContext = createContext<AnalyticsClient>(null)
+
+/** Access the PostHog client from React, or null while it attaches or when analytics is disabled. */
+export const usePostHogClient = () => useContext(PostHogClientContext) ?? null
 
 /**
- * Access the nullable PostHog client from React. Returns null until {@link initPosthog}
- * resolves (analytics attaches a beat after first paint) or when analytics is disabled.
+ * Whether telemetry is wired up: `available` once a client exists because the backend supplied a
+ * public API key, `unavailable` when it did not, and `pending` until that is known. Self-hosted
+ * deployments without a key are `unavailable` regardless of the user's `data_collection` consent.
  */
-export const usePostHogClient = () => useContext(PostHogClientContext)
+export const useTelemetryStatus = (): TelemetryStatus => {
+  const client = useContext(PostHogClientContext)
+  if (client === undefined) {
+    return 'pending'
+  }
+  return client ? 'available' : 'unavailable'
+}
 
 /**
- * Whether telemetry is actually wired up (i.e. a PostHog client was successfully initialized
- * because the backend supplied a public API key). Derived from the client context — telemetry
- * is available exactly when a client exists — so self-hosted deployments without a configured
- * key return false regardless of the user's `data_collection` consent setting.
+ * PostHog Provider component for React. Carries the client through an in-house context so
+ * posthog-js/react is never statically imported (keeping the SDK out of the entry chunk).
+ * {@link useTelemetryStatus} derives from this same client.
  */
-export const useTelemetryAvailable = () => usePostHogClient() !== null
-
-/**
- * PostHog Provider component for React. Carries the nullable client through an in-house
- * context so posthog-js/react is never statically imported (keeping the SDK out of the
- * entry chunk). {@link useTelemetryAvailable} derives from this same client.
- */
-export const PostHogProvider = ({ children, client }: { children: ReactNode; client: PostHog | null }) => (
+export const PostHogProvider = ({ children, client }: { children: ReactNode; client: AnalyticsClient }) => (
   <PostHogClientContext.Provider value={client}>{children}</PostHogClientContext.Provider>
 )
 

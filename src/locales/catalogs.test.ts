@@ -11,6 +11,22 @@ import path from 'node:path'
 const cloudProxyDescription =
   "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
 
+/** Group and item labels of the settings sidebar (`src/layout/sidebar/settings-sidebar.tsx`). */
+const settingsSidebarLabels = [
+  'Agents',
+  'All agents',
+  'What agents use',
+  'Skills',
+  'Memory',
+  'Connections',
+  'Models',
+  'Search',
+  'Voice',
+  'Settings',
+  'Preferences',
+  'Devices',
+]
+
 /** Live (non-obsolete) translations of a locale's shipped catalog, keyed by English source. */
 const loadTranslations = async (locale: string): Promise<Map<string | undefined, string | undefined>> => {
   const filename = path.join(import.meta.dir, locale, 'messages.po')
@@ -31,6 +47,13 @@ describe('translated catalogs', () => {
 
       expect(translations.get(cloudProxyDescription)).toContain('{appName}')
       expect(translations.get('City or region')).toMatch(/\S/)
+    })
+
+    it(`translates every settings sidebar label in ${locale}`, async () => {
+      const translations = await loadTranslations(locale)
+      const untranslated = settingsSidebarLabels.filter((label) => !translations.get(label)?.trim())
+
+      expect(untranslated).toEqual([])
     })
   }
 })

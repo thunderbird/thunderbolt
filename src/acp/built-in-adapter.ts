@@ -60,7 +60,14 @@ import {
   supersededAppContextOutput,
 } from '@/mini-apps/mini-app-context-note'
 import { webToolNames } from '@/lib/tools'
-import { loadedToolNamesFromCalls, loadedToolNamesFromHistory, selectActiveToolNames } from '@/ai/load-tools-tool'
+import {
+  loadedToolNamesFromCalls,
+  loadedToolNamesFromHistory,
+  loadToolsToolName,
+  selectActiveToolNames,
+} from '@/ai/load-tools-tool'
+import { loadedToolNamesFromSearch, toolSearchToolName } from '@shared/tool-search-result'
+import { describeToolCapabilities, withSearchKeywords } from './tool-search-hints'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -76,9 +83,10 @@ import { loadPerSendNotes } from '@/ai/per-send-notes'
 import type { ReadMessageCache } from '@/widgets/ask/message-asks'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { getPlatform } from '@/lib/platform'
-import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn } from '@shared/agent-core'
+import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn, ToolRanker } from '@shared/agent-core'
 import { buildClientIdentityBlock } from '@shared/agent-core/client-identity'
-import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
+import { withArgumentRepair } from '@shared/agent-core/argument-repair'
+import { appHarnessEnvironmentPrompt, compactAppHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
 import { inferenceModelHeader } from '@shared/inference-usage'
 import type { AgentHarness, AgentHarnessTool, AgentMessage, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { z } from 'zod'
@@ -507,12 +515,14 @@ export const harnessSignature = (
 }
 
 /** Compose Pi's cacheable prompt prefix while keeping the per-send parts last: the
- *  volatile prompt (timestamp), then `notes` (voice mode, the ask note). */
+ *  volatile prompt (timestamp), then `notes` (voice mode, the ask note). `environmentPrompt`
+ *  describes the workspace tools; null leaves it out. */
 // Unlike assembleBuiltInModelInput, ACP harness deliberately keeps Pi's single-string system prompt shape.
 // Exported so tests can assert the real stable prompt survives into this engine's shape.
 export const composeAppHarnessSystemPrompt = (
   config: AppHarnessSystemPromptConfig,
   notes: readonly string[] = [],
+  environmentPrompt: string | null = config.supportsTools ? appHarnessEnvironmentPrompt : null,
 ): string => {
   const platform = getPlatform()
   const environment = platform === 'web' || platform === 'ios' || platform === 'android' ? platform : 'desktop'
@@ -520,7 +530,7 @@ export const composeAppHarnessSystemPrompt = (
     environment,
     appVersion: getAppVersion(),
   })
-  const environmentBlock = config.supportsTools ? `\n\n${appHarnessEnvironmentPrompt}` : ''
+  const environmentBlock = environmentPrompt ? `\n\n${environmentPrompt}` : ''
   const volatile = [config.volatileSystemPrompt, ...notes].join('\n\n')
   return `${config.stableSystemPrompt}\n\n${clientIdentity}${environmentBlock}\n\n${volatile}`
 }
@@ -554,41 +564,249 @@ const buildHarnessRecord = async (
   return { harness, baseTools: harness.getTools(), systemPrompt }
 }
 
+/** Tools that stay active when the model searches for the rest: each is small and
+ *  is how the model reaches skills, the open Mini App, and connection tools. */
+const coreToolNames: ReadonlySet<string> = new Set(['skill', 'get_app_context', loadToolsToolName])
+
+/** The workspace tools the Environment block describes. */
+const workspaceToolNames: ReadonlySet<string> = new Set(['bash', 'read', 'write', 'edit'])
+
+/**
+ * The system note for a model that searches for tools. Measured on 3–8B local
+ * models: a bare list of loadable names reads as "already callable" and they make
+ * up the tool's output, while naming what they can do, requiring a search first,
+ * and showing one search-then-call example gets them to search.
+ *
+ * @param deferredBuiltInNames - built-in tools that start inactive; connection tools have their own section
+ */
+export const buildToolSearchNote = (
+  deferredBuiltInNames: readonly string[],
+  loadedBuiltInNames: readonly string[] = [],
+): string => {
+  const offered = [...deferredBuiltInNames, ...loadedBuiltInNames]
+  const example = deferredBuiltInNames.includes('bash')
+    ? `\nExample: the user asks to list files. Call \`${toolSearchToolName}\` with {"query": "run shell command"}, then call bash with {"command": "ls"}.`
+    : ''
+  // Measured: without this, 4–8B models write a requested page or document into the reply.
+  const deliverables = [
+    offered.includes('render_html') ? 'a web page with `render_html`' : null,
+    offered.includes('run_office_script') ? 'a Word, Excel or PowerPoint file with `run_office_script`' : null,
+  ].filter(Boolean)
+  const delivery = deliverables.length
+    ? `\nWhen the user asks for ${deliverables.join(' or ')}, deliver it through that tool, never as text in your reply.`
+    : ''
+  // Measured: a 3B model searched for a preloaded render_html, then wrote the page into its reply.
+  const loaded = loadedBuiltInNames.length
+    ? `\nAlready loaded, so call them directly without searching: ${loadedBuiltInNames.map((name) => `\`${name}\``).join(', ')}.`
+    : ''
+  return `# Tool search
+You can ${describeToolCapabilities(deferredBuiltInNames)}. These tools are not loaded yet, to fit this model's context window. To use one, call \`${toolSearchToolName}\` with a few words describing the task; it loads the matching tools and you call them on your next step. Never say you cannot do one of these things, and never state a tool's result without calling the tool.
+If the request needs any of these, your first action must be a \`${toolSearchToolName}\` call. Answer questions you can answer from your own knowledge directly, without any tool.${loaded}${delivery}${example}`
+}
+
+/** The most tools loaded up front for a model that searches for tools. */
+const preloadedToolLimit = 3
+
+/** How many recent user messages a tool ranker reads, so a follow-up such as "now do March" keeps its tools. */
+const rankedUserMessages = 2
+
+/** The text of the last few user messages, oldest first, for a tool ranker. */
+const recentUserRequest = (messages: readonly ThunderboltUIMessage[]): string =>
+  messages
+    .filter((message) => message.role === 'user')
+    .slice(-rankedUserMessages)
+    .flatMap((message) => message.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])))
+    .join('\n')
+
+/**
+ * What one send may load mid-turn. `fits` says whether an active set leaves room
+ * for history; `preloaded` lists the ranker's picks, best first; `used` collects
+ * the tools the model has called this turn, which are never unloaded.
+ */
+export type ToolBudget = {
+  readonly fits: (activeNames: readonly string[]) => boolean
+  readonly preloaded: readonly string[]
+  readonly used: Set<string>
+}
+
+/** A budget for a model whose window holds every tool. */
+const unlimitedToolBudget = (): ToolBudget => ({ fits: () => true, preloaded: [], used: new Set() })
+
+/**
+ * Activate `requested` tools on top of `active` while the budget allows. A tool
+ * that would overflow the window first unloads preloaded tools the model has not
+ * called, lowest-ranked first; if it still does not fit, it stays unloaded.
+ *
+ * @returns the new active set and the requested tools that are now active
+ */
+export const planToolLoad = (
+  budget: ToolBudget,
+  active: readonly string[],
+  requested: readonly string[],
+): { active: readonly string[]; loaded: readonly string[] } =>
+  requested.reduce<{ active: readonly string[]; loaded: readonly string[] }>(
+    (plan, name) => {
+      if (plan.active.includes(name)) {
+        return { active: plan.active, loaded: [...plan.loaded, name] }
+      }
+      const unloadable = budget.preloaded
+        .filter((tool) => plan.active.includes(tool) && !budget.used.has(tool))
+        .reverse()
+      const dropped = [[], ...unloadable.map((_, index) => unloadable.slice(0, index + 1))].find((candidate) =>
+        budget.fits([...plan.active, name].filter((tool) => !candidate.includes(tool))),
+      )
+      return dropped
+        ? { active: [...plan.active, name].filter((tool) => !dropped.includes(tool)), loaded: [...plan.loaded, name] }
+        : plan
+    },
+    { active, loaded: [] },
+  )
+
 /** Refresh per-send prompt and app/MCP tool closures on a persistent harness.
- *  Connection tools start inactive unless an earlier turn in `messages` loaded them. */
+ *  Connection tools start inactive unless an earlier turn in `messages` loaded them.
+ *  When every other tool would leave no room for history in the model's window,
+ *  those start inactive too and `search_tools` loads them by description, after
+ *  `toolRanker` (when given) loads its best picks for the request up front.
+ *  Returns the tools that started inactive and the send's {@link ToolBudget}, for {@link installToolLoader}. */
 const prepareHarnessForSend = async (
   agentCore: AgentCoreModule,
   record: HarnessRecord,
   config: PreparedAiRequestConfig,
   messages: readonly ThunderboltUIMessage[],
   notes: readonly string[],
-): Promise<void> => {
+  toolRanker: ToolRanker | null,
+): Promise<{ deferred: ReadonlySet<string>; budget: ToolBudget }> => {
   record.systemPrompt.current = composeAppHarnessSystemPrompt(config, notes)
-  const tools = await agentCore.toPiAgentTools(config.toolset)
-  const allTools = [...record.baseTools, ...tools]
-  const activeToolNames =
-    config.model.toolUsage === 0
-      ? []
-      : selectActiveToolNames(
-          allTools.map((tool) => tool.name),
-          config.connectionToolNames,
-          loadedToolNamesFromHistory(messages, config.connectionToolNames),
-        )
-  await record.harness.setTools(allTools, activeToolNames)
+  // Small models often send near-miss arguments, then repeat them after the validation error.
+  const appTools = [...record.baseTools, ...(await agentCore.toPiAgentTools(config.toolset))].map(withArgumentRepair)
+  if (config.model.toolUsage === 0) {
+    await record.harness.setTools(appTools, [])
+    return { deferred: new Set(), budget: unlimitedToolBudget() }
+  }
+  const eagerTools = appTools.filter(({ name }) => !config.connectionToolNames.has(name))
+  const searching = agentCore.shouldSearchTools(
+    record.harness.getModel().contextWindow,
+    agentCore.estimatePromptOverhead(record.systemPrompt.current, eagerTools),
+  )
+  if (!searching) {
+    const deferred = config.connectionToolNames
+    const loaded = loadedToolNamesFromHistory(messages, deferred)
+    await record.harness.setTools(
+      appTools,
+      selectActiveToolNames(
+        appTools.map(({ name }) => name),
+        deferred,
+        loaded,
+      ),
+    )
+    return { deferred, budget: unlimitedToolBudget() }
+  }
+  const deferredTools = appTools.filter(({ name }) => !coreToolNames.has(name))
+  const deferred = new Set(deferredTools.map(({ name }) => name))
+  const builtInNames = deferredTools.map(({ name }) => name).filter((name) => !config.connectionToolNames.has(name))
+  const contextWindow = record.harness.getModel().contextWindow
+  const catalog = withSearchKeywords(deferredTools)
+  const budget: ToolBudget = {
+    fits: (activeNames) =>
+      !agentCore.shouldSearchTools(
+        contextWindow,
+        agentCore.estimatePromptOverhead(
+          record.systemPrompt.current,
+          allTools.filter(({ name }) => activeNames.includes(name)),
+        ),
+      ),
+    preloaded: [],
+    used: new Set(),
+  }
+  const searchTool = agentCore.createToolSearchTool(
+    () => catalog,
+    describeToolCapabilities(builtInNames),
+    (names) =>
+      planToolLoad(
+        budget,
+        record.harness.getActiveTools().map(({ name }) => name),
+        names,
+      ).loaded,
+  )
+  const allTools = [...appTools, withArgumentRepair(searchTool)]
+  /** The prompt and active tools with `loaded` active, and whether they leave room for history. */
+  const layout = (loaded: readonly string[], compact: boolean) => {
+    // The Environment block says the workspace tools are ready, which small models
+    // take as license to answer for them, so it waits until one is loaded.
+    const workspaceLoaded = config.supportsTools && loaded.some((name) => workspaceToolNames.has(name))
+    const unloaded = builtInNames.filter((name) => !loaded.includes(name))
+    const prompt = composeAppHarnessSystemPrompt(
+      compact ? { ...config, stableSystemPrompt: config.compactStableSystemPrompt } : config,
+      unloaded.length
+        ? [
+            buildToolSearchNote(
+              unloaded,
+              builtInNames.filter((name) => loaded.includes(name)),
+            ),
+            ...notes,
+          ]
+        : notes,
+      workspaceLoaded ? (compact ? compactAppHarnessEnvironmentPrompt : appHarnessEnvironmentPrompt) : null,
+    )
+    const activeNames = selectActiveToolNames(
+      allTools.map(({ name }) => name),
+      deferred,
+      loaded,
+    )
+    const overhead = agentCore.estimatePromptOverhead(
+      prompt,
+      allTools.filter(({ name }) => activeNames.includes(name)),
+    )
+    return { prompt, activeNames, fits: !agentCore.shouldSearchTools(contextWindow, overhead) }
+  }
+  const fromHistory = loadedToolNamesFromHistory(messages, deferred)
+  // Below about 16K tokens the full prompt alone leaves no room for history, so
+  // the model gets the compact prompt as well as searching for its tools.
+  const compact = !layout(fromHistory, false).fits
+  // Load the tools this request most likely needs up front, as many as fit, so a
+  // small model can act without searching first; search stays for a wrong guess.
+  const picks = toolRanker
+    ? await toolRanker(
+        recentUserRequest(messages),
+        catalog.filter(({ name }) => !fromHistory.includes(name)),
+        preloadedToolLimit,
+      )
+    : []
+  const loaded = picks.reduce<readonly string[]>(
+    (accepted, name) => (layout([...accepted, name], compact).fits ? [...accepted, name] : accepted),
+    fromHistory,
+  )
+  const { prompt, activeNames } = layout(loaded, compact)
+  record.systemPrompt.current = prompt
+  await record.harness.setTools(allTools, activeNames)
+  return { deferred, budget: { ...budget, preloaded: loaded.filter((name) => !fromHistory.includes(name)) } }
 }
 
-/** Activate connection tools as `load_tools` calls succeed during a turn. Returns the unsubscribe. */
-const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlySet<string>): (() => void) => {
-  if (connectionToolNames.size === 0) {
+/** Activate deferred tools as `load_tools` and `search_tools` calls succeed during a turn,
+ *  within the send's {@link ToolBudget}. Returns the unsubscribe. */
+const installToolLoader = (
+  harness: AgentHarness,
+  deferredToolNames: ReadonlySet<string>,
+  budget: ToolBudget,
+): (() => void) => {
+  if (deferredToolNames.size === 0) {
     return () => undefined
   }
   return harness.on('tool_result', async (event) => {
-    const loaded = event.isError ? [] : loadedToolNamesFromCalls([event], connectionToolNames)
-    if (loaded.length === 0) {
+    budget.used.add(event.toolName)
+    const searched =
+      event.toolName === toolSearchToolName
+        ? loadedToolNamesFromSearch(event.details).filter((name) => deferredToolNames.has(name))
+        : []
+    const requested = event.isError ? [] : [...loadedToolNamesFromCalls([event], deferredToolNames), ...searched]
+    if (requested.length === 0) {
       return undefined
     }
     const active = harness.getActiveTools().map(({ name }) => name)
-    await harness.setActiveTools([...new Set([...active, ...loaded])])
+    const plan = planToolLoad(budget, active, requested)
+    if (plan.active.length !== active.length || plan.active.some((name) => !active.includes(name))) {
+      await harness.setActiveTools([...plan.active])
+    }
     return undefined
   })
 }
@@ -858,7 +1076,14 @@ const fetchViaHarness = async (
   init.signal?.throwIfAborted()
   await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
   init.signal?.throwIfAborted()
-  await prepareHarnessForSend(agentCore, record, config, messages, notes)
+  const { deferred: deferredToolNames, budget: toolBudget } = await prepareHarnessForSend(
+    agentCore,
+    record,
+    config,
+    messages,
+    notes,
+    agentCore.keywordToolRanker,
+  )
   init.signal?.throwIfAborted()
   // Not fatal: workspace copies are a cache of IndexedDB and the prompt keeps the preview.
   const failures = await agentCore.writeAgentWorkspaceFiles(context.threadId, files)
@@ -885,7 +1110,7 @@ const fetchViaHarness = async (
           throw new Error('Web tool budget exhausted. Retry manually to start a new research attempt.')
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
-        const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
+        const removeToolLoader = installToolLoader(harness, deferredToolNames, toolBudget)
         const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
           signal: init.signal ?? undefined,
           overheadTokens: estimateHarnessOverhead(agentCore, record),
@@ -1101,7 +1326,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
     init.signal?.throwIfAborted()
     // Compaction summarises history; the per-send notes belong to a reply turn.
-    await prepareHarnessForSend(agentCore, record, config, messages, [])
+    await prepareHarnessForSend(agentCore, record, config, messages, [], null)
     init.signal?.throwIfAborted()
     const failures = await agentCore.writeAgentWorkspaceFiles(context.threadId, files)
     init.signal?.throwIfAborted()

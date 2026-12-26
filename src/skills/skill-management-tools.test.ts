@@ -148,7 +148,9 @@ describe('view_skill', () => {
     await getDb().insert(skillsTable).values(defaultSkillWeather)
 
     await expect(run('view_skill', { name: 'missing' })).rejects.toThrow('not found')
-    await expect(run('view_skill', { name: 'weather' })).rejects.toThrow('built in')
+    await expect(run('view_skill', { name: 'weather' })).rejects.toThrow(
+      'Skill "weather" is built in, so it cannot be opened here. To use its instructions, call the skill tool with this name.',
+    )
     expect(requestOf()).toBeUndefined()
   })
 

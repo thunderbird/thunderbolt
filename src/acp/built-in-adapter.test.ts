@@ -52,6 +52,8 @@ import type { Model, ThunderboltUIMessage } from '@/types'
 import { supersededAppContextOutput } from '@/mini-apps/mini-app-context-note'
 import {
   createBuiltInAdapter,
+  buildToolSearchNote,
+  planToolLoad,
   composeAppHarnessSystemPrompt,
   harnessSignature,
   supersedeHarnessAppContext,
@@ -63,7 +65,7 @@ import { isPiModelCandidate } from './built-in-model-support'
 import type { AppHarness } from '@shared/agent-core'
 import { prepareBuiltInConversation, type BuiltInConversationDeps } from './built-in-conversation'
 import type { BuildAppHarnessOptions, PiModelDescriptor } from '@shared/agent-core'
-import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
+import { appHarnessEnvironmentPrompt, compactAppHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
 import { askStorageKeys } from '@/widgets/ask/lib'
 import { collectMessageAsks } from '@/widgets/ask/message-asks'
 import { createPromptParts, type PromptParams } from '@/ai/prompt'
@@ -79,6 +81,8 @@ import type { AttestedTinfoilClient } from '@/attestation/tinfoil'
 const noopFetch = (async () => new Response('')) as PiModelDescriptor['fetch']
 const compactionStub = {
   setReasoningEffort: async () => {},
+  // An unknown window never searches for tools, so these fakes keep every tool active.
+  getModel: () => ({ contextWindow: 0 }),
   subscribe: () => () => {},
   getActiveTools: () => [],
   compaction: {
@@ -480,7 +484,14 @@ const tinfoilContext = (model: Model, overrides: Partial<AgentAdapterContext> = 
     ...overrides,
   }) as AgentAdapterContext
 
-const tinfoilAgentCore = {} as Parameters<typeof resolvePiModel>[0]
+/** The real tool-search helpers every send reaches through the agent-core module. */
+const toolSearchAgentCore = {
+  estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+  shouldSearchTools: realAgentCore.shouldSearchTools,
+  createToolSearchTool: realAgentCore.createToolSearchTool,
+}
+
+const tinfoilAgentCore = { ...toolSearchAgentCore } as unknown as Parameters<typeof resolvePiModel>[0]
 
 const requireDescriptor = <Kind extends PiModelDescriptor['kind']>(
   resolved: ResolvedPiModel | null,
@@ -811,6 +822,7 @@ describe('resolvePiModel — Tinfoil', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -865,6 +877,7 @@ describe('createBuiltInAdapter engine telemetry', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -906,6 +919,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -976,6 +990,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -1036,6 +1051,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set(['notion_search', 'notion_fetch', 'notion_create']),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -1121,6 +1137,199 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(toolResult).toBeUndefined()
   })
 
+  it.each([
+    {
+      // About 10K tokens: no room for history in a 16K window even with every tool deferred.
+      prompt: 'compact',
+      stableSystemPrompt: 'x'.repeat(30_000),
+      renderHtmlDescription: 'render_html tool',
+      environment: compactAppHarnessEnvironmentPrompt,
+      ranked: [],
+      firstActive: ['bash', 'load_tools', 'search_tools'],
+      offered: 'You can read, write and edit workspace files, use weather, and render HTML pages.',
+    },
+    {
+      // The ranker's picks load before the model replies, so it can act without searching.
+      prompt: 'compact',
+      stableSystemPrompt: 'x'.repeat(30_000),
+      renderHtmlDescription: 'render_html tool',
+      environment: compactAppHarnessEnvironmentPrompt,
+      ranked: ['render_html', 'weather'],
+      firstActive: ['bash', 'weather', 'render_html', 'load_tools', 'search_tools'],
+      offered: 'You can read, write and edit workspace files.',
+    },
+    {
+      // render_html would leave no room for history, so only weather is preloaded.
+      prompt: 'full',
+      stableSystemPrompt: 'x'.repeat(18_000),
+      renderHtmlDescription: 'y'.repeat(9_000),
+      environment: appHarnessEnvironmentPrompt,
+      ranked: ['render_html', 'weather'],
+      firstActive: ['bash', 'weather', 'load_tools', 'search_tools'],
+      offered: 'You can read, write and edit workspace files and render HTML pages.',
+    },
+    {
+      // About 6K tokens: room for history once the 3K-token render_html is deferred.
+      prompt: 'full',
+      stableSystemPrompt: 'x'.repeat(18_000),
+      renderHtmlDescription: 'y'.repeat(9_000),
+      environment: appHarnessEnvironmentPrompt,
+      ranked: [],
+      firstActive: ['bash', 'load_tools', 'search_tools'],
+      offered: 'You can read, write and edit workspace files, use weather, and render HTML pages.',
+    },
+  ])(
+    'defers every non-core tool behind search_tools when all of them would not fit the window ($prompt prompt, preloading $ranked)',
+    async ({ prompt, stableSystemPrompt, renderHtmlDescription, environment, ranked, firstActive, offered }) => {
+      const model = tinfoilModel({ toolUsage: 1 })
+      const toolNames = ['weather', 'render_html', 'load_tools', 'notion_search']
+      const config = {
+        model,
+        profile: null,
+        supportsTools: true,
+        sourceCollector: [],
+        toolset: Object.fromEntries(toolNames.map((name) => [name, {} as never])),
+        skills: [],
+        mcpToolsMetadata: undefined,
+        connectionToolNames: new Set(['notion_search']),
+        stableSystemPrompt,
+        compactStableSystemPrompt: 'Compact instructions.',
+        volatileSystemPrompt: 'volatile',
+        embeddedSurface: null,
+      } satisfies PreparedAiRequestConfig
+      const active = { names: [] as string[] }
+      const activeCalls: string[][] = []
+      const registered = { names: [] as string[] }
+      const systemPrompt = { read: () => '' }
+      let toolResult: ((event: unknown) => Promise<unknown>) | undefined
+      const harness = {
+        ...compactionStub,
+        getModel: () => ({ contextWindow: 16_384 }),
+        getTools: () => [
+          { name: 'read', description: '' } as AgentTool,
+          { name: 'bash', description: '' } as AgentTool,
+        ],
+        getActiveTools: () => active.names.map((name) => ({ name }) as AgentTool),
+        setTools: async (tools: AgentTool[], names: string[]) => {
+          registered.names = tools.map(({ name }) => name)
+          active.names = names
+          activeCalls.push(names)
+        },
+        setActiveTools: async (names: string[]) => {
+          active.names = names
+          activeCalls.push(names)
+        },
+        prompt: async () => {
+          await toolResult?.({ toolName: 'search_tools', details: { loaded: ['render_html', 'nope'] }, isError: false })
+          await toolResult?.({ toolName: 'search_tools', details: { loaded: ['weather'] }, isError: true })
+        },
+        waitForIdle: async () => {},
+        on: (type: string, handler: (event: unknown) => Promise<unknown>) => {
+          if (type === 'tool_result') {
+            toolResult = handler
+          }
+          return () => {
+            toolResult = undefined
+          }
+        },
+        abort: async () => ({ aborted: true }),
+        env: { remove: async () => {} },
+      }
+      const rankedRequests: { request: string; candidates: string[] }[] = []
+      const agentCore = {
+        ...tinfoilAgentCore,
+        keywordToolRanker: async (request: string, tools: readonly { name: string }[]) => {
+          rankedRequests.push({ request, candidates: tools.map(({ name }) => name) })
+          return ranked
+        },
+        buildAppHarness: async (options: BuildAppHarnessOptions) => {
+          systemPrompt.read = options.systemPrompt as () => string
+          return harness as never
+        },
+        workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+        writeAgentWorkspaceFiles: async () => [],
+        toPiAgentTools: async () =>
+          toolNames.map(
+            (name) =>
+              ({ name, description: name === 'render_html' ? renderHtmlDescription : `${name} tool` }) as AgentTool,
+          ),
+        compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
+        piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+          new ReadableStream<Uint8Array>({
+            start: async (controller) => {
+              await runPrompt()
+              controller.close()
+            },
+          }),
+      } as never
+      const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+        aiFetch: mock(async () => new Response('legacy')),
+        loadAgentCore: async () => agentCore,
+        prepareConfig: async () => config,
+        getSystemTinfoilClient: async () => createAttestedClient(),
+      })
+      const searchPart = {
+        type: 'tool-search_tools',
+        toolCallId: 'call-1',
+        state: 'output-available',
+        input: { query: 'run a command' },
+        output: { content: [{ type: 'text', text: 'Loaded these tools.' }], details: { loaded: ['bash'] } },
+      }
+
+      const response = await adapter.fetch(
+        {
+          body: JSON.stringify({
+            messages: [
+              { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'run ls' }] },
+              { id: 'a1', role: 'assistant', parts: [searchPart, { type: 'text', text: 'done' }] },
+              { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'now make a page' }] },
+            ],
+          }),
+        },
+        tinfoilContext(model),
+      )
+      await response.text()
+
+      expect(registered.names).toContain('search_tools')
+      expect(activeCalls[0]).toEqual([...firstActive])
+      // The 3K-token render_html never fits beside the full prompt, so the mid-turn search cannot load it.
+      const searchLoadsRenderHtml = prompt === 'compact' && !(firstActive as readonly string[]).includes('render_html')
+      expect(activeCalls.slice(1)).toEqual(searchLoadsRenderHtml ? [[...firstActive, 'render_html']] : [])
+      // The ranker reads the last two user messages and skips tools history already loaded.
+      expect(rankedRequests).toEqual([
+        { request: 'run ls\nnow make a page', candidates: ['read', 'weather', 'render_html', 'notion_search'] },
+      ])
+      // bash came back from history, so the note offers the rest and the Environment block returns.
+      expect(systemPrompt.read()).toContain(`${offered} These tools are not loaded yet`)
+      expect(systemPrompt.read()).not.toContain('Example: the user asks to list files.')
+      expect(systemPrompt.read()).toContain(environment)
+      expect(systemPrompt.read().startsWith(prompt === 'compact' ? 'Compact instructions.' : stableSystemPrompt)).toBe(
+        true,
+      )
+      expect(toolResult).toBeUndefined()
+    },
+  )
+
+  it('leaves the Environment block out until a searching model loads a workspace tool', async () => {
+    const note = buildToolSearchNote(['bash', 'read', 'render_html', 'create_skill', 'update_skill'])
+    expect(note).toContain(
+      'You can run shell commands, read, write and edit workspace files, render HTML pages, and create or manage skills.',
+    )
+    expect(note).toContain('Example: the user asks to list files.')
+    expect(note).toContain('When the user asks for a web page with `render_html`, deliver it through that tool')
+    expect(buildToolSearchNote(['bash'])).not.toContain('deliver it through that tool')
+    // A preloaded render_html is named as ready, and keeps its delivery rule.
+    const preloadedNote = buildToolSearchNote(['bash'], ['render_html', 'read'])
+    expect(preloadedNote).toContain('Already loaded, so call them directly without searching: `render_html`, `read`.')
+    expect(preloadedNote).toContain(
+      'When the user asks for a web page with `render_html`, deliver it through that tool',
+    )
+    expect(buildToolSearchNote(['bash'])).not.toContain('Already loaded')
+    const config = { stableSystemPrompt: 'stable', volatileSystemPrompt: 'volatile', supportsTools: true }
+    expect(composeAppHarnessSystemPrompt(config, [], null)).not.toContain('# Environment')
+    expect(composeAppHarnessSystemPrompt(config)).toContain('# Environment')
+  })
+
   it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {
     const model = {
       id: 'model-1',
@@ -1140,6 +1349,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
+      compactStableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: `timestamp ${index}`,
       embeddedSurface: null,
     })
@@ -1160,6 +1370,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       env: { remove: async () => {} },
     } as never
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: async (options: BuildAppHarnessOptions) => {
         systemPrompt = options.systemPrompt as () => string
@@ -1267,6 +1478,7 @@ describe('createBuiltInAdapter persistent harness', () => {
         mcpToolsMetadata: undefined,
         connectionToolNames: new Set<string>(),
         stableSystemPrompt: 'stable prompt',
+        compactStableSystemPrompt: 'stable prompt',
         volatileSystemPrompt: `timestamp ${index + 1}`,
         embeddedSurface: null,
       }),
@@ -1321,6 +1533,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       return harness
     }
     const agentCore: Awaited<ReturnType<NonNullable<BuiltInAdapterOptions['loadAgentCore']>>> = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: buildHarness,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
@@ -1514,6 +1727,7 @@ const createBudgetAdapter = (
     mcpToolsMetadata: undefined,
     connectionToolNames: new Set<string>(),
     stableSystemPrompt: 'Complete the report.',
+    compactStableSystemPrompt: 'Complete the report.',
     volatileSystemPrompt: 'Now.',
     embeddedSurface: null,
   })
@@ -1940,6 +2154,7 @@ describe('createBuiltInAdapter stop', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
+      compactStableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: 'volatile prompt',
       embeddedSurface: null,
     }
@@ -1956,6 +2171,7 @@ describe('createBuiltInAdapter stop', () => {
     } as unknown as AgentHarness
     const signals: Array<AbortSignal | undefined> = []
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: async () => harness,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
@@ -2202,6 +2418,7 @@ describe('Mini App reads on the persistent harness', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: 'mini-app',
     } satisfies PreparedAiRequestConfig
@@ -2297,6 +2514,7 @@ describe('attachments in the harness workspace', () => {
       mcpToolsMetadata: undefined,
       connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
     } satisfies PreparedAiRequestConfig
@@ -2488,6 +2706,7 @@ describe('built-in adapter lifetime ownership', () => {
       toolset: {},
       skills: [],
       stableSystemPrompt: 'stable',
+      compactStableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
       mcpToolsMetadata: undefined,
@@ -2529,6 +2748,7 @@ describe('built-in adapter lifetime ownership', () => {
       removed.resolve()
     })
     const agentCore = {
+      ...toolSearchAgentCore,
       isKnownAnthropicModel: () => true,
       buildAppHarness: build,
       removeAgentWorkspace: remove,
@@ -2647,5 +2867,46 @@ describe('built-in adapter lifetime ownership', () => {
     expect(fixture.remove).toHaveBeenCalledTimes(1)
     fixture.release.resolve()
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('planToolLoad', () => {
+  /** A window that holds `capacity` tools. */
+  const budget = (capacity: number, preloaded: string[] = [], used: string[] = []) => ({
+    fits: (names: readonly string[]) => names.length <= capacity,
+    preloaded,
+    used: new Set(used),
+  })
+
+  it('loads requested tools while they fit and leaves the rest unloaded', () => {
+    expect(planToolLoad(budget(3), ['skill'], ['bash', 'read', 'write'])).toEqual({
+      active: ['skill', 'bash', 'read'],
+      loaded: ['bash', 'read'],
+    })
+  })
+
+  it('counts an already active tool as loaded without spending room', () => {
+    expect(planToolLoad(budget(1), ['bash'], ['bash'])).toEqual({ active: ['bash'], loaded: ['bash'] })
+  })
+
+  it('unloads unused preloaded tools, lowest-ranked first, to make room', () => {
+    const preloaded = budget(3, ['weather', 'render_html'])
+    expect(planToolLoad(preloaded, ['skill', 'weather', 'render_html'], ['bash'])).toEqual({
+      active: ['skill', 'weather', 'bash'],
+      loaded: ['bash'],
+    })
+  })
+
+  it('never unloads a preloaded tool the model has called this turn', () => {
+    const calledBoth = budget(3, ['weather', 'render_html'], ['weather', 'render_html'])
+    expect(planToolLoad(calledBoth, ['skill', 'weather', 'render_html'], ['bash'])).toEqual({
+      active: ['skill', 'weather', 'render_html'],
+      loaded: [],
+    })
+    const calledLowest = budget(3, ['weather', 'render_html'], ['render_html'])
+    expect(planToolLoad(calledLowest, ['skill', 'weather', 'render_html'], ['bash'])).toEqual({
+      active: ['skill', 'render_html', 'bash'],
+      loaded: ['bash'],
+    })
   })
 })

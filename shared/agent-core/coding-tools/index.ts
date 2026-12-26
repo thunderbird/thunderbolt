@@ -341,7 +341,12 @@ const buildEditTool = (cwd: string): AgentTool<typeof editSchema> => {
       try {
         await operations.access(absolutePath)
       } catch (error) {
-        const reason = error instanceof Error && 'code' in error ? `Error code: ${error.code}` : String(error)
+        const code = error instanceof Error && 'code' in error ? error.code : undefined
+        if (code === 'ENOENT') {
+          // Small models reach for edit to create a file; name the tool that does.
+          throw new Error(`Could not edit file: ${path} does not exist. To create a file, use write.`, { cause: error })
+        }
+        const reason = code === undefined ? String(error) : `Error code: ${code}`
         throw new Error(`Could not edit file: ${path}. ${reason}.`, { cause: error })
       }
       throwIfAborted(signal)

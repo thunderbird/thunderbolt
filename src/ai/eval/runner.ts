@@ -39,7 +39,8 @@ import type {
 } from './types'
 
 let evalHttpClient: HttpClient | undefined
-const getEvalHttpClient = () =>
+/** The authenticated backend client every eval turn shares. */
+export const getEvalHttpClient = () =>
   (evalHttpClient ??= createAuthenticatedClient(getLocalSetting('cloudUrl'), getAuthToken, {
     credentials: isSsoMode() ? 'include' : undefined,
   }))

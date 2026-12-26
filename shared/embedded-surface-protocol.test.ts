@@ -12,6 +12,7 @@ import {
   espInitializeParamsSchema,
   espLimits,
   espProtocolMarker,
+  espRuntimeErrorParamsSchema,
   parseEach,
 } from './embedded-surface-protocol'
 
@@ -154,12 +155,12 @@ describe('espGuestCapabilitiesSchema', () => {
 })
 
 describe('espInitializeParamsSchema', () => {
-  const valid = { protocolVersion: 1, surface: 'mini-app', name: 'Finance', capabilities: { tools: true } }
+  const valid = { protocolVersion: 1, surface: 'browser', name: 'Finance', capabilities: { tools: true } }
 
   it('accepts a minimal handshake', () => {
     expect(espInitializeParamsSchema.parse(valid)).toEqual({
       protocolVersion: 1,
-      surface: 'mini-app',
+      surface: 'browser',
       name: 'Finance',
       capabilities: { tools: true },
     })
@@ -215,5 +216,17 @@ describe('boundStructuredValue', () => {
 
   it('treats an absent value as within budget', () => {
     expect(boundStructuredValue(undefined, 0)).toEqual({ status: 'ok', value: undefined })
+  })
+})
+
+describe('espRuntimeErrorParamsSchema', () => {
+  it('clamps an over-long message rather than rejecting the notification', () => {
+    const parsed = espRuntimeErrorParamsSchema.parse({ message: 'x'.repeat(espLimits.runtimeError + 1) })
+    expect(parsed.message).toHaveLength(espLimits.runtimeError)
+  })
+
+  it('rejects an empty or missing message', () => {
+    expect(espRuntimeErrorParamsSchema.safeParse({ message: '' }).success).toBe(false)
+    expect(espRuntimeErrorParamsSchema.safeParse({}).success).toBe(false)
   })
 })

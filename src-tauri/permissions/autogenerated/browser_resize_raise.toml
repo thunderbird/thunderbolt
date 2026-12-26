@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-resize-raise"
+description = "Enables the browser_resize_raise command without any pre-configured scope."
+commands.allow = ["browser_resize_raise"]
+
+[[permission]]
+identifier = "deny-browser-resize-raise"
+description = "Denies the browser_resize_raise command without any pre-configured scope."
+commands.deny = ["browser_resize_raise"]

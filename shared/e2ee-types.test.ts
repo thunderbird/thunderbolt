@@ -14,6 +14,7 @@ import {
   encodeChallengePayload,
   encPrefix,
   encV2Prefix,
+  encryptedColumnsMap,
   initialKeyId,
   isMintableKeyId,
   isWireKeyId,
@@ -172,6 +173,14 @@ describe('encodeChallengePayload', () => {
   test('operation is bound — different op yields different payload', () => {
     expect(Array.from(encodeChallengePayload('n', 'approve', 'd'))).not.toEqual(
       Array.from(encodeChallengePayload('n', 'revoke', 'd')),
+    )
+  })
+})
+
+describe('encryptedColumnsMap', () => {
+  test('projects encrypts the default agent, model and effort columns', () => {
+    expect(encryptedColumnsMap.projects).toEqual(
+      expect.arrayContaining(['default_agent_id', 'default_model_id', 'default_reasoning_effort']),
     )
   })
 })

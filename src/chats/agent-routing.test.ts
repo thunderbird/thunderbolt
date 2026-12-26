@@ -291,6 +291,27 @@ describe('createAgentRoutingFetch', () => {
     expect(adapterFetch).toHaveBeenCalledTimes(1)
   })
 
+  it("passes the project effort override only when it is for the turn's model", async () => {
+    const run = async (modelId: string) => {
+      resetStore()
+      const { adapter } = buildFakeAdapter(builtInAgent)
+      hydrateSessionWith('t-override', builtInAgent)
+      useChatStore.getState().updateSession('t-override', { reasoningEffortOverride: { modelId, effort: 'high' } })
+      const getChatReasoningEffort = mock(async (..._args: unknown[]) => undefined)
+      const customFetch = createAgentRoutingFetch('t-override', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: getChatReasoningEffort as never,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+      })
+      await customFetch('/chat', { method: 'POST', body: '{}' })
+      return getChatReasoningEffort.mock.calls[0]?.[2]
+    }
+
+    expect(await run(mockModel.id)).toBe('high')
+    expect(await run('some-other-model')).toBeUndefined()
+  })
+
   it('routes remote-acp agent through connectToAgent with type "remote-acp"', async () => {
     resetStore()
     const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)

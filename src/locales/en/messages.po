@@ -3779,6 +3779,10 @@ msgstr "Debug transcript sharing is turned off on this server."
 msgid "Default setting"
 msgstr "Default setting"
 
+#: src/projects/project-form.tsx
+msgid "Defaults for new chats"
+msgstr "Defaults for new chats"
+
 #: admin/screens/identity-providers/expiry-field.tsx
 #~ msgid "Defaults to one year."
 #~ msgstr "Defaults to one year."
@@ -6791,6 +6795,11 @@ msgstr "New chat"
 msgid "New Chat"
 msgstr "New Chat"
 
+#. placeholder {0}: project.name
+#: src/layout/sidebar/project-tree-row.tsx
+msgid "New chat in {0}"
+msgstr "New chat in {0}"
+
 #: src/projects/project-detail-panel.tsx
 #: src/projects/project-workspace.tsx
 #~ msgid "New chat in this project"
@@ -6952,6 +6961,10 @@ msgstr "No connections yet"
 #: admin/screens/identity-providers/scim-credential-list.tsx
 msgid "No credentials."
 msgstr "No credentials."
+
+#: src/projects/project-form.tsx
+msgid "No default"
+msgstr "No default"
 
 #: src/settings/devices.tsx
 #~ msgid "No devices yet"

@@ -17,7 +17,6 @@ import { AttestationMenuRow, AttestationModal, useChatAttestationState } from '@
 import { useEffortSelectorMenu } from './use-effort-selector-menu'
 import { EffortControls } from './effort-controls'
 import { EffortRing } from './effort-ring'
-import './effort-selector.css'
 
 export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => void) => ReactNode }) => {
   const { t } = useLingui()

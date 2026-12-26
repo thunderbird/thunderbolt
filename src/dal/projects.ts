@@ -38,9 +38,12 @@ export type CreateProjectInput = {
   userId?: string | null
 }
 
-export type UpdateProjectInput = Partial<
-  Pick<CreateProjectInput, 'name' | 'description' | 'instructions' | 'icon'>
-> & {}
+export type UpdateProjectInput = Partial<Pick<CreateProjectInput, 'name' | 'description' | 'instructions' | 'icon'>> & {
+  /** `null` clears a default; `undefined` leaves it untouched. */
+  defaultAgentId?: string | null
+  defaultModelId?: string | null
+  defaultReasoningEffort?: string | null
+}
 
 /**
  * Cap instructions at the prompt budget. Applied on every write path, not just
@@ -102,6 +105,9 @@ export const createProject = async (db: AnyDrizzleDatabase, input: CreateProject
     instructions: capInstructions(input.instructions),
     icon: input.icon ?? null,
     pinnedOrder: null,
+    defaultAgentId: null,
+    defaultModelId: null,
+    defaultReasoningEffort: null,
     createdAt: nowIso(),
     updatedAt: nowIso(),
     deletedAt: null,
@@ -125,6 +131,15 @@ export const updateProject = async (db: AnyDrizzleDatabase, id: string, patch: U
   }
   if (patch.icon !== undefined) {
     values.icon = patch.icon
+  }
+  if (patch.defaultAgentId !== undefined) {
+    values.defaultAgentId = patch.defaultAgentId
+  }
+  if (patch.defaultModelId !== undefined) {
+    values.defaultModelId = patch.defaultModelId
+  }
+  if (patch.defaultReasoningEffort !== undefined) {
+    values.defaultReasoningEffort = patch.defaultReasoningEffort
   }
   await db.update(projectsTable).set(values).where(eq(projectsTable.id, id))
 }

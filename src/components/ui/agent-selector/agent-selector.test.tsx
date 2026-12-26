@@ -245,4 +245,74 @@ describe('AgentSelector', () => {
       expect(onSelect).toHaveBeenCalledWith(systemAgent)
     })
   })
+
+  describe('with noDefault', () => {
+    const noDefault = (onSelect = mock(() => {})) => ({ label: 'No default', onSelect })
+
+    it('lists the "No default" item first, and only when asked for', () => {
+      expect(buildAgentItems([builtInAgent, systemAgent], 'No default').map((i) => i.id)).toEqual([
+        'no-default',
+        builtInAgent.id,
+        systemAgent.id,
+      ])
+      expect(buildAgentItems([builtInAgent, systemAgent]).map((i) => i.id)).not.toContain('no-default')
+    })
+
+    it('shows the label and a fallback icon for a null selection', () => {
+      render(
+        <AgentSelector
+          selectedAgent={null}
+          agents={[builtInAgent, systemAgent]}
+          onSelect={mock(() => {})}
+          noDefault={noDefault()}
+        />,
+      )
+
+      const trigger = screen.getByTestId('agent-selector-trigger')
+      expect(trigger).toHaveTextContent('No default')
+      expect(trigger.querySelector('svg.lucide-circle-off')).not.toBeNull()
+    })
+
+    it('calls noDefault.onSelect, not onSelect, when "No default" is picked', () => {
+      const onSelect = mock(() => {})
+      const onNoDefault = mock(() => {})
+      render(
+        <AgentSelector
+          selectedAgent={builtInAgent}
+          agents={[builtInAgent, systemAgent]}
+          onSelect={onSelect}
+          noDefault={noDefault(onNoDefault)}
+        />,
+      )
+
+      fireEvent.click(screen.getByTestId('agent-selector-trigger'))
+      fireEvent.click(screen.getByText('No default'))
+
+      expect(onNoDefault).toHaveBeenCalledTimes(1)
+      expect(onSelect).not.toHaveBeenCalled()
+    })
+
+    it('keeps the menu with only the built-in agent when noDefault is given', () => {
+      render(
+        <AgentSelector
+          selectedAgent={builtInAgent}
+          agents={[builtInAgent]}
+          onSelect={mock(() => {})}
+          noDefault={noDefault()}
+        />,
+      )
+
+      fireEvent.click(screen.getByTestId('agent-selector-trigger'))
+      expect(screen.getByText('No default')).toBeInTheDocument()
+    })
+
+    it('does not show a "No default" item without noDefault', () => {
+      render(
+        <AgentSelector selectedAgent={builtInAgent} agents={[builtInAgent, systemAgent]} onSelect={mock(() => {})} />,
+      )
+
+      fireEvent.click(screen.getByTestId('agent-selector-trigger'))
+      expect(screen.queryByText('No default')).not.toBeInTheDocument()
+    })
+  })
 })

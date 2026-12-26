@@ -24,6 +24,16 @@ describe('resolveSessionAgent', () => {
     expect(resolveSessionAgent(agents, candidates).id).toBe('thread')
   })
 
+  it('prefers the project agent over the last-used agent', () => {
+    const candidates = { projectAgentId: 'thread', lastUsedAgentId: 'last-used' }
+    expect(resolveSessionAgent(agents, candidates).id).toBe('thread')
+  })
+
+  it('falls through to the last-used agent when the project agent is not available', () => {
+    const candidates = { projectAgentId: 'gone', lastUsedAgentId: 'last-used' }
+    expect(resolveSessionAgent(agents, candidates).id).toBe('last-used')
+  })
+
   it('prefers the last-used agent over the discovered default for a new chat', () => {
     const candidates = { lastUsedAgentId: 'last-used', discoveredDefaultAgent: agentWithId('discovered') }
     expect(resolveSessionAgent(agents, candidates).id).toBe('last-used')

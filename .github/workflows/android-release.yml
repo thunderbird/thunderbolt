@@ -213,18 +213,6 @@ jobs:
           cache: false
           rustflags: ''
 
-      - name: Cache Cargo registry and build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: ${{ runner.os }}-cargo-android-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-android-
-            ${{ runner.os }}-cargo-
-
       - name: Install Android targets
         run: |
           rustup target add aarch64-linux-android

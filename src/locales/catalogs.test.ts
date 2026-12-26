@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const cloudProxyDescription =
-  "Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations."
+  "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
 
 /** Live (non-obsolete) translations of a locale's shipped catalog, keyed by English source. */
 const loadTranslations = async (locale: string): Promise<Map<string | undefined, string | undefined>> => {

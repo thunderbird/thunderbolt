@@ -8163,7 +8163,7 @@ msgid "Roles"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations."
+msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
 msgstr ""
 
 #. placeholder {0}: formatters.number(maxRows)

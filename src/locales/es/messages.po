@@ -8183,8 +8183,8 @@ msgid "Roles"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations."
-msgstr "Envía la mayor parte del tráfico a través del backend de {appName} para proteger tu privacidad y sortear las limitaciones del navegador."
+msgid "Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead of yours."
+msgstr "Envía la mayoría de las solicitudes de modelos y herramientas a través del backend de {appName}, de modo que los proveedores ven su dirección IP en lugar de la tuya."
 
 #. placeholder {0}: formatters.number(maxRows)
 #. placeholder {1}: formatters.number(rows)

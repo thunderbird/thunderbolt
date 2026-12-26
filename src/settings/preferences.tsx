@@ -922,7 +922,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             </label>
             <p className="text-sm text-muted-foreground">
               <Trans>
-                Routes most traffic through {appName}'s backend to protect your privacy and bypass browser limitations.
+                Routes most model and tool requests through {appName}'s backend, so providers see its IP address instead
+                of yours.
               </Trans>
             </p>
           </div>

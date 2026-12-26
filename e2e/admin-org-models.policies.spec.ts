@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type Page } from '@playwright/test'
-import { defaultModelOpus55, defaultModels } from '../shared/defaults/models'
+import { defaultModelDeepSeekV41Flash, defaultModelOpus55, defaultModels } from '../shared/defaults/models'
 import type { OrgProviderConnection } from '../shared/org-connections'
 import type { OrgModel } from '../shared/org-models'
 import {
@@ -72,7 +72,7 @@ test.describe('model policy', () => {
     const request = await playwright.request.newContext()
     try {
       const adminApi = createAdminApiRequest(request, adminSession.token)
-      await adminApi.request('PATCH', 'admin/policies', { personal_models_allowed: true })
+      await adminApi.request('PATCH', 'admin/policies', { personal_models_allowed: true, default_model_id: null })
       await restoreOpus(adminApi, opusUpstreamModel.value)
     } finally {
       await request.dispose()
@@ -282,6 +282,54 @@ test.describe('model policy', () => {
     } finally {
       await adminApi.request('DELETE', `admin/org-models/${model.id}`)
       await adminApi.request('DELETE', `admin/org-connections/${connection.id}`)
+    }
+  })
+
+  test('setting a model as the default moves the badge and falls back while it is off', async ({
+    page,
+    request,
+    adminApi,
+    adminSession,
+  }) => {
+    const row = await findOpus(adminApi)
+    expect(row, 'the seeded Opus row').toBeDefined()
+    const fallback = defaultModelDeepSeekV41Flash
+    const configDefault = async () => {
+      const response = await request.get(`${adminApiBaseUrl}/config`, {
+        headers: { Authorization: `Bearer ${adminSession.token}` },
+      })
+      return ((await response.json()) as { defaults: { models: { defaultModelId?: string } } }).defaults.models
+        .defaultModelId
+    }
+    const defaultRow = (name: string) => page.getByRole('button', { name: new RegExp(`^Open ${escapeName(name)}`) })
+    try {
+      await page.goto('/admin/thunderbolt/models')
+      // With nothing picked, the effective default still offers to be picked.
+      await defaultRow(fallback.name).click()
+      await page.getByRole('button', { name: 'More' }).click()
+      await expect(page.getByRole('menuitem', { name: 'Set as default' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await defaultRow(opus.name).click()
+      await page.getByRole('button', { name: 'More' }).click()
+      await page.getByRole('menuitem', { name: 'Set as default' }).click()
+      await expect(defaultRow(opus.name).getByText('Default', { exact: true })).toBeVisible()
+      await expect(defaultRow(fallback.name).getByText('Default', { exact: true })).toHaveCount(0)
+      expect(await configDefault()).toBe(opus.id)
+
+      // Turning the default off names its replacement, and members fall back to it.
+      await page.getByRole('switch', { name: `Disable ${opus.name}`, exact: true }).click()
+      const dialog = page.getByRole('alertdialog')
+      await expect(dialog).toContainText(`${fallback.name} becomes the default model for members.`)
+      await dialog.getByRole('button', { name: 'Turn off' }).click()
+      await expect(page.getByRole('switch', { name: `Enable ${opus.name}`, exact: true })).not.toBeChecked()
+      expect(await configDefault()).toBe(fallback.id)
+
+      // Turned back on, it is the default again without picking it twice.
+      await page.getByRole('switch', { name: `Enable ${opus.name}`, exact: true }).click()
+      await expect(page.getByRole('switch', { name: `Disable ${opus.name}`, exact: true })).toBeChecked()
+      expect(await configDefault()).toBe(opus.id)
+    } finally {
+      await adminApi.setPolicy('default_model_id', null)
     }
   })
 })

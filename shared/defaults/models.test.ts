@@ -42,14 +42,18 @@ const computeMetadataHash = () =>
     .join('|')
 
 const expected = {
-  version: 12,
-  hash: '0:019af08a-c27b-7074-8aac-95315d1ef3fd:-8jt8am|1:01a06dd7-67ee-75be-b957-2b746271c49d:-bs87m1|2:019e7580-2b0e-719c-a43f-d2b56e7f31b4:-mx717t|3:01a20a11-f788-72b9-910e-f1bbdf4d5e93:-jz4q51',
-  metadataHash: '0:-5cyn16|1:-v53uf0|2:-bj1ngs|3:-2spwy8',
+  version: 13,
+  hash: '0:01a06dd7-67ee-75be-b957-2b746271c49d:-bs87m1|1:019af08a-c27b-7074-8aac-95315d1ef3fd:-8jt8am|2:019e7580-2b0e-719c-a43f-d2b56e7f31b4:-mx717t|3:01a20a11-f788-72b9-910e-f1bbdf4d5e93:-jz4q51',
+  metadataHash: '0:-v53uf0|1:-5cyn16|2:-bj1ngs|3:-2spwy8',
 }
 
 describe('defaultModels version snapshot', () => {
   test('selects confidential Flash by default', () => {
     expect(defaultModelId).toBe(defaultModelDeepSeekV41Flash.id)
+  })
+
+  test('serves the default model first', () => {
+    expect(defaultModels[0].id).toBe(defaultModelId)
   })
 
   test('preserves the confidential Flash row identity', () => {

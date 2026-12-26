@@ -116,17 +116,21 @@ describe('OrgModelsPage', () => {
   })
 
   it('turns a model off with PATCH { enabled }', async () => {
-    const harness = renderPage()
+    const harness = renderPage(
+      modelBackend(undefined, { models: [teamModel, { ...teamModel, id: 'model-2', name: 'Other' }] }),
+    )
     await flush()
-    fireEvent.click(screen.getByRole('switch', { name: 'Disable Team Llama' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Disable Other' }))
     await flush()
     expect(writes(harness.requests)).toMatchObject([
-      { method: 'PATCH', path: 'admin/org-models/model-1', body: { enabled: false } },
+      { method: 'PATCH', path: 'admin/org-models/model-2', body: { enabled: false } },
     ])
   })
 
   it('removes a model after confirming', async () => {
-    const harness = renderPage()
+    const harness = renderPage(
+      modelBackend(undefined, { models: [{ ...teamModel, id: 'model-2', name: 'Other' }, teamModel] }),
+    )
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Open Team Llama' }))
     await flush()
@@ -193,5 +197,152 @@ describe('OrgModelsPage', () => {
       { method: 'PATCH', path: 'admin/policies', body: { personal_models_allowed: false } },
     ])
     expect(screen.getByRole('switch', { name: 'Allow personal models' })).not.toBeChecked()
+  })
+
+  describe('default model', () => {
+    const flash = { ...teamModel, id: 'flash', name: 'Flash', visibility: 'everyone' as const }
+    const opus = { ...teamModel, id: 'opus', name: 'Opus', visibility: 'everyone' as const }
+    const openMore = async (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `Open ${name}` }))
+      await flush()
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
+    }
+
+    it('badges the default row only', async () => {
+      renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      const badges = screen.getAllByText('Default')
+      expect(badges).toHaveLength(1)
+      expect(within(screen.getByRole('button', { name: 'Open Flash' })).getByText('Default')).toBeInTheDocument()
+    })
+
+    it('sets a model as the default with PATCH { default_model_id }', async () => {
+      const harness = renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      await openMore('Opus')
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Set as default' }))
+      await flush()
+      expect(writes(harness.requests)).toMatchObject([
+        { method: 'PATCH', path: 'admin/policies', body: { default_model_id: 'opus' } },
+      ])
+      expect(within(screen.getByRole('button', { name: 'Open Opus' })).getByText('Default')).toBeInTheDocument()
+    })
+
+    it('keeps a failed Set as default visible when another model is switched meanwhile', async () => {
+      renderPage(
+        modelBackend((request) => (request.path === 'admin/policies' ? { status: 500, body: {} } : undefined), {
+          models: [flash, opus],
+        }),
+      )
+      await flush()
+      await openMore('Opus')
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Set as default' }))
+      fireEvent.click(screen.getByRole('switch', { name: 'Disable Opus' }))
+      await flush()
+      expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Try again.')
+    })
+
+    it('offers Set as default on the unpicked default, none on the stored pick, and a disabled one on an off model', async () => {
+      const off = { ...opus, enabled: false }
+      renderPage(modelBackend(undefined, { models: [flash, off] }))
+      await flush()
+      await openMore('Flash')
+      expect(await screen.findByRole('menuitem', { name: 'Set as default' })).not.toHaveAttribute('aria-disabled')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Set as default' }))
+      await flush()
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
+      await screen.findByRole('menuitem', { name: 'Edit' })
+      expect(screen.queryByRole('menuitem', { name: 'Set as default' })).toBeNull()
+      cleanup()
+      renderPage(modelBackend(undefined, { models: [flash, off] }))
+      await flush()
+      await openMore('Opus')
+      expect(await screen.findByRole('menuitem', { name: 'Set as default' })).toHaveAttribute('aria-disabled', 'true')
+    })
+
+    it('confirms before turning off the default, naming the fallback, and sends nothing on Cancel', async () => {
+      const harness = renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      fireEvent.click(screen.getByRole('switch', { name: 'Disable Flash' }))
+      const dialog = await screen.findByRole('alertdialog')
+      expect(within(dialog).getByText('Turn off Flash?')).toBeInTheDocument()
+      expect(within(dialog).getByText('Opus becomes the default model for members.')).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await flush()
+      expect(writes(harness.requests)).toEqual([])
+    })
+
+    it('turns the default off on Confirm', async () => {
+      const harness = renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      fireEvent.click(screen.getByRole('switch', { name: 'Disable Flash' }))
+      const dialog = await screen.findByRole('alertdialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+      await flush()
+      expect(writes(harness.requests)).toMatchObject([
+        { method: 'PATCH', path: 'admin/org-models/flash', body: { enabled: false } },
+      ])
+    })
+
+    it('says members have no model when turning off the last one', async () => {
+      renderPage(modelBackend(undefined, { models: [flash] }))
+      await flush()
+      fireEvent.click(screen.getByRole('switch', { name: 'Disable Flash' }))
+      const dialog = await screen.findByRole('alertdialog')
+      expect(within(dialog).getByText('Members will have no model to use.')).toBeInTheDocument()
+    })
+
+    it('turns a model that is not the default off directly', async () => {
+      const harness = renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      fireEvent.click(screen.getByRole('switch', { name: 'Disable Opus' }))
+      await flush()
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(writes(harness.requests)).toMatchObject([
+        { method: 'PATCH', path: 'admin/org-models/opus', body: { enabled: false } },
+      ])
+    })
+
+    it('adds the replacement to the remove dialog of the default, and the no-model sentence with none', async () => {
+      renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      await openMore('Flash')
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+      let dialog = await screen.findByRole('alertdialog')
+      expect(dialog).toHaveTextContent(
+        'Members lose it on their next refresh. Opus becomes the default model for members.',
+      )
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await flush()
+      cleanup()
+      renderPage(modelBackend(undefined, { models: [flash] }))
+      await flush()
+      await openMore('Flash')
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+      dialog = await screen.findByRole('alertdialog')
+      expect(dialog).toHaveTextContent('Members lose it on their next refresh. Members will have no model to use.')
+    })
+
+    it('leaves the remove dialog of a non-default model unchanged', async () => {
+      renderPage(modelBackend(undefined, { models: [flash, opus] }))
+      await flush()
+      await openMore('Opus')
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+      const dialog = await screen.findByRole('alertdialog')
+      expect(dialog).not.toHaveTextContent('becomes the default')
+    })
+
+    it('notes a members-only default for signed-out visitors, and no other', async () => {
+      const members = { ...flash, visibility: 'members' as const }
+      renderPage(modelBackend(undefined, { models: [members, opus] }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Flash' }))
+      await flush()
+      expect(screen.getByText('Signed-out visitors get a different default model.')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Opus' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'Opus' })).toBeInTheDocument()
+      expect(screen.queryByText('Signed-out visitors get a different default model.')).toBeNull()
+    })
   })
 })

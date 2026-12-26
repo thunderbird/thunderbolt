@@ -23,6 +23,7 @@ const snapshot: ProviderSnapshot = {
   thunderbolt: {
     status: 'not authenticated',
     defaultModelId: 'managed-default',
+    orgDefaultModelId: 'managed-default',
     models: [{ id: 'managed-default', label: 'Managed default' }],
   },
   providers: [

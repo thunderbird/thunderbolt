@@ -87,9 +87,9 @@ const cloneProfile = (profile: ByokProfile): ByokProfile => ({ ...profile })
 
 /** Copies the complete persisted config so injected persistence cannot mutate runtime state. */
 const cloneConfig = (config: CliConfig): CliConfig => ({
-  version: 3,
+  version: 4,
   activeProviderId: config.activeProviderId,
-  thunderbolt: { defaultModelId: config.thunderbolt.defaultModelId },
+  thunderbolt: { ...config.thunderbolt },
   providers: config.providers.map(cloneProfile),
 })
 
@@ -104,9 +104,13 @@ const managedModel = (catalog: ManagedCatalog, selector: string): SharedModel =>
   throw providerRuntimeError('model-not-found', `Managed model "${selector}" was not found.`)
 }
 
-/** The saved default while the catalog still has it, else the catalog's own default. */
-const defaultManagedModel = (catalog: ManagedCatalog, savedId: string): SharedModel =>
-  findManagedModel(catalog, savedId) ?? managedModel(catalog, catalog.defaultModelId)
+/** The user's saved pick while the catalog still has it, else the catalog's own (org) default. */
+const defaultManagedModel = (catalog: ManagedCatalog, savedId: string | undefined): SharedModel =>
+  (savedId === undefined ? undefined : findManagedModel(catalog, savedId)) ?? managedModel(catalog, catalog.defaultModelId)
+
+/** What to save for a managed pick: choosing the org default saves nothing, so the user follows it again. */
+const savedManagedPick = (catalog: ManagedCatalog, model: SharedModel): CliConfig['thunderbolt'] =>
+  model.id === managedModel(catalog, catalog.defaultModelId).id ? {} : { defaultModelId: model.id }
 
 /** Returns the persisted Fireworks protocol only for Pi's two supported APIs. */
 const knownFireworksModelApi = (modelId: string): FireworksModelApi | undefined => {
@@ -135,9 +139,9 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
   const loadedConfig = await dependencies.loadConfig()
   let currentConfig = cloneConfig(
     loadedConfig ?? {
-      version: 3,
+      version: 4,
       activeProviderId: null,
-      thunderbolt: { defaultModelId: bundledManagedCatalog.defaultModelId },
+      thunderbolt: {},
       providers: [],
     },
   )
@@ -183,7 +187,8 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
       activeProviderId: currentConfig.activeProviderId,
       thunderbolt: {
         status: effectiveThunderboltStatus(),
-        defaultModelId: currentConfig.thunderbolt.defaultModelId,
+        defaultModelId: defaultManagedModel(latestCatalog ?? bundledManagedCatalog, currentConfig.thunderbolt.defaultModelId).id,
+        orgDefaultModelId: managedModel(latestCatalog ?? bundledManagedCatalog, (latestCatalog ?? bundledManagedCatalog).defaultModelId).id,
         models: (latestCatalog?.data ?? []).map(({ id, model, name, description, isConfidential }) => ({
           id,
           label: name,
@@ -450,16 +455,17 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
 
       if (requested.type === 'use') {
         if (requested.providerId !== 'thunderbolt') exactProfile(requested.providerId)
+        const useCatalog = latestCatalog ?? bundledManagedCatalog
         const selectedManagedModel =
           requested.providerId === 'thunderbolt' && requested.model !== undefined
-            ? managedModel(latestCatalog ?? bundledManagedCatalog, requested.model)
+            ? managedModel(useCatalog, requested.model)
             : null
         await commitConfig(
           {
             ...currentConfig,
             activeProviderId: requested.providerId,
             thunderbolt:
-              selectedManagedModel === null ? currentConfig.thunderbolt : { defaultModelId: selectedManagedModel.id },
+              selectedManagedModel === null ? currentConfig.thunderbolt : savedManagedPick(useCatalog, selectedManagedModel),
           },
           rollbackable,
         )
@@ -529,7 +535,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         await commitConfig(
           {
             ...currentConfig,
-            thunderbolt: { defaultModelId: model.id },
+            thunderbolt: savedManagedPick(catalog, model),
           },
           rollbackable,
         )

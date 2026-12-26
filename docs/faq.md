@@ -99,7 +99,7 @@ Tinfoil is a confidential inference provider. Confidential means the model runs 
 
 ### Which models does a fresh install ship with?
 
-Four system-managed models: DeepSeek V4.1 Flash (the default on a new install), GLM 5.3, Kimi K3.1 Pro, and Opus 5.5. The first three run in confidential enclaves; Opus 5.5 is routed to Anthropic.
+Four system-managed models: DeepSeek V4.1 Flash (the default on a new install, unless an admin picks another), GLM 5.3, Kimi K3.1 Pro, and Opus 5.5. The first three run in confidential enclaves; Opus 5.5 is routed to Anthropic.
 
 A backend you host serves these only if you give it the matching keys. It imports each one on the first start that sees it, and from then on they are managed under **Admin → Connections**, where an admin can also turn a built-in model off or remove it for everyone under **Admin → Models**.
 

@@ -2,10 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { auditEvent, orgPolicy, user } from '@/db/schema'
+import { auditEvent, orgModel, orgPolicy, user } from '@/db/schema'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
+import { seedOrgModels } from '@/org/seed-models'
 import { grantTestAdmin } from '@/test-utils/identity'
+import { defaultModels } from '@shared/defaults/models'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
@@ -67,6 +69,50 @@ describe('/v1/admin/policies', () => {
     await call('PATCH', { personal_models_allowed: true })
     expect(await harness.db.select({ value: orgPolicy.value }).from(orgPolicy)).toEqual([{ value: 'true' }])
     expect(await policyEvents()).toHaveLength(2)
+  })
+
+  describe('default model', () => {
+    const pick = (value: unknown) => call('PATCH', { default_model_id: value })
+
+    beforeEach(() => seedOrgModels(harness.db))
+
+    it('saves a usable model, records one event, and records none for the same id again', async () => {
+      await makeAdmin()
+      const id = defaultModels[1].id
+      const response = await pick(id)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ ...orgPolicyDefaults, default_model_id: id })
+      expect((await (await call('GET')).json()).default_model_id).toBe(id)
+      expect(await pick(id)).toHaveProperty('status', 200)
+      expect(await policyEvents()).toMatchObject([
+        { targetId: 'default_model_id', changes: { value: { from: null, to: id } } },
+      ])
+    })
+
+    it('clears the pick with null', async () => {
+      await makeAdmin()
+      await pick(defaultModels[1].id)
+      const response = await pick(null)
+      expect(response.status).toBe(200)
+      expect((await response.json()).default_model_id).toBeNull()
+      expect((await (await call('GET')).json()).default_model_id).toBeNull()
+    })
+
+    it('refuses a removed, turned-off or unknown model, an empty id and a number', async () => {
+      await makeAdmin()
+      const [removed, off] = defaultModels
+      await harness.db.update(orgModel).set({ deletedAt: new Date() }).where(eq(orgModel.id, removed.id))
+      await harness.db.update(orgModel).set({ enabled: false }).where(eq(orgModel.id, off.id))
+      for (const value of [removed.id, off.id, 'no-such-model', '', 5]) {
+        const response = await pick(value)
+        expect(response.status).toBe(422)
+        if (typeof value !== 'number') {
+          expect(await response.json()).toMatchObject({ code: 'ORG_INVALID_REQUEST' })
+        }
+      }
+      expect(await harness.db.select().from(orgPolicy)).toEqual([])
+      expect(await policyEvents()).toEqual([])
+    })
   })
 
   it('writes nothing for a change that leaves every value as it is', async () => {

@@ -66,7 +66,7 @@ type RuntimeProbe = {
 
 /** Builds the persisted provider configuration for one credential provenance. */
 const configFor = (provenance: ParityProvenance): CliConfig => ({
-  version: 3,
+  version: 4,
   activeProviderId: provenance === 'stored-session' || provenance === 'pat' ? 'thunderbolt' : byokProfile.id,
   thunderbolt: { defaultModelId: directModel.id },
   providers: [byokProfile],

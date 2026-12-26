@@ -6,11 +6,17 @@ import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { orgPolicy, organization } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import { orgPolicyKeys, type OrgPolicyValues, resolveOrgPolicies, serializeOrgPolicy } from '@shared/org-policies'
+import {
+  orgPolicyKeys,
+  type OrgPolicyValues,
+  resolveOrgPolicies,
+  serializeOrgPolicy,
+  setOrgPolicy,
+} from '@shared/org-policies'
 import { eq } from 'drizzle-orm'
 
 /** The current org's policies, each missing or unreadable row read as its default. */
-export const getOrgPolicies = async (database: QueryableDatabase): Promise<OrgPolicyValues> =>
+export const getOrgPolicies = async (database: Pick<QueryableDatabase, 'select'>): Promise<OrgPolicyValues> =>
   resolveOrgPolicies(
     await database
       .select({ key: orgPolicy.key, value: orgPolicy.value })
@@ -48,7 +54,7 @@ export const updateOrgPolicies = (database: typeof DbType, patch: Partial<OrgPol
         target: { type: 'org_policy', id: key },
         changes: { value: { from: current[key], to: value } },
       })
-      updated[key] = value
+      setOrgPolicy(updated, key, value)
     }
     return updated
   })

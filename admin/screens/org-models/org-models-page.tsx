@@ -5,10 +5,12 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { IconTile } from '@/components/settings/icon-tile'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
+import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
 import { ModelsList } from '@/settings/models/models-list'
 import type { OrgModel } from '@shared/org-models'
+import { StatusBadge } from '../../components/status-badge'
 import { AdminPage } from '../../components/admin-page'
 import { InlineError } from '../../components/inline-error'
 import { ListErrorState } from '../../components/list-error-state'
@@ -28,8 +30,28 @@ import { newOrgModelsId, useOrgModelsPageState } from './use-org-models-page-sta
  */
 export const OrgModelsPage = () => {
   const { t } = useLingui()
-  const { page, models, search, setSearch, matches, selected, isAdding, removingName, toggle, remove } =
-    useOrgModelsPageState()
+  const {
+    page,
+    models,
+    search,
+    setSearch,
+    matches,
+    selected,
+    isAdding,
+    removingName,
+    pickedModelId,
+    defaultModelId,
+    removeDescription,
+    turnOffDescription,
+    turningOffName,
+    isTurningOff,
+    toggle,
+    cancelTurnOff,
+    confirmTurnOff,
+    setDefault,
+    defaultModelError,
+    remove,
+  } = useOrgModelsPageState()
   const hasNoModels = models.list.data !== undefined && models.items.length === 0 && !search.trim()
   const isLoadFailed = Boolean(models.list.error) && !models.list.data
   const byId = new Map(models.items.map((model) => [model.id, model]))
@@ -45,6 +67,9 @@ export const OrgModelsPage = () => {
         key={`${selected.id}:${page.isEditing ? 'edit' : selected.updatedAt}`}
         page={page}
         model={selected}
+        isDefault={selected.id === defaultModelId}
+        isPicked={selected.id === pickedModelId}
+        onSetDefault={() => setDefault(selected.id)}
       />
     )
   )
@@ -71,7 +96,10 @@ export const OrgModelsPage = () => {
         {isLoadFailed ? (
           <ListErrorState error={models.list.error} onRetry={() => void models.list.refetch()} />
         ) : (
-          <InlineError error={models.list.error ?? models.update.error} />
+          <>
+            <InlineError error={models.list.error ?? models.update.error} />
+            <InlineError error={defaultModelError} />
+          </>
         )}
         {search.trim() && matches.length === 0 && models.items.length > 0 ? (
           <SettingsNoResults>
@@ -86,6 +114,13 @@ export const OrgModelsPage = () => {
             onAdd={() => page.requestSelect(newOrgModelsId)}
             onEdit={page.edit}
             onRemove={(removeId) => page.patch({ removeId })}
+            renderBadge={(row) =>
+              row.id === defaultModelId && (
+                <StatusBadge tone="neutral">
+                  <Trans>Default</Trans>
+                </StatusBadge>
+              )
+            }
             renderLeading={(row) => {
               const model = byId.get(row.id)
               return (
@@ -116,10 +151,18 @@ export const OrgModelsPage = () => {
         page={page}
         remove={{
           title: removingName ? t`Remove ${removingName}?` : t`Remove this model?`,
-          description: t`Members lose it on their next refresh.`,
+          description: removeDescription,
           confirmLabel: t`Remove`,
           onConfirm: remove,
         }}
+      />
+      <ConfirmActionDialog
+        open={isTurningOff}
+        title={turningOffName ? t`Turn off ${turningOffName}?` : t`Turn off this model?`}
+        description={turnOffDescription}
+        confirmLabel={t`Turn off`}
+        onCancel={cancelTurnOff}
+        onConfirm={confirmTurnOff}
       />
     </>
   )

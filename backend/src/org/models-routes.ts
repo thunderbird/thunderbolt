@@ -14,6 +14,7 @@ import {
   orgModelVisibilities,
 } from '@shared/org-models'
 import { t } from 'elysia'
+import { getConfigModels } from './builtin-models'
 import {
   createOrgModels,
   deleteOrgModel,
@@ -23,6 +24,7 @@ import {
   testOrgModel,
   updateOrgModel,
 } from './models'
+import { getOrgPolicies } from './policies'
 import type { OrgUpstreamDeps } from './upstream'
 
 const id = t.String({ maxLength: 255 })
@@ -85,7 +87,19 @@ export const orgModelCatalogQuerySchema = t.Object({ providerConnectionId: id })
  */
 export const createOrgModelAdminRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
   createAdminRoutes('org-model-admin-routes', auth, database)
-    .get('/admin/org-models', async () => ({ items: await listOrgModels(database) }))
+    .get('/admin/org-models', async () => {
+      const [items, config, policies] = await Promise.all([
+        listOrgModels(database),
+        getConfigModels(database, { isMember: true }),
+        getOrgPolicies(database),
+      ])
+      return {
+        items,
+        pickedModelId: policies.default_model_id,
+        defaultModelId: config.defaultModelId ?? null,
+        fallbackModelId: config.data.find(({ id }) => id !== config.defaultModelId)?.id ?? null,
+      }
+    })
     .post(
       '/admin/org-models',
       async ({ body, user }) => ({ items: await createOrgModels(database, { ...body, actorId: user.id }) }),

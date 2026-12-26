@@ -13,6 +13,7 @@ import {
 import type {
   CommandOutcome,
   ProviderManagerIO,
+  ProviderManagerItem,
   ProviderManagerMode,
   ProviderRuntime,
   ProviderSnapshot,
@@ -40,6 +41,16 @@ const switchProvider = (providerId: string): CommandOutcome => ({
   forceReplace: false,
 })
 
+/** Puts the org default first, where every chooser starts, and labels it. */
+const defaultFirst = (
+  options: readonly ProviderManagerItem[],
+  defaultId: string,
+): readonly ProviderManagerItem[] => {
+  const preferred = options.find(({ id }) => id === defaultId)
+  if (preferred === undefined) return options
+  return [{ ...preferred, label: `${preferred.label} (default)` }, ...options.filter(({ id }) => id !== defaultId)]
+}
+
 /** Performs web login, activating an empty configuration while preserving an active BYOK provider. */
 const login = async (
   io: ProviderManagerIO,
@@ -56,7 +67,9 @@ const login = async (
   })
   const options = state.thunderbolt.models ?? []
   if (options.length === 0) throw new Error('Managed model catalog is unavailable after login.')
-  const selectedModel = (await io.choose('Models', options)) ?? state.thunderbolt.defaultModelId
+  const selectedModel =
+    (await io.choose('Models', defaultFirst(options, state.thunderbolt.orgDefaultModelId))) ??
+    state.thunderbolt.orgDefaultModelId
   if (!forceActivation && previousProviderId !== null && previousProviderId !== 'thunderbolt') {
     await runtime.manage({ type: 'select-model', providerId: 'thunderbolt', model: selectedModel })
     return handled
@@ -247,7 +260,10 @@ const models = async (
       ? (state.thunderbolt.models ?? [])
       : (state.providers.find(({ id }) => id === providerId)?.models ?? [])
   if (options.length === 0) throw new Error(`Model catalog is unavailable for provider "${providerId}".`)
-  const selectedModel = await io.choose('Models', options)
+  const selectedModel = await io.choose(
+    'Models',
+    providerId === 'thunderbolt' ? defaultFirst(options, state.thunderbolt.orgDefaultModelId) : options,
+  )
   if (selectedModel === null) return handled
   return {
     kind: 'switch',

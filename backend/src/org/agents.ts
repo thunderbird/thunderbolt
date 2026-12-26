@@ -16,7 +16,7 @@ import type {
 } from '@shared/org-agents'
 import { orgAgentNameMaxLength } from '@shared/org-agents'
 import { APIError } from 'better-auth'
-import { haystackPipelineUrl } from '@/haystack/provider'
+import { haystackServiceUrl } from '@/haystack/provider'
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import {
   grantedResourceIds,
@@ -343,7 +343,7 @@ export const listMemberAgents = async (
         name: row.name,
         description: row.description,
         icon: row.icon,
-        url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
+        url: isBackendSocket ? haystackServiceUrl(request, row.deploymentKey!) : row.url!,
         category: row.category,
         capabilities: row.capabilities,
         type: isBackendSocket ? 'managed-acp' : 'remote-acp',

@@ -477,7 +477,7 @@ export const updateOrgProviderConnection = (
       refuseUnsupportedFields(current, { name, url, apiKey })
       // A deployment URL sent unchanged is never checked: it may be an imported one the rules refuse.
       const sentUrlChanges = url !== undefined && !isStoredOrgUrl(url, current.url)
-      // Haystack's pipeline calls go through the strict guard, so its URL keeps the strict rules.
+      // Haystack's service calls go through the strict guard, so its URL keeps the strict rules.
       const urlRules = urlRulesFor(current.provider)
       const typedUrl =
         url === undefined || (current.origin === 'deployment' && !sentUrlChanges)

@@ -3,14 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export { createHaystackRoutes } from './routes'
-export { parsePipelinesEnv } from './provider'
+export { parseServicesEnv } from './provider'
 export { HaystackAcpServer, type HaystackAcpDeps } from './acp-server'
 export { parseHaystackSseStream, HaystackSseParseError } from './sse-parser'
 export {
   haystackEventSchema,
-  haystackPipelineDescriptorSchema,
-  haystackPipelinesEnvSchema,
+  haystackServiceDescriptorSchema,
+  haystackServicesEnvSchema,
   type HaystackEvent,
-  type HaystackPipelineDescriptor,
+  type HaystackServiceDescriptor,
   type HaystackSessionContext,
 } from './types'

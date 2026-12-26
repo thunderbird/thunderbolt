@@ -19,7 +19,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 | `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                               | Soft   |
 | `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`) | Soft   |
 | `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                   | Soft   |
-| `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack pipeline the deployment ships                   | Soft   |
+| `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack service the deployment ships                    | Soft   |
 | `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                      | Hard   |
 | `org_policy`              | One policy override as text. A missing row reads as the default                                                               | Never  |
 
@@ -27,7 +27,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
   no sync rule reads them.
 - **Two origins.** `origin` (`shared/org-resources.ts`) is `admin` for what an admin made and
   `deployment` for what the server imported from its own env: provider connections, Haystack
-  pipeline agents, and the built-in models. The deployment rows' unique indexes count soft-deleted
+  service agents, and the built-in models. The deployment rows' unique indexes count soft-deleted
   rows, so a removed one is never imported or seeded again. An admin can remove a deployment
   connection like any other and add it back: a connection added with the same provider and URL
   restores the removed row with its id and models. The import is in
@@ -130,7 +130,7 @@ use, whatever the device holds.
 | Model                   | `/v1/chat/*` and `/v1/tinfoil/*`, `resolveModelForCall` in [`org/models.ts`](../../../backend/src/org/models.ts) | The model and its connection on and not removed; `members` visibility needs a member; the wire matches the route; then admission |
 | Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                                         | A member with access; the server live and on; the target is its stored URL                                                       |
 | Org agent               | `/v1/proxy/ws`, [`org/agent-relay.ts`](../../../backend/src/org/agent-relay.ts)                                  | A target matching a live admin agent's URL needs it on and granted to one of the member's groups                                 |
-| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                                                |
+| Haystack service        | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                                                |
 
 - A member's refusal of an agent or MCP server is recorded as `org_resource.access_denied`, at most 10
   per user an hour ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
@@ -168,26 +168,26 @@ OpenTelemetry upgrade.
 - **Sealed agents still get the chat's project context**, since that is context the member chose,
   not a skill ([acp-agents.md](acp-agents.md#sealed-and-extensible)).
 - **Policies are UI only.** Nothing on the server refuses a personal model or agent.
-- **Older app builds lose the Haystack agents.** Pipelines left agent discovery for
+- **Older app builds lose the Haystack agents.** Services left agent discovery for
   `GET /v1/org/resources`; `MIN_APP_VERSION` is the lever
   ([upgrading.md](../../self-hosting/upgrading.md#provider-keys-move-into-the-database)).
 
 ## Files
 
-| File                                                     | What it is                                         |
-| -------------------------------------------------------- | -------------------------------------------------- |
-| `backend/src/db/org-schema.ts`                           | the tables                                         |
-| `backend/src/org/secrets.ts`                             | the key store                                      |
-| `backend/src/lib/secret-box.ts`                          | the ML-KEM + AES-256-GCM envelope                  |
-| `backend/src/db/encrypted-text.ts`                       | the column codec that seals on write               |
-| `backend/src/db/reencrypt-secrets.ts`                    | the boot and hourly backfill and rotation sweep    |
-| `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`         |
-| `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                            |
-| `backend/src/org/deployment-import.ts`                   | the boot import of env keys and Haystack pipelines |
-| `backend/src/org/audit.ts`                               | the access-denied recorder and its budget          |
-| `backend/src/config/trace-redaction.ts`                  | the span redaction                                 |
-| `shared/org-policies.ts`                                 | the policy registry                                |
-| `shared/org-resources.ts`                                | origins, audit target types, the member reply      |
-| `src/org/org-resources-sync.ts`                          | the fetch-and-replace of the local tables          |
-| `src/org/use-org-resources-sync.ts`                      | when the app refreshes                             |
-| `src/org/agent-policies.ts`, `src/org/model-policies.ts` | the member-side policy reads                       |
+| File                                                     | What it is                                        |
+| -------------------------------------------------------- | ------------------------------------------------- |
+| `backend/src/db/org-schema.ts`                           | the tables                                        |
+| `backend/src/org/secrets.ts`                             | the key store                                     |
+| `backend/src/lib/secret-box.ts`                          | the ML-KEM + AES-256-GCM envelope                 |
+| `backend/src/db/encrypted-text.ts`                       | the column codec that seals on write              |
+| `backend/src/db/reencrypt-secrets.ts`                    | the boot and hourly backfill and rotation sweep   |
+| `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`        |
+| `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                           |
+| `backend/src/org/deployment-import.ts`                   | the boot import of env keys and Haystack services |
+| `backend/src/org/audit.ts`                               | the access-denied recorder and its budget         |
+| `backend/src/config/trace-redaction.ts`                  | the span redaction                                |
+| `shared/org-policies.ts`                                 | the policy registry                               |
+| `shared/org-resources.ts`                                | origins, audit target types, the member reply     |
+| `src/org/org-resources-sync.ts`                          | the fetch-and-replace of the local tables         |
+| `src/org/use-org-resources-sync.ts`                      | when the app refreshes                            |
+| `src/org/agent-policies.ts`, `src/org/model-policies.ts` | the member-side policy reads                      |

@@ -64,7 +64,7 @@ describe('agentProvenanceLine for an org agent', () => {
     ).toBe('Organization agent · agent.corp.test')
   })
 
-  it('names the deployment for a pipeline the deployment serves', () => {
+  it('names the deployment for a service the deployment serves', () => {
     expect(
       agentProvenanceLine(
         i18n,

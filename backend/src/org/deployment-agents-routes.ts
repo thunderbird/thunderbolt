@@ -12,7 +12,7 @@ import { listDeploymentAgents, setDeploymentAgentEnabled } from './deployment-ag
 /** A switch change: only `enabled`. */
 export const updateOrgDeploymentAgentBody = t.Object({ enabled: t.Boolean() }, { additionalProperties: false })
 
-/** `GET /admin/deployment-agents` and `PATCH /admin/deployment-agents/:id`: the Haystack pipelines and their switches. */
+/** `GET /admin/deployment-agents` and `PATCH /admin/deployment-agents/:id`: the Haystack services and their switches. */
 export const createOrgDeploymentAgentAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('org-deployment-agent-admin-routes', auth, database)
     .get(

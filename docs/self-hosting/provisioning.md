@@ -10,14 +10,14 @@ A connection is one identity provider scope: one Entra tenant, one Okta org, one
 
 An admin creates and edits connections under **Admin → Sign In** in the app: open a connection, and **Sign-in** holds the SSO side, **Provisioning** the SCIM side and its tokens, **Groups** its SCIM groups, read-only (they are also listed, read-only, under **Admin → Groups** beside the local groups), and **Sync errors** the rejected SCIM requests. The same steps through the admin API on the admin server, for scripts, with an admin API key (see [Admin server](configuration.md#admin-server)):
 
-| Step                          | Call                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| Add an SSO side               | `POST /v1/admin/connections/sso` with the provider's OIDC or SAML details and its match claim |
-| Add a SCIM side to it         | `POST /v1/admin/connections/scim` with `{ "identityConnectionId": "…" }`                |
-| Edit its SSO side             | `PATCH /v1/admin/connections/:id` with any of `name`, `matchClaim`, `oidc: { clientId, clientSecret, discoveryEndpoint }` or `saml: { cert, entryPoint }` |
-| Issue another token           | `POST /v1/admin/connections/:id/scim/credentials`                                       |
-| Revoke a token                | `POST /v1/admin/connections/:id/scim/credentials/:credentialId/revoke`                  |
-| Stop provisioning             | `POST /v1/admin/connections/:id/scim/retire`                                            |
+| Step                  | Call                                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add an SSO side       | `POST /v1/admin/connections/sso` with the provider's OIDC or SAML details and its match claim                                                             |
+| Add a SCIM side to it | `POST /v1/admin/connections/scim` with `{ "identityConnectionId": "…" }`                                                                                  |
+| Edit its SSO side     | `PATCH /v1/admin/connections/:id` with any of `name`, `matchClaim`, `oidc: { clientId, clientSecret, discoveryEndpoint }` or `saml: { cert, entryPoint }` |
+| Issue another token   | `POST /v1/admin/connections/:id/scim/credentials`                                                                                                         |
+| Revoke a token        | `POST /v1/admin/connections/:id/scim/credentials/:credentialId/revoke`                                                                                    |
+| Stop provisioning     | `POST /v1/admin/connections/:id/scim/retire`                                                                                                              |
 
 The SSO provider you configure through `OIDC_*` or `SAML_*` is connection `sso`; give it a SCIM side the same way. Its SSO side follows those settings and can't be edited in the app or through the API.
 
@@ -40,12 +40,12 @@ An admin adds each email domain under **Admin → Sign In** (`POST /v1/admin/dom
 
 Thunderbolt links an SSO sign-in to the SCIM record it belongs to by the record's `externalId`, never by email. Each connection names the claim (OIDC) or attribute (SAML) whose value is that `externalId`. Your provider must send the same stable id both ways.
 
-| Provider | SCIM `externalId`                       | Match claim                                        | Notes                                                                                                                       |
-| -------- | --------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Entra ID | the user's `objectId`                   | `oid` (OIDC), `http://schemas.microsoft.com/identity/claims/objectidentifier` (SAML): the full claim URI, as attribute names match exactly | Entra's default mapping sends `mailNickname` as `externalId`: change it to `objectId`. Entra's `sub` is per app, so never match on it |
-| Okta     | the Okta user id                        | `sub`                                              | Okta doesn't send `externalId` by default: map it explicitly in the app's attribute mappings                                 |
-| Keycloak | the Keycloak user id (sent by the extension) | `sub` (OIDC), or an attribute carrying the user id (SAML) | No mapping needed under OIDC. Under SAML, add a User Property mapper for `id` and name it as the match attribute               |
-| SAML     | a persistent, immutable identifier      | a persistent NameID, or a named immutable attribute | An email-format NameID is email matching under another name: don't use one                                                  |
+| Provider | SCIM `externalId`                            | Match claim                                                                                                                                | Notes                                                                                                                                 |
+| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Entra ID | the user's `objectId`                        | `oid` (OIDC), `http://schemas.microsoft.com/identity/claims/objectidentifier` (SAML): the full claim URI, as attribute names match exactly | Entra's default mapping sends `mailNickname` as `externalId`: change it to `objectId`. Entra's `sub` is per app, so never match on it |
+| Okta     | the Okta user id                             | `sub`                                                                                                                                      | Okta doesn't send `externalId` by default: map it explicitly in the app's attribute mappings                                          |
+| Keycloak | the Keycloak user id (sent by the extension) | `sub` (OIDC), or an attribute carrying the user id (SAML)                                                                                  | No mapping needed under OIDC. Under SAML, add a User Property mapper for `id` and name it as the match attribute                      |
+| SAML     | a persistent, immutable identifier           | a persistent NameID, or a named immutable attribute                                                                                        | An email-format NameID is email matching under another name: don't use one                                                            |
 
 The Entra and Okta rows come from the providers' documentation and have not been run against real tenants yet. The Keycloak row was validated against Keycloak 26.8.2 (see below).
 
@@ -53,15 +53,15 @@ The Entra and Okta rows come from the providers' documentation and have not been
 
 ## What each provider operation does
 
-| Your provider sends   | In Thunderbolt                                                                                                       |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| create                | A member, with their email marked verified. Only people the connection provisioned can sign in through its SSO side |
-| update                | The profile follows: name, username, email                                                                           |
-| `active: false`       | Suspended: signed out, and refused on API keys, sync and WebSockets. Their devices stay trusted                       |
-| `active: true`        | Back in. The same devices sync again after they sign in                                                              |
-| `DELETE`              | Removed. If that ends their access, their devices are revoked and their sessions and API keys deleted; a member another connection still admits keeps them. The account and its data stay |
+| Your provider sends                            | In Thunderbolt                                                                                                                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| create                                         | A member, with their email marked verified. Only people the connection provisioned can sign in through its SSO side                                                                                        |
+| update                                         | The profile follows: name, username, email                                                                                                                                                                 |
+| `active: false`                                | Suspended: signed out, and refused on API keys, sync and WebSockets. Their devices stay trusted                                                                                                            |
+| `active: true`                                 | Back in. The same devices sync again after they sign in                                                                                                                                                    |
+| `DELETE`                                       | Removed. If that ends their access, their devices are revoked and their sessions and API keys deleted; a member another connection still admits keeps them. The account and its data stay                  |
 | create again after `DELETE`, same `externalId` | The same account, with no trusted device: the person needs their recovery phrase or a passkey to read their old data. Once an admin detached the link, it is a new identity with an existing email instead |
-| group changes         | Groups and their members, shown read-only. Groups don't grant admin or any other Thunderbolt role |
+| group changes                                  | Groups and their members, shown read-only. Groups don't grant admin or any other Thunderbolt role                                                                                                          |
 
 A member managed by a connection that has an SSO side signs in through SSO only: email codes and passkey sign-in are refused, so your provider's MFA and conditional access always apply. Members of a connection with only a SCIM side keep email codes, until an SSO side is added to it. A member stays managed after `DELETE` until an admin detaches the link on their page under **Admin → Members** (`POST /v1/admin/members/:userId/connections/:connectionId/detach`), so they still can't use an email code or delete their own account in the meantime. Detaching works only once your provider has deleted them, or once the connection's SCIM side is retiring or retired; while the provider still provisions the connection, a suspended or active member is refused. An admin can't detach their own link. Afterwards their other access, such as an invitation, decides whether they get in, and the connection no longer signs them in. If your provider creates them again, the create is joined to their account only as any new identity with an existing email would be (see [Collisions and the review queue](#collisions-and-the-review-queue)).
 
@@ -101,14 +101,14 @@ To install it:
 3. In each realm, add `keycloak-scim-outbound` to **Realm settings → Events → Event listeners**, and turn on admin events.
 4. Add a **User Federation → keycloak-scim-outbound** target per Thunderbolt connection: base URL `<BETTER_AUTH_URL>/v1/api/auth/scim/v2`, the connection's token, and:
 
-   | Setting                       | Value          | Why                                                                                             |
-   | ----------------------------- | -------------- | ----------------------------------------------------------------------------------------------- |
-   | Lookup Mode                   | `externalId`   | Matches on the Keycloak id                                                                      |
-   | Adopt Legacy Accounts         | off            | Never binds a match without an `externalId`                                                     |
-   | Discover Attribute Mutability | on             |                                                                                                 |
-   | Update Work Email             | on             | Email changes reach Thunderbolt                                                                 |
-   | Sync Groups                   | on             | To see Keycloak groups in Thunderbolt. They grant no role                                       |
-   | Deprovision Action            | your choice    | `deactivate` suspends on delete, `delete` removes. Switching to `delete` later also deletes the users it had already deactivated |
+   | Setting                       | Value        | Why                                                                                                                              |
+   | ----------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+   | Lookup Mode                   | `externalId` | Matches on the Keycloak id                                                                                                       |
+   | Adopt Legacy Accounts         | off          | Never binds a match without an `externalId`                                                                                      |
+   | Discover Attribute Mutability | on           |                                                                                                                                  |
+   | Update Work Email             | on           | Email changes reach Thunderbolt                                                                                                  |
+   | Sync Groups                   | on           | To see Keycloak groups in Thunderbolt. They grant no role                                                                        |
+   | Deprovision Action            | your choice  | `deactivate` suspends on delete, `delete` removes. Switching to `delete` later also deletes the users it had already deactivated |
 
 5. Run **Synchronize all users** once for the initial load.
 

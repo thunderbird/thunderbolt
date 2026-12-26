@@ -12,7 +12,7 @@
  *
  * Coverage focus:
  *  - 2-step Deepset flow (POST /search_sessions, then POST /chat-stream).
- *  - Cold-pipeline retry: a 503 whose body carries Deepset's "temporarily
+ *  - Cold-service retry: a 503 whose body carries Deepset's "temporarily
  *    unavailable" marker is retried; any other 5xx fails fast.
  *  - SSE delta translation into `session/update` notifications.
  *  - Authorization header propagation.
@@ -70,8 +70,7 @@ const buildServer = (opts: {
   upstream: Upstream
   sessionIds?: string[]
   userId?: string
-  pipelineId?: string
-  pipelineName?: string
+  deploymentId?: string
   supportsFiles?: boolean
   upstreamConnection?: Partial<HaystackUpstream>
   loadUpstream?: () => Promise<HaystackUpstream>
@@ -111,8 +110,7 @@ const buildServer = (opts: {
   const server = new HaystackAcpServer({
     userId: opts.userId ?? 'user-1',
     send: (payload) => sent.push(payload),
-    pipelineId: opts.pipelineId ?? 'pipe-uuid-1',
-    pipelineName: opts.pipelineName ?? 'pipe-slug-1',
+    deploymentId: opts.deploymentId ?? 'deploy-1',
     supportsFiles: opts.supportsFiles,
     loadUpstream: opts.loadUpstream ?? (async () => buildUpstream(opts.upstreamConnection)),
     deps: {
@@ -196,8 +194,7 @@ describe('HaystackAcpServer', () => {
         '[DONE]',
       ]),
       sessionIds: ['ses-stream'],
-      pipelineId: 'pipe-uuid-rag',
-      pipelineName: 'rag-pipeline',
+      deploymentId: 'deploy-rag',
     })
 
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
@@ -212,13 +209,15 @@ describe('HaystackAcpServer', () => {
 
     // Step 1: search_sessions bootstrap.
     expect(captures[0].method).toBe('POST')
-    expect(captures[0].url).toBe('https://haystack.test/api/v1/workspaces/ws-test/search_sessions')
-    expect(captures[0].body).toEqual({ pipeline_id: 'pipe-uuid-rag' })
+    expect(captures[0].url).toBe(
+      'https://haystack.test/api/v1/workspaces/ws-test/deployments/deploy-rag/search_sessions',
+    )
+    expect(captures[0].body).toEqual({})
     expect(captures[0].headers?.authorization).toBe('Bearer test-key')
 
     // Step 2: chat-stream.
     expect(captures[1].method).toBe('POST')
-    expect(captures[1].url).toBe('https://haystack.test/api/v1/workspaces/ws-test/pipelines/rag-pipeline/chat-stream')
+    expect(captures[1].url).toBe('https://haystack.test/api/v1/workspaces/ws-test/deployments/deploy-rag/chat-stream')
     expect(captures[1].body).toEqual({
       query: 'Say hi',
       search_session_id: 'deepset-sess-1',
@@ -296,15 +295,18 @@ describe('HaystackAcpServer', () => {
       'sess-ws-b',
       'sess-ws-b',
     ])
-    expect(persistentSearchSessions.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-move']))).toEqual({
+    expect(persistentSearchSessions.get(JSON.stringify(['user-1', 'deploy-1', 'ses-move']))).toEqual({
       id: 'sess-ws-b',
       workspaceUrl: 'https://haystack.test/api/v1/workspaces/ws-b',
     })
   })
 
-  it('retries a transient 503 (cold pipeline) on chat-stream until it warms up', async () => {
-    // Ground truth: Deepset answers a waking pipeline with 503 + body
-    // `{"errors":["The pipeline '<name>' is temporarily unavailable. ..."]}`.
+  it.each([
+    [503, "The service 'rag' is temporarily unavailable. Try again in a few moments."],
+    [591, 'The deployment is restarting after being idle. Please retry in a few moments.'],
+  ])('retries a transient %i (cold service) on chat-stream until it warms up', async (status, message) => {
+    // Ground truth: Deepset answers a waking service with 503 + body
+    // `{"errors":["The service '<name>' is temporarily unavailable. ..."]}`.
     // The retry is gated on that body marker, not the bare status.
     let chatAttempts = 0
     const upstream: Upstream = (input) => {
@@ -314,12 +316,7 @@ describe('HaystackAcpServer', () => {
       }
       chatAttempts += 1
       if (chatAttempts < 3) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({ errors: ["The pipeline 'rag' is temporarily unavailable. Try again in a few moments."] }),
-            { status: 503 },
-          ),
-        )
+        return Promise.resolve(new Response(JSON.stringify({ errors: [message] }), { status }))
       }
       return Promise.resolve(sseResponse([{ type: 'delta', delta: { text: 'warmed' } }, '[DONE]']))
     }
@@ -342,7 +339,101 @@ describe('HaystackAcpServer', () => {
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
-  it('fails fast on a non-transient 5xx (no cold-pipeline marker, no retry)', async () => {
+  it.each([
+    [2, 3, 'warmed'],
+    [3, 3, '[haystack error] did not start'],
+  ])('retries a cold_start_failed stream event (%i failures)', async (failures, attempts, text) => {
+    let chatAttempts = 0
+    const upstream: Upstream = (input) => {
+      if (input.toString().endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-cold' }))
+      }
+      chatAttempts += 1
+      return Promise.resolve(
+        sseResponse(
+          chatAttempts <= failures
+            ? [{ type: 'error', error: 'did not start', error_category: 'cold_start_failed' }]
+            : [{ type: 'delta', delta: { text: 'warmed' } }, '[DONE]'],
+        ),
+      )
+    }
+
+    const { server, sent } = buildServer({ upstream, sessionIds: ['ses-cold'] })
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-cold', prompt: [{ type: 'text', text: 'warm up' }] },
+      }),
+    )
+
+    expect(chatAttempts).toBe(attempts)
+    expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([text])
+  })
+
+  it('answers resourceNotFound for a file-capable service whose session is gone, so the client replays its transcript', async () => {
+    const { server, sent, captures } = buildServer({
+      upstream: async () => {
+        throw new Error('must not contact upstream')
+      },
+      supportsFiles: true,
+    })
+
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: AGENT_METHODS.session_load,
+        params: { sessionId: 'old-file-ses', cwd: '/x', mcpServers: [] },
+      }),
+    )
+    expect(findResponse(sent, 1).error?.code).toBe(-32002)
+    expect(captures).toEqual([])
+  })
+
+  it('does not send the turn again when cold_start_failed arrives after part of the answer', async () => {
+    let chatAttempts = 0
+    const upstream: Upstream = (input) => {
+      if (input.toString().endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-cold' }))
+      }
+      chatAttempts += 1
+      return Promise.resolve(
+        sseResponse([
+          { type: 'delta', delta: { text: 'partial' } },
+          { type: 'error', error: 'did not start', error_category: 'cold_start_failed' },
+        ]),
+      )
+    }
+    const { server, sent } = buildServer({ upstream, sessionIds: ['ses-partial'] })
+
+    await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+    await server.handleMessage(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: AGENT_METHODS.session_prompt,
+        params: { sessionId: 'ses-partial', prompt: [{ type: 'text', text: 'hi' }] },
+      }),
+    )
+
+    expect(chatAttempts).toBe(1)
+    expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual([
+      'partial',
+      '[haystack error] did not start',
+    ])
+  })
+
+  it('refuses to build a server without a deploymentId', () => {
+    expect(() => buildServer({ upstream: async () => sseResponse(['[DONE]']), deploymentId: '' })).toThrow(
+      'no deploymentId',
+    )
+  })
+
+  it('fails fast on a non-transient 5xx (no cold-service marker, no retry)', async () => {
     // A genuine outage: 503 without the "temporarily unavailable" marker must
     // throw on the first response rather than triggering a retry storm.
     let chatAttempts = 0
@@ -374,9 +465,9 @@ describe('HaystackAcpServer', () => {
     expect(reply.error.message).toContain('upstream connect error')
   })
 
-  it('retries a transient 503 (cold pipeline) on the search_sessions bootstrap', async () => {
-    // The search_sessions call routes through fetchWithPipelineRetry too, so a
-    // cold pipeline on bootstrap must wake-and-retry the same way.
+  it('retries a transient 503 (cold service) on the search_sessions bootstrap', async () => {
+    // The search_sessions call routes through fetchWithServiceRetry too, so a
+    // cold service on bootstrap must wake-and-retry the same way.
     let searchAttempts = 0
     const upstream: Upstream = (input) => {
       const url = input.toString()
@@ -384,7 +475,7 @@ describe('HaystackAcpServer', () => {
         searchAttempts += 1
         if (searchAttempts < 2) {
           return Promise.resolve(
-            new Response('The pipeline is temporarily unavailable. Try again in a few moments.', { status: 503 }),
+            new Response('The service is temporarily unavailable. Try again in a few moments.', { status: 503 }),
           )
         }
         return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-warm' }))
@@ -645,7 +736,7 @@ describe('HaystackAcpServer', () => {
       }),
     )
     first.server.dispose()
-    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-persist']))).toEqual({
+    expect(persistentMap.get(JSON.stringify(['user-1', 'deploy-1', 'ses-persist']))).toEqual({
       id: 'sess-persisted',
       workspaceUrl: testWorkspaceUrl,
     })
@@ -680,11 +771,11 @@ describe('HaystackAcpServer', () => {
     expect(sessionUpdates(second.sent).some((u) => u.update.content.text === 'q2@sess-persisted')).toBe(true)
   })
 
-  for (const mismatch of [{ userId: 'user-2' }, { pipelineId: 'other-pipeline' }]) {
-    it(`refuses a persisted session owned by another ${'userId' in mismatch ? 'user' : 'pipeline'}`, async () => {
+  for (const mismatch of [{ userId: 'user-2' }, { deploymentId: 'other-deployment' }]) {
+    it(`refuses a persisted session owned by another ${'userId' in mismatch ? 'user' : 'deployment'}`, async () => {
       const persistentSearchSessions = new Map([
         [
-          JSON.stringify(['user-1', 'pipe-uuid-1', 'private-session']),
+          JSON.stringify(['user-1', 'deploy-1', 'private-session']),
           { id: 'private-upstream-session', workspaceUrl: testWorkspaceUrl },
         ],
       ])
@@ -775,45 +866,6 @@ describe('HaystackAcpServer', () => {
     expect(reply.error.message).toContain('does-not-exist')
   })
 
-  it('resumes a file-capable pipeline via session/load even though it has no persisted search session', async () => {
-    // Generative (file) pipelines never bootstrap a search_session_id, so they're
-    // absent from the persistent map. session/load must still succeed (the next
-    // turn re-uploads files), not resourceNotFound into a retry loop.
-    const upstream: Upstream = (input) => {
-      const url = input.toString()
-      expect(url).toContain('/search-stream')
-      return Promise.resolve(sseResponse([{ type: 'delta', delta: { text: 'resumed' } }, '[DONE]']))
-    }
-    const { server, sent } = buildServer({
-      upstream,
-      supportsFiles: true,
-      pipelineName: 'map-pipeline',
-      persistentSearchSessions: new Map<string, HaystackSearchSession>(),
-    })
-
-    await server.handleMessage(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: AGENT_METHODS.session_load,
-        params: { sessionId: 'persisted-file-ses', cwd: '/x', mcpServers: [] },
-      }),
-    )
-    expect(findResponse(sent, 1).error).toBeUndefined()
-    expect(findResponse(sent, 1).result).toEqual({})
-
-    // The resumed session can immediately serve a prompt.
-    await server.handleMessage(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 2,
-        method: AGENT_METHODS.session_prompt,
-        params: { sessionId: 'persisted-file-ses', prompt: [{ type: 'text', text: 'go' }] },
-      }),
-    )
-    expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
-  })
-
   it('evicts the oldest entry once the persistent map exceeds its cap', async () => {
     // Pre-fill the map up to the 1000-entry cap. A test seam keeps the loop
     // cheap and the assertion focused on eviction order rather than absolute
@@ -849,13 +901,13 @@ describe('HaystackAcpServer', () => {
 
     expect(persistentMap.size).toBe(cap)
     expect(persistentMap.has('stale-0')).toBe(false)
-    expect(persistentMap.get(JSON.stringify(['user-1', 'pipe-uuid-1', 'ses-fresh']))).toEqual({
+    expect(persistentMap.get(JSON.stringify(['user-1', 'deploy-1', 'ses-fresh']))).toEqual({
       id: 'sess-fresh',
       workspaceUrl: testWorkspaceUrl,
     })
   })
 
-  it('advertises embeddedContext on initialize when the pipeline supports files', async () => {
+  it('advertises embeddedContext on initialize when the service supports files', async () => {
     const { server, sent } = buildServer({
       upstream: () => Promise.resolve(sseResponse(['[DONE]'])),
       supportsFiles: true,
@@ -868,21 +920,23 @@ describe('HaystackAcpServer', () => {
     })
   })
 
-  it('runs a file-capable pipeline via temporary_files upload + search-stream (no search_session)', async () => {
+  it('runs a file-capable service via temporary_files upload + chat-stream `files`', async () => {
     const upstream: Upstream = (input, init) => {
       const url = input.toString()
       if (url.endsWith('/temporary_files')) {
         expect(init?.body).toBeInstanceOf(FormData)
         return Promise.resolve(jsonResponse(200, { file_id: 'tmp-file-1' }))
       }
-      expect(url).toContain('/search-stream')
+      if (url.endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-file' }))
+      }
+      expect(url).toContain('/chat-stream')
       return Promise.resolve(sseResponse([{ type: 'delta', delta: { text: 'mapped' } }, '[DONE]']))
     }
     const { server, sent, captures } = buildServer({
       upstream,
       sessionIds: ['ses-file'],
       supportsFiles: true,
-      pipelineName: 'map-pipeline',
     })
 
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
@@ -905,9 +959,6 @@ describe('HaystackAcpServer', () => {
       }),
     )
 
-    // Generative pipelines skip the chat-session bootstrap entirely.
-    expect(captures.some((c) => c.url?.endsWith('/search_sessions'))).toBe(false)
-
     // The PDF is uploaded as an ephemeral temporary file (auth header set, but
     // no content-type — fetch derives the multipart boundary from the FormData).
     const upload = captures.find((c) => c.url?.endsWith('/temporary_files'))
@@ -917,16 +968,21 @@ describe('HaystackAcpServer', () => {
     expect(upload?.headers?.['content-type']).toBeUndefined()
 
     // The run passes the returned file id under `files`.
-    const run = captures.find((c) => c.url?.includes('/search-stream'))
-    expect(run?.url).toBe('https://haystack.test/api/v1/workspaces/ws-test/pipelines/map-pipeline/search-stream')
-    expect(run?.body).toEqual({ query: 'extract coords', files: ['tmp-file-1'], include_result: true })
+    const run = captures.find((c) => c.url?.includes('/chat-stream'))
+    expect(run?.url).toBe('https://haystack.test/api/v1/workspaces/ws-test/deployments/deploy-1/chat-stream')
+    expect(run?.body).toEqual({
+      query: 'extract coords',
+      search_session_id: 'sess-file',
+      files: ['tmp-file-1'],
+      include_result: true,
+    })
     expect(run?.headers?.accept).toBe('text/event-stream')
 
     expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual(['mapped'])
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
-  it('rebuilds FormData on a cold-pipeline retry so the upload resends real bytes', async () => {
+  it('rebuilds FormData on a cold-service retry so the upload resends real bytes', async () => {
     // A FormData stream is single-use: reusing one init across retries would
     // resend an empty body. The upload must build a fresh FormData per attempt.
     const uploadBodies: FormData[] = []
@@ -938,9 +994,12 @@ describe('HaystackAcpServer', () => {
         expect(init?.body).toBeInstanceOf(FormData)
         uploadBodies.push(init?.body as FormData)
         if (uploadAttempts === 1) {
-          return new Response('The pipeline is temporarily unavailable. Try again in a few moments.', { status: 503 })
+          return new Response('The service is temporarily unavailable. Try again in a few moments.', { status: 503 })
         }
         return jsonResponse(200, { file_id: 'tmp-file-1' })
+      }
+      if (url.endsWith('/search_sessions')) {
+        return jsonResponse(200, { search_session_id: 'sess-file' })
       }
       return sseResponse([{ type: 'delta', delta: { text: 'mapped' } }, '[DONE]'])
     }
@@ -948,7 +1007,6 @@ describe('HaystackAcpServer', () => {
       upstream,
       sessionIds: ['ses-file-retry'],
       supportsFiles: true,
-      pipelineName: 'map-pipeline',
     })
 
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
@@ -990,13 +1048,15 @@ describe('HaystackAcpServer', () => {
         uploadFilename = file instanceof File ? file.name : undefined
         return jsonResponse(200, { file_id: 'tmp-file-1' })
       }
+      if (url.endsWith('/search_sessions')) {
+        return jsonResponse(200, { search_session_id: 'sess-file' })
+      }
       return sseResponse([{ type: 'delta', delta: { text: 'ok' } }, '[DONE]'])
     }
     const { server, sent } = buildServer({
       upstream,
       sessionIds: ['ses-pct'],
       supportsFiles: true,
-      pipelineName: 'map-pipeline',
     })
 
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
@@ -1021,17 +1081,19 @@ describe('HaystackAcpServer', () => {
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 
-  it('runs a file-capable pipeline with no attachment via search-stream with empty files', async () => {
+  it('runs a file-capable service with no attachment via chat-stream without `files`', async () => {
     const upstream: Upstream = (input) => {
       const url = input.toString()
-      expect(url).toContain('/search-stream')
+      if (url.endsWith('/search_sessions')) {
+        return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-nofile' }))
+      }
+      expect(url).toContain('/chat-stream')
       return Promise.resolve(sseResponse([{ type: 'delta', delta: { text: 'ok' } }, '[DONE]']))
     }
     const { server, sent, captures } = buildServer({
       upstream,
       sessionIds: ['ses-nofile'],
       supportsFiles: true,
-      pipelineName: 'map-pipeline',
     })
 
     await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
@@ -1045,8 +1107,8 @@ describe('HaystackAcpServer', () => {
     )
 
     expect(captures.some((c) => c.url?.endsWith('/temporary_files'))).toBe(false)
-    const run = captures.find((c) => c.url?.includes('/search-stream'))
-    expect(run?.body).toEqual({ query: 'hi', files: [], include_result: true })
+    const run = captures.find((c) => c.url?.includes('/chat-stream'))
+    expect(run?.body).toEqual({ query: 'hi', search_session_id: 'sess-nofile', include_result: true })
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
   })
 })

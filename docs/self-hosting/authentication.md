@@ -233,7 +233,7 @@ A session belongs to the device that created it. With sync on, users see every s
 | Clicking the icon in the provider's dashboard does not sign in | Thunderbolt refuses SAML responses it did not ask for                        | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` (read the risk)                                             |
 | Many users get `429` at the same time                          | `TRUSTED_PROXY` is empty behind a CDN or proxy, so everyone shares one limit | Set `TRUSTED_PROXY` to `cloudflare`, `akamai`, or a fixed proxy chain's hop count. See [Configuration](./configuration.md#rate-limiting) |
 | Nobody receives a sign-in code                                 | No email service is configured                                               | Check the server logs                                                                                                                    |
-| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                           |
+| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                            |
 
 ## Next
 

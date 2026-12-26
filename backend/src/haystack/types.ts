@@ -5,34 +5,25 @@
 import { z } from 'zod'
 
 /**
- * Haystack pipeline descriptor as configured via the `HAYSTACK_PIPELINES`
+ * Haystack service descriptor as configured via the `HAYSTACK_SERVICES`
  * environment variable. The variable is a JSON array of these objects. Each
- * pipeline becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
+ * service becomes one {@link RemoteAgentDescriptor} on `GET /agents`.
  *
- * Deepset Cloud surfaces pipelines under two identifiers:
- *  - `pipelineName` — URL slug used in `/pipelines/${pipelineName}/chat-stream`.
- *  - `pipelineId`   — the workspace-scoped UUID, used as the `pipeline_id`
- *                     body field when bootstrapping a `search_session`.
- *
- * We keep them as separate fields because Deepset can rename a pipeline (slug
- * changes) without re-issuing its UUID, and vice versa.
+ * Each entry points at a Haystack Enterprise service (deployment), reached through
+ * `/deployments/${deploymentId}/chat-stream`.
  *
  *  - `id`          — public slug we surface to the FE (`rag-chat`, etc). The
  *                    only identifier the FE sees.
  *  - `name`        — human-readable label for the agent picker.
- *  - `pipelineName`— Deepset URL slug.
- *  - `pipelineId`  — Deepset UUID.
+ *  - `deploymentId`— Haystack Enterprise service (deployment) id.
  *  - `description` — optional one-line description shown in the picker.
  *  - `icon`        — optional Phosphor icon name; defaults applied by the
  *                    provider when omitted.
- *  - `supportedContent` — which prompt content the pipeline accepts. `files:
- *                    true` is load-bearing: it both advertises ACP
- *                    `promptCapabilities.embeddedContext` to the client AND
- *                    switches the run path to `temporary_files` upload +
- *                    `search-stream` (generative pipelines), instead of the
- *                    `search_sessions` + `chat-stream` path used by chat
- *                    pipelines. Absent → `{ text: true, files: false }`, so
- *                    existing chat configs need no change.
+ *  - `supportedContent` — which prompt content the service accepts. `files:
+ *                    true` advertises ACP `promptCapabilities.embeddedContext`
+ *                    to the client AND uploads attachments to
+ *                    `temporary_files`, passed as `files` to `chat-stream`.
+ *                    Absent → `{ text: true, files: false }`.
  */
 const supportedContentSchema = z
   .object({
@@ -41,29 +32,28 @@ const supportedContentSchema = z
   })
   .default({ text: true, files: false })
 
-export const haystackPipelineDescriptorSchema = z.object({
+export const haystackServiceDescriptorSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  pipelineName: z.string().min(1),
-  pipelineId: z.string().min(1),
+  deploymentId: z.string().min(1),
   description: z.string().optional(),
   icon: z.string().optional(),
   supportedContent: supportedContentSchema,
 })
 
-export type HaystackPipelineDescriptor = z.infer<typeof haystackPipelineDescriptorSchema>
+export type HaystackServiceDescriptor = z.infer<typeof haystackServiceDescriptorSchema>
 
-export const haystackPipelinesEnvSchema = z.array(haystackPipelineDescriptorSchema)
+export const haystackServicesEnvSchema = z.array(haystackServiceDescriptorSchema)
 
 /**
  * SSE event types emitted by Deepset's `/chat-stream` endpoint. Mirrors the
- * shape exercised by Deepset Cloud production traffic and the upstream
+ * shape exercised by Haystack Enterprise production traffic and the upstream
  * reference client (PR #531 `backend/src/haystack/client.ts:parseSSE`):
  *
  *  - `{ type: "delta", delta: { text: string } }`  — partial answer chunk.
  *  - `{ type: "result", result: <DeepsetResultPayload> }` — final answers +
  *    documents with `_references` to source documents.
- *  - `{ type: "error", message: string }` — upstream surface error.
+ *  - `{ type: "error", error: string }` — upstream surface error.
  *  - `data: [DONE]` — sentinel line terminating the stream (no JSON object).
  *
  * The normalized event surface we propagate to the ACP server collapses these
@@ -128,6 +118,7 @@ export const haystackEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('error'),
     error: z.string(),
+    errorCategory: z.string().optional(),
   }),
   z.object({
     type: z.literal('done'),
@@ -159,10 +150,8 @@ export type HaystackSearchSession = { id: string; workspaceUrl: string }
 export type HaystackSessionContext = {
   /** ACP session id (UUID generated on `session/new`). */
   sessionId: string
-  /** Deepset pipeline UUID (used for `search_session` bootstrap). */
-  pipelineId: string
-  /** Deepset pipeline URL slug (used for `/chat-stream`). */
-  pipelineName: string
+  /** Haystack Enterprise service (deployment) id, used in the `/deployments/{id}/...` paths. */
+  deploymentId: string
   /**
    * Deepset search session, lazily bootstrapped on the first prompt.
    * Reused across prompts on the same workspace URL so multi-turn chat history is preserved upstream.
@@ -174,4 +163,6 @@ export type HaystackSessionContext = {
    * turn never poisons subsequent turns on the same session.
    */
   currentTurnAbort: AbortController | null
+  /** Chunks sent to the client in the current attempt; a turn that already sent some can't be retried without duplicating them. */
+  emittedChunks: number
 }

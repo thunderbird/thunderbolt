@@ -108,14 +108,14 @@ describe('AgentList', () => {
       orgCategory: 'sealed',
       orgOrigin: 'admin',
     }
-    const pipeline: Agent = { ...systemAgent, orgCategory: 'sealed', orgOrigin: 'deployment' }
-    render(<AgentList agents={[builtInAgent, adminAgent, pipeline]} onOpenAgent={noop} />)
+    const service: Agent = { ...systemAgent, orgCategory: 'sealed', orgOrigin: 'deployment' }
+    render(<AgentList agents={[builtInAgent, adminAgent, service]} onOpenAgent={noop} />)
 
     const organization = screen.getByTestId('agent-section-organization')
     const system = screen.getByTestId('agent-section-system')
     expect(organization).toHaveTextContent('Organization agents')
     expect(organization.querySelector(`[data-testid="agent-row-${adminAgent.id}"]`)).not.toBeNull()
-    expect(system.querySelector(`[data-testid="agent-row-${pipeline.id}"]`)).not.toBeNull()
+    expect(system.querySelector(`[data-testid="agent-row-${service.id}"]`)).not.toBeNull()
     expect(system.querySelector(`[data-testid="agent-row-${adminAgent.id}"]`)).toBeNull()
   })
 

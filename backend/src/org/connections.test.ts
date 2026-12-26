@@ -599,7 +599,7 @@ describe('org provider connections', () => {
       expect((await update(haystack, { apiKey: null })).credential).toEqual({ set: false })
     })
 
-    it('keeps Haystack on the strict URL rules, since its pipeline calls go through the strict guard', async () => {
+    it('keeps Haystack on the strict URL rules, since its service calls go through the strict guard', async () => {
       const haystack = await seedDeploymentConnection(db, { provider: 'haystack', key })
       expect(await thrown(() => update(haystack, { url: 'http://10.0.0.7:8080' }))).toMatchObject({
         statusCode: 400,
@@ -610,7 +610,7 @@ describe('org provider connections', () => {
         await thrown(() =>
           updateOrgProviderConnection(
             db,
-            { id: haystack, actorId, url: 'https://pipelines.example.com' },
+            { id: haystack, actorId, url: 'https://services.example.com' },
             { dnsLookup: privateDns },
           ),
         ),

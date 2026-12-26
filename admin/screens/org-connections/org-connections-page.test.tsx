@@ -398,9 +398,9 @@ describe('OrgConnectionsPage with deployment rows', () => {
 
   let removedRows: RemovedOrgConnection[] = []
 
-  /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
+  /** A backend holding the two deployment rows and one service; `services` answers the services list. */
   const renderDeployment = async (
-    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
+    services: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
   ) => {
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
@@ -413,7 +413,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
         return { body: { items: [] } }
       }
       if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
-        return pipelines()
+        return services()
       }
       if (request.path === 'admin/deployment-agents/hr-docs') {
         return { body: { ...hr, ...(request.body as object) } }
@@ -521,13 +521,13 @@ describe('OrgConnectionsPage with deployment rows', () => {
     ])
   })
 
-  it("lists Haystack's pipelines with their switches and the workspace in its edit form", async () => {
+  it("lists Haystack's services with their switches and the workspace in its edit form", async () => {
     const harness = await renderDeployment()
     fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
     await flush()
     // The list row and the panel header name the connection; the summary under the header names its provider.
     expect(screen.getAllByText('Haystack')).toHaveLength(3)
-    expect(screen.getByText('Pipelines')).toBeInTheDocument()
+    expect(screen.getByText('Services')).toBeInTheDocument()
     expect(screen.getByText(/Hidden by the deployment's/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('switch', { name: 'HR Docs' }))
     await flush()
@@ -550,7 +550,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
     expect(screen.getByRole('button', { name: 'Save Changes' })).not.toHaveAttribute('disabled')
   })
 
-  it('says where the deployment Tinfoil key goes, and that a Haystack row without pipelines has none', async () => {
+  it('says where the deployment Tinfoil key goes, and that a Haystack row without services has none', async () => {
     const tinfoil: OrgProviderConnection = { ...anthropic, id: 'conn-tinfoil', provider: 'tinfoil', name: 'Tinfoil' }
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
@@ -575,15 +575,15 @@ describe('OrgConnectionsPage with deployment rows', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Provided by your deployment. Its environment variable is no longer read.',
     )
-    expect(await screen.findByText('This deployment has no pipelines.')).toBeInTheDocument()
+    expect(await screen.findByText('This deployment has no services.')).toBeInTheDocument()
   })
 
-  it('renders no pipeline switch before the list arrives', async () => {
+  it('renders no service switch before the list arrives', async () => {
     const pending = Promise.withResolvers<FakeReply>()
     await renderDeployment(() => pending.promise)
     fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
     await flush()
-    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
+    expect(screen.queryByText('Services')).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: 'HR Docs' })).not.toBeInTheDocument()
     pending.resolve({ body: { items: [hr] } })
     await flush()

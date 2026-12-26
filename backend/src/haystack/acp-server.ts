@@ -75,37 +75,43 @@ const rpcErrors = {
 } as const
 
 /**
- * HTTP statuses worth retrying for a cold/idling Deepset pipeline. Deepset
- * Cloud scales idle pipelines to zero replicas and, while a replica wakes,
+ * HTTP statuses worth retrying for a cold/idling Haystack Enterprise service. Haystack Enterprise
+ * Cloud scales idle services to zero replicas and, while a replica wakes,
  * answers with `503` and the body
- * `{"errors":["The pipeline '<name>' is temporarily unavailable. Try again
+ * `{"errors":["The service '<name>' is temporarily unavailable. Try again
  * in a few moments."]}` (verified against the live API). `502` is included
  * because the load balancer can briefly fail to route to a just-spawned
- * replica during the same wake. The legacy `591` from reference PR #531 was a
- * fiction — Deepset never sends it — so it is dropped here; retrying on status
- * alone masked genuine outages. Retry is additionally gated on the response
- * BODY (see {@link isTransientPipelineWake}) so a real 5xx fails fast.
+ * replica during the same wake. `591` is what the platform answers for a
+ * service that was stopped for being idle ("restarting after being idle").
+ * Retry is additionally gated on the response BODY (see
+ * {@link isTransientServiceWake}) so a real 5xx fails fast.
  */
-const retryablePipelineStatuses = new Set([502, 503])
+const retryableServiceStatuses = new Set([502, 503, 591])
 const maxRetryAttempts = 5
 const defaultRetryBaseDelayMs = 2_000
 /** Per-step backoff ceiling so a single wait never blows the total budget. */
 const maxRetryStepDelayMs = 16_000
 
 /**
- * Decide whether a non-OK Deepset response is a transient cold-pipeline wake
+ * Decide whether a non-OK Haystack Enterprise response is a transient cold-service wake
  * (retry) versus a genuine error (fail fast). Gating on the body — not the
- * status alone — is the whole point of the fix: every wake carries the
- * "temporarily unavailable" marker, either as plain text or inside Deepset's
+ * status alone — is the whole point of the fix: every wake carries a
+ * "temporarily unavailable" or "restarting after being idle" marker, either as plain text or inside Haystack Enterprise's
  * `{ errors: [...] }` envelope. Anything else (empty body, different message,
  * real outage) returns false and the caller throws immediately.
  */
-const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
-  if (!retryablePipelineStatuses.has(status)) {
+const isTransientServiceWake = (status: number, bodyText: string): boolean => {
+  if (!retryableServiceStatuses.has(status)) {
     return false
   }
-  return /temporarily unavailable/i.test(bodyText)
+  return /temporarily unavailable|restarting after being idle/i.test(bodyText)
 }
+
+/** Attempts per turn when the stream reports `cold_start_failed`, as the platform docs advise. */
+const maxColdStartAttempts = 3
+
+/** The platform gave up waking the service. The run never started, so sending it again is safe. */
+class ColdStartError extends Error {}
 
 /**
  * Soft cap on how many `(acpSessionId → deepsetSearchSessionId)` mappings the
@@ -117,19 +123,19 @@ const isTransientPipelineWake = (status: number, bodyText: string): boolean => {
 const persistentSearchSessionsCap = 1_000
 
 /**
- * Module-level mapping of `[userId, pipelineId, sessionId]` → Deepset search session. This
+ * Module-level mapping of `[userId, deploymentId, sessionId]` → Haystack Enterprise search session. This
  * survives individual WebSocket connections so `session/load` can restore the
  * upstream history after a transport-level reconnect. Tests get a fresh map
  * via `HaystackAcpDeps.persistentSearchSessions` (DI).
  */
 const defaultPersistentSearchSessions = new Map<string, HaystackSearchSession>()
 
-/** Zod schema for the Deepset `search_sessions` response. */
+/** Zod schema for the Haystack Enterprise `search_sessions` response. */
 const searchSessionResponseSchema = z.object({
   search_session_id: z.string().min(1),
 })
 
-/** Zod schema for the Deepset `temporary_files` upload response. */
+/** Zod schema for the Haystack Enterprise `temporary_files` upload response. */
 const temporaryFileResponseSchema = z.object({
   file_id: z.string().min(1),
 })
@@ -142,14 +148,14 @@ type PromptResource = {
 }
 
 export type HaystackAcpDeps = {
-  /** Injected so tests can mock the Deepset upstream. */
+  /** Injected so tests can mock the Haystack Enterprise upstream. */
   fetchFn?: typeof fetch
   /** Resolves the admin-set upstream host for the SSRF guard; tests stub it. */
   dnsLookup?: DnsLookup
   /** UUID generator override for deterministic session ids in tests. */
   generateSessionId?: () => string
   /**
-   * Base delay (ms) for the cold-pipeline retry backoff. Defaults to 2 s;
+   * Base delay (ms) for the cold-service retry backoff. Defaults to 2 s;
    * tests pin to 0 so the backoff doesn't add wall-clock seconds.
    */
   retryBaseDelayMs?: number
@@ -165,15 +171,13 @@ export type HaystackAcpServerOptions = {
   send: Sender
   /** Authenticated owner of every session created or resumed on this connection. */
   userId: string
-  /** Deepset pipeline UUID — used as `pipeline_id` body when creating a search session. */
-  pipelineId: string
-  /** Deepset pipeline URL slug — used in the `/pipelines/${pipelineName}/chat-stream` path. */
-  pipelineName: string
+  /** Haystack Enterprise service (deployment) id — used in the `/deployments/${deploymentId}/...` paths. */
+  deploymentId: string
   /**
-   * Whether this pipeline accepts file attachments. When true, the server
-   * advertises ACP `promptCapabilities.embeddedContext` and runs prompts via
-   * `temporary_files` upload + `search-stream` (generative pipelines) instead
-   * of `search_sessions` + `chat-stream`. Defaults to false.
+   * Whether this service accepts file attachments. When true, the server
+   * advertises ACP `promptCapabilities.embeddedContext` and uploads attached
+   * resources to `temporary_files`, passing their ids as `files` to
+   * `chat-stream`. Defaults to false.
    */
   supportsFiles?: boolean
   /**
@@ -211,27 +215,28 @@ const jsonHeaders = (upstream: HaystackUpstream): Record<string, string> => ({
  * own short-lived AbortController so that `session/cancel` only interrupts
  * the in-flight turn and the session remains usable for the next prompt.
  *
- * Upstream wire (Deepset Cloud):
- *  1. `POST {base}/api/v1/workspaces/{workspace}/search_sessions`
- *     body `{ pipeline_id: <uuid> }` → returns `{ search_session_id }`.
+ * Upstream wire (Haystack Enterprise):
+ *  1. `POST {base}/api/v1/workspaces/{workspace}/deployments/{deploymentId}/search_sessions`
+ *     empty body → returns `{ search_session_id }`.
  *     Bootstrapped lazily on the first `session/prompt`, reused thereafter
  *     so multi-turn chat history is preserved server-side.
- *  2. `POST {base}/api/v1/workspaces/{workspace}/pipelines/{pipelineName}/chat-stream`
- *     body `{ query, search_session_id, include_result: true }` with
+ *  2. `POST {base}/api/v1/workspaces/{workspace}/deployments/{deploymentId}/chat-stream`
+ *     body `{ query, search_session_id, files?, include_result: true }` with
  *     `Accept: text/event-stream`. SSE response → translated into ACP
  *     `session/update` notifications.
  *
- * Both upstream calls go through {@link fetchWithPipelineRetry} which retries
- * a cold/idling pipeline — a `502`/`503` whose body carries Deepset's
- * "temporarily unavailable" marker — with capped exponential backoff
- * (2 s → 4 s → 8 s → 16 s → 16 s, 5 attempts). Any other 5xx fails fast.
+ * Both upstream calls go through {@link fetchWithServiceRetry} which retries
+ * a cold/idling service — a `502`/`503`/`591` whose body carries the platform's
+ * "temporarily unavailable" / "restarting after being idle" marker — with capped
+ * exponential backoff (2 s → 4 s → 8 s → 16 s → 16 s, 5 attempts). Any other 5xx fails fast.
+ * A stream that then reports `cold_start_failed` before sending anything is run again, up to 3 attempts in all,
+ * so one prompt can wait through several backoff rounds.
  */
 export class HaystackAcpServer {
   private readonly sessions = new Map<string, HaystackSessionContext>()
   private readonly send: Sender
   private readonly userId: string
-  private readonly pipelineId: string
-  private readonly pipelineName: string
+  private readonly deploymentId: string
   private readonly supportsFiles: boolean
   private readonly loadUpstream: () => Promise<HaystackUpstream>
   private readonly fetchFn: typeof fetch
@@ -242,8 +247,10 @@ export class HaystackAcpServer {
   constructor(opts: HaystackAcpServerOptions) {
     this.send = opts.send
     this.userId = opts.userId
-    this.pipelineId = opts.pipelineId
-    this.pipelineName = opts.pipelineName
+    if (!opts.deploymentId) {
+      throw new Error('haystack service has no deploymentId')
+    }
+    this.deploymentId = opts.deploymentId
     this.supportsFiles = opts.supportsFiles ?? false
     this.loadUpstream = opts.loadUpstream
     this.fetchFn = createOrgUpstreamFetch({ fetchFn: opts.deps?.fetchFn, dnsLookup: opts.deps?.dnsLookup })
@@ -327,12 +334,12 @@ export class HaystackAcpServer {
    * Capability set: Haystack RAG returns plaintext deltas + a final result
    * payload with citation metadata, and we support `session/load` so a client
    * can resume a session after a WebSocket reconnect. Resume is backed by a
-   * module-level `persistentSearchSessions` map that retains the Deepset
+   * module-level `persistentSearchSessions` map that retains the Haystack Enterprise
    * `search_session_id` for each ACP session id across socket lifetimes.
    *
-   * `embeddedContext` mirrors {@link supportsFiles}: file-capable pipelines
+   * `embeddedContext` mirrors {@link supportsFiles}: file-capable services
    * advertise it so the client sends PDFs as embedded `resource` blocks, which
-   * we forward via `temporary_files` + `search-stream`.
+   * we forward via `temporary_files` + the `files` param of `chat-stream`.
    */
   private buildInitializeResponse(): InitializeResponse {
     return {
@@ -358,7 +365,7 @@ export class HaystackAcpServer {
   /**
    * Restore a previously created session in this server instance from the
    * module-level persistent map. The map is populated lazily — only sessions
-   * that have already bootstrapped a Deepset `search_session_id` (i.e. that
+   * that have already bootstrapped a Haystack Enterprise `search_session_id` (i.e. that
    * received at least one prompt) are resumable. Unknown ids surface the ACP
    * standard `resourceNotFound` (-32002) error so clients can fall back to
    * `session/new`.
@@ -374,19 +381,9 @@ export class HaystackAcpServer {
       this.sendResult(req.id, {} satisfies LoadSessionResponse)
       return
     }
-    // File-capable (generative) pipelines never bootstrap a Deepset
-    // `search_session_id` — each turn re-uploads its files to `temporary_files`
-    // and runs `search-stream` statelessly — so they're absent from the
-    // persistent map. They're still resumable: restore with a null search
-    // session and the next prompt proceeds normally. Without this, a persisted
-    // file-pipeline session would `resourceNotFound` on every `session/load`
-    // and the client would keep retrying a doomed restore.
-    if (this.supportsFiles) {
-      this.registerSession(params.sessionId, null)
-      this.sendResult(req.id, {} satisfies LoadSessionResponse)
-      return
-    }
     const searchSession = this.persistentSearchSessions.get(this.persistentSessionKey(params.sessionId))
+    // The map lives in memory, so a restart empties it. Answering `resourceNotFound` is deliberate, file services
+    // included: the client then starts a new session and replays the earlier messages as text.
     if (!searchSession) {
       this.sendError(req.id, rpcErrors.resourceNotFound, `unknown session: ${params.sessionId}`)
       return
@@ -400,15 +397,15 @@ export class HaystackAcpServer {
   private registerSession(sessionId: string, searchSession: HaystackSearchSession | null): void {
     this.sessions.set(sessionId, {
       sessionId,
-      pipelineId: this.pipelineId,
-      pipelineName: this.pipelineName,
+      deploymentId: this.deploymentId,
       searchSession,
       currentTurnAbort: null,
+      emittedChunks: 0,
     })
   }
 
   /**
-   * Record the user/pipeline-scoped session in the persistent map so
+   * Record the user/service-scoped session in the persistent map so
    * future `session/load` requests on a different WebSocket can resume this
    * session. Evicts the oldest entry once the soft cap is reached.
    */
@@ -423,19 +420,19 @@ export class HaystackAcpServer {
     this.persistentSearchSessions.set(key, searchSession)
   }
 
-  /** Scope the resume capability to its authenticated owner and upstream pipeline. */
+  /** Scope the resume capability to its authenticated owner and upstream service. */
   private persistentSessionKey(sessionId: string): string {
-    return JSON.stringify([this.userId, this.pipelineId, sessionId])
+    return JSON.stringify([this.userId, this.deploymentId, sessionId])
   }
 
   /**
    * Drive a `session/prompt` turn end-to-end:
    *  1. Look up the ACP session (404-ish error if unknown).
-   *  2. Bootstrap a Deepset `search_session_id` if we don't already have one
+   *  2. Bootstrap a Haystack Enterprise `search_session_id` if we don't already have one
    *     for this ACP session. Reusing the id preserves multi-turn chat
    *     history server-side.
    *  3. Concatenate text content blocks into a single query string.
-   *  4. POST to `/pipelines/{pipelineName}/chat-stream` with SSE accept.
+   *  4. POST to `/deployments/{deploymentId}/chat-stream` with SSE accept.
    *  5. Stream events; for each `delta` emit `session/update` with an
    *     `agent_message_chunk`. On `result`, attach citation metadata as
    *     `_meta` on a terminal chunk + the prompt response. On `done` or
@@ -466,17 +463,8 @@ export class HaystackAcpServer {
     const userText = extractUserText(params)
 
     try {
-      const streamResponse = await this.openStream(ctx, params, userText, turnAbort.signal)
-      if (!streamResponse.body) {
-        this.sendError(req.id, rpcErrors.internalError, 'haystack pipeline stream response has no body')
-        return
-      }
-
-      const { references, documents, stopReason } = await this.streamUpstream(
-        ctx,
-        streamResponse.body,
-        turnAbort.signal,
-      )
+      const openChatStream = await this.prepareChatStream(ctx, params, userText, turnAbort.signal)
+      const { references, documents, stopReason } = await this.runChatStream(ctx, openChatStream, turnAbort.signal)
       const promptResponse: PromptResponse = {
         stopReason,
         ...(references.length > 0 || documents.length > 0
@@ -500,64 +488,60 @@ export class HaystackAcpServer {
   }
 
   /**
-   * Open the upstream SSE stream for a turn, picking the run path by pipeline
-   * type. File-capable (generative) pipelines upload any attached resources to
-   * `temporary_files` and run `search-stream` with their ids — no
-   * `search_session`, since generative pipelines don't carry chat history.
-   * Chat pipelines keep the lazy `search_session` bootstrap + `chat-stream`.
+   * Prepare the upstream SSE stream for a turn: bootstrap the search session if there is none on this workspace URL,
+   * upload any attached resources to `temporary_files` (ephemeral, never indexed), then return a function that
+   * opens `chat-stream` with the session id and the uploaded file ids as `files`.
    */
-  private async openStream(
+  private async prepareChatStream(
     ctx: HaystackSessionContext,
     params: PromptRequest,
     query: string,
     signal: AbortSignal,
-  ): Promise<Response> {
+  ): Promise<() => Promise<Response>> {
     const upstream = await this.loadUpstream()
-    if (this.supportsFiles) {
-      return this.openSearchStream(upstream, ctx, query, extractResources(params), signal)
-    }
-    return this.openChatStreamWithSession(upstream, ctx, query, signal)
-  }
-
-  /** Bootstrap the search session if there is none on this workspace URL, then open the chat stream. */
-  private async openChatStreamWithSession(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<Response> {
     const workspaceUrl = haystackWorkspaceUrl(upstream)
     if (ctx.searchSession?.workspaceUrl !== workspaceUrl) {
       ctx.searchSession = { id: await this.createSearchSession(upstream, ctx, signal), workspaceUrl }
       this.rememberSearchSession(ctx.sessionId, ctx.searchSession)
     }
-    return this.openChatStream(upstream, ctx, ctx.searchSession.id, query, signal)
-  }
-
-  /**
-   * Open the SSE search stream for a generative pipeline. Uploads each attached
-   * resource to `temporary_files` (ephemeral, never indexed) and passes their
-   * ids as `files`, so the file reaches the pipeline run without ever being
-   * persisted in a workspace.
-   */
-  private async openSearchStream(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    query: string,
-    resources: PromptResource[],
-    signal: AbortSignal,
-  ): Promise<Response> {
+    const resources = this.supportsFiles ? extractResources(params) : []
     const files = await Promise.all(resources.map((resource) => this.uploadTemporaryFile(upstream, resource, signal)))
-    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/search-stream`
-    return this.fetchWithPipelineRetry(url, {
-      method: 'POST',
-      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
-      body: JSON.stringify({ query, files, include_result: true }),
-      signal,
-    })
+    const searchSessionId = ctx.searchSession.id
+    return () =>
+      this.fetchWithServiceRetry(`${workspaceUrl}/deployments/${encodeURIComponent(ctx.deploymentId)}/chat-stream`, {
+        method: 'POST',
+        headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
+        body: JSON.stringify({
+          query,
+          search_session_id: searchSessionId,
+          ...(files.length > 0 && { files }),
+          include_result: true,
+        }),
+        signal,
+      })
   }
 
-  /** Upload one resource as an ephemeral Deepset temporary file, return its id. */
+  /** Stream one turn, sending it again after 5s and then 15s while the service fails to cold start. */
+  private async runChatStream(ctx: HaystackSessionContext, open: () => Promise<Response>, signal: AbortSignal) {
+    for (let attempt = 1; ; attempt++) {
+      ctx.emittedChunks = 0
+      const response = await open()
+      if (!response.body) {
+        throw new Error('haystack service stream response has no body')
+      }
+      try {
+        return await this.streamUpstream(ctx, response.body, signal)
+      } catch (err) {
+        // Sending the turn again after the client got part of the answer would show it twice.
+        if (!(err instanceof ColdStartError) || attempt === maxColdStartAttempts || ctx.emittedChunks > 0) {
+          throw err
+        }
+        await this.abortableSleep(this.retryBaseDelayMs * (attempt === 1 ? 2.5 : 7.5), signal)
+      }
+    }
+  }
+
+  /** Upload one resource as an ephemeral Haystack Enterprise temporary file, return its id. */
   private async uploadTemporaryFile(
     upstream: HaystackUpstream,
     resource: PromptResource,
@@ -565,8 +549,8 @@ export class HaystackAcpServer {
   ): Promise<string> {
     const url = `${haystackWorkspaceUrl(upstream)}/temporary_files`
     // A FormData body is single-use, so build a fresh one per attempt — a cold-
-    // pipeline retry on a consumed multipart stream would otherwise upload nothing.
-    const response = await this.fetchWithPipelineRetry(url, () => {
+    // service retry on a consumed multipart stream would otherwise upload nothing.
+    const response = await this.fetchWithServiceRetry(url, () => {
       const form = new FormData()
       form.append('file', new Blob([resource.bytes], { type: resource.mimeType }), resource.filename)
       return {
@@ -581,17 +565,17 @@ export class HaystackAcpServer {
     return temporaryFileResponseSchema.parse(data).file_id
   }
 
-  /** Bootstrap a Deepset `search_session_id` for this ACP session. */
+  /** Bootstrap a Haystack Enterprise `search_session_id` for this ACP session. */
   private async createSearchSession(
     upstream: HaystackUpstream,
     ctx: HaystackSessionContext,
     signal: AbortSignal,
   ): Promise<string> {
-    const url = `${haystackWorkspaceUrl(upstream)}/search_sessions`
-    const response = await this.fetchWithPipelineRetry(url, {
+    const url = `${haystackWorkspaceUrl(upstream)}/deployments/${encodeURIComponent(ctx.deploymentId)}/search_sessions`
+    const response = await this.fetchWithServiceRetry(url, {
       method: 'POST',
       headers: jsonHeaders(upstream),
-      body: JSON.stringify({ pipeline_id: ctx.pipelineId }),
+      body: '{}',
       signal,
     })
     const data = (await response.json()) as unknown
@@ -599,29 +583,8 @@ export class HaystackAcpServer {
     return parsed.search_session_id
   }
 
-  /** Open the SSE chat stream for a single prompt turn. */
-  private openChatStream(
-    upstream: HaystackUpstream,
-    ctx: HaystackSessionContext,
-    searchSessionId: string,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<Response> {
-    const url = `${haystackWorkspaceUrl(upstream)}/pipelines/${ctx.pipelineName}/chat-stream`
-    return this.fetchWithPipelineRetry(url, {
-      method: 'POST',
-      headers: { ...jsonHeaders(upstream), accept: 'text/event-stream' },
-      body: JSON.stringify({
-        query,
-        search_session_id: searchSessionId,
-        include_result: true,
-      }),
-      signal,
-    })
-  }
-
   /**
-   * Retry a fetch while a cold Deepset pipeline wakes from idle, then surface
+   * Retry a fetch while a cold Haystack Enterprise service wakes from idle, then surface
    * a structured error on anything else.
    *
    * `init` may be a factory rather than a static object: a `FormData` (multipart)
@@ -631,12 +594,12 @@ export class HaystackAcpServer {
    * callers can keep passing a plain object since strings are freely re-sendable.
    *
    * The body is read exactly once per non-OK response because the retry
-   * decision depends on it (see {@link isTransientPipelineWake}) — status
+   * decision depends on it (see {@link isTransientServiceWake}) — status
    * alone is insufficient. Reading it to completion also drains and releases
    * the underlying socket, so a discarded retry response leaks nothing. When
    * we DON'T retry, the already-read text is reused in the thrown error.
    */
-  private async fetchWithPipelineRetry(url: string, init: RequestInit | (() => RequestInit)): Promise<Response> {
+  private async fetchWithServiceRetry(url: string, init: RequestInit | (() => RequestInit)): Promise<Response> {
     for (let attempt = 0; attempt < maxRetryAttempts; attempt++) {
       const requestInit = typeof init === 'function' ? init() : init
       const response = await this.fetchFn(url, requestInit)
@@ -645,7 +608,7 @@ export class HaystackAcpServer {
       }
       const bodyText = await response.text().catch(() => '')
       const isLastAttempt = attempt === maxRetryAttempts - 1
-      if (!isLastAttempt && isTransientPipelineWake(response.status, bodyText)) {
+      if (!isLastAttempt && isTransientServiceWake(response.status, bodyText)) {
         await this.abortableSleep(this.backoffDelayMs(attempt, response), requestInit.signal ?? null)
         continue
       }
@@ -653,12 +616,12 @@ export class HaystackAcpServer {
         `haystack upstream ${response.status} ${response.statusText}${bodyText ? `: ${bodyText.slice(0, 200)}` : ''}`,
       )
     }
-    throw new Error('haystack upstream: cold-pipeline retries exhausted')
+    throw new Error('haystack upstream: cold-service retries exhausted')
   }
 
   /**
    * Capped exponential backoff for attempt `n` (0-based). Honors a numeric
-   * `Retry-After` header when Deepset sends one (clamped to the per-step
+   * `Retry-After` header when Haystack Enterprise sends one (clamped to the per-step
    * cap), otherwise `base * 2^n`. Both are clamped so a single wait can't
    * exceed {@link maxRetryStepDelayMs}.
    */
@@ -750,10 +713,14 @@ export class HaystackAcpServer {
       return 'end_turn'
     }
     // event.type === 'error'
+    if (event.errorCategory === 'cold_start_failed') {
+      throw new ColdStartError(event.error)
+    }
     throw new Error(event.error)
   }
 
   private emitAgentTextChunk(ctx: HaystackSessionContext, text: string, meta?: Record<string, unknown>): void {
+    ctx.emittedChunks++
     const notification: SessionNotification = {
       sessionId: ctx.sessionId,
       update: {

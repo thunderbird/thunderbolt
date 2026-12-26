@@ -113,7 +113,7 @@ const stubHttpClient = {
 describe('openTransport — agent-type routing', () => {
   it('managed-acp on Web offers thunderbolt.v1 + thunderbolt.bearer.<token>', async () => {
     const transport = await openTransport({
-      url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
+      url: 'wss://cloud.test/v1/haystack/ws?service=p1',
       transport: 'websocket',
       agentType: 'managed-acp',
       signal: new AbortController().signal,
@@ -124,7 +124,7 @@ describe('openTransport — agent-type routing', () => {
 
     expect(FakeBrowserSocket.instances).toHaveLength(1)
     const socket = FakeBrowserSocket.instances[0]
-    expect(socket.url).toBe('wss://cloud.test/v1/haystack/ws?pipeline=p1')
+    expect(socket.url).toBe('wss://cloud.test/v1/haystack/ws?service=p1')
     expect(socket.protocols).toContain('thunderbolt.v1')
     expect(socket.protocols).toContain(`thunderbolt.bearer.${encodeWsBearer('token-abc')}`)
     expect(socket.protocols.some((p) => p.startsWith(wsTargetPrefix))).toBe(false)
@@ -139,7 +139,7 @@ describe('openTransport — agent-type routing', () => {
     // offer the bearer — bailing here is the bug that surfaced as 4001
     // `unauthorized` in production on Tauri desktop.
     const transport = await openTransport({
-      url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
+      url: 'wss://cloud.test/v1/haystack/ws?service=p1',
       transport: 'websocket',
       agentType: 'managed-acp',
       signal: new AbortController().signal,
@@ -157,7 +157,7 @@ describe('openTransport — agent-type routing', () => {
 
   it('managed-acp with no httpClient falls back to a direct connect (graceful)', async () => {
     const transport = await openTransport({
-      url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
+      url: 'wss://cloud.test/v1/haystack/ws?service=p1',
       transport: 'websocket',
       agentType: 'managed-acp',
       signal: new AbortController().signal,
@@ -176,7 +176,7 @@ describe('openTransport — agent-type routing', () => {
     // advertise the carrier so the upgrade completes; the server then closes
     // 4001 because no bearer entry was offered.
     const transport = await openTransport({
-      url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
+      url: 'wss://cloud.test/v1/haystack/ws?service=p1',
       transport: 'websocket',
       agentType: 'managed-acp',
       signal: new AbortController().signal,

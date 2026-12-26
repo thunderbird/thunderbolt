@@ -8,7 +8,7 @@ import type { AdminApiHelpers } from './client'
 
 const segment = encodeURIComponent
 
-/** Calls for `admin/deployment-agents`: the deployment's Haystack pipelines and their on/off switches. */
+/** Calls for `admin/deployment-agents`: the deployment's Haystack services and their on/off switches. */
 export const createOrgDeploymentAgentsApi = (http: HttpClient, { read }: AdminApiHelpers) => ({
   list: () => read<OrgDeploymentAgentsResponse>(http.get('admin/deployment-agents')),
   update: (id: string, body: UpdateOrgDeploymentAgentBody) =>

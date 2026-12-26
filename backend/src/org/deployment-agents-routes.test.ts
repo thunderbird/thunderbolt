@@ -50,7 +50,7 @@ describe('deployment agent switches', () => {
   const switchAgent = (id: string, body: unknown) =>
     call(`/admin/deployment-agents/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
 
-  it('hides a pipeline from members while its Haystack connection is removed, and shows it once added back', async () => {
+  it('hides a service from members while its Haystack connection is removed, and shows it once added back', async () => {
     const [connection] = await harness.db.select().from(orgProviderConnection)
     expect((await call(`/admin/org-connections/${connection.id}`, { method: 'DELETE' })).status).toBe(204)
     expect(await memberAgentIds()).toEqual([])
@@ -62,7 +62,7 @@ describe('deployment agent switches', () => {
     expect(await memberAgentIds()).toEqual(['hr-docs'])
   })
 
-  it('turns a pipeline off, which drops it from the member list, auditing the change once', async () => {
+  it('turns a service off, which drops it from the member list, auditing the change once', async () => {
     expect(await list()).toEqual([
       { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: true },
     ])

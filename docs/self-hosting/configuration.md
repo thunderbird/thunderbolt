@@ -321,12 +321,12 @@ Off by default. When on, every encryption setup, key rotation and v1 to v2 upgra
 
 An agent is the assistant behind a conversation. Thunderbolt ships a built-in one and can offer others alongside it, including ones you run yourself.
 
-| Variable                 | Default | What it does                                                                                                                                                                                 |
-| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them. Not imported, so it keeps filtering every request, Haystack pipelines included; a change needs a restart. |
-| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                                                                                                           |
-| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own.                                                                                           |
-| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                                                                                                                        |
+| Variable                 | Default | What it does                                                                                                                                                                                |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them. Not imported, so it keeps filtering every request, Haystack services included; a change needs a restart. |
+| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                                                                                                          |
+| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own.                                                                                          |
+| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                                                                                                                       |
 
 `MINIMAL_MODE=true` hides the Settings section, the header's agent name (replaced by your logo when one is set, see below), the starter skill chips, Projects, the account control, the add menu's Connections action, the voice mode button and the palette's theme commands, and turns off slash-command skills, so `/` is ordinary text in the composer.
 
@@ -393,26 +393,26 @@ With `AGENT_ENABLED=true`, the API refuses to start on a malformed value, an unk
 - **Across turns.** Tool results are not carried into the next turn: the browser's copy of the conversation drops them, so a follow-up question calls the tools again.
 - **Visibility.** Tool calls, their inputs and the text the model reads stream to the visitor's browser along with the reply. Visitors' questions reach your MCP servers as tool inputs, and those servers may log them.
 
-### Deepset (Haystack) pipelines
+### Deepset (Haystack) services
 
-These four settings are optional. They add Deepset Cloud pipelines, which answer from your own document collections, to the agents users can pick.
+These four settings are optional. They add Haystack Enterprise services, which answer from your own document collections, to the agents users can pick.
 
-Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports the Haystack connection once, with `HAYSTACK_API_KEY` (optional) and `HAYSTACK_WORKSPACE`; after that, its key and URL change under **Admin → Connections**, and the workspace stays as imported. Each entry of `HAYSTACK_PIPELINES` is imported on its own, keyed by its `id`, as an organization agent that every member can use, switched on. A pipeline added to the list later is imported on the next start. A changed or removed entry leaves the stored pipeline as it is, with a `deployment_pipeline_ignored` warning for a changed one. Admins turn each pipeline on or off in the Haystack connection's **Pipelines** section, and `ENABLED_AGENTS` still hides any pipeline it leaves out.
+Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports the Haystack connection once, with `HAYSTACK_API_KEY` (optional) and `HAYSTACK_WORKSPACE`; after that, its key and URL change under **Admin → Connections**, and the workspace stays as imported. Each entry of `HAYSTACK_SERVICES` is imported on its own, keyed by its `id`, as an organization agent that every member can use, switched on. A service added to the list later is imported on the next start. A changed or removed entry leaves the stored service as it is, with a `deployment_service_ignored` warning for a changed one. Admins turn each service on or off in the Haystack connection's **Services** section, and `ENABLED_AGENTS` still hides any service it leaves out.
 
-Pipelines reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack pipelines; set `MIN_APP_VERSION` if your users depend on them.
+Services reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack services; set `MIN_APP_VERSION` if your users depend on them.
 
-| Variable             | What it is                                                                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `HAYSTACK_BASE_URL`  | Deepset Cloud API root, for example `https://api.cloud.deepset.ai`.                                                                       |
-| `HAYSTACK_API_KEY`   | Deepset API token.                                                                                                                        |
-| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                           |
-| `HAYSTACK_PIPELINES` | JSON array of pipelines to offer. Each entry needs `id`, `name`, `pipelineName`, and `pipelineId`; `description` and `icon` are optional. |
+| Variable             | What it is                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HAYSTACK_BASE_URL`  | Haystack Enterprise API root, for example `https://api.cloud.deepset.ai`.                                                                                       |
+| `HAYSTACK_API_KEY`   | Haystack Enterprise API token.                                                                                                                                  |
+| `HAYSTACK_WORKSPACE` | Workspace slug.                                                                                                                                                 |
+| `HAYSTACK_SERVICES`  | JSON array of services to offer. Each entry needs `id`, `name`, and `deploymentId` (the Haystack Enterprise service id); `description` and `icon` are optional. |
 
 ```bash
-HAYSTACK_PIPELINES='[{"id":"rag-chat","name":"RAG Chat","pipelineName":"rag-chat-pipeline","pipelineId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'
+HAYSTACK_SERVICES='[{"id":"rag-chat","name":"RAG Chat","deploymentId":"15cf8b39-0000-0000-0000-000000000000","icon":"book"}]'
 ```
 
-A pipeline that should accept file attachments needs `"supportedContent": {"text": true, "files": true}`. Without it attachments never reach the pipeline, and it is run as a chat pipeline rather than a generative one.
+A service that should accept file attachments needs `"supportedContent": {"text": true, "files": true}`. Without it attachments never reach the service. Attachments are uploaded as temporary files and passed to the service with each question.
 
 ## Branding
 

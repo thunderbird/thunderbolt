@@ -98,7 +98,7 @@ export const seedDeploymentConnection = async (
   return id
 }
 
-/** Seed a Haystack pipeline as the startup import writes one: an `org_agent` keyed and named by its slug. */
+/** Seed a Haystack service as the startup import writes one: an `org_agent` keyed and named by its slug. */
 export const seedDeploymentAgent = async (
   database: QueryableDatabase,
   {
@@ -118,7 +118,7 @@ export const seedDeploymentAgent = async (
     providerConnectionId: connectionId,
     origin: 'deployment',
     deploymentKey: slug,
-    config: { pipelineName: `${slug}-pipeline`, pipelineId: `${slug}-uuid`, supportedContent: { text: true, files } },
+    config: { deploymentId: `${slug}-uuid`, supportedContent: { text: true, files } },
     enabled,
   })
 }

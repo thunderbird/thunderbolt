@@ -17,9 +17,7 @@ import postgres from 'postgres'
 import { type DeploymentImportLog, importDeploymentProviders } from './deployment-import'
 
 const anthropicKey = 'sk-ant-deployment-key-0123'
-const pipelines = [
-  { id: 'hr-docs', name: 'HR Docs', pipelineName: 'hr-rag', pipelineId: 'uuid-hr', supportedContent: { files: true } },
-]
+const services = [{ id: 'hr-docs', name: 'HR Docs', deploymentId: 'uuid-hr', supportedContent: { files: true } }]
 
 /** A logger that keeps every entry, to assert what was logged and that no key ever was. */
 const createCapturingLogger = () => {
@@ -254,11 +252,11 @@ describe('importDeploymentProviders', () => {
       settingsWith({
         haystackBaseUrl: 'https://haystack.example.test',
         haystackWorkspace: 'default',
-        haystackPipelines: JSON.stringify(pipelines),
+        haystackServices: JSON.stringify(services),
         ...overrides,
       })
 
-    it('imports the connection without a key, and each pipeline keyed and named by its slug', async () => {
+    it('imports the connection without a key, and each service keyed and named by its slug', async () => {
       await importDeploymentProviders(db, haystack(), createCapturingLogger().logger, {})
       const [connection] = await connections()
       expect(connection).toMatchObject({ provider: 'haystack', config: { workspace: 'default' }, secretId: null })
@@ -274,7 +272,7 @@ describe('importDeploymentProviders', () => {
           origin: 'deployment',
           enabled: true,
           providerConnectionId: connection.id,
-          config: { pipelineName: 'hr-rag', pipelineId: 'uuid-hr', supportedContent: { text: true, files: true } },
+          config: { deploymentId: 'uuid-hr', supportedContent: { text: true, files: true } },
         }),
       ])
       const [created] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'org_agent.created'))
@@ -282,31 +280,31 @@ describe('importDeploymentProviders', () => {
       expect(created.metadata).toMatchObject({ source: 'env' })
     })
 
-    it('stays silent on a later start whose pipelines are unchanged', async () => {
+    it('stays silent on a later start whose services are unchanged', async () => {
       await importDeploymentProviders(db, haystack(), createCapturingLogger().logger, {})
       const log = createCapturingLogger()
       await importDeploymentProviders(db, haystack(), log.logger, {})
       expect(log.entries).toEqual([])
     })
 
-    it('adds a pipeline on a later start and leaves a changed one as stored, with a warning', async () => {
+    it('adds a service on a later start and leaves a changed one as stored, with a warning', async () => {
       await importDeploymentProviders(db, haystack(), createCapturingLogger().logger, {})
       const next = [
-        { ...pipelines[0], name: 'Renamed' },
-        { id: 'legal', name: 'Legal', pipelineName: 'legal-rag', pipelineId: 'uuid-legal' },
+        { ...services[0], name: 'Renamed' },
+        { id: 'legal', name: 'Legal', deploymentId: 'uuid-legal' },
       ]
       const log = createCapturingLogger()
-      await importDeploymentProviders(db, haystack({ haystackPipelines: JSON.stringify(next) }), log.logger, {})
+      await importDeploymentProviders(db, haystack({ haystackServices: JSON.stringify(next) }), log.logger, {})
       const agents = await db.select({ id: orgAgent.id, name: orgAgent.name }).from(orgAgent)
       expect(agents.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
         { id: 'hr-docs', name: 'HR Docs' },
         { id: 'legal', name: 'Legal' },
       ])
-      expect(log.events()).toEqual([{ event: 'deployment_pipeline_ignored', pipeline: 'hr-docs', removed: false }])
+      expect(log.events()).toEqual([{ event: 'deployment_service_ignored', service: 'hr-docs', removed: false }])
     })
 
-    it('logs only the provider when reading the Haystack connection fails, and imports no pipeline', async () => {
-      await importDeploymentProviders(db, haystack({ haystackPipelines: '' }), createCapturingLogger().logger, {})
+    it('logs only the provider when reading the Haystack connection fails, and imports no service', async () => {
+      await importDeploymentProviders(db, haystack({ haystackServices: '' }), createCapturingLogger().logger, {})
       const failingReads = new Proxy(db, {
         get: (target, property, receiver) =>
           property === 'select'
@@ -325,17 +323,17 @@ describe('importDeploymentProviders', () => {
       expect(await db.select().from(orgAgent)).toHaveLength(0)
     })
 
-    it('names the pipeline, never the error, when one pipeline fails to import', async () => {
-      const poisoned = [{ ...pipelines[0], name: 'Bad\u0000name' }]
+    it('names the service, never the error, when one service fails to import', async () => {
+      const poisoned = [{ ...services[0], name: 'Bad\u0000name' }]
       const log = createCapturingLogger()
-      await importDeploymentProviders(db, haystack({ haystackPipelines: JSON.stringify(poisoned) }), log.logger, {})
+      await importDeploymentProviders(db, haystack({ haystackServices: JSON.stringify(poisoned) }), log.logger, {})
       expect(log.entries).toEqual([
         {
           level: 'error',
           context: {
             event: 'deployment_import_failed',
             provider: 'haystack',
-            pipeline: 'hr-docs',
+            service: 'hr-docs',
             errorName: expect.any(String),
           },
           message: expect.any(String),
@@ -343,13 +341,13 @@ describe('importDeploymentProviders', () => {
       ])
     })
 
-    it('skips the pipelines when the Haystack connection was removed', async () => {
-      await importDeploymentProviders(db, haystack({ haystackPipelines: '' }), createCapturingLogger().logger, {})
+    it('skips the services when the Haystack connection was removed', async () => {
+      await importDeploymentProviders(db, haystack({ haystackServices: '' }), createCapturingLogger().logger, {})
       await db.update(orgProviderConnection).set({ deletedAt: new Date() })
       const log = createCapturingLogger()
       await importDeploymentProviders(db, haystack(), log.logger, {})
       expect(await db.select().from(orgAgent)).toHaveLength(0)
-      expect(log.events()).toContainEqual({ event: 'deployment_pipeline_skipped', pipeline: 'hr-docs' })
+      expect(log.events()).toContainEqual({ event: 'deployment_service_skipped', service: 'hr-docs' })
     })
   })
 })

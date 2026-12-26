@@ -112,7 +112,7 @@ const powersyncSettings: Settings = {
   haystackBaseUrl: '',
   haystackApiKey: '',
   haystackWorkspace: '',
-  haystackPipelines: '',
+  haystackServices: '',
   agentEnabled: false,
   agentModel: '',
   agentMaxSteps: 8,

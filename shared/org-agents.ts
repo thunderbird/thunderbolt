@@ -38,7 +38,7 @@ export type OrgAgentCapabilities = {
   models: { id: string; name: string }[]
 }
 
-/** The agent descriptor kinds an org agent reaches the device as. Haystack pipelines are `managed-acp`. */
+/** The agent descriptor kinds an org agent reaches the device as. Haystack services are `managed-acp`. */
 export const orgAgentTypes = customAgentTypes
 
 type OrgAgentType = (typeof orgAgentTypes)[number]
@@ -53,19 +53,18 @@ export type MemberOrgAgent = {
   category: OrgAgentCategory
   capabilities: OrgAgentCapabilities | null
   type: OrgAgentType
-  /** Who provides it: an admin registered it, or the deployment ships it (a Haystack pipeline). */
+  /** Who provides it: an admin registered it, or the deployment ships it (a Haystack service). */
   origin: OrgResourceOrigin
 }
 
-/** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */
+/** What a deployment (Haystack service) agent stores in `org_agent.config`. */
 export type OrgDeploymentAgentConfig = {
-  pipelineName: string
-  pipelineId: string
+  deploymentId: string
   supportedContent: { text: boolean; files: boolean }
 }
 
 /**
- * A deployment (Haystack pipeline) agent as the admin API shows it. `allowedByEnv` is false while the
+ * A deployment (Haystack service) agent as the admin API shows it. `allowedByEnv` is false while the
  * deployment's `ENABLED_AGENTS` leaves it out, which hides it whatever its switch says.
  */
 export type OrgDeploymentAgent = {

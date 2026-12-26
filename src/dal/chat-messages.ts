@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { isInsertConflictError } from '../lib/sqlite-errors'
 import { chatMessagesTable } from '../db/tables'
@@ -20,6 +20,47 @@ export const getMessage = async (db: AnyDrizzleDatabase, messageId: string): Pro
     .where(and(eq(chatMessagesTable.id, messageId), isNull(chatMessagesTable.deletedAt)))
     .get()) as ChatMessage | undefined
 }
+
+/**
+ * True for ask-widget answer turns, which go to the model as a user message the transcript hides.
+ * Mirrors the search index's `hiddenWhen` for messages, including its `json_valid` guard.
+ */
+export const askAnswersHiddenSql = sql`(CASE WHEN json_valid(${chatMessagesTable.metadata}) THEN json_extract(${chatMessagesTable.metadata}, '$.askAnswers') END) IS 1`
+
+const visibleMessageColumns = {
+  id: chatMessagesTable.id,
+  chatId: chatMessagesTable.chatThreadId,
+  role: chatMessagesTable.role,
+  content: chatMessagesTable.content,
+}
+
+/** One page of a chat's visible messages, oldest first, resuming after `afterId`. */
+export const getChatMessagesPage = async (
+  db: AnyDrizzleDatabase,
+  chatId: string,
+  { limit, afterId }: { limit: number; afterId?: string },
+) =>
+  db
+    .select(visibleMessageColumns)
+    .from(chatMessagesTable)
+    .where(
+      and(
+        eq(chatMessagesTable.chatThreadId, chatId),
+        isNull(chatMessagesTable.deletedAt),
+        sql`NOT ${askAnswersHiddenSql}`,
+        afterId === undefined ? undefined : gt(chatMessagesTable.id, afterId),
+      ),
+    )
+    .orderBy(asc(chatMessagesTable.id))
+    .limit(limit)
+
+/** A single visible message, or undefined when it is missing, soft-deleted or an ask answer. */
+export const getVisibleChatMessage = async (db: AnyDrizzleDatabase, id: string) =>
+  db
+    .select(visibleMessageColumns)
+    .from(chatMessagesTable)
+    .where(and(eq(chatMessagesTable.id, id), isNull(chatMessagesTable.deletedAt), sql`NOT ${askAnswersHiddenSql}`))
+    .get()
 
 /** Read widget state without transferring the body or decoding message parts and metadata in JavaScript. */
 export const getMessageCache = async (

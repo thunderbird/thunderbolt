@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { tasksTable } from '../db/tables'
 import { clearNullableColumns, nowIso } from '../lib/utils'
@@ -17,6 +17,28 @@ export const getAllTasks = async (db: AnyDrizzleDatabase): Promise<Task[]> => {
 }
 
 const itemNotEmpty = and(isNotNull(tasksTable.item), sql`trim(${tasksTable.item}) != ''`)
+
+/**
+ * One page of live tasks with an item, ordered by id and resuming after `afterId`.
+ * Completed tasks are included only on request. Blank tasks are left out either way, as the Tasks page does.
+ */
+export const getTasksPage = async (
+  db: AnyDrizzleDatabase,
+  { limit, afterId, includeCompleted }: { limit: number; afterId?: string; includeCompleted: boolean },
+) =>
+  db
+    .select({ id: tasksTable.id, item: tasksTable.item, isComplete: tasksTable.isComplete, order: tasksTable.order })
+    .from(tasksTable)
+    .where(
+      and(
+        isNull(tasksTable.deletedAt),
+        itemNotEmpty,
+        includeCompleted ? undefined : eq(tasksTable.isComplete, 0),
+        afterId === undefined ? undefined : gt(tasksTable.id, afterId),
+      ),
+    )
+    .orderBy(asc(tasksTable.id))
+    .limit(limit)
 
 /**
  * Returns a Drizzle query for incomplete tasks, optionally filtered by search query (excluding soft-deleted).

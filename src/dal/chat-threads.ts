@@ -4,14 +4,14 @@
 
 import { defaultChatTitle } from '@/lib/constants'
 
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { chatMessagesTable, chatThreadsTable } from '../db/tables'
 import { clearNullableColumns, nowIso } from '../lib/utils'
 import { type ChatThread, type Model } from '@/types'
 import { getModel } from './models'
 import type { DrizzleQueryWithPromise } from '@/types'
-import { getChatActivityQuery } from './chat-activity-query'
+import { getChatActivityQuery, getChatLastActivityId } from './chat-activity-query'
 
 /**
  * Where a chat came from.
@@ -50,6 +50,27 @@ export const isChatThreadDeleted = async (db: AnyDrizzleDatabase, id: string): P
 export const getAllChatThreads = (db: AnyDrizzleDatabase) => {
   const query = getChatActivityQuery(db)
   return query as typeof query & DrizzleQueryWithPromise<ChatThread>
+}
+
+/** Position of the last chat on a page; pass it back to fetch the next page. */
+export type ChatThreadsCursor = { lastActivityId: string; id: string }
+
+/**
+ * One page of live chats in the same order as {@link getAllChatThreads}, optionally scoped to a project.
+ * Keyset-paged on `(lastActivityId, id)`; fetches one extra row so callers can tell whether another page exists.
+ */
+export const getChatThreadsPage = async (
+  db: AnyDrizzleDatabase,
+  { projectId, limit, cursor }: { projectId?: string; limit: number; cursor?: ChatThreadsCursor },
+) => {
+  const filters: SQL[] = []
+  if (projectId !== undefined) {
+    filters.push(eq(chatThreadsTable.projectId, projectId))
+  }
+  if (cursor) {
+    filters.push(sql`(${getChatLastActivityId(db)}, ${chatThreadsTable.id}) < (${cursor.lastActivityId}, ${cursor.id})`)
+  }
+  return getChatActivityQuery(db, and(...filters)).limit(limit + 1)
 }
 
 /**

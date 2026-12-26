@@ -16,9 +16,10 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
+import * as platform from '@/lib/platform'
 import AgentsSettingsPage from './index'
 
 const anonSession = {
@@ -99,6 +100,24 @@ describe('AgentsSettingsPage — availability', () => {
     } finally {
       useConfigStore.setState({ config: previousConfig })
       useLocalSettingsStore.setState(previousSettings)
+    }
+  })
+
+  it('hides the Thunderbolt MCP row outside the desktop app', () => {
+    renderPage(createMockAuthClient())
+
+    expect(screen.queryByTestId('agent-row-thunderbolt-mcp')).not.toBeInTheDocument()
+  })
+
+  it('shows the Thunderbolt MCP row on desktop and opens its panel', async () => {
+    const desktop = spyOn(platform, 'isTauriDesktop').mockReturnValue(true)
+    try {
+      renderPage(createMockAuthClient())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open Thunderbolt MCP' }))
+      expect(screen.getByRole('heading', { name: 'Thunderbolt MCP' })).toBeInTheDocument()
+    } finally {
+      desktop.mockRestore()
     }
   })
 

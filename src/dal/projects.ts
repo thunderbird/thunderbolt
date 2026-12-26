@@ -8,7 +8,7 @@
  *
  */
 
-import { and, asc, desc, eq, exists, getTableColumns, inArray, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, exists, getTableColumns, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { v7 as uuidv7 } from 'uuid'
@@ -83,6 +83,23 @@ export const getAllProjectsQuery = (db: AnyDrizzleDatabase) => {
 /** All live projects in the same activity order as the reactive sidebar. */
 export const getAllProjects = async (db: AnyDrizzleDatabase): Promise<Project[]> =>
   (await getAllProjectsQuery(db)) as Project[]
+
+/** One page of live projects for a list, ordered by id and resuming after `afterId`. Leaves the instructions out. */
+export const getProjectsPage = async (
+  db: AnyDrizzleDatabase,
+  { limit, afterId }: { limit: number; afterId?: string },
+) =>
+  db
+    .select({
+      id: projectsTable.id,
+      name: projectsTable.name,
+      description: projectsTable.description,
+      pinnedOrder: projectsTable.pinnedOrder,
+    })
+    .from(projectsTable)
+    .where(and(isNull(projectsTable.deletedAt), afterId === undefined ? undefined : gt(projectsTable.id, afterId)))
+    .orderBy(asc(projectsTable.id))
+    .limit(limit)
 
 /** One live project, or null when it does not exist / is soft-deleted. */
 export const getProject = async (db: AnyDrizzleDatabase, id: string): Promise<Project | null> => {

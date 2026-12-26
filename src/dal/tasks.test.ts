@@ -12,6 +12,7 @@ import {
   deleteTasks,
   getAllTasks,
   getIncompleteTasks,
+  getTasksPage,
   getIncompleteTasksCount,
   updateTask,
 } from './tasks'
@@ -49,6 +50,39 @@ describe('Tasks DAL', () => {
       expect(tasks.map((t) => t.id)).toContain(taskId1)
       expect(tasks.map((t) => t.id)).toContain(taskId2)
       expect(tasks.map((t) => t.id)).toContain(taskId3)
+    })
+  })
+
+  describe('getTasksPage', () => {
+    const seed = async () => {
+      const db = getDb()
+      const ids = Array.from({ length: 5 }, () => uuidv7())
+      await db
+        .insert(tasksTable)
+        .values([
+          ...ids.map((id, n) => ({ id, item: `Task ${n}`, order: 10 - n, isComplete: n === 4 ? 1 : 0 })),
+          { id: uuidv7(), item: '   ', order: 100, isComplete: 0 },
+          { id: uuidv7(), item: 'Gone', order: 101, isComplete: 0, deletedAt: '2026-01-01' },
+        ])
+      return { db, ids }
+    }
+
+    it('pages by id: first page, next page from the cursor, then the last page', async () => {
+      const { db, ids } = await seed()
+      const first = await getTasksPage(db, { limit: 2, includeCompleted: true })
+      expect(first.map((task) => task.id)).toEqual(ids.slice(0, 2))
+      const second = await getTasksPage(db, { limit: 2, afterId: ids[1], includeCompleted: true })
+      expect(second.map((task) => task.id)).toEqual(ids.slice(2, 4))
+      const last = await getTasksPage(db, { limit: 2, afterId: ids[3], includeCompleted: true })
+      expect(last.map((task) => task.id)).toEqual([ids[4]])
+    })
+
+    it('leaves out completed tasks unless asked, and always blank and deleted ones', async () => {
+      const { db, ids } = await seed()
+      expect((await getTasksPage(db, { limit: 10, includeCompleted: false })).map((task) => task.id)).toEqual(
+        ids.slice(0, 4),
+      )
+      expect(await getTasksPage(db, { limit: 10, includeCompleted: true })).toHaveLength(5)
     })
   })
 

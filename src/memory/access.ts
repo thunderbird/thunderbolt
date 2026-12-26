@@ -50,16 +50,16 @@ const currentSyncState = (): SyncState => ({
 })
 
 /**
- * Saved memory belongs to existing chats with current user consent. With sync on, a device must finish its first sync
- * before it uses memory, as for analytics (`shouldCapture`): until then it may not have an 'off' stored on another device.
+ * Whether the user's consent allows saved memory to be read: sync gate, `memory_enabled`, the provider selection and,
+ * for an external provider, its connection row. With sync on, a device must finish its first sync before it uses
+ * memory, as for analytics (`shouldCapture`): until then it may not have an 'off' stored on another device.
  */
-export const canUseSavedMemory = async (
+export const isSavedMemoryEnabled = async (
   db: AnyDrizzleDatabase,
-  currentThreadId?: string,
   provider?: MemoryProviderTarget,
   { syncEnabled, hasSynced }: SyncState = currentSyncState(),
 ): Promise<boolean> => {
-  if (!currentThreadId || (syncEnabled && !hasSynced)) {
+  if (syncEnabled && !hasSynced) {
     return false
   }
   const { memoryEnabled, memoryProvider } = await getSettings(db, {
@@ -69,18 +69,27 @@ export const canUseSavedMemory = async (
   if (!memoryEnabled || !isSelectedMemoryProvider(memoryProvider, provider?.url)) {
     return false
   }
-  if (provider) {
-    const server = await db
-      .select({ url: mcpServersTable.url })
-      .from(mcpServersTable)
-      .where(
-        and(eq(mcpServersTable.id, provider.id), eq(mcpServersTable.enabled, 1), isNull(mcpServersTable.deletedAt)),
-      )
-      .get()
-    // A replaced connection cannot lend its consent to a stale transport closure.
-    if (!server || server.url !== provider.url || !getMemoryMcpProvider(server.url)) {
-      return false
-    }
+  if (!provider) {
+    return true
+  }
+  const server = await db
+    .select({ url: mcpServersTable.url })
+    .from(mcpServersTable)
+    .where(and(eq(mcpServersTable.id, provider.id), eq(mcpServersTable.enabled, 1), isNull(mcpServersTable.deletedAt)))
+    .get()
+  // A replaced connection cannot lend its consent to a stale transport closure.
+  return !!server && server.url === provider.url && !!getMemoryMcpProvider(server.url)
+}
+
+/** Saved memory belongs to existing chats with current user consent. */
+export const canUseSavedMemory = async (
+  db: AnyDrizzleDatabase,
+  currentThreadId?: string,
+  provider?: MemoryProviderTarget,
+  syncState?: SyncState,
+): Promise<boolean> => {
+  if (!currentThreadId || !(await isSavedMemoryEnabled(db, provider, syncState))) {
+    return false
   }
   const thread = await db
     .select({ id: chatThreadsTable.id })

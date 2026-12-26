@@ -2,11 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { skillsTable } from '../db/tables'
-import { isContractSkillId, isUnshippedBuiltInSkillRow } from '../defaults/skills'
+import {
+  defaultSkillAboutThunderbolt,
+  isContractSkillId,
+  isUnshippedBuiltInSkillRow,
+  unshippedBuiltInSkillSql,
+} from '../defaults/skills'
 import { orgSkillNameMaxLength } from '@shared/org-skills'
 import type { DrizzleQueryWithPromise, Skill } from '../types'
 import { nowIso } from '../lib/utils'
@@ -94,6 +99,35 @@ export const getAllSkills = (db: AnyDrizzleDatabase) => {
 
   return query as typeof query & DrizzleQueryWithPromise<Skill>
 }
+
+/**
+ * One page of the skills a deployment lists, ordered by id and resuming after `afterId`. Leaves the instruction out.
+ * Filters like `selectListedSkillRows`: built-ins this build does not ship, and About Thunderbolt unless
+ * `keepsThunderboltName`, never count toward the page.
+ */
+export const getSkillsPage = async (
+  db: AnyDrizzleDatabase,
+  { limit, afterId, keepsThunderboltName }: { limit: number; afterId?: string; keepsThunderboltName: boolean },
+) =>
+  db
+    .select({
+      id: skillsTable.id,
+      name: skillsTable.name,
+      label: skillsTable.label,
+      description: skillsTable.description,
+      enabled: skillsTable.enabled,
+    })
+    .from(skillsTable)
+    .where(
+      and(
+        isNull(skillsTable.deletedAt),
+        sql`NOT ${sql.raw(unshippedBuiltInSkillSql())}`,
+        keepsThunderboltName ? undefined : ne(skillsTable.id, defaultSkillAboutThunderbolt.id),
+        afterId === undefined ? undefined : gt(skillsTable.id, afterId),
+      ),
+    )
+    .orderBy(asc(skillsTable.id))
+    .limit(limit)
 
 /** Drizzle query for pinned skills (non-null `pinned_order`), ordered by `pinned_order`. */
 export const getPinnedSkills = (db: AnyDrizzleDatabase) => {

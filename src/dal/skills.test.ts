@@ -4,7 +4,13 @@
 
 import { getDb } from '@/db/database'
 import { skillsTable } from '@/db/tables'
-import { defaultSkillDailyBrief, defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
+import {
+  builtInSkillIdPrefix,
+  defaultSkillAboutThunderbolt,
+  defaultSkillDailyBrief,
+  defaultSkillOfficeXlsx,
+  defaultSkillWeather,
+} from '@/defaults/skills'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { orgSkillNameMaxLength, orgSkillNamePattern } from '@shared/org-skills'
@@ -14,6 +20,7 @@ import {
   getPinnedSkills,
   getSkill,
   getSkillByName,
+  getSkillsPage,
   getSkillsByIds,
   maxPinnedSkills,
   nextPinOrder,
@@ -482,5 +489,55 @@ describe('skills DAL', () => {
       const rows = await getSkillsByIds(getDb(), [a.id, b.id])
       expect(rows.map((s) => s.id)).toEqual([a.id])
     })
+  })
+})
+
+describe('getSkillsPage', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const skillRow = (n: number, extra: Partial<typeof skillsTable.$inferInsert> = {}) => ({
+    id: `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`,
+    name: `skill-${n}`,
+    label: `Skill ${n}`,
+    description: 'd',
+    instruction: 'long instruction',
+    enabled: 1,
+    ...extra,
+  })
+
+  it('pages by id and leaves the instruction out', async () => {
+    const db = getDb()
+    await db.insert(skillsTable).values([skillRow(3), skillRow(1), skillRow(2)])
+    const first = await getSkillsPage(db, { limit: 2, keepsThunderboltName: true })
+    expect(first.map((row) => row.id)).toEqual([skillRow(1).id, skillRow(2).id])
+    expect(Object.keys(first[0]).sort()).toEqual(['description', 'enabled', 'id', 'label', 'name'])
+    const last = await getSkillsPage(db, { limit: 2, afterId: skillRow(2).id, keepsThunderboltName: true })
+    expect(last.map((row) => row.id)).toEqual([skillRow(3).id])
+  })
+
+  it('skips soft-deleted and unshipped built-in rows before the limit', async () => {
+    const db = getDb()
+    await db
+      .insert(skillsTable)
+      .values([
+        skillRow(1, { id: `${builtInSkillIdPrefix}ffffffffffff` }),
+        skillRow(2, { deletedAt: '2026-01-01' }),
+        skillRow(3),
+      ])
+    const page = await getSkillsPage(db, { limit: 1, keepsThunderboltName: true })
+    expect(page.map((row) => row.id)).toEqual([skillRow(3).id])
+  })
+
+  it('drops About Thunderbolt only when the deployment does not keep its name', async () => {
+    const db = getDb()
+    await db.insert(skillsTable).values([skillRow(1, { id: defaultSkillAboutThunderbolt.id }), skillRow(2)])
+    expect((await getSkillsPage(db, { limit: 10, keepsThunderboltName: true })).map((row) => row.id)).toContain(
+      defaultSkillAboutThunderbolt.id,
+    )
+    expect((await getSkillsPage(db, { limit: 10, keepsThunderboltName: false })).map((row) => row.id)).toEqual([
+      skillRow(2).id,
+    ])
   })
 })

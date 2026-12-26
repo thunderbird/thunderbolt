@@ -5,19 +5,20 @@ devices, projects and tasks, and runs commands ("New chat", "Create Skill", "Tog
 to any settings page). Every query is a SQLite statement against a local FTS5 index: no search page,
 no search server, works offline, never leaves the device.
 
-| Area                | File                                                                                      |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| Index DDL and build | [`src/search/fts-setup.ts`](../../../src/search/fts-setup.ts)                             |
-| Indexed entities    | [`src/search/registry.ts`](../../../src/search/registry.ts)                               |
-| Query planning      | [`src/search/query-plan.ts`](../../../src/search/query-plan.ts)                           |
-| Shared SQL pins     | [`src/search/search-sql.ts`](../../../src/search/search-sql.ts)                           |
-| Reactive query hook | [`src/search/use-search.ts`](../../../src/search/use-search.ts)                           |
-| Case/accent folding | [`src/search/fold.ts`](../../../src/search/fold.ts)                                       |
-| Result highlighting | [`src/search/highlight.tsx`](../../../src/search/highlight.tsx)                           |
-| Palette modal       | [`src/search/palette/`](../../../src/search/palette)                                      |
-| Static commands     | [`src/search/commands/`](../../../src/search/commands)                                    |
-| Inline entity edits | [`src/search/actions/`](../../../src/search/actions)                                      |
-| Shortcut + provider | [`src/search/search-palette-context.tsx`](../../../src/search/search-palette-context.tsx) |
+| Area                          | File                                                                                      |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| Index DDL and build           | [`src/search/fts-setup.ts`](../../../src/search/fts-setup.ts)                             |
+| Indexed entities              | [`src/search/registry.ts`](../../../src/search/registry.ts)                               |
+| Query planning                | [`src/search/query-plan.ts`](../../../src/search/query-plan.ts)                           |
+| Shared SQL pins               | [`src/search/search-sql.ts`](../../../src/search/search-sql.ts)                           |
+| Statement and one-shot search | [`src/search/run-search.ts`](../../../src/search/run-search.ts)                           |
+| Reactive query hook           | [`src/search/use-search.ts`](../../../src/search/use-search.ts)                           |
+| Case/accent folding           | [`src/search/fold.ts`](../../../src/search/fold.ts)                                       |
+| Result highlighting           | [`src/search/highlight.tsx`](../../../src/search/highlight.tsx)                           |
+| Palette modal                 | [`src/search/palette/`](../../../src/search/palette)                                      |
+| Static commands               | [`src/search/commands/`](../../../src/search/commands)                                    |
+| Inline entity edits           | [`src/search/actions/`](../../../src/search/actions)                                      |
+| Shortcut + provider           | [`src/search/search-palette-context.tsx`](../../../src/search/search-palette-context.tsx) |
 
 Two design choices, not gaps:
 
@@ -132,7 +133,13 @@ the removed porter stemmer and the measured-and-rejected `trigram` index:
 
 ### Consequences in the statement builder
 
-`buildSearchStatement` ([`src/search/use-search.ts:70`](../../../src/search/use-search.ts#L70)):
+`buildSearchStatement` (in [`src/search/run-search.ts`](../../../src/search/run-search.ts)) takes the plan and an
+options object, `{ excludeTypes, includeTypes, limit = 50, offset = 0 }`. `limit` and `offset` are bound parameters.
+`useSearch` feeds it to a reactive PowerSync query. `runSearch(db, query, options)` runs the same statement once, for
+callers that are not React hooks, and returns `{ id, type, title, snippet, parentId }` hits. An empty `includeTypes`
+matches nothing; omit it to search every type.
+
+Statement rules:
 
 - **Wildcards must be escaped.** `toLikePattern` escapes `\`, `%` and `_`, paired with
   `ESCAPE '\'`. Without it a query containing `%` matches every row.
@@ -208,7 +215,7 @@ In [`src/search/palette/search-palette.tsx`](../../../src/search/palette/search-
 the same index to the model, scoped to `entity_type = 'message'` and the current project's sibling
 threads (see [projects.md](projects.md#cross-chat-search-is-keyword-only)). It shares
 `planSearchQuery`, `toLikePattern` and the `search-sql.ts` constants but builds its own statement,
-since PowerSync's `useQuery` binds positionally while this path uses Drizzle `sql` templates. Its
+since it scopes to one project's sibling threads. Its
 snippets skip the truncation ellipses, which the model has no use for.
 
 ## The third consumer: session recall
@@ -236,6 +243,7 @@ messages from their tables, not from the index. See
 | `fold.test.ts`                    | Per-script folding rules                                                                                              |
 | `highlight.test.tsx`              | The marking                                                                                                           |
 | `use-search.test.ts`              | The statement builder                                                                                                 |
+| `run-search.test.ts`              | Statement options (an empty `includeTypes` matches nothing), paging and the one-shot `runSearch`                      |
 | `palette/search-palette.test.tsx` | Edit-intent routing, the system model exception, the flag-gated Tasks group, command filtering with cmdk's filter off |
 
 `fts-setup.test.ts` also asserts the tokenizer stays locale-independent and that `porter` does not

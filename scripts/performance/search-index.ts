@@ -9,7 +9,7 @@ import { Database } from 'bun:sqlite'
 import { buildBackfillSql, buildCreateSql, buildDropSql, buildTriggerSql } from '../../src/search/fts-setup'
 import { planSearchQuery } from '../../src/search/query-plan'
 import { searchEntities } from '../../src/search/registry'
-import { buildSearchStatement } from '../../src/search/use-search'
+import { buildSearchStatement } from '../../src/search/run-search'
 import { percentile } from './metrics'
 import { positiveInteger } from './options'
 
@@ -113,7 +113,7 @@ const run = (messageCount: number, guarded: boolean) => {
     updateContent.finalize()
     const searches = ['render', 'Rarefinding', '天気'].map((query) => {
       const statement = buildSearchStatement(planSearchQuery(query))
-      const compiled = db.prepare<SearchHit, string[]>(statement.sql)
+      const compiled = db.prepare<SearchHit, (string | number)[]>(statement.sql)
       const queryPlan = db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`)
       const result = {
         query,

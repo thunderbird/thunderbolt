@@ -15,6 +15,7 @@ import {
   createProject,
   getAllProjects,
   getProject,
+  getProjectsPage,
   getProjectChatThreads,
   maxProjectInstructionsLength,
   maxProjectNameLength,
@@ -286,5 +287,27 @@ describe('updateProject error surface', () => {
     const project = await createProject(db, { name: 'A' })
     await updateProject(db, project.id, { name: '  Spaced out  ' })
     expect((await getProject(db, project.id))?.name).toBe('Spaced out')
+  })
+})
+
+describe('getProjectsPage', () => {
+  beforeEach(async () => {
+    await getDb().delete(projectsTable)
+  })
+
+  it('pages by id and leaves the instructions out', async () => {
+    const db = getDb()
+    const ids = [3, 1, 2].map((n) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`)
+    await db
+      .insert(projectsTable)
+      .values(ids.map((id, n) => ({ id, name: `P${n}`, instructions: 'long instructions' })))
+    await db
+      .insert(projectsTable)
+      .values({ id: '01900000-0000-7000-8000-000000000009', name: 'Gone', deletedAt: '2026-01-01' })
+    const first = await getProjectsPage(db, { limit: 2 })
+    expect(first.map((row) => row.id)).toEqual([ids[1], ids[2]])
+    expect(Object.keys(first[0]).sort()).toEqual(['description', 'id', 'name', 'pinnedOrder'])
+    const last = await getProjectsPage(db, { limit: 2, afterId: ids[2] })
+    expect(last.map((row) => row.id)).toEqual([ids[0]])
   })
 })

@@ -7,10 +7,17 @@ import { eq } from 'drizzle-orm'
 import { applySchema } from '@/db/apply-schema'
 import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, settingsTable } from '@/db/tables'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { maxMemoryBytes, MemoryValidationError } from '@/memory/limits'
 import { getMemoryRevision } from '@/memory/revision'
 import { updateSettings } from './settings'
-import { getMemoryDocument, saveMemoryDocument, MemoryConflictError, MemoryDisabledError } from './memories'
+import {
+  getMemoryDocument,
+  getSavedMemoryForExternalRead,
+  saveMemoryDocument,
+  MemoryConflictError,
+  MemoryDisabledError,
+} from './memories'
 
 describe('memory document', () => {
   let database: BunSQLiteDatabase
@@ -170,5 +177,39 @@ describe('memory document', () => {
       'Identity changed',
     )
     expect(await getMemoryDocument(database.db)).toEqual({ content: 'Existing.' })
+  })
+})
+
+describe('getSavedMemoryForExternalRead', () => {
+  let database: BunSQLiteDatabase
+  beforeEach(async () => {
+    database = new BunSQLiteDatabase()
+    await database.initialize(':memory:')
+    await applySchema(database.db)
+  })
+  afterEach(async () => database.close())
+
+  it('returns the content when memory is enabled with the built-in provider', async () => {
+    await saveMemoryDocument(database.db, 'Likes tea.', { expectedContent: '' })
+    expect(await getSavedMemoryForExternalRead(database.db)).toEqual({ content: 'Likes tea.' })
+  })
+
+  it('throws when memory is off', async () => {
+    await updateSettings(database.db, { memory_enabled: false })
+    await expect(getSavedMemoryForExternalRead(database.db)).rejects.toBeInstanceOf(MemoryDisabledError)
+  })
+
+  it('throws when the provider is not built-in', async () => {
+    await updateSettings(database.db, { memory_provider: 'mcp:https://memory.example.com/mcp' })
+    await expect(getSavedMemoryForExternalRead(database.db)).rejects.toBeInstanceOf(MemoryDisabledError)
+  })
+
+  it('throws while sync is on and the first sync has not finished', async () => {
+    useLocalSettingsStore.setState({ syncEnabled: true })
+    try {
+      await expect(getSavedMemoryForExternalRead(database.db)).rejects.toBeInstanceOf(MemoryDisabledError)
+    } finally {
+      useLocalSettingsStore.setState({ syncEnabled: false })
+    }
   })
 })

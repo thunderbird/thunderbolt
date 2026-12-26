@@ -42,6 +42,7 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useViewportLock } from '@/hooks/use-viewport-lock'
 import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
+import { useThunderboltMcpBridge } from '@/hooks/use-thunderbolt-mcp-bridge'
 import { useLegacyGoogleMigration } from '@/integrations/google-mcp/use-legacy-google-migration'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
 import { useOrgResourcesSync } from '@/org/use-org-resources-sync'
@@ -166,6 +167,7 @@ const preloadAllRouteChunks = () => {
 const AppContent = ({ initData }: { initData: InitData }) => {
   useDeviceSessionBinding()
   useMcpSync()
+  useThunderboltMcpBridge()
   useLegacyGoogleMigration()
   useBootstrapSystemAgents()
   useOrgResourcesSync()

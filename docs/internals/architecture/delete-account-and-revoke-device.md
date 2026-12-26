@@ -66,7 +66,7 @@ The connector maps a rejected token request to a `CredentialsInvalidReason` (`sr
 
 Revocation and deletion outrank session expiry: once a reset or the sign-in modal is under way, a later `session_expired` is ignored so no sign-in prompt lands on top of a reset. `sign_in_success` clears the latch after re-authentication, so a later expiry can prompt again (`src/hooks/use-powersync-credentials-invalid-listener.ts`).
 
-`clearLocalData` (`src/lib/cleanup.ts`) is the one teardown, shared by reset and sign-out. It always clears identity-scoped memory and disposes warm ACP adapters, then runs four independently skippable groups:
+`clearLocalData` (`src/lib/cleanup.ts`) is the one teardown, shared by reset and sign-out. It always clears identity-scoped memory, disposes warm ACP adapters and revokes local Thunderbolt MCP access (new token, listener off, see [thunderbolt-mcp.md](thunderbolt-mcp.md)), then runs four independently skippable groups:
 
 1. Disable sync.
 2. Wipe encryption keys.

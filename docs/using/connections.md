@@ -6,7 +6,11 @@ There are also ready-made integrations that let the assistant read your mail, ca
 
 ## MCP servers
 
-The Model Context Protocol (MCP) is an open standard for exposing tools to an AI assistant. A server publishes a list of tools, Thunderbolt connects to it, and those tools join the built-in ones in any chat answered by the built-in assistant on a tool-capable model. An external agent brings its own tools instead. Thunderbolt acts only as an MCP client, so it can consume servers but does not publish one of its own.
+The Model Context Protocol (MCP) is an open standard for exposing tools to an AI assistant. A server publishes a list of tools, Thunderbolt connects to it, and those tools join the built-in ones in any chat answered by the built-in assistant on a tool-capable model. An external agent brings its own tools instead. Thunderbolt is mainly an MCP client, so it consumes servers. The desktop app can also publish a small read-only one of its own ([below](#use-thunderbolt-from-claude-code)).
+
+### Use Thunderbolt from Claude Code
+
+On the desktop app, **Settings → Agents → Thunderbolt MCP** can turn on a local, read-only server. Other apps on your computer, such as Claude Code, can then read your chats, projects, tasks, skills and memory. Turn it on with the switch on that row, which also opens its panel, then copy the ready-made command from the panel and run it in a terminal. It needs the token shown there; **Regenerate token** locks out every client that has the old one. The server stays on your computer and works only while Thunderbolt is open, unlocked and signed in (or in Local mode). Signing out, switching accounts, deleting the account or revoking the device turns it off and invalidates the token, so the next account has to turn it on itself.
 
 ### Adding a server
 

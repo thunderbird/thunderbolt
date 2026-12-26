@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getDb } from '@/db/database'
-import { chatThreadsTable, modelsTable, promptsTable } from '@/db/tables'
+import { chatThreadsTable, modelsTable, promptsTable, triggersTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
@@ -12,7 +12,13 @@ import { defaultModels } from '@shared/defaults/models'
 import { hashModel } from '@shared/models'
 import { reconcileDefaultsForTable } from '../lib/reconcile-defaults'
 import { nowIso } from '@/lib/utils'
-import { createAutomation, getAllPrompts, getTriggerPromptForThread, resetAutomationToDefault } from './prompts'
+import {
+  createAutomation,
+  getAutomationsPage,
+  getAllPrompts,
+  getTriggerPromptForThread,
+  resetAutomationToDefault,
+} from './prompts'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 import { type Prompt } from '@/types'
 
@@ -422,5 +428,60 @@ describe('Prompts DAL', () => {
       const prompts = await getAllPrompts(getDb())
       expect(prompts).toHaveLength(2)
     })
+  })
+})
+
+describe('getAutomationsPage', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const promptRow = (n: number, extra: Partial<typeof promptsTable.$inferInsert> = {}) => ({
+    id: `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`,
+    title: `Automation ${n}`,
+    prompt: 'do it',
+    modelId: 'model-1',
+    ...extra,
+  })
+
+  it('pages by id: first page, next page from the cursor, then the last page', async () => {
+    const db = getDb()
+    await db.insert(promptsTable).values([3, 1, 5, 2, 4].map((n) => promptRow(n)))
+    const first = await getAutomationsPage(db, { limit: 2 })
+    expect(first.map((row) => row.id)).toEqual([promptRow(1).id, promptRow(2).id])
+    const second = await getAutomationsPage(db, { limit: 2, afterId: promptRow(2).id })
+    expect(second.map((row) => row.id)).toEqual([promptRow(3).id, promptRow(4).id])
+    const last = await getAutomationsPage(db, { limit: 2, afterId: promptRow(4).id })
+    expect(last.map((row) => row.id)).toEqual([promptRow(5).id])
+  })
+
+  it('leaves the prompt body out and groups live triggers on the page only', async () => {
+    const db = getDb()
+    await db.insert(promptsTable).values([promptRow(1), promptRow(2), promptRow(3)])
+    await db.insert(triggersTable).values([
+      { id: 't1', triggerType: 'time', triggerTime: '08:00', promptId: promptRow(1).id, isEnabled: 1 },
+      { id: 't2', triggerType: 'time', triggerTime: '09:00', promptId: promptRow(1).id, isEnabled: 0 },
+      {
+        id: 't3',
+        triggerType: 'time',
+        triggerTime: '10:00',
+        promptId: promptRow(2).id,
+        isEnabled: 1,
+        deletedAt: nowIso(),
+      },
+      { id: 't4', triggerType: 'time', triggerTime: '11:00', promptId: promptRow(3).id, isEnabled: 1 },
+    ])
+    const result = await getAutomationsPage(db, { limit: 2 })
+    expect(result.map((row) => [row.id, row.triggers.map((trigger) => trigger.triggerTime)])).toEqual([
+      [promptRow(1).id, ['08:00', '09:00']],
+      [promptRow(2).id, []],
+    ])
+    expect(Object.keys(result[0]).sort()).toEqual(['id', 'modelId', 'title', 'triggers'])
+  })
+
+  it('excludes soft-deleted prompts', async () => {
+    const db = getDb()
+    await db.insert(promptsTable).values([promptRow(1), promptRow(2, { deletedAt: nowIso() })])
+    expect((await getAutomationsPage(db, { limit: 10 })).map((row) => row.id)).toEqual([promptRow(1).id])
   })
 })

@@ -886,7 +886,12 @@ export const createChatInstance = (
     }
   }
 
-  const withDebugMetadata = (turn: TurnState, message: ThunderboltUIMessage): ThunderboltUIMessage => {
+  const withDebugMetadata = (turn: TurnState, original: ThunderboltUIMessage): ThunderboltUIMessage => {
+    const startupTiming = turn.telemetry?.getStartupTiming()
+    const message =
+      startupTiming && Object.keys(startupTiming).length
+        ? { ...original, metadata: { ...original.metadata, startupTiming } }
+        : original
     if (!isDebugTranscriptCaptureEnabled()) {
       return message
     }
@@ -1091,6 +1096,11 @@ export const createChatInstance = (
       }
       /** Persist the terminal snapshot independently of mounted UI subscribers. */
       const saveFinalMessage = async (completedMessage: ThunderboltUIMessage) => {
+        if (currentTurn === finishedTurn && completedMessage.metadata?.startupTiming) {
+          instance.messages = instance.messages.map((item) =>
+            item.id === completedMessage.id ? completedMessage : item,
+          )
+        }
         finishedTurn.telemetry?.startPhase('final_save')
         await saveMessages({ id, messages: [completedMessage] })
         finishedTurn.telemetry?.endPhase('final_save')

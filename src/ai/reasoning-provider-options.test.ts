@@ -161,3 +161,34 @@ it.each([{ enabled: false }, { enabled: true }, { max_tokens: 16384 }])(
     expect(payloads[0]!.reasoning_effort).toBeUndefined()
   },
 )
+
+it.each(['none', 'low', 'xhigh'] as const)(
+  'sends Ollama custom effort %s through the actual compatible SDK',
+  async (effort) => {
+    const payloads: Record<string, unknown>[] = []
+    const fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        payloads.push((await new Request(input, init).json()) as Record<string, unknown>)
+        throw new Error('request captured')
+      },
+      { preconnect: () => {} },
+    )
+    const model = createOpenAICompatible({ name: 'custom', baseURL: 'http://localhost:11434/v1', fetch })(
+      'qwen4:latest',
+    )
+    await expect(
+      model.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+        providerOptions: { custom: reasoningProviderOptions({}, 'custom', effort, false) },
+        tools: [{ type: 'function', name: 'computer_list_windows', inputSchema: { type: 'object', properties: {} } }],
+        toolChoice: { type: 'auto' },
+      }),
+    ).rejects.toThrow('request captured')
+    expect(payloads[0]?.reasoning_effort).toBe(effort)
+    expect(payloads[0]?.tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ function: expect.objectContaining({ name: 'computer_list_windows' }) }),
+      ]),
+    )
+  },
+)

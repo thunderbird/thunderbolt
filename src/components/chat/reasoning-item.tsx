@@ -13,6 +13,8 @@ import type { UIMessageMetadata } from '@/types'
 import { getToolName, type ReasoningUIPart } from 'ai'
 import { Brain, DotIcon, Loader2, type LucideIcon } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
+import { z } from 'zod'
+import { parseToolOutput } from '@/lib/tool-output'
 
 type ReasoningItemProps = {
   part: ReasoningGroupItem
@@ -58,6 +60,13 @@ const getToolItemData = (
 }
 
 const thinkingLabel = msg`Thinking`
+const computerTimingSchema = z.object({
+  computer_use_timing: z.object({
+    approvalMs: z.number().finite().nonnegative(),
+    controllerMs: z.number().finite().nonnegative(),
+    refreshed: z.boolean(),
+  }),
+})
 
 const getItemData = (
   part: ReasoningGroupItem,
@@ -82,7 +91,7 @@ const getItemData = (
 }
 
 export const ReasoningItem = ({ part, onClick, reasoningTime, isGroupReasoning, mcpTools }: ReasoningItemProps) => {
-  const { i18n } = useLingui()
+  const { i18n, t } = useLingui()
   const formatters = useFormatters()
   const itemData = getItemData(part, isGroupReasoning, i18n, mcpTools)
 
@@ -91,6 +100,11 @@ export const ReasoningItem = ({ part, onClick, reasoningTime, isGroupReasoning, 
   }
 
   const { Icon, displayName, serverName, isLoading } = itemData
+  const tool = part.type === 'tool' ? (part.content as ToolOrDynamicToolUIPart) : null
+  const timing =
+    tool && getToolName(tool).startsWith('computer_')
+      ? parseToolOutput(computerTimingSchema, tool)?.computer_use_timing
+      : undefined
 
   return (
     <button
@@ -115,7 +129,19 @@ export const ReasoningItem = ({ part, onClick, reasoningTime, isGroupReasoning, 
         </span>
       </div>
       <span className="text-xs text-muted-foreground flex-shrink-0">
-        {reasoningTime ? formatters.duration(reasoningTime) : isLoading ? '...' : '-'}
+        {timing ? (
+          <span className="flex flex-col items-end">
+            <span>{t`Approval: ${formatters.duration(timing.approvalMs)}`}</span>
+            <span>{t`Controller: ${formatters.duration(timing.controllerMs)}`}</span>
+            {timing.refreshed && <span>{t`Target refreshed`}</span>}
+          </span>
+        ) : reasoningTime ? (
+          formatters.duration(reasoningTime)
+        ) : isLoading ? (
+          '...'
+        ) : (
+          '-'
+        )}
       </span>
     </button>
   )

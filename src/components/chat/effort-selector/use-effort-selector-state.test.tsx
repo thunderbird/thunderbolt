@@ -18,7 +18,7 @@ import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import { EffortSelector } from './effort-selector'
 import { noModelPlaceholder } from '@/dal/models'
 import { useEffortSelectorState } from './use-effort-selector-state'
-import { http } from '@/lib/http'
+import { http, makeResponsePromise } from '@/lib/http'
 import { attestationStore } from '@/attestation/store'
 import { tinfoilAttestationKey } from '@/attestation/target'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -113,6 +113,46 @@ afterEach(() => {
 afterAll(teardownTestDatabase)
 
 describe('effort selector state', () => {
+  it('shows exactly local Ollama levels and persists a Low selection', async () => {
+    const local = createMockModel({
+      id: 'local-qwen4',
+      provider: 'custom',
+      name: 'Local Qwen4',
+      model: 'qwen4:latest',
+      url: 'http://localhost:11434/v1',
+      apiKey: null,
+    })
+    await modelsDal.createModel(getDb(), local)
+    const post = spyOn(http, 'post').mockImplementation(() =>
+      makeResponsePromise(
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              capabilities: ['thinking', 'tools'],
+              thinking: { values: [false, 'off', 'low', 'high', 'xhigh'], default: 'high' },
+            }),
+          ),
+        ),
+      ),
+    )
+    try {
+      useChatStore.getState().updateSession('effort-chat', { selectedModel: local })
+      renderWithReactivity(<Probe />, { tables: ['settings', 'models'] })
+      const low = await waitForElement(() => screen.queryByRole('button', { name: 'Low' }))
+      expect(screen.getByRole('status')).toHaveTextContent('high')
+      expect(screen.getByRole('button', { name: 'Off' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Extra high' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Medium' })).toBeNull()
+      await act(async () => {
+        fireEvent.click(low)
+      })
+      expect(await getChatReasoningEffort('effort-chat', local)).toBe('low')
+      expect(screen.getByRole('status')).toHaveTextContent('low')
+    } finally {
+      post.mockRestore()
+    }
+  })
+
   it('rejects unsupported values even when called outside the slider', async () => {
     const writes: string[] = []
     const remove = installRemoteOptions(async (_id, value) => {

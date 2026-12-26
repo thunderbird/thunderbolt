@@ -37,7 +37,15 @@ export const useEffortSelectorState = () => {
     enabled: builtIn,
   })
   const catalog = useQuery({
-    queryKey: ['reasoning-capabilities', selectedModel.provider, selectedModel.model, selectedModel.vendor],
+    queryKey: [
+      'reasoning-capabilities',
+      selectedModel.provider,
+      selectedModel.model,
+      selectedModel.vendor,
+      ...(selectedModel.provider === 'custom'
+        ? [selectedModel.id, selectedModel.url, selectedModel.providerConnectionId]
+        : []),
+    ],
     queryFn: () => loadReasoningCapabilities(selectedModel),
     enabled: builtIn,
     staleTime: 300_000,

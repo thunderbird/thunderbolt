@@ -129,8 +129,7 @@ export const useProviderAuthorization = ({
     controller: AuthorizationController,
   ) => {
     controller.signal.throwIfAborted()
-    const url =
-      input.provider === 'otari' ? getOtariEndpoints(getOtariAuthorizationOrigin(input.url)).inference : undefined
+    const url = input.provider === 'otari' ? getOtariEndpoints(getOtariAuthorizationOrigin(input.url)).api : undefined
     const existing = await getProviderConnection(db, `oauth:${input.provider}`)
     const { id, revision } = await saveProviderConnectionWithRevision(db, {
       ...input,
@@ -417,6 +416,8 @@ export const useProviderAuthorization = ({
   return {
     authorize,
     processMcpCallback,
+    /** The API URL of the Otari region a browser return came back from, so a failed attempt retries there. */
+    returnedOtariUrl: returned && 'origin' in returned ? getOtariEndpoints(returned.origin).api : undefined,
     isPending: state.isPending,
     error: state.error,
     cancel: () => {

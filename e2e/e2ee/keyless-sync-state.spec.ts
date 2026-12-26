@@ -174,7 +174,7 @@ test.describe.serial('session expiry on a device that lost its keys', () => {
 
     await expect.poll(() => canaryProbes, { message: 'the keyless boot never probed the session' }).toBeGreaterThan(0)
     // Without the modal provider the request for it is lost, but the cleared token still leaves the
-    // signed-out app on its sign-in screen, so the user is asked to sign in either way.
-    await expect(page.getByText('Continue with email').first()).toBeVisible({ timeout: 40_000 })
+    // signed-out app on its sign-in screen, which says the session ended, so the user is asked to sign in either way.
+    await expect(page.getByText('Your session ended').first()).toBeVisible({ timeout: 40_000 })
   })
 })

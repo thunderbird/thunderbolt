@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test'
+import { useConfigStore } from '@/api/config-store'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { invalidateEncryptionOperations, EncryptionOperationCancelledError } from '@/crypto/key-storage-lifetime'
 import { getAuthToken } from '@/lib/auth-token'
@@ -1102,6 +1103,35 @@ describe('encryption service (v2)', () => {
 
       expect(server.requests).toEqual([])
       expect(server.boundDeviceId).toBeNull()
+    })
+
+    it('sends no bind request when signed out', async () => {
+      const server = createFakeServer()
+      storedKeyPair = await generateFullKeyPair()
+      localStorage.removeItem(authTokenKey)
+
+      await ensureSessionBound(clientFor(server))
+
+      expect(server.requests).toEqual([])
+    })
+
+    it('binds an SSO session, which has a cookie instead of a token', async () => {
+      const server = createFakeServer()
+      storedKeyPair = await generateFullKeyPair()
+      server.devicePublicKeys.set('test-device-id', {
+        publicKey: await exportPublicKey(storedKeyPair.ecdhPublicKey),
+        mlkemPublicKey: exportMlKemPublicKey(storedKeyPair.mlkemPublicKey),
+      })
+      localStorage.removeItem(authTokenKey)
+      const previous = useConfigStore.getState().config
+      useConfigStore.setState({ config: { ...previous, authMode: 'oidc' } })
+      try {
+        await ensureSessionBound(clientFor(server))
+      } finally {
+        useConfigStore.setState({ config: previous })
+      }
+
+      expect(server.boundDeviceId).toBe('test-device-id')
     })
 
     it('binds once per credential, not once per call', async () => {

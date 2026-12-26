@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useHttpClient } from '@/contexts/http-client-context'
+import type { HttpClient } from '@/lib/http'
 import { useConfigStore } from '@/api/config-store'
 import { powersyncCredentialsInvalid } from '@/db/powersync/connector'
 import { getActiveLocale } from '@/i18n/active-locale'
@@ -10,6 +11,7 @@ import { usePowerSyncCredentialsInvalidListener } from '@/hooks/use-powersync-cr
 import { appVersionHeader } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { isSsoMode } from '@/lib/auth-mode'
+import { markSessionEnded } from '@/lib/session-ended'
 import {
   captureAuthRequestLifetime,
   clearAuthToken,
@@ -18,10 +20,12 @@ import {
   isCurrentAuthRequest,
   onAuthTokenChangedInOtherTab,
   setAuthToken,
+  subscribeAuthToken,
 } from '@/lib/auth-token'
 import {
   bindLocalData,
   getLocalDataStatus,
+  isOpenLocalDataAnonymous,
   releaseSignedOutLocalData,
   subscribeLocalDataStatus,
 } from '@/lib/local-data-owner'
@@ -30,6 +34,7 @@ import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import {
   clearCachedSession,
   getCachedSession,
+  getStoredTokenAccount,
   getUsableCachedSession,
   isCurrentSession,
   setCachedSession,
@@ -191,6 +196,28 @@ export const hydrateSessionFromCache = (
 }
 
 /**
+ * Show a removed bearer token as signed out. Removing it marks every auth request in flight as
+ * stale, so a session check that was about to answer null is dropped, and without this the
+ * session would stay as it was: the cached user on screen, or pending with nothing left to
+ * settle it. A cookie-only session never had a token, so it is left alone.
+ */
+export const subscribeSignOutOnTokenClear = (client: ReturnType<typeof createAuthClient>): (() => void) => {
+  let previousToken = getAuthToken()
+  return subscribeAuthToken(() => {
+    const token = getAuthToken()
+    const removed = Boolean(previousToken) && !token
+    previousToken = token
+    const sessionAtom = client.$store.atoms.session
+    const state = sessionAtom.get()
+    // A failed request leaves an error that keeps the open slot waiting for the network.
+    if (!removed || (!state.data && !state.isPending && !state.error)) {
+      return
+    }
+    sessionAtom.set({ ...state, data: null, isPending: false, isRefetching: false, error: null })
+  })
+}
+
+/**
  * Subscribe to the session atom and mirror every authenticated payload back to
  * the localStorage cache so the next offline boot has fresh user data.
  *
@@ -255,6 +282,9 @@ export const requestSyncOnSignIn = (commit: () => void) => (request: { headers: 
 
 type AuthRequest = { headers: Headers; url?: URL | string; signal?: AbortSignal }
 
+/** Sign-in requests sent so far, so the boot check can tell that one started while it waited. */
+let signInRequestsSent = 0
+
 export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloudUrl = getLocalSetting('cloudUrl')) => {
   const lifetimes = new WeakMap<Headers, () => boolean>()
   const assertCurrentRequest = (request: AuthRequest) => {
@@ -273,9 +303,12 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
     credentials: (ssoMode ? 'include' : 'omit') as RequestCredentials,
     // Applied per request instead of through `headers` so the locale is re-read on
     // every call, not frozen at client construction before the synced setting hydrates.
-    onRequest: (ctx: { headers: Headers }) => {
+    onRequest: (ctx: { headers: Headers; url?: URL | string }) => {
       if (!isCurrentServer(cloudUrl)) {
         throw new DOMException('The selected server changed', 'AbortError')
+      }
+      if (isSignInRequest(ctx.url)) {
+        signInRequestsSent += 1
       }
       lifetimes.set(ctx.headers, captureAuthRequestLifetime())
       for (const [key, value] of Object.entries(authRequestHeaders({}, platform))) {
@@ -315,24 +348,66 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
       if (ctx.response.status !== 401 || isSignInRequest(ctx.request.url)) {
         return
       }
-      // Capture token presence BEFORE clearing — only a 401 against an existing token signals a real
-      // session expiry. A 401 from sign-in/OTP-verify (no stored token) must NOT trigger the modal.
-      const hadToken = Boolean(getAuthToken())
-      if (hadToken) {
-        clearAuthToken()
+      // Only a 401 against an existing token signals a real session expiry. A 401 from
+      // sign-in/OTP-verify (no stored token) must NOT trigger the modal.
+      if (getAuthToken()) {
+        // Event name + reason kept in sync with src/db/powersync/connector.ts. Fires on Better Auth's
+        // session validation (mount + reconnect), which detects expiry well before PowerSync's
+        // credential refresh kicks in — cuts boot-time delay from seconds to milliseconds.
+        // Dispatched before anything is cleared, so the listener still sees the refused token
+        // and the cached account it names.
+        window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
+        // The listener clears the token, then asks whether this device was revoked. Clearing again
+        // would discard that answer, so clear only when no listener did.
+        if (getAuthToken()) {
+          clearAuthToken()
+        }
       } else if (isSsoMode() && getCachedSession()?.session?.token) {
         invalidateAuthRequests()
       }
       // An unauthenticated session probe may fail during a valid sign-in.
       // It has no identity to invalidate, so it must not cancel that sign-in.
       clearCachedSession()
-      if (hadToken) {
-        // Event name + reason kept in sync with src/db/powersync/connector.ts. Fires on Better Auth's
-        // session validation (mount + reconnect), which detects expiry well before PowerSync's
-        // credential refresh kicks in — cuts boot-time delay from seconds to milliseconds.
-        window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
-      }
     },
+  }
+}
+
+/**
+ * Ask the server whether this device's session is still alive. A 401 is handled by the
+ * HttpClient's afterResponse hook, and a revoked device's 403 too. Better Auth answers a
+ * session it no longer knows with 200 and a null body, so that case is reported here: a
+ * stored token the server does not recognise is an expired session.
+ */
+export const checkSessionOnBoot = async (
+  httpClient: HttpClient,
+  pathname = window.location.pathname,
+): Promise<void> => {
+  // A callback page finishes a flow the stored session started. Ending that session here would drop
+  // the flow's state in the other tabs. The next launch, or sync's own 401, checks it instead.
+  if (pathname === '/oauth/callback') {
+    return
+  }
+  const token = getAuthToken()
+  const signInsBefore = signInRequestsSent
+  try {
+    // Runs without a token too, so a revoked device hears its 403. Only a token needs the body.
+    const response = await httpClient.get('api/auth/get-session')
+    if (!token) {
+      return
+    }
+    const session: unknown = await response.json()
+    // A sign-in or sign-out while the request was in flight makes the answer stale. So does a
+    // sign-in still waiting for its answer: clearing the token now would cancel it.
+    if (session === null && getAuthToken() === token && signInRequestsSent === signInsBefore) {
+      // Read once the token is known unchanged: a session read meanwhile may have cached its account.
+      const user = getStoredTokenAccount()
+      if (!(user?.isAnonymous ?? isOpenLocalDataAnonymous())) {
+        markSessionEnded(user?.email ?? undefined)
+      }
+      window.dispatchEvent(new CustomEvent(powersyncCredentialsInvalid, { detail: { reason: 'session_expired' } }))
+    }
+  } catch {
+    // Other failures (offline, server down) say nothing about the session.
   }
 }
 
@@ -356,10 +431,6 @@ type AuthProviderProps = {
 export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }: AuthProviderProps) => {
   useConfigStore((state) => state.config.authMode)
   const ssoMode = isSsoMode()
-  // Run the credentials-invalid listener at the top of AuthProvider so it mounts early —
-  // before any children that depend on auth. When the user deletes their account elsewhere
-  // or a device is revoked, this listener triggers a full reset and reload.
-  usePowerSyncCredentialsInvalidListener()
 
   const value = useMemo(() => {
     if (overrideClient) {
@@ -370,8 +441,8 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
     return { authClient: client }
   }, [cloudUrl, overrideClient, ssoMode])
 
-  // Persist session updates back to the localStorage cache (THU-580). Scoped to
-  // an effect so the listener is released when `value` is replaced — otherwise
+  // Persist session updates back to the localStorage cache, and show a cleared token as signed
+  // out. Scoped to an effect so the listeners are released when `value` is replaced — otherwise
   // a cloudUrl change would keep the old client's refresh manager alive forever.
   // Skipped when the auth client is an injected test override (no `$store`).
   useEffect(() => {
@@ -379,8 +450,19 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
     if (!client?.$store) {
       return
     }
-    return subscribeSessionCachePersist(client, cloudUrl ?? '')
+    const stopCachePersist = subscribeSessionCachePersist(client, cloudUrl ?? '')
+    const stopSignOutOnTokenClear = subscribeSignOutOnTokenClear(client)
+    return () => {
+      stopCachePersist()
+      stopSignOutOnTokenClear()
+    }
   }, [value, cloudUrl])
+
+  // The credentials-invalid listener resets the app when the account is deleted elsewhere or the
+  // device is revoked, and clears the token when the session expires. It mounts after the
+  // subscriptions above, so a rejection held from before mount, which it handles at once, still
+  // shows the cleared token as signed out.
+  usePowerSyncCredentialsInvalidListener()
 
   // Consume the boolean SSO conversion marker once after returning from sign-in.
   const ssoPromotionConsumedRef = useRef(false)
@@ -394,8 +476,8 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
     })
   }, [value, cloudUrl])
 
-  // Check the session on mount via HttpClient — its afterResponse hook fires
-  // session_expired on the first 401, or device_revoked on a 403 for a revoked device.
+  // Check the session on mount via HttpClient — session_expired on a 401 or on a null session
+  // for a stored token, or device_revoked on a 403 for a revoked device.
   // Runs without a token too: a revoked device whose token an earlier 401 cleared still
   // gets its 403. Avoids Better Auth's auth client to sidestep its internal retry path.
   // Ref guards against StrictMode's double mount.
@@ -406,9 +488,7 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
       return
     }
     sessionCheckClientRef.current = value.authClient
-    void httpClient.get('api/auth/get-session').catch(() => {
-      // 401 is handled by the afterResponse hook; other failures aren't session signals.
-    })
+    void checkSessionOnBoot(httpClient)
   }, [value, httpClient, cloudUrl, overrideClient])
 
   // Cross-tab auth-token sync: another tab's token change propagates via storage events.

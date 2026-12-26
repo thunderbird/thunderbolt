@@ -43,6 +43,7 @@ import { usePowerSyncStatus, type PowerSyncConnectionStatus } from '@/hooks/use-
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { reconnectSync } from '@/db/powersync/sync-state'
 import { getDownloadUrl } from '@/lib/download-links'
+import { useSessionEnded } from '@/lib/session-ended'
 import { isWebDesktopPlatform, isTauri } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -226,6 +227,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const displayName = user?.name ?? null
   const displayEmail = user?.email
+  const sessionEnded = useSessionEnded() !== null
 
   const handleMenuAction = (action: () => void) => {
     closeMenu()
@@ -383,6 +385,23 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
       collapsed ? collapsedButtonClass : pillClassName(showLabel),
       isMobile && 'bg-sidebar-accent',
     )
+    if (!user && sessionEnded) {
+      return (
+        <button
+          type="button"
+          aria-label={t`Session ended. Sign in again`}
+          className={cn(collapsed ? collapsedButtonClass : pillClassName(true), isMobile && 'bg-sidebar-accent')}
+          onClick={openSignInModal}
+        >
+          <CloudAlert className={cn(iconSize, 'shrink-0 text-warning')} />
+          {!collapsed && (
+            <span className="truncate">
+              <Trans>Session ended</Trans>
+            </span>
+          )}
+        </button>
+      )
+    }
     if (!user) {
       return (
         <button type="button" aria-label={t`Sign in`} className={controlClass} onClick={openSignInModal}>

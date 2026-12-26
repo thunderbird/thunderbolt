@@ -20,6 +20,7 @@ import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { getOAuthState, setOAuthState } from '@/lib/oauth-state'
 import { getMcpOAuthState, isMcpOAuthCallback, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { clearCachedSession, getCachedSession, setCachedSession } from '@/lib/session-cache'
+import { clearSessionEnded, getSessionEnded } from '@/lib/session-ended'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { localDataKey, readLocalDataRecord } from '@/test-utils/local-data'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -32,9 +33,11 @@ import {
   AuthProvider,
   authRequestHeaders,
   buildFetchOptions,
+  checkSessionOnBoot,
   createAuthClientInstance,
   hydrateSessionFromCache,
   subscribeSessionCachePersist,
+  subscribeSignOutOnTokenClear,
   requestSyncOnSignIn,
   standaloneAuthFetch,
   type AuthClient,
@@ -53,11 +56,18 @@ import { spyOn } from 'bun:test'
 import { createElement } from 'react'
 import { createAuthClient } from 'better-auth/react'
 import { getClock } from '@/testing-library'
+import { createClient } from '@/lib/http'
 
 const authTokenKey = 'thunderbolt_auth_token'
 const sessionCacheKey = 'thunderbolt_session_cache'
 
-const fireStorageEvent = (newValue: string | null, oldValue: string | null) => {
+/** Another tab's write, as the browser reports it: storage already holds `stored`, a later write's value when the event is late. */
+const fireStorageEvent = (newValue: string | null, oldValue: string | null, stored = newValue) => {
+  if (stored === null) {
+    localStorage.removeItem(authTokenKey)
+  } else {
+    localStorage.setItem(authTokenKey, stored)
+  }
   window.dispatchEvent(
     new StorageEvent('storage', {
       key: authTokenKey,
@@ -305,6 +315,129 @@ describe('buildFetchOptions onError', () => {
   })
 })
 
+describe('checkSessionOnBoot', () => {
+  let dispatchSpy: ReturnType<typeof mock>
+
+  beforeEach(() => {
+    dispatchSpy = mock(() => true)
+    window.dispatchEvent = dispatchSpy as unknown as typeof window.dispatchEvent
+    clearAuthToken()
+  })
+
+  afterEach(() => {
+    window.dispatchEvent = originalDispatch
+    clearAuthToken()
+  })
+
+  const clientAnswering = (body: string, status = 200, onRequest?: () => void) =>
+    createClient({
+      prefixUrl: 'https://api.example.com/v1',
+      fetch: async () => {
+        onRequest?.()
+        return new Response(body, { status, headers: { 'Content-Type': 'application/json' } })
+      },
+    })
+
+  const sessionExpiredDispatches = () =>
+    dispatchSpy.mock.calls.filter(([event]) => (event as CustomEvent).detail?.reason === 'session_expired')
+
+  it('reports an expired session when the server has no session for the stored token', async () => {
+    setAuthToken('dead-token')
+
+    await checkSessionOnBoot(clientAnswering('null'))
+
+    expect(sessionExpiredDispatches()).toHaveLength(1)
+    expect((sessionExpiredDispatches()[0][0] as CustomEvent).type).toBe(powersyncCredentialsInvalid)
+  })
+
+  it('names the account it read before the request, even if the cache is cleared meanwhile', async () => {
+    setAuthToken('dead-token')
+    setCachedSession({
+      user: { id: 'user-1', email: 'ada@example.com', isAnonymous: false },
+      session: { token: 'dead-token' },
+    })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
+
+    expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'ada@example.com' })
+    clearSessionEnded()
+  })
+
+  it('names the account a session read cached while the check waited', async () => {
+    setAuthToken('waiting-token')
+    const cacheAccount = () =>
+      setCachedSession({ user: { id: 'user-1', email: 'grace@example.com' }, session: { token: 'waiting-token' } })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, cacheAccount))
+
+    expect(getSessionEnded()).toEqual({ reason: 'session_expired', email: 'grace@example.com' })
+    clearSessionEnded()
+  })
+
+  it('leaves no note for an anonymous session', async () => {
+    setAuthToken('dead-token')
+    setCachedSession({
+      user: { id: 'anon-1', email: 'anon@example.com', isAnonymous: true },
+      session: { token: 'dead-token' },
+    })
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => clearCachedSession()))
+
+    expect(getSessionEnded()).toBeNull()
+    expect(sessionExpiredDispatches()).toHaveLength(1)
+  })
+
+  it('stays quiet when the server still knows the session', async () => {
+    setAuthToken('live-token')
+
+    await checkSessionOnBoot(clientAnswering(JSON.stringify({ session: { id: 's1' }, user: { id: 'u1' } })))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('stays quiet without a stored token', async () => {
+    await checkSessionOnBoot(clientAnswering('null'))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('ignores the answer when the token changed while the request was in flight', async () => {
+    setAuthToken('old-token')
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => setAuthToken('new-token')))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('leaves the session to a sign-in that started while the request was in flight', async () => {
+    setAuthToken('dead-token')
+    const signIn = { headers: new Headers(), url: 'https://api.example.com/v1/api/auth/sign-in/email-otp' }
+
+    await checkSessionOnBoot(clientAnswering('null', 200, () => buildFetchOptions('web').onRequest(signIn)))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+    expect(getAuthToken()).toBe('dead-token')
+  })
+
+  it('waits for the next launch on an OAuth callback page', async () => {
+    setAuthToken('dead-token')
+    const fetch = mock(async () => new Response('null'))
+    await checkSessionOnBoot(createClient({ prefixUrl: 'https://api.example.com/v1', fetch }), '/oauth/callback')
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+  })
+
+  it('treats a server error as no signal', async () => {
+    setAuthToken('live-token')
+
+    await checkSessionOnBoot(clientAnswering('oops', 503))
+
+    expect(sessionExpiredDispatches()).toHaveLength(0)
+    expect(getAuthToken()).toBe('live-token')
+  })
+})
+
 describe('auth client server isolation', () => {
   const firstServer = 'https://first.example/v1'
   const nextServer = 'https://next.example/v1'
@@ -509,6 +642,92 @@ describe('hydrateSessionFromCache', () => {
 
     expect(atom.get().data).toBeNull()
     expect(getCachedSession()).toBeNull()
+  })
+})
+
+describe('subscribeSignOutOnTokenClear', () => {
+  const signedIn = {
+    data: { user: { id: 'user-a' }, session: { id: 'session-a', token: 'token-a' } },
+    isPending: false,
+    isRefetching: false,
+    error: null,
+  }
+
+  const signedInClient = () => {
+    const client = createAuthClient({ baseURL: 'https://api.example.com/v1/api/auth' })
+    client.$store.atoms.session.set(signedIn)
+    return client
+  }
+
+  afterEach(() => {
+    clearAuthToken()
+  })
+
+  it('shows a cleared token as signed out', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get().data).toBeNull()
+    stop()
+  })
+
+  it('keeps the session when a new token replaces the old one', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    setAuthToken('token-b')
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
+    stop()
+  })
+
+  it('settles a pending session whose request the cleared token cancelled', () => {
+    setAuthToken('token-a')
+    const client = createAuthClient({ baseURL: 'https://api.example.com/v1/api/auth' })
+    client.$store.atoms.session.set({ data: null, isPending: true, isRefetching: false, error: null })
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get()).toMatchObject({ data: null, isPending: false })
+    stop()
+  })
+
+  it('leaves a cookie-only session alone, since it never had a token', () => {
+    const client = signedInClient()
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
+    stop()
+  })
+
+  it('settles a failed session request, so the open slot stops waiting for the network', () => {
+    setAuthToken('token-a')
+    const client = createAuthClient({ baseURL: 'https://api.example.com/v1/api/auth' })
+    const failure = { status: 0, statusText: 'Failed to fetch' }
+    client.$store.atoms.session.set({ data: null, isPending: false, isRefetching: false, error: failure })
+    const stop = subscribeSignOutOnTokenClear(client)
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get()).toMatchObject({ data: null, isPending: false, error: null })
+    stop()
+  })
+
+  it('stops acting once unsubscribed', () => {
+    setAuthToken('token-a')
+    const client = signedInClient()
+    subscribeSignOutOnTokenClear(client)()
+
+    clearAuthToken()
+
+    expect(client.$store.atoms.session.get().data).toEqual(signedIn.data)
   })
 })
 
@@ -766,6 +985,18 @@ describe('AuthProvider — cross-tab auth-token listener', () => {
     expect(isMcpOAuthCallback({ code: 'late-code', state: 'mcp-nonce', error: null })).toBe(false)
   })
 
+  it('ignores a late removal after a sign-in in another tab, keeping its sync setup', () => {
+    renderAuthProvider()
+    setSyncSetupPending(true)
+
+    fireStorageEvent(null, 'old-token', JSON.stringify({ token: 'fresh', cloudUrl: '' }))
+
+    expect(useSyncSetupStore.getState().pending).toBe(true)
+    expect(capturedEvents).toHaveLength(0)
+    expect(reloadSpy).not.toHaveBeenCalled()
+    setSyncSetupPending(false)
+  })
+
   it('dispatches session_expired when another tab clears the token', () => {
     renderAuthProvider()
 
@@ -987,6 +1218,21 @@ describe('AuthProvider — local data ownership (THU-963)', () => {
     isPending: false,
     isRefetching: false,
     error: null,
+  })
+
+  it('leaves no ended-session note for an anonymous owner whose cached session is gone', async () => {
+    localStorage.clear()
+    resetLocalDataOwnerForTests()
+    await openLocalData()
+    bindLocalData('anon-1', { isAnonymous: true })
+    // Used by no other test: the app remembers the account last cached for a token, even once the cache is gone.
+    setAuthToken('anonymous-owner-token')
+    const client = createClient({ prefixUrl: 'https://api.test/v1', fetch: async () => new Response('null') })
+
+    await checkSessionOnBoot(client)
+
+    expect(getSessionEnded()).toBeNull()
+    clearAuthToken()
   })
 
   it('does not bind a session from the server the device just left', async () => {

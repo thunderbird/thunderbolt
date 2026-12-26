@@ -3763,6 +3763,10 @@ msgstr "Data"
 #~ msgid "Data is stored securely on your device."
 #~ msgstr "Data is stored securely on your device."
 
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "Data region"
+msgstr "Data region"
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "Debug transcript sharing is turned off on this server."
 msgstr "Debug transcript sharing is turned off on this server."
@@ -4709,6 +4713,10 @@ msgstr "Enter your work email to continue with your organization's sign-in."
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Entra ID, Okta, Keycloak and most providers."
 #~ msgstr "Entra ID, Okta, Keycloak and most providers."
+
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "European Union"
+msgstr "European Union"
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Event"
@@ -9532,6 +9540,14 @@ msgstr "Service provider entity ID"
 msgid "Service provider metadata"
 msgstr "Service provider metadata"
 
+#: src/components/sidebar-footer.tsx
+msgid "Session ended"
+msgstr "Session ended"
+
+#: src/components/sidebar-footer.tsx
+msgid "Session ended. Sign in again"
+msgstr "Session ended. Sign in again"
+
 #: admin/api/audit-action-labels.ts
 msgid "Session expired"
 msgstr "Session expired"
@@ -9730,6 +9746,15 @@ msgstr "Sign in"
 #: src/settings/preferences.tsx
 msgid "Sign In"
 msgstr "Sign In"
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again"
+msgstr "Sign in again"
+
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in again to keep syncing. Your chats on this device are still here."
+msgstr "Sign in again to keep syncing. Your chats on this device are still here."
 
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -11901,6 +11926,10 @@ msgstr "Unblock"
 msgid "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 msgstr "Unfortunately, the local database encountered an error while being migrated to the latest version of this app. Deleting your local data will resolve the issue but you will permanently lose your settings and chat history. This action cannot be undone."
 
+#: src/components/otari-connection/otari-region-select.tsx
+msgid "United States"
+msgstr "United States"
+
 #: src/components/context-overflow-modal.tsx
 msgid "unknown"
 msgstr "unknown"
@@ -12730,6 +12759,11 @@ msgstr "You have reached the sharing limit. Please try again later."
 #~ msgid "You must be signed in to import data."
 #~ msgstr "You must be signed in to import data."
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+msgstr "You were signed in as {email}. Sign in again to keep syncing. Your chats on this device are still here."
+
 #: src/settings/encryption/passkey-section.tsx
 msgid "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
 msgstr "You won't be able to sign in or unlock sync with this passkey anymore. Devices that are already set up keep working."
@@ -13077,6 +13111,11 @@ msgstr "Your recovery phrase was updated on another device."
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Your request to sync this device was denied by another device. You can try again or close this dialog."
 msgstr "Your request to sync this device was denied by another device. You can try again or close this dialog."
+
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Your session ended"
+msgstr "Your session ended"
 
 #: admin/api/error-messages.ts
 msgid "Your session has ended. Sign in again."

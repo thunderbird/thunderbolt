@@ -4,6 +4,7 @@
 
 import type { AuthClient } from '@/contexts/auth-context'
 import { isSsoMode } from '@/lib/auth-mode'
+import { clearSessionEnded } from '@/lib/session-ended'
 import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 
 /**
@@ -32,6 +33,8 @@ export const signOutAndLeave = async (authClient: AuthClient, clearLocal: () => 
   } catch (error) {
     console.error('Failed to clear local data:', error)
   }
+  // A session check that answered while this sign-out was in flight may have read it as an expiry.
+  clearSessionEnded()
 
   if (localMode && !isSsoMode()) {
     // Deleting local data resets settings; the choice to continue locally survives this logout.

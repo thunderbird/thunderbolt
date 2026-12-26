@@ -6,7 +6,14 @@ import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { z } from 'zod'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { exchangeOtariCode, getOtariAuthorizationUrl, normalizeOtariOrigin, revokeOtariToken } from '@/lib/otari-auth'
+import {
+  exchangeOtariCode,
+  getOtariAuthorizationUrl,
+  getOtariEndpoints,
+  isHostedOtariOrigin,
+  normalizeOtariOrigin,
+  revokeOtariToken,
+} from '@/lib/otari-auth'
 import { isAuthorizationResponseIssuerValid } from '@/lib/openrouter-auth'
 import { generateCodeChallenge, generateCodeVerifier } from '@/lib/pkce'
 import type { ProviderConnectionAttempt } from '@/lib/provider-connection-attempt'
@@ -229,7 +236,11 @@ export const captureOtariBrowserReturn = (
         : url.searchParams.has('error') ||
             !code?.trim() ||
             url.searchParams.getAll('code').length !== 1 ||
-            !isAuthorizationResponseIssuerValid(url.searchParams, flow.origin)
+            !isAuthorizationResponseIssuerValid(
+              url.searchParams,
+              getOtariEndpoints(flow.origin).issuer,
+              isHostedOtariOrigin(flow.origin),
+            )
           ? msg`Otari returned an invalid response. Please connect again.`
           : null
   const controller = new AbortController()

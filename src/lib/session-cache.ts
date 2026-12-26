@@ -72,8 +72,30 @@ export const getCachedSession = (): CachedSessionData | null => {
   }
 }
 
+/** The account last cached for the stored bearer token, kept after the cache is cleared. */
+let tokenAccount: { bearer: string; user: NonNullable<CachedSessionData['user']> } | null = null
+
+const rememberTokenAccount = (data: CachedSessionData | null) => {
+  const bearer = getAuthToken()
+  if (bearer && data?.user && isCurrentSessionToken(data.session?.token)) {
+    tokenAccount = { bearer, user: data.user }
+  }
+}
+
+/**
+ * The account the stored bearer token belongs to, as far as this device knows. A null session clears
+ * the cache, often before the 401 that ends the session is handled, so the account is remembered past
+ * that clear. Only the token it was cached for gets it back, so another account never shows.
+ */
+export const getStoredTokenAccount = (): CachedSessionData['user'] => {
+  rememberTokenAccount(getCachedSession())
+  const bearer = getAuthToken()
+  return bearer && tokenAccount?.bearer === bearer ? tokenAccount.user : undefined
+}
+
 /** Persist the latest session payload. Silently no-ops if localStorage rejects the write. */
 export const setCachedSession = (data: CachedSessionData): void => {
+  rememberTokenAccount(data)
   try {
     localStorage.setItem(sessionCacheKey, JSON.stringify(data))
     sessionCacheListeners.forEach((listener) => listener())
@@ -84,6 +106,7 @@ export const setCachedSession = (data: CachedSessionData): void => {
 
 /** Remove any cached session (used on logout, 401, and full wipe). */
 export const clearCachedSession = (): void => {
+  rememberTokenAccount(getCachedSession())
   localStorage.removeItem(sessionCacheKey)
   sessionCacheListeners.forEach((listener) => listener())
 }

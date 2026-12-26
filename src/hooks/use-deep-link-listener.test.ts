@@ -549,7 +549,7 @@ describe('useDeepLinkListener hook', () => {
         openUrl: async () => {},
       },
     )
-    const url = `${mobileOAuthRedirectUri}?code=private-code&state=${nonce}`
+    const url = `${mobileOAuthRedirectUri}?code=private-code&state=${nonce}&iss=https://api.otari.ai`
     let deliver!: (urls: string[]) => void
     const { unmount, result } = renderHook(
       () => {
@@ -785,7 +785,7 @@ describe('useDeepLinkListener hook', () => {
           createdAt: Date.now(),
         }),
       )
-      const urls = [`https://app.thunderbolt.io/oauth/callback?code=one-use&state=${state}`]
+      const urls = [`https://app.thunderbolt.io/oauth/callback?code=one-use&state=${state}&iss=https://api.otari.ai`]
       let callback: ((urls: string[]) => void) | undefined
       const customHandler = () => {
         throw new Error('Owned callback reached custom handler')

@@ -103,13 +103,14 @@ test.describe('model policy', () => {
       url: `http://localhost:${fakeProviderPort}/org/v1`,
       apiKey: e2eOrgModelKey,
     })
-    const modelName = uniqueName('Policy model')
     const {
       items: [model],
     } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
       providerConnectionId: connection.id,
-      models: [{ model: fakeOpenAiModelId, name: modelName }],
+      models: [{ model: fakeOpenAiModelId, name: uniqueName('Policy model') }],
     })
+    // On a retry the server restores the model the first attempt removed, under its old name.
+    const modelName = model.name
     try {
       const member = await memberPage()
       const desktop = member.page.viewportSize() ?? { width: 1280, height: 720 }
@@ -235,6 +236,7 @@ test.describe('model policy', () => {
     await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Remove' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByRole('alertdialog')).toBeHidden()
     await expect(page.getByRole('button', { name: `Open ${opus.name}` })).toHaveCount(0)
     expect(await findOpus(adminApi)).toBeUndefined()
 

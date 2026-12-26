@@ -13,6 +13,7 @@
 
 import { getActiveLocale } from '@/i18n/active-locale'
 import { appVersionHeader } from '@/lib/app-version'
+import { clearSessionEnded } from '@/lib/session-ended'
 import { getDeviceDisplayName } from '@/lib/platform'
 import { getLocalSetting, isCurrentServer, markServerAuthenticated } from '@/stores/local-settings-store'
 import { setSyncSetupPending } from '@/stores/sync-setup-store'
@@ -108,6 +109,7 @@ export const setAuthToken = (token: string, cloudUrl = getLocalSetting('cloudUrl
   }
   if (token) {
     markServerAuthenticated()
+    clearSessionEnded()
   }
   // Keep scope and credential in one atomic write so readers cannot combine a
   // new server's token with an old window's configuration.
@@ -196,8 +198,9 @@ export const onAuthTokenChangedInOtherTab = (
     const next = event.newValue
     const prev = event.oldValue
 
-    // Skip same-value writes (no real change).
-    if (next === prev) {
+    // Skip same-value writes (no real change), and events a later write has already replaced:
+    // acting on a late one would cancel the session that replaced it.
+    if (next === prev || next !== localStorage.getItem(authTokenKey)) {
       return
     }
 

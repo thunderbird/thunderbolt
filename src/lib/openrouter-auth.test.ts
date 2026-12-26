@@ -5,7 +5,7 @@
 import { describe, expect, it, mock, spyOn } from 'bun:test'
 import { getClock } from '@/testing-library'
 import { createOpenRouterAuth, createProviderAuthorization, type OpenRouterAuthDependencies } from './openrouter-auth'
-import { createTinfoilAuth, TinfoilReauthorizationError } from './tinfoil-auth'
+import { createTinfoilAuth, hostedTinfoilClientId, TinfoilReauthorizationError } from './tinfoil-auth'
 import { invalidateIdentityLifetime } from './identity-lifetime'
 
 /** Flushes the injected asynchronous platform boundaries without advancing timers. */
@@ -89,6 +89,29 @@ describe('Tinfoil OAuth', () => {
       code_verifier: 'secret-verifier',
       redirect_uri: 'http://localhost:17421/',
     })
+  })
+
+  it('relays the hosted client through the app callback, carrying the port in state', async () => {
+    const harness = createHarness(true, { startLoopback: async () => 17423 })
+    const auth = createTinfoilAuth(hostedTinfoilClientId, {
+      ...harness.deps,
+      fetch: async (input) => {
+        harness.requests.push(input as Request)
+        return Response.json({ access_token: 'bearer', expires_in: 900, token_type: 'Bearer' })
+      },
+    })
+    const pending = auth.startConnection()
+    await settle()
+    const url = new URL(harness.state.openedUrl)
+    expect(url.searchParams.get('redirect_uri')).toBe('https://app.thunderbolt.io/oauth/callback')
+    expect(url.searchParams.get('state')).toBe('loopback.17423.expected-nonce')
+    harness.state.loopbackHandler?.(
+      'http://localhost:17423/?code=authorization-code&state=loopback.17423.expected-nonce',
+    )
+    expect(await pending).toMatchObject({ access_token: 'bearer' })
+    expect(new URLSearchParams(await harness.requests[0].text()).get('redirect_uri')).toBe(
+      'https://app.thunderbolt.io/oauth/callback',
+    )
   })
 
   it('refreshes and preserves a non-rotated refresh token', async () => {

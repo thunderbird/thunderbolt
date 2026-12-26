@@ -7,11 +7,7 @@ import type { EditorTheme, SelectListTheme } from '@earendil-works/pi-tui'
 import { CancellableLoader, Container, Editor, Input, SelectList, TUI } from '@earendil-works/pi-tui'
 import { runProviderManager } from '../provider-runtime/manager.ts'
 import type { ProviderCommand, ProviderRuntime, ProviderSnapshot } from '../provider-runtime/types.ts'
-import {
-  authBrowserPrompt,
-  createPlainProviderManagerIO,
-  createTuiProviderManagerIO,
-} from './provider-manager.ts'
+import { authBrowserPrompt, createPlainProviderManagerIO, createTuiProviderManagerIO } from './provider-manager.ts'
 import { MemoryTerminal } from './test-fixtures.ts'
 import type { TerminalIO } from './prompt.ts'
 import { buildTuiPermissionPrompt } from './tui.ts'
@@ -35,6 +31,16 @@ const snapshot: ProviderSnapshot = {
       models: [{ id: 'gpt-test', label: 'GPT test' }],
     },
   ],
+}
+
+/** Polls until the model SelectList is mounted in scrollback, instead of counting microtask ticks. */
+const waitForSelectList = async (scrollback: Container): Promise<SelectList> => {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const list = scrollback.children.find((child): child is SelectList => child instanceof SelectList)
+    if (list) return list
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  throw new Error('model list never appeared')
 }
 
 /** Builds a runtime that drives every device-grant presentation operation. */
@@ -223,30 +229,69 @@ describe('TUI provider-manager IO', () => {
     const scrollback = new Container()
     const editor = new Editor(tui, editorTheme)
     spyOn(tui, 'requestRender').mockImplementation(() => {})
-    return { tui, scrollback, editor, io: createTuiProviderManagerIO(tui, scrollback, editor, activeSignal) }
+    return {
+      tui,
+      scrollback,
+      editor,
+      io: createTuiProviderManagerIO(tui, scrollback, editor, activeSignal),
+    }
   }
 
-  test('renders every device-grant state as scrollback components and never writes directly to stdout', async () => {
+  test('renders device-grant states and the inline post-login model pick in scrollback, never writing to stdout', async () => {
     const stdoutWrite = spyOn(process.stdout, 'write').mockImplementation(() => true)
-    const { scrollback, io } = setup()
+    const { tui, scrollback, io } = setup()
+    const showOverlay = spyOn(tui, 'showOverlay')
     const runtime = presentationRuntime()
 
     const login = runProviderManager(io, runtime, 'login')
-    await Promise.resolve()
-    await Promise.resolve()
-    const modelList = scrollback.children.find((child): child is SelectList => child instanceof SelectList)
-    expect(modelList).toBeDefined()
-    modelList!.onSelect?.(modelList!.getSelectedItem()!)
+    const modelList = await waitForSelectList(scrollback)
+    modelList.onSelect?.(modelList.getSelectedItem()!)
     await login
     await runProviderManager(io, runtime, 'logout')
 
+    expect(showOverlay).not.toHaveBeenCalled()
+    expect(scrollback.children).not.toContain(modelList)
     const rendered = scrollback.render(120).join('\n')
+    expect(rendered).toContain('  Managed default')
+    expect(rendered).not.toContain('Keeping')
     expect(rendered).toContain('https://accounts.example/activate?from=cli')
     expect(rendered).toContain('ABCD-EFGH')
     expect(rendered).toContain('██ QR ██')
     expect(rendered).toContain(`${symbols.ok} Login successful.`)
     expect(rendered).toContain(`${symbols.fail} Remote logout failed.`)
     expect(stdoutWrite).not.toHaveBeenCalled()
+  })
+
+  test('aborting the post-login choice with nothing active prints "No model selected"', async () => {
+    const controller = new AbortController()
+    const { scrollback, io } = setup(() => controller.signal)
+
+    const runtime = { ...presentationRuntime(), snapshot: () => ({ ...snapshot, activeProviderId: null }) }
+
+    const login = runProviderManager(io, runtime, 'login', controller.signal)
+    const list = await waitForSelectList(scrollback)
+    controller.abort()
+
+    await login
+    expect(scrollback.children).not.toContain(list)
+    const rendered = scrollback.render(120).join('\n')
+    expect(rendered).toContain('No model selected')
+    expect(rendered).not.toContain('Keeping')
+  })
+
+  test('aborting the post-login choice while a model is active prints "Keeping" that model', async () => {
+    const controller = new AbortController()
+    const { scrollback, io } = setup(() => controller.signal)
+    const runtime = presentationRuntime()
+
+    const login = runProviderManager(io, runtime, 'login', controller.signal)
+    await waitForSelectList(scrollback)
+    controller.abort()
+
+    await login
+    const rendered = scrollback.render(120).join('\n')
+    expect(rendered).toContain('Keeping GPT test')
+    expect(rendered).not.toContain('No model selected')
   })
 
   test('resolves a focused SelectList choice and restores focus to the editor', async () => {
@@ -266,26 +311,18 @@ describe('TUI provider-manager IO', () => {
     expect(scrollback.children).not.toContain(list!)
   })
 
-  test('opens and closes model choices through a bottom-center overlay', async () => {
-    const { tui, scrollback, editor } = setup()
+  test('shows /models as an inline picker in scrollback, never an overlay', async () => {
+    const { tui, scrollback, editor, io } = setup()
     const showOverlay = spyOn(tui, 'showOverlay')
     tui.setFocus(editor)
-    const io = createTuiProviderManagerIO(tui, scrollback, editor, () => undefined, () => 'one')
 
-    const choice = io.choose('Models', [
-      { id: 'one', label: 'One' },
-      { id: 'two', label: 'Two' },
-    ])
-    const overlay = showOverlay.mock.calls[0]
-    expect(overlay?.[1]).toMatchObject({ anchor: 'bottom-center', width: '70%' })
-    const list = (overlay?.[0] as { children?: unknown[] } | undefined)?.children?.find(
-      (child): child is SelectList => child instanceof SelectList,
-    )
-    expect(list).toBeDefined()
-    list!.onCancel?.()
+    const outcome = runProviderManager(io, presentationRuntime(), 'models')
+    const list = await waitForSelectList(scrollback)
+    list.onCancel?.()
 
-    await expect(choice).resolves.toBeNull()
-    expect(tui.hasOverlay()).toBeFalse()
+    await expect(outcome).resolves.toEqual({ kind: 'handled' })
+    expect(showOverlay).not.toHaveBeenCalled()
+    expect(scrollback.children).not.toContain(list)
     expect(editor.focused).toBeTrue()
   })
 
@@ -348,9 +385,15 @@ describe('TUI provider-manager IO', () => {
     const editor = new Editor(tui, editorTheme)
     const opened: string[] = []
     spyOn(tui, 'requestRender').mockImplementation(() => {})
-    const io = createTuiProviderManagerIO(tui, scrollback, editor, () => undefined, undefined, async (url) => {
-      opened.push(url)
-    })
+    const io = createTuiProviderManagerIO(
+      tui,
+      scrollback,
+      editor,
+      () => undefined,
+      async (url) => {
+        opened.push(url)
+      },
+    )
 
     const prompt = io.promptToOpenBrowser?.('https://accounts.example/activate?user_code=ABCD-EFGH')
     expect(scrollback.render(120).join('\n')).toContain(authBrowserPrompt)
@@ -375,9 +418,15 @@ describe('TUI provider-manager IO', () => {
         if (index >= 0) listeners.splice(index, 1)
       }
     })
-    const io = createTuiProviderManagerIO(tui, scrollback, editor, () => undefined, undefined, async (url) => {
-      opened.push(url)
-    })
+    const io = createTuiProviderManagerIO(
+      tui,
+      scrollback,
+      editor,
+      () => undefined,
+      async (url) => {
+        opened.push(url)
+      },
+    )
 
     const prompt = io.promptToOpenBrowser?.('https://accounts.example/activate?user_code=ABCD-EFGH')
     editor.onSubmit?.('')

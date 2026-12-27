@@ -10,7 +10,7 @@ Our release process uses GitHub Actions to automate building and publishing rele
 - **Mobile**: iOS (TestFlight), Android (Play Store Internal Track)
 - **CLI**: `thunderbolt` binaries for `darwin-arm64`, `linux-x64` and `linux-arm64`, attached to the same `v{version}` GitHub Release
 
-`release.yml` runs `version-bump.yml` first, then fans out to `desktop-release.yml`, `ios-release.yml`, `android-release.yml` and `cli-release.yml` in parallel. It runs only via `workflow_dispatch` (Actions UI or `gh workflow run`); the [Nightly Pipeline](#nightly-pipeline) no longer calls it. No workflow in the repository has a tag trigger, so pushing a version tag by hand builds nothing.
+`release.yml` first runs the `open_findings` job, which stops the release while a critical or unrated red-team finding is open (see [Release stopped by open red-team findings](#release-stopped-by-open-red-team-findings)). It then runs `version-bump.yml` and fans out to `desktop-release.yml`, `ios-release.yml`, `android-release.yml` and `cli-release.yml` in parallel. It runs only via `workflow_dispatch` (Actions UI or `gh workflow run`); the [Nightly Pipeline](#nightly-pipeline) no longer calls it. No workflow in the repository has a tag trigger, so pushing a version tag by hand builds nothing.
 
 ## PR Title Convention
 
@@ -147,7 +147,7 @@ gh workflow run release.yml -f version=1.2.3    # Explicit version for a minor/m
    - Updates the version files and regenerates `CHANGELOG.md` via `scripts/create-release.ts`
    - Commits changes and creates unified tag `v1.2.3`
    - Pushes to remote
-   - Creates the GitHub release as a **draft prerelease** with the changelog and a "may be unstable" warning
+   - Creates the GitHub release as a **draft prerelease** with the changelog
 
 2. **Platform Builds** (runs in parallel):
    - **Desktop**: Builds all platforms (Linux, macOS, Windows)
@@ -233,7 +233,7 @@ Missing `cli/package.json` is the easy one to get wrong: the CLI binaries attach
 
 ## What Happens During a Release
 
-The `release.yml` workflow handles the entire release process:
+The `release.yml` workflow handles the entire release process. Before anything else, the `open_findings` job checks the open red-team findings and stops the run on a critical or unrated one (see [Release stopped by open red-team findings](#release-stopped-by-open-red-team-findings)).
 
 ### Version Bump Job
 
@@ -241,7 +241,7 @@ The `release.yml` workflow handles the entire release process:
 2. Commits with a message like "chore: bump version to 1.2.3 for release"
 3. Creates tag `v1.2.3`
 4. Pushes commit and tag to remote
-5. Creates a draft prerelease on GitHub with the changelog and a "may be unstable" warning
+5. Creates a draft prerelease on GitHub with the changelog
 
 ### Platform Builds
 
@@ -388,6 +388,12 @@ Common issues:
 - **Provisioning profile issues**: Regenerate and update `APP_STORE_PROVISIONING_PROFILE` secret
 - **Xcode version**: Workflow uses Xcode 26.2 (iOS 26 SDK)
 
+### Release stopped by open red-team findings
+
+The `open_findings` job ("Open red-team findings") failed, so no version bump, tag or build ran. It stops the release when an open red-team finding is `critical`, has no valid severity, or when it scanned no spec files. The run summary lists each open finding and its severity. There is no override.
+
+**Solution:** fix the finding (drop `test.fail()` and its severity annotation together) or correct the severity, through a reviewed PR. Then dispatch a new `release.yml` run. Re-running the failed run reuses the old commit and cannot unblock. The annotation form is in the [red-team harness doc](docs/internals/architecture/red-team-harness.md#spec-convention--ci-polarity).
+
 ### Recovering a Failed Release
 
 `version_bump` pushes the bump commit and the `vX.Y.Z` tag before it creates the GitHub release and before any build starts. If anything fails after that push, the tag stays on the HEAD of `main`. Nothing retries on its own. Recover by hand, according to the state the release was left in:
@@ -396,7 +402,7 @@ Common issues:
 
    ```bash
    git checkout v1.2.3
-   { echo '**Warning:** This is an automated build and may be unstable. Use at your own risk.'; echo; git-cliff --current --strip header; } > changelog.txt
+   git-cliff --current --strip header > changelog.txt
    gh release create v1.2.3 --verify-tag --draft --prerelease --title "Release v1.2.3" --notes-file changelog.txt
    ```
 

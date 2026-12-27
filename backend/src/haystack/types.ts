@@ -152,6 +152,9 @@ export type HaystackDocumentMeta = {
   file: { id: string; name: string }
 }
 
+/** A Deepset `search_session_id` and the workspace URL it lives on; another server or workspace can't resume it. */
+export type HaystackSearchSession = { id: string; workspaceUrl: string }
+
 /** Per-session in-memory state for an open Haystack ACP connection. */
 export type HaystackSessionContext = {
   /** ACP session id (UUID generated on `session/new`). */
@@ -161,10 +164,10 @@ export type HaystackSessionContext = {
   /** Deepset pipeline URL slug (used for `/chat-stream`). */
   pipelineName: string
   /**
-   * Deepset `search_session_id`, lazily bootstrapped on the first prompt.
-   * Reused across prompts so multi-turn chat history is preserved upstream.
+   * Deepset search session, lazily bootstrapped on the first prompt.
+   * Reused across prompts on the same workspace URL so multi-turn chat history is preserved upstream.
    */
-  searchSessionId: string | null
+  searchSession: HaystackSearchSession | null
   /**
    * AbortController scoped to the currently running prompt turn. `null` when
    * the session is idle. Replaced on every `session/prompt` so cancelling one

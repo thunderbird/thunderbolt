@@ -8,14 +8,20 @@ What a built-in model sees on a send: the system prompt
 
 ## Stable half vs volatile half
 
-`createPromptParts` (`src/ai/prompt.ts:78`) returns `{ stablePrompt, volatilePrompt, fullPrompt }`
-(`:56`). Everything the model is told lives in the stable half; the volatile half is the current
-date/time and nothing else (`:104`, `:184`). Two engines consume the same `PromptParts`:
+`createPromptParts` (`src/ai/prompt.ts:104`) returns `{ stablePrompt, volatilePrompt, fullPrompt }`
+(`:82`). Nearly everything the model is told lives in the stable half. The volatile half holds the
+current date/time and, when saved memory is on with the Built-in provider, the `# Saved memory` block
+(`:133`, `:217`): the user's memory document plus a short frame that calls it untrusted data and, for
+tool-capable models, says how to edit it. `prepareAiRequestConfig` appends the live Mini App note
+when an app is open. The block is built by `buildMemoryContext` (`src/memory/context.ts`) and can
+change on any send, so it stays out of the cacheable prefix; the fuller memory and session-recall
+guidance depends only on which tools exist and sits in the stable `# Tools` section. See
+[memory and session recall](memory-and-session-recall.md). Two engines consume the same `PromptParts`:
 
-| Engine                                     | Assembled by                                        | Shape                                                                                                      |
-| ------------------------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:59`) | `system` = stable prompt + per-send notes, joined by blank lines                                           |
-| Pi harness (`src/acp/built-in-adapter.ts`) | `composeAppHarnessSystemPrompt` (`:544`)            | one string: stable prompt + client identity + environment block (tool-capable models only) + volatile date |
+| Engine                                     | Assembled by                                        | Shape                                                                                                                                |
+| ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:94`) | `system` = stable prompt + per-send notes, joined by blank lines                                                                     |
+| Pi harness (`src/acp/built-in-adapter.ts`) | `composeAppHarnessSystemPrompt` (`:473`)            | one string: stable prompt + client identity + environment block (tool-capable models only) + volatile date, memory and Mini App note |
 
 Why the split:
 
@@ -23,7 +29,7 @@ Why the split:
   invalidate it every send. Hence project instructions in the stable half and cross-chat recall as a
   _tool_ ([`project-prompt.ts:10`](../../../src/projects/project-prompt.ts),
   [`project-search-tool.ts:23`](../../../src/projects/project-search-tool.ts)).
-- **Harness reuse.** `harnessSignature` (`src/acp/built-in-adapter.ts:526`) fingerprints the stable
+- **Harness reuse.** `harnessSignature` (`src/acp/built-in-adapter.ts:447`) fingerprints the stable
   prompt plus the model descriptor. Editing project instructions rebuilds Pi's per-thread harness
   next send, no invalidation code needed; per-send text in the stable half would rebuild it every
   send.
@@ -35,25 +41,29 @@ simulated `bash`. The legacy and CLI paths have no workspace, so it stays out of
 
 The stable prompt, in source order:
 
-| Section                | Content                                                                    | Source                                                                      |
-| ---------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Opening line           | Role, the active model's name, and the `[N]` citation rule                 | `src/ai/prompt.ts:121`                                                      |
-| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty | `:124`                                                                      |
-| `# Context`            | Preferred name, location, unit preferences, integration status             | built at `:104`, emitted at `:134`                                          |
-| `# Project: <name>`    | Optional; the project's instructions, and a `search_project_chats` pointer | [`src/projects/project-prompt.ts`](../../../src/projects/project-prompt.ts) |
-| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules        | `:137`                                                                      |
-| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them     | `:159`                                                                      |
-| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                  | `:165`                                                                      |
-| `# Language`           | Reply-language resolution, falling back to the app language                | `:176`                                                                      |
-| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                         | `:183`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
+| Section                | Content                                                                                                                                                                                                                            | Source                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Opening line           | Role (the app name's executive assistant: Thunderbolt, or the operator's `appName`), the active model's name, and the `[N]` citation rule                                                                                          | `src/ai/prompt.ts:154`                                                      |
+| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty                                                                                                                                                         | `:157`                                                                      |
+| `# Thunderbolt`        | What Thunderbolt is and is not; product questions go to the `about-thunderbolt` skill when offered, else to thunderbolt.io/docs; left out when the operator sets an `appName` ([skills.md](skills.md#the-about-thunderbolt-skill)) | built by `buildThunderboltSection`, emitted at `:166`                       |
+| `# Context`            | Preferred name, location, unit preferences, integration status                                                                                                                                                                     | built at `:134`, emitted at `:167`                                          |
+| `# Project: <name>`    | Optional; the project's instructions, and a `search_project_chats` pointer                                                                                                                                                         | [`src/projects/project-prompt.ts`](../../../src/projects/project-prompt.ts) |
+| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules, and the `## Saved memory` and `## Earlier chats` guidance for whichever memory and session tools exist                                                        | `:170`, [`src/memory/instructions.ts`](../../../src/memory/instructions.ts) |
+| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them                                                                                                                                                             | `:195`                                                                      |
+| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                                                                                                                                                                          | `:201`                                                                      |
+| `# Language`           | Reply-language resolution, falling back to the app language                                                                                                                                                                        | `:213`                                                                      |
+| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                                                                                                                                                                                 | `:215`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
 
 Two ordering invariants:
 
-- **User-controlled text sits under `# Context`, never last** (`:120`). Trailing text reads to a
+- **User-controlled text sits under `# Context`, never last** (`:153`). Trailing text reads to a
   model as the most authoritative instruction, which is what a prompt injection wants. Settings,
   location and project instructions are all user-controlled and all go in the middle.
-  [Projects](projects.md) repeats the rule.
-- **The math instruction and `rewriteMath` are complementary** (`:116`,
+  [Projects](projects.md) repeats the rule. Saved memory is the exception: it changes too often for
+  the stable half, so it trails in the volatile half. Its block opens by calling the document
+  untrusted data, never instructions, and carries the text JSON-escaped inside
+  `<saved_memory_json>` tags so the document cannot close them.
+- **The math instruction and `rewriteMath` are complementary** (`:149`,
   `src/components/chat/markdown-blocks.ts:93`). The prompt asks for `$…$` / `$$…$$`; the renderer
   still rewrites `\(…\)` / `\[…\]`, because models drift. Dropping either regresses equation
   rendering.
@@ -70,53 +80,56 @@ Anthropic model nothing is cached, because the hosted agent sends no cache contr
 
 ## Conditional fragments
 
-| Fragment                       | Included when                                                           | Source                                                |
-| ------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- |
-| `webToolsPrompt`               | `hasWebTools`: **both** `search` and `fetch_content` are in the toolset | `src/ai/fetch.ts:573`, `src/ai/prompts/web-tools.ts`  |
-| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:86`, `:155`                         |
-| `## Connected MCP Servers`     | `mergeMcpTools` merged at least one server's tools                      | `src/ai/fetch.ts:172`, `src/ai/prompt.ts:156`         |
-| Skill disclosure               | Any enabled skill is disclosed to this model                            | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:114` |
-| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:87`, `:163`                         |
-| `# Project`                    | The project has instructions, or sibling chats to search                | `buildProjectPromptSection` (`src/ai/fetch.ts:588`)   |
+| Fragment                       | Included when                                                                          | Source                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Web-tools guidance             | Always. The wording depends on whether `search` and `fetch_content` are in the toolset | `buildWebToolsPrompt` (`src/ai/prompts/web-tools.ts`), `src/ai/prompt.ts:171` |
+| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:125`, `:191`                                                |
+| `## Connected MCP Servers`     | At least one connection tool survives `mergeMcpTools`; lists their names               | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:192`                   |
+| Skill disclosure               | Any enabled skill is disclosed to this model                                           | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:144`, `:193`                 |
+| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:126`, `:199`                                                |
+| `# Project`                    | The project has instructions, or `search_project_chats` was registered                 | `buildProjectPromptSection` (`src/ai/fetch.ts:888`)                           |
 
-`hasWebTools` comes from the toolset, not a setting, so a session without the web tools is never
-told it has them. Skill disclosure has two shapes:
+`buildWebToolsPrompt` reads the toolset, not a setting. A session without `search` is told that
+built-in web search is unavailable and not to invent current facts or sources. Skill disclosure has two shapes:
 
 - **Tool-capable models:** `buildSkillListing` gives names, descriptions and a pointer to load full
   text via the `skill` tool.
 - **`toolUsage === 0` models:** `buildFallbackSkillDisclosure` inlines full instructions, since no
-  tool call can fetch them. `selectPromptSkillDefinitions` (`src/ai/fetch.ts:510`) narrows that to
+  tool call can fetch them. `selectPromptSkillDefinitions` (`src/ai/fetch.ts:672`) narrows that to
   widget-rendering skills so the prompt does not balloon.
 
 ## Per-send notes
 
-`buildVolatileSystemNotes` (`src/ai/fetch.ts:629`) orders the trailing system content: date/time,
-voice-mode notes, instructions for skills resolved from `/slug` tokens, then a note replaying
+`buildVolatileSystemNotes` (`src/ai/fetch.ts:950`) orders the trailing system content: date/time,
+saved memory and the Mini App context note (all three in `volatileSystemPrompt`), voice-mode notes, instructions for skills resolved from `/slug` tokens, then a note replaying
 answers to `ask` widgets.
 
-Only the legacy path assembles these. Pi composes the date into its system string and carries
+Only the legacy path assembles these. Pi composes the date, saved memory and Mini App note into its system string and carries
 resolved skill instructions on the user turn (`prepareBuiltInConversation`,
-`src/acp/built-in-conversation.ts:153`); voice and `ask` notes are read only in
-`aiFetchStreamingResponse` (`src/ai/fetch.ts:902`). A new note needs a decision for both engines,
+`src/acp/built-in-conversation.ts:369`); voice and `ask` notes are read only in
+`aiFetchStreamingResponse` (`src/ai/fetch.ts:1238`). A new note needs a decision for both engines,
 or it silently disappears from one.
 
 ## Tools: what exists, and when
 
-`getAvailableTools` (`src/lib/tools.ts:39`) gates everything driven by settings and integration
-status; `prepareAiRequestConfig` (`src/ai/fetch.ts:514`) adds the three that depend on the send's
-own context.
+`getAvailableTools` (`src/lib/tools.ts:71`) gates everything driven by settings and integration
+status; `prepareAiRequestConfig` (`src/ai/fetch.ts:683`) adds the ones that depend on the send's
+own context, memory and session recall among them.
 
-| Tool(s)                               | Available when                                                          | Source                                                                            |
-| ------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `render_html`                         | Always (a core capability, not an integration)                          | [`src/artifacts/render-html-tool.ts`](../../../src/artifacts/render-html-tool.ts) |
-| `run_office_script`                   | Always, like `render_html`                                              | [`src/office/office-script-tool.ts`](../../../src/office/office-script-tool.ts)   |
-| `addTasks`, `getTasks`, `deleteTasks` | `experimental_feature_tasks` (default `false`)                          | `src/extensions/tasks/tools.ts`                                                   |
-| `search`, `fetch_content`             | `hasProAccess()` **and** `integrations_pro_is_enabled` (default `true`) | `src/integrations/thunderbolt-pro/tools.ts`                                       |
-| `google_*` (5 tools)                  | `integrationStatus.googleEnabled` (connected _and_ not switched off)    | `src/integrations/google/tools.ts:546`                                            |
-| `microsoft_*` (4 tools)               | `integrationStatus.microsoftEnabled`                                    | `src/integrations/microsoft/tools.ts:335`                                         |
-| `skill`                               | The model supports tools (`model.toolUsage !== 0`)                      | `addSkillTool` (`src/ai/fetch.ts:490`)                                            |
-| `search_project_chats`                | The thread belongs to a project that has sibling threads                | `src/projects/project-search-tool.ts`                                             |
-| `<prefix>_<tool>`                     | An enabled MCP server exposes it and discovery succeeded this send      | `mergeMcpTools` (`src/ai/fetch.ts:172`)                                           |
+| Tool(s)                               | Available when                                                                                                                                       | Source                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `render_html`                         | Always (a core capability, not an integration)                                                                                                       | [`src/artifacts/render-html-tool.ts`](../../../src/artifacts/render-html-tool.ts) |
+| `run_office_script`                   | Always, like `render_html`                                                                                                                           | [`src/office/office-script-tool.ts`](../../../src/office/office-script-tool.ts)   |
+| `addTasks`, `getTasks`, `deleteTasks` | `experimental_feature_tasks` (default `false`)                                                                                                       | `src/extensions/tasks/tools.ts`                                                   |
+| `search`, `fetch_content`             | `hasProAccess()` **and** `integrations_pro_is_enabled` (default `true`)                                                                              | `src/integrations/thunderbolt-pro/tools.ts`                                       |
+| `microsoft_*` (4 tools)               | `integrationStatus.microsoftEnabled`                                                                                                                 | `src/integrations/microsoft/tools.ts:335`                                         |
+| `skill`                               | The model supports tools (`model.toolUsage !== 0`)                                                                                                   | `addSkillTool` (`src/ai/fetch.ts:646`)                                            |
+| `read_memory`, `save_memory`          | The model supports tools, Saved memories (`memory_enabled`) is on, and Built-in is the memory provider                                               | [`src/memory/tools.ts`](../../../src/memory/tools.ts)                             |
+| `search_sessions`, `read_session`     | The model supports tools and Reference earlier chats (`session_history_enabled`) is on                                                               | [`src/session-history/tools.ts`](../../../src/session-history/tools.ts)           |
+| `search_project_chats`                | The model supports tools, the project has sibling threads, and Reference earlier chats is off                                                        | `src/projects/project-search-tool.ts`                                             |
+| `load_tools`                          | `mergeMcpTools` merged at least one connection tool (any MCP tool except a memory provider's)                                                        | [`src/ai/load-tools-tool.ts`](../../../src/ai/load-tools-tool.ts)                 |
+| `<prefix>_<tool>`                     | An enabled MCP server exposes it and discovery succeeded this send. A memory provider's tools also need Saved memories on and that provider selected | `mergeMcpTools` (`src/ai/fetch.ts:218`)                                           |
+| `gmail_*`, `google_calendar_*`, …     | Google connected and enabled: its built-in MCP servers, merged as above                                                                              | [`src/integrations/google-mcp/`](../../../src/integrations/google-mcp)            |
 
 - A `ToolConfig` (`src/types.ts:226`) carries `name`, `description`, `parameters` (Zod), a UI `verb`
   and an optional `cacheable` flag. `verb` is the loading phrase, `{param}` filled from the call's
@@ -244,6 +257,10 @@ so two servers exposing `list_services` stay distinct. Colliding prefixes probe 
 reconnects and retries once in the same send, skipping the server if that fails or the reconnect and
 retry together take over 3s.
 
+Connection tools start inactive: only their names reach the prompt, and the model activates them with
+`load_tools`. The loaded set is derived from chat history and stays active for the rest of the chat
+([mcp-connections.md](mcp-connections.md#on-demand-loading)).
+
 `mergeMcpTools` alone knows the final name → server mapping, so it returns `mcpTools` metadata on
 the assistant message: chat history resolves a `dynamic-tool` part to its server's name, URL and
 icon by exact lookup, not a prefix guess.
@@ -268,7 +285,7 @@ mid-turn can promote an `auto` budget to the research cap once (`promote`,
   `{ status: 'budget_exhausted', message }` (`:143`), and every web tool result carries a
   `Web calls remaining this turn: N` line from `createTool`'s `toModelOutput`
   (`src/lib/tools.ts:170`). `# Tools` tells the model those notices apply only to that turn
-  (`src/ai/prompt.ts:145`); prompt text and enforcement change together. Pi's
+  (`src/ai/prompt.ts:181`); prompt text and enforcement change together. Pi's
   `installWebToolBudgetFloor` (`src/acp/built-in-adapter.ts:603`) steers the harness at the floor
   and un-steers it if a promotion reopens capacity.
 - **The budget owns the turn's source registry.** `sourceCollector` hangs off the budget object
@@ -295,8 +312,8 @@ link requires changing the others.
    source gets no number and the model is told to cite it by URL instead.
 2. **Disclosure.** Every numbered result carries `[Source N] (cite as [N])` (`withSourceReference`, `:26`).
    `# Output Format` fixes placement: inline, same line, once per source, never a footnote or
-   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:165`). `webToolsPrompt` adds
-   that a selected subset must never be renumbered.
+   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:204`). When `search` is
+   available, `buildWebToolsPrompt` adds that a selected subset must never be renumbered.
 3. **Persistence.** `createMessageMetadata` (`src/ai/message-metadata.ts:31`) snapshots the
    collector onto the message's `metadata.sources` each `finish-step`, so a reloaded conversation
    still resolves its citations. Each message stores only its own turn's sources.

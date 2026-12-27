@@ -23,8 +23,9 @@ export const wsCloseCodes = {
   internalError: 1011,
   /** Subprotocol parsing/encoding error or non-wss target. */
   invalidSubprotocol: 4002,
-  /** Target URL has a scheme other than wss://. */
-  schemeRejected: 4003,
+  /** The target guard refused the user this target. The client treats 4003 as final. A target
+   *  other than `wss://` never gets this far: the upgrade answers it with a 400. */
+  forbidden: 4003,
   /** Pre-connect message queue exceeded byte or message budget. */
   queueOverflow: 4008,
 } as const
@@ -34,12 +35,16 @@ export const wsCloseCodes = {
  *  codes the proxy can't safely categorise — these emit without `error_type`,
  *  the same way HTTP 2xx/3xx responses do on the routes path. */
 export const classifyWsCloseCode = (code: number): ProxyErrorType | undefined => {
-  if (code === wsCloseCodes.invalidSubprotocol || code === wsCloseCodes.schemeRejected) {
+  if (code === wsCloseCodes.invalidSubprotocol) {
     return 'invalid_target'
+  }
+  if (code === wsCloseCodes.forbidden) {
+    return 'auth_reject'
   }
   if (code === wsCloseCodes.queueOverflow || code === wsCloseCodes.messageTooLarge) {
     return 'cap_exceeded'
   }
+  // Also a target guard that threw: the relay can't tell that close from an upstream failure.
   if (code === wsCloseCodes.internalError) {
     return 'upstream_5xx'
   }
@@ -157,6 +162,17 @@ const messageByteLength = (msg: string | ArrayBuffer | Uint8Array): number => {
 
 const sharedEncoder = new TextEncoder()
 
+/**
+ * Decides whether a signed-in user may dial a target, once per connect. A refusal closes with
+ * `forbidden` and then runs `onRefused` (an audit write, say); its failure is logged and changes
+ * nothing. A guard
+ * that throws closes with `internalError`. Either way nothing is dialled.
+ */
+export type RelayTargetGuard = (
+  userId: string,
+  targetUrl: string,
+) => Promise<{ allowed: true } | { allowed: false; onRefused: () => Promise<void> }>
+
 export type WsConnectArgs = { targetUrl: string; callerProtocols: string[] }
 
 /** Per-connection state stashed on `ws.data`. Elysia's WS context type doesn't
@@ -234,6 +250,31 @@ const openUpstream = (
   }
 }
 
+/**
+ * Run the target guard. Fails closed: a guard that throws refuses with `internalError`. A refusal
+ * closes before `onRefused` runs, so a slow or failing audit write can't hold the socket open.
+ */
+const passesTargetGuard = async (
+  guard: RelayTargetGuard,
+  userId: string,
+  targetUrl: string,
+  refuse: (code: number, reason: string) => void,
+): Promise<boolean> => {
+  try {
+    const decision = await guard(userId, targetUrl)
+    if (decision.allowed) {
+      return true
+    }
+    refuse(wsCloseCodes.forbidden, 'forbidden')
+    await decision.onRefused().catch((error: unknown) => console.error('Relay refusal record failed', error))
+    return false
+  } catch (error) {
+    console.error('Relay target check failed', error)
+    refuse(wsCloseCodes.internalError, 'unavailable')
+    return false
+  }
+}
+
 /** Build the relay routes plugin. The websocket factory is injected so tests
  *  can stub the upstream connection.
  *
@@ -254,6 +295,8 @@ export const createUniversalProxyWsRoutes = (options: {
   wsFactory?: (url: string, protocols?: string[]) => WebSocket
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
+  /** Checked once per connect, after auth and before the dial. */
+  targetGuard?: RelayTargetGuard
 }) => {
   const { auth } = options
   const wsFactory = options.wsFactory ?? ((url, protocols) => new WebSocket(url, protocols))
@@ -377,8 +420,22 @@ export const createUniversalProxyWsRoutes = (options: {
         observedClose = null
       }
 
+      const refuseUnlessClosed = (code: number, reason: string) => {
+        if (!state.closing) {
+          refuse(code, reason)
+        }
+      }
+      if (
+        options.targetGuard &&
+        !(await passesTargetGuard(options.targetGuard, userId, targetUrl, refuseUnlessClosed))
+      ) {
+        state.guard.stop()
+        extras.observe()
+        return
+      }
+
       if (state.closing) {
-        // The client closed, or overflowed the queue, while the bearer check ran: log it, dial nothing.
+        // The client closed, or overflowed the queue, while the bearer or target check ran: log it, dial nothing.
         state.guard.stop()
         extras.observe()
         return

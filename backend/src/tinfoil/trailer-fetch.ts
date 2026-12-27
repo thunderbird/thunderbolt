@@ -4,7 +4,10 @@
 
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import type { LookupFunction } from 'node:net'
 import { pipeline } from 'node:stream'
+import { isLocalDevelopmentUrl } from '@/org/url'
+import { BlockedUrlError, createPublicOnlyLookup, isPrivateAddress } from '@/utils/url-validation'
 
 export type TinfoilFetchInit = {
   method: string
@@ -62,30 +65,57 @@ const toWebStream = (message: IncomingMessage): ReadableStream<Uint8Array> => {
  * This needs Bun 1.4 or newer, because 1.3 drops trailers here too. Redirects are returned rather than followed, the
  * body stays encoded, and an abort before the response headers rejects with the signal's reason, as `fetch` does.
  */
-export const fetchWithTrailers: TinfoilFetch = (url, { method, headers, body, signal }) =>
-  new Promise((resolve, reject) => {
-    const target = new URL(url)
-    const send = target.protocol === 'https:' ? httpsRequest : httpRequest
-    const request = send(target, { method, headers: Object.fromEntries(new Headers(headers)), signal }, (response) => {
-      const status = response.statusCode ?? 502
-      const trailers = readTrailers(response)
-      const hasBody = !nullBodyStatuses.has(status)
-      if (!hasBody) {
-        response.resume()
+const createTrailerFetch =
+  (lookup?: LookupFunction): TinfoilFetch =>
+  (url, { method, headers, body, signal }) =>
+    new Promise((resolve, reject) => {
+      const target = new URL(url)
+      const send = target.protocol === 'https:' ? httpsRequest : httpRequest
+      const options = { method, headers: Object.fromEntries(new Headers(headers)), signal, lookup }
+      const request = send(target, options, (response) => {
+        const status = response.statusCode ?? 502
+        const trailers = readTrailers(response)
+        const hasBody = !nullBodyStatuses.has(status)
+        if (!hasBody) {
+          response.resume()
+        }
+        const responseBody = hasBody ? toWebStream(response) : null
+        const headersOut = toHeaders(response.rawHeaders)
+        resolve(
+          Object.assign(
+            new Response(responseBody, { status, statusText: response.statusMessage, headers: headersOut }),
+            {
+              trailers,
+            },
+          ),
+        )
+      })
+      request.on('error', (error) => reject(signal.aborted ? signal.reason : error))
+      if (body) {
+        // A failed upload destroys the request, so it surfaces through the error listener above.
+        pipeline(body, request, () => {})
+      } else {
+        request.end()
       }
-      const responseBody = hasBody ? toWebStream(response) : null
-      const headersOut = toHeaders(response.rawHeaders)
-      resolve(
-        Object.assign(new Response(responseBody, { status, statusText: response.statusMessage, headers: headersOut }), {
-          trailers,
-        }),
-      )
     })
-    request.on('error', (error) => reject(signal.aborted ? signal.reason : error))
-    if (body) {
-      // A failed upload destroys the request, so it surfaces through the error listener above.
-      pipeline(body, request, () => {})
-    } else {
-      request.end()
-    }
-  })
+
+/** {@link createTrailerFetch} over the system resolver, for a URL the caller trusts. */
+export const fetchWithTrailers = createTrailerFetch()
+
+const publicOnlyFetch = createTrailerFetch(createPublicOnlyLookup())
+
+/**
+ * {@link fetchWithTrailers} for a stored, admin-editable URL: it connects only to a public address, checked on every
+ * request so a hostname that later resolves inward is refused with `BlockedUrlError`. Plain-http loopback stays open
+ * to development and tests.
+ */
+export const fetchPublicWithTrailers: TinfoilFetch = async (url, init) => {
+  if (isLocalDevelopmentUrl(url)) {
+    return fetchWithTrailers(url, init)
+  }
+  const { hostname } = new URL(url)
+  if (isPrivateAddress(hostname)) {
+    throw new BlockedUrlError(`Blocked: ${hostname} is a private/internal address`)
+  }
+  return publicOnlyFetch(url, init)
+}

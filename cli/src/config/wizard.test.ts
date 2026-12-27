@@ -71,7 +71,7 @@ describe('provider-manager BYOK prompts', () => {
   test('keeps a new compatible key scoped to the exact entered endpoint', async () => {
     const { io } = managerIO({
       choices: ['compat:custom', 'custom-model'],
-      texts: ['Custom', 'https://models.example/v1'],
+      texts: ['Custom', 'https://models.example/v1', ''],
       secrets: ['compat-secret'],
     })
 
@@ -91,6 +91,161 @@ describe('provider-manager BYOK prompts', () => {
       baseUrl: 'https://models.example/v1',
       apiKey: 'compat-secret',
     })
+    expect(result?.profile).not.toHaveProperty('contextWindow')
+  })
+
+  test('saves the context window entered for a compatible model, re-asking after invalid input', async () => {
+    const { io, output } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:11434/v1', '32k', '8192', '32,768'],
+      secrets: ['local'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }),
+    })
+
+    expect(result?.profile).toMatchObject({ provider: 'openai-compat', contextWindow: 32_768 })
+    expect(output.join('')).toContain('Enter a whole number of tokens, at least 16384')
+  })
+
+  test('a custom endpoint on this machine makes the API key optional, as repair does', async () => {
+    const prompts: string[] = []
+    const { io } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:8080/v1', ''],
+      secrets: [''],
+    })
+    const recordSecret = async (prompt: string): Promise<string | null> => {
+      prompts.push(prompt)
+      return io.readSecret(prompt)
+    }
+
+    const result = await collectByokProfile(
+      { ...io, readSecret: recordSecret },
+      { list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }) },
+    )
+
+    expect(prompts).toEqual(['API key [local]: '])
+    expect(result?.profile).toMatchObject({ baseUrl: 'http://localhost:8080/v1', apiKey: 'local' })
+  })
+
+  test('a remote custom endpoint still requires an API key', async () => {
+    const { io, output } = managerIO({
+      choices: ['compat:custom', 'custom-model'],
+      texts: ['Remote', 'https://compat.example/v1', ''],
+      secrets: ['', 'remote-key'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['custom-model'], authenticated: true }),
+    })
+
+    expect(output.join('')).toContain('API key required.')
+    expect(result?.profile).toMatchObject({ baseUrl: 'https://compat.example/v1', apiKey: 'remote-key' })
+  })
+
+  test('cancelling the context-window prompt cancels the new profile', async () => {
+    const { io } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:11434/v1', null],
+      secrets: ['local'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }),
+    })
+
+    expect(result).toBeNull()
+  })
+
+  test('repairing a compatible profile keeps its saved window unless a new one is entered', async () => {
+    const selected = {
+      id: 'byok-local',
+      label: 'Local',
+      provider: 'openai-compat',
+      status: 'authentication required',
+      defaultModel: 'llama3.3',
+      contextWindow: 32_768,
+    } as const
+    const listing = { list: async () => ({ source: 'live' as const, ids: ['llama3.3'], authenticated: true }) }
+    const prompts: string[] = []
+    const kept = managerIO({ texts: ['http://localhost:11434/v1', ''], secrets: ['new-key'] })
+    const readText = kept.io.readText
+    const keptResult = await collectByokRepair(
+      {
+        ...kept.io,
+        readText: async (prompt) => {
+          prompts.push(prompt)
+          return readText(prompt)
+        },
+      },
+      selected,
+      listing,
+    )
+    const changed = managerIO({ texts: ['http://localhost:11434/v1', '16384'], secrets: ['new-key'] })
+    const changedResult = await collectByokRepair(changed.io, selected, listing)
+
+    expect(prompts).toContain('Context window in tokens [32768]: ')
+    expect(keptResult?.profile).toMatchObject({ contextWindow: 32_768 })
+    expect(changedResult?.profile).toMatchObject({ contextWindow: 16_384 })
+  })
+
+  test('repairing a local compatible profile can keep its saved URL and needs no key', async () => {
+    const selected = {
+      id: 'byok-ollama',
+      label: 'Ollama',
+      provider: 'openai-compat',
+      status: 'authenticated',
+      defaultModel: 'qwen3:latest',
+      baseUrl: 'http://localhost:11434/v1',
+      contextWindow: 32_768,
+    } as const
+    const prompts: string[] = []
+    const { io } = managerIO({ texts: ['', ''], secrets: [''] })
+    const record =
+      (read: (prompt: string) => Promise<string | null>) =>
+      async (prompt: string): Promise<string | null> => {
+        prompts.push(prompt)
+        return read(prompt)
+      }
+
+    const result = await collectByokRepair(
+      { ...io, readText: record(io.readText), readSecret: record(io.readSecret) },
+      selected,
+      { list: async () => ({ source: 'live', ids: ['qwen3:latest'], authenticated: true }) },
+    )
+
+    expect(prompts).toEqual([
+      'Base URL [http://localhost:11434/v1]: ',
+      'API key [local]: ',
+      'Context window in tokens [32768]: ',
+    ])
+    expect(result?.profile).toMatchObject({
+      baseUrl: 'http://localhost:11434/v1',
+      apiKey: 'local',
+      contextWindow: 32_768,
+    })
+  })
+
+  test('repairing a remote compatible profile keeps its URL but still asks for a new key', async () => {
+    const { io, output } = managerIO({ texts: ['', ''], secrets: ['', 'replacement-key'] })
+
+    const result = await collectByokRepair(
+      io,
+      {
+        id: 'byok-remote',
+        label: 'Remote',
+        provider: 'openai-compat',
+        status: 'authentication required',
+        defaultModel: 'custom-model',
+        baseUrl: 'https://compat.example/v1',
+      },
+      { list: async () => ({ source: 'live', ids: ['custom-model'], authenticated: true }) },
+    )
+
+    expect(output.join('')).toContain('API key required.')
+    expect(result?.profile).toMatchObject({ baseUrl: 'https://compat.example/v1', apiKey: 'replacement-key' })
   })
 
   test('collects an authentication-required profile after a second explicit key rejection', async () => {

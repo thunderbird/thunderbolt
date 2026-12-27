@@ -1,0 +1,148 @@
+---
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+---
+
+<svg viewBox="0 0 1600 400" aria-hidden="true" class="valley">
+  <defs>
+    <linearGradient id="daybreak" x2="0" y2="1">
+      <stop stop-color="var(--spark-background)" stop-opacity="0" />
+      <stop offset=".6" stop-color="var(--sky)" stop-opacity=".76" />
+      <stop offset="1" stop-color="var(--glow)" />
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffdc75" /><stop offset="1" stop-color="#ff974b" />
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#fff7c4" /><stop offset=".5" stop-color="#ffc665" />
+      <stop offset="1" stop-color="#ed7b4e" />
+    </linearGradient>
+    <linearGradient id="near" x2="1" y2=".1">
+      <stop stop-color="var(--pine)" /><stop offset=".5" stop-color="var(--ridge)" />
+      <stop offset="1" stop-color="var(--pine)" />
+    </linearGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#fff3ad" stop-opacity=".88" /><stop offset="1" stop-color="#ffcb72" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="rock" width="4" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path d="M0 0V5" stroke="#fff3ce" stroke-width="1.5" />
+    </pattern>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency=".78" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <pattern id="paper" width="144" height="144" patternUnits="userSpaceOnUse">
+      <path d="M0 0H144V144H0Z" filter="url(#grain)" opacity=".55" />
+    </pattern>
+    <path id="fir" d="M0-95l3 20 4 6-4-1 6 13-4-1 9 15-7-2 5 7-3-1 8 11-8-2 6 8-5-1 11 13-8-2 10 9-21-3v9h-4v-9l-21 3 9-9-6 1 10-12-6 2 8-11-9 3 8-12-4 2 6-9-7 2 9-15-5 2 6-12-3 1 5-9Z" />
+    <g id="grove">
+      <use href="#fir" transform="translate(0 0) scale(.56)" />
+      <use href="#fir" transform="translate(15 2) scale(.84)" />
+      <use href="#fir" transform="translate(31 -3) scale(.46)" />
+      <use href="#fir" transform="translate(45 1) scale(.67)" />
+      <use href="#fir" transform="translate(58 -4) scale(.38)" />
+      <use href="#fir" transform="translate(72 0) scale(1.04)" />
+      <use href="#fir" transform="translate(90 1) scale(.73)" />
+      <use href="#fir" transform="translate(102 0) scale(.42)" />
+    </g>
+    <g id="forest">
+      {Array.from({ length: 9 }, (_, index) => (
+        <use href="#grove" transform={`translate(${index * 72} 0) scale(.8 ${[.48,.72,.53,.35][index % 4]})`} />
+      ))}
+    </g>
+    <path id="bird" d="M-22-4Q-8-5 0 3Q6-6 20-8Q6-3 0 9Q-8 0-22-4" />
+  </defs>
+
+  <path fill="var(--spark-background)" d="M0 0H1600V400H0Z" />
+  <path fill="url(#daybreak)" d="M0 10H1600V400H0Z" />
+  <ellipse cx="800" cy="296" rx="430" ry="150" fill="url(#haze)" />
+  <circle cx="800" cy="281" r="92" fill="url(#sun)" />
+  <g fill="var(--cloud)">
+    <path d="M20 92h63q8-7 22-4 5-19 30-14 24-41 68-8 26-5 48 16 31 0 46 10Zm130 14h209q-12-5-54-5-13-9-32 0Z" />
+    <path d="M1142 123q44-6 61-5 13-11 22-9 12-24 46-19 38-46 95-8 45-4 58 22 34-8 43 5 44 3 66 14Zm184 14q21-9 51-7l24 3 66 4Z" />
+    <path d="M392 213q74-5 88-13 11-21 40-17 21-27 63 9 24-4 36 11l53 5 95 4Z M857 233q106-7 129-12 13-21 33-17 24-28 64 8 23-2 41 11l61 10Z"/>
+  </g>
+  <g fill="var(--pine)" class="birds">
+    <use href="#bird" transform="translate(1013 161) rotate(-14) scale(.76)" />
+    <use href="#bird" transform="translate(1052 131) rotate(-7) scale(.5)" />
+    <use href="#bird" transform="translate(1086 148) rotate(15) scale(.36)" />
+    <use href="#bird" transform="translate(962 174) rotate(9) scale(.34)" />
+  </g>
+
+  <path fill="var(--distant)" d="M0 202l127-15 133 13 86-29 39 15 24-6 133 47 53-9 31 10 27-4 98 34 48 7 62-19 15 2 48-16 63 12 120-42 18 2 117-55 42 11 35-7 150 55 131-4v196H0Z" />
+  <path fill="var(--mountain)" d="M0 109l55 25 30-6 50 14 15-8 72 27 94 16 25 12 25-3 99 38 53 11 54 25 52 4 32-4 60 10 67 18 72-12 59-18 48-6 88-39 23 1 84-39 35 1 82-40 16 4 48-25 43 16 73-26 46 5 50-18 60-15v323H0Z" />
+  <path fill="url(#rock)" opacity=".42" d="M85 128l50 14 15-8 72 27 94 16 25 12-100-12-56-15 20 16-65-25-17-10 8 12Zm1253-13-47 34-7-2-18 16-32 5-76 38-28 7 42-37 82-40 16 4Z" />
+  <path fill="var(--middle)" d="M0 119c68 44 127 42 186 66 108 44 176 18 279 67 87 42 170 13 260 46 89 32 104-15 238-16 97-1 116-42 224-42 81-1 137-56 205-63s147-53 208-59v282H0Z" />
+  <path fill="var(--bank)" d="M0 184c162-1 211 64 349 70s238 54 365 49q72-3 116-6c154 0 299 8 464-60 84-35 217-2 306-61v224H0Z"/>
+  <path fill="url(#water)" d="M795 288q67-4 61 5c-4 5-103 2-123 9-27 11 187 3 195 20 12 25-199 4-223 32-15 19 188 5 305 46H498c7-75 363-62 385-75 19-12-171-4-177-20-4-13 137-9 142-13q0-2-53-4Z"/>
+  <path fill="var(--glow)" d="M730 310h116l35 2H755Zm34 27h104l-70 2h-43Zm-85 22h37l64 5-84-1Zm-95 23h228l30 4H577Z" />
+  <g fill="var(--ridge)">
+    <use href="#forest" transform="translate(-15 222) rotate(12) scale(.82 .68)" />
+    <use href="#forest" transform="translate(1610 212) rotate(-12) scale(-.93 .57)" />
+    <path d="M0 195C135 222 326 272 500 310Q540 319 692 327C601 340 488 358 478 400H0ZM1600 173C1424 218 1246 267 1050 305Q1010 315 964 324C1093 342 1131 367 1149 400H1600Z" />
+  </g>
+  <g fill="url(#near)">
+    <path d="M0 236c118 8 195 88 354 96 88 4 183 26 218 68H0Zm1600-13c-185 2-272 108-448 126-52 5-137 16-213 51h661Z" />
+  </g>
+  <g fill="var(--pine)">
+    <use href="#grove" transform="translate(-15 300) rotate(4) scale(1.54 1.45)" />
+    <use href="#forest" transform="translate(-24 290) rotate(12) scale(.78 .9)" />
+    <use href="#grove" transform="translate(199 357) scale(.84 .83)" />
+    <use href="#grove" transform="translate(328 375) scale(.52 .61)" />
+    <use href="#grove" transform="translate(1612 276) scale(-1.34 1.53)" />
+    <use href="#forest" transform="translate(1640 269) rotate(-14) scale(-.83 1.07)" />
+    <use href="#grove" transform="translate(1360 350) scale(-.97 1.06)" />
+    <use href="#grove" transform="translate(1178 380) scale(-.7 .65)" />
+    <path d="M0 245C122 299 174 315 310 349S469 383 518 400H0ZM1600 229C1491 235 1427 296 1261 343Q1170 367 1100 388L1050 400H1600Z" />
+  </g>
+  <g class="balloon">
+    <path d="M-13 61l6 17H7l6-17M-4 61l2 17M4 61l-2 17" stroke="#714431" fill="none" stroke-width="1.5"/>
+    <path d="M-9 76H9L7 87H-6Z" fill="#66372d"/>
+    <path d="M-13 63C-25 43-53 27-53-4A53 49 0 0 1 53-4C53 27 25 43 13 63Z" fill="#bc355b"/>
+    <path d="M-10 63C-24 31-37 25-37-7Q-37-49 0-53Q37-49 37-7C37 25 24 31 10 63Z" fill="#fff1c5"/>
+    <path d="M-4 63C-6 31-14 23-14-8Q-13-49 0-53Q13-49 14-8C14 23 6 31 4 63Z" fill="#f48c32"/>
+    <path d="M-13 63C-25 43-53 27-53-4Q-28 33 2 21T53-4C53 27 25 43 13 63Z" fill="#862049" opacity=".18"/>
+    <path d="M-16 57h32l-3 7h-26Z" fill="#902743"/>
+  </g>
+  <path d="M0 0H1600V400H0Z" fill="url(#paper)" style="mix-blend-mode:soft-light" />
+</svg>
+
+<style>
+  .valley {
+    --sky: #ffe5aa;
+    --glow: #ffbc61;
+    --cloud: #fff9e7;
+    --distant: #ffcc7f;
+    --mountain: #f3ab6f;
+    --middle: #e48358;
+    --bank: #cb5450;
+    --ridge: #9e354b;
+    --pine: #4c253b;
+    width: max(100%, 1040px);
+    display: block;
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+    isolation: isolate;
+    mask-image: linear-gradient(transparent, black 15%);
+  }
+  .birds { transform: translate(130px, -10px); }
+  .balloon { transform: translate(360px, 80px) scale(.75); }
+  :global([data-theme='dark']) .birds { fill: #e99678; }
+  :global([data-theme='dark']) .valley {
+    --sky: #533440;
+    --cloud: #744451;
+    --distant: #d16a5f;
+    --mountain: #a44857;
+    --middle: #833550;
+    --bank: #612843;
+    --ridge: #411f39;
+    --pine: #251729;
+  }
+  @media (max-width: 760px) {
+    .valley { width: 820px; }
+    .balloon { transform: translate(568px, 135px) scale(.63); }
+    .birds { transform: translate(0, 0); }
+  }
+</style>

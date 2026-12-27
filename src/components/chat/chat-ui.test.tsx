@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { useChatStore } from '@/chats/chat-store'
 import { CreateItemProvider } from '@/components/create-item/context'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { ContentViewProvider } from '@/content-view/context'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import * as attachments from '@/lib/file-blob-storage'
@@ -22,7 +23,8 @@ import {
   hydrateStore,
   resetStore,
 } from '@/test-utils/chat-store-mocks'
-import { createQueryTestWrapper } from '@/test-utils/react-query'
+import { createTestProvider } from '@/test-utils/test-provider'
+import { SignInModalProvider } from '@/contexts'
 import { getClock } from '@/testing-library'
 import ChatUI from './chat-ui'
 
@@ -50,14 +52,18 @@ const renderChat = (access: 'cloud session' | 'provider connection') => {
     selectedModel: model,
     triggerData: null,
   })
-  const QueryWrapper = createQueryTestWrapper()
+  const QueryWrapper = createTestProvider()
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter>
-      <CreateItemProvider>
-        <QueryWrapper>
-          <ContentViewProvider>{children}</ContentViewProvider>
-        </QueryWrapper>
-      </CreateItemProvider>
+      <SidebarProvider>
+        <CreateItemProvider>
+          <QueryWrapper>
+            <SignInModalProvider>
+              <ContentViewProvider>{children}</ContentViewProvider>
+            </SignInModalProvider>
+          </QueryWrapper>
+        </CreateItemProvider>
+      </SidebarProvider>
     </MemoryRouter>
   )
   return {

@@ -29,7 +29,7 @@ import {
   type FileError,
   type ThinkingLevel,
 } from '@earendil-works/pi-agent-core'
-import { buildAnthropicModel, type AgentFetch } from './anthropic-model.ts'
+import { buildAnthropicModel, type AgentFetch, type BuildAnthropicModelOptions } from './anthropic-model.ts'
 import { buildConfidentialModel } from './confidential-model.ts'
 import { buildOpenAiCompatModel } from './openai-compat-model.ts'
 import { BrowserExecutionEnv } from './browser-env/browser-execution-env.ts'
@@ -91,6 +91,7 @@ export type PiModelDescriptor =
       /** Model id sent on the wire. */
       readonly modelId: string
       readonly catalogModelId?: string
+      readonly thinkingLevelMap?: BuildAnthropicModelOptions['thinkingLevelMap']
       /** Optional Messages API base URL for a managed Anthropic proxy. */
       readonly baseURL?: string
       readonly contextWindow?: number
@@ -98,6 +99,8 @@ export type PiModelDescriptor =
       readonly apiKey: string
       /** Fetch every request is routed through — the app's proxy fetch. */
       readonly fetch: AgentFetch
+      /** Build the model without Pi's catalog, from these facts (an org model). */
+      readonly synthetic?: { readonly supportsImages: boolean }
     }
   | {
       readonly kind: 'openai-compat'
@@ -130,6 +133,7 @@ export type PiModelDescriptor =
       readonly fetch: AgentFetch
       readonly reasoning: boolean
       readonly contextWindow?: number
+      readonly maxTokens?: number
       readonly supportsImages: boolean
     }
 
@@ -272,6 +276,8 @@ export const buildAppHarness = async (options: BuildAppHarnessOptions): Promise<
           contextWindow: options.model.contextWindow,
           fetch: options.model.fetch,
           modelId: options.model.modelId,
+          thinkingLevelMap: options.model.thinkingLevelMap,
+          synthetic: options.model.synthetic,
         })
       : options.model.kind === 'confidential'
         ? buildConfidentialModel({ ...options.model, getReasoningEffort })

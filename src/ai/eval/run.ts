@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import './memory-environment'
 import { execFileSync } from 'node:child_process'
 import { dirname } from 'node:path'
 import { getModel } from '@/dal/models'
@@ -14,7 +15,6 @@ import { builtInAgent } from '@/defaults/agents'
 import { getActiveLocale, setActiveLocale } from '@/i18n/active-locale'
 import { setAuthToken } from '@/lib/auth-token'
 import { settableLocales } from '@/i18n/resolve-locale'
-import { Storage } from 'happy-dom'
 import { getLanguageScenarios } from './language-scenarios'
 import { getNecessityScenarios } from './necessity-scenarios'
 import { detailed } from './options'
@@ -88,9 +88,7 @@ const main = async (): Promise<number> => {
   if (!Number.isInteger(necessitySamples) || necessitySamples < 1) {
     throw new Error('EVAL_SAMPLES must be a positive integer')
   }
-  // Bun has no localStorage at import time and no navigator.languages, so the app
-  // language resolves to `en` for every run unless it is set here. The reply-language
-  // suite reads it back for its fallback scenarios.
+  // The reply-language suite reads the active locale when building its fallback scenarios.
   applyAppLanguage(process.env.EVAL_LANGUAGE)
 
   // Necessity and language scenarios are Chat turns, so a mode filter that excludes chat
@@ -203,12 +201,6 @@ const main = async (): Promise<number> => {
   return acceptEval(metrics).exitCode
 }
 
-// Register only the browser API Zustand needs; happy-dom's fetch buffers
-// streaming Request responses and deadlocks Tinfoil's encrypted SSE transport.
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: new Storage(),
-})
 try {
   process.exit(await main())
 } catch (error) {

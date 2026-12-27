@@ -3,8 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
+import { attestationFailedMessage } from '@shared/agent-core/attestation-errors'
+import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
+import { orgModelErrorCodes, orgModelSetupErrorCodes, type OrgModelErrorCode } from '@shared/org-model-errors'
 
 const chatErrorKinds = [
   'attestation',
@@ -14,8 +17,11 @@ const chatErrorKinds = [
   'network',
   'connection-lost',
   'tools-unsupported',
+  'context-too-small',
   'agent-unavailable',
   'output-limit',
+  'model-unavailable',
+  'model-setup',
 ] as const
 export type ChatErrorKind = (typeof chatErrorKinds)[number]
 const inferenceQuotaWindowSchema = z.enum(['5h', '7d'])
@@ -25,12 +31,32 @@ const inferenceQuotaErrorSchema = z.object({
   window: inferenceQuotaWindowSchema,
 })
 const inferenceQuotaResponseSchema = z.object({ error: inferenceQuotaErrorSchema })
+const orgModelCodeSchema = z.object({ code: z.enum(orgModelErrorCodes) })
+// pi-ai flattens the body to its inner error; other transports keep `{ error: { code } }`.
+const orgModelErrorSchema = z.union([
+  orgModelCodeSchema.transform(({ code }) => code),
+  z.object({ error: orgModelCodeSchema }).transform(({ error }) => error.code),
+])
 const serializedErrorSchema = z.object({ error: z.string() })
 const agentErrorBodySchema = z.object({ error: z.object({ code: z.string() }) })
 const toolParameterErrorSchema = z.object({ param: z.literal('tools') })
 const toolParameterResponseSchema = z.union([toolParameterErrorSchema, z.object({ error: toolParameterErrorSchema })])
 
 const isChatErrorKind = (value: unknown): value is ChatErrorKind => chatErrorKinds.includes(value as ChatErrorKind)
+
+/**
+ * The coded bodies an error can carry, parsed: its message after a leading status (`429 {…}`, as
+ * pi-ai flattens a response), and the inner body of a serialized `{ error }`. Each reader runs its
+ * own schema over them.
+ */
+const errorBodies = (error: Error): { direct: unknown; nested: unknown } => {
+  const bodyStart = error.message.indexOf('{')
+  const serializedError = serializedErrorSchema.safeParse(parseJson(error.message))
+  return {
+    direct: bodyStart > 0 ? parseJson(error.message.slice(bodyStart)) : undefined,
+    nested: serializedError.success ? parseJson(serializedError.data.error) : undefined,
+  }
+}
 
 const parseJson = (str: string): Record<string, unknown> | undefined => {
   try {
@@ -41,6 +67,8 @@ const parseJson = (str: string): Record<string, unknown> | undefined => {
 }
 const providerErrorNames = new Set(['KeyConfigMismatchError', 'ProtocolError', 'DecryptionError'])
 const timeoutMarkers = [tinfoilUpstreamTimeoutMessage, tinfoilUpstreamIdleTimeoutMessage]
+/** How the Tinfoil SDK starts every trust failure's message; Pi keeps only the text of an error raised mid-stream. */
+const attestationMessagePrefix = 'attestation error: '
 const networkErrorMarkers = ['failed to fetch', 'load failed', 'networkerror']
 
 /** Names for tool support as a whole. Singular `tool` is left out so one named tool
@@ -158,6 +186,8 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
     name === 'TinfoilAttestationError' ||
     name === 'TrustedRouterAttestationError' ||
     name === 'AttestationError' ||
+    message === attestationFailedMessage ||
+    message?.startsWith(attestationMessagePrefix) ||
     (typeof error === 'object' && error !== null && 'category' in error && error.category === 'attestation')
   ) {
     return 'attestation'
@@ -171,6 +201,9 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
   // Ahead of `provider`, which would claim its 400 or 500; a 404 matches nothing else.
   if (message && isToolSupportRejectionMessage(message)) {
     return 'tools-unsupported'
+  }
+  if (message?.includes(contextWindowTooSmallMarker)) {
+    return 'context-too-small'
   }
   // ChatErrorKind has no content-rejection bucket, so use its existing provider class.
   if ((name && providerErrorNames.has(name)) || isContentRejectionStatus || (status !== undefined && status >= 500)) {
@@ -188,12 +221,45 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
 }
 
 /**
+ * The backend's code for a refused org model call, `ORG_…`: sent as the body itself
+ * (`502 {…}`, as pi-ai flattens it) or serialized inside `{ error, status }`. Undefined for any other error.
+ */
+const getOrgModelErrorCode = (error: Error): OrgModelErrorCode | undefined => {
+  const { direct, nested } = errorBodies(error)
+  const fromDirect = orgModelErrorSchema.safeParse(direct)
+  if (fromDirect.success) {
+    return fromDirect.data
+  }
+  const fromNested = orgModelErrorSchema.safeParse(nested)
+  return fromNested.success ? fromNested.data : undefined
+}
+
+/**
+ * The chat error kind of an org model refusal the app names itself: one gone (`model-unavailable`),
+ * or one only an admin can fix (`model-setup`). Undefined for the rest, which the usual rules read:
+ * a rejected request is a 422 and gets the member's own copy, a provider that is down a retried
+ * provider error.
+ */
+const orgModelErrorKind = (error: Error): ChatErrorKind | undefined => {
+  const code = getOrgModelErrorCode(error)
+  if (code === 'ORG_MODEL_UNAVAILABLE') {
+    return 'model-unavailable'
+  }
+  return code && orgModelSetupErrorCodes.includes(code) ? 'model-setup' : undefined
+}
+
+/**
  * Read a serialized chat error kind, falling back to legacy status/message
  * classification when older payloads do not carry one.
  */
 export const getChatErrorKind = (error?: Error | null): ChatErrorKind | undefined => {
   if (!error?.message) {
     return undefined
+  }
+  // Before any status rule: most org refusals are 502s, which would read as a retried provider error.
+  const orgKind = orgModelErrorKind(error)
+  if (orgKind) {
+    return orgKind
   }
 
   const parsed = parseJson(error.message)
@@ -217,6 +283,14 @@ export const getChatErrorKind = (error?: Error | null): ChatErrorKind | undefine
  */
 export const isToolSupportRejectionError = (error?: Error | null): boolean =>
   getChatErrorKind(error) === 'tools-unsupported'
+
+/**
+ * Whether the built-in agent refused the turn because the model's context window
+ * leaves no room beside its instructions and tools. Identical input fails again
+ * until the user turns tools off or picks a larger model.
+ */
+export const isContextWindowTooSmallError = (error?: Error | null): boolean =>
+  getChatErrorKind(error) === 'context-too-small'
 
 /** Return an error-like value's string name, when present. */
 export const getErrorName = (error: unknown): string | undefined => {
@@ -264,18 +338,12 @@ export const getInferenceQuotaWindow = (error?: Error | null): InferenceQuotaWin
     return undefined
   }
 
-  const serializedError = parseJson(error.message)
-  const directBodyMatch = error.message.match(/^429\s+(\{[\s\S]*)$/)
-  const directBody = directBodyMatch ? parseJson(directBodyMatch[1]) : undefined
-  const directQuotaError = inferenceQuotaErrorSchema.safeParse(directBody)
-
+  const { direct, nested } = errorBodies(error)
+  const directQuotaError = inferenceQuotaErrorSchema.safeParse(direct)
   if (directQuotaError.success) {
     return directQuotaError.data.window
   }
-
-  const serializedQuotaError = serializedErrorSchema.safeParse(serializedError)
-  const responseBody = serializedQuotaError.success ? parseJson(serializedQuotaError.data.error) : undefined
-  const nestedQuotaError = inferenceQuotaResponseSchema.safeParse(responseBody)
+  const nestedQuotaError = inferenceQuotaResponseSchema.safeParse(nested)
   return nestedQuotaError.success ? nestedQuotaError.data.error.window : undefined
 }
 
@@ -297,14 +365,20 @@ export const isAgentRunInProgressError = (error?: Error | null): boolean =>
 export const isAgentInstructionsTooLargeError = (error?: Error | null): boolean =>
   getAgentErrorCode(error, 400) === 'AGENT_INSTRUCTIONS_TOO_LARGE'
 
+/**
+ * Whether the hosted agent refused the turn because the connection to its model
+ * provider is off or has no key (`503 AGENT_PROVIDER_UNAVAILABLE` from
+ * `POST /v1/agent/chat`). Only an administrator can fix it.
+ */
+export const isAgentProviderUnavailableError = (error?: Error | null): boolean =>
+  getAgentErrorCode(error, 503) === 'AGENT_PROVIDER_UNAVAILABLE'
+
 /** The `error.code` of a hosted agent refusal with the given status, as the managed-http adapter serializes it. */
 const getAgentErrorCode = (error: Error | null | undefined, status: number): string | undefined => {
   if (!error?.message || getErrorStatusCode(error) !== status) {
     return undefined
   }
-  const serializedError = serializedErrorSchema.safeParse(parseJson(error.message))
-  const responseBody = serializedError.success ? parseJson(serializedError.data.error) : undefined
-  const agentError = agentErrorBodySchema.safeParse(responseBody)
+  const agentError = agentErrorBodySchema.safeParse(errorBodies(error).nested)
   return agentError.success ? agentError.data.error.code : undefined
 }
 
@@ -358,6 +432,10 @@ const contextOverflowMarkers = [
 export const isContextOverflowError = (error?: Error | null): boolean => {
   if (!error?.message) {
     return false
+  }
+  // An org model's provider message never reaches the app; its code says so instead.
+  if (getOrgModelErrorCode(error) === 'ORG_MODEL_CONTEXT_LENGTH') {
+    return true
   }
   const parsed = parseJson(error.message)
   const message = (typeof parsed?.error === 'string' ? parsed.error : error.message).toLowerCase()

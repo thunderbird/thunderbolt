@@ -41,6 +41,8 @@ import type {
 } from './provider-runtime/types.ts'
 import { createPlainProviderManagerIO } from './ui/provider-manager.ts'
 import { createTerminalIO } from './ui/prompt.ts'
+import { createOfferUpdate, runUpdateCommand } from './update/offer-update.ts'
+import { findAppVersionRejection, type AppVersionUnsupportedError } from './update/version-gate.ts'
 
 /** Persists the durable authentication-required state after a rejected stored session. */
 const markSessionAuthenticationRequired = async (
@@ -96,6 +98,9 @@ export type RunCliDependencies = {
   readonly createTerminalIO: typeof createTerminalIO
   readonly createPlainProviderManagerIO: typeof createPlainProviderManagerIO
   readonly runProviderManager: typeof runProviderManager
+  readonly runUpdateCommand: () => Promise<number>
+  /** Explains a backend version rejection, offers the update, and returns the exit code. */
+  readonly offerUpdate: (rejection: AppVersionUnsupportedError, argv: readonly string[]) => Promise<number>
   readonly log: (text: string) => void
   readonly writeError: (text: string) => void
   readonly setExitCode: (code: number) => void
@@ -113,6 +118,8 @@ const defaultDependencies: RunCliDependencies = {
   createTerminalIO,
   createPlainProviderManagerIO,
   runProviderManager,
+  runUpdateCommand: () => runUpdateCommand((text) => process.stdout.write(text)),
+  offerUpdate: (rejection, argv) => createOfferUpdate(argv)(rejection),
   log: console.log,
   writeError: (text) => process.stderr.write(text),
   setExitCode: (code) => {
@@ -213,12 +220,20 @@ export const runCli = async (
       case 'iroh-admin':
         await dependencies.runIrohAdmin(parsed.action)
         return
+      case 'update':
+        dependencies.setExitCode(await dependencies.runUpdateCommand())
+        return
       default: {
         const unsupported: never = parsed
         throw new Error(`Unsupported command syntax: ${JSON.stringify(unsupported)}`)
       }
     }
   } catch (error) {
+    const rejection = findAppVersionRejection(error)
+    if (rejection) {
+      dependencies.setExitCode(await dependencies.offerUpdate(rejection, argv))
+      return
+    }
     dependencies.writeError(`thunderbolt: ${toError(error).message}\n`)
     dependencies.setExitCode(1)
   }

@@ -2,18 +2,21 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useConfigCapability } from '@/hooks/use-config-capability'
 import { useLingui } from '@lingui/react/macro'
 import { useState } from 'react'
 
 import { testAcpConnection } from '@/acp'
-import { selectAllowCustomAgents } from '@/api/config-store'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 import { useChatStore } from '@/chats/chat-store'
 import { DetailPanelSurface } from '@/components/detail-panel'
 import { AgentDetail } from '@/components/settings/agents/agent-detail'
 import { AgentList } from '@/components/settings/agents/agent-list'
 import { CreateAgentDetailPanel } from '@/components/settings/agents/create-agent-detail-panel'
-import { ThunderboltCliDetail, ThunderboltCliRow } from '@/components/settings/agents/thunderbolt-cli'
+import {
+  isThunderboltCliOffered,
+  ThunderboltCliDetail,
+  ThunderboltCliRow,
+} from '@/components/settings/agents/thunderbolt-cli'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { PageHeader } from '@/components/ui/page-header'
@@ -46,7 +49,7 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
   const authClient = useAuth()
   const { data: session } = authClient.useSession()
   const currentUserId = session?.user?.id ?? null
-  const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
+  const allowCustomAgents = usePersonalAgentsAllowed()
 
   // The add form, the CLI install card, and the agent rows all share the one
   // slide-in panel slot, so the selection is a single union — the panels are
@@ -78,7 +81,7 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
   // read-only view or no-op rather than forcing an edit. Context-menu removal
   // opens the same ownership-gated confirmation as the detail panel.
   useEntityActionIntent('agent', {
-    onCreate: openAddPanel,
+    onCreate: allowCustomAgents ? openAddPanel : undefined,
     onEdit: openAgentPanel,
   })
 
@@ -139,9 +142,13 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onRemoveAgent={(id) => setActivePanel({ kind: 'agent', id, action: 'remove' })}
               selectedId={activeAgent?.id ?? null}
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
+              // Gated here, not only inside the row: a row that renders nothing would still show "Your agents".
+              yourAgentsExtra={
+                isThunderboltCliOffered() ? (
+                  <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />
+                ) : undefined
+              }
             />
-
-            <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />
           </SettingsListBody>
         </SettingsListPane>
       </div>

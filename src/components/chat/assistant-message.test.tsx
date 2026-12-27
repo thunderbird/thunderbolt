@@ -330,6 +330,27 @@ describe('AssistantMessage actions', () => {
   })
 })
 
+describe('AssistantMessage attachments', () => {
+  it('shows the files an imported reply carries, beside its text', () => {
+    const message: ThunderboltUIMessage = {
+      id: 'assistant-imported',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Here it is' },
+        { type: 'data-attachment', data: { localFileId: 'file-1', filename: 'notes.txt', mimeType: 'text/plain' } },
+      ],
+    }
+    render(
+      <ContentViewProvider>
+        <AssistantMessage message={message} isStreaming={false} />
+      </ContentViewProvider>,
+    )
+    expect(screen.getByText('notes.txt')).toBeInTheDocument()
+    expect(screen.getByText('Here it is')).toBeInTheDocument()
+    cleanup()
+  })
+})
+
 describe('Office activity during a streaming reply', () => {
   const writing: ToolUIPart = {
     type: 'tool-run_office_script',

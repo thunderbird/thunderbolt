@@ -63,7 +63,7 @@ We ship no embedding model and no vector database, so a query phrased differentl
 
 ## Searching inside a project
 
-Inside a project, the assistant can search the other chats in that same project and quote excerpts back to you, so you can ask about something discussed in a sibling thread. It uses the same local index, skips the current chat because that history is already in front of the model, and returns at most eight excerpts per search. Keyword matching still applies here: if the model reports finding nothing, the wording may simply differ from the original conversation. See [Projects](./projects.md).
+Inside a project, the assistant can search the other chats in that same project and quote excerpts back to you, so you can ask about something discussed in a sibling thread. It uses the same local index, skips the current chat because that history is already in front of the model, and returns at most eight excerpts per search. Keyword matching still applies here: if the model reports finding nothing, the wording may simply differ from the original conversation. See [Projects](./projects.md). With **Reference earlier chats** on, the assistant searches all your chats through the same index, not only the project's. See [Memory](./memory.md#reference-earlier-chats).
 
 ## Troubleshooting
 

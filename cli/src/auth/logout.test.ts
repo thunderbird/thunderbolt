@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
 import type { AccountFetch, CliAuth, DeviceGrantPresentation } from '../provider-runtime/types.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import { AppVersionUnsupportedError, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import { cliVersion } from '../version.ts'
 import { performLogout, type LogoutDeps } from './logout.ts'
+
+afterEach(resetAppVersionRejectionForTesting)
 
 const auth = (): Extract<CliAuth, { bearer: string }> => ({
   version: 2,
@@ -191,6 +195,16 @@ describe('performLogout', () => {
 
     expect(events).toEqual(['remote', 'store'])
     expect(stored).toEqual([{ ...existing, registration: 'authentication-required', bearer: null }])
+  })
+
+  it('keeps the session and leaves a version rejection to the entrypoint, so it is explained once', async () => {
+    const { deps, events, statuses, stored } = createDeps(async () => appVersionGateResponse('9.0.0'))
+
+    await expect(performLogout(deps)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+
+    expect(events).toEqual(['remote'])
+    expect(stored).toEqual([])
+    expect(statuses.map(({ status }) => status)).toEqual(['waiting'])
   })
 
   it('retains every byte when an unexpected success response is malformed', async () => {

@@ -114,6 +114,46 @@ test('chats and model reasoning preferences sync between devices without reloadi
     await expect(secondPage.locator('[data-message-id]').getByText(importedTitle, { exact: true })).toBeVisible({
       timeout: 60_000,
     })
+
+    // A full backup from another account reuses a thread id this account already owns on the server. Without a
+    // re-key the import would overwrite that thread, and the other device would show the imported title in its place.
+    await page.goto('/chats/new')
+    const secondTitle = `Second chat ${crypto.randomUUID().slice(0, 8)}`
+    await sendChatPrompt(page, secondTitle)
+    await expect(page.getByText(fakeProviderReply)).toBeVisible()
+    await expect(page).toHaveURL(/\/chats\/(?!new$)[^/]+$/)
+    const secondChatId = new URL(page.url()).pathname.split('/').pop()
+    await expect(secondPage.getByText(secondTitle, { exact: true })).toBeVisible({ timeout: 60_000 })
+
+    const projectName = `Backup project ${crypto.randomUUID().slice(0, 8)}`
+    const backupTitle = `Backup chat ${crypto.randomUUID().slice(0, 8)}`
+    const projectId = crypto.randomUUID()
+    await importBackup(page, {
+      format: 'thunderbolt-export',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      user: { id: 'another-account', email: 'another-account@example.com' },
+      tables: {
+        projects: [{ id: projectId, name: projectName, deletedAt: null }],
+        chat_threads: [{ id: secondChatId, title: backupTitle, projectId, deletedAt: null }],
+        chat_messages: [
+          {
+            id: crypto.randomUUID(),
+            chatThreadId: secondChatId,
+            parentId: null,
+            role: 'user',
+            content: backupTitle,
+            parts: [{ type: 'text', text: backupTitle }],
+            deletedAt: null,
+          },
+        ],
+      },
+    })
+    await secondPage.getByRole('button', { name: projectName, exact: true }).click()
+    await expect(secondPage.locator('[id^="project-chats-"]').getByText(backupTitle, { exact: true })).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(secondPage.getByText(secondTitle, { exact: true })).toBeVisible()
     expect(errors).toEqual([])
     expect(secondErrors).toEqual([])
   } finally {

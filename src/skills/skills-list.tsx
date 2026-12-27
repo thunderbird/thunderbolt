@@ -4,23 +4,26 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { LayoutGroup, m } from 'framer-motion'
-import { Plus } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Plus, Zap } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 
-import { SettingsEmptyState, SettingsNoResults } from '@/components/settings/settings-empty-state'
+import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { SettingsListBody, SettingsListPane, SettingsSectionLabel } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageSearch } from '@/components/ui/page-search'
-import type { Skill } from '@/types'
 import { skillMatchesQuery } from './display'
-import { LibraryRow, skillRowTransition } from './library-row'
+import { LibraryRow, skillRowTransition, type SkillListItem } from './library-row'
+
+const noOrgSkills: SkillListItem[] = []
 
 /**
- * Sidebar list for `/settings/skills`. Skills are grouped by enabled state
- * (Enabled at top, Disabled below); each group is alphabetical, inherited
- * from `getAllSkills`'s `ORDER BY name ASC` in the DAL. Pinning is managed
+ * Sidebar list for `/settings/skills`, and for the admin Skills screen. Skills
+ * are grouped by enabled state (Enabled at top, Disabled below, then the
+ * organization's skills read-only); each group keeps the order the caller
+ * passes, which is by slug on both hosts. Pinning is managed
  * from the chat composer per product direction — this list offers no
  * pin / reorder controls and no pinned-state indicator.
  */
@@ -33,8 +36,17 @@ export const SkillsList = ({
   onSelectSkill,
   onEditSkill,
   onDeleteSkill,
+  intro,
+  isLoaded = true,
+  orgSkills = noOrgSkills,
+  emptyDescription = (
+    <Trans>
+      Skills are reusable instruction templates you summon in chat with{' '}
+      <code className="rounded-md bg-secondary px-1 font-mono text-xs">/name</code>.
+    </Trans>
+  ),
 }: {
-  skills: Skill[]
+  skills: SkillListItem[]
   activeSkillId: string | null
   isEnabled: (id: string) => boolean
   onToggleEnabled: (id: string, next: boolean) => void
@@ -42,21 +54,35 @@ export const SkillsList = ({
   onSelectSkill: (id: string) => void
   onEditSkill: (id: string) => void
   onDeleteSkill: (id: string) => void
+  /** Shown above the rows, such as the admin screen's description and its load state. */
+  intro?: ReactNode
+  /** False until the rows first arrive, so neither empty state shows while they load or after a failed read. */
+  isLoaded?: boolean
+  /** The organization's skills, listed read-only after the member's own. */
+  orgSkills?: SkillListItem[]
+  /** Replaces the empty state's description; `null` renders none. */
+  emptyDescription?: ReactNode
 }) => {
   const { t } = useLingui()
   const [search, setSearch] = useState('')
 
-  const isLibraryEmpty = skills.length === 0
-  const { enabledRows, disabledRows } = useMemo(() => {
+  const hasNoSkills = skills.length === 0 && orgSkills.length === 0
+  // Like Groups, an empty list leaves the empty state's button as the only create action.
+  const isEmpty = isLoaded && hasNoSkills && !search.trim()
+  const { enabledRows, disabledRows, orgRows } = useMemo(() => {
     const query = search.trim()
     const filtered = skills.filter((s) => skillMatchesQuery(s, query))
-    const enabled: Skill[] = []
-    const disabled: Skill[] = []
+    const enabled: SkillListItem[] = []
+    const disabled: SkillListItem[] = []
     for (const s of filtered) {
       ;(isEnabled(s.id) ? enabled : disabled).push(s)
     }
-    return { enabledRows: enabled, disabledRows: disabled }
-  }, [skills, search, isEnabled])
+    return {
+      enabledRows: enabled,
+      disabledRows: disabled,
+      orgRows: orgSkills.filter((s) => skillMatchesQuery(s, query)),
+    }
+  }, [skills, orgSkills, search, isEnabled])
 
   // The shared settings Header (burger on mobile, drag region on Tauri)
   // always renders above this page, so the header row here starts at the
@@ -68,11 +94,11 @@ export const SkillsList = ({
     <SettingsListPane>
       <PageSearch onSearch={setSearch}>
         <PageHeader title={t`Skills`}>
-          <PageSearch.Button />
-          <PageCreateAction label={t`New Skill`} onClick={onCreate} />
+          {!isEmpty && <PageSearch.Button />}
+          {!isEmpty && <PageCreateAction label={t`New Skill`} onClick={onCreate} />}
         </PageHeader>
 
-        <PageSearch.Input placeholder={t`Search skills`} onSearch={setSearch} />
+        {!isEmpty && <PageSearch.Input placeholder={t`Search skills`} onSearch={setSearch} />}
       </PageSearch>
 
       {/* LayoutGroup links the Enabled and Disabled <ul>s so a row's
@@ -81,6 +107,7 @@ export const SkillsList = ({
           animates between the two positions. */}
       <LayoutGroup>
         <SettingsListBody>
+          {intro}
           {/* `layout="position"` on the wrappers (not full `layout`) so the
               containers reposition without animating their bounding-box
               SIZE — full `layout` interpolates height via a transform,
@@ -130,17 +157,36 @@ export const SkillsList = ({
             </m.div>
           )}
 
-          {isLibraryEmpty && (
+          {orgRows.length > 0 && (
+            <m.div layout="position" transition={skillRowTransition} className="mt-4 flex flex-col gap-2">
+              <SettingsSectionLabel>
+                <Trans>Organization</Trans>
+              </SettingsSectionLabel>
+              <m.ul layout="position" transition={skillRowTransition} className="flex flex-col gap-4">
+                {orgRows.map((skill) => (
+                  <LibraryRow
+                    key={skill.id}
+                    skill={skill}
+                    enabled
+                    readOnly
+                    isActive={skill.id === activeSkillId}
+                    onSelect={onSelectSkill}
+                    onToggleEnabled={onToggleEnabled}
+                    onEdit={onEditSkill}
+                    onDelete={onDeleteSkill}
+                  />
+                ))}
+              </m.ul>
+            </m.div>
+          )}
+
+          {isEmpty && (
             // The "I deleted everything" empty state — the list is the page's
             // main surface now, so the create CTA lives here.
-            <SettingsEmptyState
+            <EmptyState
+              icon={Zap}
               title={t`No skills yet`}
-              description={
-                <Trans>
-                  Skills are reusable instruction templates you summon in chat with{' '}
-                  <code className="rounded-md bg-secondary px-1 font-mono text-xs">/name</code>.
-                </Trans>
-              }
+              description={emptyDescription}
               action={
                 <Button size="sm" variant="outline" onClick={onCreate}>
                   <Plus />
@@ -149,12 +195,16 @@ export const SkillsList = ({
               }
             />
           )}
-          {!isLibraryEmpty && enabledRows.length === 0 && disabledRows.length === 0 && (
-            // Search-empty state: the library has skills but none match.
-            <SettingsNoResults>
-              <Trans>No matching skills.</Trans>
-            </SettingsNoResults>
-          )}
+          {isLoaded &&
+            !hasNoSkills &&
+            enabledRows.length === 0 &&
+            disabledRows.length === 0 &&
+            orgRows.length === 0 && (
+              // Search-empty state: the library has skills but none match.
+              <SettingsNoResults>
+                <Trans>No matching skills.</Trans>
+              </SettingsNoResults>
+            )}
         </SettingsListBody>
       </LayoutGroup>
     </SettingsListPane>

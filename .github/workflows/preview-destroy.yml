@@ -54,10 +54,11 @@ jobs:
       platform: fargate
       region: us-east-1
       stack_name: preview-pr-${{ needs.resolve-pr.outputs.pr_number }}
-    # Destroy only needs AWS credentials and Pulumi authentication.
+    # Destroy needs AWS credentials, Pulumi authentication and the current Cloudflare token.
     secrets:
       PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
       AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   comment:
     needs: [resolve-pr, destroy]

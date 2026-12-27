@@ -9,7 +9,7 @@ type OnboardingChoiceCardProps = {
   name: string
   value: string
   label: string
-  description: ReactNode
+  description?: ReactNode
   icon: ReactNode
   badge?: ReactNode
   footer?: ReactNode
@@ -41,18 +41,27 @@ export const OnboardingChoiceCard = ({
       )}
     >
       <label className="grid w-full cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-6 gap-y-1 px-6 py-3 has-[:disabled]:cursor-default">
-        <span className="row-span-2 text-muted-foreground max-sm:row-span-1">{icon}</span>
+        <span
+          className={cn(
+            'flex items-center justify-center text-muted-foreground',
+            description && 'row-span-2 max-sm:row-span-1',
+          )}
+        >
+          {icon}
+        </span>
         <span className="col-start-2 row-start-1 flex items-center gap-2 font-semibold">
           {label}
           {badge}
         </span>
-        <span
-          id={descriptionId}
-          className="col-start-2 row-start-2 min-w-0 text-sm font-normal leading-relaxed text-muted-foreground max-sm:col-span-3 max-sm:col-start-1"
-        >
-          {description}
-        </span>
-        <span className="relative col-start-3 row-span-2 row-start-1 size-4 max-sm:row-span-1">
+        {description && (
+          <span
+            id={descriptionId}
+            className="col-start-2 row-start-2 min-w-0 text-sm font-normal leading-relaxed text-muted-foreground max-sm:col-span-3 max-sm:col-start-1"
+          >
+            {description}
+          </span>
+        )}
+        <span className={cn('relative col-start-3 row-start-1 size-4', description && 'row-span-2 max-sm:row-span-1')}>
           <input
             type="radio"
             name={name}
@@ -61,7 +70,7 @@ export const OnboardingChoiceCard = ({
             disabled={disabled}
             onChange={onSelect}
             aria-label={accessibleLabel ?? label}
-            aria-describedby={descriptionId}
+            aria-describedby={description ? descriptionId : undefined}
             className="m-0 block size-4 cursor-pointer appearance-none rounded-full border border-border-strong bg-background checked:border-transparent checked:bg-brand checked:bg-origin-border checked:[background-image:var(--gradient-brand)] focus-visible:outline-none disabled:cursor-not-allowed forced-colors:appearance-auto forced-colors:focus-visible:outline-auto"
           />
           {checked && (

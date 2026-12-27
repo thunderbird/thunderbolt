@@ -6,6 +6,7 @@ import { relations } from 'drizzle-orm'
 import { pgTable, text, timestamp, boolean, integer, index, uniqueIndex } from 'drizzle-orm/pg-core'
 
 import type { User as SharedUser } from '@shared/types/auth'
+import { encryptedText } from './encrypted-text'
 
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
@@ -86,7 +87,7 @@ export const ssoProvider = pgTable('sso_provider', {
   id: text('id').primaryKey(),
   issuer: text('issuer').notNull(),
   domain: text('domain').notNull(),
-  oidcConfig: text('oidc_config'),
+  oidcConfig: encryptedText('oidc_config'),
   samlConfig: text('saml_config'),
   userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
   providerId: text('provider_id').notNull(),

@@ -333,8 +333,7 @@ export const createConfigs = (httpClient: HttpClient): ToolConfig[] => [
   // These reads are `cacheable` only because Microsoft currently ships no
   // mail- or drive-mutating tool (no draft/send/move/delete/upload), so a
   // cached read can't go stale within a request. Adding such a write tool must
-  // revisit this — cf. the non-cacheable Gmail reads, which google_draft_email
-  // mutates within the same request.
+  // revisit this.
   {
     name: 'microsoft_list_messages',
     description: 'List Microsoft Outlook messages with optional filtering',

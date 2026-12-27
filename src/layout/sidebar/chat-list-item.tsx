@@ -193,7 +193,7 @@ export const ChatListItem = memo(
       isOpeningDialogRef.current = true
       onMoveToProject(thread.id, thread.projectId ?? null)
     }
-    const startExport = () => onExport(thread.id)
+    const startExport = () => onExport({ id: thread.id, title: thread.title })
     const startDelete = () => {
       isOpeningDialogRef.current = true
       threadIdRef.current = thread.id
@@ -329,10 +329,11 @@ export const ChatListItem = memo(
                   onClick={() => onChatClick(thread.id, thread.miniAppId)}
                   isActive={isActive}
                   className={cn(
-                    'cursor-pointer flex items-center gap-2 pr-9 group-hover/item:bg-sidebar-accent group-hover/item:text-sidebar-accent-foreground',
+                    // The title reserves room for the `⋯` button only while it is visible.
+                    'cursor-pointer flex items-center gap-2 group-hover/item:pr-9 group-focus-within/item:pr-9 group-hover/item:bg-sidebar-accent group-hover/item:text-sidebar-accent-foreground',
                     // Radix puts data-state on the triggers, not this button, so
                     // the open-state highlight is driven by our own state.
-                    anyMenuOpen && 'bg-sidebar-accent text-sidebar-accent-foreground',
+                    anyMenuOpen && 'pr-9 bg-sidebar-accent text-sidebar-accent-foreground',
                   )}
                 >
                   <div className="flex items-center gap-2 flex-1 min-w-0">

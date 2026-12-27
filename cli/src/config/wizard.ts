@@ -6,9 +6,13 @@
 
 import { randomUUID } from 'node:crypto'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { minContextWindow } from '../../../shared/agent-core/compaction.ts'
+import { defaultContextWindow } from '../../../shared/agent-core/openai-compat-model.ts'
 import { defaultModels } from '../agent/defaults.ts'
+import { isLoopbackUrl } from '../auth/config.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
+import { parseContextWindow } from '../provider-runtime/context-window.ts'
 import type { ByokProfile, ProviderManagerIO, ProviderSnapshot } from '../provider-runtime/types.ts'
 import { listModels } from './model-listing.ts'
 import type { ModelListingResult } from './model-listing.ts'
@@ -25,7 +29,6 @@ type CompatChoice = {
   readonly kind: 'compat'
   readonly label: string
   readonly baseUrl?: string
-  readonly isLocal: boolean
 }
 
 type ProviderChoice = BuiltinChoice | CompatChoice
@@ -77,16 +80,14 @@ const providerChoices: readonly ProviderChoice[] = [
     kind: 'compat',
     label: 'Ollama (local)',
     baseUrl: 'http://localhost:11434/v1',
-    isLocal: true,
   },
   {
     id: 'compat:lm-studio',
     kind: 'compat',
     label: 'LM Studio (local)',
     baseUrl: 'http://localhost:1234/v1',
-    isLocal: true,
   },
-  { id: 'compat:custom', kind: 'compat', label: 'Custom OpenAI-compatible endpoint', isLocal: false },
+  { id: 'compat:custom', kind: 'compat', label: 'Custom OpenAI-compatible endpoint' },
 ]
 
 /** Builds unique default-first model suggestions from live then Pi catalog ids. */
@@ -133,6 +134,14 @@ const resolveManagerChoice = async (
   return baseUrl === null ? null : { provider: 'openai-compat', baseUrl }
 }
 
+/**
+ * Whether a resolved provider is an OpenAI-compatible server on this machine, which
+ * ignores the API key. Judged from the base URL, so a custom endpoint on localhost
+ * counts the same as the Ollama and LM Studio presets.
+ */
+const isLocalEndpoint = (resolved: ResolvedProvider): boolean =>
+  resolved.provider === 'openai-compat' && isLoopbackUrl(resolved.baseUrl)
+
 /** Reads one model from live/catalog choices, falling back to a required free-form ID. */
 const chooseManagerModel = async (
   io: ProviderManagerIO,
@@ -172,11 +181,31 @@ const fireworksModelApi = async (
   return null
 }
 
+/**
+ * Asks for an OpenAI-compatible model's context window, which the endpoint does
+ * not report. Blank keeps `current`, or the shared 128K default when unset.
+ *
+ * @returns the chosen window (`undefined` for the default), or `null` when cancelled
+ */
+const readContextWindow = async (
+  io: ProviderManagerIO,
+  current: number | undefined,
+): Promise<{ readonly contextWindow: number | undefined } | null> => {
+  const shown = String(current ?? defaultContextWindow)
+  while (true) {
+    const answer = await io.readText(`Context window in tokens [${shown}]: `)
+    if (answer === null) return null
+    if (answer.trim() === '') return { contextWindow: current }
+    const contextWindow = parseContextWindow(answer)
+    if (contextWindow !== null) return { contextWindow }
+    io.write(`Enter a whole number of tokens, at least ${minContextWindow}, such as 32768.\n`)
+  }
+}
+
 /** Lists models with one credential correction after an explicit 401/403. */
 const listManagerModels = async (
   io: ProviderManagerIO,
   options: {
-    readonly choice: ProviderChoice
     readonly resolved: ResolvedProvider
     readonly initialApiKey: string
     readonly list: typeof listModels
@@ -200,7 +229,7 @@ const listManagerModels = async (
   }
 
   io.write(`Provider rejected this API key (${first.status}) — check it.\n`)
-  const isLocal = options.choice.kind === 'compat' && options.choice.isLocal
+  const isLocal = isLocalEndpoint(options.resolved)
   const retriedApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'API key: ', isLocal)
   if (retriedApiKey === null) return null
   const second = await listForKey(retriedApiKey)
@@ -227,6 +256,7 @@ const assembleProfile = (options: {
   readonly apiKey: string
   readonly listing: ModelListingResult
   readonly modelApi?: 'anthropic-messages' | 'openai-completions'
+  readonly contextWindow?: number
 }): CollectedByokProfile => {
   const base = {
     id: options.id,
@@ -236,7 +266,16 @@ const assembleProfile = (options: {
     credentialStatus: statusOf(options.listing),
   }
   if (options.resolved.provider === 'openai-compat') {
-    return { profile: { ...base, provider: 'openai-compat', baseUrl: options.resolved.baseUrl }, apiKey: options.apiKey }
+    const { contextWindow } = options
+    return {
+      profile: {
+        ...base,
+        provider: 'openai-compat',
+        baseUrl: options.resolved.baseUrl,
+        ...(contextWindow !== undefined && { contextWindow }),
+      },
+      apiKey: options.apiKey,
+    }
   }
   if (options.resolved.provider === 'fireworks') {
     return { profile: { ...base, provider: 'fireworks', modelApi: options.modelApi }, apiKey: options.apiKey }
@@ -264,13 +303,12 @@ export const collectByokProfile = async (
   const label = enteredLabel.trim() || defaultLabel
   const resolved = await resolveManagerChoice(io, choice)
   if (resolved === null) return null
-  const isLocal = choice.kind === 'compat' && choice.isLocal
+  const isLocal = isLocalEndpoint(resolved)
   const initialApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'API key: ', isLocal)
   if (initialApiKey === null) return null
   const listed = await listManagerModels(
     io,
     {
-      choice,
       resolved,
       initialApiKey,
       list: dependencies.list ?? listModels,
@@ -282,6 +320,8 @@ export const collectByokProfile = async (
   if (model === null) return null
   const modelApi = resolved.provider === 'fireworks' ? await fireworksModelApi(io, model) : undefined
   if (modelApi === null) return null
+  const window = resolved.provider === 'openai-compat' ? await readContextWindow(io, undefined) : undefined
+  if (window === null) return null
 
   return assembleProfile({
     id: `byok-${randomUUID()}`,
@@ -291,7 +331,40 @@ export const collectByokProfile = async (
     apiKey: listed.apiKey,
     listing: listed.listing,
     modelApi,
+    contextWindow: window?.contextWindow,
   })
+}
+
+/**
+ * Asks where a repaired OpenAI-compatible profile points, offering the saved URL
+ * as the default.
+ *
+ * @returns the endpoint as a provider choice, or `null` when cancelled
+ */
+const readCompatRepairChoice = async (
+  io: ProviderManagerIO,
+  savedBaseUrl: string | undefined,
+): Promise<ProviderChoice | null> => {
+  const baseUrl =
+    savedBaseUrl === undefined
+      ? await readManagerRequiredText(io, 'Base URL: ')
+      : await readNonblank(io.readText, `Base URL [${savedBaseUrl}]: `, () => savedBaseUrl)
+  if (baseUrl === null) return null
+  return {
+    id: 'compat:custom',
+    kind: 'compat',
+    label: 'Custom OpenAI-compatible endpoint',
+    baseUrl,
+  }
+}
+
+/** The menu choice that repairs a built-in provider's profile. */
+const builtinRepairChoice = (provider: string): BuiltinChoice => {
+  const choice = providerChoices.find(
+    (candidate): candidate is BuiltinChoice => candidate.kind === 'builtin' && candidate.provider === provider,
+  )
+  if (choice === undefined) throw new Error(`Unsupported BYOK provider "${provider}".`)
+  return choice
 }
 
 /** Collects replacement credentials for one snapshot row without reading its old secret. */
@@ -305,27 +378,21 @@ export const collectByokRepair = async (
     throw new Error(`Unsupported BYOK provider "${selected.provider}".`)
   }
 
-  const initialApiKey = await readManagerSecret(io, 'Replacement API key: ', false)
-  if (initialApiKey === null) return null
   const choice =
     selected.provider === 'openai-compat'
-      ? ({
-          id: 'compat:custom',
-          kind: 'compat',
-          label: 'Custom OpenAI-compatible endpoint',
-          isLocal: false,
-        } as const)
-      : providerChoices.find(
-          (candidate): candidate is BuiltinChoice =>
-            candidate.kind === 'builtin' && candidate.provider === selected.provider,
-        )
-  if (choice === undefined) throw new Error(`Unsupported BYOK provider "${selected.provider}".`)
+      ? await readCompatRepairChoice(io, selected.baseUrl)
+      : builtinRepairChoice(selected.provider)
+  if (choice === null) return null
   const resolved = await resolveManagerChoice(io, choice)
   if (resolved === null) return null
+  // A local server ignores the key, so a blank answer keeps the 'local'
+  // placeholder there. A remote endpoint needs a new key: repair never reuses one.
+  const isLocal = isLocalEndpoint(resolved)
+  const initialApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'Replacement API key: ', isLocal)
+  if (initialApiKey === null) return null
   const listed = await listManagerModels(
     io,
     {
-      choice,
       resolved,
       initialApiKey,
       list: dependencies.list ?? listModels,
@@ -338,6 +405,11 @@ export const collectByokRepair = async (
       ? (selected.modelApi ?? (await fireworksModelApi(io, selected.defaultModel)))
       : undefined
   if (modelApi === null) return null
+  const window =
+    resolved.provider === 'openai-compat'
+      ? await readContextWindow(io, selected.contextWindow)
+      : undefined
+  if (window === null) return null
 
   return assembleProfile({
     id: selected.id,
@@ -347,5 +419,6 @@ export const collectByokRepair = async (
     apiKey: listed.apiKey,
     listing: listed.listing,
     modelApi,
+    contextWindow: window?.contextWindow,
   })
 }

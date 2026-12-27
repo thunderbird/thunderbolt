@@ -4,30 +4,53 @@
 
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { modelsTable } from '@/db/tables'
-import {
-  defaultModelGlm53,
-  defaultModelDeepSeekV41Flash,
-  defaultModelOpus55,
-  hashModel,
-  type SharedModel,
-} from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { eq } from 'drizzle-orm'
+
+type LineageTarget = Pick<SharedModel, 'id' | 'model' | 'name' | 'contextWindow' | 'vendor' | 'description'>
+
+const opusTarget: LineageTarget = {
+  id: '019af08a-c27b-7074-8aac-95315d1ef3fd',
+  name: 'Opus 5.5',
+  model: 'opus-5-5',
+  contextWindow: 1_000_000,
+  vendor: 'anthropic',
+  description: 'Top-tier Anthropic reasoning',
+}
+
+const glmTarget: LineageTarget = {
+  id: '019e7580-2b0e-719c-a43f-d2b56e7f31b4',
+  name: 'GLM 5.3',
+  model: 'glm-5-3',
+  contextWindow: 131072,
+  vendor: 'zhipu',
+  description: 'Confidential chat via Thunderbolt',
+}
+
+const deepSeekFlashTarget: LineageTarget = {
+  id: '01a06dd7-67ee-75be-b957-2b746271c49d',
+  name: 'DeepSeek V4.1 Flash',
+  model: 'deepseek-v4-1-flash',
+  contextWindow: 1_048_576,
+  vendor: 'deepseek',
+  description: 'Fast, low-cost confidential chat with image support',
+}
 
 // Reused ids must move past legacy slugs even when user edits block normal
 // reconciliation. Enumerate shipped slugs/names to preserve custom identities.
 const modelLineages = [
   {
-    target: defaultModelOpus55,
+    target: opusTarget,
     legacySlugs: ['sonnet-4.5', 'opus-4.8', 'opus-5'],
     legacyNames: ['sonnet-4.5', 'Sonnet 4.5', 'Opus 4.8', 'Opus 5'],
   },
   {
-    target: defaultModelGlm53,
+    target: glmTarget,
     legacySlugs: ['glm-5-1', 'glm-5-2'],
     legacyNames: ['GLM 5.1', 'GLM 5.2'],
   },
   {
-    target: defaultModelDeepSeekV41Flash,
+    target: deepSeekFlashTarget,
     legacySlugs: ['deepseek-v4-flash', 'glm-5-3-flash'],
     legacyNames: ['DeepSeek V4 Flash', 'GLM 5.3 Flash'],
   },

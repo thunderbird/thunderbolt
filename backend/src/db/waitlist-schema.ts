@@ -9,7 +9,7 @@ export const waitlist = pgTable(
   {
     id: text('id').primaryKey(),
     email: text('email').notNull().unique(),
-    status: text('status', { enum: ['pending', 'approved'] })
+    status: text('status', { enum: ['pending', 'approved', 'removed'] })
       .notNull()
       .default('pending'),
     batchId: text('batch_id'),

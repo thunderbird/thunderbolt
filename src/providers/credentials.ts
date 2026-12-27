@@ -5,7 +5,7 @@
 import { and, eq, exists, isNull, sql } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { providerConnectionsTable as connections, providerConnectionSecretsTable as secrets } from '@/db/tables'
-import type { ProviderCredentials } from './types'
+import type { ProviderConnection, ProviderCredentials } from './types'
 
 type OAuthCredentialProvider = 'openrouter' | 'tinfoil' | 'otari'
 
@@ -140,3 +140,11 @@ export const writeOAuthCredentials = async (
     .where(eq(connections.id, id))
   return true
 }
+
+/**
+ * Whether a connection works on this device: enabled (synced) and holding this device's
+ * credentials (local). Disconnecting one device must not disable the connection on others,
+ * so a per-device "off" is derived from this, never written to `enabled`.
+ */
+export const isConnectionUsable = (connection: Pick<ProviderConnection, 'enabled' | 'connected'>): boolean =>
+  connection.enabled === 1 && connection.connected

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { getClock } from '@/testing-library'
 import type { CliInstallError, CliInstallResult } from '@/lib/cli-install'
-import { ThunderboltCliDetail, ThunderboltCliRow } from './thunderbolt-cli'
+import { isThunderboltCliOffered, ThunderboltCliDetail, ThunderboltCliRow } from './thunderbolt-cli'
 
 const writeTextMock = mock(() => Promise.resolve())
 Object.defineProperty(navigator, 'clipboard', {
@@ -139,5 +139,13 @@ describe('ThunderboltCliDetail', () => {
 
     expect(screen.getByText('Checksum mismatch. Install aborted.')).toBeInTheDocument()
     expect(screen.queryByText(/build it from source/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('isThunderboltCliOffered', () => {
+  it('offers the CLI on the web and on a Tauri build with a published binary only', () => {
+    expect(isThunderboltCliOffered({ isTauriEnv: false })).toBe(true)
+    expect(isThunderboltCliOffered({ isTauriEnv: true, platform: 'macos', architecture: 'aarch64' })).toBe(true)
+    expect(isThunderboltCliOffered({ isTauriEnv: true, platform: 'ios', architecture: 'aarch64' })).toBe(false)
   })
 })

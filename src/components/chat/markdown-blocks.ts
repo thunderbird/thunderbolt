@@ -10,7 +10,9 @@ import { unified } from 'unified'
 // the top-level block boundaries we split on match how each block will render.
 // Reusing this single parser also keeps only ONE markdown tokenizer in the entry
 // bundle (react-markdown already ships remark) instead of a second one.
-const markdownParser = unified().use(remarkParse).use(remarkGfm)
+// `singleTilde: false` matches the renderers; strikethrough is inline, so it
+// can't move block boundaries.
+const markdownParser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false })
 
 // Models often emit LaTeX's native delimiters — `\[…\]` for display, `\(…\)`
 // for inline — instead of the `$$…$$` / `$…$` that remark-math understands.

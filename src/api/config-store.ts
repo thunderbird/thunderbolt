@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { ImageSupport, SharedModel } from '@shared/defaults/models'
+import type { ConfigModels } from '@shared/models'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { usesLocalProviders } from '@/lib/provider-mode'
@@ -11,6 +11,7 @@ export type AppConfig = {
   /** Public authentication capabilities for servers selected at runtime. */
   authMode?: 'consumer' | 'oidc' | 'saml'
   authAllowAnonymous?: boolean
+  openSignupEnabled?: boolean
   captchaProvider?: 'none' | 'altcha'
   /**
    * Whether the deployment escrows every AK to an operator-held key (THU-804).
@@ -41,19 +42,19 @@ export type AppConfig = {
   passkeyEnabled?: boolean
   /** The WebAuthn RP ID passkeys are registered under. Absent = the page's hostname. */
   passkeyRpId?: string
+  /** The admin server's API base (`…/v1`), where the admin screens send their requests. Null or
+   *  absent = this deployment runs no admin server. */
+  adminApiUrl?: string | null
   /** Minimum semver string the server allows. Clients below this are hard-blocked
    *  until they upgrade. Absent/empty = no enforcement. */
   minAppVersion?: string
-  /** Server-shipped default sets, versioned so the client can pick between
-   *  server and bundled by whichever declares the higher version. See
-   *  "Reconciled defaults and version bumps" in AGENTS.md. */
+  /** Server-shipped default sets, versioned so a device applies only a newer one.
+   *  The models are every model the caller may use. See "Reconciled defaults and
+   *  version bumps" in AGENTS.md. */
   defaults?: {
-    models?: {
-      version: number
-      defaultModelId: string
-      data: SharedModel[]
+    models?: Omit<ConfigModels, 'imageSupport'> & {
       /** Absent from backends that predate it. */
-      imageSupport?: Record<string, ImageSupport>
+      imageSupport?: ConfigModels['imageSupport']
     }
   }
 }

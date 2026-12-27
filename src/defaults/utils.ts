@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { hashPrompt } from './automations'
-import { hashModel } from '@shared/defaults/models'
+import { hashModel } from '@shared/models'
 import { defaultSettings, hashSetting, shipsWithoutValue } from './settings'
 import type { Model, Prompt, Setting } from '@/types'
 

@@ -7,14 +7,14 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { SkillDetail } from './skill-detail'
 
-const renderDetail = (officeManual: Promise<string>) =>
+const renderDetail = (manual: Promise<string>) =>
   render(
     <SkillDetail
       name="Excel workbooks"
       description="Load before using run_office_script"
       instruction="The row's stub"
-      officeManual={officeManual}
-      readOnly
+      manual={manual}
+      readOnly="built-in"
       onEdit={mock()}
       onDelete={mock()}
       onClose={mock()}

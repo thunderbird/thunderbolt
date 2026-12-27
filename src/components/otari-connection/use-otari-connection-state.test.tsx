@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { updateSettings } from '@/dal/settings'
 import { StrictMode } from 'react'
 import { msg } from '@lingui/core/macro'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
@@ -40,7 +39,6 @@ describe('Otari connection', () => {
   beforeEach(async () => {
     await resetTestDatabase()
     spyOn(otariAuth, 'revokeOtariToken').mockResolvedValue()
-    await updateSettings(getDb(), { experimental_feature_otari: true })
     rejectNestedTransactions(getDb())
     useLocalSettingsStore.setState({ cloudUrl: '', localMode: true, serverHasAuthenticated: false, syncEnabled: false })
     spyOn(http, 'get').mockImplementation((url) =>
@@ -69,7 +67,7 @@ describe('Otari connection', () => {
       'Otari',
       'Other provider',
     ])
-    expect(screen.getByText('Sign in to connect Otari.')).toBeInTheDocument()
+    expect(screen.queryByText('Sign in to connect Otari.')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect Otari' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Otari' }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))

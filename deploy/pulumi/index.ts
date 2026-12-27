@@ -31,6 +31,16 @@ const cliDeviceRegistrationEnabled = config.getBoolean('cliDeviceRegistrationEna
 const confidentialApiKeysEnabled = config.getBoolean('confidentialApiKeysEnabled') ?? false
 const forkPreview = config.getBoolean('forkPreview') ?? false
 const branding = config.get('branding') ?? ''
+
+/**
+ * The at-rest secrets key: base64 of 32 random bytes. Override with `pulumi config set --secret
+ * secretsEncryptionKey`; otherwise one is generated per stack and kept in Pulumi state. There is no
+ * shared default, because anyone holding the key can read every stored secret.
+ */
+const secretsEncryptionKey = (prefix: string): pulumi.Output<string> =>
+  config.getSecret('secretsEncryptionKey') ??
+  new random.RandomBytes(`${prefix}-secrets-encryption-key`, { length: 32 }).base64
+
 const email = {
   from: config.get('emailFrom'),
   resendApiKey: config.getSecret('resendApiKey'),
@@ -129,6 +139,8 @@ if (isSharedStack) {
     config.getSecret('betterAuthSecret') ??
     new random.RandomPassword(`${name}-better-auth-secret`, { length: 64, special: false }).result
 
+  const secretsEncryptionKeyInput = secretsEncryptionKey(name)
+
   const perPrOutputs = createPerPrStack({
     stackName,
     name,
@@ -140,11 +152,13 @@ if (isSharedStack) {
       app: config.require('appHostname'),
       api: config.require('apiHostname'),
       powersync: config.require('powersyncHostname'),
+      admin: config.require('adminHostname'),
     },
     cloudflareZoneId: cloudflareZoneIdInput,
     cloudflareApiToken: cloudflareApiTokenInput,
     shared: sharedOutputs,
     betterAuthSecret: betterAuthSecretInput,
+    secretsEncryptionKey: secretsEncryptionKeyInput,
     thunderboltInferenceUrl: config.get('thunderboltInferenceUrl'),
     tinfoilEnclaveUrl: config.get('tinfoilEnclaveUrl'),
     minAppVersion,
@@ -257,6 +271,7 @@ if (isSharedStack) {
     betterAuthSecret:
       config.getSecret('betterAuthSecret') ??
       previewSecret('better-auth-secret', 'enterprise-thunderbolt-better-auth-default-secret', 64),
+    secretsEncryptionKey: secretsEncryptionKey(name),
     powersyncDbPassword:
       config.getSecret('powersyncDbPassword') ?? previewSecret('powersync-db-password', 'myhighlyrandompassword'),
     // AI provider keys — empty default so enterprise stacks don't need them set.
@@ -272,11 +287,22 @@ if (isSharedStack) {
   // Tinfoil confidential-inference enclave URL (not a secret; set per-stack)
   const tinfoilEnclaveUrl = config.get('tinfoilEnclaveUrl') ?? ''
 
-  // Shared: VPC (both platforms need this)
-  const { vpc, publicSubnets, privateSubnets, albSg, servicesSg } = createVpc(name, behindCloudflareProxy)
+  // The admin server is private. `adminApiUrl` is the address admins' browsers use, and
+  // `adminTrustedProxy` describes whatever proxy fronts it, which is not the API's.
+  // On Fargate only `adminAllowedCidrs` (a VPN or peered network) reach the admin port,
+  // and none do by default; on EKS it is a ClusterIP Service and the list means nothing.
+  const adminAllowedCidrs = config.getObject<string[]>('adminAllowedCidrs')
+  const admin = { apiUrl: config.get('adminApiUrl') ?? '', trustedProxy: config.get('adminTrustedProxy') ?? '' }
 
   if (platform === 'k8s') {
     // ---------- Kubernetes (EKS) ----------
+    if (adminAllowedCidrs !== undefined) {
+      throw new Error(
+        'adminAllowedCidrs applies to Fargate only: on EKS the admin server is a ClusterIP Service, ' +
+          'so reach it over the cluster network (see docs/self-hosting/kubernetes.md#admin-server)',
+      )
+    }
+    const { vpc, publicSubnets, privateSubnets } = createVpc(name, behindCloudflareProxy)
     const appUrl = config.get('appUrl') || 'http://localhost'
     const { cluster } = createEksCluster({
       name,
@@ -288,7 +314,9 @@ if (isSharedStack) {
       privateSubnetIds: privateSubnets.map((s) => s.id),
       ghcrToken: config.getSecret('ghcrToken'),
       betterAuthSecretBase64: secrets.betterAuthSecret.apply((s) => Buffer.from(s).toString('base64')),
+      secretsEncryptionKeyBase64: secrets.secretsEncryptionKey.apply((s) => Buffer.from(s).toString('base64')),
       branding,
+      admin,
     })
 
     module.exports = {
@@ -302,6 +330,11 @@ if (isSharedStack) {
     }
   } else {
     // ---------- Fargate (ECS) ----------
+    const { vpc, publicSubnets, privateSubnets, albSg, servicesSg, adminSg } = createVpc(
+      name,
+      behindCloudflareProxy,
+      adminAllowedCidrs ?? [],
+    )
     const storage = createStorage(
       name,
       vpc.id,
@@ -374,6 +407,7 @@ if (isSharedStack) {
       branding,
       email,
       behindCloudflareProxy,
+      admin: { sgId: adminSg.id, ...admin },
       albListener: listener,
       targetGroups: {
         frontend: frontendTg,

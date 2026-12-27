@@ -22,8 +22,8 @@ import type { AgentsErrorResponse } from './types'
  *   case they receive only descriptors flagged `anonymousSafe`
  * - Authenticated regular user → `AgentDiscoveryResponse`
  *
- * The agent list is built from {@link getRegisteredProviders}; the Haystack
- * module registers its provider into the same registry. `ENABLED_AGENTS` (comma-separated)
+ * The agent list is built from {@link getRegisteredProviders}; the hosted agent
+ * registers its provider into the same registry. `ENABLED_AGENTS` (comma-separated)
  * narrows the result. `ALLOW_CUSTOM_AGENTS` is echoed back so the UI can hide
  * "+ Add Custom Agent" per deployment.
  *

@@ -8,10 +8,11 @@ import {
   encryptionMetadataTable,
   envelopesTable,
   orgEnvelopesTable,
+  devicesTable,
   wrappedKeysTable,
 } from '@/db/schema'
 import { isMintableKeyId, type KeyId, type NonceOperation } from '@shared/e2ee-types'
-import { and, eq, gt, lte, or, sql } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, lte, or, sql } from 'drizzle-orm'
 
 // ─── Envelopes ────────────────────────────────────────────────────────
 // NOTE (v2): the `wrapped_ck` column now carries the ACCOUNT KEY (AK), not the
@@ -60,6 +61,14 @@ export const upsertEnvelope = async (
 /** Delete an envelope for a device. Scoped by userId to prevent cross-user deletion. */
 export const deleteEnvelope = async (database: QueryableDatabase, deviceId: string, userId: string) =>
   database.delete(envelopesTable).where(and(eq(envelopesTable.deviceId, deviceId), eq(envelopesTable.userId, userId)))
+
+/** Delete the envelopes of revoked devices, which no route serves: the retry for a post-commit delete that failed. */
+export const deleteEnvelopesOfRevokedDevices = async (database: QueryableDatabase) =>
+  database
+    .delete(envelopesTable)
+    .where(
+      sql`${envelopesTable.deviceId} in (select ${devicesTable.id} from ${devicesTable} where ${isNotNull(devicesTable.revokedAt)})`,
+    )
 
 // ─── Org-escrow envelopes (THU-804) ───────────────────────────────────
 

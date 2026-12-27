@@ -101,6 +101,7 @@ describe('usePasskeyEnrollState', () => {
     const { result, onEnrolled, onBusyChange } = renderEnroll(null)
     await act(() => result.current.enroll())
     expect(register).toHaveBeenCalledTimes(existing ? 0 : 1)
+    expect(result.current.status).toBe('enrolled')
     expect(prf).toHaveBeenCalledWith(passkeyRecord.credentialID)
     expect(enroll).toHaveBeenCalledWith(expect.anything(), {
       credentialId: passkeyRecord.credentialID,

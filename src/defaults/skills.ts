@@ -2,6 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import {
+  aboutThunderboltManualLength,
+  aboutThunderboltSkillName,
+  loadAboutThunderboltManual,
+  thunderboltDocsUrl,
+  thunderboltIdentity,
+} from '@/about-thunderbolt'
 import { hashValues } from '@/lib/utils'
 import { officeSkillNames } from '@/office/constants'
 import { loadOfficeSkillBody, officeSkillLengths, type OfficeSkillFormat } from '@/office/skills'
@@ -113,6 +120,41 @@ Verify each material number and quote against its cited source, preserve qualifi
 2. **Detailed Findings** — Organized by sub-question, with inline [N] citations for sourced claims.
 3. **Conflicts & Gaps** — Explain disagreements, missing evidence and what could not be verified.
 Do not add a Sources or References section; inline citations are sufficient.`
+
+const manageSkillsInstruction = `Use this skill to add, change or remove the user's own skills. Skills are saved instructions the user can run with /name and you can load with the skill tool.
+
+## Tools
+If list_skills, get_skill, view_skill, create_skill, update_skill and delete_skill are not among your tools, this version of the app cannot edit skills for you. Tell the user to use Settings → Skills instead.
+
+- list_skills(): every skill with its name (the slug), label, description, enabled state and whether it is built in
+- get_skill(name): the saved name, label, description and instruction, plus whether it is enabled
+- view_skill(name): opens the skill for the user beside the chat, where they can read, edit or delete it themselves
+- create_skill(name, label, description, instruction)
+- update_skill(name, and any of newName, label, description, instruction). newName renames the slug in place; do not delete and recreate. Other skills that mention the old /slug are not rewritten and go stale
+- delete_skill(name)
+
+## Saving and confirming
+Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without changing anything, so fix it and call again. create_skill and update_skill save at once and open the skill beside the chat, where the user reviews it and can edit or delete it themselves. delete_skill asks the user to confirm first and deletes nothing until they do. A delete result that says the user declined, did not answer or could not be asked means the skill was kept: say so plainly and do not retry unprompted.
+
+## Results
+Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed, in a sentence or two; they can read the full text in the panel. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one.
+
+## Showing a skill
+When the user asks to see, show or open a skill, call view_skill and tell them it is open beside the chat. Do not paste its text into your reply unless they ask for that. Use get_skill for your own reading, such as before an update or delete. Edits and deletions the user makes in that panel are their own, and you are not told about them, so call get_skill before relying on the skill again.
+
+## Writing a good skill
+- name is the slug the user types, and the name you pass to every skill tool: lowercase letters, digits and hyphens, at most 64 characters, no leading, trailing or doubled hyphen, unique in their library.
+- label is the display name, for example "Weekly Report".
+- description says when to use the skill. It is the only text you see before loading, so make it specific: "Use this skill when the user asks for ...".
+- instruction says what to do once loaded. Write it as direct steps for a future assistant that has not seen this conversation. Skills can mention each other as /other-skill.
+
+## Rules
+- Only act when the user asks to save, change or delete a skill, or agrees to your offer. Never edit skills as a side effect of other work.
+- Before updating or deleting, call get_skill so a change builds on the saved label, description and instruction. The skill tool returns only the instruction, and the skill list in your prompt can be out of date. Pass only the fields that change.
+- Built-in skills (weather, map, link-preview, ask, connect-integration, manage-skills and the office skills) cannot be edited or deleted.
+- Deleting removes the skill on every synced device. If the result lists other skills that mention it, tell the user.
+- Make only the change the user asked for. Start from the text get_skill returned and keep everything else word for word: if they asked for one new section, send the whole existing instruction with just that section added; if they asked to fix one sentence, change only that sentence. Never reword, reorder, tighten or "improve" parts they did not mention, and leave fields they did not mention out of update_skill.
+- Draft from what the user said. Ask only when something essential is missing, such as what the skill should do.`
 
 /**
  * Default skills seeded for new users on first sign-in. UUIDs are stable so
@@ -251,7 +293,7 @@ export const defaultSkillMap: Skill = {
 /**
  * The whole `instruction` of an Office row. Builds older than the Office tool get these rows through sync but have no
  * `run_office_script`, so the row says only what is true there, also for an external agent that can write the file
- * with its own tools. A build with the tool serves its own manual through {@link officeSkillManual}, so the text always
+ * with its own tools. A build with the tool serves its own manual through {@link skillManual}, so the text always
  * matches the sandbox it runs in.
  */
 const officeSkillStub =
@@ -299,6 +341,41 @@ export const defaultSkillOfficePptx: Skill = {
   userId: null,
 }
 
+/**
+ * The whole `instruction` of the About Thunderbolt row. This build serves `docs/faq.md` in its place through
+ * {@link skillManual}, so editing the FAQ needs no `defaultSkillsVersion` bump. The row's own text is what reaches an
+ * external agent and an older build, so it carries the facts that never change and where to read the rest.
+ */
+const aboutThunderboltStub = `${thunderboltIdentity} Answer questions about it from its documentation, starting with the FAQ at ${thunderboltDocsUrl}/faq: read the page if you can, and say you cannot check if you cannot. Never answer product details from memory.`
+
+export const defaultSkillAboutThunderbolt: Skill = {
+  id: '01996330-0000-7000-8000-000000000013',
+  name: aboutThunderboltSkillName,
+  label: 'About Thunderbolt',
+  description:
+    'Load before answering a question about Thunderbolt itself: what it is, who makes it, features, cost, privacy and encryption, models, platforms or self-hosting.',
+  instruction: aboutThunderboltStub,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
+export const defaultSkillManageSkills: Skill = {
+  id: '01996330-0000-7000-8000-000000000014',
+  name: 'manage-skills',
+  label: 'Manage Skills',
+  description:
+    'Use this skill when the user asks to see, create, save, edit, or delete a skill, or to turn a workflow they just described into a reusable /command.',
+  instruction: manageSkillsInstruction,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
 const widgetSkillIds = new Set([
   defaultSkillWeather.id,
   defaultSkillLinkPreview.id,
@@ -307,67 +384,132 @@ const widgetSkillIds = new Set([
   defaultSkillMap.id,
 ])
 
-/** The Office format whose manual this build serves for each Office row, by stable id. Changing a manual needs no
- *  `defaultSkillsVersion` bump. */
-const officeSkillFormats = new Map<string, OfficeSkillFormat>([
-  [defaultSkillOfficeDocx.id, 'docx'],
-  [defaultSkillOfficeXlsx.id, 'xlsx'],
-  [defaultSkillOfficePptx.id, 'pptx'],
+const officeSkillIds = new Set([defaultSkillOfficeDocx.id, defaultSkillOfficeXlsx.id, defaultSkillOfficePptx.id])
+
+/** A manual this build serves in place of a row's stubbed `instruction`, and its length known without loading it. */
+type ShippedManual = { readonly load: () => Promise<string>; readonly length: number }
+
+const officeManual = (format: OfficeSkillFormat): ShippedManual => ({
+  load: () => loadOfficeSkillBody(format),
+  length: officeSkillLengths[format],
+})
+
+/**
+ * The manuals this build serves, by stable row id. Changing one needs no `defaultSkillsVersion` bump. A row with a
+ * manual owns its name (see {@link selectOfferedSkillRows}) and is a contract the user may only toggle.
+ */
+const shippedManuals = new Map<string, ShippedManual>([
+  [defaultSkillOfficeDocx.id, officeManual('docx')],
+  [defaultSkillOfficeXlsx.id, officeManual('xlsx')],
+  [defaultSkillOfficePptx.id, officeManual('pptx')],
+  [defaultSkillAboutThunderbolt.id, { load: loadAboutThunderboltManual, length: aboutThunderboltManualLength }],
 ])
 
 /** Whether a skill id belongs to a model-facing widget rendering contract. */
 export const isWidgetSkillId = (id: string): boolean => widgetSkillIds.has(id)
 
 /** Whether a skill id is an Office format skill, which only a request with `run_office_script` may offer. */
-export const isOfficeSkillId = (id: string): boolean => officeSkillFormats.has(id)
+export const isOfficeSkillId = (id: string): boolean => officeSkillIds.has(id)
 
 /**
- * An Office row's manual from this build, which the row only stubs, or undefined for any other row. It loads from its
- * own chunk on first use, so it stays out of the entry bundle and out of every request that does not use it. The
- * promise is the same on every call, which React's `use()` can read.
+ * The manual this build serves in place of a row's stubbed `instruction` (an Office row's, or the About Thunderbolt
+ * FAQ), or undefined for any other row. Each loads from its own chunk on first use, so it stays out of the entry
+ * bundle and out of every request that does not use it. The promise is the same on every call, which React's `use()`
+ * can read.
  */
-export const officeSkillManual = (id: string): Promise<string> | undefined => {
-  const format = officeSkillFormats.get(id)
-  return format ? loadOfficeSkillBody(format) : undefined
-}
+export const skillManual = (id: string): Promise<string> | undefined => shippedManuals.get(id)?.load()
 
 /**
- * The instructions a skill gives the model and the user on this build: an Office row's manual, and any other row's
- * own `instruction`.
+ * The instructions a skill gives the model and the user on this build: its {@link skillManual} when it has one, and
+ * otherwise the row's own `instruction`.
  */
 export const skillInstruction = async (skill: Pick<Skill, 'id' | 'instruction'>): Promise<string> =>
-  officeSkillManual(skill.id) ?? skill.instruction
+  skillManual(skill.id) ?? skill.instruction
 
-/** The length of {@link skillInstruction}'s text, known without loading an Office manual. */
-export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>): number => {
-  const format = officeSkillFormats.get(skill.id)
-  return format ? officeSkillLengths[format] : skill.instruction.length
+/** The length of {@link skillInstruction}'s text, known without loading a manual (the FAQ's only roughly). */
+export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>): number =>
+  shippedManuals.get(skill.id)?.length ?? skill.instruction.length
+
+/** Every built-in skill id starts with this reserved prefix; user rows get a fresh uuidv7. */
+export const builtInSkillIdPrefix = '01996330-0000-7000-8000-'
+
+/**
+ * Whether a row is a built-in this build does not ship: it carries a reserved built-in id that is not in
+ * `defaultSkills`. A newer build or device inserted it, and sync carried it here. It is only ever filtered out, never
+ * edited or deleted, so the newer device keeps it. The id marks a built-in, not `defaultHash`: an id is fixed when the
+ * row is created, whereas the hash is cleared the moment a user edits a row.
+ */
+export const isUnshippedBuiltInSkillRow = ({ id }: Pick<Skill, 'id'>): boolean =>
+  id.startsWith(builtInSkillIdPrefix) && !defaultSkills.some((skill) => skill.id === id)
+
+/**
+ * {@link isUnshippedBuiltInSkillRow} as a SQL predicate over an `id` column, for a query that filters before its
+ * `LIMIT`. Every operand is a constant of this build, never user input.
+ */
+export const unshippedBuiltInSkillSql = (): string =>
+  `(substr(id, 1, ${builtInSkillIdPrefix.length}) = '${builtInSkillIdPrefix}' AND id NOT IN (${defaultSkills.map(({ id }) => `'${id}'`).join(', ')}))`
+
+/**
+ * The skill rows a deployment shows anywhere, Settings included: every row this build can run, less About Thunderbolt
+ * on a rebranded deployment, where Thunderbolt's FAQ does not describe the operator's product. Built-ins this build
+ * does not ship are dropped here, so every surface and the skill tools agree (see {@link isUnshippedBuiltInSkillRow}).
+ */
+export const selectListedSkillRows = <T extends Pick<Skill, 'id'>>(
+  skills: readonly T[],
+  keepsThunderboltName: boolean,
+): readonly T[] =>
+  skills.filter(
+    (skill) =>
+      !isUnshippedBuiltInSkillRow(skill) && (keepsThunderboltName || skill.id !== defaultSkillAboutThunderbolt.id),
+  )
+
+/** Keep `owns` rows, and drop every other row that shares a name with one of them. */
+const withNamesOwnedBy = <T extends Pick<Skill, 'id' | 'name'>>(
+  skills: readonly T[],
+  owns: (id: string) => boolean,
+) => {
+  const ownedNames = new Set(skills.filter(({ id }) => owns(id)).map(({ name }) => name))
+  return skills.filter(({ id, name }) => owns(id) || !ownedNames.has(name))
 }
 
 /**
  * The skill rows one surface may offer, whole and disabled ones included. The Office skills teach the built-in
  * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
- * `skill` tool; a user row sharing an Office name keeps it then. Opted in, an Office row, even a disabled one, owns
- * its name and drops every other row that has it. Names are not unique in the table: a row created on a build
- * without the Office skills, or a reconcile insert, skips the DAL's name check, and name lookups take the first or
- * last match.
+ * `skill` tool; a user row sharing an Office name keeps it then. Every offered row with a shipped manual, even a
+ * disabled one, owns its name and drops every other row that has it, so a user's own `about-thunderbolt` is never
+ * read as product docs. The `manage-skills` guide always owns its name too, so a user's own row of that name can never
+ * stand in for the agent's rules. A rebranded deployment (`offersAboutThunderbolt` false) drops the About Thunderbolt
+ * row before that, so it neither speaks for the operator's product nor holds its name. Names are not unique in the
+ * table: a row created on a build without these skills, or a reconcile insert, skips the DAL's name check, and name
+ * lookups take the first or last match.
  */
 export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
   skills: readonly T[],
   offersOfficeSkills = false,
-): T[] => {
-  if (!offersOfficeSkills) {
-    return skills.filter(({ id }) => !isOfficeSkillId(id))
-  }
-  const officeNames = new Set(skills.filter(({ id }) => isOfficeSkillId(id)).map(({ name }) => name))
-  return skills.filter(({ id, name }) => isOfficeSkillId(id) || !officeNames.has(name))
-}
+  offersAboutThunderbolt = true,
+): T[] =>
+  withNamesOwnedBy(
+    selectListedSkillRows(skills, offersAboutThunderbolt).filter(
+      ({ id }) => offersOfficeSkills || !isOfficeSkillId(id),
+    ),
+    (id) => id === defaultSkillManageSkills.id || shippedManuals.has(id),
+  )
 
 /**
- * Whether a skill id is a shipped, read-only contract: a widget rendering contract or an Office format skill. Its
- * content is locked and reconciled; the user may only toggle it.
+ * The library as the agent's skill tools see it: every built-in owns its name, so a user row sharing one (left by a
+ * reconcile insert, which skips the DAL's name check) is hidden from the tools rather than edited or shown in its
+ * place. Settings still lists it.
  */
-export const isContractSkillId = (id: string): boolean => isWidgetSkillId(id) || isOfficeSkillId(id)
+export const selectAgentManagedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(skills: readonly T[]): T[] =>
+  withNamesOwnedBy(skills, isContractSkillId)
+
+/**
+ * Whether a skill id is a shipped, read-only contract: a widget rendering contract, a row with a shipped manual (the
+ * Office format skills and About Thunderbolt), or the `manage-skills` guide for the agent's skill tools. Its content
+ * is locked and reconciled; the user may only toggle it.
+ */
+export const isContractSkillId = (id: string): boolean =>
+  isWidgetSkillId(id) || shippedManuals.has(id) || id === defaultSkillManageSkills.id
 
 export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillDailyBrief,
@@ -382,6 +524,8 @@ export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillOfficeDocx,
   defaultSkillOfficeXlsx,
   defaultSkillOfficePptx,
+  defaultSkillAboutThunderbolt,
+  defaultSkillManageSkills,
 ] as const
 
 /**
@@ -395,4 +539,4 @@ export const defaultSkills: ReadonlyArray<Skill> = [
  * The paired snapshot test in `skills.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSkillsVersion = 13
+export const defaultSkillsVersion = 16

@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
       await expect(page.locator('body')).toHaveCSS(
         'background-color',
-        theme === 'light' ? 'rgb(245, 242, 238)' : 'rgb(27, 30, 31)',
+        theme === 'light' ? 'rgb(248, 246, 242)' : 'rgb(23, 26, 27)',
       )
       await expect(page.locator('h1')).toHaveCSS('font-family', /Mozilla Headline/)
       const retry = page.getByRole('button', { name: 'Try again' })

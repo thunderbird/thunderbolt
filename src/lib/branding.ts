@@ -27,7 +27,9 @@ import { syncDocumentBackground } from './document-background'
 
 type Mode = 'light' | 'dark'
 
-const cssVarFor = (token: BrandingColorToken) =>
+type SurfaceColorToken = BrandingColorToken | 'panel'
+
+const cssVarFor = (token: SurfaceColorToken) =>
   token === 'brand-gradient-start' ? '--color-brand-2' : `--color-${token}`
 
 const mix = (from: string, to: string, percent: number) => `color-mix(in oklch, ${from}, ${to} ${percent}%)`
@@ -39,14 +41,13 @@ const fg = 'var(--color-foreground)'
  * either. Blending toward the foreground darkens in light mode and lightens in
  * dark mode, so one formula serves both; cards lift toward white in light mode
  * and toward the foreground in dark mode, as the default palette does.
- * Each percentage is the mix that lands nearest the hand-tuned default token in
- * src/index.css when fed the default background/foreground pair; retune them
- * together with those defaults.
+ * Detail panels use the same mix as cards in both modes.
  */
-const derivedSurfaces = (mode: Mode): Partial<Record<BrandingColorToken, string>> => {
+const derivedSurfaces = (mode: Mode): Partial<Record<SurfaceColorToken, string>> => {
   const lifted = mode === 'light' ? mix(bg, '#fff', 45) : mix(bg, fg, 7)
   return {
     card: lifted,
+    panel: lifted,
     popover: lifted,
     sidebar: mode === 'light' ? mix(bg, '#fff', 70) : lifted,
     secondary: mix(bg, fg, 5),
@@ -162,7 +163,7 @@ const darkFieldFill = (input: string) => `color-mix(in oklab, ${input} 30%, tran
 
 const modeDeclarations = (mode: Mode, tokens: BrandingModeTokens): string[] => {
   const hasBaseColors = tokens.background !== undefined || tokens.foreground !== undefined
-  const colors: Partial<Record<BrandingColorToken, string>> = {
+  const colors: Partial<Record<SurfaceColorToken, string>> = {
     ...(hasBaseColors && derivedSurfaces(mode)),
     ...primaryTokens(tokens),
     ...brandTokens(tokens),
@@ -170,7 +171,7 @@ const modeDeclarations = (mode: Mode, tokens: BrandingModeTokens): string[] => {
     ...(mode === 'dark' && tokens.input && { input: darkFieldFill(tokens.input) }),
   }
   const colorDeclarations = Object.entries(colors).map(
-    ([token, value]) => `${cssVarFor(token as BrandingColorToken)}: ${value};`,
+    ([token, value]) => `${cssVarFor(token as SurfaceColorToken)}: ${value};`,
   )
   const mutedBrand = [
     colors.brand && `--color-brand-muted: ${desaturate(colors.brand)};`,

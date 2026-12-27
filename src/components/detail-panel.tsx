@@ -4,12 +4,12 @@
 
 import { useLingui } from '@lingui/react/macro'
 import { X } from 'lucide-react'
-import type { AnimationEvent, ReactNode } from 'react'
+import { Children, useRef, useState, type AnimationEvent, type ReactNode } from 'react'
 
 import { SlideInPanel } from '@/components/slide-in-panel'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { floatingFormFooterClass } from '@/components/ui/form-footer'
+import { floatingFormFooterClass, stickyFormFooterClass } from '@/components/ui/form-footer'
 import { panelFieldSurfaceClass } from '@/components/ui/modal-styles'
 import {
   ResponsiveModalContentComposable,
@@ -117,14 +117,16 @@ export const DetailPanel = ({
         </header>
       )}
 
-      {/* On mobile the panel frame ends at the keyboard boundary, giving this
+      {/* On desktop the sticky footer (stickyFormFooterClass) covers the bottom
+          of the scrollport, so scroll padding keeps a focused field above it.
+          On mobile the panel frame ends at the keyboard boundary, giving this
           body a genuinely smaller scrollport. Bottom padding reserves the
           absolutely positioned action row; the generated keyboard-height
           spacer provides real scroll runway even when a short form otherwise
           fits and iOS has panned its focused field awkwardly. */}
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto md:pt-4 max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
+          'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto md:pt-4 md:scroll-pb-[calc(var(--touch-height-default)+2rem)] max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
           bodyLayout === 'scroll' && "max-md:after:h-[var(--kb,0px)] max-md:after:shrink-0 max-md:after:content-['']",
           floatingFormFooterClass,
         )}
@@ -148,10 +150,34 @@ type DetailPanelSurfaceProps = {
 }
 
 /**
+ * Keeps the last non-empty children mounted while the surface closes. Callers derive `open` from
+ * whether they have a panel to show, so on close their children vanish at once and the card would
+ * go blank mid-slide. Content is dropped when the close finishes, so reopening starts fresh.
+ */
+const useRetainedChildren = (children: ReactNode, onCloseComplete?: () => void) => {
+  const hasChildren = Children.toArray(children).length > 0
+  const lastChildrenRef = useRef(children)
+  const [settledClosed, setSettledClosed] = useState(!hasChildren)
+  if (hasChildren) {
+    lastChildrenRef.current = children
+    if (settledClosed) {
+      setSettledClosed(false)
+    }
+  }
+  return {
+    content: hasChildren || settledClosed ? children : lastChildrenRef.current,
+    handleCloseComplete: () => {
+      setSettledClosed(true)
+      onCloseComplete?.()
+    },
+  }
+}
+
+/**
  * The responsive surface the detail panels render into. Desktop: an inline
  * right-side slide-in at a ~50/50 split with the list (half the viewport
  * minus half the sidebar), on one continuous surface card lifted off the
- * page by the app's soft glow shadow plus a faint border — bg-sidebar
+ * page by the app's soft glow shadow plus a faint border — bg-panel
  * (near-white in light mode) like the chat composer. The header inset above
  * and bottom padding below float the card off the window edges by the same
  * 48px; callers leave the outer
@@ -167,6 +193,7 @@ export const DetailPanelSurface = ({
   children,
 }: DetailPanelSurfaceProps) => {
   const { isMobile } = useIsMobile()
+  const { content, handleCloseComplete } = useRetainedChildren(children, onCloseComplete)
 
   if (!isMobile) {
     return (
@@ -175,7 +202,7 @@ export const DetailPanelSurface = ({
       // a slightly stronger black ink at the same blur radius.
       <SlideInPanel
         open={open}
-        onCloseComplete={onCloseComplete}
+        onCloseComplete={handleCloseComplete}
         // Capped at its create-item-layout container (100cqw) so a panel
         // overlaying a chat column narrowed by the content-view aside fits that
         // column instead of being clipped. The 540px maximum plus a 360px
@@ -187,11 +214,12 @@ export const DetailPanelSurface = ({
         <div className={cn('h-full pb-12', topInset && 'pt-12')}>
           <div
             className={cn(
-              'h-full overflow-hidden rounded-l-2xl border border-r-0 border-border/60 bg-sidebar',
+              'h-full overflow-hidden rounded-l-2xl border border-r-0 border-border/60 bg-panel',
               panelFieldSurfaceClass,
+              stickyFormFooterClass,
             )}
           >
-            {children}
+            {content}
           </div>
         </div>
       </SlideInPanel>
@@ -204,11 +232,11 @@ export const DetailPanelSurface = ({
         flush
         onAnimationEnd={(event: AnimationEvent<HTMLDivElement>) => {
           if (!open && event.target === event.currentTarget) {
-            onCloseComplete?.()
+            handleCloseComplete()
           }
         }}
       >
-        {children}
+        {content}
       </ResponsiveModalContentComposable>
     </Dialog>
   )

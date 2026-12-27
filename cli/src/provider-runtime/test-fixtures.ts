@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createModels, type Api, type AssistantMessage, type Model } from '@earendil-works/pi-ai'
-import { defaultModelOpus55, type SharedModel } from '../../../shared/defaults/models.ts'
+import { defaultModelOpus55 } from '../../../shared/defaults/models.ts'
+import { type SharedModel } from '../../../shared/models.ts'
 import { bundledManagedCatalog } from './catalog.ts'
 import { createProviderStageContext } from './provider-stage.ts'
 import { createProviderRuntime, type ProviderRuntimeDependencies } from './runtime.ts'
@@ -18,6 +19,7 @@ export const futureDirectModel: SharedModel = {
   model: 'future-direct-fixture',
   name: 'Future Direct Fixture',
   description: 'Test-only future direct managed model',
+  vendor: null,
 }
 
 export const futureDirectCatalog: ManagedCatalog = {

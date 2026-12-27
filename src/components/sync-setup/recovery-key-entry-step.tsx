@@ -8,11 +8,13 @@ import { type KeyboardEvent } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Loader2, ShieldAlert } from 'lucide-react'
+import { WizardStep } from '@/components/ui/wizard-step'
 
 type RecoveryKeyEntryStepProps = {
   value: string
   error: string | null
   onChange: (value: string) => void
+  onBack: () => void
   onSubmit: () => void
   isLoading?: boolean
   /** The account's phrase predates the continuity seal: say so before the user recovers. */
@@ -24,6 +26,7 @@ export const RecoveryKeyEntryStep = ({
   error,
   onChange,
   onSubmit,
+  onBack,
   isLoading,
   legacyPhraseWarning,
 }: RecoveryKeyEntryStepProps) => {
@@ -37,17 +40,25 @@ export const RecoveryKeyEntryStep = ({
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0
 
   return (
-    <div className="w-full flex flex-col">
-      <div className="text-center space-y-4">
-        <h2 className="text-2xl font-bold">
-          <Trans>Enter recovery phrase</Trans>
-        </h2>
-        <p className="text-muted-foreground">
-          <Trans>Enter the 24-word recovery phrase you saved when you first set up sync.</Trans>
-        </p>
-      </div>
-
-      <div className="pt-5 space-y-4">
+    <WizardStep
+      title={<Trans>Enter recovery phrase</Trans>}
+      description={<Trans>Enter your current 24-word recovery phrase.</Trans>}
+      onBack={onBack}
+      backDisabled={isLoading}
+      actions={
+        <Button onClick={onSubmit} disabled={isLoading || wordCount !== 24}>
+          {isLoading ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Trans>Verifying…</Trans>
+            </>
+          ) : (
+            <Trans>Submit</Trans>
+          )}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
         {legacyPhraseWarning && (
           <Alert>
             <ShieldAlert aria-hidden />
@@ -95,18 +106,7 @@ export const RecoveryKeyEntryStep = ({
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
-
-        <Button className="w-full" onClick={onSubmit} disabled={isLoading || wordCount !== 24}>
-          {isLoading ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              <Trans>Verifying…</Trans>
-            </>
-          ) : (
-            <Trans>Submit</Trans>
-          )}
-        </Button>
       </div>
-    </div>
+    </WizardStep>
   )
 }

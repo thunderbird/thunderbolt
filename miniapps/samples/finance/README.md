@@ -63,7 +63,7 @@ const getContext = () => ({
   selection: focusedRow,
 })
 
-const { connected } = useThunderbolt('Finance Model', tools, { getContext })
+const { connected } = useThunderbolt('Finance Model', { getContext })
 ```
 
 **Context is pulled, not pushed.** Thunderbolt calls `getContext` on every `get_app_context`, so read live state
@@ -131,24 +131,30 @@ again, and converges. Goal-seek isn't a tool — it falls out of write-then-read
 one small tool beats one clever one.
 
 ```ts
-const tools: ThunderboltTool[] = [
+useRegisterTool(
   {
     name: 'set_assumption',
-    description: 'Change one input of the model and recompute…',
-    inputSchema: {
-      type: 'object',
-      properties: {/* JSON Schema */},
-      required: ['key', 'value'],
+    naturalLanguageProperties: {
+      title: 'Change a model assumption',
+      description: 'Change one input of the model and recompute…',
+      inputSchema: {
+        type: 'object',
+        properties: {/* JSON Schema */},
+        required: ['key', 'value'],
+      },
+      outputSchema: { type: 'string' },
+      annotations: { readOnlyHint: false },
     },
-    annotations: { readOnlyHint: false, title: 'Change a model assumption' },
     execute: ({ key, value }) => {
       /* … */
     },
   },
-]
-
-const { connected } = useThunderbolt('Finance Model', tools)
+  { exposedTo: exposedToHost(hostOrigin ?? defaultHostOrigin) },
+)
 ```
+
+The tool is a WebMCP tool. `useRegisterTool` is a React wrapper over `window.toolManager.registerTool()`, which a
+non-React app calls directly with the same object.
 
 **Every call shows an approval prompt** in Thunderbolt with the tool, its description, and the exact
 arguments, whatever `readOnlyHint` says. The arguments are written by the model, which may have just
@@ -162,17 +168,13 @@ Thunderbolt reloads, and changing the tool's description, schema or title brings
 Return the consequence rather than an acknowledgement (`"Set growthRate to 9. Q4 operating income is
 now $1.2M…"`) — it saves the model a round trip while it's iterating.
 
-### Why not WebMCP?
+### WebMCP
 
-Because Thunderbolt has to run where WebMCP doesn't. Its desktop app is Tauri, which embeds WKWebView
-on macOS and WebKitGTK on Linux — both WebKit, neither implements it. Chrome's support is a
-time-boxed origin trial (149→156) of a W3C _Community Group_ draft, not a standards-track API, and it
-has already renamed its entry point once. Mozilla is neutral; Safari hasn't committed.
-
-So `ThunderboltTool` is deliberately **WebMCP's descriptor**, field for field. If you already register
-tools with `document.modelContext.registerTool`, hand us the same objects — `toWebMcpTools()` in
-`lib/thunderbolt-tools.ts` goes the other way in about ten lines. And if WebMCP ships broadly,
-Thunderbolt feature-detects it and prefers it, without your tool definitions changing.
+Tools are written against WebMCP, the browser-native API for exposing page tools to agents. Thunderbolt has to run
+where WebMCP doesn't yet: its desktop app embeds WKWebView on macOS and WebKitGTK on Linux, and neither implements
+it. So the SDK uses the browser's WebMCP when there is one and installs a shim of the same draft when there isn't,
+and the tool definition above is identical either way. [`sdk/README.md`](../../sdk/README.md) names the draft
+revision.
 
 The transport underneath is JSON-RPC 2.0 using MCP's own method names, `tools/list` and `tools/call`.
 
@@ -202,12 +204,8 @@ accepts messages from the origin registered for the app. Neither uses `postMessa
 ## Layout
 
 ```
-app/page.tsx              the model UI
+app/page.tsx              the model UI and its WebMCP tool
 lib/model.ts              projection math + the model-facing summary
-lib/thunderbolt-bridge.ts the bridge (framework-free — this is the portable part)
-lib/selection-hit-test.ts default marquee hit-test (override via resolveSelection)
-lib/thunderbolt-tools.ts  tool descriptors (WebMCP-shaped) + why not WebMCP directly
-lib/use-thunderbolt.ts    React binding over the bridge
 next.config.ts            frame-ancestors
 ```
 

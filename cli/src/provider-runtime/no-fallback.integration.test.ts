@@ -77,7 +77,7 @@ const createPatRuntime = async (catalog: ManagedCatalog, respond: InferenceRespo
       },
       logout: async () => 'pat-managed-externally',
     },
-    loadCatalog: (backendUrl) => fetchManagedCatalog(backendUrl, catalogFetch),
+    loadCatalog: (backendUrl, credential) => fetchManagedCatalog(backendUrl, credential, catalogFetch),
     ensureRegisteredSession: async (credential) => {
       producerCalls.registration += 1
       return credential

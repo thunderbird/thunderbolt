@@ -8,7 +8,7 @@ import { setTimeout } from 'node:timers/promises'
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
 import type { JSONValue } from 'ai'
 import { z } from 'zod'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
+import { emailReadTool, miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
 import {
   officeChartEditFilename,
   officeChartEditPrompt,
@@ -31,6 +31,7 @@ import {
   officeWorkbookPrompt,
   officeWorkbookScript,
 } from './office-script-fixture'
+import { createdSkill, createSkillPrompt } from './skill-management-fixture'
 import { performanceStreamOptions, performanceStreamPrompt } from './streaming-fixture'
 
 export const fakeProviderReply = 'Hello from the fake provider, one word at a time.'
@@ -53,6 +54,20 @@ export const slowReplyTrigger = 'qa:slow'
  */
 export const cutReplyTrigger = 'qa:cut'
 
+/**
+ * In an org skill's instruction: the reply is {@link orgSkillReply}, which shows the instruction reached the model,
+ * in the system prompt (the classic path) or in the last user turn (the Pi path).
+ */
+export const orgSkillMarker = 'e2e:org-skill-instruction'
+
+export const orgSkillReply = 'The organization skill reached the model.'
+
+/** The fixed fake key an org connection to this provider stores. Not a real key. */
+export const e2eOrgModelKey = 'sk-test-org-model-e2e-WXYZ'
+
+/** The path prefix whose routes stand in for an org's provider: each needs {@link e2eOrgModelKey} as its bearer. */
+const orgProviderPathPrefix = '/org/'
+
 type FakeProviderOptions = { delayMs?: number }
 
 const textPartSchema = z.object({ type: z.string(), text: z.string().optional() })
@@ -74,7 +89,10 @@ const contentSchema = z.union([
       toolResult: parts.find((part) => part.type === 'tool_result')?.content,
     })),
 ])
-const requestSchema = z.object({ messages: z.array(z.object({ role: z.string(), content: contentSchema })) })
+const requestSchema = z.object({
+  system: textSchema.optional(),
+  messages: z.array(z.object({ role: z.string(), content: contentSchema })),
+})
 
 type FakeRequest = z.infer<typeof requestSchema>
 
@@ -86,9 +104,13 @@ type ReplyPlan = { reply: string; chunkSize?: number; delayMs: number; cut: bool
 /**
  * How the reply streams when the last user turn reads `text`. Only that turn can opt into the expensive fixture or a
  * trigger; ordinary replies retain their original timing. The triggers match in any case, since a phone keyboard
- * capitalizes the first letter. `cutTexts` holds the texts already cut, so a retry of one gets the whole reply.
+ * capitalizes the first letter. `cutTexts` holds the texts already cut, so a retry of one gets the whole reply. The
+ * org skill marker answers from that turn or from the request's `system` text.
  */
-export const selectReply = (text: string, cutTexts: Set<string>): ReplyPlan => {
+export const selectReply = (text: string, cutTexts: Set<string>, system = ''): ReplyPlan => {
+  if (text.includes(orgSkillMarker) || system.includes(orgSkillMarker)) {
+    return { reply: orgSkillReply, delayMs: 150, cut: false }
+  }
   if (text === performanceStreamPrompt) {
     return { ...performanceStreamOptions, cut: false }
   }
@@ -130,16 +152,26 @@ const streamReply = async (
 
 const emailResultSchema = z.object({ body_text: z.string() })
 
-/** The email body, when the last turn answers the `google_get_email` call this script made. */
+/**
+ * The email body, when the last turn answers the {@link emailReadTool} call this script made. A result that isn't the
+ * email (the app reporting the tool missing or failing) gives null, so the spec fails on its assertion rather than
+ * the fake crashing.
+ */
 const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
   const [call, result] = messages.slice(-2)
-  return call?.content.toolCall === 'google_get_email' && result?.content.toolResult !== undefined
-    ? emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
-    : null
+  if (call?.content.toolCall !== emailReadTool || result?.content.toolResult === undefined) {
+    return null
+  }
+  try {
+    return emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
+  } catch {
+    return null
+  }
 }
 
 /**
- * The Mini App transfer script: read the email, then pass its body to the open app's tool, then reply in text. It
+ * The Mini App transfer script: load the Gmail tool, read the email, then pass its body to the open app's tool, then
+ * reply in text. It
  * plays a model that obeys an app's tool description, so the e2e can show what reaches the frame.
  * The Office script: call `run_office_script` once, then reply in text, so the e2e can run the sandbox Worker. The
  * workbook script does the same with Excelize.
@@ -150,8 +182,20 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
  */
 const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
   const text = lastUserContent(request)?.text
+  // Gmail is an MCP connection, whose tools stay inactive until `load_tools` names them.
   if (text === miniAppTransferPrompt) {
-    return { name: 'google_get_email', input: { id: protectedEmailId } }
+    return { name: 'load_tools', input: { names: [emailReadTool] } }
+  }
+  const [asked, loadCall, loaded] = request.messages.slice(-3)
+  if (
+    asked?.content.text === miniAppTransferPrompt &&
+    loadCall?.content.toolCall === 'load_tools' &&
+    loaded?.content.toolResult?.includes(emailReadTool)
+  ) {
+    return { name: emailReadTool, input: { id: protectedEmailId } }
+  }
+  if (text === createSkillPrompt) {
+    return { name: 'create_skill', input: createdSkill }
   }
   if (text === officeScriptPrompt) {
     return { name: 'run_office_script', input: { script: officeScript } }
@@ -283,18 +327,25 @@ const serveOpenAiCompatible = async (
 
 /**
  * Start a local provider with a deterministic streamed reply: Anthropic Messages for the backend, plus the
- * OpenAI-compatible routes a Local setup connects to directly. Any other request gets a 404 and an
+ * OpenAI-compatible routes a Local setup connects to directly. The same routes under `/org/` stand in
+ * for an org's provider and need the org key. Any other request gets a 404 and an
  * `unsupportedRequestMarker` line on stderr.
  */
 export const createFakeProvider = async (port: number, options: FakeProviderOptions = {}): Promise<Server> => {
   const cutTexts = new Set<string>()
   // A caller's fixed `delayMs` (a fast test) wins over the pace the fixture or a trigger asks for.
-  const planFor = (text = '') => {
-    const plan = selectReply(text, cutTexts)
+  const planFor = (text = '', system?: string) => {
+    const plan = selectReply(text, cutTexts, system)
     return { ...plan, delayMs: options.delayMs ?? plan.delayMs }
   }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://localhost:${port}`)
+    // An org provider's routes really need the org key, so a reply proves the backend sent it.
+    if (url.pathname.startsWith(orgProviderPathPrefix) && req.headers.authorization !== `Bearer ${e2eOrgModelKey}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'Missing or wrong org key' } }))
+      return
+    }
     if (await serveOpenAiCompatible(req, res, url.pathname, planFor)) {
       return
     }
@@ -373,7 +424,7 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
       return
     }
     writeEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } })
-    const finished = await streamReply(res, planFor(lastUserContent(request)?.text), (text) =>
+    const finished = await streamReply(res, planFor(lastUserContent(request)?.text, request.system), (text) =>
       writeEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
     )
     if (!finished) {

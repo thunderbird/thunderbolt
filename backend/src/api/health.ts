@@ -7,10 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { defaultModels } from '@shared/defaults/models'
 import type { Settings } from '@/config/settings'
 import type { db } from '@/db/client'
 import type { InferenceDatabase } from '@/inference/usage-ledger'
+import { hasBuiltinModel, listProbeTargets } from '@/org/builtin-models'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { probeCatalogModels, type ModelProbeDeps } from '@/inference/model-probe'
 import { emailFrom } from '@/lib/resend'
 import { safeErrorHandler } from '@/middleware/error-handling'
@@ -21,16 +22,8 @@ const emailTimeoutMs = 10_000
 const resendDomainsSchema = z.object({ data: z.array(z.object({ name: z.string(), status: z.string() })) })
 
 export type HealthRouteDeps = {
-  settings: Pick<
-    Settings,
-    | 'monitoringToken'
-    | 'powersyncUrl'
-    | 'powersyncInternalUrl'
-    | 'resendMonitoringApiKey'
-    | 'anthropicApiKey'
-    | 'anthropicBaseUrl'
-    | 'tinfoilApiKey'
-  >
+  settings: Pick<Settings, 'monitoringToken' | 'powersyncUrl' | 'powersyncInternalUrl' | 'resendMonitoringApiKey'>
+  deploymentConnections: DeploymentConnectionReader
   database: Pick<typeof db, 'execute'> & InferenceDatabase
   fetchFn?: typeof fetch
   confidentialTransport?: ModelProbeDeps['confidentialTransport']
@@ -42,6 +35,7 @@ export type HealthRouteDeps = {
 export const createHealthRoutes = ({
   settings,
   database,
+  deploymentConnections,
   fetchFn = globalThis.fetch,
   confidentialTransport,
   logger,
@@ -135,11 +129,19 @@ export const createHealthRoutes = ({
       }
     })
     .get('/models', async ({ query, status }) => {
-      const models = defaultModels.filter(({ model }) => query.model === undefined || model === query.model)
-      if (!models.length) {
+      if (query.model !== undefined && !(await hasBuiltinModel(database, query.model))) {
         return status(404, { error: 'Unknown catalog model' })
       }
-      const failures = await probeCatalogModels({ database, settings, fetchFn, confidentialTransport, logger, models })
+      // A model the admin removed or turned off, or whose connection they did, is not served, so it is not probed.
+      const models = await listProbeTargets(database, query.model)
+      const failures = await probeCatalogModels({
+        database,
+        deploymentConnections,
+        fetchFn,
+        confidentialTransport,
+        logger,
+        models,
+      })
       if (failures.length) {
         return status(503, { status: 'failed', failures })
       }

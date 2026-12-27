@@ -10,13 +10,14 @@ import { getDb } from '@/db/database'
 import { mcpServersTable } from '@/db/tables'
 import { http } from './http'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
-import { connectMcpClient } from './mcp-client'
+import { connectMcpClient, connectOrgMcpClient } from './mcp-client'
 
 const savedUrl = 'https://mcp.example.com/mcp'
 const cloudUrl = 'https://cloud.example.com/v1'
 const originalFetch = globalThis.fetch
 let originalSettings = useLocalSettingsStore.getState()
-const proxied: Array<{ target: string | null; authorization: string | null }> = []
+const proxied: Array<{ target: string | null; authorization: string | null; orgServer?: string | null }> = []
+const proxiedBodies: string[] = []
 
 beforeAll(async () => {
   await setupTestDatabase()
@@ -29,6 +30,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetTestDatabase()
   proxied.length = 0
+  proxiedBodies.length = 0
   // The proxy hop only runs while the connected server is the one the client was built for.
   originalSettings = useLocalSettingsStore.getState()
   useLocalSettingsStore.setState({ cloudUrl, localMode: false })
@@ -36,9 +38,13 @@ beforeEach(async () => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
       const request = input instanceof Request ? input : new Request(input)
+      proxiedBodies.push(await request.clone().text())
       proxied.push({
         target: request.headers.get('X-Proxy-Target-Url'),
         authorization: request.headers.get('X-Proxy-Passthrough-Authorization'),
+        ...(request.headers.has('X-Proxy-Org-Mcp-Server')
+          ? { orgServer: request.headers.get('X-Proxy-Org-Mcp-Server') }
+          : {}),
       })
       return new Response(null, { status: 503 })
     },
@@ -88,4 +94,52 @@ it('still authenticates the URL the credential was saved for', async () => {
   await connect(savedUrl)
 
   expect(proxied[0]).toEqual({ target: savedUrl, authorization: 'Bearer saved-token' })
+})
+
+it('introduces itself as thunderbolt, with the build version, in the initialize handshake', async () => {
+  const env = import.meta.env as Record<string, unknown>
+  const savedVersion = env.VITE_APP_VERSION
+  env.VITE_APP_VERSION = '7.8.9'
+
+  try {
+    await connect(savedUrl)
+  } finally {
+    // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+    if (savedVersion === undefined) {
+      delete env.VITE_APP_VERSION
+    } else {
+      env.VITE_APP_VERSION = savedVersion
+    }
+  }
+
+  const initialize = JSON.parse(proxiedBodies[0])
+  expect(initialize.method).toBe('initialize')
+  expect(initialize.params.clientInfo).toEqual({ name: 'thunderbolt', version: '7.8.9' })
+})
+
+it('connects an org server through the proxy with its id and no credential from the device', async () => {
+  // A device row with the same id and a saved token must not lend it to the org server.
+  await connectOrgMcpClient({
+    httpClient: http,
+    serverId: 'mcp-1',
+    url: savedUrl,
+    type: 'http',
+    cloudUrl,
+    viaProxy: true,
+  }).catch(() => undefined)
+
+  expect(proxied[0]).toEqual({ target: savedUrl, authorization: null, orgServer: 'mcp-1' })
+})
+
+it('connects a keyless org server with no credential and no org header', async () => {
+  await connectOrgMcpClient({
+    httpClient: http,
+    serverId: 'mcp-1',
+    url: savedUrl,
+    type: 'http',
+    cloudUrl,
+    viaProxy: false,
+  }).catch(() => undefined)
+
+  expect(proxied[0]).toEqual({ target: savedUrl, authorization: null })
 })

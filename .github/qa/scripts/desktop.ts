@@ -53,6 +53,9 @@ const launch = () => remote({ hostname: '127.0.0.1', port: 4444, logLevel: 'warn
 
 type Browser = Awaited<ReturnType<typeof launch>>
 
+/** The chat's first message, which also becomes its title in Recents. */
+const prompt = 'Please greet me briefly.'
+
 /**
  * Starts tauri-driver with a fresh profile in a temporary home, runs the checks and stops the driver. The driver's
  * log and the screenshots of failed checks go to `out`.
@@ -157,7 +160,7 @@ const checks = async (out: string, downloads: string): Promise<CheckResult[]> =>
       await (await standardModel.$('[role="img"][aria-label="Thunderbolt"]')).waitForDisplayed()
       await standardModel.click()
       await browser.keys(Key.Escape)
-      await (await browser.$('textarea')).setValue('Please greet me briefly.')
+      await (await browser.$('textarea')).setValue(prompt)
       await (await browser.$('button[aria-label="Send message"]')).click()
       await waitForText(browser, fakeProviderReply, 60_000)
       // The user message has its own copy button, shown only on hover; the reply's is the last.
@@ -230,7 +233,7 @@ const checks = async (out: string, downloads: string): Promise<CheckResult[]> =>
     })
 
     // The app's own quit (the tray's Quit), then a fresh launch on the same profile.
-    await check('quit and reopen keeps the account', async () => {
+    await check('quit and reopen keeps the account and the chat', async () => {
       const sessionToken = () => browser.execute(() => localStorage.getItem('thunderbolt_auth_token'))
       const signedIn = await sessionToken()
       if (!signedIn) throw new Error('no session token before the quit')
@@ -239,11 +242,23 @@ const checks = async (out: string, downloads: string): Promise<CheckResult[]> =>
       })
       await browser.deleteSession().catch(() => undefined)
       browser = await launch()
-      // The chat is not checked: WebKitGTK has no OPFS, so the Linux app's database is in memory and is lost here.
-      // THU-1365 tracks that bug.
       const account = await browser.$('button[aria-label="Account menu"]')
       await account.waitForExist({ timeout: 60_000, timeoutMsg: 'the relaunched app is signed out' })
       if ((await sessionToken()) !== signedIn) throw new Error('the relaunched app holds another session')
+      // The relaunch lands on a new chat, so the prompt shows only as the chat's title in Recents.
+      const recent = await browser.$(
+        `//*[@id="sidebar-recent-chats"]//button[@data-sidebar="menu-button" and normalize-space()="${prompt}"]`,
+      )
+      await recent.waitForClickable({
+        timeout: 30_000,
+        timeoutMsg: `the chat "${prompt}" is not in Recents after the relaunch`,
+      })
+      // Recents can list a thread whose messages are gone, so open it and read the reply.
+      await recent.click()
+      await waitForText(browser, fakeProviderReply, 30_000)
+      // The wizard covers the app without removing it, so the account menu alone does not prove the app is usable.
+      if (await (await browser.$('//*[@role="dialog"]//*[normalize-space()="Onboarding Wizard"]')).isExisting())
+        throw new Error('the relaunched app shows the setup wizard')
     })
     return results
   } finally {

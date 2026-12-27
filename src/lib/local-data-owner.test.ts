@@ -24,6 +24,7 @@ import { getOAuthState, setOAuthState } from './oauth-state'
 import { isRecoveryPhrasePending, markRecoveryPhrasePending } from './recovery-phrase-pending'
 import {
   attachmentDatabaseName,
+  linkPreviewDatabaseName,
   bindLocalData,
   deferOnboardedMark,
   forgetLocalDataSlots,
@@ -136,6 +137,7 @@ describe('local data owner', () => {
     expect(filename).toBe(platform.powerSyncDbFilename)
     // The default slot keeps the attachment store from before slots.
     expect(attachmentDatabaseName()).toBe('thunderbolt-files')
+    expect(linkPreviewDatabaseName()).toBe('thunderbolt-link-previews')
     expect(bindLocalData('user-a')).toBe(true)
     expect(isLocalDataOwnedBy('user-a')).toBe(true)
     expect(isLocalDataOwnedBy('user-b')).toBe(false)
@@ -216,6 +218,7 @@ describe('local data owner', () => {
     bindLocalData('user-a')
     markRecoveryPhrasePending()
     const attachmentsOfA = attachmentDatabaseName()
+    const thumbnailsOfA = linkPreviewDatabaseName()
     setCachedImageSupport(modelOfA, 'supported')
     setOAuthState({ state: 'state-of-a', provider: 'google', verifier: 'verifier-of-a' })
     setActiveLocale('de')
@@ -225,6 +228,7 @@ describe('local data owner', () => {
     await switchTo('user-b')
     expect(isRecoveryPhrasePending()).toBe(false)
     expect(attachmentDatabaseName()).not.toBe(attachmentsOfA)
+    expect(linkPreviewDatabaseName()).not.toBe(thumbnailsOfA)
     expect(getCachedImageSupport(modelOfA)).toBeUndefined()
     expect(getOAuthState().verifier).toBeNull()
     expect(localStorage.getItem('thunderbolt_locale')).toBeNull()
@@ -234,6 +238,7 @@ describe('local data owner', () => {
     await switchTo('user-a')
     expect(isRecoveryPhrasePending()).toBe(true)
     expect(attachmentDatabaseName()).toBe(attachmentsOfA)
+    expect(linkPreviewDatabaseName()).toBe(thumbnailsOfA)
   })
 
   describe('a new slot no one can prove they own', () => {
@@ -543,8 +548,10 @@ describe('local data owner', () => {
       setCachedSession({ user: { id: 'user-a' }, session: { token: 'token-of-a', expiresAt } })
       await boot()
       expect(deleted).toHaveBeenCalledWith(filename)
-      // Its attachment store too.
-      expect(deleted).toHaveBeenCalledWith(filename.replace('thunderbolt-sync-', 'thunderbolt-files-').slice(0, -3))
+      // Its attachment store and thumbnail cache too.
+      const slot = filename.replace('thunderbolt-sync-', '').slice(0, -3)
+      expect(deleted).toHaveBeenCalledWith(`thunderbolt-files-${slot}`)
+      expect(deleted).toHaveBeenCalledWith(`thunderbolt-link-previews-${slot}`)
       expect(anonymousSlotRecorded()).toBe(false)
     })
 

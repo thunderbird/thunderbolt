@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ModelProfile } from '@/types'
 import { defaultModels } from '@shared/defaults/models'
-import { defaultModelProfiles, hashModelProfile } from './model-profiles'
+import { defaultModelProfiles, defaultModelProfilesVersion, hashModelProfile } from './model-profiles'
 
 const createStubProfile = (overrides: Partial<ModelProfile> = {}): ModelProfile => ({
   modelId: 'test-model',
@@ -91,5 +91,19 @@ describe('defaultModelProfiles', () => {
     const modelIds = new Set(defaultModels.map((m) => m.id))
     const profileModelIds = new Set(defaultModelProfiles.map((p) => p.modelId))
     expect(profileModelIds).toEqual(modelIds)
+  })
+})
+
+const expectedSnapshot = {
+  version: 1,
+  hash: '0:019af08a-c27b-7074-8aac-95315d1ef3fd:-h76a67|1:01a06dd7-67ee-75be-b957-2b746271c49d:-fnc8qa|2:019e7580-2b0e-719c-a43f-d2b56e7f31b4:garvp9|3:01a20a11-f788-72b9-910e-f1bbdf4d5e93:-hz9mcj',
+}
+
+describe('defaultModelProfiles version snapshot', () => {
+  test('version and content are in sync: bump defaultModelProfilesVersion with any profile change', () => {
+    expect({
+      version: defaultModelProfilesVersion,
+      hash: defaultModelProfiles.map((p, i) => `${i}:${p.modelId}:${hashModelProfile(p)}`).join('|'),
+    }).toEqual(expectedSnapshot)
   })
 })

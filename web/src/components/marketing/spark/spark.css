@@ -6,50 +6,6 @@
   --spark-section-space: 96px;
   --spark-column-gap: 64px;
   --spark-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  position: relative;
-  isolation: isolate;
-  background: var(--spark-background);
-  background-image:
-    radial-gradient(
-      ellipse 80% 680px at 100% 100px,
-      color-mix(in srgb, var(--spark-yellow) 16%, transparent),
-      transparent 75%
-    ),
-    radial-gradient(
-      ellipse 70% 900px at 0% 1400px,
-      color-mix(in srgb, var(--spark-amber) 9%, transparent),
-      transparent 75%
-    );
-  color: var(--spark-ink);
-  font-family: var(--tb-font-sans);
-  overflow: clip;
-}
-.spark-page::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: url('/images/marketing/paper-grain.svg') repeat;
-  opacity: 0.3;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-}
-:root[data-theme='dark'] .spark-page {
-  background-image:
-    radial-gradient(
-      ellipse 80% 680px at 100% 100px,
-      color-mix(in srgb, var(--spark-yellow) 8%, transparent),
-      transparent 75%
-    ),
-    radial-gradient(
-      ellipse 70% 900px at 0% 1400px,
-      color-mix(in srgb, var(--spark-amber) 6%, transparent),
-      transparent 75%
-    );
-}
-:root[data-theme='dark'] .spark-page::before {
-  mix-blend-mode: soft-light;
-  opacity: 0.2;
 }
 .spark-page * {
   box-sizing: border-box;
@@ -68,9 +24,6 @@
 }
 .spark-page :is(h1, h2, h3, p) {
   margin: 0;
-}
-.spark-page :is(h1, h2, h3) {
-  font-family: 'Lora Variable', serif;
 }
 .spark-page summary {
   font-family: var(--tb-font-sans);

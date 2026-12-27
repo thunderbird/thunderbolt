@@ -334,7 +334,7 @@ describe('useMiniAppBridge tool discovery', () => {
   })
 
   /**
-   * The gate that lets `document.modelContext.registerTool()` work at all.
+   * The gate that lets `window.toolManager.registerTool()` work at all.
    *
    * A guest registering tools the canonical way has nothing to declare at
    * handshake time — the registry is still empty when `initialize` goes out,
@@ -467,7 +467,7 @@ describe('useMiniAppBridge tool calls', () => {
     await call
 
     expect(result?.isError).toBe(true)
-    expect(result?.content).toContain('did not return a usable result')
+    expect(result?.content).toBe('')
   })
 
   it('reports an error the app returns as a tool error, not a crash', async () => {

@@ -36,7 +36,7 @@ help:
 	@echo "    make status          - Show container status"
 	@echo ""
 	@echo "  Dev:"
-	@echo "    make dev             - Backend (:8000) + web frontend (:1420)"
+	@echo "    make dev             - Backend (:8000, admin server :8001) + web frontend (:1420)"
 	@echo "    make dev-desktop     - Backend + Tauri desktop shell"
 	@echo "    make dev-ios         - Backend + Tauri on first booted iOS simulator"
 	@echo "    make dev-android     - Backend + Tauri on Android emulator (re-inits gen/android)"
@@ -166,11 +166,13 @@ check:
 run:
 	@echo "$(BLUE)→ Starting backend and frontend development servers...$(NC)"
 	@echo "$(YELLOW)  Backend will run on http://localhost:8000$(NC)"
+	@echo "$(YELLOW)  Admin server will run on http://localhost:8001$(NC)"
 	@echo "$(YELLOW)  Frontend will run on http://localhost:1420$(NC)"
 	@echo "$(YELLOW)  Press Ctrl+C to stop both servers$(NC)"
 	@echo ""
 	@# Kill any existing processes on the ports first
 	@-lsof -ti:8000 | xargs kill -9 2>/dev/null || true
+	@-lsof -ti:8001 | xargs kill -9 2>/dev/null || true
 	@-lsof -ti:1420 | xargs kill -9 2>/dev/null || true
 	@# Start backend in background and frontend in foreground.
 	@# Ctrl+C signals the whole process group, so every server gets SIGINT at once
@@ -178,7 +180,7 @@ run:
 	@# keeps this shell alive past the interrupt (without it the shell dies with
 	@# the signal), and the port poll waits for the backend's ENTIRE process tree:
 	@# $$BACKEND_PID is the `bun run dev` script wrapper, which exits before the
-	@# `bun --watch src/index.ts` server beneath it has printed its graceful
+	@# `bun --watch src/dev.ts` server beneath it has printed its graceful
 	@# shutdown, so a bare `wait` returns too early and that line lands on top of
 	@# the next shell prompt — looking like a hang that needs an extra Enter.
 	cd backend && bun run dev & \

@@ -64,14 +64,6 @@ export const defaultSettingExperimentalFeatureVoice: Setting = {
   userId: null,
 }
 
-export const defaultSettingExperimentalFeatureOtari: Setting = {
-  key: 'experimental_feature_otari',
-  value: 'false',
-  updatedAt: null,
-  defaultHash: null,
-  userId: null,
-}
-
 export const defaultSettingPreferredName: Setting = {
   key: 'preferred_name',
   value: null,
@@ -264,8 +256,17 @@ export const defaultSettings: ReadonlyArray<Setting> = [
   defaultSettingContentViewWidth,
   defaultSettingIntegrationsDoNotAskAgain,
   defaultSettingLanguage,
-  defaultSettingExperimentalFeatureOtari,
+  // Ships no value: a missing `memory_enabled` reads as `savedMemoriesDefault` (on), and a value stored by onboarding
+  // or Settings → Memory wins. Seeding 'true' instead could outvote a 'false' from a device that has not synced yet
+  // (its first upload is create-only), and would make a later rollback impossible, since a seeded 'true' and a
+  // chosen 'true' look the same. Reference earlier chats stays off until the user turns it on.
+  { key: 'memory_enabled', value: null, updatedAt: null, defaultHash: null, userId: null },
+  { key: 'session_history_enabled', value: null, updatedAt: null, defaultHash: null, userId: null },
+  { key: 'memory_provider', value: null, updatedAt: null, defaultHash: null, userId: null },
 ] as const
+
+/** What a missing `memory_enabled` means wherever the stored value is read. Onboarding keeps its own switch position. */
+export const savedMemoriesDefault = true
 
 /**
  * Monotonic version of the shipped setting defaults. Bump every time
@@ -278,7 +279,7 @@ export const defaultSettings: ReadonlyArray<Setting> = [
  * The paired snapshot test in `settings.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSettingsVersion = 8
+export const defaultSettingsVersion = 11
 
 /**
  * Whether the bundle ships no value for a setting, leaving something else to

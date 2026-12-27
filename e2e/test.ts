@@ -164,6 +164,12 @@ export const isolateProviderRequests = async (context: BrowserContext, projectNa
 export const test = browserTest.extend({
   context: async ({ context }, use, testInfo) => {
     await isolateProviderRequests(context, testInfo.project.name)
+    // Playwright can't drive Chromium's native save picker, so exports take the staged path, which ends in a
+    // `download` event in every browser. The picker path has unit coverage only.
+    await context.addInitScript(() => {
+      // Window is a global interface, so its operations live on the window itself.
+      delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker
+    })
     await use(context)
   },
 })

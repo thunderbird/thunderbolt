@@ -4,6 +4,7 @@
 
 import { resolveSkill, type SkillDefinition } from '@shared/agent-core/skills'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import { isWidgetSkillId, selectOfferedSkillRows, skillInstruction } from '@/defaults/skills'
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
@@ -20,7 +21,7 @@ type StoredSkillDefinition = RequestSkillDefinition & { readonly enabled: number
  * @param offersOfficeSkills - true only for a built-in request with `run_office_script` and the `skill` tool; see
  *   `selectOfferedSkillRows`, which drops the Office skills otherwise
  * @returns enabled skill definitions suitable for prompt and tool injection;
- *   in minimal mode only the widget rendering contracts. Each keeps its id, so
+ *   in minimal mode only the widget rendering contracts, and on a rebranded deployment without About Thunderbolt. Each keeps its id, so
  *   an Office skill's manual loads through `skillInstruction` only when the
  *   `skill` tool or a `/slug` asks for it; until then it carries its row's
  *   stub.
@@ -36,11 +37,13 @@ type StoredSkillDefinition = RequestSkillDefinition & { readonly enabled: number
 export const selectEnabledSkillDefinitions = (
   skills: readonly StoredSkillDefinition[],
   offersOfficeSkills = false,
-): RequestSkillDefinition[] =>
-  selectOfferedSkillRows(skills, offersOfficeSkills)
+): RequestSkillDefinition[] => {
+  const config = useConfigStore.getState().config
+  return selectOfferedSkillRows(skills, offersOfficeSkills, selectOperatorAppName(config) === undefined)
     .filter((skill) => skill.enabled === 1)
-    .filter((skill) => !selectMinimalMode(useConfigStore.getState().config) || isWidgetSkillId(skill.id))
+    .filter((skill) => !selectMinimalMode(config) || isWidgetSkillId(skill.id))
     .map(({ id, name, description, instruction }) => ({ id, name, description, instruction }))
+}
 
 /**
  * Create AI SDK tool that loads one enabled skill's full instructions.

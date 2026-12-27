@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import * as google from '@/integrations/google/auth'
-import type { GoogleUserInfo } from '@/integrations/google/types'
 import * as microsoft from '@/integrations/microsoft/auth'
 import type { HttpClient } from '@/lib/http'
 import { setOAuthState } from '@/lib/oauth-state'
@@ -17,6 +15,12 @@ import { v4 as uuidv4 } from 'uuid'
 // ---------------------------------------------------------------------------
 
 export type OAuthProvider = 'google' | 'microsoft'
+
+/**
+ * Providers still integrated through their own REST API, with this module's token flow.
+ * Google is a set of built-in MCP servers instead (`src/integrations/google-mcp`).
+ */
+export type ApiOAuthProvider = Exclude<OAuthProvider, 'google'>
 
 export type OAuthConfig = {
   clientId: string
@@ -69,23 +73,26 @@ export type OAuthTokens = {
   scope?: string
 }
 
-/**
- * Provider-agnostic user info returned by all OAuth providers.
- * Use this type at the provider-agnostic boundary instead of the
- * provider-specific GoogleUserInfo.
- */
-export type OAuthUserInfo = GoogleUserInfo
+/** Provider-agnostic user info returned by every {@link ApiOAuthProvider}. */
+export type OAuthUserInfo = {
+  id: string
+  email: string
+  verified_email: boolean
+  name: string
+  given_name?: string
+  family_name?: string
+  picture?: string
+}
 
 const providers = {
-  google,
   microsoft,
-} as const satisfies Record<OAuthProvider, typeof google>
+} as const satisfies Record<ApiOAuthProvider, typeof microsoft>
 
 // ---------------------------------------------------------------------------
 // Provider-agnostic wrappers
 // ---------------------------------------------------------------------------
 
-export const getOAuthConfig = async (httpClient: HttpClient, provider: OAuthProvider): Promise<OAuthConfig> => {
+export const getOAuthConfig = async (httpClient: HttpClient, provider: ApiOAuthProvider): Promise<OAuthConfig> => {
   return providers[provider].getOAuthConfig(httpClient)
 }
 
@@ -99,7 +106,7 @@ export const getOAuthConfig = async (httpClient: HttpClient, provider: OAuthProv
  */
 export const buildAuthUrl = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   state: string,
   codeChallenge: string,
   redirectUri?: string,
@@ -115,7 +122,7 @@ export const buildAuthUrl = async (
  */
 export const exchangeCodeForTokens = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   code: string,
   codeVerifier: string,
   redirectUri?: string,
@@ -123,13 +130,13 @@ export const exchangeCodeForTokens = async (
   return providers[provider].exchangeCodeForTokens(httpClient, code, codeVerifier, redirectUri)
 }
 
-export const getUserInfo = async (provider: OAuthProvider, accessToken: string): Promise<OAuthUserInfo> => {
+export const getUserInfo = async (provider: ApiOAuthProvider, accessToken: string): Promise<OAuthUserInfo> => {
   return providers[provider].getUserInfo(accessToken)
 }
 
 export const refreshAccessToken = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   refreshToken: string,
   signal?: AbortSignal,
 ): Promise<OAuthTokens> => {
@@ -142,7 +149,7 @@ export const refreshAccessToken = async (
 
 export const redirectOAuthFlow = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   oauthRelayUrl?: string,
 ): Promise<never> => {
   const signal = getIdentitySignal()
@@ -168,8 +175,3 @@ export const redirectOAuthFlow = async (
   window.location.assign(authUrl)
   throw new Error('Redirecting for OAuth')
 }
-
-// ---------------------------------------------------------------------------
-// Re-export shared types so callers can import from one module
-// ---------------------------------------------------------------------------
-export type { GoogleUserInfo } from '@/integrations/google/types'

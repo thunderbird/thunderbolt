@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createMCPClient } from '@ai-sdk/mcp'
+import { getClientInfo } from './client-identity'
 
 /** The `@ai-sdk/mcp` client factory. Injectable so unit tests avoid a real network round-trip. */
 type CreateMcpClient = typeof createMCPClient
@@ -23,7 +24,8 @@ export const probeMcpServerTools = async (
   transport: McpTransport,
   createClient: CreateMcpClient = createMCPClient,
 ): Promise<string[]> => {
-  const mcpClient = await createClient({ transport })
+  const { name, version } = getClientInfo()
+  const mcpClient = await createClient({ transport, clientName: name, version })
 
   try {
     return Object.keys(await mcpClient.tools())

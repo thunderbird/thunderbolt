@@ -9,8 +9,8 @@ import {
   defaultModelKimiK31Pro,
   defaultModelOpus55,
   defaultModels,
-  type SharedModel,
 } from '@shared/defaults/models'
+import { type SharedModel } from '@shared/models'
 import type { EvalCriteria, EvalEngine, EvalScenario } from './types'
 import { widgetPrompts } from './widget-prompts'
 

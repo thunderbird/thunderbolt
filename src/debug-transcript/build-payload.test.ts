@@ -393,3 +393,34 @@ it('redacts credentials in captured system prompts and failures before upload', 
     setDebugTranscriptCaptureEnabled(false)
   }
 })
+
+describe('buildDebugTranscriptPayload default appVersion', () => {
+  const env = import.meta.env as Record<string, unknown>
+  let savedVersion: unknown
+
+  beforeEach(() => {
+    savedVersion = env.VITE_APP_VERSION
+  })
+
+  afterEach(() => {
+    // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+    if (savedVersion === undefined) {
+      delete env.VITE_APP_VERSION
+      return
+    }
+    env.VITE_APP_VERSION = savedVersion
+  })
+
+  const capturedVersion = () =>
+    buildDebugTranscriptPayload({ threadId: 't', messages: [], authSession: null }).capture.appVersion
+
+  it('records the build version', () => {
+    env.VITE_APP_VERSION = '4.5.6'
+    expect(capturedVersion()).toBe('4.5.6')
+  })
+
+  it('records unknown rather than a stringified undefined', () => {
+    env.VITE_APP_VERSION = 'undefined'
+    expect(capturedVersion()).toBe('unknown')
+  })
+})

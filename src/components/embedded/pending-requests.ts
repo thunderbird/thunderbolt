@@ -20,6 +20,12 @@
  * UI affordance or a model turn, and a guest that stops replying is a case to
  * assume rather than hope against — a page can throw before it registers a
  * handler, and model-written HTML frequently does.
+ *
+ * **Superseded by `surface-connection.ts`.** The Embedded Surface Protocol's
+ * connection owns correlation for new code, with richer outcomes (`timeout`,
+ * `closed`, `error`, `invalid`) than the bare `null` here. This module stays
+ * only until the Mini App and artifact bridges migrate (THU-1436, THU-1437),
+ * then goes.
  */
 
 export type PendingRequests = {

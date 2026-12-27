@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { z } from 'zod'
-import { fetchWithTrailers } from './trailer-fetch'
+import { BlockedUrlError } from '@/utils/url-validation'
+import { fetchPublicWithTrailers, fetchWithTrailers } from './trailer-fetch'
 
 const usageReport = 'prompt=7,completion=3,total=10'
 
@@ -144,5 +145,36 @@ describe('fetchWithTrailers', () => {
     controller.abort(reason)
 
     await expect(pending).rejects.toBe(reason)
+  })
+})
+
+describe('fetchPublicWithTrailers', () => {
+  let server: Server
+  let port: number
+  const get = (url: string) =>
+    fetchPublicWithTrailers(url, { method: 'GET', headers: {}, signal: new AbortController().signal })
+
+  beforeAll(async () => {
+    server = createServer((request, response) => routes.find(([path]) => path === request.url)?.[1](request, response))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = z.object({ port: z.number() }).parse(server.address()).port
+  })
+
+  afterAll(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+
+  it('keeps plain-http loopback open to tests', async () => {
+    const response = await get(`http://127.0.0.1:${port}/no-content`)
+    expect(response.status).toBe(204)
+  })
+
+  it('refuses a private IP-literal host', async () => {
+    await expect(get(`https://127.0.0.1:${port}/no-content`)).rejects.toBeInstanceOf(BlockedUrlError)
+  })
+
+  it('refuses a hostname that resolves to a private address', async () => {
+    await expect(get(`https://localhost:${port}/no-content`)).rejects.toBeInstanceOf(BlockedUrlError)
   })
 })

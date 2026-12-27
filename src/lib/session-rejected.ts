@@ -4,13 +4,14 @@
 
 import { getAuthToken } from '@/lib/auth-token'
 import { getLocalSetting, isCurrentServer } from '@/stores/local-settings-store'
+import { sessionRejectedCode } from '@shared/session-rejected'
 
 /**
  * Report a session our backend rejected, for backend calls that bypass the
  * HttpClient (chat, voice, the built-in agent). Fires `session_expired`, whose
  * handler also asks whether this device was revoked.
  *
- * Our auth gate pairs 401 with `UNAUTHENTICATED`, so a provider's plain 401 for a bad
+ * Our auth gate pairs 401 with `sessionRejectedCode`, so a provider's plain 401 for a bad
  * API key doesn't sign the user out. The body alone can still be forged by an upstream
  * the proxy relays, so the proxy only calls this for responses it didn't relay.
  * Reads a clone so the caller keeps the body.
@@ -25,7 +26,7 @@ export const handleSessionRejected = async (response: Response, isCurrent?: () =
     .clone()
     .json()
     .catch(() => null)) as { code?: string } | null
-  if (body?.code === 'UNAUTHENTICATED' && isCurrentRequest()) {
+  if (body?.code === sessionRejectedCode && isCurrentRequest()) {
     // Event name kept in sync with src/db/powersync/connector.ts; importing it would cycle.
     window.dispatchEvent(new CustomEvent('powersync_credentials_invalid', { detail: { reason: 'session_expired' } }))
   }

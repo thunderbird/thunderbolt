@@ -33,6 +33,11 @@ declare module '*?sandbox-script' {
   export default script
 }
 
+// pdfjs's worker, which ships no types. Tests hand it to pdfjs as `globalThis.pdfjsWorker` to run it on their thread.
+declare module 'pdfjs-dist/build/pdf.worker.mjs' {
+  export const WorkerMessageHandler: unknown
+}
+
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 interface ImportMeta {
   readonly env: ImportMetaEnv

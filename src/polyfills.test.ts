@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { installUrlCanParsePolyfill } from './polyfills'
+import { installUrlCanParsePolyfill, installUrlParsePolyfill } from './polyfills'
 
 describe('URL.canParse polyfill', () => {
   const descriptor = Object.getOwnPropertyDescriptor(URL, 'canParse')
@@ -55,5 +55,40 @@ describe('URL.canParse polyfill', () => {
     const polyfill = URL.canParse
     installUrlCanParsePolyfill()
     expect(URL.canParse).toBe(polyfill)
+  })
+})
+
+describe('URL.parse polyfill', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(URL, 'parse')
+
+  beforeEach(() => {
+    Object.defineProperty(URL, 'parse', { configurable: true, value: undefined })
+  })
+
+  afterEach(() => {
+    if (descriptor) {
+      Object.defineProperty(URL, 'parse', descriptor)
+    } else {
+      Reflect.deleteProperty(URL, 'parse')
+    }
+  })
+
+  it('resolves a URL against its base, as pdfjs does to check where its worker comes from', () => {
+    installUrlParsePolyfill()
+    expect(URL.parse('/build/pdf.worker.min.mjs', 'https://app.example/chat')?.href).toBe(
+      'https://app.example/build/pdf.worker.min.mjs',
+    )
+  })
+
+  it('returns null for what is not a URL instead of throwing', () => {
+    installUrlParsePolyfill()
+    expect(URL.parse('not a URL')).toBeNull()
+  })
+
+  it('preserves an existing implementation', () => {
+    const nativeParse = (): URL | null => null
+    Object.defineProperty(URL, 'parse', { configurable: true, value: nativeParse })
+    installUrlParsePolyfill()
+    expect(URL.parse).toBe(nativeParse)
   })
 })

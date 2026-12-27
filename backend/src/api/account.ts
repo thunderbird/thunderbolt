@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { createAuthMacro } from '@/auth/elysia-plugin'
+import { createAuthMacro, resolveAuthSession } from '@/auth/elysia-plugin'
 import { verifySignedBearerToken } from '@/auth/bearer-token'
 import type { Settings } from '@/config/settings'
 import {
@@ -28,8 +28,12 @@ import { resolveEmailLocale } from '@/emails/i18n'
 import { verifyChallengeSignature } from '@/lib/canary'
 import { securityNotifications, type SecurityNotifications } from '@/lib/security-notifications'
 import type { StepUpAction } from '@/lib/step-up-otp'
+import { hasAccess, isIdpManaged, isIdpManagedUser } from '@/identity/access'
+import { lockAccessState } from '@/identity/lock-access-state'
+import { insertAuditEvent } from '@/identity/audit/write'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { challengeOperations } from '@shared/e2ee-types'
+import { sessionRejectedCode } from '@shared/session-rejected'
 import { eq } from 'drizzle-orm'
 import { Elysia, t } from 'elysia'
 import { requireStepUpCode, sendStepUpCode } from './step-up'
@@ -51,7 +55,17 @@ const anonymousRefusal = {
   body: { error: 'Anonymous accounts cannot be deleted', code: 'anonymous_account' },
 } as const
 
+// The IdP removes an account it manages; deleting it here would also drop the SCIM record the
+// IdP reprovisions through.
+const idpManagedRefusal = {
+  status: 403,
+  body: { error: 'Your organization manages this account', code: 'ACCOUNT_IDP_MANAGED' },
+} as const
+
 const unknownDeviceName = 'Unknown device'
+
+/** The CLI routes' 401. Its code tells the CLI the stored session can't be used, so it asks the user to log in again. */
+const sessionRejectedBody = { error: 'Unauthorized', code: sessionRejectedCode } as const
 
 /** Elysia schema for the shared ChallengeProof request DTO. */
 const proofSchema = t.Object({
@@ -70,8 +84,7 @@ type AccountRouteDependencies = {
 }
 
 /** Extract and verify the raw Better Auth token from a signed Authorization bearer. */
-const getRawSignedBearerToken = (request: Request, secret: string): string | null => {
-  const authorization = request.headers.get('authorization')
+const getRawSignedBearerToken = (authorization: string | null, secret: string): string | null => {
   if (!authorization?.startsWith('Bearer ')) {
     return null
   }
@@ -137,16 +150,18 @@ export const createAccountRoutes = (
         return { error: 'Not Found' }
       }
 
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
-      if (!rawToken) {
+      const authorization = request.headers.get('authorization')
+      const rawToken = getRawSignedBearerToken(authorization, betterAuthSecret)
+      if (!authorization || !rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
-      if (!initialSession) {
+      // This route reads the session row itself, so it skips the access check `getSession` runs.
+      if (!initialSession || !(await hasAccess(auth, initialSession.userId))) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const deviceId = request.headers.get('x-device-id')?.trim()
@@ -175,7 +190,7 @@ export const createAccountRoutes = (
 
             const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
             if (!persistedSession) {
-              return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+              return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
             }
 
             if (
@@ -257,24 +272,28 @@ export const createAccountRoutes = (
         }
         if (error instanceof PersistedSessionInvalidError) {
           set.status = 401
-          return { error: 'Unauthorized' }
+          return sessionRejectedBody
         }
         throw error
       }
 
+      // Registering counts as use, so Better Auth extends the session. Only the bearer is passed, so a stray x-api-key
+      // or cookie can't change which session it reads.
+      await resolveAuthSession(auth, new Headers({ authorization }))
+
       return { deviceId, state: 'registered' as const }
     })
     .post('/devices/cli/logout', async ({ request, set }) => {
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
+      const rawToken = getRawSignedBearerToken(request.headers.get('authorization'), betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const result = await database.transaction((tx) =>
@@ -284,7 +303,7 @@ export const createAccountRoutes = (
 
           const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
           if (!persistedSession) {
-            return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+            return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
           }
 
           if (!persistedSession.deviceId) {
@@ -298,6 +317,12 @@ export const createAccountRoutes = (
 
           await revokeDevice(txDb, persistedSession.deviceId, userId)
           await revokeDeviceSessions(txDb, persistedSession.deviceId, userId)
+          await insertAuditEvent(txDb, {
+            action: 'auth.sign_out',
+            outcome: 'success',
+            actor: { type: 'user', id: userId },
+            target: { type: 'device', id: persistedSession.deviceId },
+          })
           return { ok: true as const }
         }),
       )
@@ -367,6 +392,12 @@ export const createAccountRoutes = (
 
             if (rows.length > 0) {
               await revokeDeviceSessions(tx, params.id, userId)
+              await insertAuditEvent(tx, {
+                action: 'auth.session_revoked',
+                outcome: 'success',
+                actor: { type: 'user', id: userId },
+                target: { type: 'device', id: params.id },
+              })
             }
           }),
         )
@@ -385,6 +416,10 @@ export const createAccountRoutes = (
         if (isAnonymousUser(user)) {
           set.status = anonymousRefusal.status
           return anonymousRefusal.body
+        }
+        if (await isIdpManagedUser(auth, user.id)) {
+          set.status = idpManagedRefusal.status
+          return idpManagedRefusal.body
         }
         // Session-gated only. Trust is NOT required: `trusted` is granted when an
         // encryption envelope is stored, so an account that never set up E2EE has
@@ -410,6 +445,12 @@ export const createAccountRoutes = (
           return anonymousRefusal.body
         }
         const refusal = await database.transaction(async (tx) => {
+          // Locked so a SCIM link or provision either commits first and refuses this, or waits
+          // and finds the account gone.
+          const locked = await lockAccessState(tx, user.id)
+          if (locked && isIdpManaged(locked.state)) {
+            return idpManagedRefusal
+          }
           const refusal = await requireStepUpCode(tx, stepUpAction, user.email, body?.stepUpOtp)
           if (refusal) {
             return refusal
@@ -417,6 +458,12 @@ export const createAccountRoutes = (
           // The account and its single-use authorization commit together.
           await deleteUser(tx, user.id)
           await consumeStepUpOtp(tx, stepUpAction, user.email)
+          await insertAuditEvent(tx, {
+            action: 'account.deleted',
+            outcome: 'success',
+            actor: { type: 'user', id: user.id },
+            target: { type: 'user', id: user.id },
+          })
           return null
         })
         if (refusal) {

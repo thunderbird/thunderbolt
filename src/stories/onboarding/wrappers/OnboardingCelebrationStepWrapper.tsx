@@ -13,9 +13,7 @@ export const OnboardingCelebrationStepWrapper = () => {
       {createQueryTestWrapper()({
         children: (
           <OnboardingCelebrationStep
-            donateUsageData={donateUsageData}
-            onDonationChange={setDonateUsageData}
-            donationDisabled={false}
+            donation={{ enabled: donateUsageData, onChange: setDonateUsageData, disabled: false }}
           />
         ),
       })}

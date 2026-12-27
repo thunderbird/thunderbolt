@@ -5,6 +5,7 @@
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { Terminal } from '@earendil-works/pi-tui'
+import type { CompactionEvent, CompactionStatusListener } from '../provider-runtime/types.ts'
 
 export class MemoryTerminal implements Terminal {
   readonly writes: string[] = []
@@ -77,9 +78,21 @@ export const assistantUpdate = (
   assistantMessageEvent: AssistantMessageEvent,
 ): AgentHarnessEvent => ({ type: 'message_update', message, assistantMessageEvent })
 
+/** One event for each step a compaction can report. */
+export const compactionEvents = {
+  compacting: { status: 'compacting' },
+  compacted: {
+    status: 'compacted',
+    checkpoint: { version: 1, summary: 'Summary of earlier work.', tokensBefore: 9_000, contextTokens: 1_200, retainedTail: [] },
+  },
+  cancelled: { status: 'cancelled' },
+  failed: { status: 'failed', error: new Error('provider down'), rethrown: false },
+} satisfies Record<CompactionEvent['status'], CompactionEvent>
+
 /** Captures renderer subscription events. */
 export const rendererEvents = (providerId = 'thunderbolt') => {
   let listener: ((event: AgentHarnessEvent) => void) | undefined
+  let compactionListener: CompactionStatusListener | undefined
   return {
     runtime: {
       currentProviderId: () => providerId,
@@ -89,7 +102,14 @@ export const rendererEvents = (providerId = 'thunderbolt') => {
           listener = undefined
         }
       },
+      onCompactionStatus: (next: CompactionStatusListener) => {
+        compactionListener = next
+        return () => {
+          compactionListener = undefined
+        }
+      },
     },
     emit: (event: AgentHarnessEvent) => listener?.(event),
+    emitCompaction: (...args: Parameters<CompactionStatusListener>) => compactionListener?.(...args),
   }
 }

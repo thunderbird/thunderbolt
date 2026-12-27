@@ -23,6 +23,7 @@ const createTestApp = (trustedProxy: TrustedProxy = 'cloudflare') => {
   const routes = new Elysia()
     .onError(safeErrorHandler)
     .get('/ok', () => ({ ok: true }))
+    .get('/invitations/:token', () => ({ ok: true }))
     .get('/health', () => ({ ok: true }))
     .get('/limited', ({ status }) => status(429, 'Too Many Requests'))
     .get('/teapot', () => new Response('short and stout', { status: 418 }))
@@ -63,6 +64,16 @@ describe('http-logging middleware', () => {
     expect(response.status).toBe(200)
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(/^203\.0\.113\.7 - "GET \/v1\/ok HTTP\/1\.1" 200 OK \d+ms$/)
+  })
+
+  it('keeps an invitation token out of the log line', async () => {
+    const { app, lines } = createTestApp()
+
+    await request(app, '/v1/invitations/secret-token-123?code=abc')
+
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('"GET /v1/invitations/:token HTTP/1.1"')
+    expect(lines[0]).not.toContain('secret-token-123')
   })
 
   it('logs the trusted hop of a fixed proxy chain as the client', async () => {

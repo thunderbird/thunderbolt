@@ -24,7 +24,7 @@ import { useAsyncAttempt } from '@/hooks/use-async-attempt'
  * - `needs-reauth` — the session is too old to add a passkey, so the user
  *   confirms it's them first.
  */
-type EnrollStatus = 'idle' | 'working' | 'no-prf' | 'needs-reauth' | 'error'
+type EnrollStatus = 'idle' | 'working' | 'enrolled' | 'no-prf' | 'needs-reauth' | 'error'
 
 /**
  * State for the passkey step: create the account's passkey (or use the one it
@@ -40,7 +40,7 @@ export const usePasskeyEnrollState = ({
   unlocksSync: boolean
   onEnrolled: () => void
   /** Lets the modal block dismissal while an enrollment is in flight. */
-  onBusyChange: (isBusy: boolean) => void
+  onBusyChange?: (isBusy: boolean) => void
 }) => {
   const authClient = useAuth()
   const httpClient = useHttpClient()
@@ -82,7 +82,7 @@ export const usePasskeyEnrollState = ({
       return
     }
     setStatus('working')
-    onBusyChange(true)
+    onBusyChange?.(true)
     try {
       // Refused before any prompt or request, sign-in passkeys included: an
       // unverified device adds no passkey of any kind.
@@ -94,6 +94,7 @@ export const usePasskeyEnrollState = ({
           await createPasskey()
         }
         if (attempt.isCurrent()) {
+          setStatus('enrolled')
           onEnrolled()
         }
         return
@@ -115,6 +116,7 @@ export const usePasskeyEnrollState = ({
       }
       await enrollPasskey(httpClient, { credentialId, prfOutput })
       if (attempt.isCurrent()) {
+        setStatus('enrolled')
         onEnrolled()
       }
     } catch (error) {
@@ -138,7 +140,7 @@ export const usePasskeyEnrollState = ({
       }
     } finally {
       if (attempt.isCurrent()) {
-        onBusyChange(false)
+        onBusyChange?.(false)
       }
       attempt.finish()
     }

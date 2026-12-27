@@ -30,7 +30,7 @@ type CaptchaStatus = 'idle' | 'verifying' | 'failed'
  *  - waitlist bypassed + anonymous overlay enabled + no session → fire `signIn.anonymous()` and show loading
  *    (with `VITE_CAPTCHA_PROVIDER=altcha`, solve a challenge first and show `verifying`, or
  *    `verification-failed` with a retry when the challenge fetch fails or the API refuses the solution)
- *  - waitlist active + no session → redirect to /waitlist
+ *  - waitlist active + no session → redirect to /sign-in
  *
  * For `require="unauthenticated"`:
  *  - has session → redirect to /
@@ -172,5 +172,5 @@ export const useAuthGate = (require: AuthRequirement, search = ''): AuthGateStat
     return { status: 'redirect', to: failedSsoLogin ? `/sso-error${search}` : '/sso-redirect' }
   }
 
-  return { status: 'redirect', to: '/waitlist' }
+  return { status: 'redirect', to: '/sign-in' }
 }

@@ -9,7 +9,7 @@ import { APICallError } from 'ai'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { bindModelProvider } from '@/providers/model-connection'
 import type { Model } from '@/types'
-import type { ImageSupport } from '@shared/defaults/models'
+import type { ImageSupport } from '@shared/models'
 import { z } from 'zod'
 
 /** 64×64 solid green PNG, large enough to clear providers' minimum image sizes. */

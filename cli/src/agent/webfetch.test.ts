@@ -162,6 +162,23 @@ describe('webfetch', () => {
     ])
   })
 
+  test('strips credentials from the first request and redirect requests', async () => {
+    const calls: string[] = []
+    const fetch: WebFetchRequest = async (input) => {
+      calls.push(String(input))
+      return calls.length === 1
+        ? new Response(null, {
+            status: 302,
+            headers: { location: 'https://redirect-user:redirect-pass@redirect.example/final' },
+          })
+        : new Response('redirected response')
+    }
+
+    await execute(fetch, 'https://user:pass@origin.example/start', { resolve: publicResolver })
+
+    expect(calls).toEqual(['https://93.184.216.34/start', 'https://93.184.216.34/final'])
+  })
+
   test('brackets a resolved IPv6 address in the pinned URL', async () => {
     const calls: Array<{ readonly url: string; readonly host: string | null }> = []
     const fetch: WebFetchRequest = async (input, init) => {

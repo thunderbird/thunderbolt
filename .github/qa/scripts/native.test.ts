@@ -64,7 +64,10 @@ exit 0
   writeFileSync(join(bin, 'adb'), script)
   writeFileSync(join(bin, 'avdmanager'), '#!/bin/bash\necho qa-android\n')
   for (const tool of ['adb', 'avdmanager']) chmodSync(join(bin, tool), 0o755)
-  return { env: { PATH: `${bin}:${process.env.PATH}`, ANDROID_AVD_HOME: join(work, 'avd') }, calls }
+  return {
+    env: { PATH: `${bin}:${process.env.PATH}`, ANDROID_AVD_HOME: join(work, 'avd'), QA_ADB_POLL_SECONDS: '0.05' },
+    calls,
+  }
 }
 
 test('verify-run hands verify.ts the app, the fp from the result name and the original app, then stops its log stream', () => {
@@ -445,6 +448,7 @@ test.each([1, 255])('a boot names its emulator and image versions, and one exiti
       ANDROID_AVD_HOME: join(dir, 'avd'),
       ANDROID_HOME: join(dir, 'sdk'),
       TMPDIR: dir,
+      QA_ADB_POLL_SECONDS: '0.05',
     },
   })
 

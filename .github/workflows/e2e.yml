@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   e2e:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A healthy sharded run is a few minutes; a CPU-starved runner can hang at
     # server boot. Cap so a stuck job fails fast and frees the concurrency slot.
@@ -84,12 +85,28 @@ jobs:
       - name: Run e2e tests (shard ${{ matrix.shard }})
         run: bunx playwright test --shard=${{ matrix.shard }}
 
+      - name: Run the org policy e2e tests
+        # They change org-wide policies, so they run alone, after this shard's tests, in one shard.
+        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        env:
+          E2E_POLICIES: 'true'
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-policies
+        run: bunx playwright test --project=admin-policies
+
       - name: Upload blob report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: blob-report-${{ strategy.job-index }}
           path: blob-report/
+          retention-days: 7
+
+      - name: Upload the org policy blob report
+        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blob-report-policies
+          path: blob-report-policies/
           retention-days: 7
 
       - name: Upload test screenshots
@@ -104,6 +121,7 @@ jobs:
   # runs in its own job rather than the pglite-backed matrix above. Boots the
   # harness on dedicated ports (5434/8081), then runs playwright.e2ee.config.ts.
   powersync-e2ee:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Each shard boots its own harness (under a minute: Docker, build, preview)
     # + its slice of the suite, which is nearly all of the job's time. Sharding

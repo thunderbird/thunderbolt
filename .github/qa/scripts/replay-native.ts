@@ -16,8 +16,12 @@ import { platformOf } from './findings'
 import { maestroEnv } from './maestro-flow'
 import type { FlowRun, RunFlow } from './verify'
 
-// The probe debounces 250 ms and confirms a problem over 500 ms, as in the gate.
-const probeWaitMs = 1200
+/** How long a run waits for the layout probe after its flow, and how many seconds adb gets to say how the emulator is. */
+export type RunFlowTiming = { probeWaitMs: number; adbProbeSeconds: number }
+
+/** The probe debounces 250 ms and confirms a problem over 500 ms, as in the gate; adb gets 10 s. */
+export const defaultRunFlowTiming: RunFlowTiming = { probeWaitMs: 1200, adbProbeSeconds: 10 }
+
 const nativeSh = join(import.meta.dir, 'native.sh')
 const driverTimeout = 'iOS driver not ready in time'
 const androidVideo = '/sdcard/qa-replay.mp4'
@@ -84,8 +88,11 @@ export const createRunFlow = (opts: {
    * detected, but nothing is recovered.
    */
   recoverBy?: number
+  /** Tests shorten it. */
+  timing?: RunFlowTiming
 }): RunFlow => {
   const { platform, webviewLog, backendLog, leg, recoverBy } = opts
+  const { probeWaitMs, adbProbeSeconds } = opts.timing ?? defaultRunFlowTiming
   const { appId } = platformOf(platform)
   if (!appId) throw new Error(`platforms.json has no app for ${platform}`)
   const ios = platform === 'ios'
@@ -101,12 +108,12 @@ export const createRunFlow = (opts: {
   }
   /**
    * What adb says of the emulator: 'online' when it is ready, 'lost' when adb says it is not found or offline, and
-   * 'unclear' for anything else, such as no answer in 10 s or an empty one. The probe gets its 10 s even past
+   * 'unclear' for anything else, such as no answer in time or an empty one. The probe gets its time even past
    * `recoverBy`, out of the wrap-up time the leg keeps after it, so a run that ends late still learns whether its
    * failure was the emulator's.
    */
   const probe = async () => {
-    const state = await $`timeout -k 1 10 adb -s ${device.id} get-state`.quiet().nothrow()
+    const state = await $`timeout -k 1 ${adbProbeSeconds} adb -s ${device.id} get-state`.quiet().nothrow()
     if (state.stdout.toString().trim() === 'device') return 'online'
     return /not found|offline|no such device/.test(`${state.stdout}${state.stderr}`) ? 'lost' : 'unclear'
   }
@@ -136,7 +143,7 @@ export const createRunFlow = (opts: {
     console.error(`adb lost the emulator during the ${phase} of ${label}`)
     if (recoverBy === undefined) throw new DeviceLost('emulator dropped off adb')
     const seconds = left()
-    await $`timeout -k 1 ${seconds} ${nativeSh} device-lost ${device.id} ${Math.min(10, seconds)}`.nothrow()
+    await $`timeout -k 1 ${seconds} ${nativeSh} device-lost ${device.id} ${Math.min(adbProbeSeconds, seconds)}`.nothrow()
     if (device.recovered) throw new DeviceLost('emulator dropped off adb a second time in this leg')
     device.recovered = true
     try {

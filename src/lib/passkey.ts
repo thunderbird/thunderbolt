@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useAuth, type AuthClient } from '@/contexts'
-import { authRequestHeaders } from '@/contexts/auth-context'
+import { authRequestHeaders, requestSyncOnSignIn } from '@/contexts/auth-context'
 import { useQuery } from '@tanstack/react-query'
 import { selectPasskeyEnabled, useConfigStore } from '@/api/config-store'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -60,6 +60,7 @@ type CeremonyRequest = {
   body?: Record<string, unknown>
   /** The challenge from the matching options call; see {@link fetchCeremonyOptions}. */
   challenge?: string
+  onSyncSignIn?: () => void
   onResponse?: (context: { response: Response }) => void
   signal?: AbortSignal
 }
@@ -73,6 +74,7 @@ const ceremonyFetch = async <T>(authClient: AuthClient, path: string, request: C
   request.signal?.throwIfAborted()
   const { data, error } = await authClient.$fetch<T>(path, {
     method: request.method,
+    ...(request.onSyncSignIn && { onRequest: requestSyncOnSignIn(request.onSyncSignIn) }),
     ...(request.body ? { body: request.body } : {}),
     ...(request.onResponse ? { onResponse: request.onResponse } : {}),
     headers: authRequestHeaders(request.challenge ? { [passkeyChallengeHeader]: request.challenge } : {}),
@@ -333,7 +335,11 @@ export const useAccountPasskey = () => {
  */
 export const signInWithPasskey = async (
   authClient: AuthClient,
-  { signal, onAuthenticated }: { signal?: AbortSignal; onAuthenticated?: () => void } = {},
+  {
+    signal,
+    onSyncSignIn,
+    onAuthenticated,
+  }: { signal?: AbortSignal; onSyncSignIn?: () => void; onAuthenticated?: () => void } = {},
 ): Promise<{ userId: string }> => {
   const previousUser = authClient.$store.atoms.session.get().data?.user
   const { options: optionsJSON, challenge } = await fetchCeremonyOptions<PublicKeyCredentialRequestOptionsJSON>(
@@ -357,6 +363,7 @@ export const signInWithPasskey = async (
     body: { response },
     challenge,
     signal,
+    onSyncSignIn,
   })
   const isCurrentAuthLifetime = captureAuthRequestLifetime()
   const acceptedToken = getAuthToken()

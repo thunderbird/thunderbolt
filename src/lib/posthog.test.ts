@@ -133,6 +133,13 @@ describe('analytics sanitizeUrl', () => {
     expect(sanitizeUrl(`https://app.test${pathname}/?token=secret#fragment`)).toBe(`https://app.test${expected}`)
   })
 
+  it('masks the invitation token', () => {
+    expect(sanitizeUrl('/invite/raw-invitation-token')).toBe('/invite/:token')
+    expect(sanitizeUrl('https://app.test/invite/raw-invitation-token/?utm=x#frag')).toBe(
+      'https://app.test/invite/:token',
+    )
+  })
+
   it('removes OAuth callback credentials', () => {
     expect(sanitizeUrl('/oauth/callback?code=authorization-code&state=csrf-state')).toBe('/oauth/callback')
   })

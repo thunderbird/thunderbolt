@@ -40,6 +40,12 @@ describe('NotificationCard', () => {
     expect(screen.queryByText('Hidden message')).toBeNull()
   })
 
+  it('has no dismiss button when it takes no dismiss handler', () => {
+    render(<NotificationCard open icon={<span />} message="Working" />)
+
+    expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  })
+
   it('never dismisses itself', async () => {
     const onDismiss = mock()
     render(<NotificationCard open icon={<span />} message="Persistent message" onDismiss={onDismiss} />)

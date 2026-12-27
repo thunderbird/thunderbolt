@@ -4,6 +4,7 @@
 
 import type { Settings } from '@/config/settings'
 import { createManagedProviderConnection, type InferenceLogger, type ManagedDirectProvider } from '@/inference/client'
+import type { DeploymentConnection } from '@/org/deployment-connections'
 import { managedAgentModels, type ManagedAgentIdentity } from '@/inference/managed-models'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAICompatible, type OpenAICompatibleProviderSettings } from '@ai-sdk/openai-compatible'
@@ -74,17 +75,15 @@ const agentModelFactories = {
   (connection: ManagedProviderConnection, model: string, settings: Settings) => LanguageModel
 >
 
-/**
- * The hosted agent's default model, on the managed key of its provider. Throws for an unset key, as
- * `createManagedProviderConnection` does.
- */
+/** The hosted agent's default model, on its provider's deployment connection. */
 export const createAgentModel = (
   { provider, model }: ManagedAgentIdentity,
+  connection: DeploymentConnection,
   settings: Settings,
   options: { fetchFn?: typeof fetch; logger?: InferenceLogger },
 ): LanguageModel =>
   agentModelFactories[provider](
-    createManagedProviderConnection(provider, settings, { ...options, source: 'agent' }),
+    createManagedProviderConnection(provider, connection, { ...options, source: 'agent' }),
     model,
     settings,
   )

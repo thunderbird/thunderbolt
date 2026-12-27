@@ -1,0 +1,28 @@
+suite: Private-network model URLs switch
+templates:
+  - templates/backend.yaml
+tests:
+  - it: allows private model URLs by default
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ORG_PRIVATE_MODEL_URLS_ENABLED, value: 'true' }
+
+  - it: turns them off when set to "false"
+    set: { backend.env.orgPrivateModelUrlsEnabled: 'false' }
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ORG_PRIVATE_MODEL_URLS_ENABLED, value: 'false' }
+
+  # `helm upgrade --reuse-values` from a release that predates the value leaves it absent, which must
+  # read as on, not as off.
+  - it: reads an absent value as on
+    set: { backend.env.orgPrivateModelUrlsEnabled: null }
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: ORG_PRIVATE_MODEL_URLS_ENABLED, value: 'true' }

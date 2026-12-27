@@ -71,12 +71,18 @@ export const ReasoningDisplay = ({ text, isStreaming }: ReasoningDisplayProps) =
     }
   }, [isStreaming])
 
-  const { scrollContainerRef, scrollTargetRef } = useAutoScroll({
+  // Follow the bottom of the text so it is obvious the model is still going once it
+  // outgrows the viewport. Instant while streaming; smooth easing on every token would lag.
+  const { scrollContainerRef, scrollTargetRef, scrollHandlers, resetUserScroll } = useAutoScroll({
     dependencies: [displayedText.length],
-    smooth: true,
-    isStreaming: false,
+    isStreaming,
     rootMargin: '0px',
   })
+
+  // The hook starts with follow disabled; this display has nothing to scroll back to, so engage it.
+  useEffect(() => {
+    resetUserScroll()
+  }, [resetUserScroll])
 
   // Reserve height only while the ephemeral reasoning is shown, so it collapses
   // once faded. A stopped reasoning-only turn never gets a text part to unmount
@@ -86,19 +92,17 @@ export const ReasoningDisplay = ({ text, isStreaming }: ReasoningDisplayProps) =
       <AnimatePresence mode="wait">
         {shouldShow && hasText && (
           <m.div
-            initial={{ opacity: 0, y: -10 }}
+            initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3 }}
-            className="relative text-muted-foreground leading-relaxed text-sm"
-            ref={scrollContainerRef}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
+            className="relative ml-4 border-l-2 border-border/70 text-muted-foreground leading-relaxed text-[length:var(--font-size-chat)]"
           >
-            <div className="absolute top-0 w-full h-6 bg-gradient-to-b from-background to-transparent" />
-            <div className="max-h-[200px] px-4 hide-scrollbar py-3">
+            <div className="max-h-[200px] hide-scrollbar py-2 pl-3 pr-4" ref={scrollContainerRef} {...scrollHandlers}>
               {displayedText}
               <div ref={scrollTargetRef} />
             </div>
-            <div className="absolute bottom-0 w-full h-6 bg-gradient-to-b from-transparent to-background" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-background to-transparent" />
           </m.div>
         )}
       </AnimatePresence>

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { chipMarker } from './parse-skill-tokens'
+import { chipMarker, skillBadgeGap } from './parse-skill-tokens'
 
 /**
  * Append a chip token (`chipMarker` + name) to `value` for the chat composer, normalizing
@@ -26,7 +26,7 @@ import { chipMarker } from './parse-skill-tokens'
 export const appendSlashToken = (value: string, name: string): string => {
   const token = `${chipMarker}${name}`
   if (value.length === 0) {
-    return `${token} `
+    return `${token}${skillBadgeGap}`
   }
   // If the input (ignoring trailing whitespace) already ends with this token
   // at a token boundary, skip the append. An `endsWith` check (rather than
@@ -39,9 +39,9 @@ export const appendSlashToken = (value: string, name: string): string => {
     return trimmedRight.endsWith(candidate) && (trimmedRight.length === candidate.length || /\s/.test(boundaryChar))
   })
   if (endsWithToken) {
-    // Preserve the existing trailing space behaviour: if there was no space
-    // after the token, add one so the caret lands clear of it.
-    return value.endsWith(' ') ? value : `${trimmedRight} `
+    // Preserve the existing trailing gap behaviour: if there was no whitespace
+    // after the token, add the badge gap so the caret lands clear of it.
+    return /\s$/.test(value) ? value : `${trimmedRight}${skillBadgeGap}`
   }
-  return `${trimmedRight} ${token} `
+  return `${trimmedRight} ${token}${skillBadgeGap}`
 }

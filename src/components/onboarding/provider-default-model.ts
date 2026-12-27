@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ProviderSetupError, runProviderSetupStage } from './provider-setup-error'
-import { defaultModelId, defaultModels, type SharedModel } from '@shared/defaults/models'
+import { type SharedModel } from '@shared/models'
 import { createDefaultProbe } from '@/hooks/use-model-connection-test'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { fetchModelsForProvider, type AvailableModel } from '@/settings/models/model-catalog'
@@ -26,11 +26,21 @@ const modelIdentity = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
 
-/** Resolves the shipped agent default to an actual catalog ID, never a guessed endpoint slug. */
-export const resolveProviderDefaultModel = (
-  catalog: AvailableModel[],
-  preferred = defaultModels.find((model) => model.id === defaultModelId)!,
-) => {
+/** What the onboarding sets up for a provider the user brings a key for. */
+export const onboardingDefaultModel: Pick<
+  SharedModel,
+  'name' | 'model' | 'contextWindow' | 'vendor' | 'supportsParallelToolCalls' | 'startWithReasoning'
+> = {
+  name: 'DeepSeek V4.1 Flash',
+  model: 'deepseek-v4-1-flash',
+  contextWindow: 1_048_576,
+  vendor: 'deepseek',
+  supportsParallelToolCalls: 0,
+  startWithReasoning: 0,
+}
+
+/** Resolves the onboarding default to an actual catalog ID, never a guessed endpoint slug. */
+export const resolveProviderDefaultModel = (catalog: AvailableModel[], preferred = onboardingDefaultModel) => {
   const matches = catalog.filter(
     (model) => model.supports_tools !== false && modelIdentity(model.id) === modelIdentity(preferred.model),
   )
@@ -56,7 +66,7 @@ export const prepareProviderDefaultModel = async (
     if (!model) {
       throw new ProviderSetupError('model')
     }
-    const preferred = defaultModels.find((model) => model.id === defaultModelId)!
+    const preferred = onboardingDefaultModel
     const toolSupport = await runProviderSetupStage('probe', () =>
       deps.probe({ provider, model: model.id, apiKey, url: null }, getProxyFetch, boundedSignal),
     )

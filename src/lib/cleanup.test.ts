@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as adapterCache from '@/acp/adapter-cache'
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from '@/ai/image-support'
 import {
@@ -12,6 +12,9 @@ import {
   setDebugTranscriptCaptureEnabled,
 } from '@/debug-transcript/recorder'
 import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
@@ -58,12 +61,18 @@ const startOtari = async (exchange: typeof exchangeOtariCode = async () => 'toke
   return dependencies
 }
 import { attestationStore } from '@/attestation/store'
+import { startTransferJob } from './transfer-job'
+import { useConfigStore } from '@/api/config-store'
 
 describe('clearLocalData', () => {
   const llava = { provider: 'custom', model: 'llava', url: 'http://localhost:11434/v1', vendor: null } as const
   // Only the image-support side effects are under test, so skip the steps that
   // need a real database, adapters, sync, encryption keys, or auth state.
   const onlyLocalSteps = { disableSync: false, clearEncryptionKeys: false, clearAuth: false }
+
+  // A sign-out that keeps the database empties its org tables, so the tests need a database.
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
 
   beforeEach(() => {
     spyOn(fs, 'resetAppDir').mockResolvedValue()
@@ -74,6 +83,14 @@ describe('clearLocalData', () => {
     clearImageSupportCache()
     // Bun shares one process across test files; don't leak these spies.
     mock.restore()
+  })
+
+  it('drops the cached config models payload, which belongs to the outgoing account', async () => {
+    useConfigStore.setState({
+      config: { defaults: { models: { version: 2, defaultModelId: 'a', data: [], imageSupport: {} } } },
+    })
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(useConfigStore.getState().config.defaults).toBeUndefined()
   })
 
   it('invalidates key operations before waiting for adapter disposal', async () => {
@@ -124,6 +141,32 @@ describe('clearLocalData', () => {
     expect(sessionStorage.length).toBe(0)
   })
 
+  it('stops a running export and waits for it to release its file before wiping app storage', async () => {
+    const released = Promise.withResolvers<void>()
+    const events: string[] = []
+    startTransferJob(
+      'export',
+      ({ signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', async () => {
+            await released.promise
+            events.push('export released its file')
+            reject(signal.reason)
+          }),
+        ),
+      () => null,
+    )
+    ;(fs.resetAppDir as ReturnType<typeof mock>).mockImplementation(async () => {
+      events.push('app storage wiped')
+    })
+    const clearing = clearLocalData({ ...onlyLocalSteps, clearDatabase: true })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(events).toEqual([])
+    released.resolve()
+    await clearing
+    expect(events).toEqual(['export released its file', 'app storage wiped'])
+  })
+
   it('keeps them when the database stays ("Leave data on device")', async () => {
     localStorage.setItem('retained-local-preference', 'x')
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
@@ -131,6 +174,41 @@ describe('clearLocalData', () => {
     expect(fs.resetAppDir).not.toHaveBeenCalled()
     expect(localStorage.getItem('retained-local-preference')).toBe('x')
     localStorage.removeItem('retained-local-preference')
+  })
+
+  const orgTables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
+
+  /** One row in each org resource table, as a refresh leaves them. */
+  const seedOrgResources = async () => {
+    const db = getDb()
+    await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db
+      .insert(orgMcpServersTable)
+      .values({ id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test', viaProxy: 1 })
+    await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
+    await db.insert(orgAgentsTable).values({
+      id: 'agent-1',
+      name: 'Coder',
+      url: 'wss://agent.test',
+      category: 'sealed',
+      type: 'remote-acp',
+      origin: 'admin',
+    })
+  }
+
+  const orgRowCounts = () => Promise.all(orgTables.map(async (table) => (await getDb().select().from(table)).length))
+
+  it('empties the org resource tables when the database stays', async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(await orgRowCounts()).toEqual([0, 0, 0, 0])
+  })
+
+  it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
+    expect(await orgRowCounts()).toEqual([1, 1, 1, 1])
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 
   it('rejects late integration and MCP callbacks after retained-data identity teardown', async () => {

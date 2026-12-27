@@ -4,6 +4,7 @@
 
 @import 'tailwindcss';
 @import './tokens.css';
+@import './spark-editorial.css';
 
 @theme inline {
   --font-sans: var(--tb-font-sans);
@@ -47,14 +48,6 @@
     color: var(--tb-text);
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
-    font-family: var(--tb-font-heading);
-    text-wrap: balance;
-  }
-
   button,
   a,
   input,
@@ -62,6 +55,10 @@
   textarea {
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+.spark-page :is(h1, h2, h3, h4, h5, h6) {
+  font-family: 'Lora Variable', serif;
 }
 
 @layer components {

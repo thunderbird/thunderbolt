@@ -8,7 +8,7 @@
  * Loaded via starlight({ customCss: ['./src/styles/starlight.css'] }).
  */
 
-@import './spark-editorial.css';
+@import './tokens.css';
 @import '@fontsource-variable/lora';
 
 :root,
@@ -47,7 +47,9 @@
 
   --sl-font: var(--tb-font-sans);
   --sl-font-mono: var(--tb-font-mono);
+}
 
+:root {
   /* Slightly looser than Starlight default to match marketing */
   --sl-text-h1: 2.25rem;
   --sl-text-h2: 1.625rem;
@@ -59,14 +61,10 @@
   /* Tighter, editorial feel */
   --sl-content-width: 44rem;
   --sl-sidebar-width: 12rem;
-  --docs-site-header-height: 88px;
   --docs-toolbar-height: 52px;
-  --sl-nav-height: calc(var(--docs-site-header-height) + var(--docs-toolbar-height));
+  --sl-nav-height: calc(var(--spark-header-height) + var(--docs-toolbar-height));
   --sl-content-pad-x: 0px;
   --sl-mobile-toc-height: 0px;
-  --docs-gutter: 48px;
-  --docs-shell-width: min(1120px, calc(100% - var(--docs-gutter) * 2));
-  --docs-shell-offset: max(var(--docs-gutter), calc((100% - 1120px) / 2));
   --docs-column-gap: 40px;
   --docs-page-space: 64px;
 
@@ -76,9 +74,21 @@
   --sl-shadow-lg: none;
 }
 
-/* Reserve scrollbar gutter so pages don't jitter horizontally between routes. */
 html {
+  background: var(--tb-bg);
+  color: var(--tb-text);
+  font-family: var(--tb-font-sans);
+  -webkit-font-smoothing: antialiased;
   scrollbar-gutter: stable;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 /* Editorial headings share the site’s Lora face; compact UI remains Inter. */
@@ -520,13 +530,14 @@ header.header {
   height: var(--sl-nav-height);
   padding: 0;
   border-bottom: 0;
-  background: var(--spark-background);
+  background-color: var(--spark-background);
+  background-image: var(--spark-page-lighting);
 }
 header.header:has(.spark-nav-trigger[aria-expanded='true']) {
   z-index: calc(var(--sl-z-index-navbar) + 1);
 }
 .docs-toolbar {
-  width: var(--docs-shell-width);
+  width: var(--spark-shell-width);
   height: var(--docs-toolbar-height);
   margin-inline: auto;
   display: flex;
@@ -585,7 +596,7 @@ header.header:has(.spark-nav-trigger[aria-expanded='true']) {
   margin-inline-start: 12px;
 }
 .main-frame {
-  width: var(--docs-shell-width);
+  width: var(--spark-shell-width);
   margin-inline: auto;
   padding-inline: 0;
 }
@@ -626,7 +637,7 @@ main h1 {
   border-radius: 12px;
 }
 .sidebar-content {
-  padding: var(--docs-page-space) var(--docs-gutter) 32px;
+  padding: var(--docs-page-space) var(--spark-gutter) 32px;
 }
 nav.sidebar .top-level > li + li {
   margin-top: 28px;
@@ -727,7 +738,7 @@ nav.sidebar ul > li > a:hover {
   position: absolute;
   top: calc(100% + 8px);
   inset-inline-end: 0;
-  width: min(320px, calc(100vw - var(--docs-gutter) * 2));
+  width: min(320px, calc(100vw - var(--spark-gutter) * 2));
   max-height: min(480px, 65dvh);
   margin: 0;
   padding: 8px;
@@ -762,12 +773,31 @@ nav.sidebar ul > li > a:hover {
     display: none;
   }
 }
-@media (min-width: 50rem) {
+@media screen and (min-width: 50rem) {
+  /* Constrain the sticky sidebar to the docs content so it stops above the site footer. */
+  [data-has-sidebar] .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page > .sidebar,
+  .page > .main-frame {
+    grid-area: 1 / 1;
+  }
+  .page > .sidebar {
+    position: sticky;
+    top: var(--sl-nav-height);
+    align-self: start;
+    margin-top: var(--sl-nav-height);
+    margin-inline-start: calc((100% - var(--spark-shell-width)) / 2);
+    width: var(--sl-sidebar-width);
+    height: calc(100vh - var(--sl-nav-height));
+  }
   [data-has-sidebar] .main-frame {
     padding-inline-start: calc(var(--sl-sidebar-width) + var(--docs-column-gap));
   }
   .sidebar-pane {
-    inset-inline-start: var(--docs-shell-offset);
+    position: static;
+    height: 100%;
     border-inline-end: 0;
     background: transparent;
     scrollbar-gutter: auto;
@@ -806,8 +836,6 @@ nav.sidebar ul > li > a:hover {
 }
 @media (max-width: 900px) {
   :root {
-    --docs-gutter: 32px;
-    --docs-site-header-height: 84px;
     --docs-column-gap: 32px;
   }
 }
@@ -827,8 +855,8 @@ nav.sidebar ul > li > a:hover {
     inset-inline-end: 0;
   }
   starlight-menu-button button {
-    top: calc(var(--docs-site-header-height) + (var(--docs-toolbar-height) - 44px) / 2);
-    inset-inline-end: var(--docs-gutter);
+    top: calc(var(--spark-header-height) + (var(--docs-toolbar-height) - 44px) / 2);
+    inset-inline-end: var(--spark-gutter);
     width: 44px;
     height: 44px;
     padding: 12px;
@@ -848,11 +876,6 @@ nav.sidebar ul > li > a:hover {
     padding-top: 0;
   }
 }
-@media (max-width: 760px) {
-  :root {
-    --docs-gutter: 24px;
-  }
-}
 @media (max-width: 480px) {
   .docs-toolbar:has(.docs-contents) .docs-breadcrumbs > span {
     display: none;
@@ -864,13 +887,9 @@ nav.sidebar ul > li > a:hover {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 380px) {
-  :root {
-    --docs-gutter: 20px;
-  }
-}
 @media print {
-  header.header {
+  header.header,
+  .spark-footer {
     display: none;
   }
   .main-frame,

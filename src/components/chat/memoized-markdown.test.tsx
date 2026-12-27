@@ -77,6 +77,18 @@ describe('MemoizedMarkdown image privacy', () => {
   })
 })
 
+describe('MemoizedMarkdown — strikethrough', () => {
+  afterEach(cleanup)
+
+  it('strikes through double tildes only, leaving single-tilde ranges as text', () => {
+    const { container } = renderMarkdown('Takes 5~10 minutes, or 20~30 if busy. This is ~~gone~~ now.')
+
+    expect(container.querySelectorAll('del')).toHaveLength(1)
+    expect(container.querySelector('del')?.textContent).toBe('gone')
+    expect(container.textContent).toContain('5~10 minutes, or 20~30')
+  })
+})
+
 describe('MemoizedMarkdown — LaTeX', () => {
   afterEach(cleanup)
 
@@ -245,5 +257,25 @@ describe('MemoizedMarkdown — LaTeX', () => {
     const annotation = container.querySelector('.katex-mathml annotation[encoding="application/x-tex"]')
     expect(annotation?.textContent).toBe('E = mc^2')
     expect(container.querySelector('.katex-mathml math')?.getAttribute('display')).toBe('block')
+  })
+})
+
+describe('MemoizedMarkdown text size', () => {
+  afterEach(cleanup)
+
+  it('sets the chat text size on the prose root when asked, instead of inheriting the page size', () => {
+    const { container } = render(
+      <ExternalLinkDialogProvider>
+        <MemoizedMarkdown id="test" content="A paragraph." chatSize />
+      </ExternalLinkDialogProvider>,
+    )
+    const root = container.querySelector('.prose') as HTMLElement
+    expect(root.style.fontSize).toBe('var(--font-size-chat)')
+  })
+
+  it('leaves the text size to the surroundings by default', () => {
+    const { container } = renderMarkdown('A paragraph.')
+    const root = container.querySelector('.prose') as HTMLElement
+    expect(root.style.fontSize).toBe('inherit')
   })
 })

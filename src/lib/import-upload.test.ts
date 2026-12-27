@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import { ImportFormatError } from '@/dal'
-import { readJsonFile } from './import-upload'
+import { readImportFile, readJsonFile } from './import-upload'
 
 const fileOf = (name: string, content: string): File => new File([content], name, { type: 'application/json' })
 
@@ -41,5 +41,27 @@ describe('readJsonFile', () => {
     await expect(readJsonFile(file)).rejects.toBeInstanceOf(ImportFormatError)
     await expect(readJsonFile(file)).rejects.toThrow(/huge\.json/)
     await expect(readJsonFile(file)).rejects.toThrow(/too large/i)
+  })
+})
+
+describe('readImportFile', () => {
+  it('passes an archive through by its ZIP signature, unread', async () => {
+    const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])], 'backup.zip')
+    expect(await readImportFile(file)).toEqual({ source: 'archive', file })
+  })
+
+  it('parses anything else as JSON', async () => {
+    const file = new File(['{"format":"thunderbolt-export"}'], 'backup.json')
+    expect(await readImportFile(file)).toEqual({ source: 'json', payload: { format: 'thunderbolt-export' } })
+  })
+
+  it('keeps the JSON size cap', async () => {
+    const file = new File(['{}'], 'big.json')
+    Object.defineProperty(file, 'size', { value: 300 * 1024 * 1024 })
+    await expect(readImportFile(file)).rejects.toBeInstanceOf(ImportFormatError)
+  })
+
+  it('fails to parse an empty file as JSON', async () => {
+    await expect(readImportFile(new File([], 'empty.json'))).rejects.toBeInstanceOf(SyntaxError)
   })
 })

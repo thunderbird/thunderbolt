@@ -9,7 +9,7 @@ import type { HttpClient } from '@/lib/http'
 import { v4 as uuidv4 } from 'uuid'
 import {
   type OAuthUserInfo,
-  type OAuthProvider,
+  type ApiOAuthProvider,
   type OAuthTokens,
   buildAuthUrl,
   exchangeCodeForTokens,
@@ -38,7 +38,7 @@ const oauthTimeout = Symbol('oauth-timeout')
  */
 export const startOAuthFlowLoopback = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   timeoutMs = oauthTimeoutMs,
 ): Promise<{ tokens: OAuthTokens; userInfo: OAuthUserInfo } | null> => {
   const state = uuidv4()

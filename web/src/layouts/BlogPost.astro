@@ -2,7 +2,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
-import BaseLayout from './BaseLayout.astro';
+import MarketingLayout from './MarketingLayout.astro';
 
 type Props = {
 	title: string;
@@ -23,27 +23,35 @@ const formattedDate = date.toLocaleDateString('en-US', {
 });
 ---
 
-<BaseLayout title={title} description={description} ogType="article" ogImage={image ? new URL(image, Astro.site ?? Astro.url).href : undefined}>
-	<article>
-		<header class="post-header">
-			<a class="back-link" href="/blog/">← Back to the blog</a>
-			<h1>{title}</h1>
-			<p class="meta">
-				<span class="author">{author}</span>
-				<span class="sep">&middot;</span>
-				<time datetime={date.toISOString()}>{formattedDate}</time>
-			</p>
-		</header>
-		{image && <img src={image} alt="" class="cover" />}
-		<div class="prose">
-			<slot />
-		</div>
-		<footer class="post-footer">
-			<div class="tags">{tags.map((tag) => <span class="tag">{tag.replaceAll('-', ' ')}</span>)}</div>
-			<a class="back-link" href="/blog/">More from Thunderbolt →</a>
-		</footer>
-	</article>
-</BaseLayout>
+<MarketingLayout
+	currentPage="Blog"
+	title={`${title} · Thunderbolt`}
+	description={description}
+	ogType="article"
+	ogImage={image ? new URL(image, Astro.site ?? Astro.url).href : undefined}
+>
+	<main id="main-content" class="spark-shell spark-editorial">
+		<article>
+			<header class="post-header">
+				<a class="back-link" href="/blog/">← Back to the blog</a>
+				<h1>{title}</h1>
+				<p class="meta">
+					<span class="author">{author}</span>
+					<span class="sep">&middot;</span>
+					<time datetime={date.toISOString()}>{formattedDate}</time>
+				</p>
+			</header>
+			{image && <img src={image} alt="" class="cover" />}
+			<div class="prose">
+				<slot />
+			</div>
+			<footer class="post-footer">
+				<div class="tags">{tags.map((tag) => <span class="tag">{tag.replaceAll('-', ' ')}</span>)}</div>
+				<a class="back-link" href="/blog/">More from Thunderbolt →</a>
+			</footer>
+		</article>
+	</main>
+</MarketingLayout>
 
 <style>
 	article { max-width: 900px; margin-inline: auto; }
@@ -109,6 +117,8 @@ const formattedDate = date.toLocaleDateString('en-US', {
 	.prose :global(ul) {
 		list-style: disc;
 	}
+
+	.prose :global(ol) { list-style: decimal; }
 
 	.prose :global(li) {
 		margin-top: 0.5em;

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { getFormatters, toDate } from './format'
+import { fileSizeIn, getFormatters, toDate } from './format'
 
 const now = new Date('2026-08-26T12:00:00Z')
 const offsetBy = (ms: number): string => new Date(now.getTime() + ms).toISOString()
@@ -148,6 +148,7 @@ describe('dates', () => {
   test('renders a date-only string on the day it names', () => {
     expect(getFormatters('en').weekday('2026-08-26')).toBe('Wed')
     expect(getFormatters('en').weekdayDate('2026-08-26')).toBe('Wednesday, Aug 26')
+    expect(getFormatters('en').monthYear('2026-08-26')).toBe('August 2026')
   })
 
   test('orders date parts per locale', () => {
@@ -188,5 +189,42 @@ describe('getFormatters', () => {
   test('returns a stable object per locale so it is safe as a React dependency', () => {
     expect(getFormatters('fr')).toBe(getFormatters('fr'))
     expect(getFormatters('fr')).not.toBe(getFormatters('es'))
+  })
+})
+
+describe('fileSize', () => {
+  const unitOf = (bytes: number) => fileSizeIn(bytes).unit
+
+  test('picks the largest power-of-1000 unit that keeps the size at least 1', () => {
+    expect(unitOf(0)).toBe('byte')
+    expect(unitOf(999)).toBe('byte')
+    expect(unitOf(1000)).toBe('kilobyte')
+    expect(unitOf(1_500_000)).toBe('megabyte')
+    expect(unitOf(3_000_000_000_000)).toBe('gigabyte')
+  })
+
+  test('moves up a unit when the size rounds to 1000 of the smaller one', () => {
+    expect(unitOf(999_949)).toBe('kilobyte')
+    expect(unitOf(999_950)).toBe('megabyte')
+    expect(getFormatters('en').fileSize(999_950)).toBe(getFormatters('en').fileSize(1_000_000))
+    expect(unitOf(999_950_000)).toBe('gigabyte')
+  })
+
+  test('formats as Intl does for that unit, with at most one fraction digit', () => {
+    const expected = new Intl.NumberFormat('en', {
+      style: 'unit',
+      unit: 'megabyte',
+      unitDisplay: 'short',
+      maximumFractionDigits: 1,
+    }).format(1.5)
+    expect(getFormatters('en').fileSize(1_540_000)).toBe(expected)
+    expect(fileSizeIn(1_540_000).value).toBeCloseTo(1.54)
+  })
+})
+
+describe('list', () => {
+  test('joins items as Intl.ListFormat does for the locale', () => {
+    const items = ['https://a.example', 'https://b.example', 'https://c.example']
+    expect(getFormatters('de').list(items)).toBe(new Intl.ListFormat('de', { type: 'conjunction' }).format(items))
   })
 })

@@ -56,9 +56,10 @@ export const defaultSessionsDir = (): string => join(thunderboltHomeDir(), 'acp'
  * We deliberately anchor on the last *assistant* boundary rather than any clean
  * entry: it guarantees valid role alternation for the next prompt. The one cost
  * is that a kill during the turn immediately after a compaction rewinds past that
- * compaction entry, re-expanding the pre-compaction history — which pi's
- * prompt-time overflow compaction re-collapses on the next turn (a rare, self-
- * healing case; a special compact-on-resume path is intentionally not built).
+ * compaction entry, re-expanding the pre-compaction history — which the
+ * harness's automatic compaction (run before every model request) re-collapses
+ * on the next turn (a rare, self-healing case; a special compact-on-resume path
+ * is intentionally not built).
  */
 const sanitizeResumedTail = async (session: Session): Promise<void> => {
   const branch = await session.getBranch()

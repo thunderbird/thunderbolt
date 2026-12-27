@@ -3,14 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigCapability } from '@/hooks/use-config-capability'
-import { Trans, useLingui } from '@lingui/react/macro'
-import { useState, type ReactNode } from 'react'
+import { Trans } from '@lingui/react/macro'
+import { type ReactNode } from 'react'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 
 import { AgentSelector } from '@/components/ui/agent-selector'
 import { ProjectBadge } from '@/projects/project-badge'
 import { useCreateItem } from '@/components/create-item/context'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
-import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
 import { useSidebar } from '@/components/ui/sidebar'
 import { useAllAgents } from '@/dal'
@@ -25,14 +25,7 @@ import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
-import { exposesPrivateThread } from '@/chats/private-thread'
-import {
-  selectAllowCustomAgents,
-  selectBrandLogo,
-  selectConfigSettled,
-  selectMinimalMode,
-  useConfigStore,
-} from '@/api/config-store'
+import { selectBrandLogo, selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useLocation } from 'react-router'
 import { useHistoryCeiling } from '@/hooks/use-history-ceiling'
@@ -104,7 +97,7 @@ const HeaderAgentSelector = ({
         <div
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             mobileHeaderControlFillClass,
             // Clip a fixed-size surface; animating width would cause layout on every frame.
             collapsed
@@ -114,7 +107,7 @@ const HeaderAgentSelector = ({
         >
           <div
             className={cn(
-              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-300 motion-reduce:transition-none',
+              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-200 motion-reduce:transition-none',
               collapsed ? 'opacity-100' : 'opacity-0',
             )}
           />
@@ -132,14 +125,14 @@ const HeaderAgentSelector = ({
       <div
         {...mobile.dragProps}
         className={cn(
-          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
           projectControl ? 'right-[calc(0.5rem+var(--touch-height-lg))]' : 'right-2',
           collapsed ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div
           className={cn(
-            'flex w-max shrink-0 items-center transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'flex w-max shrink-0 items-center transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             collapsed ? 'translate-x-0' : 'translate-x-1/2',
           )}
         >
@@ -203,7 +196,6 @@ const HistoryNavButtons = () => {
  * selection lives in the chat composer (next to the mode picker), not here.
  */
 export const Header = () => {
-  const { t } = useLingui()
   const { toggleSidebar, state: sidebarState, forceCollapsed } = useSidebar()
   const { isMobile } = useIsMobile()
   // Both desktop apps hide the native title bar (macOS overlays it with traffic
@@ -220,7 +212,7 @@ export const Header = () => {
   const location = useLocation()
   // Settings still lists a disabled agent so it can be turned back on; the chat picker leaves it out.
   const allAgents = useAllAgents().filter((agent) => agent.enabled === 1)
-  const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
+  const allowCustomAgents = usePersonalAgentsAllowed()
   const minimalMode = useConfigCapability(selectMinimalMode)
   const configSettled = useConfigStore(selectConfigSettled)
   // Derived outside the store selector: it returns a fresh object, which zustand would see as a changed snapshot every render.
@@ -248,19 +240,6 @@ export const Header = () => {
   // has no agent.
   const effectiveAgent = selectedAgent ?? builtInAgent
   const hasThread = chatThread != null
-  // A switch that would send a private chat off the device waits here for the
-  // user to confirm it. Guarded in this handler rather than in `setSelectedAgent`
-  // so the store action stays a plain write. The agent outlives `open` so the
-  // dialog keeps its name through the close animation.
-  const [privateSwitch, setPrivateSwitch] = useState<{ agent: Agent; threadId: string; open: boolean } | null>(null)
-  const agentName = privateSwitch?.agent.name ?? ''
-  // The header outlives chat navigation, so a prompt raised in one chat closes
-  // when the user moves to another: its confirm must never land on the chat now
-  // shown. Adjusted during render, React's pattern for state that follows a prop.
-  if (privateSwitch?.open && privateSwitch.threadId !== chatThreadId) {
-    setPrivateSwitch({ ...privateSwitch, open: false })
-  }
-
   const isChatRoute = location.pathname.startsWith('/chats')
   // Wait for `/config` so a first visit never flashes the pill before minimal mode is known.
   const showAgentSelector =
@@ -297,28 +276,8 @@ export const Header = () => {
   }
 
   const handleAgentSelect = (agent: Agent) => {
-    if (chatThreadId && agent.id !== effectiveAgent.id && exposesPrivateThread(chatThread, agent)) {
-      setPrivateSwitch({ agent, threadId: chatThreadId, open: true })
-      return
-    }
     switchAgent(chatThreadId, agent)
   }
-
-  const privateSwitchDialog = (
-    <ConfirmActionDialog
-      open={privateSwitch?.open ?? false}
-      title={t`Send this private chat to ${agentName}?`}
-      description={t`This conversation will be sent to ${agentName} unencrypted and will no longer be private.`}
-      confirmLabel={t`Switch Agent`}
-      onConfirm={() => {
-        if (privateSwitch) {
-          switchAgent(privateSwitch.threadId, privateSwitch.agent)
-        }
-        setPrivateSwitch((current) => current && { ...current, open: false })
-      }}
-      onCancel={() => setPrivateSwitch((current) => current && { ...current, open: false })}
-    />
-  )
 
   const agentSelector = showAgentSelector && chatInstance && (
     <HeaderAgentSelector
@@ -377,7 +336,6 @@ export const Header = () => {
 
         {agentSelector}
         {brandLogoImage}
-        {privateSwitchDialog}
 
         {/* Empty right column — keeps the header row a drag surface on the
             Tauri desktop app. */}
@@ -419,7 +377,6 @@ export const Header = () => {
         {isChatRoute && <ProjectBadge chatThreadId={chatThreadId ?? null} />}
       </div>
       {brandLogoImage}
-      {privateSwitchDialog}
     </header>
   )
 }

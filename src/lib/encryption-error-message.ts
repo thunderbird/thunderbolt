@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { msg } from '@lingui/core/macro'
+import { HttpError } from '@/lib/http'
 import { i18n } from '@/i18n'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
 import { EncryptedSyncUnsupportedError, encryptedSyncUpgradeMessage } from './encrypted-sync-support'
@@ -17,5 +18,5 @@ export const getEncryptionErrorMessage = (error: unknown, fallback: string): str
   if (error instanceof EncryptedSyncUnsupportedError) {
     return i18n._(encryptedSyncUpgradeMessage)
   }
-  return error instanceof Error ? error.message : fallback
+  return error instanceof Error && !(error instanceof HttpError) ? error.message : fallback
 }

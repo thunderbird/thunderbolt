@@ -10,7 +10,7 @@ import type { FetchContentResponse } from './types'
 
 /** Exercise the production route with an injected SDK response. */
 const fetchPage = async (getContents: () => Promise<unknown>, maxLength?: number): Promise<FetchContentResponse> => {
-  const app = new Elysia().use(createExaPlugin({ getContents: getContents as Exa['getContents'] }))
+  const app = new Elysia().use(createExaPlugin(async () => ({ getContents: getContents as Exa['getContents'] })))
   const response = await app.handle(
     new Request('http://localhost/fetch-content', {
       method: 'POST',

@@ -145,6 +145,20 @@ server {
         error_page 404 = @missing_asset;
         expires 1y;
         add_header Cache-Control "public, immutable";
+
+        # nginx's MIME table types .js only, and a browser refuses to start a module worker from anything else.
+        # Everything else here is inherited from /assets/.
+        location ~ \.mjs$ {
+            types {}
+            default_type text/javascript;
+        }
+    }
+
+    # pdf.js support files. A missing one is a 404, so pdf.js never parses the app shell as a font or a CMap.
+    location /pdfjs/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
     }
 
     location @missing_asset {

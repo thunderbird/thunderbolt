@@ -4,6 +4,7 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
+import { seedConfigModels } from '@/test-utils/config-models'
 import {
   saveProviderConnection,
   saveProviderConnectionInTransaction,
@@ -20,8 +21,8 @@ import {
   defaultModelId,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
 } from '@shared/defaults/models'
+import { type ImageSupport } from '@shared/models'
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from './image-support'
 import { detectImageSupport } from './image-support-detection'
 import { ImageSupportInconclusiveError } from './image-support-probe'
@@ -62,6 +63,7 @@ const makeOptions = (
 describe('detectImageSupport', () => {
   beforeEach(() => {
     clearImageSupportCache()
+    seedConfigModels()
   })
 
   it('answers from the fixed rules without any request', async () => {

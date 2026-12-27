@@ -41,7 +41,7 @@ describe('buildSystemPrompt', () => {
     expect(jailedPrompt).not.toContain('Prefer bash')
   })
 
-  test('describes web-access priority and reserves curl for permission-gated fallback', () => {
+  test('describes web-access priority and reserves curl as a last resort', () => {
     const prompt = buildSystemPrompt({ cwd: '/work' })
     const ladder = prompt.slice(prompt.indexOf('Web access priority:'))
     const search = ladder.indexOf('web_search')
@@ -53,7 +53,6 @@ describe('buildSystemPrompt', () => {
     expect(curl).toBeGreaterThan(fetch)
     expect(ladder.slice(search, curl)).toMatch(/when available/i)
     expect(ladder.slice(curl)).toMatch(/last resort/i)
-    expect(ladder.slice(curl)).toMatch(/permission/i)
     expect(prompt).not.toMatch(/no web access/i)
   })
 

@@ -2,6 +2,7 @@ name: Demo videos
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - '.agents/skills/thunder-demo-videos/**'
       - '.github/workflows/demo-videos.yml'
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   media-helpers:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,6 +43,7 @@ jobs:
         run: DEMO_PYTHON="$RUNNER_TEMP/demo-env/bin/python" bun run test:demo-videos
 
   native-recorder:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-15
     timeout-minutes: 5
     steps:

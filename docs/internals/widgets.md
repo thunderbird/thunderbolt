@@ -284,15 +284,15 @@ of the same file.
 Seven widgets are registered in `src/widgets/index.ts`. Five are model-facing: each one's `instructions.ts` is
 seeded as a skill in `src/defaults/skills.ts`, so the model only loads the contract when it needs it.
 
-| Widget                | Tag args                                               | Seeded skill        | Notes                                                |
-| --------------------- | ------------------------------------------------------ | ------------------- | ---------------------------------------------------- |
-| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client          |
-| `link-preview`        | `url`, `source`                                        | Link Preview        | Metadata via `POST /v1/preview`                      |
-| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)       |
-| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache |
-| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected    |
-| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag   |
-| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode           |
+| Widget                | Tag args                                               | Seeded skill        | Notes                                                         |
+| --------------------- | ------------------------------------------------------ | ------------------- | ------------------------------------------------------------- |
+| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client                   |
+| `link-preview`        | `url`, `source`                                        | Link Preview        | Page via `/v1/proxy` or `POST /v1/preview`; image via the hop |
+| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)                |
+| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache          |
+| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected             |
+| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag            |
+| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode                    |
 
 **`weather-forecast`** geocodes with Open-Meteo, then fetches the daily forecast, both from the browser
 (`fetch-forecast.ts`). Geocoding always asks in English: the `region`/`country` the model supplies are usually
@@ -300,7 +300,51 @@ English and a localized response would match nothing. The winning place name is 
 afterwards, which is why the locale is part of the cache key.
 
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
-fetches metadata otherwise.
+fetches the page otherwise. Every page fetch needs a signed-in Pro user with integrations on, and the
+device never fetches the page itself. When the session proxies (web always, desktop and mobile with Use
+Cloud Proxy on) the card loads the page through the universal proxy and parses the title, summary, and site
+name from the HTML. Desktop and mobile with Use Cloud Proxy off post the URL to `POST /v1/preview` instead,
+and only when the search selection is `auto` or `cloud`, so a link the model invents never makes the device
+contact that address. Any other session shows the hostname. The thumbnail is a separate request through the
+session's universal fetch (`GET` the image URL): `/v1/proxy` when the session proxies, native HTTP on
+desktop and mobile when it does not. The card shows those bytes from a `blob:` URL, so the webview's image
+policy never has to allow the publisher. A browser with no cloud session keeps the publisher URL, which an
+image tag can load.
+
+Both requests count against the per-user `pro` rate limit, so the card avoids repeating them:
+
+- **Device cache.** `link-preview/preview-cache.ts` keeps thumbnails by image URL and page details by page
+  URL in IndexedDB, one database per account slot, newest 500 of each. `cached-preview.ts` checks it before
+  any request, so a reload, a reopened chat, or the same link in another message costs nothing. Page details
+  also go in the message cache, which syncs; the per-URL store is what spares the second message. Thumbnails
+  stay out of the message cache because that column syncs, and are shrunk to 192px on the short side first
+  (`thumbnail.ts`); one that already fits, such as a small GIF, is kept as it is.
+- **Chat deletion clears it.** Each record lists the messages whose cards read or wrote it. The image query is
+  shared by URL, so in one session only the first card to load an image adds its message. `deleteChatThread`
+  and `deleteNonProjectChatThreads` return the ids of the messages they scrub, and their callers pass them to
+  `forgetCachedPreviews`, which removes those ids and deletes any record no remaining message lists. A link a
+  live message still shows is kept; one dropped that way is fetched again by the next card that needs it. Only
+  the deleting device is cleared: the deletion syncs, but another device keeps its own cache until it prunes
+  the record or wipes its local data.
+- **No empty previews in the message cache.** `useMessageCache` takes a `shouldCache` check, and the card
+  rejects a preview with no title, summary, site name or image. Older builds saved one whenever
+  `POST /v1/preview` could not read the page, which left the card on its hostname for good; such a message
+  fetches once more. A page that really has no metadata is then answered from the device cache, so it costs
+  no further request and never rewrites the synced message.
+- **Remembered failures.** A page or image the publisher could not supply is remembered for 12 hours, then
+  tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
+  non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`) other than a 5xx or 429, a proxy error the target caused (it
+  carries `X-Proxy-Target-Error`: a domain that does not exist, a blocked address, a redirect loop), a body
+  that is too large, empty, or not an image, a refused redirect, or `POST /v1/preview` answering 422 with
+  `code: 'PREVIEW_UNAVAILABLE'`. Invented domains matter here: the model writes some of its links itself.
+  Our backend's own errors (a 429, an expired session, an outage), a publisher's brief failure (a 5xx such as
+  a 503 during a deploy, or a 429 when it throttles us; `isBriefUpstreamStatus`), network errors and
+  timeouts, a DNS timeout among them, are not remembered, so the next view asks again.
+- **On screen only.** A card requests its thumbnail once it is on or near screen (`useOnScreen`), so a long
+  chat opened on a new device loads only the images it shows.
+
+The browser's HTTP cache cannot do this job: every proxied request shares the `/v1/proxy` URL, and native
+HTTP bypasses the webview's cache.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -535,7 +579,7 @@ differently:
 - Debug transcripts keep it, flagged `askAnswers: true` on the turn.
 
 The model-facing history keeps it unchanged. An older app version on another device renders it as an ordinary
-bubble; that is accepted. Chat export (`src/dal/export.ts`) keeps the flag, since `shareableMetadata` strips only debug and MCP URL detail, so an imported chat hides the turn too; any new reader of exported messages must honour it.
+bubble; that is accepted. Chat export (`src/dal/export-rows.ts`) keeps the flag, since `shareableMetadata` strips only debug and MCP URL detail, so an imported chat hides the turn too; any new reader of exported messages must honour it.
 
 When any answer is "Other…", that submit sends nothing. It hands the same lines to the composer instead
 (`composerDraftForAnswers`), with each "Other…" line left open. It goes through `setPendingPrompt(threadId,
@@ -617,8 +661,8 @@ dedicated backend endpoint. Canonical pattern: `src/widgets/weather-forecast/fet
 
 ```text
 Frontend Widget
-    ↓ HttpClient (src/lib/http.ts)
-    → Backend route (POST /v1/preview, /v1/proxy, /v1/pro/*)
+    ↓ universal fetch (src/lib/proxy-fetch.ts) or HttpClient (src/lib/http.ts)
+    → Backend route (/v1/proxy, POST /v1/preview, /v1/pro/*)
         ↓
         → External API / Website
 ```
@@ -634,28 +678,38 @@ const fetchFn = async () => {
 }
 ```
 
-**✅ CORRECT, through the backend:**
+**✅ CORRECT, through the backend.** When the session proxies, the link card calls `loadPreviewMetadata`
+with `useFetch()`, which sends the page request through `/v1/proxy`, and parses the HTML itself.
 
-```typescript
-// Frontend: src/integrations/thunderbolt-pro/api.ts (error wrapping elided)
-export const fetchLinkPreview = async (params: LinkPreviewParams, httpClient: HttpClient) =>
-  httpClient.post('preview', { timeout: requestTimeout, json: { url: params.url } }).json<LinkPreviewData>()
-```
-
-The widget takes its client from `useHttpClient()` rather than importing one. `backend/src/api/preview.ts`
-validates the target with `validateSafeUrl`, fetches through `createSafeFetch` (DNS-checked, blocking SSRF
-against internal addresses), and extracts the metadata. It is a **POST**, not a GET, so target URLs never
-appear in access logs.
+With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview` (`fetchLinkPreview` in
+`src/integrations/thunderbolt-pro/api.ts`, with the client from `useHttpClient()`), as the content tool
+does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
+`createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
+a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
+(a lasting error status such as a 404, a blocked address, a domain that does not exist, a redirect loop, an
+empty body or one over the size limit) it answers **422** with
+`{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves it as
+the page's preview, and the app remembers the failure. It is a 4xx so a publisher's failure stays out of our
+5xx error rate. A failure that may be ours or brief
+answers without the code, so the app asks again on the next view: **504** when our 10-second deadline
+passes, **502** for a publisher's 5xx or 429, a DNS timeout or failing resolver, a reset connection or
+anything unexpected.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 
 ### When Going Direct Is Correct
 
-Two standing exceptions, both deliberate:
+One standing exception:
 
-- **Browser sub-resource loads.** The preview card renders `<img src={image}>` straight from the upstream URL
-  (`src/widgets/link-preview/display.tsx`). Proxying thumbnails buys no privacy the page hasn't given away.
 - **Keyless, CORS-enabled, non-sensitive APIs.** The weather widget calls Open-Meteo from the client.
+
+Preview thumbnails go through the universal proxy (`/v1/proxy`), not a preview-specific image route. The
+target stays in `X-Proxy-Target-Url`, and the card displays a `blob:` URL. The proxy hop is the same one
+the rest of the app uses: web sessions proxy, and desktop and mobile proxy only when Use Cloud Proxy is on.
+A private-search source still skips the request (`allowRemoteImages: false`). A signed-out browser leaves
+the publisher URL on the card, because it cannot read those bytes across origins. Desktop and mobile with
+Use Cloud Proxy off load the image with native HTTP instead. This is the only preview request the device
+makes itself, and only for an image address the card already has.
 
 ### Other Backend Routes
 

@@ -27,7 +27,7 @@ The registry is the `migrations` array at [src/lib/data-migrations/index.ts:42](
 
 Register it, unless reconciliation needs the effect to have already happened. A migration called from inside reconcile ([src/lib/reconcile-defaults.ts](../../../src/lib/reconcile-defaults.ts)) receives the reconcile transaction (`tx`) and must not open its own.
 
-- `upgradeModelDefaults` runs inside that transaction after the models pass. Its `normalizeModelDefault` helper is mapped over the defaults payload before the transaction opens (`reconcile-defaults.ts:457`), because the normalized payload has to be the one reconcile compares against.
+- `upgradeModelDefaults` runs inside that transaction after the models pass. Its `normalizeModelDefault` helper maps an existing row onto its lineage target. It is not applied to the `/config` payload, which is the backend's current truth.
 - `restampWidgetSkillDefaultHashes` runs immediately before the skills pass so a shipped full-row hash is recognized on the _same_ boot as the contract update superseding it. The registry's second invocation is an idempotent no-op.
 
 Both rewrite the `defaultHash` that reconciliation reads as its "has the user edited this row" signal. Read [reconciled-defaults.md](reconciled-defaults.md) and [composite-primary-keys-and-default-data.md](composite-primary-keys-and-default-data.md) first.

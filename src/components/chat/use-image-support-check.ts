@@ -15,7 +15,7 @@ import { getAttachments } from '@/lib/attachments'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import type { AttachmentData, Model, ThunderboltUIMessage } from '@/types'
-import type { ImageSupport } from '@shared/defaults/models'
+import type { ImageSupport } from '@shared/models'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 

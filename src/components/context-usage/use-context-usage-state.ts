@@ -3,36 +3,43 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useReducer, useTransition } from 'react'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 
-type State = { open: boolean; instructions: string; failed: boolean }
+/** How the last compaction attempt ended, when the menu should say so. */
+type Outcome = 'failed' | 'nothingToCompact' | null
+
+type State = { open: boolean; instructions: string; outcome: Outcome }
 type Action =
   | { type: 'openChanged'; open: boolean }
   | { type: 'instructionsChanged'; value: string }
   | { type: 'compactionFailed' }
+  | { type: 'compactionFoundNothing' }
   | { type: 'compactionStarted' }
   | { type: 'compactionSucceeded' }
 
 const reducer = (state: State, action: Action): State => {
   switch (action.type) {
     case 'openChanged':
-      return { ...state, open: action.open, failed: false }
+      return { ...state, open: action.open, outcome: null }
     case 'instructionsChanged':
       return { ...state, instructions: action.value }
     case 'compactionFailed':
-      return { ...state, failed: true }
+      return { ...state, outcome: 'failed' }
+    case 'compactionFoundNothing':
+      return { ...state, outcome: 'nothingToCompact' }
     case 'compactionStarted':
-      return { ...state, failed: false }
+      return { ...state, outcome: null }
     case 'compactionSucceeded':
-      return { ...state, open: false, failed: false }
+      return { ...state, open: false, outcome: null }
   }
 }
 
-/** Keep prompt edits and retryable failures local to the context menu. */
+/** Keep prompt edits, retryable failures and "nothing to compact" answers local to the context menu. */
 export const useContextUsageState = (
   onCompact?: (instructions?: string) => Promise<void>,
   supportsInstructions = true,
 ) => {
-  const [state, dispatch] = useReducer(reducer, { open: false, instructions: '', failed: false })
+  const [state, dispatch] = useReducer(reducer, { open: false, instructions: '', outcome: null })
   const [pending, startTransition] = useTransition()
   const compact = () => {
     if (!onCompact || pending) {
@@ -44,10 +51,15 @@ export const useContextUsageState = (
         await onCompact(supportsInstructions ? state.instructions.trim() || undefined : undefined)
         dispatch({ type: 'compactionSucceeded' })
       } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) {
-          console.error('Context compaction failed', error)
-          dispatch({ type: 'compactionFailed' })
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return
         }
+        if (error instanceof NothingToCompactError) {
+          dispatch({ type: 'compactionFoundNothing' })
+          return
+        }
+        console.error('Context compaction failed', error)
+        dispatch({ type: 'compactionFailed' })
       }
     })
   }

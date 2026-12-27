@@ -5,7 +5,7 @@
 import { createTestDb } from '@/test-utils/db'
 import { defaultModels } from '@shared/defaults/models'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { managedDirectRuntimes, resolveManagedDirectRuntime, resolveConfidentialManagedModel } from './managed-models'
+import { managedAgentModels } from './managed-models'
 import { loadInferencePrice } from './usage-ledger'
 
 type TestDatabase = Awaited<ReturnType<typeof createTestDb>>['db']
@@ -24,50 +24,29 @@ describe('managed model backend coverage', () => {
     await cleanup()
   })
 
-  it('gives every public direct slug exactly one private runtime with a canonical price', async () => {
-    const directSlugs = defaultModels.filter(({ isConfidential }) => isConfidential === 0).map(({ model }) => model)
-
-    expect(new Set(directSlugs).size).toBe(directSlugs.length)
-    expect(Object.keys(managedDirectRuntimes)).toEqual(directSlugs)
-
-    for (const runtime of Object.values(managedDirectRuntimes)) {
-      expect(
-        await loadInferencePrice(database, { provider: runtime.provider, model: runtime.internalName }),
-      ).not.toBeNull()
-    }
-  })
-
-  it('resolves every valid direct slug to its private runtime', () => {
-    for (const [slug, runtime] of Object.entries(managedDirectRuntimes)) {
-      expect(resolveManagedDirectRuntime(slug)).toBe(runtime)
-    }
-  })
-
-  it.each(['toString', 'constructor', '__proto__'])('does not resolve prototype-property slug %s', (slug) => {
-    expect(resolveManagedDirectRuntime(slug)).toBeUndefined()
-    expect(resolveConfidentialManagedModel(slug)).toBeUndefined()
+  it('prices the direct model under its upstream id', async () => {
+    expect(await loadInferencePrice(database, { provider: 'anthropic', model: 'claude-opus-5-5' })).not.toBeNull()
   })
 
   it.each(['glm-5-2', 'deepseek-v4-flash', 'glm-5-3-flash'])(
-    'preserves the legacy confidential identity and price for %s',
+    'keeps the price of the legacy confidential model %s',
     async (model) => {
-      const identity = resolveConfidentialManagedModel(model)
-      expect(identity).toEqual({ provider: 'tinfoil', model })
-      expect(await loadInferencePrice(database, identity!)).not.toBeNull()
+      expect(await loadInferencePrice(database, { provider: 'tinfoil', model })).not.toBeNull()
     },
   )
 
-  it('gives every confidential catalog model its canonical price and excludes direct models', async () => {
+  it('prices every confidential catalog model', async () => {
     const confidentialModels = defaultModels.filter(({ isConfidential }) => isConfidential === 1)
 
     expect(confidentialModels.map(({ model }) => model)).toEqual(['deepseek-v4-1-flash', 'glm-5-3', 'kimi-k3-1-pro'])
     for (const { model } of confidentialModels) {
-      const identity = resolveConfidentialManagedModel(model)
-      expect(identity).toEqual({ provider: 'tinfoil', model })
-      expect(await loadInferencePrice(database, identity!)).not.toBeNull()
-      expect(resolveManagedDirectRuntime(model)).toBeUndefined()
+      expect(await loadInferencePrice(database, { provider: 'tinfoil', model })).not.toBeNull()
     }
-    expect(resolveConfidentialManagedModel('opus-5-5')).toBeUndefined()
-    expect(resolveConfidentialManagedModel('unknown')).toBeUndefined()
+  })
+
+  it('keeps the hosted agent on Opus, with a price', async () => {
+    const identity = managedAgentModels.get('claude-opus-5-5')
+    expect(identity).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' })
+    expect(await loadInferencePrice(database, identity!)).not.toBeNull()
   })
 })

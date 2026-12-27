@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { getProviderConnections, disconnectProviderConnection } from '@/dal/provider-connections'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
@@ -13,6 +12,7 @@ import { useChatStore } from '@/chats/chat-store'
 import type { OnboardingProvider } from './provider-default-model'
 import { isStandaloneModelReady } from '@/settings/models/model-policy'
 import type { Model } from '@/types'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 
 /** Only configured, enabled user models can satisfy standalone onboarding. */
 export const isConfiguredStandaloneModel = (model: Model): boolean =>
@@ -21,15 +21,13 @@ export const isConfiguredStandaloneModel = (model: Model): boolean =>
 /** Reads the same persisted models used by Settings and the chat picker. */
 export const useOnboardingModelState = () => {
   const db = useDatabase()
-  const { isProviderVisible } = useProviderVisibility()
   const queryClient = useQueryClient()
+  const reportConnectionEvent = useReportConnectionEvent()
   const { data: models = [], isLoading: modelsLoading } = useQuery({
     queryKey: ['models', 'onboarding'],
     query: toCompilableQuery(getAllModels(db)),
   })
-  const connectedModels = models.filter(
-    (model) => isProviderVisible(model.provider) && isConfiguredStandaloneModel({ ...model, enabled: 1 }),
-  )
+  const connectedModels = models.filter((model) => isConfiguredStandaloneModel({ ...model, enabled: 1 }))
   const configuredModels = connectedModels.filter((model) => model.enabled === 1)
   const connectedProviders = connectedModels.map(({ provider }): OnboardingProvider | 'otari' | 'custom' =>
     provider === 'openrouter' || provider === 'tinfoil' || provider === 'otari' ? provider : 'custom',
@@ -48,6 +46,12 @@ export const useOnboardingModelState = () => {
       connections.find((connection) => connection.id === selected?.providerConnectionId)
     if (connection) {
       await disconnectProviderConnection(db, connection.id)
+      reportConnectionEvent({
+        action: 'user_connection.removed',
+        target: { type: 'provider_connection', id: connection.id },
+        provider: connection.provider,
+        authMethod: connection.authMethod ?? undefined,
+      })
     }
     useChatStore.getState().setModels(await getAvailableModels(db))
     await queryClient.invalidateQueries({ queryKey: ['models'] })

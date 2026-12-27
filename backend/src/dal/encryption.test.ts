@@ -3,13 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { user as userTable } from '@/db/auth-schema'
-import { encryptionMetadataTable } from '@/db/encryption-schema'
+import { encryptionMetadataTable, envelopesTable } from '@/db/encryption-schema'
+import { devicesTable } from '@/db/powersync-schema'
 import { createTestDb } from '@/test-utils/db'
 import { legacyKeyId } from '@shared/e2ee-types'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import {
   consumeChallengeNonce,
+  deleteEnvelopesOfRevokedDevices,
   deleteExpiredOrConsumedNonces,
   flipSchemeToV2,
   getEncryptionMetadata,
@@ -81,6 +83,24 @@ describe('DAL: encryption', () => {
       await insertWrappedKey(db, { userId, keyId: 'v1', wrappedKey: 'b' })
       const keys = await listWrappedKeys(db, userId)
       expect(keys.map((k) => k.keyId).sort()).toEqual(['0', 'v1'])
+    })
+  })
+
+  describe('envelopes of revoked devices', () => {
+    it('deletes only the envelopes whose device is revoked', async () => {
+      await db.insert(devicesTable).values([
+        { id: `${userId}-live`, userId },
+        { id: `${userId}-revoked`, userId, revokedAt: new Date() },
+      ])
+      await db.insert(envelopesTable).values([
+        { deviceId: `${userId}-live`, userId, wrappedCk: 'a' },
+        { deviceId: `${userId}-revoked`, userId, wrappedCk: 'b' },
+      ])
+
+      await deleteEnvelopesOfRevokedDevices(db)
+
+      const left = await db.select({ deviceId: envelopesTable.deviceId }).from(envelopesTable)
+      expect(left).toEqual([{ deviceId: `${userId}-live` }])
     })
   })
 

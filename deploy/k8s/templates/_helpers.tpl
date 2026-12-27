@@ -128,3 +128,14 @@ for the key explicitly. (`default true` cannot help: it also rewrites false.)
 {{- define "thunderbolt.keycloakEnabled" -}}
 {{- if ternary .Values.keycloak.enabled true (hasKey .Values.keycloak "enabled") }}true{{- end -}}
 {{- end -}}
+
+{{/*
+Whether the admin server is deployed. Renders "true" or nothing, like
+thunderbolt.keycloakEnabled and for the same reason: `admin.enabled` defaults
+to true, but an install upgraded with --reuse-values from a release that
+predates the `admin` map has no such key, and must still get the admin server.
+*/}}
+{{- define "thunderbolt.adminEnabled" -}}
+{{- $admin := .Values.admin | default dict -}}
+{{- if ternary $admin.enabled true (hasKey $admin "enabled") }}true{{- end -}}
+{{- end -}}

@@ -76,7 +76,6 @@ const preparedBinding = (providerId: string): PreparedPiBinding => ({
   piModel: { provider: providerId, id: 'validated-model' } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose: async () => {},
 })
 
@@ -303,7 +302,7 @@ describe('provider manager deferred outcomes', () => {
     }
     const { io } = scriptedIO({
       choices: ['byok-compatible', 'repair'],
-      texts: ['https://replacement.example/v1'],
+      texts: ['https://replacement.example/v1', ''],
       secrets: ['replacement-key'],
     })
     const { runtime } = runtimeHarness(compatibleSnapshot)

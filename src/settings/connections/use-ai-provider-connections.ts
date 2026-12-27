@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { useLingui } from '@lingui/react/macro'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -18,21 +17,31 @@ import {
   getModelProviderConnectionIds,
   updateProviderConnection,
 } from '@/dal/provider-connections'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 
 type ConnectionChange = { kind: 'update'; id: string; enabled: boolean } | { kind: 'disconnect' | 'remove'; id: string }
 
-/** Owns provider metadata controls independently of model and search preferences. */
-export const useAiProviderConnections = () => {
+const auditActionByKind = {
+  update: 'user_connection.updated',
+  disconnect: 'user_connection.removed',
+  remove: 'user_connection.removed',
+} as const
+
+/**
+ * Owns provider metadata controls independently of model and search preferences.
+ * `onReconnect` receives a connection the user switched on while this device holds no
+ * credentials for it: enabling can't make it usable, so the caller shows how to reconnect.
+ */
+export const useAiProviderConnections = ({ onReconnect }: { onReconnect?: (id: string) => void } = {}) => {
   const { t } = useLingui()
   const db = useDatabase()
-  const { isProviderVisible } = useProviderVisibility()
   const queryClient = useQueryClient()
-  const { data: allProviders = [], isSuccess: providersReady } = useQuery({
+  const reportConnectionEvent = useReportConnectionEvent()
+  const { data: providers = [], isSuccess: providersReady } = useQuery({
     queryKey: ['provider-connections'],
     query: toCompilableQuery(getProviderConnections(db)),
   })
-  const providers = allProviders.filter((connection) => isProviderVisible(connection.provider))
   const { data: modelConnections = [], isSuccess: modelsReady } = useQuery({
     queryKey: ['model-provider-connections'],
     query: toCompilableQuery(getModelProviderConnectionIds(db)),
@@ -48,9 +57,24 @@ export const useAiProviderConnections = () => {
         await updateProviderConnection(db, change.id, { enabled: change.enabled })
       } else if (change.kind === 'remove') {
         await deleteProviderConnection(db, change.id)
+        const searchState = useSearchProviderStore.getState()
+        // A removed connection already supplies no search, but an OAuth connection keeps its
+        // `oauth:<provider>` id, so adding it back would quietly restore search. Removal turns
+        // it off here instead. The selection is per device: other devices keep pointing at the
+        // removed id, which supplies nothing until it is added back.
+        if (searchState.selection === 'connection' && searchState.connectionId === change.id) {
+          searchState.selectSearchProvider('none')
+        }
       } else {
         await disconnectProviderConnection(db, change.id)
       }
+      const connection = providers.find(({ id }) => id === change.id)
+      reportConnectionEvent({
+        action: auditActionByKind[change.kind],
+        target: { type: 'provider_connection', id: change.id },
+        provider: connection?.provider ?? undefined,
+        authMethod: connection?.authMethod ?? undefined,
+      })
       const [models] = await Promise.all([
         getAvailableModels(db),
         queryClient.invalidateQueries({ queryKey: ['provider-connections'] }),
@@ -73,6 +97,10 @@ export const useAiProviderConnections = () => {
     error: mutation.isError ? t`Could not update the connection. Try again.` : null,
     toggle: (id: string, enabled: boolean) => {
       if (!ready || mutation.isPending) {
+        return
+      }
+      if (enabled && onReconnect && providers.find((provider) => provider.id === id)?.connected === false) {
+        onReconnect(id)
         return
       }
       if (!enabled && (searchConnectionId === id || modelConnections.some(({ connectionId }) => connectionId === id))) {

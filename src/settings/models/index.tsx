@@ -11,7 +11,7 @@ import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { getProviderDisplay } from './model-presentation'
 
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
-import { SettingsListPane } from '@/components/settings/settings-list'
+import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,22 +31,32 @@ import { EditModelForm } from './edit-model-form'
 import { ModelDetail } from './model-detail'
 import { ModelsList } from './models-list'
 import { useModelsPageState } from './use-models-page-state'
+import { loadPersonalModelsAllowed, usePersonalModelsAllowed } from '@/org/model-policies'
+import { useDatabase } from '@/contexts'
 
 const ModelsPage = () => {
   const { t, i18n } = useLingui()
   const appName = useAppName()
   const [search, setSearch] = useState('')
   const page = useModelsPageState()
+  const db = useDatabase()
   const { activeModel, editingModel } = page
   const query = search.trim().toLowerCase()
   const filteredModels = page.models.filter((model) =>
     `${model.name} ${model.model} ${getProviderDisplay(i18n, model, appName)}`.toLowerCase().includes(query),
   )
 
+  const personalModelsAllowed = usePersonalModelsAllowed()
+  // A create intent can arrive on the first render, before the live policy read has loaded.
+  const openAddPanelIfAllowed = async () => {
+    if (await loadPersonalModelsAllowed(db)) {
+      page.openAddPanel()
+    }
+  }
   // Palette (Cmd+K) create/edit/remove intents arrive as one-shot router
   // state and route straight into the page's existing handlers (THU-768).
   useEntityActionIntent('model', {
-    onCreate: page.openAddPanel,
+    onCreate: () => void openAddPanelIfAllowed(),
     onEdit: (id) => page.openEditPanel(id),
     onRemove: (id) => page.requestDelete(id),
   })
@@ -86,7 +96,7 @@ const ModelsPage = () => {
           model={activeModel}
           onEdit={() => page.openEditPanel(activeModel.id)}
           onDelete={() => page.requestDelete(activeModel.id)}
-          onReset={() => page.resetModel(activeModel.id)}
+          onReset={page.hasModelsPayload ? () => page.resetModel(activeModel.id) : undefined}
           onClose={page.closePanel}
         />
       )
@@ -101,7 +111,7 @@ const ModelsPage = () => {
           <PageSearch onSearch={setSearch}>
             <PageHeader title={t`Models`}>
               <PageSearch.Button />
-              <PageCreateAction label={t`New Model`} onClick={page.openAddPanel} />
+              {personalModelsAllowed && <PageCreateAction label={t`New Model`} onClick={page.openAddPanel} />}
             </PageHeader>
             <PageSearch.Input placeholder={t`Search models`} onSearch={setSearch} />
           </PageSearch>
@@ -117,15 +127,17 @@ const ModelsPage = () => {
               <Trans>No matching models.</Trans>
             </SettingsNoResults>
           ) : (
-            <ModelsList
-              models={filteredModels}
-              activeModelId={page.activeModelId}
-              onSelect={page.selectActiveModel}
-              onToggle={page.toggleModel}
-              onAdd={page.openAddPanel}
-              onEdit={page.openEditPanel}
-              onRemove={page.requestDelete}
-            />
+            <SettingsListBody className={settingsListBodyRowsClass}>
+              <ModelsList
+                models={filteredModels}
+                activeModelId={page.activeModelId}
+                onSelect={page.selectActiveModel}
+                onToggle={page.toggleModel}
+                onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
+                onEdit={page.openEditPanel}
+                onRemove={page.requestDelete}
+              />
+            </SettingsListBody>
           )}
         </SettingsListPane>
       </div>

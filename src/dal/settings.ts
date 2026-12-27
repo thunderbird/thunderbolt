@@ -226,10 +226,10 @@ export const hasSetting = async (db: AnyDrizzleDatabase, key: string): Promise<b
  *
  * Callers supply `targets` so the DAL doesn't have to know which
  * versions are relevant to this boot: the hook passes bundled versions
- * for tasks/skills/settings and the picked models version from
+ * for tasks/skills/settings and the cached `/config` models version from
  * `pickModelsDefaults(useConfigStore.getState().config.defaults?.models)`
- * — that's `max(bundle, OTA)`, which is exactly the version reconcile
- * will compare against.
+ * — which is exactly the version reconcile will compare against. With no
+ * cached payload the models key is omitted: reconcile skips models then.
  *
  * Missing marker, one behind the target, or non-numeric → returns false
  * → init takes the fresh-await path, sync settles, reconcile runs with
@@ -239,21 +239,13 @@ export const hasSetting = async (db: AnyDrizzleDatabase, key: string): Promise<b
  * `everyBundleRowAtTarget` result). Next boot the check returns true
  * and the fast path fires.
  *
- * Caveat: the models path additionally gates marker advance on
- * `droppedOtaModelIds.length === 0`, so an OTA payload that ships new
- * model ids this build's bundle can't fully render will not advance
- * the models marker on this device even after a fresh-await pass —
- * that's a deliberate carve-out (see the guard comment in
- * `src/lib/reconcile-defaults.ts`) and means the fast path won't
- * activate until a later client build ships matching profiles.
- *
  * A marker at or above its target (peer at a newer version) is safe
  * to skip on — reconcile would no-op via `rawCanOverwrite=false`
  * regardless.
  */
 export const hasCurrentDefaultsVersions = async (
   db: AnyDrizzleDatabase,
-  targets: Record<VersionMarkerKey, number>,
+  targets: Partial<Record<VersionMarkerKey, number>>,
 ): Promise<boolean> => {
   const rows = await db
     .select({ key: settingsTable.key, value: settingsTable.value })

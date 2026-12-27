@@ -10,6 +10,7 @@
  */
 import { afterAll } from 'bun:test'
 import { closeSharedIsolatedTestDb, testDbManager } from './db'
+import { testSecretsEncryptionKey } from './settings'
 
 // Tests use PGlite (in-memory). The dev-env PR flipped the default driver from
 // pglite to postgres; preload the test driver explicitly so db/client.ts doesn't
@@ -26,6 +27,10 @@ process.env.RATE_LIMIT_ENABLED = 'false'
 // Force deterministic Better Auth secret for tests — must override any .env value
 // so that test signToken() helpers produce matching signatures
 process.env.BETTER_AUTH_SECRET = 'better-auth-secret-12345678901234567890'
+
+// Fixed key for sealing org secrets and SSO configs; a developer's real key must never seal test data
+process.env.SECRETS_ENCRYPTION_KEY = testSecretsEncryptionKey
+delete process.env.SECRETS_DECRYPTION_KEYS
 
 // A developer's .env often carries a test theme; suites that want branding set it themselves.
 delete process.env.BRANDING

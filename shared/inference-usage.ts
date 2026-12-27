@@ -3,3 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export const inferenceModelHeader = 'X-Inference-Model'
+
+/** The org model row a managed call is for; the backend resolves it before the body's `model`. */
+export const inferenceModelIdHeader = 'X-Inference-Model-Id'

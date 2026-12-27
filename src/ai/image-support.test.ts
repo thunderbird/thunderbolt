@@ -3,14 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigStore } from '@/api/config-store'
-import {
-  defaultModelDeepSeekV41Flash,
-  defaultModelId,
-  defaultModels,
-  defaultModelsVersion,
-  type ImageSupportModel,
-} from '@shared/defaults/models'
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { defaultModelDeepSeekV41Flash } from '@shared/defaults/models'
+import { type ImageSupportModel } from '@shared/models'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import {
   clearImageSupportCache,
   getCachedImageSupport,
@@ -84,47 +79,31 @@ describe('getKnownImageSupport', () => {
     expect(getKnownImageSupport(model())).toBe('unsupported')
   })
 
-  describe('with a newer server lineup', () => {
-    const serverOnly = { ...defaultModelDeepSeekV41Flash, id: 'server-only-default', model: 'kimi-k3' }
+  describe('with the config payload', () => {
+    const declared = { ...defaultModelDeepSeekV41Flash, id: 'payload-only', model: 'kimi-k3' }
 
-    it('picks the lineup once per payload, so a rejected one warns once', () => {
-      const warn = spyOn(console, 'warn').mockImplementation(() => {})
-      useConfigStore.setState({
-        config: {
-          defaults: {
-            models: {
-              version: defaultModelsVersion + 1,
-              defaultModelId: serverOnly.id,
-              data: [serverOnly],
-              imageSupport: { [serverOnly.id]: 'supported' },
-            },
-          },
-        },
-      })
-
-      getKnownImageSupport(serverOnly)
-      getKnownImageSupport(serverOnly)
-
-      expect(getKnownImageSupport(serverOnly)).toBeUndefined()
-      expect(warn).toHaveBeenCalledTimes(1)
-      warn.mockRestore()
+    afterEach(() => {
+      useConfigStore.setState({ config: {} })
     })
 
-    it('answers for a default only the server declares', () => {
-      expect(getKnownImageSupport(serverOnly)).toBeUndefined()
+    it('is unknown without a payload', () => {
+      expect(getKnownImageSupport(declared)).toBeUndefined()
+    })
+
+    it('answers for a model only the payload declares', () => {
       useConfigStore.setState({
         config: {
           defaults: {
             models: {
-              version: defaultModelsVersion + 1,
-              defaultModelId,
-              data: [...defaultModels, serverOnly],
-              imageSupport: { [serverOnly.id]: 'supported' },
+              version: 2,
+              defaultModelId: declared.id,
+              data: [declared],
+              imageSupport: { [declared.id]: 'supported' },
             },
           },
         },
       })
-      expect(getKnownImageSupport(serverOnly)).toBe('supported')
+      expect(getKnownImageSupport(declared)).toBe('supported')
     })
   })
 })

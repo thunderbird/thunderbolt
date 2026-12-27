@@ -45,7 +45,7 @@ there is no `src/components/skills/` or `src/components/projects/`.
 ### Which directories are routed features?
 
 The route table in [src/app.tsx](../../../src/app.tsx) is the index: `src/chats/`,
-`src/settings/`, `src/tasks/`, `src/projects/`, `src/skills/`, `src/waitlist/`,
+`src/settings/`, `src/tasks/`, `src/projects/`, `src/skills/`, `src/account-entry/`,
 `src/routes/settings/agents/`. Non-route surfaces follow the same shape:
 `src/search/palette/` (Cmd+K), `src/content-view/` (panel beside the chat), `src/voice/ui/`.
 
@@ -144,7 +144,7 @@ with nothing to scroll. Reserving it hands the overflow to the inner scroller. S
 
 ## Which overlay primitive?
 
-Twelve overlapping primitives, in three tiers.
+Thirteen overlapping primitives, in three tiers.
 
 **Reach for these.** They own the viewport branch, so callers need not:
 
@@ -166,6 +166,11 @@ semantics, cancel-first initial focus (a stray Enter cannot destroy anything), a
   `"up"` for a top sheet
 - `Popover`, `DropdownMenu`
 - `MobileActionSheet`, `MobileCardMenu`
+- `MobileActionSheetShell`: the bottom sheet with only its grab handle, for a sheet that lays out its own title and
+  actions. `MobileActionSheet` scrolls its title and actions with the content; the shell lets a caller keep them in
+  view while only the body scrolls. The Settings export and import dialogs
+  ([`transfer-surface.tsx`](../../../src/settings/data-transfer/transfer-surface.tsx)) use it for their mobile half:
+  a multi-step flow whose steps swap inside one open surface, which `ConfirmActionDialog` can't host.
 
 `Drawer` wraps Base UI's Drawer, the maintained successor to vaul. Base UI animates via CSS,
 so transitions live in the primitive's classes (`data-starting-style` / `data-ending-style`)

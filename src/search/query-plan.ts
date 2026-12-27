@@ -26,17 +26,7 @@
  * dictionary from the query's own script for the same reason.
  */
 
-import { wordSegmenterFor } from '@/lib/segmenter'
-
-/**
- * Scripts whose words are not separated by spaces, so `unicode61` collapses a
- * whole run into one token.
- *
- * Hangul is deliberately absent: Korean *does* space its phrases, so
- * `unicode61` tokenizes it correctly, and the prefix `*` already reaches its
- * agglutinated suffixes (`서울` finds `서울에서`).
- */
-const unsegmentedScript = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
+import { unsegmentedScript, wordSegmenterFor } from '@/lib/segmenter'
 
 /**
  * Splits one whitespace token containing an unsegmented script into words.

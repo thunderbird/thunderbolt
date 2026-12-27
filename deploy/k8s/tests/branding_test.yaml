@@ -3,6 +3,7 @@ templates:
   - templates/backend.yaml
 set:
   backend.betterAuthSecretBase64: dGVzdA==
+  backend.secretsEncryptionKeyBase64: bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=
 tests:
   - it: passes branding JSON through verbatim, quotes and hex colors included
     documentSelector: { path: kind, value: Deployment }

@@ -4,12 +4,10 @@
 
 import type { DownloadRelease } from './downloads'
 
-import '@fontsource-variable/lora'
 import '../spark/spark.css'
 import './download.css'
 import { mobileStores, productLinks } from '../../../data/website-product'
 import { SparkHeader } from '../spark/spark-header'
-import { SparkFooter } from '../spark/spark-footer'
 import { SparkBurst } from '../spark/spark-burst'
 import { SparkCliInstall } from '../spark/spark-cli-install'
 import { ProductDemo } from '../spark/product-demo'
@@ -25,12 +23,9 @@ export const DownloadPage = ({ release }: { release: DownloadRelease }) => {
   const downloads = useDownloadState(release)
 
   return (
-    <div className="spark-page download-page">
-      <a className="spark-skip" href="#download-main">
-        Skip to content
-      </a>
+    <>
       <SparkHeader downloads={downloads} />
-      <main id="download-main" className="spark-shell">
+      <main id="download-main" className="spark-shell download-page">
         <section className="download-hero" aria-labelledby="download-title">
           <DownloadArrival release={downloads.release} />
           <h1 id="download-title">
@@ -115,7 +110,6 @@ export const DownloadPage = ({ release }: { release: DownloadRelease }) => {
           <DownloadPicker {...downloads} />
         </section>
       </main>
-      <SparkFooter />
-    </div>
+    </>
   )
 }

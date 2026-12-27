@@ -2,11 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { defaultModelIds } from '@shared/defaults/model-ids'
 import type { ModelProfile } from '@/types'
-import { defaultModelOpus55 } from '@shared/defaults/models'
 
 export const defaultModelProfileOpus55: ModelProfile = {
-  modelId: defaultModelOpus55.id,
+  modelId: defaultModelIds.opus55,
   temperature: null,
   maxSteps: 20,
   maxAttempts: 2,

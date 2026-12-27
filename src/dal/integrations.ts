@@ -7,6 +7,7 @@ import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { integrationsSecretsTable } from '../db/tables'
 import type { OAuthProvider } from '../lib/auth'
 import { readOAuthCredentials, writeOAuthCredentials } from '@/providers/credentials'
+import { deleteGoogleMcpConnection, getGoogleMcpStatus } from './google-mcp'
 
 type CredentialProvider = OAuthProvider | 'tinfoil' | 'openrouter' | 'otari'
 
@@ -146,6 +147,10 @@ export const deleteIntegrationCredentials = async (
   await db.delete(integrationsSecretsTable).where(eq(integrationsSecretsTable.provider, provider))
 }
 
+/** Disconnects a connected account: Google is its built-in MCP servers, Microsoft its stored credentials. */
+export const disconnectOAuthProvider = (db: AnyDrizzleDatabase, provider: OAuthProvider): Promise<void> =>
+  provider === 'google' ? deleteGoogleMcpConnection(db) : deleteIntegrationCredentials(db, provider)
+
 const parseEmail = (raw: string | null | undefined): string | null => {
   if (!raw) {
     return null
@@ -164,19 +169,22 @@ export const getIntegrationStatus = async (
   googleConnected: boolean
   googleEnabled: boolean
   googleEmail: string | null
+  googleNeedsReconnect: boolean
   microsoftConnected: boolean
   microsoftEnabled: boolean
   microsoftEmail: string | null
 }> => {
   const rows = await db.select().from(integrationsSecretsTable).all()
 
-  const google = rows.find((r) => r.provider === 'google')
+  // Google is a set of built-in MCP servers, so its status comes from those rows.
+  const google = await getGoogleMcpStatus(db)
   const microsoft = rows.find((r) => r.provider === 'microsoft')
 
   return {
-    googleConnected: !!google?.credentials,
-    googleEnabled: google?.enabled === 1,
-    googleEmail: parseEmail(google?.credentials),
+    googleConnected: google.connected,
+    googleEnabled: google.enabled,
+    googleEmail: google.email,
+    googleNeedsReconnect: google.needsReconnect,
     microsoftConnected: !!microsoft?.credentials,
     microsoftEnabled: microsoft?.enabled === 1,
     microsoftEmail: parseEmail(microsoft?.credentials),

@@ -7,15 +7,13 @@ import {
   defaultModelImageSupport,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
-  type SharedModel,
-  staticImageSupport,
 } from '../../../shared/defaults/models.ts'
+import { type ImageSupport, imageSupportValues, type SharedModel, staticImageSupport } from '../../../shared/models.ts'
 import { backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
 import { abortable, settleBestEffort } from '../lib/abort.ts'
 import { isNonblankString, isRecord } from '../lib/json.ts'
 import { providerRuntimeError } from './types.ts'
-import type { ManagedCatalog, ManagedCatalogLoader } from './types.ts'
+import type { ManagedCatalog, ManagedCatalogLoader, ResolvedAccountCredential } from './types.ts'
 
 const catalogRequestTimeoutMs = 5_000
 
@@ -34,7 +32,7 @@ export const bundledManagedCatalog = {
 
 /** Whether a payload value is an image-support map keyed by model id. */
 const isImageSupportMap = (value: unknown): value is Record<string, ImageSupport> =>
-  isRecord(value) && Object.values(value).every((support) => support === 'supported' || support === 'unsupported')
+  isRecord(value) && Object.values(value).every((support) => imageSupportValues.includes(support as ImageSupport))
 
 /**
  * Image support for a backend that predates the map: what the bundled lineup says
@@ -64,10 +62,17 @@ const catalogUrl = (backendUrl: string): string => {
   return url.href
 }
 
-/** Fetches and validates the public managed-model catalog. */
-export const fetchManagedCatalog: ManagedCatalogLoader = async (backendUrl, fetchFn, timeoutMs) => {
+/** The account credential as request headers, so the catalog lists the models this account may use. */
+const credentialHeaders = (credential: ResolvedAccountCredential | null): Record<string, string> => {
+  if (credential === null) return {}
+  return credential.type === 'session' ? { authorization: `Bearer ${credential.bearer}` } : { 'x-api-key': credential.token }
+}
+
+/** Fetches and validates the managed-model catalog for the given account, or the public one without a credential. */
+export const fetchManagedCatalog: ManagedCatalogLoader = async (backendUrl, credential, fetchFn, timeoutMs) => {
   const signal = AbortSignal.timeout(timeoutMs ?? catalogRequestTimeoutMs)
-  const init = { method: 'GET', headers: backendHeaders({ accept: 'application/json' }), redirect: 'error', signal } as const
+  const headers = backendHeaders({ accept: 'application/json', ...credentialHeaders(credential) })
+  const init = { method: 'GET', headers, redirect: 'error', signal } as const
   const url = catalogUrl(backendUrl)
   // Fetch failure classes are runtime-specific (Bun rejects with a plain Error), so both boundaries map every rejection.
   const response = await (async (): Promise<Response> => {

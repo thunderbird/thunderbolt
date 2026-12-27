@@ -135,6 +135,40 @@ describe('AgentSelector', () => {
     expect(screen.queryByText('RAG Chat')).not.toBeInTheDocument()
   })
 
+  describe('the "cannot change agent" tooltip', () => {
+    const hint = 'Cannot change agent during reply'
+    const agents = [builtInAgent, systemAgent]
+
+    it('does not appear when a reply starts after the trigger was focused', () => {
+      const { rerender } = render(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} />)
+      fireEvent.focus(screen.getByTestId('agent-selector-trigger'))
+
+      rerender(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />)
+
+      expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    })
+
+    it('does not reappear at the next reply after being focused during an earlier one', () => {
+      const { rerender } = render(
+        <AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />,
+      )
+      fireEvent.focus(screen.getByTestId('agent-selector-trigger'))
+      rerender(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} />)
+
+      rerender(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />)
+
+      expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    })
+
+    it('appears when the trigger is focused during a reply', () => {
+      render(<AgentSelector selectedAgent={builtInAgent} agents={agents} onSelect={() => {}} disabled />)
+
+      fireEvent.focus(screen.getByTestId('agent-selector-trigger'))
+
+      expect(screen.getAllByText(hint).length).toBeGreaterThan(0)
+    })
+  })
+
   it('exposes the Add Agent footer that invokes its callback', () => {
     const onSelect = mock(() => {})
     const onAddAgent = mock(() => {})

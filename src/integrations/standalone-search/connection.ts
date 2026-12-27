@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getProviderConnection, getProviderCredentials, resolveProviderConnection } from '@/dal/provider-connections'
-import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { createOtariWebApi } from '@/integrations/otari-search/api'
 import { loadCachedOtariWebCapabilities } from '@/integrations/otari-search/capability-query'
@@ -13,20 +12,15 @@ import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { createMcpSearchApi } from './mcp-api'
 import { createStandaloneWebApi } from './api'
 import { isSearchProvider } from './providers'
-import { canSupplySearch } from './eligibility'
-import type { ProviderType } from '@/providers/types'
+import { canSupplySearch, SearchConnectionChangedError } from './eligibility'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
-
-/** Applies preview visibility to execution without changing the saved search selection. */
-const isSearchProviderEnabled = async (db: AnyDrizzleDatabase, provider: ProviderType) =>
-  provider !== 'otari' || (await getSettings(db, { experimental_feature_otari: false })).experimentalFeatureOtari
 
 /** Pins a turn to one authorization while allowing its OAuth token to refresh normally. */
 export const getSearchConnectionAuthorization = async (db: AnyDrizzleDatabase, connectionId: string) => {
   const signal = getIdentitySignal()
   const connection = await getProviderConnection(db, connectionId)
   signal.throwIfAborted()
-  if (!connection || !canSupplySearch(connection) || !(await isSearchProviderEnabled(db, connection.provider))) {
+  if (!connection || !canSupplySearch(connection)) {
     return null
   }
   const credentials = await getProviderCredentials(db, connectionId)
@@ -34,18 +28,10 @@ export const getSearchConnectionAuthorization = async (db: AnyDrizzleDatabase, c
     return null
   }
 
-  /** Checks both sides of credential resolution, which can wait for an OAuth refresh. */
-  const assertProviderEnabled = async () => {
-    signal.throwIfAborted()
-    if (!(await isSearchProviderEnabled(db, connection.provider))) {
-      throw new Error('Otari preview is disabled. Enable it in Settings to use this connection.')
-    }
-    signal.throwIfAborted()
-  }
   const getApiKey = async () => {
-    await assertProviderEnabled()
+    signal.throwIfAborted()
     const live = await resolveProviderConnection(db, connectionId)
-    await assertProviderEnabled()
+    signal.throwIfAborted()
     if (
       !canSupplySearch(live.connection) ||
       live.connection.provider !== connection.provider ||
@@ -53,7 +39,9 @@ export const getSearchConnectionAuthorization = async (db: AnyDrizzleDatabase, c
       live.connection.url !== connection.url ||
       live.revision !== credentials.sessionRevision
     ) {
-      throw new Error('Search connection changed or was disconnected. Start a new turn after reconnecting.')
+      throw new SearchConnectionChangedError(
+        'Search connection changed or was disconnected. Start a new turn after reconnecting.',
+      )
     }
     return live.apiKey
   }
@@ -74,7 +62,9 @@ export const getSearchConnectionApi = async (
     const apiKey = await authorization.getApiKey()
     const current = useSearchProviderStore.getState()
     if (current.selection !== 'connection' || current.connectionId !== connectionId) {
-      throw new Error('Search provider changed or was disconnected. Start a new turn to use the current provider.')
+      throw new SearchConnectionChangedError(
+        'Search provider changed or was disconnected. Start a new turn to use the current provider.',
+      )
     }
     return apiKey
   }

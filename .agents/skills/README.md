@@ -62,6 +62,7 @@ Two skills run only when you name them, because they act without supervision or 
 
 | Skill | What it does | Needs |
 | --- | --- | --- |
+| `thunder-roadmap` | Checks Linear projects labeled `Public Roadmap`, drafts quarter and copy changes for review, and applies approved edits locally. | Linear access or a Projects export, bun for checks |
 | `thunder-update-model` | Replaces a built-in model in the catalog end to end and hands back a branch ready for `thunder-push`. | gh, git |
 | `thunder-demo-videos` | Records real desktop, mobile and CLI demos of the app, edits their pacing and exports them for the website (`web/demo-edits.json`, `web/public`). | macOS window capture, Python, bun |
 

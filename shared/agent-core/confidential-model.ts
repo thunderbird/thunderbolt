@@ -15,6 +15,7 @@ import {
   type StreamOptions,
 } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { attestationFailedMessage } from './attestation-errors.ts'
 import { buildOpenAiCompatModel, type OpenAiCompatFetch } from './openai-compat-model.ts'
 
 import type { ReasoningEffort } from '../reasoning-effort.ts'
@@ -42,7 +43,7 @@ export type BuildConfidentialModelOptions = {
   readonly providerId: string
   /** Catalog model identifier used to resolve Pi compatibility metadata and sent unchanged on the wire. */
   readonly modelId: string
-  /** Catalog vendor used to resolve Pi compatibility metadata; null fails construction. */
+  /** Catalog vendor used to resolve Pi compatibility metadata; null builds a generic chat model. */
   readonly vendor: string | null
   readonly baseURL: string
   readonly apiKey: string
@@ -53,6 +54,8 @@ export type BuildConfidentialModelOptions = {
   readonly thinkingLevelMap?: Model<'openai-completions'>['thinkingLevelMap']
   readonly reasoning: boolean
   readonly contextWindow?: number
+  /** Output budget sent on every request; defaults to {@link confidentialMaxTokens}. */
+  readonly maxTokens?: number
   readonly supportsImages: boolean
 }
 
@@ -126,7 +129,7 @@ export const resolveConfidentialModelCompatibility = (
 /** Replace enclave measurement details with the stable public failure contract. */
 const normalizeAttestationFailure = (error: Error): ConfidentialModelError<'attestation-failed'> | null => {
   if (error.name === 'AttestationError') {
-    return confidentialModelError('attestation-failed', 'Confidential model attestation failed.')
+    return confidentialModelError('attestation-failed', attestationFailedMessage)
   }
   return error.cause instanceof Error ? normalizeAttestationFailure(error.cause) : null
 }
@@ -233,7 +236,9 @@ const confidentialMaxTokens = 32_768
 export const buildConfidentialModel = (
   options: BuildConfidentialModelOptions,
 ): ReturnType<typeof buildOpenAiCompatModel> => {
-  const compatible = resolveConfidentialModelCompatibility(options)
+  // A model an admin added carries no vendor, so Pi has no metadata for it: it runs as a generic
+  // OpenAI-compatible chat model. A seeded one always names its vendor, and a missing match there fails loudly.
+  const compatible = options.vendor === null ? null : resolveConfidentialModelCompatibility(options)
   let attestationFailure: ConfidentialModelError<'attestation-failed'> | null = null
   const fetch: OpenAiCompatFetch = async (input, init) => {
     try {
@@ -255,12 +260,12 @@ export const buildConfidentialModel = (
     fetch,
     reasoning: options.reasoning,
     contextWindow: options.contextWindow,
-    maxTokens: confidentialMaxTokens,
+    maxTokens: options.maxTokens ?? confidentialMaxTokens,
     supportsImages: options.supportsImages,
     getReasoningEffort: options.getReasoningEffort,
     effortFormat: 'tinfoil',
-    compat: compatible.compat,
-    thinkingLevelMap: options.thinkingLevelMap ?? compatible.thinkingLevelMap,
+    compat: compatible?.compat,
+    thinkingLevelMap: options.thinkingLevelMap ?? compatible?.thinkingLevelMap,
   })
   const sourceProvider = built.models.getProvider(options.providerId)
   if (!sourceProvider) {

@@ -322,6 +322,23 @@ describe('TUI provider-manager IO', () => {
 
     await expect(secret).resolves.toBe('super-secret')
     expect(editor.focused).toBe(true)
+    expect(scrollback.render(80).join('\n')).not.toContain('super-secret')
+  })
+
+  test('echoes a text answer after its prompt, leaving the prompt bare when cancelled', async () => {
+    const controller = new AbortController()
+    const { scrollback, editor, io } = setup(() => controller.signal)
+
+    const answered = io.readText('Context window in tokens [128000]: ')
+    editor.onSubmit?.(' 32768 ')
+    await expect(answered).resolves.toBe(' 32768 ')
+    const cancelled = io.readText('Profile name [Ollama]: ')
+    controller.abort()
+    await expect(cancelled).resolves.toBeNull()
+
+    const output = scrollback.render(80).join('\n')
+    expect(output).toContain('Context window in tokens [128000]: 32768')
+    expect(output).toMatch(/Profile name \[Ollama\]:\s*$/m)
   })
 
   test('uses the existing editor prompt before opening the exact complete URL', async () => {

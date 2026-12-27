@@ -12,10 +12,13 @@ import type { Model } from '@/types'
 import { providerRequiresApiKey, providerRequiresConnectionTest } from './model-policy'
 
 type ConnectionTestSectionProps = {
-  provider: Model['provider']
+  /** Absent for a model with no device provider, which then needs `canTest`. */
+  provider?: Model['provider']
   model: string
   apiKey: string | undefined
   hasOAuth?: boolean
+  /** Overrides whether the fields allow a test, for a caller whose key isn't on the device. */
+  canTest?: boolean
   connection: Pick<ModelConnectionTest, 'isTesting' | 'isLoadingModel' | 'status' | 'error' | 'toolSupport'>
   onTest: () => void
 }
@@ -34,13 +37,16 @@ export const ConnectionTestSection = ({
   model,
   apiKey,
   hasOAuth = false,
+  canTest: canTestOverride,
   connection,
   onTest,
 }: ConnectionTestSectionProps) => {
   const { t } = useLingui()
   const { isTesting, isLoadingModel, status, error, toolSupport } = connection
-  const canTest = (hasOAuth && Boolean(model)) || canTestModelConnection(provider, model, apiKey)
-  const showApiKeyHint = !canTest && Boolean(model) && providerRequiresApiKey(provider)
+  const canTest =
+    canTestOverride ??
+    ((hasOAuth && Boolean(model)) || (provider !== undefined && canTestModelConnection(provider, model, apiKey)))
+  const showApiKeyHint = !canTest && Boolean(model) && provider !== undefined && providerRequiresApiKey(provider)
 
   return (
     <>
@@ -70,7 +76,7 @@ export const ConnectionTestSection = ({
         <StatusCard
           icon={<AlertTriangle className="h-4 w-4 text-warning" />}
           title={t`Connected without tools`}
-          description={t`This model doesn't support tools, so chats will run without them. Tools have been turned off below.`}
+          description={t`This model doesn't support tools, so chats will run without them.`}
         />
       )}
       {status === 'success' && toolSupport !== 'unsupported' && (

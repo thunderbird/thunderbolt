@@ -3,11 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import type { I18n } from '@lingui/core'
-import { customProviderLabel } from './model-presentation'
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 
-import type { ComboboxItem } from '@/components/ui/combobox'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import {
@@ -59,18 +56,6 @@ export const modelCatalogReducer = (state: ModelCatalogState, action: ModelCatal
       return initialModelCatalogState
   }
 }
-
-/** The sentinel combobox entry that switches the form into free-text model entry.
- *  Shared by the add and edit forms so the `'custom'` id has one source. */
-export const customModelItem = (i18n: I18n): ComboboxItem => ({ id: 'custom', label: i18n._(customProviderLabel) })
-
-/** Maps catalog entries to combobox items (name falls back to the raw id). */
-export const catalogToComboboxItems = (models: AvailableModel[]): ComboboxItem[] =>
-  models.map((candidate) => ({
-    id: candidate.id,
-    label: candidate.name || candidate.id,
-    description: candidate.name ? candidate.id : undefined,
-  }))
 
 /** Provider catalog fetching shared by the add-model and edit-model forms. */
 export const useModelCatalog = () => {

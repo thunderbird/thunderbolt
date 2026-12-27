@@ -8,5 +8,6 @@ export {
   defaultModelProfileKimiK31Pro,
   defaultModelProfileOpus55,
   defaultModelProfiles,
+  defaultModelProfilesVersion,
   hashModelProfile,
 } from './model-profiles/index'

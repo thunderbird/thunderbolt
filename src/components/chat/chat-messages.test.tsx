@@ -20,7 +20,7 @@ import * as quoteUtils from '@/lib/quotes'
 import * as attachmentStorage from '@/lib/file-blob-storage'
 import { buildAttachmentPart, getAttachments } from '@/lib/attachments'
 import { getClock } from '@/testing-library'
-import { useChatStore } from '@/chats/chat-store'
+import { useChatStore, type PendingMiniAppApproval } from '@/chats/chat-store'
 import { useConfigStore } from '@/api/config-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -409,6 +409,27 @@ describe('ChatMessages', () => {
         ),
       }
     }
+
+    it('drops the streaming viewport reservation while a decision card is on screen', () => {
+      const { container } = renderHistory(
+        [
+          createTestMessage({ id: 'old-user' }),
+          createTestMessage({ id: 'old-answer', role: 'assistant', parts: [{ type: 'text', text: 'Earlier' }] }),
+          createTestMessage({ id: 'current-user' }),
+          createTestMessage({ id: 'streaming-answer', role: 'assistant', parts: [{ type: 'step-start' }] }),
+        ],
+        'streaming',
+      )
+      const answer = () => container.querySelector('[data-message-id="streaming-answer"]')
+      expect(answer()).toHaveStyle({ minHeight: '72dvh' })
+
+      const pending = { decide: () => {} } as unknown as PendingMiniAppApproval
+      act(() => useChatStore.getState().updateSession('thread-1', { miniAppApprovalQueue: [pending] }))
+      expect((answer() as HTMLElement).style.minHeight).toBe('')
+
+      act(() => useChatStore.getState().updateSession('thread-1', { miniAppApprovalQueue: [] }))
+      expect(answer()).toHaveStyle({ minHeight: '72dvh' })
+    })
 
     it.each(['user', 'assistant'] as const)(
       'restores completed rows at their %s boundary and opens each saved summary',

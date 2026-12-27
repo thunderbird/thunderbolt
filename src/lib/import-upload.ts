@@ -37,3 +37,19 @@ export const readJsonFile = async (file: File): Promise<unknown> => {
     throw new SyntaxError(`Could not parse "${file.name}" as JSON: ${reason}`, { cause: error })
   }
 }
+
+/** What a picked import file holds: a JSON (v1) export, parsed, or a backup archive, read later as it streams. */
+export type ImportFile = { source: 'json'; payload: unknown } | { source: 'archive'; file: File }
+
+/** The bytes every ZIP starts with: a local file header. */
+const zipSignature = [0x50, 0x4b, 0x03, 0x04]
+
+/**
+ * Tells an archive from JSON by its first four bytes. An archive has no size cap here, because it's never read into
+ * memory whole; anything else goes through {@link readJsonFile}, cap and messages included.
+ */
+export const readImportFile = async (file: File): Promise<ImportFile> => {
+  const head = new Uint8Array(await file.slice(0, zipSignature.length).arrayBuffer())
+  const isArchive = head.length === zipSignature.length && zipSignature.every((byte, index) => head[index] === byte)
+  return isArchive ? { source: 'archive', file } : { source: 'json', payload: await readJsonFile(file) }
+}

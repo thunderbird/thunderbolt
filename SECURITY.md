@@ -28,16 +28,15 @@ Two areas are worth naming, because they take attacker-influenced input by desig
 
 ## Supported Versions
 
-Releases are cut from `main` as a single unified `v{version}` tag covering desktop, iOS, Android and the CLI (`.github/workflows/release.yml`). There are no maintenance branches, so a security fix lands on `main` and ships in the next release rather than being backported to an older tag. **Only the most recent release is supported.**
+Releases are cut from `main` by hand (`.github/workflows/release.yml`) as a single unified `v{version}` tag covering desktop, iOS, Android and the CLI, and the desktop auto-updater, TestFlight and the Play internal track receive them. There are no maintenance branches, so a security fix lands on `main` and ships in the next release rather than being backported to an older tag. A fix doesn't have to wait for a scheduled release: an extra release can go out as soon as it lands. **Only the most recent release is supported.**
 
-Two channels carry fixes sooner, without a stability guarantee:
+One channel carries fixes sooner, without a stability guarantee:
 
-- **Daily app releases.** The daily pipeline runs E2E at 04:00 UTC and, only if it passes, publishes a patch release (`vX.Y.Z`) marked Latest that also ships to the desktop auto-updater, TestFlight and the Play internal track. Releases carry a "may be unstable" warning.
 - **Container images.** `images-publish.yml` pushes to GHCR on every `main` push touching `deploy/**`, `backend/**`, `src/**`, `package.json` or the two `shared/` modules in its `paths` filter, and `nightly-images.yml` rebuilds daily at 05:00 UTC to pick up upstream base-image updates. A self-hosted deployment tracking `:latest` gets fixes without waiting for an app release.
 
 ## Out of Scope
 
-- **Evaluation defaults in a self-hosted stack.** `deploy/docker-compose.yml` hardcodes a PowerSync JWT secret, an OIDC client secret and Postgres credentials so the stack comes up unattended — `BETTER_AUTH_SECRET` is the one value it refuses to default. Replacing them before exposing a deployment is the operator's job; see [self-hosting configuration](./docs/self-hosting/configuration.md). A report that these published values are published is not a finding.
+- **Evaluation defaults in a self-hosted stack.** `deploy/docker-compose.yml` hardcodes a PowerSync JWT secret, an OIDC client secret and Postgres credentials so the stack comes up unattended — `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY` are the values it refuses to default. Replacing them before exposing a deployment is the operator's job; see [self-hosting configuration](./docs/self-hosting/configuration.md). A report that these published values are published is not a finding.
 - **Readable fields and pre-upgrade rows.** End-to-end encryption covers the columns in `encryptedColumnsMap` (`shared/e2ee-types.ts`); ids, timestamps and the other fields outside it are readable server-side by design. So are rows synced in plain text before a deployment upgraded to always-on encryption, which are not re-encrypted. Both are documented behaviour, not leaks.
 - **Third-party services.** Model providers, MCP servers, OAuth and OIDC identity providers, and the other upstreams a deployment is pointed at. Report those to their owners.
 

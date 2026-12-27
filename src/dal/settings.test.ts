@@ -6,6 +6,7 @@ import { getDb } from '@/db/database'
 import { settingsTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { defaultModelProfilesVersion } from '../defaults/model-profiles'
 import { defaultSettings, hashSetting } from '../defaults/settings'
 import { isSettingModified } from '../defaults/utils'
 import {
@@ -66,6 +67,7 @@ describe('Settings DAL', () => {
     // the parametric "any one marker behind flips the check to false" case.
     const markerCases = [
       { key: versionMarkerKeys.models, version: defaultModelsVersion },
+      { key: versionMarkerKeys.modelProfiles, version: defaultModelProfilesVersion },
       { key: versionMarkerKeys.tasks, version: defaultTasksVersion },
       { key: versionMarkerKeys.skills, version: defaultSkillsVersion },
       { key: versionMarkerKeys.settings, version: defaultSettingsVersion },

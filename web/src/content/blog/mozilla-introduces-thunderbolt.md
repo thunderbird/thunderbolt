@@ -62,7 +62,7 @@ Thunderbolt is available now via waitlist at [thunderbolt.io](https://thunderbol
 
 For enterprise deployments, Thunderbolt pricing reflects support level, customization requirements, and deployment complexity. Integration partners can package Thunderbolt with sovereign storage, infrastructure management, and Forward-Deployed Engineering support as part of comprehensive sovereign AI solutions.
 
-Organizations interested in pilot deployments or enterprise licensing should contact [enterprise@thunderbolt.io](mailto:enterprise@thunderbolt.io).
+Organizations interested in pilot deployments or enterprise licensing should contact [enterprise@thunderbird.net](mailto:enterprise@thunderbird.net).
 
 ## About Thunderbird Technologies Corporation
 

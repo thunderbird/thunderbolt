@@ -4,7 +4,16 @@
 
 import { applySchema } from '@/db/apply-schema'
 import { Database, resetDatabase, setDatabase } from '@/db/database'
+import { defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { reconcileDefaults } from '../lib/reconcile-defaults'
+import type { ModelsDefaults } from '../lib/pick-defaults'
+
+/** The seed lineup shaped as a `/config` payload, for tests that need model rows. */
+export const seedModelsPayload: ModelsDefaults = {
+  version: defaultModelsVersion,
+  data: defaultModels,
+  imageSupport: {},
+}
 
 /**
  * Sets up an in-memory SQLite database for testing.
@@ -24,7 +33,7 @@ export const setupTestDatabase = async () => {
   setDatabase(database)
   const db = database.db
   await applySchema(db)
-  await reconcileDefaults(db)
+  await reconcileDefaults(db, { models: seedModelsPayload })
 }
 
 /**

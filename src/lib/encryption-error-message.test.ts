@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
+import { HttpError } from '@/lib/http'
 import { i18n } from '@/i18n'
 import { EncryptionRequestTimeoutError } from '@/services/encryption-request'
 import { EncryptedSyncUnsupportedError } from './encrypted-sync-support'
@@ -34,6 +35,7 @@ describe('encryption error display', () => {
 
   it('preserves existing diagnostic messages and caller fallbacks', () => {
     expect(getEncryptionErrorMessage(new Error('existing diagnostic'), 'fallback')).toBe('existing diagnostic')
+    expect(getEncryptionErrorMessage(new HttpError(new Response(null, { status: 500 })), 'fallback')).toBe('fallback')
     expect(getEncryptionErrorMessage(null, 'fallback')).toBe('fallback')
   })
 })

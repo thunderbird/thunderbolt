@@ -3,12 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, it } from 'bun:test'
-import { managedAnthropicCatalogId } from './managed-model-id'
+import { managedAnthropicCatalog } from './managed-model-id'
 
 it.each([
-  ['opus-5-5', 'claude-opus-5'],
-  ['opus-5', 'claude-opus-5'],
-  ['sonnet-4-5', 'claude-sonnet-4-5'],
-])('resolves managed Anthropic %s to catalog metadata %s', (wireId, catalogId) => {
-  expect(managedAnthropicCatalogId(wireId)).toBe(catalogId)
-})
+  ['opus-5-5', { catalogModelId: 'claude-opus-5', thinkingLevelMap: { off: null } }],
+  ['opus-5', { catalogModelId: 'claude-opus-5' }],
+  ['sonnet-4-5', { catalogModelId: 'claude-sonnet-4-5' }],
+])(
+  'resolves managed Anthropic %s to its catalog metadata, removing off only where thinking cannot be disabled',
+  (wireId, catalog) => {
+    expect(managedAnthropicCatalog(wireId)).toEqual(catalog)
+  },
+)

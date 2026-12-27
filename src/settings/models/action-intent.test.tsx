@@ -5,10 +5,12 @@
 import { createModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
+import { orgPoliciesTable } from '@/db/tables'
+import { getClock } from '@/testing-library'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import type { EntityActionIntent } from '@/search/actions/types'
 import '@testing-library/jest-dom'
-import { cleanup, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
@@ -60,6 +62,19 @@ describe('ModelsPage palette action intents', () => {
 
     await waitForElement(() => screen.queryByRole('heading', { name: 'Add Model' }))
     expect(screen.getByRole('heading', { name: 'Add Model' })).toBeInTheDocument()
+  })
+
+  it('opens nothing for a create intent when the org turns personal models off, even on a cold mount', async () => {
+    await seedUserModel('Own model')
+    await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+
+    renderWithIntent({ type: 'create' })
+
+    await waitForElement(() => screen.queryByRole('button', { name: 'Open Own model' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.queryByRole('heading', { name: 'Add Model' })).toBeNull()
   })
 
   it('opens the Edit Model panel for an edit intent', async () => {

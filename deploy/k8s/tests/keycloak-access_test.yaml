@@ -1,0 +1,42 @@
+suite: Bundled Keycloak access policy
+templates:
+  - templates/configmaps.yaml
+tests:
+  - it: disables self-registration by default
+    documentSelector:
+      path: metadata.name
+      value: keycloak-realm
+    asserts:
+      - matchRegex:
+          path: data["thunderbolt-realm.json"]
+          pattern: '"registrationAllowed": false'
+      - notMatchRegex:
+          path: data["thunderbolt-realm.json"]
+          pattern: '"registrationAllowed": true'
+      - matchRegex:
+          path: data["thunderbolt-realm.json"]
+          pattern: '"standardFlowEnabled": true'
+
+  - it: keeps registration disabled when the demo user is turned off
+    documentSelector:
+      path: metadata.name
+      value: keycloak-realm
+    set:
+      keycloak.demoUserEnabled: false
+    asserts:
+      - matchRegex:
+          path: data["thunderbolt-realm.json"]
+          pattern: '"registrationAllowed": false'
+
+  - it: keeps registration disabled when older releases lack optional values
+    documentSelector:
+      path: metadata.name
+      value: keycloak-realm
+    set:
+      oidc: null
+      keycloak.enabled: null
+      keycloak.demoUserEnabled: null
+    asserts:
+      - matchRegex:
+          path: data["thunderbolt-realm.json"]
+          pattern: '"registrationAllowed": false'

@@ -189,10 +189,26 @@ and the browser check fails unless the build emits exactly one `agent-core-*.js`
 The context circle opens a menu with manual compaction and optional summary instructions.
 The built-in Pi adapter also checks usage before each provider request, including requests
 between tool steps, and considers compaction at 80% of the selected model's context window.
+Windows under about 100K tokens are compacted sooner, once the context leaves less than Pi's
+4,096-token output margin plus the summary reserve (20% of the window, capped by Pi's default
+`reserveTokens`): Pi clamps each reply to the room left, so a small window would otherwise
+reach 80% with a one-token reply budget. Both the app and the CLI install this check through
+`compactBeforeEachRequest` (`shared/agent-core/compaction.ts`).
 Below the hard limit, it keeps history that already fits the retention budget (10% of the
 window, capped by Pi's normal budget), including any previous summary. This avoids repeated
-summaries when system/tool overhead dominates; that overhead cannot be compacted. Manual
-compaction waits for an idle conversation; Stop cancels the summary request. Manual
+summaries when system/tool overhead dominates; that overhead cannot be compacted. For the
+same reason, a compaction that leaves the context above the threshold (a small window whose
+summary, retained tail and overhead don't fit under it) defers the next automatic attempt
+until the context grows by another 5% of the window, or until Pi's reply budget (what remains of
+the window after its 4,096-token margin) would drop below 256 tokens, whichever comes first.
+Waiting for the window itself would shrink replies to a single token first. Manual
+compaction needs at least 2,000 tokens of message history, overhead not counted, and
+otherwise throws `NothingToCompactError` without a summary request: Pi's structured
+summary runs to roughly 500–1,000 tokens however little it covers, so compacting less would
+grow the context. The error is an answer, not a failure: the app's context menu shows
+"Nothing to compact yet." and `acp serve` replies with that text. It lives in
+`shared/agent-core/compaction-errors.ts`, which has no runtime imports, so the UI can check
+`instanceof` without bundling the engine. Manual compaction waits for an idle conversation; Stop cancels the summary request. Manual
 checkpoints end at the latest assistant message with content, leaving unanswered user turns
 outside the summary so Retry replays them once, verbatim. Compaction
 uses the selected model and its existing authenticated, proxied or confidential transport.

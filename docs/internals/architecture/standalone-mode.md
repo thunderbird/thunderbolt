@@ -10,7 +10,7 @@ Fresh native installations start with an empty device-local `cloudUrl` and
 `localMode: true`. Existing installations retain their saved URL. Managed SSO
 builds retain their configured deployment. Web builds honor
 `VITE_THUNDERBOLT_CLOUD_URL`; leaving it empty also starts a local installation.
-`VITE_THUNDERBOLT_CLOUD_SERVICE_URL` separately overrides the Cloud choice
+`VITE_THUNDERBOLT_CLOUD_SERVICE_URL` separately overrides the email sign-in
 destination for development without connecting a fresh install automatically.
 
 An empty `cloudUrl` means no server: config settles locally, auth reports no
@@ -22,9 +22,9 @@ backend requests.
 
 Server selection validates an HTTP(S) URL and fetches its public `/v1/config`
 before saving it. Old auth tokens and cached sessions are cleared before the
-first connection. An unused server can be changed without deleting local data. The Change server
-action reloads the app to discard pending authentication requests; backing out
-of Cloud selection also clears its unused configuration.
+first connection. Development settings allow a server address when none is configured.
+Normal account entry has no server selector or URL field. Choosing a personal provider
+during onboarding clears an unused server configuration.
 Once a server has authenticated an account, changing it requires the existing
 account/data teardown flow. HTTP and auth providers rebind on first connection,
 including clients already captured by open chats.
@@ -43,14 +43,23 @@ chosen server's SSO. A build pinned to enterprise SSO keeps that pin.
 
 ## Onboarding and providers
 
-Local onboarding separates the connection choice from capability setup. The
-three entry points are Cloud (show the embedded waitlist, with email
-OTP sign-in for approved users), Local (continue without a
-Thunderbolt server request), and Enterprise (show the server
-address form, also usable for self-hosting).
-The choice describes the whole environment, including tools and services, rather
-than treating standalone as a model-only product. No server is selected merely
-by opening this screen. Email-based server discovery is not part of this flow.
+After the first-run consent screen, onboarding offers **Continue with email** and
+**Use my own provider**. Email submission connects a fresh install to Thunderbolt
+Cloud, or uses its configured server. All submissions show the same neutral check-email
+screen; approved users can enter their code. The email screen has no Skip action.
+Choosing own AI opens provider setup, where Skip remains available. Opening the email screen alone does not
+select a server. Email-based enterprise server discovery is deferred.
+
+Local mode normally opens the app directly, with onboarding when setup is unfinished.
+A server-configured consumer web build redirects signed-out visitors to `/sign-in`.
+Consumer sign-out returns to the local app when local mode is active, including
+after deleting local data. Other signed-out consumer clients open `/sign-in`,
+which offers email and, when available, passkey sign-in. Onboarding offers the account-free
+provider path, and the in-app sign-in modal remains available during local use.
+Enterprise SSO retains its `/signed-out` screen.
+
+Reset Database preserves the device's standalone choice and starts at the app root.
+It clears a previously selected server along with the rest of the local data.
 
 Device setup offers a configured and tested model connection, with Skip available on provider selection and connection screens, followed by
 optional Exa, Brave, or Tavily search setup. A provider dropdown reveals its API-key field; Test connection runs one small search through the same transport used by agents and saves only on success. Editing either input requires another test. Skip continues without a provider. OpenRouter connects through browser authorization
@@ -110,8 +119,10 @@ device-approved OAuth binding even if synced connection metadata is changed or r
 
 Each inference request resolves current credentials, including requests within
 long agent turns. A rejected grant requires reconnecting and never falls back to
-Thunderbolt billing. Disabling or disconnecting a connection preserves model
-preferences; availability depends on both the model and its connection. These
+Thunderbolt billing. Disabling, disconnecting or removing a connection preserves
+model preferences; availability depends on both the model and its connection, and
+re-adding a removed connection brings its models back (see
+[provider connections](provider-connections.md)). These
 checks do not recall a request already sent. Billing and subscription cancellation
 remain on Tinfoil's dashboard.
 
@@ -133,12 +144,18 @@ needed. Browser-only standalone installs remain subject to the provider's CORS p
 Search selects a reusable provider connection by ID. Connection metadata syncs; its
 credentials live only in the device-local `provider_connection_secrets` table. Search
 selection contains no keys. Existing Brave configurations remain compatible. Exa and Tavily retrieve page text through
-`/contents` and `/extract` respectively; Brave exposes search only. There is no
+`/contents` and `/extract` respectively; Brave exposes search only. Search extraction has no
 arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
 before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
 use collected source metadata or a hostname fallback without an unsolicited page
+request: the device never fetches a page the model linked. Standalone never
+proxies, so desktop and mobile load a collected thumbnail's bytes themselves and
+show a `blob:` URL, because the webview cannot put the publisher address in an
+image tag. A browser leaves the publisher address on the card. The image address
+is not posted to a preview-specific route, and the choice does not depend on
+which search provider found the page. A private-search source still skips the
 request.
 
 New Tinfoil sources also persist a passive-image restriction in their citation
@@ -304,7 +321,7 @@ Otherwise setup explains the missing capability and keeps the search step.
 Refresh Models rechecks workspace capabilities; each search turn also rechecks
 the selected server before exposing its search and page-fetch tools. Missing or
 disconnected Otari access never silently changes an explicitly selected search
-provider. Remote result images remain links, as with other local search providers.
+provider; removing the selected connection turns search off on that device. Remote result images remain links, as with other local search providers.
 
 ### Provider connection research
 

@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { testAcpConnection as defaultTestAcpConnection } from '@/acp'
+import type { AcpConnectionTestFailure } from '@/acp/connection-test'
 import { useFormatters } from '@/i18n/use-formatters'
 import { iconForAgent } from '@/components/agent-icon'
 import { DetailDivider, DetailPanel, DetailSectionTitle } from '@/components/detail-panel'
@@ -34,16 +35,19 @@ import { Switch } from '@/components/ui/switch'
 import { useDatabase } from '@/contexts'
 import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
+import { isAdminOrgAgent, isDeploymentOrgAgent } from '@/dal/org-agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
+import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import type { Agent } from '@/types/acp'
 import { acpEndpointLabel, agentProvenanceLine } from './agent-provenance'
+import { acpConnectionTestFailureMessages } from './acp-connection-test-copy'
 import type { TestAcpConnectionFn } from './add-custom-agent-form'
 
 /** On-demand probe result: the panel never polls on open — Status starts at
- *  `idle` and reflects the last explicit "Test connection" run. `error` holds
- *  the probe's user-facing failure reason (absent when reachable). */
-type TestState = 'idle' | 'testing' | { isReachable: boolean; testedAt: string; error?: string }
+ *  `idle` and reflects the last explicit "Test connection" run. `failure` holds
+ *  why the probe failed (absent when reachable). */
+type TestState = 'idle' | 'testing' | { isReachable: boolean; testedAt: string; failure?: AcpConnectionTestFailure }
 
 type AgentDetailProps = {
   initialAction?: 'edit' | 'remove'
@@ -91,22 +95,23 @@ export const AgentDetail = ({
   onDelete,
   testAcpConnection = defaultTestAcpConnection,
 }: AgentDetailProps) => {
+  const { i18n } = useLingui()
   const appName = useAppName()
   const agentName = agent.name
   const Icon = iconForAgent(agent)
   const flavor = agentFlavor(agent)
   const isEditable = canManageAgent(agent, currentUserId)
   const [confirmOpen, setConfirmOpen] = useState(initialAction === 'remove' && isEditable)
-  const [removeError, setRemoveError] = useState<string | null>(null)
+  const [removeFailed, setRemoveFailed] = useState(false)
 
   const handleRemove = async () => {
-    setRemoveError(null)
+    setRemoveFailed(false)
     try {
       await onDelete()
     } catch (error) {
       // Keep the confirm dialog open so the failure is visible and retryable.
       console.error('Failed to delete agent', error)
-      setRemoveError("Couldn't delete the agent. Please try again.")
+      setRemoveFailed(true)
       return
     }
     setConfirmOpen(false)
@@ -135,7 +140,7 @@ export const AgentDetail = ({
         </IconTile>
       }
       title={agent.name}
-      subtitle={agentProvenanceLine(agent)}
+      subtitle={agentProvenanceLine(i18n, agent)}
       actions={managementMenu}
       onClose={onClose}
     >
@@ -150,7 +155,7 @@ export const AgentDetail = ({
         onOpenChange={(open) => {
           setConfirmOpen(open)
           if (!open) {
-            setRemoveError(null)
+            setRemoveFailed(false)
           }
         }}
       >
@@ -163,9 +168,9 @@ export const AgentDetail = ({
               <Trans>This removes the connection from {appName} only. Nothing on the remote server is changed.</Trans>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {removeError && (
+          {removeFailed && (
             <p role="alert" className="text-sm text-destructive">
-              {removeError}
+              <Trans>Couldn't delete the agent. Please try again.</Trans>
             </p>
           )}
           <AlertDialogFooter>
@@ -190,10 +195,12 @@ const BuiltInBody = () => {
   const db = useDatabase()
   const { skills } = useLibrarySkills()
   const enabledSkills = skills.filter((s) => s.enabled === 1).length
-  const { data: mcpServers = [] } = useQuery({
+  const { data: allMcpServers = [] } = useQuery({
     queryKey: ['mcp-servers'],
     query: toCompilableQuery(getAllMcpServers(db)),
   })
+  // Google's built-in servers count as the Google connection, not as the user's MCP servers.
+  const mcpServers = allMcpServers.filter((server) => !isGoogleMcpServerId(server.id))
 
   return (
     <>
@@ -249,9 +256,21 @@ const BuiltInBody = () => {
   )
 }
 
-/** Read-only info view for a deployment-provided system agent. */
+/** Who manages a read-only agent. An admin can switch a deployment pipeline off, so it isn't "always available". */
+const ManagedByLine = ({ agent }: { agent: Agent }) => {
+  if (isAdminOrgAgent(agent)) {
+    return <Trans>Managed by your organization</Trans>
+  }
+  return isDeploymentOrgAgent(agent) ? (
+    <Trans>Managed by your deployment</Trans>
+  ) : (
+    <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+  )
+}
+
+/** Read-only info view for a deployment-provided or organization agent. */
 const SystemBody = ({ agent }: { agent: Agent }) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
 
   return (
     <>
@@ -273,11 +292,11 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
         <div className="flex flex-col gap-1">
           <FieldLabel>{t`Endpoint`}</FieldLabel>
           <p className="truncate text-base text-foreground">
-            {agent.type === 'managed-http' ? t`Your deployment's server` : acpEndpointLabel(agent)}
+            {agent.type === 'managed-http' ? t`Your deployment's server` : acpEndpointLabel(i18n, agent)}
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+          <ManagedByLine agent={agent} />
         </p>
       </div>
     </>
@@ -322,7 +341,7 @@ const CustomBody = ({
     const probe = await testAcpConnection({ url: agent.url })
     const testedAt = new Date().toISOString()
     setTestResult(
-      probe.success ? { isReachable: true, testedAt } : { isReachable: false, testedAt, error: probe.error },
+      probe.success ? { isReachable: true, testedAt } : { isReachable: false, testedAt, failure: probe.reason },
     )
   }
 
@@ -415,8 +434,10 @@ const CustomBody = ({
                 <Trans>Test connection</Trans>
               </Button>
             </div>
-            {typeof testResult === 'object' && testResult.error && (
-              <p className="text-sm text-muted-foreground">{testResult.error}</p>
+            {typeof testResult === 'object' && testResult.failure && (
+              <p className="text-sm text-muted-foreground">
+                {i18n._(acpConnectionTestFailureMessages[testResult.failure])}
+              </p>
             )}
           </div>
         ) : (

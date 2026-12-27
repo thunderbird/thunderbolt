@@ -29,9 +29,8 @@ for (const viewport of [
       const menu = page.getByRole('dialog', { name: 'Account menu', exact: true })
       await expect(menu).toBeVisible()
       await expect(menu.getByText(email, { exact: true })).toBeVisible()
-      const syncToggle = menu.getByRole('switch', { name: 'Enable cloud sync' })
-      await expect(syncToggle).toBeEnabled()
-      await expect(syncToggle).not.toBeChecked()
+      await expect(menu.getByRole('switch', { name: 'Enable cloud sync' })).toHaveCount(0)
+      await expect(menu.getByText('Sync is off. You can enable it in Settings.')).toBeVisible()
 
       if (viewport.width < 768) {
         await expect(menu).toHaveAttribute('data-slot', 'drawer-content')
@@ -67,18 +66,6 @@ for (const viewport of [
         await expect(menu).toHaveAttribute('data-slot', 'popover-content')
         expect((await menu.boundingBox())!.width).toBeLessThan(viewport.width / 2)
       }
-
-      await syncToggle.click()
-      const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-      await expect(setup).toBeVisible()
-      await expect(menu).toBeHidden()
-      await expect(setup.getByRole('button', { name: 'Continue', exact: true })).toBeFocused()
-      await setup.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect(setup).toBeHidden()
-      await expect(trigger).toBeFocused()
-      await page.keyboard.press('Enter')
-      await expect(menu).toBeVisible()
-      await expect(syncToggle).not.toBeChecked()
 
       await page.keyboard.press('Escape')
       await expect(menu).toBeHidden()

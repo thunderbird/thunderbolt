@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'bun:test'
 import {
   chipMarker,
+  skillBadgeGap,
+  commitTypedSkillToken,
   deleteSkillTokenAt,
   findSkillTokens,
   foldPendingSigils,
@@ -222,6 +224,19 @@ describe('deleteSkillTokenAt', () => {
   it('returns null in plain text', () => {
     expect(deleteSkillTokenAt('no tokens here', 5, titles)).toBeNull()
   })
+
+  it('deletes a picker chip from after its badge gap', () => {
+    expect(deleteSkillTokenAt(`${chipMarker}Daily Brief${skillBadgeGap}now`, 13, titles)).toEqual({
+      text: 'now',
+      caret: 0,
+    })
+  })
+
+  it('leaves the chip alone when the caret follows a line break or tab after it', () => {
+    expect(deleteSkillTokenAt('/weather\nhello', 9, titles)).toBeNull()
+    expect(deleteSkillTokenAt(`${chipMarker}Daily Brief\nhello`, 13, titles)).toBeNull()
+    expect(deleteSkillTokenAt('/weather\thello', 9, titles)).toBeNull()
+  })
 })
 
 describe('pending sigils', () => {
@@ -281,6 +296,18 @@ describe('normalizeSkillTokensToSlugs', () => {
   it('drops a marker that no longer precedes a chip', () => {
     expect(normalizeSkillTokensToSlugs(`a${chipMarker}b ${chipMarker}`, titles)).toBe('ab ')
   })
+
+  it('turns the wider space after a badge into a normal space', () => {
+    expect(normalizeSkillTokensToSlugs(`${chipMarker}Daily Brief${skillBadgeGap}in London`, titles)).toBe(
+      '/daily-brief in London',
+    )
+  })
+
+  it('keeps an en space that does not follow a badge', () => {
+    expect(normalizeSkillTokensToSlugs(`a${skillBadgeGap}b ${chipMarker}Daily Brief${skillBadgeGap}c`, titles)).toBe(
+      `a${skillBadgeGap}b /daily-brief c`,
+    )
+  })
 })
 
 describe('chip marker tokens', () => {
@@ -296,5 +323,29 @@ describe('chip marker tokens', () => {
   it('deleteSkillTokenAt removes the marker with the chip', () => {
     const text = `${chipMarker}Daily Brief `
     expect(deleteSkillTokenAt(text, text.length, titles)).toEqual({ text: '', caret: 0 })
+  })
+})
+
+describe('commitTypedSkillToken', () => {
+  const titles = new Map([['Daily Brief', 'daily-brief']])
+
+  it('turns a hand-typed slug into a chip when its space is typed', () => {
+    expect(commitTypedSkillToken('/nope ', 6)).toBe(`${chipMarker}nope${skillBadgeGap}`)
+    expect(commitTypedSkillToken('say /nope  hi', 10, titles)).toBe(`say ${chipMarker}nope${skillBadgeGap} hi`)
+  })
+
+  it('widens the space after a picker chip, which has no gap of its own', () => {
+    expect(commitTypedSkillToken(`${chipMarker}Daily Brief `, 13, titles)).toBe(
+      `${chipMarker}Daily Brief${skillBadgeGap}`,
+    )
+  })
+
+  it('leaves a space that continues a display title alone', () => {
+    expect(commitTypedSkillToken('/Daily ', 7, titles)).toBe('/Daily ')
+  })
+
+  it('leaves spaces after plain words and other characters alone', () => {
+    expect(commitTypedSkillToken('hello ', 6)).toBe('hello ')
+    expect(commitTypedSkillToken('/nope', 5)).toBe('/nope')
   })
 })

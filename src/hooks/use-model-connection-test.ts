@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isToolRejectionStatus, needsToolRejectionConfirmation } from '@shared/model-tool-probe'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { bindModelProvider } from '@/providers/model-connection'
 import { useLingui } from '@lingui/react/macro'
@@ -183,20 +184,13 @@ const probeTools = {
   get_current_time: tool({ description: 'Returns the current time.', inputSchema: z.object({}) }),
 }
 
-/** Statuses that say nothing about tool support: auth, request timeout, rate limit. */
-const nonVerdictStatuses: ReadonlySet<number> = new Set([401, 403, 408, 429])
-
-/**
- * Whether a failed tools request is worth retrying without tools. Providers
- * reject tools with different statuses (Ollama and vLLM 400, OpenRouter 404,
- * llama.cpp 500), so the verdict comes from the retry succeeding, not the status.
- */
+/** Whether a failed tools request is worth retrying without tools (`isToolRejectionStatus`). */
 const isToolRejectionCandidate = (error: unknown): boolean =>
-  APICallError.isInstance(error) && error.statusCode !== undefined && !nonVerdictStatuses.has(error.statusCode)
+  APICallError.isInstance(error) && isToolRejectionStatus(error.statusCode)
 
-/** A 5xx can be a passing outage as well as a rejection (llama.cpp rejects tools with a 500). */
+/** A 5xx needs a second failure with tools before it counts as a rejection. */
 const isServerError = (error: unknown): boolean =>
-  APICallError.isInstance(error) && error.statusCode !== undefined && error.statusCode >= 500
+  APICallError.isInstance(error) && needsToolRejectionConfirmation(error.statusCode)
 
 /** Create the real Settings model probe with injectable external boundaries. */
 export const createDefaultProbe =

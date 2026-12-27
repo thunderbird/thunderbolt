@@ -8,8 +8,8 @@ import { describe, expect, it, mock, spyOn } from 'bun:test'
 import { getClock } from '@/testing-library'
 import type { CatalogRequest } from './model-catalog'
 import { createElement, type ReactNode } from 'react'
+import { catalogToComboboxItems } from './model-form-rules'
 import {
-  catalogToComboboxItems,
   initialModelCatalogState,
   modelCatalogReducer,
   useModelCatalog,

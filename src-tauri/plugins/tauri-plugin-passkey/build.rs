@@ -22,7 +22,7 @@ fn main() {
             // The macOS minimum (Swift runtime + CryptoKit); keep in step with
             // swift-lib/Package.swift and `bundle.macOS.minimumSystemVersion` in
             // the app's tauri.conf.json. Passkeys themselves are gated at runtime.
-            SwiftLinker::new("10.15")
+            SwiftLinker::new("13.0")
                 .with_package("PasskeyBridge", "swift-lib")
                 .link();
         }

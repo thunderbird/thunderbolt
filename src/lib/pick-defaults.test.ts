@@ -3,12 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import {
-  defaultModelImageSupport,
-  defaultModelOpus55,
-  defaultModels,
-  defaultModelsVersion,
-} from '@shared/defaults/models'
+import { defaultModelOpus55 } from '@shared/defaults/models'
 import { pickModelsDefaults } from './pick-defaults'
 
 const serverPayload = (version: number) => ({
@@ -17,105 +12,35 @@ const serverPayload = (version: number) => ({
 })
 
 describe('pickModelsDefaults', () => {
-  test('bundle wins when server is absent (offline / no fetch yet)', () => {
-    const picked = pickModelsDefaults(undefined)
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-    expect(picked.imageSupport).toBe(defaultModelImageSupport)
+  test('is null when there is no payload (Local mode, offline first launch)', () => {
+    expect(pickModelsDefaults(undefined)).toBeNull()
   })
 
-  test('server wins when it declares a strictly higher version', () => {
-    const server = serverPayload(defaultModelsVersion + 1)
+  test('adopts the payload as shipped', () => {
+    const server = serverPayload(3)
     const picked = pickModelsDefaults(server)
-    expect(picked.version).toBe(server.version)
-    expect(picked.data).toBe(server.data)
+    expect(picked?.version).toBe(3)
+    expect(picked?.data).toBe(server.data)
   })
 
-  test('takes image support from the same side as the rows', () => {
+  test('takes image support from the payload', () => {
     const imageSupport = { [defaultModelOpus55.id]: 'unsupported' } as const
-    expect(pickModelsDefaults({ ...serverPayload(defaultModelsVersion + 1), imageSupport }).imageSupport).toBe(
-      imageSupport,
-    )
-    expect(pickModelsDefaults({ ...serverPayload(defaultModelsVersion), imageSupport }).imageSupport).toBe(
-      defaultModelImageSupport,
-    )
+    expect(pickModelsDefaults({ ...serverPayload(2), imageSupport })?.imageSupport).toBe(imageSupport)
   })
 
-  test('leaves a newer server lineup without image support to detection', () => {
-    expect(pickModelsDefaults(serverPayload(defaultModelsVersion + 1)).imageSupport).toEqual({})
+  test('leaves a payload without image support to detection', () => {
+    expect(pickModelsDefaults(serverPayload(2))?.imageSupport).toEqual({})
   })
 
-  test('bundle wins when server declares an equal version (avoid needless swap)', () => {
-    const picked = pickModelsDefaults(serverPayload(defaultModelsVersion))
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-  })
-
-  test('bundle wins when server declares a lower version (rollback protection)', () => {
-    const picked = pickModelsDefaults(serverPayload(defaultModelsVersion - 1))
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-  })
-
-  test('bundle wins when server ships a bumped version with empty data (malformed payload)', () => {
-    // Otherwise cleanupRemovedDefaults would soft-delete every unedited system
-    // model against an empty currentModelIds set.
-    const picked = pickModelsDefaults({ version: defaultModelsVersion + 5, data: [] })
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-  })
-
-  test('bundle wins when server ships a bumped version with a non-array data value', () => {
-    // Runtime defense against a malformed JSON response the type system can't catch.
-    const picked = pickModelsDefaults({
-      version: defaultModelsVersion + 5,
-      data: null as unknown as (typeof defaultModels)[number][],
-    })
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-  })
-
-  test('bundle wins when server ships a non-finite version (NaN / Infinity)', () => {
-    // A "bumped" version that isn't a real number is malformed — treating NaN as
-    // higher than the bundle would let bad server responses win.
+  test('is null for a payload that is not a real version or a list', () => {
     for (const version of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      const picked = pickModelsDefaults(serverPayload(version))
-      expect(picked.version).toBe(defaultModelsVersion)
-      expect(picked.data).toBe(defaultModels)
+      expect(pickModelsDefaults(serverPayload(version))).toBeNull()
     }
+    expect(pickModelsDefaults({ version: 2, data: null as unknown as [] })).toBeNull()
   })
 
-  test('bundle wins when server payload has zero overlap with bundled ids (wholesale replacement)', () => {
-    // Without this guard, `cleanupRemovedDefaults` would treat every bundle-
-    // known row as retired (nothing matches server's currentModelIds) and
-    // soft-delete them all, while the filtered reconcile pass would insert
-    // nothing (OTA-only-new ids have no bundled profile). Client would boot
-    // with zero system models.
-    const disjointPayload = {
-      version: defaultModelsVersion + 5,
-      data: [
-        { ...defaultModelOpus55, id: 'disjoint-id-1', name: 'Fully Different Model 1' },
-        { ...defaultModelOpus55, id: 'disjoint-id-2', name: 'Fully Different Model 2' },
-      ],
-    }
-    const picked = pickModelsDefaults(disjointPayload)
-    expect(picked.version).toBe(defaultModelsVersion)
-    expect(picked.data).toBe(defaultModels)
-  })
-
-  test('server wins when the payload has any overlap with bundled ids (partial overlap ok)', () => {
-    // One overlapping id is enough to signal a non-pathological payload —
-    // retirement of some bundle ids via partial payload is a legitimate OTA
-    // use case and should still work.
-    const partialOverlap = {
-      version: defaultModelsVersion + 1,
-      data: [
-        defaultModelOpus55, // in bundle
-        { ...defaultModelOpus55, id: 'new-id', name: 'Server-only New Model' },
-      ],
-    }
-    const picked = pickModelsDefaults(partialOverlap)
-    expect(picked.version).toBe(defaultModelsVersion + 1)
-    expect(picked.data).toBe(partialOverlap.data)
+  test('adopts a payload that shares no id with the seed lineup (an admin-only lineup)', () => {
+    const adminOnly = { version: 2, data: [{ ...defaultModelOpus55, id: 'admin-row', name: 'Admin' }] }
+    expect(pickModelsDefaults(adminOnly)?.data).toBe(adminOnly.data)
   })
 })

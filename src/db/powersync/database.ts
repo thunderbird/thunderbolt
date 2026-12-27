@@ -11,6 +11,12 @@ import type { PowerSyncDatabase, WebPowerSyncDatabaseOptions } from '@powersync/
 import { wrapPowerSyncWithDrizzle } from '@powersync/drizzle-driver'
 import type { DatabaseInterface, AnyDrizzleDatabase, InitialSyncOutcome } from '../database-interface'
 import { isSyncEnabled } from './sync-state'
+import {
+  announcesStoredKeys,
+  createBroadcastKeysSyncChannel,
+  hasAccountKey,
+  type OwnedKeysSyncChannel,
+} from '@/db/encryption'
 import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { getDeviceId } from '@/lib/auth-token'
 import { AppSchema, drizzleSchema } from './schema'
@@ -85,36 +91,45 @@ const isWithoutOpfs = (path: string) => !path.includes('/')
 const toDbFilename = (path: string) => (path.includes('/') ? path.split('/').pop() || 'thunderbolt.db' : path)
 
 /**
- * OPFS when usable, except on a `default`-config device whose data already lives in IndexedDB:
- * it stays there, so switching never drops local-only rows or queued uploads, until a reset
- * leaves an OPFS database file behind (`resetAppDir`).
+ * Whether the database falls back to IndexedDB without OPFS, so data left on the device outlives
+ * the tabs and launches that held it. Elsewhere it falls back to memory.
+ */
+const hasIndexedDbFallback = (config: PowerSyncDatabaseConfig, platform: ReturnType<typeof getPlatform>) =>
+  // For Tauri Linux when WebKitGTK does not expose OPFS; Apple WebKit keeps memory, where IDBBatchAtomicVFS overflowed the stack.
+  config === 'default' || platform === 'linux'
+
+/**
+ * OPFS when usable, except on a device with an IndexedDB fallback whose data already lives in
+ * IndexedDB: it stays there, so switching never drops local-only rows or queued uploads, until a
+ * reset leaves an OPFS database file behind (`resetAppDir`).
  * @internal Exported for testing
  */
 export const shouldUseOpfs = async (
   path: string,
   config: PowerSyncDatabaseConfig,
   storage: { opfsRoot?: Pick<FileSystemDirectoryHandle, 'getFileHandle'>; idb?: Pick<IDBFactory, 'databases'> } = {},
+  platform: ReturnType<typeof getPlatform> = getPlatform(),
 ): Promise<boolean> => {
   if (isWithoutOpfs(path)) {
     return false
   }
   const dbFilename = toDbFilename(path)
-  if (config === 'safari-tauri' || (await hasOpfsFile(dbFilename, storage.opfsRoot))) {
+  if (!hasIndexedDbFallback(config, platform) || (await hasOpfsFile(dbFilename, storage.opfsRoot))) {
     return true
   }
   return !(await hasIndexedDbDatabase(dbFilename, storage.idb))
 }
 
-/**
- * Without OPFS the default config keeps each slot's database in IndexedDB under its own name, so
- * data left on the device outlives the tabs that held it. Safari and Tauri keep it in memory: they
- * avoid the IndexedDB VFS, and they lost the data on every reload before slots too.
- */
-const pickVfs = (config: PowerSyncDatabaseConfig, useOpfs: boolean): WASQLiteVFS => {
+/** Without OPFS each slot's database keeps its own name, in IndexedDB or in memory (`hasIndexedDbFallback`). */
+const pickVfs = (
+  config: PowerSyncDatabaseConfig,
+  useOpfs: boolean,
+  platform: ReturnType<typeof getPlatform>,
+): WASQLiteVFS => {
   if (useOpfs) {
     return WASQLiteVFS.OPFSCoopSyncVFS
   }
-  return config === 'default' ? WASQLiteVFS.IDBBatchAtomicVFS : WASQLiteVFS.InMemoryVfs
+  return hasIndexedDbFallback(config, platform) ? WASQLiteVFS.IDBBatchAtomicVFS : WASQLiteVFS.InMemoryVfs
 }
 
 /**
@@ -122,9 +137,14 @@ const pickVfs = (config: PowerSyncDatabaseConfig, useOpfs: boolean): WASQLiteVFS
  * @param useOpfs - Whether the database lives on OPFS (see `shouldUseOpfs`); otherwise see `pickVfs`.
  * On 'safari-tauri' it also decides whether sync runs in a worker or in the tab.
  */
-export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfig, useOpfs: boolean) => {
+export const getPowerSyncOptions = (
+  path: string,
+  config: PowerSyncDatabaseConfig,
+  useOpfs: boolean,
+  platform: ReturnType<typeof getPlatform> = getPlatform(),
+) => {
   const dbFilename = toDbFilename(path)
-  const vfs = pickVfs(config, useOpfs)
+  const vfs = pickVfs(config, useOpfs, platform)
 
   if (config === 'default') {
     return {
@@ -148,7 +168,7 @@ export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfi
    * Safari (web) + Tauri (iOS/Desktop).
    * OPFSCoopSyncVFS avoids IDBBatchAtomicVFS + Asyncify ("Maximum call stack size exceeded"
    * on Safari/iOS) and SharedArrayBuffer + SharedWorker (iOS WKWebView black-screen crash).
-   * Without OPFS (e.g. WebKitGTK on Tauri Linux) the database stays in memory (`pickVfs`).
+   * Without OPFS (WebKitGTK on Tauri Linux) the database lives in IndexedDB, elsewhere in memory (`pickVfs`).
    *
    * `enableMultiTabs: true` selects SharedWebStreamingSyncImplementation, which drives the sync
    * worker over Comlink — a dedicated Worker (valid under tauri://) stands in for the SharedWorker,
@@ -157,9 +177,9 @@ export const getPowerSyncOptions = (path: string, config: PowerSyncDatabaseConfi
    * The DB worker is PowerSync's prebuilt worker, loaded from an absolute path because
    * `import.meta.url` fails under tauri:// for node_modules workers. It must be a URL, not a
    * factory: PowerSync posts the DB options to the sync worker, and a function can't be cloned.
-   * With a URL PowerSync opens OPFS in a dedicated worker, but the in-memory fallback in a
-   * SharedWorker whenever `enableMultiTabs` is on. So the fallback turns it off and syncs in the
-   * tab instead.
+   * With a URL PowerSync opens OPFS in a dedicated worker, but the IndexedDB and in-memory
+   * fallbacks in a SharedWorker whenever `enableMultiTabs` is on. So the fallbacks turn it off and
+   * sync in the tab instead.
    *
    * Docs: https://docs.powersync.com/debugging/troubleshooting#common-issues
    */
@@ -200,6 +220,10 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private hiddenAt: number | null = null
   private _isReconnecting = false
   private versionBlockHandler: (() => void) | null = null
+  private keyringChannel: OwnedKeysSyncChannel | null = null
+  private wakeHandler: (() => void) | null = null
+  /** True while this boot binds stored credentials; a connect requested meanwhile defers to the boot connect. */
+  private isBindingCredentials = false
   private vfs: WASQLiteVFS | null = null
 
   /** Serialize native connection ownership, including close, across async boundaries. */
@@ -240,6 +264,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     this.vfs = options.database.vfs
     console.info(`[PowerSync] Storage: ${options.database.dbFilename} (${this.vfs})`)
     // A reset deletes the IndexedDB database, but another tab holding it open can delay that.
+    // Web only: Tauri has one window, and its IndexedDB may hold newer chats if OPFS vanished for a launch.
     if (
       this.vfs === WASQLiteVFS.OPFSCoopSyncVFS &&
       config === 'default' &&
@@ -269,6 +294,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     // via offline-status restore, or once the background connect lands for new users).
     // Registered before the background connect so a 426 arriving mid-connect is caught.
     this.startVersionBlockListener()
+    this.startKeyringListener()
 
     void this.connectAfterBindingCredentials()
   }
@@ -279,13 +305,23 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * device left it, so a row moved by the next sync download never gets them.
    */
   async connectAfterBindingCredentials(): Promise<void> {
+    this.isBindingCredentials = true
+    await this.bindCredentials()
+    this.isBindingCredentials = false
+    if (isSyncEnabled()) {
+      await this.connectToSync()
+    }
+  }
+
+  /**
+   * Bind stored credentials to their destinations. Never rejects: a failed binding is
+   * logged and sync still connects, as it did before binding existed.
+   */
+  private async bindCredentials(): Promise<void> {
     try {
       await bindCredentialDestinations(this.db)
     } catch (error) {
       console.error('[PowerSync] Failed to bind credential destinations:', error)
-    }
-    if (isSyncEnabled()) {
-      await this.connectToSync()
     }
   }
 
@@ -320,6 +356,52 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   }
 
   /**
+   * Connect once any tab or context stores this device's keys. A tab that was keyless at
+   * boot never connected, and only the tab that stored the keys calls `resumeSync`
+   * or `setSyncEnabled`; without this, the others would queue their writes in `ps_crud`
+   * until a reload. The announcement also reaches the storing tab (BroadcastChannel skips
+   * only the posting handle), where it is redundant but harmless: `connectToSync` is
+   * serialized and a no-op while sync is off, already connected, or this device is still
+   * keyless, so a spurious announcement costs nothing.
+   *
+   * An announcement is not the only way keys arrive, and it is not always delivered: a tab that
+   * was not listening misses it, some webviews have no `BroadcastChannel`, and a store that
+   * fails after the keys are saved never announces. The connect also refuses once and does not
+   * retry on its own. So the tab asks again whenever it becomes visible, which bounds a missed
+   * announcement to the next time someone looks at the tab. For a device that is still keyless
+   * that repeats the canary probe each time, one small request.
+   */
+  private startKeyringListener(): void {
+    if (this.keyringChannel || this.wakeHandler) {
+      return
+    }
+    this.keyringChannel = createBroadcastKeysSyncChannel()
+    this.keyringChannel?.channel.onMessage((message) => {
+      if (announcesStoredKeys(message)) {
+        void this.connectToSync()
+      }
+    })
+    if (typeof document === 'undefined') {
+      return
+    }
+    this.wakeHandler = () => {
+      if (document.visibilityState === 'visible') {
+        void this.connectToSync()
+      }
+    }
+    document.addEventListener('visibilitychange', this.wakeHandler)
+  }
+
+  private stopKeyringListener(): void {
+    this.keyringChannel?.close()
+    this.keyringChannel = null
+    if (this.wakeHandler) {
+      document.removeEventListener('visibilitychange', this.wakeHandler)
+      this.wakeHandler = null
+    }
+  }
+
+  /**
    * Connect to PowerSync Cloud for syncing.
    * Call this when user enables sync.
    */
@@ -338,6 +420,28 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
     if (isAppVersionUnsupported()) {
       console.info('[PowerSync] Skipping connect — app version rejected by backend')
+      return
+    }
+
+    // No connect may open before the binding: a download could move a model's URL before its
+    // legacy key is bound. One requested mid-boot (a keys-sync announcement, `resumeSync`) is
+    // dropped instead of awaited, because waiting here would hold the sync queue, and with it
+    // close() and every disconnect, behind the binding. The boot connect that
+    // `connectAfterBindingCredentials` runs once binding finishes takes its place.
+    if (this.isBindingCredentials) {
+      console.info('[PowerSync] Deferring connect until credential binding finishes')
+      return
+    }
+
+    if (await this.refusesKeylessConnect()) {
+      return
+    }
+
+    // The preference and the version gate can both flip while the key store is read. Their
+    // disconnects are queued behind this connect and no-op while `_isConnected` is false, so only
+    // this check keeps a stream from opening, and uploading, after the user turned sync off or the
+    // backend rejected this build's version (426).
+    if (!isSyncEnabled() || isAppVersionUnsupported()) {
       return
     }
 
@@ -452,7 +556,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   }
 
   private async reconnectNow(trigger: 'visibility' | 'manual', hiddenDurationMs?: number): Promise<void> {
-    if (!this.powerSync || !isSyncEnabled() || isAppVersionUnsupported()) {
+    // Mid-binding nothing has opened yet, and the boot connect that follows the binding
+    // opens the stream, so there is nothing to reconnect and no failure to record.
+    if (!this.powerSync || !isSyncEnabled() || isAppVersionUnsupported() || this.isBindingCredentials) {
       return
     }
     trackSyncEvent('sync_reconnect_start', { trigger })
@@ -525,6 +631,37 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       void this.reconnect('visibility', hiddenDuration)
     }
     document.addEventListener('visibilitychange', this.visibilityHandler)
+  }
+
+  /**
+   * A device with no Account Key must not open the stream: PowerSync uploads the queued writes
+   * on connect, before any UI-side check could turn sync off. An AK alone is enough,
+   * matching the connector's gate: a missing wrapped DEK is restored by the codec's key request
+   * on download, which only runs once the stream is open. The saved sync
+   * preference is left on so the re-enrollment prompt can offer recovery; keys that land
+   * later reconnect via `resumeSync` in the tab that stored them and the keys-sync listener
+   * in the others.
+   *
+   * Refusing still starts the connector's canary probe once, outside the queue, so an expired session or a
+   * revoked device prompts re-authentication: no connector reaches PowerSync on this path,
+   * and in cookie mode nothing else reports a 401. A key store that cannot be read refuses
+   * too, failing closed, and is tracked like any other failed connect.
+   */
+  private async refusesKeylessConnect(): Promise<boolean> {
+    try {
+      if (await hasAccountKey()) {
+        return false
+      }
+    } catch (error) {
+      console.warn('[PowerSync] Skipping connect — could not read the key store:', error)
+      trackSyncEvent('sync_connect_error', { error: sanitizeErrorForTracking(error) })
+      return true
+    }
+    console.info('[PowerSync] Skipping connect — no Account Key on this device')
+    // Not awaited: the probe is advisory and has no deadline, and this runs inside the sync
+    // queue, where a stalled response would hold up close() and every later connect.
+    void new ThunderboltConnector(getLocalSetting('cloudUrl')).surfaceKeylessAuthFailure()
+    return true
   }
 
   private stopVisibilityReconnect(): void {
@@ -622,6 +759,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private async closeNow(): Promise<void> {
     this.stopVisibilityReconnect()
     this.stopVersionBlockListener()
+    this.stopKeyringListener()
     stopSyncStatusListener()
     if (this.powerSync) {
       await this.powerSync.disconnectAndClear()

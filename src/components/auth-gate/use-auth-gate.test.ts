@@ -157,7 +157,7 @@ describe('useAuthGate — require="authenticated"', () => {
     const authClient = createMockAuthClient({ session: null, isPending: false })
     const wrapper = createTestProvider({ authClient })
     const { result } = renderHook(() => useAuthGate('authenticated'), { wrapper })
-    expect(result.current).toEqual({ status: 'redirect', to: '/waitlist' })
+    expect(result.current).toEqual({ status: 'redirect', to: '/sign-in' })
   })
 
   it('fires signIn.anonymous and shows loading when no session, waitlist bypassed, and anonymous allowed', async () => {
@@ -208,7 +208,7 @@ describe('useAuthGate — require="authenticated"', () => {
     rerender()
     rerender()
     expect(signInSpy).not.toHaveBeenCalled()
-    expect(result.current).toEqual({ status: 'redirect', to: '/waitlist' })
+    expect(result.current).toEqual({ status: 'redirect', to: '/sign-in' })
   })
 
   it('throws to error boundary when signIn.anonymous resolves with { error } (e.g. HTTP 429)', async () => {

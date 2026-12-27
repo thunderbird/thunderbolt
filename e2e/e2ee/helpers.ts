@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, type Browser, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 // The v1 seed reuses the app's REAL crypto primitives (single source of truth
 // for the hybrid-envelope byte layout + AES-GCM wire format), so a seeded legacy
 // account is byte-identical to one a shipped v1 build would have produced. These
@@ -100,6 +100,24 @@ export const loginViaConsumerOtp = async (page: Page, email: string): Promise<vo
   const otp = await waitForOtp(email, previousOtp)
   await page.locator('[data-slot="input-otp"]').fill(otp)
   await expect(page).toHaveURL(/\/chats\//, { timeout: 30_000 })
+  const setup = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+  const dismiss = setup.getByRole('button', { name: 'Close', exact: true })
+  // Fresh devices need enrollment; a retained keyring can enable sync immediately.
+  await expect
+    .poll(async () => {
+      if (await dismiss.isVisible()) {
+        return true
+      }
+      return page.evaluate(() => {
+        const settings = JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state
+        const setup = JSON.parse(sessionStorage.getItem('thunderbolt-sync-setup') ?? 'null')
+        return settings.syncEnabled === true && !setup?.state.pending
+      })
+    })
+    .toBe(true)
+  if (await dismiss.isVisible()) {
+    await dismiss.click()
+  }
 }
 
 /**
@@ -212,17 +230,17 @@ export const completeFirstDeviceSetup = async (
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Set up sync', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Continue' }).click()
-  await expect(dialog.getByText('First device setup', { exact: true })).toBeVisible({ timeout: 30_000 })
-  await dialog.getByRole('button', { name: 'Continue' }).click()
 
   const recoveryPhrase = await readRecoveryPhrase(dialog)
 
   await dialog.getByRole('checkbox').click()
-  await dialog.getByRole('button', { name: 'Done' }).click()
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
   if (passkeyOffer) {
     await expect(dialog.getByText('Unlock sync with a passkey')).toBeVisible()
     await dialog.getByRole('button', { name: passkeyOffer }).click()
   }
+  await expect(dialog.getByRole('heading', { name: 'Sync is on' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(dialog).toBeHidden({ timeout: 30_000 })
   await expect(syncSwitch).toBeChecked()
   return recoveryPhrase
@@ -235,15 +253,13 @@ export const startAdditionalDeviceSetup = async (page: Page): Promise<Locator> =
   await syncSwitch.click()
 
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText('Set up sync', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByText('Approve this device', { exact: true })).toBeVisible({ timeout: 30_000 })
   return dialog
 }
 
 export const finishAdditionalDeviceSetup = async (page: Page): Promise<void> => {
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText("You're all set!", { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(dialog.getByText('Sync is on', { exact: true })).toBeVisible({ timeout: 30_000 })
   await dialog.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('switch', { name: 'Sync This Device With Cloud' })).toBeChecked()
@@ -277,8 +293,18 @@ export const recoveryPhraseDialog = (page: Page): Locator =>
 export const acknowledgeRecoveryPhrase = async (dialog: Locator): Promise<string> => {
   const recoveryPhrase = await readRecoveryPhrase(dialog)
   await dialog.getByRole('checkbox').click()
-  await dialog.getByRole('button', { name: 'Done' }).click()
-  await expect(dialog).toBeHidden()
+  const continueButton = dialog.getByRole('button', { name: 'Continue', exact: true })
+  if (await continueButton.isVisible()) {
+    await continueButton.click()
+    // The phrase-based locator stops matching once the wizard reaches its confirmation.
+    const wizard = dialog.page().getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+    await expect(wizard.getByRole('heading', { name: 'Sync is on' })).toBeVisible()
+    await wizard.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(wizard).toBeHidden()
+  } else {
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
   return recoveryPhrase
 }
 
@@ -400,6 +426,22 @@ export const getEncryptionKeyNames = async (page: Page): Promise<string[]> =>
     database.close()
     return keys.map(String).sort()
   })
+
+/**
+ * Count the sync-token requests the page makes from now on. A device that cannot decrypt its account
+ * must make none: the sync connection is what uploads queued writes and downloads rows, so a token
+ * request is the earliest sign a keyless device is about to sync. Assert the counter sees a keyed
+ * device's request too, or a count of zero proves nothing.
+ */
+export const trackSyncTokenRequests = (page: Page): { count: () => number } => {
+  let count = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/powersync/token')) {
+      count += 1
+    }
+  })
+  return { count: () => count }
+}
 
 export const createTask = async (page: Page, taskText: string): Promise<void> => {
   await page.goto('/tasks')
@@ -619,13 +661,21 @@ export const registerDeviceOnly = async (page: Page): Promise<void> => {
 
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Set up sync', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Continue' }).click()
-  // `continueIntro` has now called `registerThisDevice`; a "none" account routes
-  // to the first-device step. Dismiss without completing so no v2 keyring exists.
-  await expect(dialog.getByText('First device setup', { exact: true })).toBeVisible({ timeout: 30_000 })
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
-  await expect(syncSwitch).not.toBeChecked()
+  // Registration and bootstrap now share one user action. Stop at the metadata request
+  // (after registration, before key generation) to seed the pre-upgrade fixture.
+  const canaryRoute = '**/v1/encryption/canary'
+  // Removed by handler: a bare unroute would also drop a caller's own canary route.
+  const failCanary = (route: Route) => route.fulfill({ status: 503, json: { error: 'Registration-only fixture' } })
+  await page.route(canaryRoute, failCanary)
+  try {
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(syncSwitch).not.toBeChecked()
+  } finally {
+    await page.unroute(canaryRoute, failCanary)
+  }
 }
 
 /**
@@ -673,10 +723,6 @@ export const runSeamlessMigration = async (page: Page): Promise<string> => {
   }
 
   await expect(phraseDialog).toBeVisible({ timeout: 30_000 })
-  // A seamless upgrade never routes through first-device bootstrap — that step
-  // is the reset path, which would abandon the legacy CK instead of absorbing it.
-  await expect(page.getByText('First device setup', { exact: true })).toBeHidden()
-
   const recoveryPhrase = await acknowledgeRecoveryPhrase(phraseDialog)
 
   // Init-won-outright path: the switch was never clicked, so sync is still off.

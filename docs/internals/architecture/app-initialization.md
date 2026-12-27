@@ -7,23 +7,23 @@ analytics after a rendering opportunity. Auth routing and chat hydration follow 
 
 ## The steps, in execution order
 
-| Label                         | What it does                                                                  | On failure                           |
-| ----------------------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
-| `step0_fetch_config`          | Fire-and-forget `/config` fetch; hydrates the persisted `useConfigStore`      | Logged; nothing downstream awaits it |
-| `step0_5_storage_check`       | `isIndexedDbAvailable()` probe (`src/lib/platform.ts:203`)                    | Fatal: `STORAGE_UNAVAILABLE`         |
-| `step6_create_http_client`    | `createAuthenticatedClient`; skipped when a client was injected (tests)       | Fatal: `HTTP_CLIENT_INIT_FAILED`     |
-| `step6a_bind_session`         | Device/session challenge and response, when a device key pair exists          | Logged, boot continues               |
-| `step1_create_app_dir`        | `createAppDir()` (Tauri app dir, or OPFS on web)                              | Fatal: `APP_DIR_CREATION_FAILED`     |
-| `step2_initialize_database`   | Opens the database and registers the singleton                                | Fatal: `DATABASE_INIT_FAILED`        |
-| `step2b_db_ready`             | `select 1` against the fresh handle, bounded at `dbReadyTimeoutMs` (30 s)     | Fatal: `DATABASE_INIT_FAILED`        |
-| `step2d_build_search_index`   | Builds or validates the search index before content                           | Logged; boot continues               |
-| `step2c_returning_boot_probe` | `hasCurrentDefaultsVersions` (`src/dal/settings.ts:256`): fresh or returning? | n/a                                  |
-| `step3_wait_for_initial_sync` | Awaits or skips PowerSync's priority-1 first sync                             | `waitForInitialSync` never rejects   |
-| `step4_reconcile_defaults`    | `reconcileDefaults` (`src/lib/reconcile-defaults.ts`)                         | Fatal: `RECONCILE_DEFAULTS_FAILED`   |
-| `step4b_run_data_migrations`  | `runDataMigrations` (`src/lib/data-migrations/index.ts:53`)                   | Swallowed per migration; never fatal |
-| `step5_get_settings`          | Reads feature flags and the initial `sidebar_state`                           | n/a                                  |
-| `step7_initialize_tray`       | Awaits native desktop tray creation or a refresh of its translated labels     | Logged; boot continues               |
-| `step8_initialize_posthog`    | Deferred PostHog client                                                       | Logged; boots with a null client     |
+| Label                         | What it does                                                                  | On failure                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `step0_fetch_config`          | Fire-and-forget `/config` fetch; hydrates the persisted `useConfigStore`      | Logged; only a boot with no cached models waits for it (`step2c_await_first_config`, 5 s) |
+| `step0_5_storage_check`       | `isIndexedDbAvailable()` probe (`src/lib/platform.ts:203`)                    | Fatal: `STORAGE_UNAVAILABLE`                                                              |
+| `step6_create_http_client`    | `createAuthenticatedClient`; skipped when a client was injected (tests)       | Fatal: `HTTP_CLIENT_INIT_FAILED`                                                          |
+| `step6a_bind_session`         | Device/session challenge and response, when a device key pair exists          | Logged, boot continues                                                                    |
+| `step1_create_app_dir`        | `createAppDir()` (Tauri app dir, or OPFS on web)                              | Fatal: `APP_DIR_CREATION_FAILED`                                                          |
+| `step2_initialize_database`   | Opens the database and registers the singleton                                | Fatal: `DATABASE_INIT_FAILED`                                                             |
+| `step2b_db_ready`             | `select 1` against the fresh handle, bounded at `dbReadyTimeoutMs` (30 s)     | Fatal: `DATABASE_INIT_FAILED`                                                             |
+| `step2d_build_search_index`   | Builds or validates the search index before content                           | Logged; boot continues                                                                    |
+| `step2c_returning_boot_probe` | `hasCurrentDefaultsVersions` (`src/dal/settings.ts:256`): fresh or returning? | n/a                                                                                       |
+| `step3_wait_for_initial_sync` | Awaits or skips PowerSync's priority-1 first sync                             | `waitForInitialSync` never rejects                                                        |
+| `step4_reconcile_defaults`    | `reconcileDefaults` (`src/lib/reconcile-defaults.ts`)                         | Fatal: `RECONCILE_DEFAULTS_FAILED`                                                        |
+| `step4b_run_data_migrations`  | `runDataMigrations` (`src/lib/data-migrations/index.ts:53`)                   | Swallowed per migration; never fatal                                                      |
+| `step5_get_settings`          | Reads feature flags and the initial `sidebar_state`                           | n/a                                                                                       |
+| `step7_initialize_tray`       | Awaits native desktop tray creation or a refresh of its translated labels     | Logged; boot continues                                                                    |
+| `step8_initialize_posthog`    | Deferred PostHog client                                                       | Logged; boots with a null client                                                          |
 
 Several steps sit where they do because moving them breaks something no test and no type will
 catch, mostly multi-device convergence of default data.
@@ -105,26 +105,25 @@ falls back to the global `hasSynced` and the gate quietly waits for everything.
 
 `hasCurrentDefaultsVersions` requires every `defaults_version.*` marker to exist **and**
 meet-or-exceed the version reconcile would apply on this boot: the bundled constant for tasks,
-skills and settings; for models, whichever source `pickModelsDefaults`
-([`src/lib/pick-defaults.ts:42`](../../../src/lib/pick-defaults.ts)) picks (the cached OTA payload only
-when it declares a strictly higher version than the bundle and clears its sanity guards, the bundle
-otherwise). That value is computed once above step 2c and shared with step 4, so the two cannot
-disagree.
+skills and settings; for models, the version of the cached `/config` payload that
+`pickModelsDefaults` ([`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts)) returns. With no
+payload (Local mode, an offline first launch) there is no models target and reconcile leaves models
+alone. That value is computed once above step 2c and shared with step 4, so the two cannot disagree.
 
 A "marker exists" probe would be wrong: nothing re-runs `reconcileDefaults` when the background
 `waitForInitialSync()` resolves, so a bump taken on the fast path is stranded until the client ships
-_another_ bump. Any client upgrade that bumped a bundled version, and any fresh OTA models payload,
+_another_ bump. Any client upgrade that bumped a bundled version, and any fresh `/config` models payload,
 must take the slow path once.
 
 ### Invariant: a new reconciled table must join the probe
 
-`versionMarkerKeys` (`src/lib/reconcile-defaults.ts:44`) lists the four markers; the
+`versionMarkerKeys` (`src/lib/reconcile-defaults.ts:44`) lists the five markers; the
 `defaultsTargets` map at `src/hooks/use-app-initialization.ts:300-305`, typed
 `Record<VersionMarkerKey, number>`, must cover every one (a missing or typo'd key is a compile
 error). Miss the probe and that table's version bumps strand on every returning device, silently.
 
-Model profiles need no marker: they ride the models gate (`insertMissing: true`,
-`canOverwrite: modelsGate.canOverwrite`), so bumping `defaultModelsVersion` covers them.
+The profiles target is added together with the models one, only when the `/config` payload exists,
+since profiles reconcile only alongside it.
 
 ## Data migrations run after reconcile
 
@@ -260,7 +259,7 @@ manufacture a gain. Video/filmstrip review supplies the visual check.
 | [`src/hooks/use-app-initialization.ts`](../../../src/hooks/use-app-initialization.ts)             | The pipeline, the hook, `retry` and `clearDatabase`                     |
 | [`src/app.tsx`](../../../src/app.tsx)                                                             | Consumes `InitData`, routes errors, mounts providers                    |
 | [`src/lib/init-timing.ts`](../../../src/lib/init-timing.ts)                                       | Timing marks and the telemetry payload                                  |
-| [`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts)                                   | Bundled-vs-OTA models choice shared by the probe and reconcile          |
+| [`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts)                                   | The cached `/config` models payload, shared by the probe and reconcile  |
 | [`src/lib/reconcile-defaults.ts`](../../../src/lib/reconcile-defaults.ts)                         | Version markers and the reconcile gate                                  |
 | [`src/dal/settings.ts`](../../../src/dal/settings.ts)                                             | `hasCurrentDefaultsVersions`, the returning-boot probe                  |
 | [`src/db/powersync/database.ts`](../../../src/db/powersync/database.ts)                           | `waitForInitialSync`, the priority-1 gate, the 10 s timeout             |

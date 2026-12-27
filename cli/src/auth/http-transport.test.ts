@@ -10,7 +10,7 @@
  * error codes map to the right poll results.
  */
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, mock } from 'bun:test'
 import { cliVersion } from '../version.ts'
 import { cliClientId } from './config.ts'
 import { createHttpTransport, type FetchFn } from './http-transport.ts'
@@ -139,6 +139,63 @@ describe('createHttpTransport.pollToken', () => {
       const { fetchFn } = stubFetch(jsonResponse({ error }, { status: 400 }))
       expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual(expected)
     }
+  })
+
+  it('maps a rate-limited poll (429 without an RFC 8628 body) to slow_down', async () => {
+    const { fetchFn } = stubFetch(
+      jsonResponse(
+        { message: 'Too many requests. Please try again later.' },
+        { status: 429, headers: { 'X-Retry-After': '42' } },
+      ),
+    )
+    expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'slow_down' })
+  })
+
+  it('cancels the body of a rate-limited poll so the polling loop does not hold connections', async () => {
+    const cancel = mock(() => {})
+    const { fetchFn } = stubFetch(new Response(new ReadableStream({ cancel }), { status: 429 }))
+
+    await createHttpTransport(authBase, fetchFn).pollToken('dc')
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('still backs off when the rate-limited body broke before it could be cancelled', async () => {
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error('connection reset')) })
+    const { fetchFn } = stubFetch(new Response(broken, { status: 429 }))
+
+    expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'slow_down' })
+  })
+
+  it.each([
+    ['a proxy page', new Response('<html>Unavailable</html>', { status: 502 })],
+    ['an empty 503', new Response(null, { status: 503 })],
+    ['a 503 that borrows the OAuth code', jsonResponse({ error: 'server_error' }, { status: 503 })],
+    // Better Auth's router answers an unhandled throw (a database blip) with an empty 500.
+    ['an empty 500', new Response(null, { status: 500 })],
+    [
+      "the backend's own error handler",
+      jsonResponse({ success: false, data: null, error: 'Internal Server Error' }, { status: 500 }),
+    ],
+  ])('maps a server fault from %s to pending', async (_source, response) => {
+    const { fetchFn } = stubFetch(response)
+    expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'pending' })
+  })
+
+  it("fails at once on Better Auth's server_error instead of polling until the code expires", async () => {
+    const { fetchFn } = stubFetch(
+      jsonResponse({ error: 'server_error', error_description: 'User not found' }, { status: 500 }),
+    )
+    await expect(createHttpTransport(authBase, fetchFn).pollToken('dc')).rejects.toThrow(
+      'device authorization failed: server_error',
+    )
+  })
+
+  it('reports the HTTP status of a non-RFC 8628 failure instead of parsing its body', async () => {
+    const { fetchFn } = stubFetch(new Response('<html>Forbidden</html>', { status: 403, statusText: 'Forbidden' }))
+    await expect(createHttpTransport(authBase, fetchFn).pollToken('dc')).rejects.toThrow(
+      'device token poll failed (403 Forbidden)',
+    )
   })
 
   it('throws on an unrecognized error code', async () => {

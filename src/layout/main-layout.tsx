@@ -21,9 +21,9 @@ import { Suspense } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
 import { Outlet, useLocation } from 'react-router'
 import { PageFallback } from '@/loading'
-import { RecoveryContinuityColumn } from '@/components/recovery-continuity'
 import { routeHostsContentView } from './content-view-host'
 import { sharedHeaderHasControls } from './shared-header'
+import { TopBannerColumn } from './top-banner-column'
 import { contentViewPanelId, useContentViewPanel } from './use-content-view-panel'
 
 /** The main app shell: sidebar-inset content area, floating header, and the
@@ -42,7 +42,7 @@ export default function Page() {
   // A route that hosts the view itself (`/apps/`) leaves this aside collapsed.
   const drawsDesktopPanel = !isMobile && !routeHostsContentView(pathname)
   const isDesktopPanelOpen = isOpen && drawsDesktopPanel
-  const { handleLayoutChanged } = useContentViewPanel({
+  const { handleLayoutChanged, transitionWidth } = useContentViewPanel({
     isOpen: isDesktopPanelOpen,
     panelRef,
     savedWidth: contentViewWidth.value,
@@ -51,9 +51,11 @@ export default function Page() {
 
   return (
     <SidebarInset className="h-full flex flex-col">
-      <RecoveryContinuityColumn>
+      <TopBannerColumn>
         <ResizablePanelGroup
           orientation="horizontal"
+          // Container for the aside's pinned width (`transitionWidth` below), in `cqw`.
+          className="[container-type:inline-size]"
           onLayoutChanged={(layout) => {
             void handleLayoutChanged(layout)
           }}
@@ -136,8 +138,11 @@ export default function Page() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 0.2, delay: 0.15 }}
+                    transition={{ duration: 0.15 }}
                     className="h-full"
+                    // While the panel animates, hold the content at its settled width so it slides
+                    // in with the panel's edge rather than reflowing as the panel grows.
+                    style={transitionWidth === null ? undefined : { width: `calc(100cqw * ${transitionWidth / 100})` }}
                   >
                     <ActiveContentView />
                   </m.div>
@@ -146,7 +151,7 @@ export default function Page() {
             </ResizablePanel>
           )}
         </ResizablePanelGroup>
-      </RecoveryContinuityColumn>
+      </TopBannerColumn>
       {isMobile && (
         <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && close()}>
           <ResponsiveModalContentComposable className="gap-0 p-0" flush>

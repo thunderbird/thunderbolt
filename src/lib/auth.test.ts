@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import * as google from '@/integrations/google/auth'
 import * as microsoft from '@/integrations/microsoft/auth'
 import { createMockHttpClient } from '@/test-utils/http-client'
 import { clearIdentityScopedMemory } from './identity-memory'
@@ -14,12 +13,12 @@ import { waitForOAuthCallback } from './oauth-callback'
 
 const origin = 'http://localhost:1420'
 
-it.each(['google', 'microsoft'] as const)(
+it.each(['microsoft'] as const)(
   'does not restore %s PKCE or navigate after identity teardown interrupts authorization preparation',
   async (provider) => {
     const requested = Promise.withResolvers<void>()
     const authorization = Promise.withResolvers<string>()
-    const build = spyOn(provider === 'google' ? google : microsoft, 'buildAuthUrl').mockImplementation(() => {
+    const build = spyOn(microsoft, 'buildAuthUrl').mockImplementation(() => {
       requested.resolve()
       return authorization.promise
     })

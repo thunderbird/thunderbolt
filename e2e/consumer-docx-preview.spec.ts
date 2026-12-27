@@ -10,8 +10,10 @@ import {
   hostileDocxProbeOrigin,
   hostileLinkText,
 } from '../src/test-utils/hostile-docx'
+import { defaultModelOpus55 } from '../shared/defaults/models'
 import { sampleDocx, sampleDocxText } from '../src/test-utils/sample-docx'
-import { collectPageErrors } from './helpers'
+import { collectPageErrors, loginViaEmailCode } from './helpers'
+import { importBackup } from './import-backup'
 import { contentView, openPreview, openUnderAppCsp, sendAttachment } from './office-preview'
 import { expect, isolateProviderRequests, test } from './test'
 
@@ -59,6 +61,76 @@ test('an attached DOCX previews as pages on its card and in the side panel', asy
     await underCsp.frame.locator('img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth),
   ).toBe(1)
   expect(underCsp.requests).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('a DOCX card in chat history draws its preview only once it is scrolled near the screen', async ({ page }) => {
+  test.setTimeout(120_000)
+  const errors = collectPageErrors(page)
+  const email = await loginViaEmailCode(page)
+  await page.goto('/chats/new')
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'history.docx', mimeType: docxMime, buffer: await sampleBuffer() })
+  await expect(page.getByText('history.docx', { exact: true })).toBeVisible()
+  // The ID of the attachment just stored, so the imported history points at a real local file.
+  const localFileId = await page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('thunderbolt-files')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const database = request.result
+          const read = database.transaction('attachments').objectStore('attachments').getAll()
+          read.onsuccess = () => resolve(read.result[0].id)
+          read.onerror = () => reject(read.error)
+          database.close()
+        }
+      }),
+  )
+  const chatId = crypto.randomUUID()
+  const messagePrefix = crypto.randomUUID().slice(0, 24)
+  const messageId = (index: number) => `${messagePrefix}${index.toString().padStart(12, '0')}`
+  await importBackup(page, {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    user: { id: 'docx-fixture', email },
+    tables: {
+      chat_threads: [{ id: chatId, title: 'DOCX preview history' }],
+      chat_messages: Array.from({ length: 80 }, (_, index) => {
+        const text = `History message ${index + 1}. ${'Keep this conversation responsive. '.repeat(12)}`
+        const attachment = { localFileId, filename: `history-${index}.docx`, mimeType: docxMime }
+        return {
+          id: messageId(index),
+          chatThreadId: chatId,
+          parentId: index === 0 ? null : messageId(index - 1),
+          role: index % 2 === 0 ? 'user' : 'assistant',
+          modelId: defaultModelOpus55.id,
+          content: text,
+          parts: [
+            { type: 'text', text },
+            ...(index === 20 || index === 40 ? [{ type: 'data-attachment', data: attachment }] : []),
+          ],
+        }
+      }),
+    },
+  })
+  await page.goto(`/chats/${chatId}`)
+  await expect(page.locator('[data-message-id]').last()).toBeAttached()
+  const card = page.locator('button[title="history-20.docx"]')
+  const laterCard = page.locator('button[title="history-40.docx"]')
+  await expect(card).toBeAttached()
+  await expect(card).not.toBeInViewport()
+  await page.waitForTimeout(500)
+  await expect(card.locator('iframe')).toHaveCount(0)
+  await expect(laterCard.locator('iframe')).toHaveCount(0)
+
+  await card.scrollIntoViewIfNeeded()
+  await expect(
+    page.frameLocator('button[title="history-20.docx"] iframe').getByText(sampleDocxText.title),
+  ).toBeVisible()
+  await expect(laterCard.locator('iframe')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

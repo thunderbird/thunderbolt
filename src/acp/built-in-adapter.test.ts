@@ -17,7 +17,7 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { defaultModels } from '@shared/defaults/models'
 import { inferenceModelHeader } from '@shared/inference-usage'
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { clearImageSupportCache, setCachedImageSupport } from '@/ai/image-support'
 import { createTrustedRouterAttestation } from '@/ai/trustedrouter-attestation'
 import { getChatErrorKind } from '@/lib/error-utils'
@@ -31,6 +31,7 @@ import {
 } from '@/dal/provider-connections'
 import { updateSkill } from '@/dal/skills'
 import { useConfigStore } from '@/api/config-store'
+import { seedConfigModels } from '@/test-utils/config-models'
 import { updateSettings } from '@/dal/settings'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -234,6 +235,12 @@ describe('harnessSignature', () => {
     )
   })
 
+  it('changes when the model row changes but the descriptor does not', () => {
+    expect(harnessSignature({ ...anthropic(), modelRowId: 'row-a' }, 'sys')).not.toBe(
+      harnessSignature({ ...anthropic(), modelRowId: 'row-b' }, 'sys'),
+    )
+  })
+
   it('changes when the api key changes', () => {
     expect(harnessSignature(anthropic(), 'sys')).not.toBe(harnessSignature(anthropic({ apiKey: 'sk-b' }), 'sys'))
   })
@@ -392,6 +399,52 @@ describe('resolvePiModel — managed Anthropic', () => {
   })
 })
 
+describe('resolvePiModel — org models', () => {
+  const orgModel = (vendor: string | null) =>
+    ({
+      id: 'team-model-1',
+      name: 'Team model',
+      provider: 'thunderbolt',
+      model: 'team-model-1',
+      vendor,
+      apiKey: null,
+      toolUsage: 1,
+      contextWindow: null,
+    }) as Model
+
+  it('builds an Anthropic-wire org model without Pi’s catalog, on the backend’s Messages route', async () => {
+    const isKnownAnthropicModel = mock(() => false)
+    const context = { selectedModel: orgModel('anthropic'), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel({ isKnownAnthropicModel } as never, context, null)
+    expect(resolved?.descriptor).toMatchObject({
+      kind: 'anthropic',
+      modelId: 'team-model-1',
+      baseURL: `${getLocalSetting('cloudUrl')}/chat`,
+      apiKey: 'thunderbolt',
+      synthetic: { supportsImages: true },
+    })
+    expect(resolved?.descriptor).not.toHaveProperty('catalogModelId')
+    expect(isKnownAnthropicModel).not.toHaveBeenCalled()
+  })
+
+  it('runs an OpenAI-wire org model on the backend’s completions route', async () => {
+    const context = { selectedModel: orgModel(null), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel({} as never, context, null)
+    expect(resolved?.descriptor).toMatchObject({ kind: 'openai-compat', modelId: 'team-model-1' })
+  })
+
+  it('builds the Anthropic-wire org model with the real agent core', async () => {
+    const context = { selectedModel: orgModel('anthropic'), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel(realAgentCore, context, null)
+    const descriptor = resolved!.descriptor
+    if (descriptor.kind !== 'anthropic') {
+      throw new Error('expected an anthropic descriptor')
+    }
+    const { model } = realAgentCore.buildAnthropicModel(descriptor)
+    expect(model).toMatchObject({ id: 'team-model-1', reasoning: false })
+  })
+})
+
 const tinfoilModel = (overrides: Partial<Model> = {}): Model =>
   ({
     id: 'system-glm',
@@ -462,7 +515,7 @@ describe('resolvePiModel — Tinfoil', () => {
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, {
         getTinfoilClient: async () => createAttestedClient(send),
       })
-      const descriptor = requireDescriptor(resolved, 'openai-compat')
+      const descriptor = requireDescriptor(resolved, 'confidential')
       expect(access).toHaveBeenCalledTimes(1)
       expect(descriptor.apiKey).toBe('initial')
       access.mockResolvedValue('refreshed')
@@ -515,7 +568,7 @@ describe('resolvePiModel — Tinfoil', () => {
         getTinfoilClient: async () => client,
         getSystemTinfoilClient: managed,
       })
-      const descriptor = requireDescriptor(resolved, 'openai-compat')
+      const descriptor = requireDescriptor(resolved, 'confidential')
       expect(descriptor.apiKey).toBe('initial')
       await descriptor.fetch('https://enclave.example.com/v1/chat/completions', {
         headers: { Authorization: 'Bearer initial' },
@@ -658,14 +711,16 @@ describe('resolvePiModel — Tinfoil', () => {
       evictUserTinfoilClient,
     })
     expect(resolved?.thinkingLevel).toBe(effort)
-    const descriptor = requireDescriptor(resolved, 'openai-compat')
+    const descriptor = requireDescriptor(resolved, 'confidential')
 
     expect(descriptor).toMatchObject({
       providerId: 'tinfoil',
       modelId: 'private-model',
+      vendor: null,
       baseURL: 'https://enclave.example.com/v1',
       apiKey: 'user-key',
       reasoning: true,
+      maxTokens: 8_192,
       supportsImages: true,
     })
     expect(getTinfoilClient).toHaveBeenCalledWith({
@@ -692,7 +747,7 @@ describe('resolvePiModel — Tinfoil', () => {
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, {
         getTinfoilClient: async () => client,
       })
-      await requireDescriptor(resolved, 'openai-compat').fetch('https://enclave.example.com/v1/chat/completions', {
+      await requireDescriptor(resolved, 'confidential').fetch('https://enclave.example.com/v1/chat/completions', {
         method: 'POST',
         body: JSON.stringify({ model: 'test', messages: [] }),
       })
@@ -708,8 +763,15 @@ describe('resolvePiModel — Tinfoil', () => {
   })
 
   describe('image support', () => {
+    const originalConfig = useConfigStore.getState().config
+
+    beforeEach(() => {
+      seedConfigModels()
+    })
+
     afterEach(() => {
       clearImageSupportCache()
+      useConfigStore.setState({ config: originalConfig })
     })
 
     it('strips images for a managed model declared text-only (GLM 5.3)', async () => {
@@ -731,7 +793,7 @@ describe('resolvePiModel — Tinfoil', () => {
       setCachedImageSupport(model, 'unsupported')
 
       const resolved = await resolvePiModel(tinfoilAgentCore, tinfoilContext(model), null, { getTinfoilClient })
-      expect(requireDescriptor(resolved, 'openai-compat')).toMatchObject({
+      expect(requireDescriptor(resolved, 'confidential')).toMatchObject({
         modelId: 'private-model',
         supportsImages: false,
       })
@@ -749,6 +811,7 @@ describe('resolvePiModel — Tinfoil', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -802,6 +865,7 @@ describe('createBuiltInAdapter engine telemetry', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -842,6 +906,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -873,6 +938,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -910,6 +976,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: { weather: {} as never },
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -931,6 +998,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [{ name: 'weather' } as AgentTool],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -957,6 +1025,104 @@ describe('createBuiltInAdapter persistent harness', () => {
     expect(aiFetch).toHaveBeenCalledTimes(0)
   })
 
+  it('keeps connection tools inactive until load_tools loads them, in history or mid-turn', async () => {
+    const model = tinfoilModel({ toolUsage: 1 })
+    const toolNames = ['weather', 'load_tools', 'notion_search', 'notion_fetch', 'notion_create']
+    const config = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: Object.fromEntries(toolNames.map((name) => [name, {} as never])),
+      skills: [],
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set(['notion_search', 'notion_fetch', 'notion_create']),
+      stableSystemPrompt: 'stable',
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+    } satisfies PreparedAiRequestConfig
+    const active = { names: [] as string[] }
+    const activeCalls: string[][] = []
+    let toolResult: ((event: unknown) => Promise<unknown>) | undefined
+    const harness = {
+      ...compactionStub,
+      getTools: () => [{ name: 'read' } as AgentTool],
+      getActiveTools: () => active.names.map((name) => ({ name }) as AgentTool),
+      setTools: async (_tools: AgentTool[], names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      setActiveTools: async (names: string[]) => {
+        active.names = names
+        activeCalls.push(names)
+      },
+      prompt: async () => {
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_fetch', 'nope'] }, isError: false })
+        await toolResult?.({ toolName: 'load_tools', input: { names: ['notion_create'] }, isError: true })
+      },
+      waitForIdle: async () => {},
+      on: (type: string, handler: (event: unknown) => Promise<unknown>) => {
+        if (type === 'tool_result') {
+          toolResult = handler
+        }
+        return () => {
+          toolResult = undefined
+        }
+      },
+      abort: async () => ({ aborted: true }),
+      env: { remove: async () => {} },
+    }
+    const agentCore = {
+      ...tinfoilAgentCore,
+      buildAppHarness: async () => harness as never,
+      workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
+      writeAgentWorkspaceFiles: async () => [],
+      toPiAgentTools: async () => toolNames.map((name) => ({ name }) as AgentTool),
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
+      piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
+        new ReadableStream<Uint8Array>({
+          start: async (controller) => {
+            await runPrompt()
+            controller.close()
+          },
+        }),
+    } as never
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      aiFetch: mock(async () => new Response('legacy')),
+      loadAgentCore: async () => agentCore,
+      prepareConfig: async () => config,
+      getSystemTinfoilClient: async () => createAttestedClient(),
+    })
+    const loadPart = {
+      type: 'tool-load_tools',
+      toolCallId: 'call-1',
+      state: 'output-available',
+      input: { names: ['notion_search'] },
+      output: { loaded: ['notion_search'], notFound: [] },
+    }
+
+    const response = await adapter.fetch(
+      {
+        body: JSON.stringify({
+          messages: [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'search notion' }] },
+            { id: 'a1', role: 'assistant', parts: [loadPart, { type: 'text', text: 'found it' }] },
+            { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'open it' }] },
+          ],
+        }),
+      },
+      tinfoilContext(model),
+    )
+    await response.text()
+
+    expect(activeCalls).toEqual([
+      ['read', 'weather', 'load_tools', 'notion_search'],
+      ['read', 'weather', 'load_tools', 'notion_search', 'notion_fetch'],
+    ])
+    expect(toolResult).toBeUndefined()
+  })
+
   it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {
     const model = {
       id: 'model-1',
@@ -974,6 +1140,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: `timestamp ${index}`,
       embeddedSurface: null,
@@ -1003,6 +1170,7 @@ describe('createBuiltInAdapter persistent harness', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: (controller) => {
@@ -1099,6 +1267,7 @@ describe('createBuiltInAdapter persistent harness', () => {
           },
         ],
         mcpToolsMetadata: undefined,
+        connectionToolNames: new Set<string>(),
         stableSystemPrompt: 'stable prompt',
         volatileSystemPrompt: `timestamp ${index + 1}`,
         embeddedSurface: null,
@@ -1162,6 +1331,7 @@ describe('createBuiltInAdapter persistent harness', () => {
         toPiCalls.push(toolset)
         return Object.keys(toolset).map((name) => ({ name }) as AgentTool)
       },
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: (controller) => {
@@ -1344,6 +1514,7 @@ const createBudgetAdapter = (
       },
     ],
     mcpToolsMetadata: undefined,
+    connectionToolNames: new Set<string>(),
     stableSystemPrompt: 'Complete the report.',
     volatileSystemPrompt: 'Now.',
     embeddedSurface: null,
@@ -1769,6 +1940,7 @@ describe('createBuiltInAdapter stop', () => {
       toolset: {} as PreparedAiRequestConfig['toolset'],
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable prompt',
       volatileSystemPrompt: 'volatile prompt',
       embeddedSurface: null,
@@ -1791,6 +1963,7 @@ describe('createBuiltInAdapter stop', () => {
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<unknown>,
@@ -2029,6 +2202,7 @@ describe('Mini App reads on the persistent harness', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: 'mini-app',
@@ -2052,9 +2226,11 @@ describe('Mini App reads on the persistent harness', () => {
     const agentCore = {
       ...tinfoilAgentCore,
       buildAppHarness: async () => harness as never,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (
         _harness: AgentHarness,
         runPrompt: () => Promise<void>,
@@ -2121,6 +2297,7 @@ describe('attachments in the harness workspace', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
@@ -2149,6 +2326,7 @@ describe('attachments in the harness workspace', () => {
         return failures
       },
       toPiAgentTools: async () => [],
+      compactBeforeEachRequest: realAgentCore.compactBeforeEachRequest,
       piHarnessToUiMessageStream: (_harness: AgentHarness, runPrompt: () => Promise<void>) =>
         new ReadableStream<Uint8Array>({
           start: async (controller) => {
@@ -2220,6 +2398,70 @@ describe('attachments in the harness workspace', () => {
   })
 })
 
+describe('built-in adapter compaction on org models', () => {
+  it.each([
+    ['anthropic', 'anthropic'],
+    [null, 'openai-compat'],
+  ] as const)('runs the Pi compaction on an org model of vendor %s', async (vendor, kind) => {
+    const model = {
+      id: 'team-model-1',
+      name: 'Team model',
+      provider: 'thunderbolt',
+      model: 'team-model-1',
+      vendor,
+      apiKey: null,
+      toolUsage: 1,
+      contextWindow: null,
+    } as Model
+    const config: PreparedAiRequestConfig = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: {},
+      skills: [],
+      stableSystemPrompt: 'stable',
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
+    }
+    const compactRequest = mock(async () => undefined)
+    const harness = {
+      ...compactionStub,
+      compaction: { ...compactionStub.compaction, compact: compactRequest },
+      getTools: () => [],
+      setTools: async () => {},
+      waitForIdle: async () => {},
+      on: () => () => {},
+    } as unknown as AgentHarness
+    const build = mock(async (_options: BuildAppHarnessOptions) => harness)
+    const agentCore = {
+      isKnownAnthropicModel: () => false,
+      buildAppHarness: build,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+      removeAgentWorkspace: async () => {},
+      toPiAgentTools: async () => [],
+      writeAgentWorkspaceFiles: async () => [],
+      piHarnessToUiMessageStream: realAgentCore.piHarnessToUiMessageStream,
+    } as unknown as Awaited<ReturnType<NonNullable<BuiltInAdapterOptions['loadAgentCore']>>>
+    const prepareConfig = mock(async (_params: { modelId: string }) => config)
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      loadAgentCore: async () => agentCore,
+      prepareConfig,
+    })
+    const init = {
+      body: JSON.stringify({ messages: [{ id: 'user', role: 'user', parts: [{ type: 'text', text: 'hello' }] }] }),
+    }
+
+    await adapter.compact!(init, tinfoilContext(model, { threadId: `org-compact-${kind}` }))
+
+    expect(prepareConfig.mock.calls[0][0].modelId).toBe('team-model-1')
+    expect(build.mock.calls[0][0].model).toMatchObject({ kind, modelId: 'team-model-1' })
+    expect(compactRequest).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('built-in adapter lifetime ownership', () => {
   const setup = (blockedPhase?: 'load' | 'config' | 'build' | 'write') => {
     const reached = Promise.withResolvers<void>()
@@ -2251,6 +2493,7 @@ describe('built-in adapter lifetime ownership', () => {
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
     }
     const listeners = new Set<(event: AgentHarnessEvent) => void>()
     const run = Promise.withResolvers<void>()
@@ -2456,6 +2699,7 @@ describe('TrustedRouter attestation failures on the Pi path', () => {
       toolset: {},
       skills: [],
       mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
       stableSystemPrompt: 'stable',
       volatileSystemPrompt: 'volatile',
       embeddedSurface: null,

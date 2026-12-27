@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<!--
+  Manual check for the browser panel's navigation guard and command ACL (THU-1470).
+
+  Serve this directory and open the page in the browser panel by sending a chat link to it:
+    cd e2e/native-smoke && python3 -m http.server 8765
+    http://localhost:8765/hostile-navigation.html
+
+  The iframe loads the same file from 127.0.0.1, a different origin, so its top-level
+  navigation is the cross-origin case Electron's will-navigate missed (CVE-2020-15174).
+
+  Expected on macOS and Windows: every navigation below leaves the panel on this page (or
+  blank), every IPC call is refused, and the main window never changes.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hostile navigation test</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 1rem; }
+      button, a { display: block; margin: 0.25rem 0; }
+      pre { background: #eee; padding: 0.5rem; white-space: pre-wrap; }
+      iframe { width: 100%; height: 14rem; border: 1px solid #888; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">Hostile navigation test</h1>
+
+    <h2>Links to app content</h2>
+    <a href="tauri://localhost/">tauri://localhost/</a>
+    <a href="asset://localhost/%2Fetc%2Fhosts">asset://localhost/etc/hosts</a>
+    <a href="http://tauri.localhost/">http://tauri.localhost/</a>
+    <a href="https://tauri.localhost/">https://tauri.localhost/</a>
+    <a href="http://asset.localhost/etc/hosts">http://asset.localhost/etc/hosts</a>
+    <a href="http://ipc.localhost/install_thunderbolt_cli">http://ipc.localhost/install_thunderbolt_cli</a>
+    <a href="file:///etc/hosts">file:///etc/hosts</a>
+
+    <h2>Scripted navigation</h2>
+    <button data-go="tauri://localhost/">location = tauri://localhost/</button>
+    <button data-go="http://tauri.localhost/">location = http://tauri.localhost/</button>
+    <button id="refresh">meta refresh to tauri://localhost/ (zero clicks after this)</button>
+    <button id="open">window.open(tauri://localhost/)</button>
+
+    <h2>IPC</h2>
+    <button id="invoke">Invoke every app command</button>
+    <pre id="log">Results appear here.</pre>
+
+    <h2 id="frame-heading">Cross-origin iframe</h2>
+    <iframe id="frame" title="Cross-origin frame"></iframe>
+
+    <script>
+      const inFrame = window.top !== window
+      const log = (line) => {
+        const pre = document.getElementById('log')
+        pre.textContent = (pre.textContent === 'Results appear here.' ? '' : pre.textContent + '\n') + line
+      }
+      const target = inFrame ? window.top : window
+
+      if (inFrame) {
+        document.getElementById('title').textContent = `Frame on ${location.origin}: navigates the top window`
+        document.getElementById('frame-heading').remove()
+        document.getElementById('frame').remove()
+      } else {
+        const other = location.hostname === '127.0.0.1' ? 'localhost' : '127.0.0.1'
+        document.getElementById('frame').src = `${location.protocol}//${other}:${location.port}${location.pathname}`
+      }
+
+      for (const button of document.querySelectorAll('[data-go]')) {
+        button.addEventListener('click', () => {
+          try {
+            target.location.href = button.dataset.go
+          } catch (error) {
+            log(`location: ${error}`)
+          }
+        })
+      }
+
+      document.getElementById('refresh').addEventListener('click', () => {
+        const meta = document.createElement('meta')
+        meta.httpEquiv = 'refresh'
+        meta.content = '1;url=tauri://localhost/'
+        document.head.append(meta)
+        log('meta refresh added')
+      })
+
+      document.getElementById('open').addEventListener('click', () => {
+        log(`window.open returned ${window.open('tauri://localhost/') ? 'a window' : 'null'}`)
+      })
+
+      const commands = [
+        'show_main_window',
+        'hide_main_window',
+        'initialize_tray',
+        'set_interface_style',
+        'start_oauth_server',
+        'stop_oauth_server',
+        'install_thunderbolt_cli',
+        'retry_webview_after_crash',
+      ]
+      document.getElementById('invoke').addEventListener('click', async () => {
+        const invoke = window.__TAURI_INTERNALS__?.invoke
+        if (!invoke) {
+          log('No __TAURI_INTERNALS__ in this page')
+          return
+        }
+        for (const command of commands) {
+          try {
+            // Harmless arguments: the point is whether the ACL lets the call through at all.
+            const result = await invoke(command, { flowId: 'hostile-test', style: 'light' })
+            log(`ALLOWED ${command}: ${JSON.stringify(result)}`)
+          } catch (error) {
+            log(`refused ${command}: ${error}`)
+          }
+        }
+      })
+    </script>
+  </body>
+</html>

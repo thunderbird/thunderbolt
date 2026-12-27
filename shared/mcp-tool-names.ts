@@ -13,3 +13,9 @@ export const sanitizeToolPrefix = (serverName: string | null | undefined): strin
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '') || 'mcp'
+
+/**
+ * Whether a tool name fits the pattern providers accept for tool names. MCP servers choose their own tool names,
+ * and the names reach the system prompt, so anything outside this pattern is rejected rather than escaped.
+ */
+export const isProviderSafeToolName = (name: string): boolean => /^[a-zA-Z0-9_-]{1,64}$/.test(name)

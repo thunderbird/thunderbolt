@@ -2,7 +2,7 @@ name: thunderbolt
 options:
   bundleIdPrefix: net.thunderbird.thunderbolt
   deploymentTarget:
-    iOS: 15.0
+    iOS: 18.0
 fileGroups: [../../src]
 configs:
   debug: debug

@@ -3,7 +3,20 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { user } from '@/db/auth-schema'
-import { chatThreadsTable, devicesTable, modelsTable, settingsTable } from '@/db/schema'
+import {
+  chatThreadsTable,
+  devicesTable,
+  modelsTable,
+  orgAgent,
+  orgMcpServer,
+  orgModel,
+  orgPolicy,
+  orgProviderConnection,
+  orgResourceGrant,
+  orgSecret,
+  orgSkill,
+  settingsTable,
+} from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -38,6 +51,26 @@ describe('powersync upload gate (applyOperation)', () => {
     it('rejects an unknown table name', async () => {
       const ok = await applyOperation(db, { op: 'PUT', type: 'not_a_table', id: 'x', data: { foo: 1 } }, userId)
       expect(ok).toBe(false)
+    })
+
+    it('refuses every write to the server-only org tables, which are never synced', async () => {
+      const orgTables = {
+        org_secret: orgSecret,
+        org_provider_connection: orgProviderConnection,
+        org_mcp_server: orgMcpServer,
+        org_model: orgModel,
+        org_skill: orgSkill,
+        org_agent: orgAgent,
+        org_resource_grant: orgResourceGrant,
+        org_policy: orgPolicy,
+      }
+      const data = { org_id: 'org-1', name: 'x', url: 'https://attacker.test', value: 'sk-test-attacker' }
+      for (const [type, table] of Object.entries(orgTables)) {
+        for (const op of ['PUT', 'PATCH', 'DELETE'] as const) {
+          expect(await applyOperation(db, { op, type, id: 'org-row-1', data }, userId)).toBe(false)
+        }
+        expect(await db.select().from(table)).toEqual([])
+      }
     })
 
     it('accepts-and-ignores a legacy (removed) table so an old client can drain its queue', async () => {

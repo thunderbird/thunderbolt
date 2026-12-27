@@ -5,6 +5,7 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useConfigStore } from '@/api/config-store'
+import * as passkeys from '@/lib/passkey'
 import { thunderboltCloudUrl } from '@/lib/constants'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
@@ -15,7 +16,7 @@ import type { HttpClient } from '@/lib/http'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
 import { SignInModal } from './sign-in-modal'
 
@@ -51,7 +52,11 @@ describe('SignInModal', () => {
     // store *defaults* to localhost, but `VITE_THUNDERBOLT_CLOUD_URL`
     // overrides that default in CI — leaving the test order-dependent
     // under `--randomize`. See THU-561.
-    useLocalSettingsStore.setState({ cloudUrl: 'http://localhost:8000/v1' })
+    useLocalSettingsStore.setState({
+      cloudUrl: 'http://localhost:8000/v1',
+      localMode: false,
+      serverHasAuthenticated: true,
+    })
   })
 
   afterEach(async () => {
@@ -75,32 +80,40 @@ describe('SignInModal', () => {
 
   /** Wait for the modal to render and return the email input */
   const waitForModal = async () => {
-    const input = await screen.findByPlaceholderText('Email address')
+    const input = await screen.findByPlaceholderText('Email')
     return input
   }
 
   describe('rendering', () => {
+    it('offers passkeys when a configured self-hosted server and the runtime support them', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://chosen.example/v1' })
+      const available = spyOn(passkeys, 'usePasskeyAvailable').mockReturnValue(true)
+      try {
+        renderModal()
+        expect(await screen.findByRole('button', { name: 'Sign in with passkey' })).toBeVisible()
+      } finally {
+        available.mockRestore()
+      }
+    })
+
     it('offers organization sign-in for a server that advertises SSO', async () => {
       useConfigStore.setState({ config: { authMode: 'oidc' } })
       renderModal()
       expect(await screen.findByRole('button', { name: 'Continue with organization' })).toBeInTheDocument()
-      expect(screen.queryByPlaceholderText('Email address')).not.toBeInTheDocument()
+      expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument()
     })
 
-    it('asks for a server before sign-in when using standalone mode', async () => {
+    it('shows the onboarding email form without the provider choice in standalone mode', async () => {
       useLocalSettingsStore.setState({ cloudUrl: '' })
       renderModal()
-      expect(await screen.findByRole('heading', { name: 'Connect your account' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Continue with email' })).toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Server' })).not.toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Email' })).toHaveAccessibleDescription(
+        'Sign in to use built-in models and sync your chats.',
+      )
+      expect(screen.queryByRole('button', { name: 'Use my own provider' })).not.toBeInTheDocument()
       expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
-      expect(screen.getByRole('radio', { name: 'Cloud (Waitlist)' })).toBeChecked()
-      expect(screen.queryByRole('radio', { name: 'Local' })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('radio', { name: 'Enterprise' }))
-      expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      expect(screen.getByLabelText('Thunderbolt server address')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
-      expect(screen.getByRole('radio', { name: 'Enterprise' })).toBeChecked()
-      expect(screen.queryByPlaceholderText('Email address')).not.toBeInTheDocument()
+      expect(screen.queryByRole('radio', { name: 'Without an account' })).not.toBeInTheDocument()
       expect(mockFetchSpy.mock.calls.some(([request]) => (request as Request).url.includes('waitlist/join'))).toBe(
         false,
       )
@@ -109,9 +122,9 @@ describe('SignInModal', () => {
     it('uses the waitlist for a selected Cloud server before the first sign-in', async () => {
       useLocalSettingsStore.setState({ cloudUrl: thunderboltCloudUrl, localMode: true })
       renderModal()
-      expect(await screen.findByText('Want early access?')).toBeInTheDocument()
-      expect(screen.getByText('Join the waitlist or sign in if you already have access.')).toBeInTheDocument()
-      expect(screen.queryByPlaceholderText('Email address')).not.toBeInTheDocument()
+      expect(await screen.findByText('Continue with email')).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: 'Email' })).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
       expect(mockFetchSpy.mock.calls.some(([request]) => (request as Request).url.includes('waitlist/join'))).toBe(
         false,
       )
@@ -119,12 +132,12 @@ describe('SignInModal', () => {
 
     it('renders when open', async () => {
       renderModal({ open: true })
-      expect(await screen.findByText('Sign In')).toBeInTheDocument()
+      expect(await screen.findByText('Continue with email')).toBeInTheDocument()
     })
 
     it('does not render content when closed', () => {
       renderModal({ open: false })
-      expect(screen.queryByText('Sign In')).not.toBeInTheDocument()
+      expect(screen.queryByText('Continue with email')).not.toBeInTheDocument()
     })
 
     it('does not display feature-selling cards (simple sign-in modal)', async () => {
@@ -136,13 +149,13 @@ describe('SignInModal', () => {
 
     it('displays email input placeholder', async () => {
       renderModal()
-      expect(await screen.findByPlaceholderText('Email address')).toBeInTheDocument()
+      expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
     })
 
     it('displays send button', async () => {
       renderModal()
       await waitForModal()
-      expect(screen.getByRole('button', { name: 'Send Magic Link' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
     })
   })
 
@@ -159,7 +172,7 @@ describe('SignInModal', () => {
     it('disables submit button when email is empty', async () => {
       renderModal()
       await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       expect(button).toBeDisabled()
     })
@@ -167,7 +180,7 @@ describe('SignInModal', () => {
     it('enables submit button when email has value', async () => {
       renderModal()
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: 'test@example.com' } })
 
@@ -177,7 +190,7 @@ describe('SignInModal', () => {
     it('disables submit button when email is only whitespace', async () => {
       renderModal()
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: '   ' } })
 
@@ -187,7 +200,7 @@ describe('SignInModal', () => {
     it('disables submit button when email format is invalid', async () => {
       renderModal()
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: 'not-an-email' } })
 
@@ -197,7 +210,7 @@ describe('SignInModal', () => {
     it('enables submit button when email format is valid', async () => {
       renderModal()
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: 'valid@email.com' } })
 
@@ -210,7 +223,7 @@ describe('SignInModal', () => {
       renderModal()
 
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: '  test@example.com  ' } })
       fireEvent.click(button)
@@ -241,7 +254,7 @@ describe('SignInModal', () => {
 
       renderModal({}, pendingHttpClient)
       const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Send Magic Link' })
+      const button = screen.getByRole('button', { name: 'Continue' })
 
       fireEvent.change(input, { target: { value: 'test@example.com' } })
       fireEvent.click(button)
@@ -271,9 +284,8 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      // In test environment (localhost), shows localhost message
-      expect(screen.getAllByText('Check the backend logs').length).toBeGreaterThan(0)
-      expect(screen.getByText(/localhost/)).toBeInTheDocument()
+      expect(screen.getByText('Check your email')).toBeInTheDocument()
+      expect(screen.queryByText(/localhost/)).not.toBeInTheDocument()
     })
 
     it('does not submit when email is empty', async () => {
@@ -310,7 +322,7 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      expect(screen.getByText('Failed to send verification code. Please check your connection.')).toBeInTheDocument()
+      expect(screen.getByText('Something went wrong. Please try again.')).toBeInTheDocument()
     })
 
     it('shows error message when network request throws', async () => {
@@ -328,7 +340,7 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      expect(screen.getByText('Failed to send verification code. Please check your connection.')).toBeInTheDocument()
+      expect(screen.getByText('Something went wrong. Please try again.')).toBeInTheDocument()
     })
   })
 
@@ -355,8 +367,8 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      // Find the Cancel button
-      const cancelButton = screen.getByRole('button', { name: 'Cancel' })
+      // Close the account-entry modal
+      const cancelButton = screen.getByRole('button', { name: 'Close' })
       fireEvent.click(cancelButton)
 
       expect(mockOnOpenChange).toHaveBeenCalledWith(false)
@@ -376,11 +388,11 @@ describe('SignInModal', () => {
       })
 
       // Should show OTP input prompt
-      expect(screen.getByText('Or enter the 8-digit code')).toBeInTheDocument()
+      expect(screen.getByText('If you received a code to log in, enter it here:')).toBeInTheDocument()
       expect(screen.getByRole('textbox')).toBeInTheDocument()
     })
 
-    it('shows success state after successful OTP verification', async () => {
+    it('completes sign-in directly without a second welcome screen', async () => {
       renderModal()
 
       // Send verification code first
@@ -400,9 +412,8 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      // Should show success message (use getAllByText since DialogTitle duplicates it)
-      expect(screen.getAllByText('Welcome!').length).toBeGreaterThan(0)
-      expect(screen.getByText("You're now signed in.")).toBeInTheDocument()
+      expect(mockOnOpenChange).toHaveBeenCalledWith(false)
+      expect(screen.queryByText('Welcome!')).not.toBeInTheDocument()
     })
 
     it('shows error and clears OTP on verification failure', async () => {
@@ -480,7 +491,7 @@ describe('SignInModal', () => {
         await getClock().tickAsync(100)
       })
 
-      expect(screen.getByText('Or enter the 8-digit code')).toBeInTheDocument()
+      expect(screen.getByText('If you received a code to log in, enter it here:')).toBeInTheDocument()
       expect(screen.getByRole('textbox')).toBeInTheDocument()
 
       const backButton = screen.getByRole('button', { name: 'Go back' })
@@ -488,10 +499,10 @@ describe('SignInModal', () => {
 
       await act(async () => {})
 
-      expect(screen.getByPlaceholderText('Email address')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Send Magic Link' })).toBeInTheDocument()
-      expect(screen.getByText('Sign In')).toBeInTheDocument()
-      expect(screen.queryByText('Or enter the 8-digit code')).not.toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Email')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+      expect(screen.getByText('Continue with email')).toBeInTheDocument()
+      expect(screen.queryByText('If you received a code to log in, enter it here:')).not.toBeInTheDocument()
     })
   })
 })

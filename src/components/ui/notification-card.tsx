@@ -16,7 +16,8 @@ type NotificationCardProps = {
   message: string
   details?: ReactNode
   actions?: ReactNode
-  onDismiss: () => void
+  /** Shows the dismiss button. A card the user shouldn't close, such as one tracking work in progress, omits it. */
+  onDismiss?: () => void
   dismissLabel?: string
   positionClassName?: string
 }
@@ -52,14 +53,16 @@ export const NotificationCard = ({
                 {details}
                 {actions && <div className="mt-3 flex gap-2">{actions}</div>}
               </div>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={onDismiss}
-                aria-label={dismissLabel ?? t`Dismiss notification`}
-              >
-                <X className="size-4" />
-              </Button>
+              {onDismiss && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={onDismiss}
+                  aria-label={dismissLabel ?? t`Dismiss notification`}
+                >
+                  <X className="size-4" />
+                </Button>
+              )}
             </div>
           </div>
         </m.div>

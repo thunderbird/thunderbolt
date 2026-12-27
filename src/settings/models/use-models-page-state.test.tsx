@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { seedConfigModels } from '@/test-utils/config-models'
 import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn, mock } from 'bun:test'
 import { useChatStore } from '@/chats/chat-store'
@@ -14,6 +15,9 @@ import { renderWithReactivity } from '@/test-utils/powersync-reactivity-test'
 import { defaultModels } from '@shared/defaults/models'
 import * as dal from '@/dal'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { deleteProviderConnection, saveProviderConnection } from '@/dal/provider-connections'
+import { addProviderModels } from '@/providers/models'
+import { getModel, updateModel } from '@/dal/models'
 import { useModelsPageState } from './use-models-page-state'
 
 const MutationHarness = ({ id }: { id: string }) => {
@@ -57,6 +61,28 @@ describe('model settings update active chat availability', () => {
     cleanup()
     mock.restore()
     resetStore()
+  })
+
+  it('opens the detail of a model whose connection was removed instead of turning it on', async () => {
+    const connectionId = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+    })
+    const [modelId] = await addProviderModels(getDb(), connectionId, [{ id: 'work-model' }])
+    await updateModel(getDb(), modelId, { enabled: 0 })
+    await deleteProviderConnection(getDb(), connectionId)
+    const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    act(() => result.current.toggleModel(modelId, true))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(result.current.panel).toEqual({ kind: 'detail', modelId })
+    expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 0, connectionReady: false })
   })
 
   it.each(['success', 'failure'] as const)(
@@ -164,15 +190,20 @@ describe('model settings update active chat availability', () => {
   })
 
   it('refreshes a reset default instead of retaining its edited credentials', async () => {
+    const restoreConfig = seedConfigModels()
     const model = defaultModels[0]
-    await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
-    useChatStore.getState().setModels(await getAvailableModels(getDb()))
-    renderWithReactivity(<MutationHarness id={model.id} />, { tables: ['models'] })
-    await click('reset')
-    expect(useChatStore.getState().models.find((row) => row.id === model.id)).toMatchObject({
-      name: model.name,
-      model: model.model,
-      apiKey: null,
-    })
+    try {
+      await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
+      useChatStore.getState().setModels(await getAvailableModels(getDb()))
+      renderWithReactivity(<MutationHarness id={model.id} />, { tables: ['models'] })
+      await click('reset')
+      expect(useChatStore.getState().models.find((row) => row.id === model.id)).toMatchObject({
+        name: model.name,
+        model: model.model,
+        apiKey: null,
+      })
+    } finally {
+      restoreConfig()
+    }
   })
 })

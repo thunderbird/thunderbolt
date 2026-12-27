@@ -47,6 +47,7 @@ import type {
   SessionConfigOption,
 } from '@agentclientprotocol/sdk'
 import { ClientSideConnection as ClientSideConnectionImpl } from '@agentclientprotocol/sdk'
+import { acpHandshakeTimeoutMs, acpProtocolVersion } from '@shared/acp-types'
 import type { Agent, AgentAdapter, AgentAdapterContext, AgentCapabilities, EnsureSessionContext } from '@/types/acp'
 import type { ThunderboltUIMessage } from '@/types'
 import {
@@ -67,6 +68,7 @@ import { renderMessageQuotesAsText } from '@/lib/quotes'
 import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
 import { createAgentUnavailableError } from '@/lib/error-utils'
+import { getClientInfo } from '@/lib/client-identity'
 import { openTransport } from './transports'
 import type { AcpTransport } from './types'
 import { createTranslatorStream, toAcpCommands, type AcpCommand, type Translator } from './translators/acp-to-ai-sdk'
@@ -76,17 +78,9 @@ import { configSelectOptions, sessionConfigKey, useSessionConfigStore } from './
 import { useAcpSessionStore, type AcpSessionState } from './session-state-store'
 import { acpCompactionKey, applyAcpCompactionUpdate, type AcpCompaction, type AcpSessionEvent } from './compaction'
 
-const protocolVersion = 1
-/** Connect-phase budget. Generous on purpose: a cold-starting upstream (e.g. a
- *  Railway container) may take a while to answer `initialize`. This bounds ONLY
- *  the handshake — never the prompt/streaming phase, which is legitimately long
- *  and is torn down via the transport instead. */
-const defaultHandshakeTimeoutMs = 30_000
 /** ACP requires `cwd` on session/new + session/load. Browser clients cannot
  *  know a remote agent's absolute path, so use its launch-relative directory. */
 const sessionCwd = '.'
-const clientName = 'thunderbolt'
-const clientVersion = '0.2.0'
 
 /** Callback type the adapter invokes when the agent requests permission. The
  *  chat layer resolves it from a UI dialog; in tests it can be stubbed to
@@ -599,7 +593,7 @@ export const connectAcpAdapter = async (
     transport.stream,
   )
 
-  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? defaultHandshakeTimeoutMs
+  const handshakeTimeoutMs = deps.handshakeTimeoutMs ?? acpHandshakeTimeoutMs
 
   // A timed-out or terminally-closed `initialize` must tear the transport down
   // before rethrowing — otherwise the open WebSocket and its reconnect
@@ -610,8 +604,8 @@ export const connectAcpAdapter = async (
       await throwIfAgentInactive()
       const initializeResponse = await withHandshakeGuard(
         connection.initialize({
-          protocolVersion: protocolVersion,
-          clientInfo: { name: clientName, version: clientVersion },
+          protocolVersion: acpProtocolVersion,
+          clientInfo: getClientInfo(),
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             terminal: false,

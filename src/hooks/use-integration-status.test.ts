@@ -6,10 +6,15 @@ import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, afterEach, describe, expect, it } from 'bun:test'
 import { setupTestDatabase, teardownTestDatabase, resetTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { saveIntegrationCredentials } from '@/dal'
+import { saveGoogleMcpConnection, saveIntegrationCredentials } from '@/dal'
+import { googleMcpServices } from '@/integrations/google-mcp/services'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { useIntegrationStatus } from './use-integration-status'
 import { getClock } from '@/testing-library'
+
+/** Google is connected when its built-in MCP servers hold an OAuth credential. */
+const connectGoogle = (profile?: { email: string; name: string }) =>
+  saveGoogleMcpConnection(getDb(), [googleMcpServices.gmail], { type: 'oauth', access_token: 'g', profile })
 
 describe('useIntegrationStatus', () => {
   beforeAll(async () => {
@@ -51,6 +56,7 @@ describe('useIntegrationStatus', () => {
         googleConnected: false,
         googleEnabled: false,
         googleEmail: null,
+        googleNeedsReconnect: false,
         microsoftConnected: false,
         microsoftEnabled: false,
         microsoftEmail: null,
@@ -65,7 +71,7 @@ describe('useIntegrationStatus', () => {
 
   describe('Google provider connected', () => {
     it('should return Google as connected when credentials exist', async () => {
-      await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+      await connectGoogle()
 
       const { result } = renderHook(() => useIntegrationStatus(), {
         wrapper: createQueryTestWrapper(),
@@ -80,6 +86,7 @@ describe('useIntegrationStatus', () => {
         googleConnected: true,
         googleEnabled: true,
         googleEmail: null,
+        googleNeedsReconnect: false,
         microsoftConnected: false,
         microsoftEnabled: false,
         microsoftEmail: null,
@@ -108,6 +115,7 @@ describe('useIntegrationStatus', () => {
         googleConnected: false,
         googleEnabled: false,
         googleEmail: null,
+        googleNeedsReconnect: false,
         microsoftConnected: true,
         microsoftEnabled: true,
         microsoftEmail: null,
@@ -121,7 +129,7 @@ describe('useIntegrationStatus', () => {
 
   describe('Both providers connected', () => {
     it('should return both providers as connected when both credentials exist', async () => {
-      await saveIntegrationCredentials(getDb(), 'google', { access_token: 'google_token' }, true)
+      await connectGoogle()
       await saveIntegrationCredentials(getDb(), 'microsoft', { access_token: 'microsoft_token' }, true)
 
       const { result } = renderHook(() => useIntegrationStatus(), {
@@ -137,6 +145,7 @@ describe('useIntegrationStatus', () => {
         googleConnected: true,
         googleEnabled: true,
         googleEmail: null,
+        googleNeedsReconnect: false,
         microsoftConnected: true,
         microsoftEnabled: true,
         microsoftEmail: null,
@@ -150,12 +159,7 @@ describe('useIntegrationStatus', () => {
 
   describe('Email surfacing', () => {
     it('should surface profile.email from stored credentials', async () => {
-      await saveIntegrationCredentials(
-        getDb(),
-        'google',
-        { access_token: 'g', profile: { email: 'user@example.com', name: 'User' } },
-        true,
-      )
+      await connectGoogle({ email: 'user@example.com', name: 'User' })
       await saveIntegrationCredentials(
         getDb(),
         'microsoft',

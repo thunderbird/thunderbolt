@@ -199,7 +199,7 @@ test.describe.serial('Recovery after a server-forced wipe', () => {
     // A2 stops lying. Nothing was stored, so the same phrase now recovers.
     await writeRecoveryEpoch(userId, honest)
     await submit.click()
-    await expect(dialog.getByText("You're all set!", { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(dialog.getByText('Sync is on', { exact: true })).toBeVisible({ timeout: 60_000 })
     await dialog.getByRole('button', { name: 'Done' }).click()
     await waitForDeviceState(userId, recoveringDeviceId, (state) => state.trusted && state.hasEnvelope)
 

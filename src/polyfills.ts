@@ -10,6 +10,8 @@ import './lib/install-webkit-own-property'
  * Currently includes:
  *   • Desktop WebKit own-property checks (M6 checked-pointer JIT crash).
  *   • `URL.canParse` (missing on WebKit versions before Safari 17).
+ *   • `URL.parse` (missing before Safari 18; without it pdfjs parses every PDF on the main thread, where nothing can
+ *     stop it).
  *   • `crypto.randomUUID` (missing on older/embedded WebKit/Gecko engines such as
  *     Firefox Focus or legacy Safari versions.)
  */
@@ -86,3 +88,24 @@ export const installUrlCanParsePolyfill = (): void => {
 }
 
 installUrlCanParsePolyfill()
+
+/** Install URL.parse on older WebViews, preserving the native implementation when available. */
+export const installUrlParsePolyfill = (): void => {
+  if (typeof URL.parse === 'function') {
+    return
+  }
+
+  Object.defineProperty(URL, 'parse', {
+    configurable: true,
+    writable: true,
+    value: (url: string | URL, base?: string | URL): URL | null => {
+      try {
+        return new URL(url, base)
+      } catch {
+        return null
+      }
+    },
+  })
+}
+
+installUrlParsePolyfill()

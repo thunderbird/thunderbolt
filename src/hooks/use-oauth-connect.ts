@@ -20,15 +20,32 @@ import { isMobile, isTauri } from '@/lib/platform'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
+import type { completeGoogleMcpConnect, startGoogleMcpConnect } from '@/integrations/google-mcp/connect'
+import { getGoogleConnectErrorMessage, isGoogleMcpCallback } from '@/integrations/google-mcp/consent'
+import { googleMcpServices } from '@/integrations/google-mcp/services'
+import { useMcpRedialServer } from '@/lib/mcp-provider'
 import { useAsyncAttempt } from './use-async-attempt'
 import { v4 as uuidv4 } from 'uuid'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 
 type OAuthDependencies = {
   startOAuthFlowLoopback?: typeof startOAuthFlowLoopback
   redirectOAuthFlow?: typeof redirectOAuthFlow
   exchangeCodeForTokens?: typeof exchangeCodeForTokens
   getUserInfo?: typeof getUserInfo
+  startGoogleMcpConnect?: typeof startGoogleMcpConnect
+  completeGoogleMcpConnect?: typeof completeGoogleMcpConnect
+  isGoogleMcpCallback?: typeof isGoogleMcpCallback
 }
+
+// The Google flow carries the MCP OAuth stack; load it only when a consent starts or returns.
+const loadGoogleConnect = () => import('@/integrations/google-mcp/connect')
+
+const startGoogleMcpConnectLazily: typeof startGoogleMcpConnect = async (...args) =>
+  (await loadGoogleConnect()).startGoogleMcpConnect(...args)
+
+const completeGoogleMcpConnectLazily: typeof completeGoogleMcpConnect = async (...args) =>
+  (await loadGoogleConnect()).completeGoogleMcpConnect(...args)
 
 type UseOAuthConnectOptions = {
   onSuccess?: () => void
@@ -49,6 +66,8 @@ type UseOAuthConnectResult = {
 type OAuthCallbackData = {
   code?: string
   state?: string
+  /** RFC 9207 issuer, checked by the MCP flow that the Google connection runs on. */
+  iss?: string
   error?: string
 }
 
@@ -81,9 +100,11 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
   const { t, i18n } = useLingui()
   const db = useDatabase()
   const queryClient = useQueryClient()
+  const reportConnectionEvent = useReportConnectionEvent()
   const { onSuccess, onError, setPreferredName = false, returnContext = 'integrations', dependencies } = options
   const [state, dispatch] = useReducer(oauthUiReducer, { phase: 'idle' })
   const operation = useAsyncAttempt()
+  const redialMcpServer = useMcpRedialServer()
 
   // Use injected dependencies or fall back to real implementations
   const {
@@ -91,10 +112,13 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
     redirectOAuthFlow: redirect = redirectOAuthFlow,
     exchangeCodeForTokens: exchangeTokens = exchangeCodeForTokens,
     getUserInfo: getUser = getUserInfo,
+    startGoogleMcpConnect: startGoogle = startGoogleMcpConnectLazily,
+    completeGoogleMcpConnect: completeGoogle = completeGoogleMcpConnectLazily,
+    isGoogleMcpCallback: isGoogleCallback = isGoogleMcpCallback,
   } = dependencies || {}
 
   const describeError = (error: unknown) => {
-    const message = getIntegrationOAuthErrorMessage(error)
+    const message = getIntegrationOAuthErrorMessage(error) ?? getGoogleConnectErrorMessage(error)
     return message ? i18n._(message) : error instanceof Error ? error.message : t`Failed to complete authentication`
   }
 
@@ -127,15 +151,121 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
       await saveIntegrationCredentials(tx, provider, credentials, true)
       signal.throwIfAborted()
     })
+    await afterConnected(provider, userInfo.name, signal)
+  }
+
+  const afterConnected = async (provider: OAuthProvider, name: string, signal: AbortSignal) => {
+    reportConnectionEvent({
+      action: 'user_connection.added',
+      target: { type: 'integration', id: provider },
+      provider,
+      authMethod: 'oauth',
+    })
     await queryClient.invalidateQueries({ queryKey: ['integrationStatus'] })
     signal.throwIfAborted()
 
-    if (setPreferredName && userInfo.name) {
-      await updateSettings(db, { preferred_name: userInfo.name }, { signal })
+    if (setPreferredName && name) {
+      await updateSettings(db, { preferred_name: name }, { signal })
+    }
+  }
+
+  const failWith = (error: unknown) => {
+    const message = describeError(error)
+    dispatch({ type: 'ERROR', message })
+    onError?.(new Error(message, { cause: error }))
+  }
+
+  /** A live Google connection refused the old token stays failed until it is redialed with the new one. */
+  const redialGoogle = () => {
+    for (const service of Object.values(googleMcpServices)) {
+      void redialMcpServer?.(service.serverId)
+    }
+  }
+
+  /** Settles a Google consent that saved its connection; false when a newer attempt or a sign-out superseded it. */
+  const finishGoogle = async (
+    attempt: { isCurrent: () => boolean },
+    identitySignal: AbortSignal,
+    profileName: string,
+  ): Promise<boolean> => {
+    redialGoogle()
+    await afterConnected('google', profileName, identitySignal)
+    if (!attempt.isCurrent() || identitySignal.aborted) {
+      return false
+    }
+    dispatch({ type: 'SETTLE' })
+    onSuccess?.()
+    return true
+  }
+
+  /**
+   * Google is a set of built-in MCP servers sharing one consent. Desktop completes inline;
+   * web and mobile leave the app and return through {@link processCallback}, routed here by
+   * `returnContext` and `provider` like any integration.
+   */
+  const connectGoogle = async () => {
+    const identitySignal = getIdentitySignal()
+    const attempt = operation.begin()
+    if (!attempt) {
+      return
+    }
+    dispatch({ type: 'START' })
+    setOAuthState({ returnContext, provider: 'google' })
+    try {
+      const result = await startGoogle(db, identitySignal)
+      if (!attempt.isCurrent() || identitySignal.aborted) {
+        return
+      }
+      if (result.status === 'redirected') {
+        // Web is navigating away; mobile handed off to the system browser, and a cancelled
+        // browser login must leave this screen usable.
+        if (isTauri()) {
+          dispatch({ type: 'SETTLE' })
+        }
+        return
+      }
+      clearOAuthState()
+      await finishGoogle(attempt, identitySignal, result.profile.name)
+    } catch (e: unknown) {
+      clearOAuthState()
+      if (!attempt.isCurrent() || identitySignal.aborted) {
+        return
+      }
+      failWith(e)
+    } finally {
+      attempt.finish()
+    }
+  }
+
+  const processGoogleCallback = async (callbackData: OAuthCallbackData): Promise<boolean> => {
+    const identitySignal = getIdentitySignal()
+    const attempt = operation.begin()
+    if (!attempt) {
+      return false
+    }
+    clearOAuthState()
+    dispatch({ type: 'START' })
+    try {
+      const profile = await completeGoogle(db, callbackData, identitySignal)
+      if (!attempt.isCurrent() || identitySignal.aborted) {
+        return false
+      }
+      return await finishGoogle(attempt, identitySignal, profile.name)
+    } catch (e: unknown) {
+      if (!attempt.isCurrent() || identitySignal.aborted) {
+        return false
+      }
+      failWith(e)
+      return false
+    } finally {
+      attempt.finish()
     }
   }
 
   const connect = async (provider: OAuthProvider) => {
+    if (provider === 'google') {
+      return connectGoogle()
+    }
     const identitySignal = getIdentitySignal()
     const attempt = operation.begin()
     if (!attempt) {
@@ -218,9 +348,7 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
       if (e instanceof Error && e.message === 'Redirecting for OAuth') {
         return
       }
-      const message = describeError(e)
-      dispatch({ type: 'ERROR', message })
-      onError?.(new Error(message, { cause: e }))
+      failWith(e)
     } finally {
       attempt.finish()
     }
@@ -231,6 +359,9 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
    * Returns true if successful, false otherwise.
    */
   const processCallback = async (callbackData: OAuthCallbackData): Promise<boolean> => {
+    if (isGoogleCallback(callbackData)) {
+      return processGoogleCallback(callbackData)
+    }
     const identitySignal = getIdentitySignal()
     const attempt = operation.begin()
     if (!attempt) {
@@ -243,7 +374,9 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
 
       // Unrelated or stale callbacks must not settle the current authorization,
       // including provider-denial callbacks that do not carry an authorization code.
-      if (!provider || !returnedState || storedState !== returnedState) {
+      // A pending `google` state is a Google MCP consent (claimed above) or a leftover from
+      // the old Google integration flow, which nothing completes any more.
+      if (!provider || provider === 'google' || !returnedState || storedState !== returnedState) {
         return false
       }
       if (oauthError) {
@@ -283,9 +416,7 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
         if (!attempt.isCurrent() || identitySignal.aborted) {
           return false
         }
-        const message = describeError(e)
-        dispatch({ type: 'ERROR', message })
-        onError?.(new Error(message, { cause: e }))
+        failWith(e)
         return false
       }
     } finally {

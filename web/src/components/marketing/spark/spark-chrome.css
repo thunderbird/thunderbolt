@@ -4,6 +4,47 @@
 
 @import '../../../styles/spark-palette.css';
 
+:root {
+  --spark-gutter: 48px;
+  --spark-shell-width: min(1120px, calc(100% - var(--spark-gutter) * 2));
+  --spark-header-height: 88px;
+}
+
+.spark-page {
+  --spark-page-glow: color-mix(in srgb, var(--spark-yellow) 16%, transparent);
+  --spark-page-shade: color-mix(in srgb, var(--spark-amber) 9%, transparent);
+  --spark-page-lighting:
+    radial-gradient(ellipse 80% 680px at 100% 100px, var(--spark-page-glow), transparent 75%),
+    radial-gradient(ellipse 70% 900px at 0% 1400px, var(--spark-page-shade), transparent 75%);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background-color: var(--spark-background);
+  background-image: var(--spark-page-lighting);
+  color: var(--spark-ink);
+  font-family: var(--tb-font-sans);
+  overflow: clip;
+}
+.spark-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/images/marketing/paper-grain.svg') repeat;
+  opacity: 0.3;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .spark-page {
+  --spark-page-glow: color-mix(in srgb, var(--spark-yellow) 8%, transparent);
+  --spark-page-shade: color-mix(in srgb, var(--spark-amber) 6%, transparent);
+}
+:root[data-theme='dark'] .spark-page::before {
+  mix-blend-mode: soft-light;
+  opacity: 0.2;
+}
 :where(.spark-header, .spark-footer) {
   color: var(--spark-ink);
   font-family: var(--tb-font-sans);
@@ -26,7 +67,7 @@
 }
 
 .spark-shell {
-  width: min(1120px, calc(100% - 96px));
+  width: var(--spark-shell-width);
   margin-inline: auto;
 }
 .spark-skip {
@@ -47,7 +88,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 24px;
-  height: 88px;
+  height: var(--spark-header-height);
 }
 .spark-header-actions {
   justify-self: end;
@@ -113,6 +154,9 @@
   left: 50%;
   transform: translateX(-50%);
   width: 264px;
+  max-height: calc(100dvh - var(--spark-header-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
   border: 1px solid var(--spark-border);
   border-radius: 18px;
@@ -136,8 +180,7 @@
   font-weight: 500;
 }
 /* Paired visibility rules keep each destination in exactly one navigation surface. */
-.spark-nav-pages
-  > :is([data-nav-page='Privacy'], [data-nav-page='Enterprise'], [data-nav-page='Docs']) {
+.spark-nav-pages > :is([data-nav-page='Privacy'], [data-nav-page='Enterprise'], [data-nav-page='Docs']) {
   display: none;
 }
 .spark-nav-pages > a > span {
@@ -209,6 +252,7 @@
   color: #292722;
 }
 .spark-footer {
+  margin-top: auto;
   padding-block: 48px 30px;
 }
 .spark-footer-top {
@@ -238,11 +282,11 @@
 }
 
 @media (max-width: 900px) {
-  .spark-shell {
-    width: calc(100% - 64px);
+  :root {
+    --spark-gutter: 32px;
+    --spark-header-height: 84px;
   }
   .spark-header {
-    height: 84px;
     gap: 20px;
   }
   .spark-main-nav {
@@ -254,8 +298,8 @@
   }
 }
 @media (max-width: 760px) {
-  .spark-shell {
-    width: calc(100% - 48px);
+  :root {
+    --spark-gutter: 24px;
   }
   .spark-header {
     grid-template-columns: 1fr auto auto;
@@ -300,8 +344,8 @@
   }
 }
 @media (max-width: 380px) {
-  .spark-shell {
-    width: calc(100% - 40px);
+  :root {
+    --spark-gutter: 20px;
   }
   .spark-header {
     gap: 12px;

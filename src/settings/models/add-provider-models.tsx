@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,13 +12,53 @@ import { Combobox } from '@/components/ui/combobox'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getProviderDefinition } from '@/providers/registry'
+import { providerCatalog, type ConnectionProviderId } from '@/providers/catalog'
 import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
-import { ProviderModelOption } from './provider-model-option'
-import type { useAddProviderModels } from './use-add-provider-models'
+import type { AvailableModel } from './model-catalog'
+import { getModelDisplayName } from './model-display-name'
+
+/** What the view reads. The member's `useAddProviderModels` returns it, and so does the admin's org hook. */
+export type AddProviderModelsState = {
+  connections: { id: string; name: string; provider: ConnectionProviderId }[]
+  connectionId: string
+  connection: { provider: ConnectionProviderId; connected: boolean } | undefined
+  isLoading: boolean
+  canLoad: boolean
+  manual: boolean
+  search: string
+  manualId: string
+  selected: string[]
+  visibleModels: AvailableModel[]
+  existingIds: Set<string>
+  modelsWithoutTools: string[]
+  isLoadingCatalog: boolean
+  catalogError: string | null
+  submitError: string | null
+  isPending: boolean
+  canSubmit: boolean
+  changeConnection: (id: string) => void
+  toggleModel: (id: string) => void
+  setSearch: (value: string) => void
+  setManual: (value: boolean) => void
+  setManualId: (value: string) => void
+  refresh: () => void
+  submit: () => void
+  onCancel: () => void
+}
+
+type AddProviderModelsProps = AddProviderModelsState & {
+  /** Where "Manage connections" goes. */
+  manageConnectionsTo?: string
+  /** Fields for the models picked, shown under the picker, e.g. the admin's visibility and prices. */
+  extra?: ReactNode
+}
 
 /** Connection-first, searchable model selection without copying provider credentials. */
-export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>) => {
+export const AddProviderModels = ({
+  manageConnectionsTo = '/settings/connections',
+  extra,
+  ...state
+}: AddProviderModelsProps) => {
   const { t } = useLingui()
   return (
     <form
@@ -35,7 +77,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
           items={state.connections.map((connection) => ({
             id: connection.id,
             label: connection.name,
-            filterValue: getProviderDefinition(connection.provider).name,
+            filterValue: providerCatalog[connection.provider].name,
             icon: <ProviderConnectionIcon provider={connection.provider} />,
           }))}
           value={state.connectionId}
@@ -47,7 +89,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
           disabled={state.isPending}
         />
         <Link
-          to="/settings/connections"
+          to={manageConnectionsTo}
           onClick={state.onCancel}
           className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
@@ -67,57 +109,59 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
         <>
           {!state.manual && (
             <>
-              <div className="flex shrink-0 items-center gap-2">
-                <Input
-                  value={state.search}
-                  onChange={(event) => state.setSearch(event.target.value)}
-                  placeholder={t`Search models…`}
-                  aria-label={t`Search models`}
-                  disabled={state.isPending}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground"
-                  onClick={state.refresh}
-                  disabled={state.isLoadingCatalog || state.isPending}
-                  aria-label={t`Refresh models`}
-                >
-                  <RefreshCw className="size-4" />
-                </Button>
+              <div className="flex shrink-0 flex-col gap-2">
+                <Label htmlFor="add-provider-models">
+                  <Trans>Models</Trans>
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Combobox
+                    id="add-provider-models"
+                    className="min-w-0 flex-1"
+                    items={state.visibleModels.map((model) => ({
+                      id: model.id,
+                      label: getModelDisplayName(model),
+                      description: state.existingIds.has(model.id) ? t`Added: ${model.id}` : model.id,
+                      disabled: state.existingIds.has(model.id),
+                    }))}
+                    values={[...state.selected, ...state.existingIds]}
+                    onToggleItem={state.toggleModel}
+                    displayValue={
+                      state.selected.length > 0
+                        ? plural(state.selected.length, { one: '# model selected', other: '# models selected' })
+                        : undefined
+                    }
+                    placeholder={t`Choose models`}
+                    searchPlaceholder={t`Search models…`}
+                    searchValue={state.search}
+                    onSearchChange={state.setSearch}
+                    emptyMessage={t`No models found.`}
+                    loading={state.isLoadingCatalog}
+                    disabled={state.isPending || state.isLoadingCatalog || !!state.catalogError}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    onClick={state.refresh}
+                    disabled={state.isLoadingCatalog || state.isPending}
+                    aria-label={t`Refresh models`}
+                  >
+                    <RefreshCw className="size-4" />
+                  </Button>
+                </div>
               </div>
               {state.isLoadingCatalog ? (
-                <div role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />
                   <Trans>Loading models…</Trans>
                 </div>
-              ) : state.catalogError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {state.catalogError}
-                </p>
               ) : (
-                <div
-                  role="group"
-                  aria-label={t`Models`}
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border p-2"
-                >
-                  {state.visibleModels.length === 0 && (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      <Trans>No models found.</Trans>
-                    </p>
-                  )}
-                  {state.visibleModels.map((model) => (
-                    <ProviderModelOption
-                      key={model.id}
-                      model={model}
-                      selected={state.selected.includes(model.id)}
-                      added={state.existingIds.has(model.id)}
-                      disabled={state.isPending}
-                      onToggle={state.toggleModel}
-                    />
-                  ))}
-                </div>
+                state.catalogError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {state.catalogError}
+                  </p>
+                )
               )}
             </>
           )}
@@ -155,6 +199,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
           )}
         </>
       )}
+      {state.canLoad && extra}
       {state.submitError && (
         <p role="alert" className="text-sm text-destructive">
           {state.submitError}

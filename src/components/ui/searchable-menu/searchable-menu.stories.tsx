@@ -257,14 +257,14 @@ const itemsWithDisabledReasons: SearchableMenuItem<DisabledItemData>[] = [
     description: 'End-to-end encrypted',
     icon: <GradientLock className="size-4" />,
     disabled: true,
-    data: { disabledReason: 'This model is only available in encrypted chats' },
+    data: { disabledReason: 'API key not configured' },
   },
   {
     id: 'standard',
     label: 'Standard Model',
     description: 'Fast responses',
     disabled: true,
-    data: { disabledReason: 'Standard models cannot be used in encrypted chats' },
+    data: { disabledReason: 'Provider disconnected' },
   },
 ]
 

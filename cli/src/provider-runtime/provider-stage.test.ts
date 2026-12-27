@@ -59,7 +59,6 @@ describe('prepareProviderBinding', () => {
         piModel: { provider: 'byok-work', id: 'model' } as Model<Api>,
         install: () => {},
         attach: () => () => {},
-        observePromptError: async () => {},
         dispose: async () => {
           disposals += 1
           disposed.resolve()

@@ -12,13 +12,12 @@ import { afterAll } from 'bun:test'
 import { closeSharedIsolatedTestDb, testDbManager } from './db'
 import { testSecretsEncryptionKey } from './settings'
 
-// Tests use PGlite (in-memory). The dev-env PR flipped the default driver from
-// pglite to postgres; preload the test driver explicitly so db/client.ts doesn't
-// throw at module load when DATABASE_URL is not set (e.g. swagger.test.ts and
-// other tests that transitively import createApp from @/index).
-// db/client.ts itself now guards against `DATABASE_URL=postgresql://...` when
-// DRIVER=pglite (falls back to in-memory), so no need to `delete` it here.
-process.env.DATABASE_DRIVER = 'pglite'
+// Tests run on the PGlite databases in ./db, never on the client in db/client.ts, which importing createApp builds.
+// A Postgres client connects on its first query, so this one costs nothing and a test that queries it fails. With
+// PGlite it would start an empty database inside whichever test runs first, for seconds of its time limit. The
+// address also keeps a developer's own DATABASE_URL out of reach.
+process.env.DATABASE_DRIVER = 'postgres'
+process.env.DATABASE_URL = 'postgresql://unused@127.0.0.1:1/unused'
 
 // Disable rate limiting in tests: RateLimiterDrizzle uses its own internal
 // queries that bypass PGlite transaction isolation, which breaks test cleanup
@@ -65,7 +64,5 @@ afterAll(async () => {
     testDbManager.close(),
     // Release the shared isolated instance used by suites that need their own connection.
     closeSharedIsolatedTestDb(),
-    // Also close the db/client singleton if it was lazily loaded (e.g. swagger.test.ts)
-    import('@/db/client').then(({ closeDb }) => closeDb()),
   ]).catch(() => {})
 })

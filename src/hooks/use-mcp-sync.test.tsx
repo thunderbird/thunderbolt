@@ -134,7 +134,7 @@ describe('useMcpSync while a connect is pending', () => {
     cleanup()
   })
 
-  it('removes an org server dropped while an earlier reconcile was still adding it', async () => {
+  it('removes an org server at once while an earlier reconcile waits on another connect', async () => {
     const gate = Promise.withResolvers<void>()
     const slowClient = mock(async (id: string): Promise<MCPClient> => {
       if (id === 'mine') {
@@ -154,19 +154,17 @@ describe('useMcpSync while a connect is pending', () => {
     })
     await getDb().insert(orgMcpServersTable).values(orgRow)
     const { triggerChange } = renderWithReactivity(<Probe />, { tables, wrapper: SlowWrapper })
-    // The first reconcile is held in the member server's connect, before it reaches the org one.
-    await waitForElement(() => screen.queryByText('mine:member'))
-    await waitForElement(() => (slowClient.mock.calls.length === 1 ? document.body : null))
+    // Both servers are added at once, then the member server's connect holds the first reconcile open.
+    await waitForElement(() => screen.queryByText('org-1:org:true'))
 
     await getDb().delete(orgMcpServersTable)
     triggerChange(['org_mcp_servers'])
-    await waitForElement(() => null, 200)
-    expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
-    gate.resolve()
-
-    // The first run, resumed, added the org server: the second must take it away again.
-    await waitForElement(() => (slowClient.mock.calls.some(([id]) => id === 'org-1') ? document.body : null))
     await waitForElement(() => (screen.queryByText('org-1:org:true') ? null : document.body))
+    expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
+
+    // The first run resumes with a list that still names the org server, and must not bring it back.
+    gate.resolve()
+    await waitForElement(() => null, 50)
     expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
     expect(screen.getByText('mine:member')).toBeInTheDocument()
   })

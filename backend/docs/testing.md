@@ -23,13 +23,13 @@ PGlite initializes in preload, so these suites run in tens of milliseconds per t
 
 Preloaded via `bunfig.toml` before any tests run. It:
 
-- Pins three environment variables before anything imports `@/config/settings` or `@/db/client`:
-  - `DATABASE_DRIVER=pglite`, so `db/client.ts` doesn't throw at module load when `DATABASE_URL` is unset (any test that transitively imports `createApp` hits this).
+- Pins these environment variables, among others, before anything imports `@/config/settings` or `@/db/client`:
+  - `DATABASE_DRIVER=postgres` and a `DATABASE_URL` where nothing listens. Importing `createApp` builds the client in `db/client.ts`, which no test uses. A Postgres client connects on its first query, so this one costs nothing, and a test that queries it by mistake fails instead of reaching a developer's database.
   - `RATE_LIMIT_ENABLED=false`, because `RateLimiterDrizzle` issues its own queries that bypass PGlite transaction isolation and break rollback cleanup. Every limiter factory returns a bare `new Elysia()` when disabled (`src/middleware/rate-limit.ts`), so nothing built through `createApp` throttles except the integration OAuth routes, which `index.ts` forces on. A test that requests those through `createApp` needs `getSharedIsolatedTestDb()`. The limiters are tested directly in `src/middleware/rate-limit.test.ts`, which passes `{ enabled: true }` and uses the same isolated database.
   - `BETTER_AUTH_SECRET` to a fixed value, so `signTestToken()` produces signatures the real auth stack accepts.
 - Initializes PGlite and runs migrations (the slow part).
 - Mocks `globalThis.fetch` to throw if tests call it without DI. The original is stashed on `globalThis.__originalFetch` for tests that opt in.
-- Registers a global `afterAll` closing the shared PGlite instance, the shared isolated instance, and the lazily-loaded `db/client` singleton. PGlite 0.4.x leaves WASM worker threads open without an explicit `close()`, crashing Bun with exit code 99 under `--rerun-each`.
+- Registers a global `afterAll` closing the shared PGlite instance and the shared isolated instance. PGlite 0.4.x leaves WASM worker threads open without an explicit `close()`, crashing Bun with exit code 99 under `--rerun-each`.
 
 ### 2. Choosing a database harness (`src/test-utils/db.ts`)
 
@@ -39,7 +39,7 @@ Preloaded via `bunfig.toml` before any tests run. It:
 | `getSharedIsolatedTestDb()` | One shared isolated PGlite (own connection, committed rows) | Suites that cannot use the singleton: real `.listen()` servers, transactions that set an isolation level. | None; global `afterAll` owns it                                     |
 | `createIsolatedTestDb()`    | A brand-new PGlite with its own WASM runtime                | Only when a suite genuinely needs its own instance.                                                       | `await close()` in `afterAll`, or Bun exits 99 under `--rerun-each` |
 
-`createTestDb()` returns `client`, `db`, and a `cleanup()` that rolls the transaction back; the isolated helpers return an `IsolatedTestDb` (`client`, `db`, `close()`).
+`createTestDb()` returns `client`, `db`, and a `cleanup()` that rolls the transaction back; the isolated helpers return an `IsolatedTestDb` (`client`, `db`, `close()`). An isolated database starts from a copy of the one the preload migrated, which is several times faster than running the migrations again.
 
 The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file through one WASM mutex, so a real `.listen()` server's read can block behind another test's open transaction. A `db.transaction()` call inside a test runs as a savepoint of the test's transaction, one call at a time, so its rows still roll back (`nestTransactions` in `db.ts`). Without that, its `COMMIT` would end the test's transaction. A transaction that sets an isolation level or access mode, like the usage report's, cannot run on the singleton. `getSharedIsolatedTestDb()` is shared rather than per-suite because a `new PGlite()` per `describe`, times the `--rerun-each` passes, accumulated WASM workers on CI until `new PGlite()` hung. Its rows commit, so **callers must use unique rows or clear the tables they own between tests**.
 

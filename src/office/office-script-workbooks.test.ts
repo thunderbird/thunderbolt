@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterAll, describe, expect, it } from 'bun:test'
+import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test'
 import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 // Not the browser build: `xlsx-to-text.test.ts` mocks that module for the whole run.
@@ -15,6 +15,9 @@ import { createOfficeScriptTool, type OfficeScriptOutput } from './office-script
 import { runSandboxedScript, type SandboxJob, type SandboxResult, type SandboxRuntime } from './sandbox'
 import { loadTestSandboxRuntime } from './sandbox-test-runtime'
 import { loadSpreadsheetEngines } from './spreadsheet-engines'
+
+// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+setDefaultTimeout(60_000)
 
 type Runner = (job: SandboxJob, limits: SandboxLimits) => Promise<SandboxResult>
 

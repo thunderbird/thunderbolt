@@ -109,7 +109,7 @@ license-check).
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
-  5-second timeout.
+  5-second timeout. A test that needs longer on a slow machine sets its own limit, which CI then applies too.
 
 ### Why the WebSocket suite is excluded
 

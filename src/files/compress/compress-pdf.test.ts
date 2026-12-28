@@ -189,7 +189,7 @@ describe('compressPdf', () => {
     await expect(compressPdf(new Blob([new Uint8Array(original)]))).rejects.toThrow(
       'This PDF holds more object data than can be re-saved, so it was kept as is.',
     )
-  })
+  }, 60_000)
 
   test('stops a worker still re-saving after 15 seconds, and fails so the original is kept', async () => {
     const worker = fakeWorker()

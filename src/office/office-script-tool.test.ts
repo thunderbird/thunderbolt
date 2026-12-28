@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterAll, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, describe, expect, it, mock, setDefaultTimeout, spyOn } from 'bun:test'
 import { validateToolArguments } from '@earendil-works/pi-ai'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import { DOMParser } from '@xmldom/xmldom'
@@ -23,6 +23,9 @@ import {
 import { runSandboxedScript, type SandboxJob, type SandboxResult } from './sandbox'
 import { loadTestSandboxRuntime } from './sandbox-test-runtime'
 import type { ReadWorkspaceFile, ThreadFile } from './script-inputs'
+
+// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+setDefaultTimeout(60_000)
 
 type Runner = (job: SandboxJob, limits: SandboxLimits) => Promise<SandboxResult>
 

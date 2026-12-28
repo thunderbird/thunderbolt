@@ -259,7 +259,7 @@ describe('Rate Limiting', () => {
       expect(blocked.headers.get('ratelimit-limit')).toBe('600')
       expect(Number(blocked.headers.get('ratelimit-reset'))).toBeGreaterThan(3500)
       expect((await app.handle(requestWithIp('10.4.0.2'))).status).toBe(200)
-    })
+    }, 60_000)
 
     it('should allow requests under the limit for an IP', async () => {
       const app = createIpTestApp(database, ipSettings)

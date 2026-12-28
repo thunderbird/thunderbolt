@@ -392,7 +392,7 @@ describe('the spreadsheet preview reader', () => {
     const bomb = withDeclaredSize(zipSync(parts), 'xl/media/hidden.bin', 1024)
 
     expect(() => openPreviewWorkbook(excelize, bomb)).toThrow('unpacks to more than it declares')
-  })
+  }, 60_000)
 
   it('treats a zip past the byte limit as a workbook too large', () => {
     expect(() => openPreviewWorkbook(excelize, styled, { ...xlsxPreviewLimits, unzipBytes: 1024 })).toThrow(

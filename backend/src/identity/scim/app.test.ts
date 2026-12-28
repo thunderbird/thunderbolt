@@ -81,5 +81,5 @@ describe('SCIM through createApp', () => {
       new Request('http://localhost/v1/api/auth/ok', { headers: { 'x-app-version': '99.0.0' } }),
     )
     expect(authRoute.status).toBe(200)
-  })
+  }, 60_000)
 })

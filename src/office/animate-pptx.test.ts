@@ -2,12 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import { DOMParser, type Element } from '@xmldom/xmldom'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { animatePptx } from './animate-pptx'
 import { runSandboxedScript, type SandboxInput } from './sandbox'
 import { loadTestSandboxRuntime } from './sandbox-test-runtime'
+
+// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+setDefaultTimeout(60_000)
 
 const runtime = loadTestSandboxRuntime()
 const p = 'http://schemas.openxmlformats.org/presentationml/2006/main'

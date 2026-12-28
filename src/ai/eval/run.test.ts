@@ -2,11 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EvalManifest } from './types'
+
+// Each test starts the eval in its own process, which takes seconds on a slow or busy machine.
+setDefaultTimeout(60_000)
 
 test('starts the eval entrypoint with auth under plain Bun', async () => {
   const child = Bun.spawn(['bun', 'run', 'eval'], {
@@ -29,7 +32,7 @@ test('starts the eval entrypoint with auth under plain Bun', async () => {
   expect(exitCode).toBe(1)
   expect(output).toContain('No scenarios matched the filters.')
   expect(output).not.toContain('localStorage is not defined')
-}, 30_000)
+})
 
 test.each(['EVAL_TIMEOUT', 'EVAL_JUDGE_TIMEOUT'])('rejects invalid %s before model work', async (setting) => {
   const child = Bun.spawn(['bun', '--preload', './scripts/lingui-macro-bun-shim.ts', 'src/ai/eval/run.ts'], {

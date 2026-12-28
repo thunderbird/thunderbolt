@@ -95,7 +95,8 @@ describe('formatMiniAppContext', () => {
   })
 
   /** `postMessage` clones with structured clone, which carries cycles that
-   *  `JSON.stringify` throws on — so the app really can hand us one. */
+   *  `JSON.stringify` throws on — so the app really can hand us one.
+   *  JavaScriptCore needs seconds to notice a cycle when it indents. */
   it('reports an unserialisable payload instead of throwing', () => {
     const cyclic: Record<string, unknown> = { name: 'loop' }
     cyclic.self = cyclic
@@ -104,5 +105,5 @@ describe('formatMiniAppContext', () => {
 
     expect(output).toContain('could not be serialised')
     expect(output).toContain('Still readable.')
-  })
+  }, 60_000)
 })

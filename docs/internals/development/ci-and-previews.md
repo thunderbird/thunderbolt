@@ -67,6 +67,10 @@ on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`
 or `ci.yml` changed.
 
+In `typescript`, the type check and the lint are background steps beside the tests, so an error in either no longer
+stops the job early. The performance harness is one too, but it starts after `test:ci`. The last step waits for all
+three and fails the job if one failed.
+
 `license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
 header in `admin/`.
 

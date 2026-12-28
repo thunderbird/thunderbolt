@@ -20,6 +20,18 @@ on:
       - '!src-tauri/**/*.rs'
       - '!src-tauri/**/Cargo.*'
       - '!.github/**'
+      # Nothing E2E builds or runs imports these. The wasm built from crates/ is committed in src/acp/iroh/pkg.
+      - '!cli/**'
+      - '!crates/**'
+      - '!.agents/**'
+      - '!.claude/**'
+      - '!scripts/thunderbot/**'
+      - '!scripts/delta/**'
+      - '!**/*.stories.tsx'
+      - '!**/*.test.ts'
+      - '!**/*.test.tsx'
+      # Except here: the E2E build scans every .ts file under e2e/ for app modules to bundle.
+      - 'e2e/**/*.test.ts'
       - '.github/workflows/e2e.yml'
 
 concurrency:
@@ -206,8 +218,9 @@ jobs:
 
   e2e-report:
     # Both suites, or a red E2EE run produces no human-readable output at all:
-    # its blobs were uploaded but never merged here.
-    if: always() && (needs.e2e.result != 'skipped' || needs['powersync-e2ee'].result != 'skipped')
+    # its blobs were uploaded but never merged here. A green pull request skips the job, for
+    # one runner less. A shard that times out is 'cancelled', not 'failure', hence != 'success'.
+    if: ${{ !cancelled() && (needs.e2e.result != 'skipped' || needs['powersync-e2ee'].result != 'skipped') && (github.event_name == 'push' || needs.e2e.result != 'success' || needs['powersync-e2ee'].result != 'success') }}
     needs: [e2e, powersync-e2ee]
     runs-on: ubuntu-latest
     timeout-minutes: 10

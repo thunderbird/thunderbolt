@@ -3,10 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { evaluate, loadWorkflow } from './workflow-file'
+import { evaluate, loadWorkflow, matchesPaths } from './workflow-file'
 
-const { jobs } = loadWorkflow<{
-  jobs: { notify: { needs: string[]; if: string; with: { conclusion: string } } }
+const { on, jobs } = loadWorkflow<{
+  on: { pull_request: { paths: string[] } }
+  jobs: { 'e2e-report': { if: string }; notify: { needs: string[]; if: string; with: { conclusion: string } } }
 }>('e2e.yml')
 
 type Results = { e2e?: string; e2ee?: string; report?: string; cancelled?: boolean }
@@ -19,6 +20,26 @@ const contextFor = (event: typeof push, { e2e = 'success', e2ee = 'success', can
   'needs.e2e.result': e2e,
   'needs.powersync-e2ee.result': e2ee,
   'cancelled()': cancelled,
+})
+
+describe('E2E report', () => {
+  const reports = (event: typeof push, results: Results) => evaluate(jobs['e2e-report'].if, contextFor(event, results))
+
+  it('is built on every push', () => {
+    expect(reports(push, {})).toBe(true)
+    expect(reports(push, { e2e: 'failure' })).toBe(true)
+  })
+
+  it('is built on a pull request only when a suite failed or timed out', () => {
+    expect(reports(pullRequest, {})).toBe(false)
+    expect(reports(pullRequest, { e2e: 'failure' })).toBe(true)
+    expect(reports(pullRequest, { e2ee: 'cancelled' })).toBe(true)
+  })
+
+  it('is not built when no suite ran or the run was cancelled', () => {
+    expect(reports(pullRequest, { e2e: 'skipped', e2ee: 'skipped' })).toBe(false)
+    expect(reports(push, { e2e: 'cancelled', cancelled: true })).toBe(false)
+  })
 })
 
 describe('E2E alert', () => {
@@ -48,5 +69,27 @@ describe('E2E alert', () => {
   it('stays quiet when the run was cancelled or is not on main', () => {
     expect(alert(push, { e2e: 'cancelled', cancelled: true })).toBeNull()
     expect(alert(pullRequest, { e2e: 'failure' })).toBeNull()
+  })
+})
+
+describe('E2E path gate', () => {
+  it.each([
+    ['src/app.tsx', true],
+    ['shared/i18n/locales.ts', true],
+    ['e2e/consumer.spec.ts', true],
+    // scripts/e2e-source-modules.ts reads every .ts file in e2e/, unit tests included.
+    ['e2e/helpers.test.ts', true],
+    ['.github/workflows/e2e.yml', true],
+    ['.github/workflows/ci.yml', false],
+    ['src/chats/chat-list.test.tsx', false],
+    ['backend/src/auth/otp.test.ts', false],
+    ['src/components/ui/button.stories.tsx', false],
+    ['cli/src/main.ts', false],
+    ['crates/thunderbolt-acp-client/src/lib.rs', false],
+    ['.agents/skills/thunder-push/SKILL.md', false],
+    ['scripts/thunderbot/select.ts', false],
+    ['scripts/delta/run.ts', false],
+  ])('a pull request that changes only %s runs E2E: %p', (file, runs) => {
+    expect(matchesPaths(on.pull_request.paths, file)).toBe(runs)
   })
 })

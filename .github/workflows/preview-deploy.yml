@@ -1,14 +1,14 @@
 name: Preview Deploy
 
 # Creates an ephemeral preview stack on AWS Fargate for each pull request that
-# changes what the preview images or stack are built from. Six Cloudflare
+# changes what the preview images or stack are built from. Five Cloudflare
 # subdomains are created per PR, mirroring prod's subdomain structure:
 #   thunderbolt-pr-{N}.preview.thunderbolt.io  → marketing
 #   app-pr-{N}.preview.thunderbolt.io           → app frontend
 #   api-pr-{N}.preview.thunderbolt.io           → backend API
-#   auth-pr-{N}.preview.thunderbolt.io          → keycloak OIDC
 #   powersync-pr-{N}.preview.thunderbolt.io     → powersync
 #   admin-pr-{N}.preview.thunderbolt.io         → admin server (public on previews only)
+# Keycloak is shared by all previews, at auth.shared.preview.thunderbolt.io.
 #
 # Same-repo PRs deploy on `pull_request`: only collaborators with write access
 # can push a branch here, and they are trusted with the preview credentials.
@@ -260,7 +260,7 @@ jobs:
             | Marketing / blog / docs | https://thunderbolt-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
             | App | https://app-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
             | API | https://api-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
-            | Keycloak | https://auth-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
+            | Keycloak (shared) | https://auth.shared.preview.thunderbolt.io |
             | PowerSync | https://powersync-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
             | Admin API | https://admin-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io |
 

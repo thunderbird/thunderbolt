@@ -7,7 +7,7 @@
 | `ci.yml`                  | PR (any base branch) + push to `main`                              | Red check                | See the job table below         |
 | `e2e.yml`                 | PR (path-gated) + push to `main`                                   | Red check                | `bun run e2e`                   |
 | `security.yml`            | PR + push to `main`                                                | Red check                | n/a                             |
-| `codeql.yml`              | PR + push to `main` (Swift only when Swift files change) + weekly  | Code scanning alerts     | n/a                             |
+| `codeql.yml`              | PR + push to `main` (all but JS/TS path-gated) + weekly            | Code scanning alerts     | n/a                             |
 | `lint-pr-title.yml`       | PR opened / edited / synchronized                                  | Red check                | n/a                             |
 | `pr-metrics.yml`          | PR                                                                 | Advisory comment         | `bun run build && bun run size` |
 | `thunder-deep-review.yml` | PR, same-repo, non-draft, non-Dependabot                           | Advisory comment         | n/a                             |
@@ -30,13 +30,16 @@ Also part of the same machinery:
 | `evals.yml`, `test-build.yml` | Manual only                                                       |
 
 `codeql.yml` is CodeQL's advanced setup, so the repository's CodeQL setting must stay on Advanced
-(default setup and this workflow cannot both upload). It scans Actions, JavaScript/TypeScript, Python
-and Rust on every PR and push to `main`. Swift needs a macOS runner for about 18 minutes, so it runs
-only when a Swift file or the passkey plugin's Swift packages change, and on the Monday schedule.
+(default setup and this workflow cannot both upload). It scans JavaScript/TypeScript on every PR and
+push to `main`. Actions, Python, Rust and Swift each run only when their files change (the filters in
+the `changes` job), and the Monday schedule scans all five. So the CodeQL check on a PR usually warns
+that configurations such as `/language:rust` were "not found": those languages had nothing to scan. A new
+alert in a scanned one still fails the check when it is as severe as the repository's setting asks.
 
 `image-scan.yml` runs Trivy over the six published `:latest` images and reports HIGH and CRITICAL
-findings that have a fix to code scanning, one category per image. Findings never fail the job. It covers
-what Dependabot's security alerts can't see: the packages inside container images.
+findings that have a fix to code scanning, one category per image and architecture. One job scans them all.
+Findings never fail it. A scan that cannot run does, after the other reports are uploaded, and its error names
+the image. It covers what Dependabot's security alerts can't see: the packages inside container images.
 
 Release workflows: [RELEASE.md](../../../RELEASE.md).
 
@@ -61,6 +64,8 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
+Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`
+or `ci.yml` changed.
 
 `license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
 header in `admin/`.

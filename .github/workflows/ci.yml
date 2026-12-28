@@ -733,7 +733,8 @@ jobs:
       # tests run a snapshot test that way; without it they skip that test.
       - name: Create the user the QA tests run snapshot tests as
         run: |
-          sudo useradd --create-home "$QA_TEST_USER"
+          # An empty skeleton: the hosted image keeps Rust, Node and .NET tools in /etc/skel, about 30s to copy.
+          sudo useradd --create-home "$QA_TEST_USER" --skel "$(mktemp -d)"
           # Lets that user reach bun without listing this user's home.
           sudo chmod o+x "$HOME"
 

@@ -63,7 +63,8 @@ state=${RUNNER_TEMP:-/tmp}/qa-stack
 backend_keys=/home/${QA_BACKEND_USER:-}/keys.env
 if [ "$1" = start ]; then
   if [ -n "${QA_BACKEND_USER:-}" ]; then
-    sudo useradd --create-home "$QA_BACKEND_USER"
+    # An empty skeleton: the hosted image keeps Rust, Node and .NET tools in /etc/skel, about 30s to copy.
+    sudo useradd --create-home "$QA_BACKEND_USER" --skel "$(mktemp -d)"
     # Lets that user reach bun and the checkout without listing this user's home.
     sudo chmod o+x "$HOME"
     if [ "${QA_REAL_PROVIDERS:-}" = true ]; then

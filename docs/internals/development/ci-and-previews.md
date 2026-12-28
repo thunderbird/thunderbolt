@@ -117,6 +117,9 @@ latest release when neither is set; the root `package.json` sets neither. A Rend
 `BUN_VERSION` reads a `.bun-version` file at the repo root, then falls back to Render's default
 Bun for the date it was created.
 
+Most jobs run a plain `bun install --frozen-lockfile` with no dependency cache: the root install takes
+about 8 s on Linux, and restoring its 584 MB cache took about 18 s. Measure both before adding one back.
+
 ## Gates that surprise people
 
 **Stale wasm artifact.** The iroh ACP client ships prebuilt at `src/acp/iroh/pkg` so the

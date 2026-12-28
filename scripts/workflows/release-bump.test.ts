@@ -23,15 +23,13 @@ describe.each(['ci.yml', 'demo-videos.yml', 'e2e.yml', 'security.yml'])('%s', (f
   const { concurrency, jobs } = loadWorkflow<Workflow>(file)
 
   /** The jobs that start by themselves; one with `needs` is skipped along with what it needs. */
-  const started = (context: ExpressionContext) =>
-    Object.entries(jobs)
-      .filter(([, job]) => !job.needs && evaluate(job.if ?? 'true', context))
-      .map(([name]) => name)
+  const first = Object.keys(jobs).filter((name) => !jobs[name].needs)
+  const started = (context: ExpressionContext) => first.filter((name) => evaluate(jobs[name].if ?? 'true', context))
   const group = (context: ExpressionContext) => interpolate(concurrency.group, context)
 
-  it('checks what people push and open, but not drafts', () => {
-    expect(started(push)).not.toEqual([])
-    expect(started(pullRequest)).not.toEqual([])
+  it('starts every job for what people push and open, but not for drafts', () => {
+    expect(started(push)).toEqual(first)
+    expect(started(pullRequest)).toEqual(first.filter((name) => name !== 'main-metrics'))
     expect(started({ ...pullRequest, 'github.event.pull_request.draft': true })).toEqual([])
   })
 

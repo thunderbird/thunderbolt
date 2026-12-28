@@ -87,7 +87,7 @@ license-check).
 - On pull requests the frontend, Docker, Office and backend suites run once, then
   `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
-  was most of the critical path. Push to `main` still runs every suite 5x. The backend does it as five parallel
+  was most of the critical path. Push to `main` still runs every suite 5x, unless it is a release's version bump. The backend does it as five parallel
   `backend-tests` runs, each a randomized pass over the whole suite on its own runner.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
@@ -199,7 +199,7 @@ to force a preview. When a PR has no Preview Deploy run and nothing is serving a
 
 **e2e is path-gated on PRs.** `e2e.yml` skips pull requests that only touch `docs/`, `web/`,
 Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, or `.github/` other than
-`e2e.yml` itself. Push to `main` is not gated, so a wrongly excluded path still reds there.
+`e2e.yml` itself. Push to `main` is not gated by path, so a wrongly excluded path still reds there.
 
 **e2e sharding.** Three Playwright shards each upload a blob report (Playwright splits by test
 count, and two shards left the first one carrying most of the slow `consumer` specs); `e2e-report` merges

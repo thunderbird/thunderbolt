@@ -274,7 +274,7 @@ jobs:
 
   # Main-only: the production build with source maps for PostHog, and the coverage and bundle-size
   # baseline that pr-metrics.yml compares pull requests against. A job of its own, in parallel with
-  # typescript, because the coverage run includes the Office suites and takes several minutes.
+  # typescript, because the coverage run takes a few minutes.
   # It does not wait for typescript on purpose: a red commit's source maps and bundle size are still
   # right, and a test timeout no longer leaves the commit without a baseline.
   main-metrics:
@@ -331,18 +331,17 @@ jobs:
 
       - name: Compute and save metrics baseline
         run: |
-          bun test --cwd=src --timeout 3600000 --coverage 2>&1 | tee /tmp/coverage.txt || true
-          COVERAGE=$(grep -E "All files" /tmp/coverage.txt | grep -oE '[0-9]+\.[0-9]+' | head -1)
+          COVERAGE=$(bash scripts/workflows/coverage-total.sh)
           bunx size-limit --json > /tmp/size-limit.json 2>/dev/null || true
           BUNDLE=$(jq -r '.[0].size // 0' /tmp/size-limit.json 2>/dev/null || echo 0)
           mkdir -p .metrics-baseline
-          printf '{"bundleSize":%s,"coverage":"%s"}\n' "${BUNDLE:-0}" "${COVERAGE:-N/A}" > .metrics-baseline/metrics.json
+          printf '{"bundleSize":%s,"coverage":"%s"}\n' "${BUNDLE:-0}" "$COVERAGE" > .metrics-baseline/metrics.json
 
       - name: Cache metrics baseline
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .metrics-baseline
-          key: pr-metrics-main-${{ github.sha }}
+          key: pr-metrics-v2-main-${{ github.sha }}
 
   # The Office script suites run real WebAssembly (QuickJS, Excelize, IronCalc) and take about
   # two thirds of the frontend tests' time, so they run here, in parallel with the

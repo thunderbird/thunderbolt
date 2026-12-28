@@ -77,12 +77,7 @@ jobs:
       # --- Test coverage ---
       - name: Run tests with coverage
         id: coverage
-        run: |
-          # No per-test timeout in CI (large value ≈ disabled — bun `--timeout 0` hangs async tests):
-          # the job-level 20min cap is the real ceiling. Local `test` keeps the 5s timeout.
-          bun test --cwd=src --timeout 3600000 --coverage 2>&1 | tee /tmp/coverage.txt || true
-          TOTAL=$(grep -E "All files" /tmp/coverage.txt | grep -oE '[0-9]+\.[0-9]+' | head -1)
-          echo "total=${TOTAL:-N/A}" >> $GITHUB_OUTPUT
+        run: echo "total=$(bash scripts/workflows/coverage-total.sh)" >> "$GITHUB_OUTPUT"
         continue-on-error: true
 
       # --- Restore main baseline for deltas ---
@@ -90,8 +85,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .metrics-baseline
-          key: pr-metrics-main-${{ github.event.pull_request.base.sha }}
-          restore-keys: pr-metrics-main-
+          key: pr-metrics-v2-main-${{ github.event.pull_request.base.sha }}
+          restore-keys: pr-metrics-v2-main-
 
       # --- Post or update the metrics comment ---
       - name: Post metrics comment

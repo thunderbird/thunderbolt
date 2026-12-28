@@ -218,10 +218,13 @@ gzipped bundle size and test coverage.
 - Nothing is enforced: neither entry declares a `limit`, so the mechanism is the comment's
   delta colouring (red above +50 KB, yellow above +10 KB) on the entry chunk that
   [AGENTS.md's code-splitting rules](../../../AGENTS.md) protect.
-- The baseline is a cache entry written on every push to `main` (`pr-metrics-main-<sha>`) by
-  `ci.yml`'s `main-metrics` job, which runs the same `bun test --cwd=src --coverage` command as
-  the PR side. A `pr-metrics-main-` prefix fallback compares a base commit with no entry
-  against an earlier `main` build.
+- Coverage counts the `src/` suites without the three Office script suites, which the `office` job runs.
+- The baseline is a cache entry written on every push to `main` (`pr-metrics-v2-main-<sha>`) by
+  `ci.yml`'s `main-metrics` job. Both sides get the coverage from
+  [`scripts/workflows/coverage-total.sh`](../../../scripts/workflows/coverage-total.sh), which gives `N/A` when a test
+  worker crashed, because the total would be wrong. A `pr-metrics-v2-main-` prefix fallback compares a base commit with no entry
+  against an earlier `main` build. When you change its test command, raise the version in the key in both
+  workflows: PRs then show "no baseline yet" until `main` saves one, instead of a false delta.
 
 ### Local branch metrics
 

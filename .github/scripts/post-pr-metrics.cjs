@@ -69,8 +69,8 @@ module.exports = async ({ github, context, baselineDir = '.metrics-baseline' }) 
   // Builds the test coverage cell for the markdown table.
   // - Red if coverage dropped more than 2%, yellow if the drop still shows after rounding to 0.1%, green otherwise.
   // - Falls back gracefully when coverage couldn't be parsed or no baseline exists yet.
-  // Guard against baselineCoverage being "N/A" (written by ci.yml when coverage
-  // parsing fails on main) — it's truthy but produces NaN when passed to parseFloat.
+  // Guard against baselineCoverage being "N/A" (what coverage-total.sh prints when a
+  // test worker crashed or it found no total on main) — it's truthy but produces NaN when passed to parseFloat.
   const baselineCoverageParsed = parseFloat(baselineCoverage ?? '')
   const coverageLine = (() => {
     if (!COVERAGE || COVERAGE === 'N/A') return '—'

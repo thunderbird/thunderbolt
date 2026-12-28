@@ -139,9 +139,8 @@ const failedJobs = async (fetchFn: typeof fetch, input: NotificationInput): Prom
       break
     }
   }
-  const failed = listJobs(jobs, ['failure', 'timed_out'])
   // GitHub reports a job that ran past its `timeout-minutes` as cancelled.
-  const lines = failed.length > 0 ? failed : listJobs(jobs, ['cancelled'])
+  const lines = listJobs(jobs, ['failure', 'timed_out', 'cancelled'])
   return lines.join('\n') || '- No failed jobs reported by GitHub.'
 }
 

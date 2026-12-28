@@ -239,7 +239,7 @@ describe('notify-on-failure', () => {
     expect(email).toContain('failed step')
   })
 
-  test('names the cancelled job, which is how GitHub reports a timeout, only when none failed', async () => {
+  test('names a cancelled job, which is how GitHub reports a timeout, alone or beside a failed one', async () => {
     const alertFor = async (jobs: object[]) => {
       const calls: Call[] = []
       const baseFetch = fakeFetch(false, calls)
@@ -268,7 +268,7 @@ describe('notify-on-failure', () => {
 
     const besideFailure = await alertFor([failed, timedOut])
     expect(besideFailure).toContain('shard-1')
-    expect(besideFailure).not.toContain('shard-2')
+    expect(besideFailure).toContain('shard-2')
   })
 
   test('repeat failure adds a comment without another email', async () => {

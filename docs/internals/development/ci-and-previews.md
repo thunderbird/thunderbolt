@@ -62,6 +62,8 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
+Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`
+or `ci.yml` changed.
 
 `license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
 header in `admin/`.

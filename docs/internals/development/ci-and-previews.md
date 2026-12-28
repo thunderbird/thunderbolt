@@ -7,14 +7,14 @@
 | `ci.yml`                  | PR (any base branch) + push to `main`                              | Red check                | See the job table below         |
 | `e2e.yml`                 | PR (path-gated) + push to `main`                                   | Red check                | `bun run e2e`                   |
 | `security.yml`            | PR + push to `main`                                                | Red check                | n/a                             |
-| `codeql.yml`              | PR + push to `main` (Swift only when Swift files change) + weekly  | Code scanning alerts     | n/a                             |
+| `codeql.yml`              | PR + push to `main` (all but JS/TS path-gated) + weekly            | Code scanning alerts     | n/a                             |
 | `lint-pr-title.yml`       | PR opened / edited / synchronized                                  | Red check                | n/a                             |
 | `pr-metrics.yml`          | PR                                                                 | Advisory comment         | `bun run build && bun run size` |
 | `thunder-deep-review.yml` | PR, same-repo, non-draft, non-Dependabot                           | Advisory comment         | n/a                             |
 | `preview-deploy.yml`      | PR against `main` touching a preview input (+ `workflow_dispatch`) | No preview comment       | n/a                             |
 | `preview-destroy.yml`     | PR closed (+ `workflow_dispatch`)                                  | Cleanup cron picks it up | n/a                             |
 
-Every workflow that runs on `pull_request`, apart from `lint-pr-title.yml` and the close-time cleanup, skips while the PR is a draft: its jobs carry `if: github.event_name != 'pull_request' || !github.event.pull_request.draft`, and its trigger lists `ready_for_review` so marking the PR ready starts the run. Push, schedule and manual runs are unaffected. A new PR workflow needs both. Greptile is a GitHub app, not a workflow, so this does not cover it.
+Every workflow that runs on `pull_request`, apart from `lint-pr-title.yml` and the close-time cleanup, skips while the PR is a draft: its jobs carry `if: github.event_name != 'pull_request' || !github.event.pull_request.draft` (in `preview-deploy.yml`, `publish` checks it), and its trigger lists `ready_for_review` so marking the PR ready starts the run. Push, schedule and manual runs are unaffected. A new PR workflow needs both. Greptile is a GitHub app, not a workflow, so this does not cover it.
 
 Also part of the same machinery:
 
@@ -30,13 +30,16 @@ Also part of the same machinery:
 | `evals.yml`, `test-build.yml` | Manual only                                                       |
 
 `codeql.yml` is CodeQL's advanced setup, so the repository's CodeQL setting must stay on Advanced
-(default setup and this workflow cannot both upload). It scans Actions, JavaScript/TypeScript, Python
-and Rust on every PR and push to `main`. Swift needs a macOS runner for about 18 minutes, so it runs
-only when a Swift file or the passkey plugin's Swift packages change, and on the Monday schedule.
+(default setup and this workflow cannot both upload). It scans JavaScript/TypeScript on every PR and
+push to `main`. Actions, Python, Rust and Swift each run only when their files change (the filters in
+the `changes` job), and the Monday schedule scans all five. So the CodeQL check on a PR usually warns
+that configurations such as `/language:rust` were "not found": those languages had nothing to scan. A new
+alert in a scanned one still fails the check when it is as severe as the repository's setting asks.
 
 `image-scan.yml` runs Trivy over the six published `:latest` images and reports HIGH and CRITICAL
-findings that have a fix to code scanning, one category per image. Findings never fail the job. It covers
-what Dependabot's security alerts can't see: the packages inside container images.
+findings that have a fix to code scanning, one category per image and architecture. One job scans them all.
+Findings never fail it. A scan that cannot run does, after the other reports are uploaded, and its error names
+the image. It covers what Dependabot's security alerts can't see: the packages inside container images.
 
 Release workflows: [RELEASE.md](../../../RELEASE.md).
 
@@ -55,10 +58,14 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 | `cli`            | `cli/**`, `shared/agent-core/**` and the shared contracts the CLI imports                                                                   | CLI type-check, tests (5x), build, and an artifact smoke test                                           |
 | `wasm-artifact`  | `src/acp/iroh/pkg/**`, crate inputs, source-manifest tests, or `ci.yml`                                                                     | Staleness gate, source-manifest tests, `SOURCES.txt` and `CHECKSUMS.txt` verification                   |
 | `rust`           | `src-tauri/**` Rust sources/manifests or `crates/**`                                                                                        | The RUSTSEC tripwire, then `cargo build`/`clippy -D warnings`/`test`                                    |
+| `qa-tests`       | `.github/qa/**` and what the QA scripts import                                                                                              | The QA suite: once on PRs (plus changed files 5x), five parallel randomized runs on push to `main`      |
+| `qa-checks`      | Same paths as `qa-tests`                                                                                                                    | QA type check, the layout probe, and starting the QA stack as another user                              |
 
 Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
+Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`
+or `ci.yml` changed.
 
 `license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
 header in `admin/`.
@@ -80,20 +87,23 @@ license-check).
 | Backend      | `bun test … --randomize` once; on `main`, 5 parallel runs in `backend-tests` | Disabled (`--timeout 3600000`) |
 | `agent-core` | `bun run test:agent-core:5x`                                                 | 5s                             |
 | CLI          | `cd cli && bun run test:5x`                                                  | 5s                             |
+| QA scripts   | `bun run test:qa` once; on `main`, 5 parallel runs in `qa-tests`             | 5s                             |
 | Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                                | Disabled (`--timeout 3600000`) |
 
-- On pull requests the frontend, Docker, Office and backend suites run once, then
-  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
+- On pull requests the frontend, Docker, Office, backend and QA suites run once, then
+  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend|qa>` re-runs only the test files the
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
-  was most of the critical path. Push to `main` still runs every suite 5x. The backend does it as five parallel
-  `backend-tests` runs, each a randomized pass over the whole suite on its own runner.
+  was most of the critical path. Push to `main` still runs every suite 5x. The backend and QA suites do it as five
+  parallel `backend-tests` and `qa-tests` runs, each a randomized pass over the whole suite on its own runner.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
-  one of `main`'s `backend-tests` runs: each is a separate process with its own seed, which `bun test`
-  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added and
+  one of `main`'s `backend-tests` or `qa-tests` runs: each is a separate process with its own seed, which `bun test`
+  prints at the end as `--seed=<n>`. For the backend, run that job's test command again with `--seed=<n>` added and
   `TEST_POSTGRES_URL` pointing at a Postgres, as the job's is: without it the Postgres suites skip,
   the run holds different tests and the seed no longer gives the job's order. The full command is in
-  [backend/docs/testing.md](../../../backend/docs/testing.md).
+  [backend/docs/testing.md](../../../backend/docs/testing.md). A `qa-tests` run works the same way:
+  `QA_TEST_USER=qa-test bun run test:qa --seed=<n>`. Create that user first, as the job does; without
+  it the tests that run as a second user skip.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
@@ -195,16 +205,20 @@ files never count. The
 filter looks at the whole PR diff, not the latest push, so once a PR touches an input every
 later push redeploys. GitHub only checks the first 300 changed files, so a larger PR whose
 inputs fall outside them gets no preview. Dispatch `preview-deploy.yml` with the PR number
-to force a preview. When a PR has no Preview Deploy run and nothing is serving at its URL,
-`pr-metrics.yml` skips Lighthouse instead of waiting for it.
+to force a preview.
 
 **e2e is path-gated on PRs.** `e2e.yml` skips pull requests that only touch `docs/`, `web/`,
-Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, or `.github/` other than
-`e2e.yml` itself. Push to `main` is not gated, so a wrongly excluded path still reds there.
+Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, `cli/`, `crates/`, `.agents/`,
+`.claude/`, `scripts/thunderbot/`, `scripts/delta/`, unit tests outside `e2e/` (`*.test.ts`,
+`*.test.tsx`), Storybook stories, or `.github/` other than `e2e.yml` itself. Push to `main` is not gated, so a
+wrongly excluded path still reds there.
 
 **e2e sharding.** Three Playwright shards each upload a blob report (Playwright splits by test
 count, and two shards left the first one carrying most of the slow `consumer` specs); `e2e-report` merges
-them into one HTML artifact (14-day retention). Failure screenshots upload per shard; a
+them into one HTML artifact (14-day retention) on `main`, and on a pull request only when a shard fails
+or times out. For a green pull request, build it from the blob reports, kept for 7 days:
+`gh run download <run-id> -p 'blob-report-*' -D blobs && mkdir all-blobs && mv blobs/*/*.zip all-blobs/ && bunx playwright merge-reports --reporter html all-blobs`.
+Failure screenshots upload per shard; a
 shard failure does not cancel its sibling. Each shard builds the four frontend variants
 into `dist-e2e/` and serves them with `vite preview`, which is what lets it run 3 browser
 workers (see [Testing](testing.md#what-the-config-spins-up)).
@@ -214,7 +228,7 @@ workers (see [Testing](testing.md#what-the-config-spins-up)).
 ### `pr-metrics.yml`
 
 Posts one updating comment: changed lines (excluding tests, migrations and lockfiles),
-gzipped bundle size, test coverage, Lighthouse scores.
+gzipped bundle size and test coverage.
 
 - The bundle number is the **entry chunk only**: both `size-limit` entries in
   `package.json` are measured, but the workflow reads `.[0].size`, the JS entry chunk
@@ -222,14 +236,13 @@ gzipped bundle size, test coverage, Lighthouse scores.
 - Nothing is enforced: neither entry declares a `limit`, so the mechanism is the comment's
   delta colouring (red above +50 KB, yellow above +10 KB) on the entry chunk that
   [AGENTS.md's code-splitting rules](../../../AGENTS.md) protect.
-- The baseline is a cache entry written on every push to `main` (`pr-metrics-main-<sha>`) by
-  `ci.yml`'s `main-metrics` job, which runs the same `bun test --cwd=src --coverage` command as
-  the PR side. A `pr-metrics-main-` prefix fallback compares a base commit with no entry
-  against an earlier `main` build.
-- Lighthouse is advisory: [`lighthouserc.js`](../../../lighthouserc.js) sets every assertion
-  to `warn` and reports the median of three runs. It scores the **Pulumi app preview's
-  signed-out entry**, which may follow SSO redirects to the identity provider. Use the
-  [performance harness](performance.md) for authenticated chat and interaction measurements.
+- Coverage counts the `src/` suites without the three Office script suites, which the `office` job runs.
+- The baseline is a cache entry written on every push to `main` (`pr-metrics-v2-main-<sha>`) by
+  `ci.yml`'s `main-metrics` job. Both sides get the coverage from
+  [`scripts/workflows/coverage-total.sh`](../../../scripts/workflows/coverage-total.sh), which gives `N/A` when a test
+  worker crashed, because the total would be wrong. A `pr-metrics-v2-main-` prefix fallback compares a base commit with no entry
+  against an earlier `main` build. When you change its test command, raise the version in the key in both
+  workflows: PRs then show "no baseline yet" until `main` saves one, instead of a false delta.
 
 ### Local branch metrics
 
@@ -295,10 +308,10 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
 only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
-| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                                                          |
-| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
+| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                  |
+| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations and cross-device behaviour; use the [performance harness](performance.md) for measurements |
 
 Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).

@@ -6,13 +6,15 @@ import { afterAll, describe, expect, it } from 'bun:test'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { evaluate, interpolate, loadWorkflow, matchesPaths, type ExpressionContext } from './workflows/workflow-file'
 
 type Step = {
   name?: string
+  if?: string
   uses?: string
   run?: string
   env?: { [name: string]: string }
-  with?: { only_update?: boolean; message?: string; 'persist-credentials'?: boolean }
+  with?: { only_update?: boolean; message?: string; number?: string; 'persist-credentials'?: boolean }
 }
 
 type Concurrency = { group: string; 'cancel-in-progress': boolean }
@@ -22,7 +24,7 @@ type Job = {
   needs?: string | string[]
   if?: string
   uses?: string
-  with?: { ref?: string; tag_override?: string }
+  with?: { [input: string]: string }
   concurrency?: Concurrency
   secrets?: { [name: string]: string }
   steps?: Step[]
@@ -36,11 +38,8 @@ type Workflow = {
 
 const repoRoot = join(import.meta.dir, '..')
 
-/** Parses a workflow file from `.github/workflows/`. */
-const loadWorkflow = (file: string) =>
-  Bun.YAML.parse(readFileSync(join(repoRoot, '.github/workflows', file), 'utf8')) as Workflow
-
-const workflow = loadWorkflow('preview-deploy.yml')
+const workflowSource = readFileSync(join(repoRoot, '.github/workflows/preview-deploy.yml'), 'utf8')
+const workflow = loadWorkflow<Workflow>('preview-deploy.yml')
 const { jobs } = workflow
 
 const fakeBin = mkdtempSync(join(tmpdir(), 'preview-workflow-'))
@@ -79,85 +78,91 @@ const runScript = (script: string, env: Record<string, string>) => {
   return { exitCode: result.exitCode, outputs }
 }
 
-type ExpressionContext = { [path: string]: string | number | boolean | null }
-
-/**
- * Evaluates a workflow expression. The ones under test only use syntax JS shares
- * (==, !=, !, &&, ||, quotes) plus the `cancelled()` status function.
- */
-const evaluate = (expression: string, context: ExpressionContext) => {
-  const js = expression
-    .trim()
-    .replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
-    .replace(/\bcancelled\(\)/g, String(context['cancelled()'] ?? false))
-    .replace(/\b(?:github|inputs|needs)(?:\.[\w-]+)+/g, (path) => JSON.stringify(context[path] ?? null))
-  return new Function(`return ${js}`)()
-}
-
-/** Interpolates every `${{ }}` in a template string, such as the concurrency group. */
-const interpolate = (template: string, context: ExpressionContext) =>
-  template.replace(/\$\{\{(.*?)\}\}/g, (_, expression: string) => String(evaluate(expression, context)))
-
-const resolveScript = jobs.resolve?.steps?.find((step) => step.run?.includes('EVENT_NAME'))?.run ?? ''
+const resolveScript = jobs.resolve?.steps?.find((step) => step.run?.includes('INPUT_HEAD_SHA'))?.run ?? ''
 
 const eventHeadSha = 'a'.repeat(40)
 const dispatchHeadSha = 'b'.repeat(40)
 
 /** Runs resolve; a fork dispatch passes the current head as the reviewed SHA unless told otherwise. */
-const resolveFor = (
-  event: string,
-  headRepo: string,
-  reviewedSha = event === 'workflow_dispatch' && headRepo !== 'acme/repo' ? dispatchHeadSha : '',
-) =>
+const resolveDispatch = (headRepo: string, reviewedSha = headRepo === 'acme/repo' ? '' : dispatchHeadSha) =>
   runScript(resolveScript, {
-    EVENT_NAME: event,
-    EVENT_PR_NUMBER: event === 'workflow_dispatch' ? '' : '42',
-    EVENT_HEAD_SHA: event === 'workflow_dispatch' ? '' : eventHeadSha,
-    EVENT_HEAD_REPO: event === 'workflow_dispatch' ? '' : headRepo,
-    EVENT_BASE_REPO: 'acme/repo',
-    INPUT_PR_NUMBER: event === 'workflow_dispatch' ? '42' : '',
+    BASE_REPO: 'acme/repo',
+    PR_NUM: '42',
     INPUT_HEAD_SHA: reviewedSha,
     FAKE_HEAD_SHA: dispatchHeadSha,
     FAKE_HEAD_REPO: headRepo,
   })
 
-/** Whether publish and deploy run for one resolve result. */
-const gate = (resolved: { proceed?: string; is_fork?: string }, { cancelled = false } = {}) => {
+/** What the jobs after resolve see for PR 42, running resolve only when its own `if` does. */
+const contextFor = (
+  event: string,
+  headRepo: string | null,
+  {
+    draft = false,
+    cancelled = false,
+    reviewedSha,
+  }: { draft?: boolean; cancelled?: boolean; reviewedSha?: string } = {},
+) => {
+  const isPullRequest = event === 'pull_request'
   const context = {
-    'needs.resolve.outputs.proceed': resolved.proceed ?? '',
-    'needs.resolve.outputs.is_fork': resolved.is_fork ?? '',
-    'needs.publish.result': 'success',
+    'github.event_name': event,
+    'github.repository': 'acme/repo',
+    'github.event.pull_request.number': isPullRequest ? 42 : null,
+    'github.event.pull_request.draft': isPullRequest ? draft : null,
+    'github.event.pull_request.head.sha': isPullRequest ? eventHeadSha : null,
+    'github.event.pull_request.head.repo.full_name': isPullRequest ? headRepo : null,
+    'inputs.pr_number': isPullRequest ? null : '42',
     'cancelled()': cancelled,
   }
+  if (evaluate(jobs.resolve?.if ?? 'true', context) !== true) {
+    return { ...context, 'needs.resolve.result': 'skipped' }
+  }
+  const { exitCode, outputs } = resolveDispatch(headRepo ?? '', reviewedSha)
   return {
-    publishes: evaluate(jobs.publish?.if ?? 'false', context) === true,
-    deploys: evaluate(jobs.deploy?.if ?? 'false', context) === true,
+    ...context,
+    'needs.resolve.result': exitCode === 0 ? 'success' : 'failure',
+    'needs.resolve.outputs.head_sha': outputs.head_sha ?? null,
+    'needs.resolve.outputs.is_fork': outputs.is_fork ?? null,
   }
 }
 
+const laterJobs = ['publish', 'deploy', 'smoke', 'comment']
+
+/** The jobs after resolve that run, each given that the one before it succeeded. */
+const jobsRun = (context: ExpressionContext) =>
+  laterJobs.filter(
+    (name) =>
+      evaluate(jobs[name]?.if ?? 'false', {
+        ...context,
+        'needs.publish.result': 'success',
+        'needs.deploy.result': 'success',
+      }) === true,
+  )
+
 describe('preview deploy trust policy', () => {
   it.each([
-    ['pull_request', 'acme/repo', 'true', 'false'],
-    ['pull_request', 'someone/fork', 'false', undefined],
-    ['workflow_dispatch', 'acme/repo', 'true', 'false'],
-    ['workflow_dispatch', 'someone/fork', 'true', 'true'],
-  ])('routes %s from %s', (event, headRepo, proceed, isFork) => {
-    const { exitCode, outputs } = resolveFor(event, headRepo)
-    expect(exitCode).toBe(0)
-    expect(outputs.proceed).toBe(proceed)
-    expect(outputs.is_fork).toBe(isFork)
+    ['pull_request', 'acme/repo', true, false],
+    ['pull_request', 'someone/fork', false, false],
+    // The fork was deleted.
+    ['pull_request', null, false, false],
+    ['workflow_dispatch', 'acme/repo', true, false],
+    ['workflow_dispatch', 'someone/fork', true, true],
+  ])('routes %s from %s', (event, headRepo, publishes, forkPreview) => {
+    const context = contextFor(event, headRepo)
+    expect(jobsRun(context).includes('publish')).toBe(publishes)
+    expect(evaluate(jobs.deploy?.with?.fork_preview ?? '', context)).toBe(forkPreview)
+  })
+
+  it('publishes nothing for a draft PR', () => {
+    expect(jobsRun(contextFor('pull_request', 'acme/repo', { draft: true }))).not.toContain('publish')
   })
 
   it.each([
     ['pull_request', 'acme/repo'],
     ['workflow_dispatch', 'acme/repo'],
-  ])('deploys a same-repo PR on %s', (event, headRepo) => {
-    expect(gate(resolveFor(event, headRepo).outputs)).toEqual({ publishes: true, deploys: true })
-  })
-
-  it('deploys a fork PR only from a dispatch', () => {
-    expect(gate(resolveFor('pull_request', 'someone/fork').outputs).publishes).toBe(false)
-    expect(gate(resolveFor('workflow_dispatch', 'someone/fork').outputs)).toEqual({ publishes: true, deploys: true })
+    ['workflow_dispatch', 'someone/fork'],
+  ])('deploys on %s from %s', (event, headRepo) => {
+    expect(jobsRun(contextFor(event, headRepo))).toEqual(laterJobs)
   })
 
   it.each([
@@ -165,16 +170,15 @@ describe('preview deploy trust policy', () => {
     ['a fork PR that moved past the reviewed SHA', 'someone/fork', eventHeadSha],
     ['a same-repo PR that moved past the given SHA', 'acme/repo', eventHeadSha],
   ])('fails a dispatch with %s', (_, headRepo, reviewedSha) => {
-    const { exitCode, outputs } = resolveFor('workflow_dispatch', headRepo, reviewedSha)
+    const { exitCode, outputs } = resolveDispatch(headRepo, reviewedSha)
     expect(exitCode).not.toBe(0)
-    expect(outputs.proceed).toBeUndefined()
+    expect(outputs.head_sha).toBeUndefined()
+    expect(jobsRun(contextFor('workflow_dispatch', headRepo, { reviewedSha }))).not.toContain('publish')
   })
 
-  it('stops publishing and deploying once a newer push cancels the run', () => {
-    const internal = resolveFor('pull_request', 'acme/repo').outputs
-    const fork = resolveFor('workflow_dispatch', 'someone/fork').outputs
-    expect(gate(internal, { cancelled: true })).toMatchObject({ publishes: false, deploys: false })
-    expect(gate(fork, { cancelled: true })).toMatchObject({ publishes: false, deploys: false })
+  it('stops every later job once a newer push cancels the run', () => {
+    expect(jobsRun(contextFor('pull_request', 'acme/repo', { cancelled: true }))).toEqual([])
+    expect(jobsRun(contextFor('workflow_dispatch', 'someone/fork', { cancelled: true }))).toEqual([])
   })
 
   it('resolve runs no action', () => {
@@ -182,13 +186,31 @@ describe('preview deploy trust policy', () => {
     expect(jobs.resolve?.steps?.filter((step) => step.uses)).toEqual([])
   })
 
-  it('builds and tags the resolved head SHA', () => {
-    const headSha = '${{ needs.resolve.outputs.head_sha }}'
-    expect(jobs.publish?.with?.ref).toBe(headSha)
-    expect(jobs.publish?.with?.tag_override).toContain(headSha)
+  it.each([
+    ['pull_request', 'acme/repo', eventHeadSha],
+    ['workflow_dispatch', 'someone/fork', dispatchHeadSha],
+  ])('builds, tags and names everything after the PR and its head SHA on %s', (event, headRepo, headSha) => {
+    const context = contextFor(event, headRepo)
+    expect(interpolate(jobs.publish?.with?.ref ?? '', context)).toBe(headSha)
+    expect(interpolate(jobs.publish?.with?.tag_override ?? '', context)).toBe(`pr-42-${headSha}`)
 
-    expect(resolveFor('pull_request', 'acme/repo').outputs.head_sha).toBe(eventHeadSha)
-    expect(resolveFor('workflow_dispatch', 'someone/fork').outputs.head_sha).toBe(dispatchHeadSha)
+    // The stack, the comment, and every hostname and URL: an empty number would name the wrong one.
+    expect(interpolate(jobs.comment?.steps?.[0]?.with?.number ?? '', context)).toBe('42')
+    const names = workflowSource.match(/[a-z-]*pr-\$\{\{.+?\}\}/g) ?? []
+    expect(names.length).toBeGreaterThan(15)
+    for (const name of names) {
+      expect(interpolate(name, context)).toEndWith('pr-42')
+    }
+  })
+
+  it.each([
+    ['a preview', jobs.publish?.with?.platforms ?? '', false],
+    ['a push to main', null, true],
+    ['a multi-arch build', 'linux/amd64,linux/arm64', true],
+  ])('installs arm64 emulation for %s only when it builds arm64', (_, platforms, installs) => {
+    const { publish } = loadWorkflow<Workflow>('images-publish.yml').jobs
+    const qemu = publish?.steps?.find((step) => step.uses?.startsWith('docker/setup-qemu-action@'))
+    expect(evaluate(qemu?.if ?? 'true', { 'inputs.platforms': platforms })).toBe(installs)
   })
 
   it('makes a new push start a new run', () => {
@@ -217,7 +239,7 @@ describe('preview deploy trust policy', () => {
   it.each(readdirSync(join(repoRoot, '.github/workflows')).filter((file) => file.endsWith('.yml')))(
     '%s does not trigger on pull_request_target',
     (file) => {
-      const on: unknown = loadWorkflow(file).on
+      const on: unknown = loadWorkflow<Workflow>(file).on
       const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {})
       expect(events).not.toContain('pull_request_target')
     },
@@ -227,7 +249,7 @@ describe('preview deploy trust policy', () => {
 describe('checkout credentials', () => {
   const workflowFiles = readdirSync(join(repoRoot, '.github/workflows')).filter((file) => file.endsWith('.yml'))
   const checkouts = workflowFiles.flatMap((file) =>
-    Object.entries(loadWorkflow(file).jobs).flatMap(([job, definition]) =>
+    Object.entries(loadWorkflow<Workflow>(file).jobs).flatMap(([job, definition]) =>
       (definition?.steps ?? [])
         .filter((step) => step.uses?.startsWith('actions/checkout@'))
         .map((step) => ({ at: `${file} ${job}`, persists: step.with?.['persist-credentials'] !== false })),
@@ -244,16 +266,6 @@ describe('checkout credentials', () => {
     ).toEqual(['create-version-tag.yml create_tag', 'evals.yml scheduled-full', 'version-bump.yml version_bump'])
   })
 })
-
-/** GitHub's `paths` filter for one file: patterns apply in order, `!` excludes, the last match wins. */
-const matchesPaths = (patterns: string[], file: string) =>
-  patterns.reduce(
-    (included, pattern) =>
-      pattern.startsWith('!')
-        ? included && !new Bun.Glob(pattern.slice(1)).match(file)
-        : included || new Bun.Glob(pattern).match(file),
-    false,
-  )
 
 /**
  * The preview Dockerfiles and every build-context source they copy in. Reads single-line `COPY`
@@ -315,7 +327,7 @@ describe('preview deploy path gate', () => {
 })
 
 describe('release image path gate', () => {
-  const paths = loadWorkflow('images-publish.yml').on.push?.paths ?? []
+  const paths = loadWorkflow<Workflow>('images-publish.yml').on.push?.paths ?? []
 
   it.each(dockerfileInputs())('rebuilds the images on main when %s changes', (source) => {
     const file = statSync(join(repoRoot, source)).isDirectory() ? `${source}/x` : source
@@ -325,7 +337,7 @@ describe('release image path gate', () => {
 
 describe('preview teardown', () => {
   it('tears down same-repo PRs on close and leaves fork PRs to the hourly cleanup', () => {
-    const teardown = loadWorkflow('preview-destroy.yml')
+    const teardown = loadWorkflow<Workflow>('preview-destroy.yml')
     expect(teardown.on.pull_request?.types).toEqual(['closed'])
     const runs = (event: string, headRepo: string | null) =>
       evaluate(teardown.jobs['resolve-pr']?.if ?? 'true', {
@@ -339,14 +351,14 @@ describe('preview teardown', () => {
   })
 
   it('only rewrites an existing preview comment', () => {
-    const comment = loadWorkflow('preview-destroy.yml').jobs.comment?.steps?.find((step) =>
+    const comment = loadWorkflow<Workflow>('preview-destroy.yml').jobs.comment?.steps?.find((step) =>
       step.uses?.startsWith('marocchino/sticky-pull-request-comment@'),
     )
     expect(comment?.with?.only_update).toBe(true)
   })
 
   it('says the cleanup took over when a newer destroy of the same stack supersedes this one', () => {
-    const comment = loadWorkflow('preview-destroy.yml').jobs.comment
+    const comment = loadWorkflow<Workflow>('preview-destroy.yml').jobs.comment
     expect(comment?.if).not.toContain('needs.destroy.result')
     expect(comment?.steps?.[0]?.with?.message).toContain(
       "needs.destroy.result == 'cancelled' && '**Preview teardown handed to the hourly cleanup**",
@@ -354,7 +366,7 @@ describe('preview teardown', () => {
   })
 
   it('destroys with the current Cloudflare token, not the one saved when the stack was deployed', () => {
-    const steps = loadWorkflow('stack-deploy.yml').jobs.destroy?.steps ?? []
+    const steps = loadWorkflow<Workflow>('stack-deploy.yml').jobs.destroy?.steps ?? []
     const tokenStep = steps.find((step) => step.name === 'Use the current Cloudflare token')
     expect(tokenStep?.env?.INPUT_CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
     const refresh = steps.find((step) => step.name === 'Refresh')
@@ -368,8 +380,8 @@ describe('preview teardown', () => {
     expect(steps.indexOf(refresh!)).toBeLessThan(steps.indexOf(destroy!))
 
     const callers = [
-      loadWorkflow('preview-destroy.yml').jobs.destroy,
-      loadWorkflow('preview-cleanup.yml').jobs['destroy-orphans'],
+      loadWorkflow<Workflow>('preview-destroy.yml').jobs.destroy,
+      loadWorkflow<Workflow>('preview-cleanup.yml').jobs['destroy-orphans'],
     ]
     for (const caller of callers) {
       expect(caller?.secrets?.CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
@@ -378,7 +390,7 @@ describe('preview teardown', () => {
 
   describe('restoring the config before a destroy', () => {
     const tokenScript =
-      loadWorkflow('stack-deploy.yml').jobs.destroy?.steps?.find(
+      loadWorkflow<Workflow>('stack-deploy.yml').jobs.destroy?.steps?.find(
         (step) => step.name === 'Use the current Cloudflare token',
       )?.run ?? ''
 
@@ -480,7 +492,7 @@ printf '%s' "\${pos[1]}" > "$file"
   })
 
   it('queues deploys and destroys of the same stack instead of racing them', () => {
-    const { deploy, destroy } = loadWorkflow('stack-deploy.yml').jobs
+    const { deploy, destroy } = loadWorkflow<Workflow>('stack-deploy.yml').jobs
     const perStack = { group: 'pulumi-stack-${{ inputs.stack_name }}', 'cancel-in-progress': false }
     expect(deploy?.concurrency).toEqual(perStack)
     expect(destroy?.concurrency).toEqual(perStack)

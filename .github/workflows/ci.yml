@@ -24,8 +24,10 @@ jobs:
   detect-changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      acp-crate: ${{ steps.filter.outputs.acp-crate }}
       agent-core: ${{ steps.filter.outputs.agent-core }}
       office: ${{ steps.filter.outputs.office }}
       cli: ${{ steps.filter.outputs.cli }}
@@ -60,6 +62,9 @@ jobs:
               - 'src-tauri/capabilities/**'
               - 'src-tauri/tauri*.conf.json'
               - 'crates/**'
+            acp-crate:
+              - 'crates/**'
+              - '.github/workflows/ci.yml'
             # The Office sources, every file the two suites and their preload load eagerly, and the
             # build and test configuration. Lazy imports that reach the rest of the app are left out,
             # so update the list when the suites' imports change; main runs the job on every push.
@@ -264,7 +269,7 @@ jobs:
 
   # Main-only: the production build with source maps for PostHog, and the coverage and bundle-size
   # baseline that pr-metrics.yml compares pull requests against. A job of its own, in parallel with
-  # typescript, because the coverage run includes the Office suites and takes several minutes.
+  # typescript, because the coverage run takes a few minutes.
   # It does not wait for typescript on purpose: a red commit's source maps and bundle size are still
   # right, and a test timeout no longer leaves the commit without a baseline.
   main-metrics:
@@ -311,18 +316,17 @@ jobs:
 
       - name: Compute and save metrics baseline
         run: |
-          bun test --cwd=src --timeout 3600000 --coverage 2>&1 | tee /tmp/coverage.txt || true
-          COVERAGE=$(grep -E "All files" /tmp/coverage.txt | grep -oE '[0-9]+\.[0-9]+' | head -1)
+          COVERAGE=$(bash scripts/workflows/coverage-total.sh)
           bunx size-limit --json > /tmp/size-limit.json 2>/dev/null || true
           BUNDLE=$(jq -r '.[0].size // 0' /tmp/size-limit.json 2>/dev/null || echo 0)
           mkdir -p .metrics-baseline
-          printf '{"bundleSize":%s,"coverage":"%s"}\n' "${BUNDLE:-0}" "${COVERAGE:-N/A}" > .metrics-baseline/metrics.json
+          printf '{"bundleSize":%s,"coverage":"%s"}\n' "${BUNDLE:-0}" "$COVERAGE" > .metrics-baseline/metrics.json
 
       - name: Cache metrics baseline
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .metrics-baseline
-          key: pr-metrics-main-${{ github.sha }}
+          key: pr-metrics-v2-main-${{ github.sha }}
 
   # The Office script suites run real WebAssembly (QuickJS, Excelize, IronCalc) and take about
   # two thirds of the frontend tests' time, so they run here, in parallel with the
@@ -629,7 +633,8 @@ jobs:
           fi
           [ -z "${failed:-}" ] || { cat "$RUNNER_TEMP/qa-stack.log"; exit 1; }
 
-  # The QA test suite, five randomized runs in parallel.
+  # The QA test suite: once on pull requests, plus a 5x re-run of the test files the PR changed; five randomized
+  # runs in parallel on push to main.
   qa-tests:
     needs: detect-changes
     if: needs.detect-changes.outputs.qa == 'true'
@@ -638,13 +643,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3, 4, 5]
+        run: ${{ fromJSON(github.event_name == 'push' && '[1, 2, 3, 4, 5]' || '[1]') }}
     env:
       QA_TEST_USER: qa-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its base parent, for the changed-test re-run.
+          fetch-depth: 2
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -660,12 +667,17 @@ jobs:
       # tests run a snapshot test that way; without it they skip that test.
       - name: Create the user the QA tests run snapshot tests as
         run: |
-          sudo useradd --create-home "$QA_TEST_USER"
+          # An empty skeleton: the hosted image keeps Rust, Node and .NET tools in /etc/skel, about 30s to copy.
+          sudo useradd --create-home "$QA_TEST_USER" --skel "$(mktemp -d)"
           # Lets that user reach bun without listing this user's home.
           sudo chmod o+x "$HOME"
 
       - name: Run QA tests
         run: bun run test:qa
+
+      - name: Re-run changed QA tests (5x)
+        if: github.event_name == 'pull_request'
+        run: bun scripts/rerun-changed-tests.ts qa
 
   # cli/ has its own bun.lock but imports selected shared runtime contracts, so its
   # tests and typecheck aren't reached by the `typescript` job. Gate on the `cli`
@@ -773,12 +785,15 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    # A cold run takes ~7min; one far past that is a stalled download holding a runner.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Rust toolchain
+        id: rust-toolchain
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
           components: rustfmt, clippy
@@ -804,28 +819,38 @@ jobs:
           ./scripts/check-glib-variantstriter.sh x86_64-unknown-linux-gnu
           ./scripts/check-glib-variantstriter.sh aarch64-unknown-linux-gnu
 
-      - name: Cache cargo build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # rustc is in the key because a new version rebuilds everything: an exact hit on the old one's target would
+      # stay cold on every run and never save the new target.
+      - name: Restore cargo build cache
+        id: cargo-build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src-tauri/target/
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ hashFiles('src-tauri/src/**/*.rs') }}
+          key: ${{ runner.os }}-cargo-build-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-build-${{ hashFiles('src-tauri/Cargo.lock') }}-
-            ${{ runner.os }}-cargo-build-
+            ${{ runner.os }}-cargo-build-${{ steps.rust-toolchain.outputs.cachekey }}-
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
+          packages=(
+            libwebkit2gtk-4.1-dev
+            build-essential
+            curl
+            wget
+            file
+            libxdo-dev
+            libssl-dev
+            libayatana-appindicator3-dev
             librsvg2-dev
+          )
+          sudo apt-get update
+          # The Azure mirror sometimes crawls (68 MB in 7m38s) without stalling, so apt never fails over by itself.
+          # Only the download is capped, so the timeout cannot interrupt dpkg.
+          sudo timeout 90 apt-get install -y --download-only "${packages[@]}" || {
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+            sudo apt-get update
+          }
+          sudo apt-get install -y "${packages[@]}"
 
       - name: Build and check Rust code
         env:
@@ -855,7 +880,9 @@ jobs:
       # above never compiles it. Its wasm cdylib is the deployed artifact; the rlib
       # target lets these host-target checks run without a wasm toolchain — the
       # .cargo/config.toml rustflags are scoped to wasm32, so no --target override.
+      # src-tauri does not depend on it, so it runs only when the crate or this workflow changes.
       - name: Build and check ACP client crate
+        if: needs.detect-changes.outputs.acp-crate == 'true'
         env:
           CARGO_INCREMENTAL: 0
           RUSTC_WRAPPER: ''
@@ -864,6 +891,17 @@ jobs:
           cargo build --all-targets
           cargo clippy --all-targets -- -D warnings
           cargo test
+
+      # Main saves each new key. A pull request saves only when nothing matched, so its later pushes are warm until
+      # main has an entry. Each entry is about 0.75 GB of the repository's 10 GB.
+      - name: Save cargo build cache
+        if: >-
+          steps.cargo-build.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' || steps.cargo-build.outputs.cache-matched-key == '')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src-tauri/target/
+          key: ${{ steps.cargo-build.outputs.cache-primary-key }}
 
   # Everything backend except the main test suite, run once on every event. The binary smoke boots against
   # Postgres (inside a compiled binary PGlite can't find its pglite.data).

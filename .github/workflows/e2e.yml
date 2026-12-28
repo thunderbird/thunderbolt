@@ -20,6 +20,18 @@ on:
       - '!src-tauri/**/*.rs'
       - '!src-tauri/**/Cargo.*'
       - '!.github/**'
+      # Nothing E2E builds or runs imports these. The wasm built from crates/ is committed in src/acp/iroh/pkg.
+      - '!cli/**'
+      - '!crates/**'
+      - '!.agents/**'
+      - '!.claude/**'
+      - '!scripts/thunderbot/**'
+      - '!scripts/delta/**'
+      - '!**/*.stories.tsx'
+      - '!**/*.test.ts'
+      - '!**/*.test.tsx'
+      # Except here: the E2E build scans every .ts file under e2e/ for app modules to bundle.
+      - 'e2e/**/*.test.ts'
       - '.github/workflows/e2e.yml'
 
 concurrency:
@@ -186,8 +198,9 @@ jobs:
 
   e2e-report:
     # Both suites, or a red E2EE run produces no human-readable output at all:
-    # its blobs were uploaded but never merged here.
-    if: always() && (needs.e2e.result != 'skipped' || needs['powersync-e2ee'].result != 'skipped')
+    # its blobs were uploaded but never merged here. A green pull request skips the job, for
+    # one runner less. A shard that times out is 'cancelled', not 'failure', hence != 'success'.
+    if: ${{ !cancelled() && (needs.e2e.result != 'skipped' || needs['powersync-e2ee'].result != 'skipped') && (github.event_name == 'push' || needs.e2e.result != 'success' || needs['powersync-e2ee'].result != 'success') }}
     needs: [e2e, powersync-e2ee]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -222,14 +235,15 @@ jobs:
           retention-days: 14
 
   notify:
-    needs: [e2e, e2e-report]
-    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || (needs.e2e.result == 'success' && needs.e2e-report.result == 'success')) }}
+    needs: [e2e, powersync-e2ee, e2e-report]
+    # A job that times out counts as 'cancelled'. When the whole run is cancelled, `!cancelled()` skips this one.
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (needs.e2e.result == 'success' && needs['powersync-e2ee'].result == 'success' && needs.e2e-report.result == 'success')) }}
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+      conclusion: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

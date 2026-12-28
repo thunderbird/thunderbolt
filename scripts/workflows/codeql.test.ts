@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { evaluate, interpolate, loadWorkflow, type ExpressionContext } from './workflow-file'
+import { evaluate, interpolate, loadWorkflow, matchesPaths, type ExpressionContext } from './workflow-file'
 
 type Step = { id?: string; uses?: string; if?: string; with?: { filters?: string; 'build-mode'?: string } }
 type Job = { if: string; 'runs-on': string; steps: Step[]; strategy: { matrix: { language: string } } }
@@ -15,15 +15,31 @@ const { concurrency, jobs } = loadWorkflow<{
 const changed = jobs['analyze-changed']
 const gated = ['actions', 'python', 'rust', 'swift']
 
+const filters = Bun.YAML.parse(jobs.changes.steps.find((step) => step.id === 'filter')?.with?.filters ?? '') as {
+  [language: string]: string[]
+}
+
+/** The output of `changes` for a push that touches `file`: the names of the filters that match it. */
+const languagesFor = (file: string) =>
+  JSON.stringify(Object.keys(filters).filter((language) => matchesPaths(filters[language], file)))
+
 /** The languages `analyze-changed` scans. */
 const scanned = (context: ExpressionContext): string[] =>
   evaluate(changed.if, context) ? evaluate(changed.strategy.matrix.language, context) : []
 
 describe('CodeQL language gate', () => {
-  it('scans only the languages whose files changed', () => {
-    const push = { 'github.event_name': 'push' }
-    expect(scanned({ ...push, 'needs.changes.outputs.languages': '["rust","swift"]' })).toEqual(['rust', 'swift'])
-    expect(scanned({ ...push, 'needs.changes.outputs.languages': '[]' })).toEqual([])
+  it.each([
+    ['src-tauri/src/lib.rs', ['rust']],
+    ['crates/thunderbolt-acp-client/Cargo.lock', ['rust']],
+    ['scripts/demo-videos/render.py', ['python']],
+    ['.github/workflows/ci.yml', ['actions']],
+    ['src-tauri/plugins/tauri-plugin-passkey/ios/Sources/Passkey.swift', ['swift']],
+    ['.github/workflows/codeql.yml', gated],
+    ['src/app.tsx', []],
+    ['docs/README.md', []],
+  ])('on a push that touches %s, scans %p', (file, languages) => {
+    const context = { 'github.event_name': 'push', 'needs.changes.outputs.languages': languagesFor(file) }
+    expect(scanned(context)).toEqual(languages)
   })
 
   it('scans every language when nothing says which ones changed', () => {
@@ -51,8 +67,7 @@ describe('CodeQL language gate', () => {
   })
 
   it('names a filter after each gated language, since the filter names become the matrix', () => {
-    const filters = jobs.changes.steps.find((step) => step.id === 'filter')?.with?.filters ?? ''
-    expect(Object.keys(Bun.YAML.parse(filters) as object).sort()).toEqual(gated)
+    expect(Object.keys(filters).sort()).toEqual(gated)
   })
 
   it('builds only Swift, on macOS', () => {

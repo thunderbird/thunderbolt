@@ -33,8 +33,8 @@ Also part of the same machinery:
 (default setup and this workflow cannot both upload). It scans JavaScript/TypeScript on every PR and
 push to `main`. Actions, Python, Rust and Swift each run only when their files change (the filters in
 the `changes` job), and the Monday schedule scans all five. So the CodeQL check on a PR usually warns
-that configurations such as `/language:rust` were "not found": those languages had nothing to scan, and
-new alerts in the scanned ones still fail the check.
+that configurations such as `/language:rust` were "not found": those languages had nothing to scan. A new
+alert in a scanned one still fails the check when it is as severe as the repository's setting asks.
 
 `image-scan.yml` runs Trivy over the six published `:latest` images and reports HIGH and CRITICAL
 findings that have a fix to code scanning, one category per image and architecture. One job scans them all.

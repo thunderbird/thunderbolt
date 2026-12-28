@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
+import { afterAll, afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
@@ -743,9 +743,17 @@ describe('create-release.ts input validation', () => {
 })
 
 describe('create-release.ts repository refs', () => {
+  // Stands in for cargo, which would reject the fixture's one-line Cargo.toml
+  const cargoStub = mkdtempSync(join(tmpdir(), 'create-release-cargo-'))
+  writeFileSync(join(cargoStub, 'cargo'), '#!/bin/sh\necho "$*" > Cargo.lock\nexit "${FAKE_CARGO_EXIT:-0}"\n', {
+    mode: 0o755,
+  })
+  afterAll(() => rmSync(cargoStub, { recursive: true, force: true }))
+
   // Keeps the developer's git config (signing, hooks, default branch) out of the fixture repos
   const gitEnv = {
     ...process.env,
+    PATH: `${cargoStub}:${process.env.PATH}`,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Release Test',
@@ -1248,6 +1256,29 @@ describe('create-release.ts repository refs', () => {
     })
   })
 
+  it('commits the updated Cargo.lock with the version bump', () => {
+    const repo = createRepo('v1.0.0')
+
+    expect(runScript(repo, '--version', '1.2.3', '--platform', 'desktop').exitCode).toBe(0)
+
+    expect(git(repo, 'show', 'v1.2.3-desktop-rc:src-tauri/Cargo.lock')).toBe('update --workspace')
+  })
+
+  it('stops before the commit and the tag when Cargo.lock cannot be updated', () => {
+    const repo = createRepo('v1.0.0')
+    const head = git(repo, 'rev-parse', 'HEAD')
+
+    const result = Bun.spawnSync(
+      ['bun', 'scripts/create-release.ts', '--version', '1.2.3', '--platform', 'desktop', '--push'],
+      { cwd: repo, env: { ...gitEnv, FAKE_CARGO_EXIT: '101' }, stdout: 'pipe', stderr: 'pipe' },
+    )
+
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.toString()).toContain('Command failed: cargo update --workspace')
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(head)
+    expect(git(repo, 'tag', '-l')).toBe('v1.0.0')
+  })
+
   it('passes the precomposeUnicode override to every git call that reads or names a repository ref', () => {
     const repo = createRepo('v1.0.0')
     checkoutWithRemote(repo, 'release')
@@ -1261,7 +1292,7 @@ describe('create-release.ts repository refs', () => {
 
     const result = Bun.spawnSync(
       ['bun', 'scripts/create-release.ts', '--type', 'auto', '--platform', 'desktop', '--push'],
-      { cwd: repo, env: { ...gitEnv, PATH: `${shim}:${process.env.PATH}` }, stdout: 'pipe', stderr: 'pipe' },
+      { cwd: repo, env: { ...gitEnv, PATH: `${shim}:${gitEnv.PATH}` }, stdout: 'pipe', stderr: 'pipe' },
     )
 
     expect(result.exitCode).toBe(0)

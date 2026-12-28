@@ -12,7 +12,10 @@ on:
     branches: ['**']
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # The release app only pushes version bumps to main (version strings and CHANGELOG.md). They skip these jobs, so
+  # the release gets the runners, and their own group keeps them from cancelling the previous commit's run.
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.actor == 'thunderbolt-release-bot[bot]' && '-bump' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -22,7 +25,9 @@ jobs:
   # Detect file changes to optimize CI performance (THU-28)
   # Skip Rust build step when no Rust-related files have changed
   detect-changes:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -198,7 +203,9 @@ jobs:
               - '.github/workflows/ci.yml'
 
   typescript:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: ubuntu-latest
     # A push to main runs the suite 5x, so it takes well over a pull request's few minutes. The GitHub
     # default is 360min (6h); a 30min cap kills a CPU-starved runner 12x sooner and frees the
@@ -906,7 +913,9 @@ jobs:
   # Everything backend except the main test suite, run once on every event. The binary smoke boots against
   # Postgres (inside a compiled binary PGlite can't find its pglite.data).
   backend-checks:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: ubuntu-latest
     # A CPU-starved run was once observed at ~82min; this cap kills one ~24x sooner than the 360min default.
     timeout-minutes: 15
@@ -1010,7 +1019,9 @@ jobs:
   # suites run on the Postgres service (PGlite hides concurrency) and create a database per suite, so runs do not
   # collide.
   backend-tests:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      github.actor != 'thunderbolt-release-bot[bot]'
     runs-on: ubuntu-latest
     # A healthy run is ~2-3min; same starvation cap as backend-checks.
     timeout-minutes: 15

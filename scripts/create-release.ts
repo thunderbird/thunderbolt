@@ -260,16 +260,13 @@ const updateCargoToml = (version: string) => {
 }
 
 /**
- * Update Cargo.lock to reflect Cargo.toml changes
+ * Update Cargo.lock to reflect Cargo.toml changes. A failure stops the release: main's checks skip the version bump,
+ * so nothing after this would notice a stale lockfile.
  */
 const updateCargoLock = () => {
   console.log('  ⟳ Updating Cargo.lock...')
-  try {
-    exec('cargo', ['update', '--workspace'], true, join(repoRoot, 'src-tauri'))
-    console.log(`  ✓ src-tauri/Cargo.lock: updated`)
-  } catch {
-    console.log(`  ⚠ src-tauri/Cargo.lock: could not update (cargo might not be installed)`)
-  }
+  exec('cargo', ['update', '--workspace'], false, join(repoRoot, 'src-tauri'))
+  console.log(`  ✓ src-tauri/Cargo.lock: updated`)
 }
 
 /**

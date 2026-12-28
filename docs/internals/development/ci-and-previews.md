@@ -16,6 +16,8 @@
 
 Every workflow that runs on `pull_request`, apart from `lint-pr-title.yml` and the close-time cleanup, skips while the PR is a draft: its jobs carry `if: github.event_name != 'pull_request' || !github.event.pull_request.draft` (in `preview-deploy.yml`, `publish` checks it), and its trigger lists `ready_for_review` so marking the PR ready starts the run. Push, schedule and manual runs are unaffected. A new PR workflow needs both. Greptile is a GitHub app, not a workflow, so this does not cover it.
 
+The version bump a release pushes to `main` (`chore: bump version to …`) changes only version strings and `CHANGELOG.md`. `ci.yml` (all but `main-metrics`), `e2e.yml`, `security.yml` and `demo-videos.yml` skip anything the release app (`thunderbolt-release-bot[bot]`) pushes, which leaves the runners to the release. A bump someone pushes by hand runs them all. The tagged commit has no results of its own from them, so read its parent's, or the next commit's if a newer push cancelled that run.
+
 Also part of the same machinery:
 
 | Workflow                      | Trigger                                                           |
@@ -61,7 +63,7 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 | `qa-tests`       | `.github/qa/**` and what the QA scripts import                                                                                              | The QA suite: once on PRs (plus changed files 5x), five parallel randomized runs on push to `main`      |
 | `qa-checks`      | Same paths as `qa-tests`                                                                                                                    | QA type check, the layout probe, and starting the QA stack as another user                              |
 
-Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
+On a release's version bump only `main-metrics` runs (see above). Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 Inside the `rust` job, the build, lint and tests of `crates/thunderbolt-acp-client` run only when `crates/**`

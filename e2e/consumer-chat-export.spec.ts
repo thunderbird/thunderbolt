@@ -73,6 +73,7 @@ test('a chat exported from its menu imports into another account as a copy, once
     mimeType: 'text/plain',
     buffer: Buffer.from(marker),
   })
+  await expect(page.getByText('notes.txt', { exact: true })).toBeVisible()
   await sendChatPrompt(page, title)
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0)

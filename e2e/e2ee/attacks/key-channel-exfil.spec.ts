@@ -34,7 +34,14 @@ import { keysSyncChannelName } from '@/db/encryption/codec'
 
 import { expect, test } from '../fixtures'
 import { getTaskCiphertext, getTaskIds, waitForUserId, writeCell } from '../db'
-import { completeFirstDeviceSetup, createE2eeEmail, createTask, enableTasks, loginViaConsumerOtp } from '../helpers'
+import {
+  completeFirstDeviceSetup,
+  createE2eeEmail,
+  createTask,
+  enableTasks,
+  loginViaConsumerOtp,
+  trackUploads,
+} from '../helpers'
 import { defaultTasks } from '../../../src/defaults/tasks'
 
 const v2Ciphertext = /^__enc:v2:0:/
@@ -111,8 +118,10 @@ test.describe.serial('A5 — keys-sync channel exfiltration', () => {
     await completeFirstDeviceSetup(page)
     await enableTasks(page)
 
+    const uploads = trackUploads(page)
     await createTask(page, secret)
     const [rowId] = await waitForCreatedTaskIds(userId, 1)
+    await uploads.answered(rowId)
 
     // Re-tag the SAME ciphertext with a key_id the keyring will never hold. The
     // AAD would mismatch anyway, but the point is the unknown-key_id resolution

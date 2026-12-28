@@ -90,6 +90,7 @@ test('after the agent edits a value a chart reads, the preview draws the chart w
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: await readFile('src/office/test-fixtures/WithChart.xlsx'),
   })
+  await expect(page.getByText(officeChartEditFilename, { exact: true })).toBeVisible()
   await sendChatPrompt(page, officeChartEditPrompt)
 
   const reply = page.locator('[data-quotable-message-id]').last()

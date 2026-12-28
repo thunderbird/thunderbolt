@@ -302,9 +302,9 @@ test("a PDF's thumbnail draws in a renderer that stops with it, and fetches pdfj
     buffer: Buffer.from(await pdf.save()),
   })
   const remove = page.getByRole('button', { name: 'Remove symbols.pdf' })
-  // The canvas stays hidden until its page is drawn.
+  // The canvas is hidden only while its page is being drawn, so one that shows may still be empty.
+  await expect.poll(renderModes).toEqual([true])
   await expect(remove.locator('..').locator('.react-pdf__Page canvas')).toBeVisible()
-  expect(await renderModes()).toEqual([true])
   await expect.poll(() => pdfRenderers(page).length).toBe(1)
   expect(pdfjsFiles).toContainEqual({
     path: '/pdfjs/standard_fonts/FoxitSymbol.pfb',

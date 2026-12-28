@@ -21,8 +21,11 @@ import { e2eOrgModelKey, fakeOpenAiModelId, fakeProviderReply } from './fake-pro
 
 const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
 
-/** The fake's org routes, which answer only with {@link e2eOrgModelKey}. */
-const orgProviderUrl = `http://localhost:${fakeProviderPort}/org/v1`
+/**
+ * A URL for the fake's org routes, which answer only with {@link e2eOrgModelKey}. Every test needs its own: adding a
+ * connection with a removed one's URL brings that one back, so tests that share a URL also share their models.
+ */
+const newOrgProviderUrl = () => `http://localhost:${fakeProviderPort}/org/${crypto.randomUUID()}/v1`
 
 const pathOf = (url: string) => new URL(url).pathname
 
@@ -71,6 +74,7 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
 }) => {
   // Two sign-ins, the admin's add and edit, and two chat turns.
   test.slow()
+  const orgProviderUrl = newOrgProviderUrl()
   // The fake really needs the org key, so a reply below proves the backend added it.
   expect((await request.get(`${orgProviderUrl}/models`)).status()).toBe(401)
   const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
@@ -108,7 +112,6 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     })
 
     // Every project shares the org, so the model gets a name of its own; the rename covers the edit form.
-    // A removed model added back keeps its older name, so the row is opened by the name it came back with.
     const modelName = uniqueName('Team model')
     await page
       .getByRole('button', { name: `Open ${model.name}` })
@@ -249,7 +252,7 @@ test('a members-only model is absent signed out and present after signing in and
   const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
     provider: 'custom',
     name: uniqueName('Org provider'),
-    url: orgProviderUrl,
+    url: newOrgProviderUrl(),
     apiKey: e2eOrgModelKey,
   })
   const {
@@ -258,7 +261,6 @@ test('a members-only model is absent signed out and present after signing in and
     providerConnectionId: connection.id,
     models: [{ model: fakeOpenAiModelId, name: uniqueName('Members model'), visibility: 'members' }],
   })
-  // A connection with the URL of a removed one is that connection added back, so its model may keep an older name.
   const modelName = model.name
   const context = await browser.newContext({
     baseURL: adminAppUrl,
@@ -291,7 +293,7 @@ test(
     const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
       provider: 'custom',
       name: uniqueName('Org provider'),
-      url: orgProviderUrl,
+      url: newOrgProviderUrl(),
       apiKey: e2eOrgModelKey,
     })
     const {
@@ -300,7 +302,6 @@ test(
       providerConnectionId: connection.id,
       models: [{ model: fakeOpenAiModelId, name: uniqueName('Restored model'), prices: { input: 1, output: 3 } }],
     })
-    // Adding a connection with a removed one's URL brings that connection back, so its model may keep an older name.
     const modelName = model.name
     try {
       await page.goto('/admin/thunderbolt/models')
@@ -341,7 +342,7 @@ test('on a short screen the Add model form scrolls as one body and keeps its act
   const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
     provider: 'custom',
     name: uniqueName('Org provider'),
-    url: orgProviderUrl,
+    url: newOrgProviderUrl(),
     apiKey: e2eOrgModelKey,
   })
   try {
@@ -383,7 +384,7 @@ test('turning a connection off turns its models off, and turning it on leaves th
   const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
     provider: 'custom',
     name: uniqueName('Org provider'),
-    url: orgProviderUrl,
+    url: newOrgProviderUrl(),
     apiKey: e2eOrgModelKey,
   })
   const {
@@ -419,7 +420,7 @@ test('a model cannot be turned on while its connection is off, and can once it i
   const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
     provider: 'custom',
     name: uniqueName('Org provider'),
-    url: orgProviderUrl,
+    url: newOrgProviderUrl(),
     apiKey: e2eOrgModelKey,
   })
   const {
@@ -428,7 +429,6 @@ test('a model cannot be turned on while its connection is off, and can once it i
     providerConnectionId: connection.id,
     models: [{ model: fakeOpenAiModelId, name: uniqueName('Locked model'), prices: { input: 1, output: 3 } }],
   })
-  // A connection with the URL of a removed one is that connection added back, so its model may keep an older name.
   const modelName = model.name
   const modelEnabled = async () =>
     (await adminApi.request<{ items: OrgModel[] }>('GET', 'admin/org-models')).items.find(

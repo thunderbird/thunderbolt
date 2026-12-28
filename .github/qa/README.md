@@ -904,7 +904,8 @@ Every out dir must sit directly under the repo root: the specs import `../../../
 The scripts' tests and type check: `bun run test:qa` and `bunx tsc -p .github/qa`. The layout probe
 (`layout-probe.js`) has its own tests on static pages in `fixtures/layout/`:
 `bunx playwright test --config .github/qa/playwright.config.ts --project probe`. When a QA file changes, `ci.yml`
-runs all three: the tests as five parallel `qa-tests` runs, the other two in `qa-checks`.
+runs all three: the tests in `qa-tests` (once on a pull request, then the changed test files 5x; five parallel runs
+on `main`), the other two in `qa-checks`.
 
 ## Native platforms
 

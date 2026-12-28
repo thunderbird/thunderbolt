@@ -31,6 +31,10 @@ describe('coverage-total.sh', () => {
     expect(log).toContain('src/app.ts')
   })
 
+  it('reads the total from the table, not from a test with the same words in its name', () => {
+    expect(coverageTotal(`(pass) uploads > All files are uploaded [12.34ms]\n${table}`).total).toBe('81.25\n')
+  })
+
   it('still gives the total when a test failed', () => {
     expect(coverageTotal(table, 1).total).toBe('81.25\n')
   })

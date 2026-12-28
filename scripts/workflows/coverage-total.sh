@@ -20,6 +20,6 @@ bun test --cwd=src --timeout 3600000 --parallel=4 --no-isolate --coverage \
 if grep -qF '(worker crashed:' "$log"; then
   echo N/A
 else
-  total=$(grep -E 'All files' "$log" | grep -oE '[0-9]+\.[0-9]+' | head -1)
+  total=$(grep -E '^ *All files +\|' "$log" | grep -oE '[0-9]+\.[0-9]+' | head -1)
   echo "${total:-N/A}"
 fi

@@ -2721,7 +2721,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+      conclusion: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
       # A fix-only run that passes must not close the incident a failed weekly run opened.
       incident: ${{ inputs.fix_from_run && 'QA weekly fix-only' || '' }}
     secrets:

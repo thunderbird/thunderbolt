@@ -5,9 +5,12 @@
 import { defineConfig, devices } from '@playwright/test'
 import { getChromeLaunchOptions } from './scripts/chrome'
 import { fakeAcpAgentPort } from './e2e/fake-acp-agent-port'
+import { portsToStart } from './e2e/ports-to-start'
 import { idpCertSingleLine } from './e2e/saml-test-certs'
 
 const isCI = !!process.env.CI
+// Specs sign in again with one address; see `testOtpCooldownMs` (backend/src/auth/otp-constants.ts).
+process.env.TEST_OTP_COOLDOWN_MS ??= '0'
 const mockOidcPort = process.env.MOCK_OIDC_PORT ?? '9876'
 const mockSamlPort = process.env.MOCK_SAML_PORT ?? '9877'
 const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
@@ -61,8 +64,8 @@ const adminBackendLog = 'e2e/admin/backend.log'
 const adminSpecs = /\/admin-[^/]*\.spec\.ts$/
 /**
  * Admin specs that change org-wide policies, which would break the admin specs running beside them.
- * Only `admin-policies` runs them, one test at a time, in its own invocation once the other admin
- * specs are done: `bunx playwright test --project=admin-policies`.
+ * Only `admin-policies` runs them, one test at a time, in an invocation of its own:
+ * `bunx playwright test --project=admin-policies`.
  */
 const adminPolicySpecs = /\/admin-[^/]*\.policies\.spec\.ts$/
 /**
@@ -78,6 +81,21 @@ if (namesPolicyProject) {
   process.env.E2E_POLICIES = 'true'
 }
 const runsAdminPolicies = process.env.E2E_POLICIES === 'true'
+
+const adminPorts = [Number(fakeAcpAgentPort), adminVitePort, adminServerPort]
+/** The servers each project uses. */
+const projectPorts = {
+  consumer: [consumerVitePort, consumerBackendPort],
+  onboarding: [onboardingVitePort, consumerBackendPort],
+  oidc: [oidcVitePort, oidcBackendPort],
+  saml: [samlVitePort, samlBackendPort],
+  'min-version-gate': [oidcVitePort, oidcBackendPort, gateVitePort, gateBackendPort],
+  admin: adminPorts,
+  'admin-narrow': adminPorts,
+  'admin-policies': adminPorts,
+  artifact: [],
+}
+const startedPorts = portsToStart(projectPorts, process.argv)
 
 const desktopChrome = { ...devices['Desktop Chrome'], launchOptions: getChromeLaunchOptions() }
 
@@ -114,8 +132,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  // Each CI runner hosts 10 app servers (5 frontend/backend pairs), a fake provider, a fake ACP agent and 4 mock IdPs on 4 vCPUs. Dev
-  // servers transpile on first request, and a second worker starved that cold transpile, so they get one worker.
+  // A full run starts 11 app servers, a fake ACP agent, a fake provider and 4 mock IdPs on one machine. Dev servers
+  // transpile on first request, and a second worker starved that cold transpile, so they get one worker.
   // Prebuilt frontends serve static files, leaving the CPU to the browsers and backends.
   workers: prebuilt ? 3 : 1,
   reporter: isCI ? 'blob' : 'list',
@@ -143,6 +161,7 @@ export default defineConfig({
     },
     {
       name: 'onboarding',
+      testIgnore: adminSpecs,
       testMatch: /onboarding-.*\.spec\.ts$/,
       use: { ...desktopChrome, baseURL: `http://localhost:${onboardingVitePort}` },
     },
@@ -194,10 +213,12 @@ export default defineConfig({
       use: { ...desktopChrome, baseURL: `http://localhost:${adminVitePort}` },
     },
     {
-      // The phone-width layout: every admin spec runs here too.
+      // The phone-width layout: only the flows tagged `@narrow`, at least one per admin screen. The nightly runs all of
+      // `admin` on phones.
       name: 'admin-narrow',
       testMatch: adminSpecs,
       testIgnore: adminPolicySpecs,
+      grep: /@narrow/,
       metadata: { adminKey: adminKeys.narrow },
       use: { ...desktopChrome, viewport: { width: 400, height: 860 }, baseURL: `http://localhost:${adminVitePort}` },
     },
@@ -205,7 +226,7 @@ export default defineConfig({
       ? []
       : [
           {
-            // Org-wide policy changes: run alone, after the other admin specs, and serially.
+            // Org-wide policy changes: run alone and serially.
             name: 'admin-policies',
             testMatch: adminPolicySpecs,
             // One worker, test after test: these change state every other test sees.
@@ -415,5 +436,5 @@ export default defineConfig({
         DATABASE_DRIVER: 'pglite',
       },
     },
-  ],
+  ].filter(({ url }) => startedPorts.includes(Number(new URL(url).port))),
 })

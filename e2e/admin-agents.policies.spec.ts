@@ -10,8 +10,7 @@ import { adminTest as test, createAdminApiRequest } from './admin/helpers'
 /*
  * The org's agent policies, end to end. They are org-wide, so turning one off reaches every other
  * admin spec running at the time (a spec chatting with the built-in agent breaks). This file runs
- * only in the `admin-policies` project, which starts once `admin` and `admin-narrow` are done, and
- * runs its tests one at a time.
+ * only in the opt-in `admin-policies` project, one test at a time.
  */
 
 test.describe('agent policies', () => {

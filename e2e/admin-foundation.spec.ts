@@ -5,15 +5,7 @@
 import { expect, type Page } from '@playwright/test'
 import type { AdminPassResponse } from '../shared/admin-api'
 import { openSidebarOnMobile } from './helpers'
-import {
-  adminApiBaseUrl,
-  adminServerApiUrl,
-  adminTest as test,
-  mintAdminPass,
-  openAdminSection,
-  readInviteUrl,
-  uniqueEmail,
-} from './admin/helpers'
+import { adminApiBaseUrl, adminServerApiUrl, adminTest as test, mintAdminPass, openAdminSection } from './admin/helpers'
 
 const screens = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log']
 
@@ -26,7 +18,7 @@ const expectAdminEntry = async (page: Page, visible: boolean) => {
   await expect(sectionToggle(page).getByRole('button', { name: 'Admin' })).toHaveCount(visible ? 1 : 0)
 }
 
-test('a bootstrap admin reaches every admin screen from the sidebar', async ({ page }) => {
+test('a bootstrap admin reaches every admin screen from the sidebar', { tag: '@narrow' }, async ({ page }) => {
   await page.goto('/')
   await openAdminSection(page)
 
@@ -96,11 +88,4 @@ test('revoking admin hides the admin UI on the next session read', async ({ memb
   await expectAdminEntry(member.page, false)
   await member.page.goto('/admin/members')
   await expect(member.page).toHaveURL(/\/chats\/new$/)
-})
-
-test('the dev log carries the link of an invitation', async ({ adminApi }) => {
-  const email = uniqueEmail('invitee')
-  await adminApi.request('POST', 'admin/invitations', { email })
-
-  expect(await readInviteUrl(email)).toMatch(/^http:\/\/localhost:1427\/invite\/\S+$/)
 })

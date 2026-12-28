@@ -51,7 +51,7 @@ bun run test:scim-load
 
 **Never run `bun test` from the project root.** [`bunfig.toml`](../../../bunfig.toml)'s `pathIgnorePatterns = ["backend/**", "e2e/**"]` keeps root discovery off the backend suite and the Playwright specs, but is a silent no-op on Bun below 1.3.11, and a root run has no per-test timeout, no `--randomize`, and walks `shared/agent-core/` (own runner).
 
-`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, `deploy/docker/backend-image.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
+`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, `deploy/docker/backend-image.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts ports-to-start.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
 
 ### AWS deployment routing
 
@@ -267,30 +267,31 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 
 ### Projects
 
-[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into seven projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
+[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`, which starts only that project's servers (`projectPorts` in the config).
 
 | Project            | `testMatch`                             | `baseURL`               | Backing servers                                                  |
 | ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------------- |
 | `consumer`         | `/consumer-.*\.spec\.ts$/`              | `http://localhost:1424` | Email-code frontend + backend, fake model provider               |
+| `onboarding`       | `/onboarding-.*\.spec\.ts$/`            | `http://localhost:1425` | A frontend with onboarding on, the `consumer` backend            |
 | `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                           |
 | `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                           |
 | `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
 | `admin`            | `/\/admin-[^/]*\.spec\.ts$/`            | `http://localhost:1427` | Admin frontend + backend, two login-hint IdPs, fake provider     |
-| `admin-narrow`     | the same                                | `http://localhost:1427` | The same, in a 400 x 860 viewport                                |
-| `admin-policies`   | `/\/admin-[^/]*\.policies\.spec\.ts$/`  | `http://localhost:1427` | The admin stack, run alone after the other admin specs, serially |
+| `admin-narrow`     | the same, tagged `@narrow`              | `http://localhost:1427` | The same, in a 400 x 860 viewport                                |
+| `admin-policies`   | `/\/admin-[^/]*\.policies\.spec\.ts$/`  | `http://localhost:1427` | The admin stack, in a run of its own, serially                   |
 | `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | Playwright serves the host page at `https://artifact-host.test/` |
 
 Each anchor records a breakage:
 
 - `.spec.ts$` stops the non-spec files under `e2e/` (`helpers.ts`, `mock-saml-idp.ts`, `saml-test-certs.ts`) being collected as tests. A bare `/saml/` matched them and broke `playwright test --list` with "test file should not import test file".
 - The `artifact` pattern requires a leading `/` and forbids `/` inside the name, so it matches the _filename_, not a worktree directory containing `artifact-`.
-- Every other project ignores `admin-*.spec.ts` (`testIgnore`), so an admin spec runs only in `admin` and `admin-narrow`: once at desktop width and once at phone width.
-- A spec that changes an org-wide policy is named `admin-<area>.policies.spec.ts`. `admin` and `admin-narrow` ignore it, and only `admin-policies` runs it, one test at a time. The project exists only when asked for, with `E2E_POLICIES=true` or by naming it (`bunx playwright test --project=admin-policies`), so a plain full run leaves it out and turning a policy off never breaks an admin spec running beside it. Run it in its own invocation once the other admin specs are done. CI's last shard runs it once, after the sharded run, with `E2E_POLICIES=true`; `e2e:check-collected` loads the config both ways.
+- Every other project ignores `admin-*.spec.ts` (`testIgnore`), so an admin spec runs only in the admin projects: at desktop width, and at phone width too when tagged `@narrow` (`test(title, { tag: '@narrow' }, …)`). Tag at least one flow per screen, choosing those that open its panel, menu or dialog.
+- A spec that changes an org-wide policy is named `admin-<area>.policies.spec.ts`. `admin` and `admin-narrow` ignore it, and only `admin-policies` runs it, one test at a time. The project exists only when asked for, with `E2E_POLICIES=true` or by naming it (`bunx playwright test --project=admin-policies`), so a plain full run leaves it out and turning a policy off never breaks an admin spec running beside it. Run it in its own invocation once the other admin specs are done. CI runs it in the `sso and onboarding` job, which runs no other admin spec, with `E2E_POLICIES=true`; `e2e:check-collected` loads the config both ways.
 - `min-version-gate` points `baseURL` at the **ungated** frontend on 1421 so `loginViaOidc` drives the run-normally, runtime-flip and header-coverage scenarios. Hard-block navigates to 1423 by absolute URL; exempt-route probes the gated backend on 8004 directly.
 
 ### What the Config Spins Up
 
-[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts four mock identity providers, a mock DNS server and a fake model provider; the config declares eleven web servers.
+[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts four mock identity providers, a mock DNS server and a fake model provider; the config declares twelve web servers.
 
 | Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                                            |
 | ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -307,6 +308,7 @@ Each anchor records a breakage:
 | Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                                                                                                                                                                                   |
 | Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                                                                                                                                                                                        |
 | Consumer frontend         | `1424` | `VITE_AUTH_MODE=thunderbolt`, email-code sign-in, no anonymous session                                                                                                                                                                                                                                                           |
+| Onboarding frontend       | `1425` | as the consumer frontend, on the same backend, with `VITE_SKIP_ONBOARDING=false`                                                                                                                                                                                                                                                 |
 | Consumer backend          | `8005` | `AUTH_MODE=consumer`, `NODE_ENV=test` for the fixed sign-in code, managed Anthropic requests pointed at the fake model provider on `9878` (`FAKE_PROVIDER_PORT`)                                                                                                                                                                                                                                                                 |
 | Admin frontend            | `1427` | `VITE_AUTH_MODE=sso`, pointed at the admin backend                                                                                                                                                                                                                                                                               |
 | Admin backend             | `8008` | `AUTH_MODE=oidc` on the admin env IdP, open sign-up, a bootstrap admin per project and worker, domain checks against the mock DNS (`TEST_DNS_SERVERS`, honoured only with `NODE_ENV=test`); its log is teed to `e2e/admin/backend.log`. Runs `src/dev.ts`, so the admin server listens on `8009` in the same process (`ADMIN_API_URL`), and Playwright waits for its health check |
@@ -316,7 +318,7 @@ Each anchor records a breakage:
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.
 - **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec that needs an account signs in itself (SSO, or an email code in `consumer`) and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
 - **CI serves prebuilt frontends.** With `E2E_PREBUILT` (default: on in CI) each frontend runs `vite build --mode development --outDir dist-e2e/<name>` with its own `VITE_*` env, then `vite preview`. A dev server transpiles on first request, and on a 4-vCPU runner with 10 app servers a second browser worker starved that transpile, so dev-server runs keep `workers: 1` and prebuilt runs use 3. It is a development build (`NODE_ENV=development`), which keeps the `import.meta.env.DEV` surfaces specs use (Dev Settings, en-XA). Specs that `import('/src/...')` inside the page get those modules from [`scripts/e2e-source-modules.ts`](../../../scripts/e2e-source-modules.ts), which builds each quoted `/src/` or `/node_modules/` path found under `e2e/` as an extra entry and serves it at that URL. Run `E2E_PREBUILT=true bunx playwright test` to reproduce CI locally. The nightly extended suite (WebKit, Firefox) sets `E2E_PREBUILT=false` and keeps the dev servers.
-- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/3` to `--shard=3/3` as separate jobs with the `blob` reporter. On `main`, or when a shard fails or times out, it then merges them into an HTML report published as the `e2e-report` artifact.
+- **CI splits the suite by project.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs five jobs: three shards of `consumer`, one job for the smaller projects (`oidc`, `saml`, `min-version-gate`, `onboarding`, `artifact`) that ends with the org policy specs, and one for `admin` and `admin-narrow`. Each uses the `blob` reporter. On `main`, or when a job fails or times out, `e2e-report` merges them into the HTML report published as the `e2e-report` artifact.
 
 ### Helpers
 
@@ -325,7 +327,7 @@ Each anchor records a breakage:
 - **`loginViaOidc(page)`**: navigates to `/` and waits for the chat textarea while `AuthGate → /sso-redirect → mock IdP → backend callback → session` runs. The mock IdP auto-approves, so there is nothing to type.
 - **`loginViaSaml(page)`**: same shape against the SAML mock IdP, which auto-generates the `SAMLResponse` and posts it to the ACS endpoint.
 - **`logoutViaSidebar(page, option)`**: opens the account popover, clicks "Log out", optionally picks "Delete data from device" (`option: 'delete'`), confirms, waits for the signed-out page.
-- **`loginViaEmailCode(page)`**: requests a sign-in code for a unique `@thunderbolt.test` address, enters the fixed code `12345678`, waits for the chat textarea, and returns the address. A fresh address per call avoids the per-email OTP cooldown, and `WAITLIST_AUTO_APPROVE_DOMAINS=thunderbolt.test` is required because a pending waitlist user's sign-in codes are deleted.
+- **`loginViaEmailCode(page)`**: requests a sign-in code for a unique `@thunderbolt.test` address, enters the fixed code `12345678`, waits for the chat textarea, and returns the address. The Playwright configs set `TEST_OTP_COOLDOWN_MS=0`, so the backend sends a second code to one address at once instead of after 15 s (honoured only with `NODE_ENV=test`). `WAITLIST_AUTO_APPROVE_DOMAINS=thunderbolt.test` is required because a pending waitlist user's sign-in codes are deleted.
 - **`openSidebarOnMobile(page)`**: opens the mobile drawer before a test selects sidebar content; a no-op on desktop, which already renders it.
 - **`collectPageErrors(page)`**: subscribes to `pageerror` and returns an errors array, filtering harmless Tauri-only noise (`__TAURI__`, `convertFileSrc`).
 
@@ -333,7 +335,7 @@ Each anchor records a breakage:
 
 - **`adminTest`**: signs this worker's bootstrap admin in once; each test gets a `page` signed in as that admin, `memberPage` for a fresh member, and `adminApi`, which seeds over HTTP (`seedMember`, `seedGroup`, `seedOidcConnection`, `seedScimConnection`, `grantAdmin`, `request` for anything else).
 - **`retireConnection(adminApi, id)`**: retires a connection a test created, SCIM side first, so the shared org keeps only live connections.
-- **`signInByEmailCode(page, email)`** and **`requestEmailCodeSignIn(request, email)`**: sign in with the fixed code `e2eSignInCode`, in the browser or over HTTP. The browser one waits out the code cooldown (`otpCooldownMs`) once; the HTTP one never retries.
+- **`signInByEmailCode(page, email)`** and **`requestEmailCodeSignIn(request, email)`**: sign in with the fixed code `e2eSignInCode`, in the browser or over HTTP.
 - **`adminRouteStatus(request, token)`**: 200 while a member's token is an admin's, 403 once it isn't.
 - **`routeIdpIdentity(page, identity)`**, **`readInviteUrl(email)`**, **`openAdminSection(page)`**: pick who the mock IdP signs in, read an invitation's link from the backend log, open the admin sidebar section.
 
@@ -356,22 +358,16 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 | [`oidc-session.spec.ts`](../../../e2e/oidc-session.spec.ts)                                 | Chat UI and sidebar navigation stay functional and signed in after login                                                                              |
 | [`oidc-language-picker.spec.ts`](../../../e2e/oidc-language-picker.spec.ts)                 | Picking a language flips `X-App-Language` without a reload, survives a reload, resets to the negotiated language, and clears on a data-wipe sign-out  |
 | [`oidc-localization.spec.ts`](../../../e2e/oidc-localization.spec.ts)                       | Unit defaults seed from the browser region (never falling back to US), the date-format row is retired, and unit labels re-render on a language switch |
-| [`acp-built-in.spec.ts`](../../../e2e/acp-built-in.spec.ts)                                 | The built-in ACP adapter exposes the prompt input without errors                                                                                      |
 | [`acp-add-custom-agent.spec.ts`](../../../e2e/acp-add-custom-agent.spec.ts)                 | Submitting the add-agent form persists a new row to the list                                                                                          |
 | [`acp-system-agent-discovery.spec.ts`](../../../e2e/acp-system-agent-discovery.spec.ts)     | A discovered system agent appears in the System section and is not removable                                                                          |
-| [`proxy-fetch.spec.ts`](../../../e2e/proxy-fetch.spec.ts)                                   | A GET through `/v1/proxy` carries `X-Proxy-Target-Url` and unwraps passthrough response headers                                                       |
 | [`proxy-credential-destination.spec.ts`](../../../e2e/proxy-credential-destination.spec.ts) | A saved MCP credential or model key is only sent to the URL it was saved for; an edited, imported or left-behind URL gets no credential               |
-| [`proxy-passthrough-headers.spec.ts`](../../../e2e/proxy-passthrough-headers.spec.ts)       | Caller headers are wrapped as passthrough headers and the body is forwarded verbatim                                                                  |
-| [`proxy-websocket.spec.ts`](../../../e2e/proxy-websocket.spec.ts)                           | `createProxyWebSocket` carries the target URL as `tbproxy.target.<base64url>` on `/proxy/ws`                                                          |
-| [`proxy-mcp.spec.ts`](../../../e2e/proxy-mcp.spec.ts)                                       | MCP traffic routes through `/v1/proxy` with target URL and passthrough headers intact                                                                 |
 
 `saml` project:
 
-| Spec                                                        | What it verifies                                                              |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [`saml-login.spec.ts`](../../../e2e/saml-login.spec.ts)     | Anonymous user completes the full SAML redirect loop and lands in the chat UI |
-| [`saml-logout.spec.ts`](../../../e2e/saml-logout.spec.ts)   | Sign-out lands on the signed-out page and does not auto-reauthenticate        |
-| [`saml-session.spec.ts`](../../../e2e/saml-session.spec.ts) | SAML session survives navigation and the authenticated user stays signed in   |
+| Spec                                                      | What it verifies                                                              |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`saml-login.spec.ts`](../../../e2e/saml-login.spec.ts)   | Anonymous user completes the full SAML redirect loop and lands in the chat UI |
+| [`saml-logout.spec.ts`](../../../e2e/saml-logout.spec.ts) | Sign-out lands on the signed-out page and does not auto-reauthenticate        |
 
 `min-version-gate` and `artifact` projects:
 
@@ -382,18 +378,18 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 ### Writing New Specs
 
-- Name the file to match its project: `consumer-*`, `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `admin-*`, `artifact-*`. A file matching no pattern is silently never run.
+- Name the file to match its project: `consumer-*`, `onboarding-*`, `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `admin-*`, `artifact-*`. A file matching no pattern is silently never run.
 - Start any test needing an authenticated user with `loginViaOidc(page)`, `loginViaSaml(page)` or `loginViaEmailCode(page)`.
 - Run `bun run e2e:check-collected` after adding a spec. [`scripts/check-e2e-specs-collected.ts`](../../../scripts/check-e2e-specs-collected.ts) checks the union of [`playwright.config.ts`](../../../playwright.config.ts), [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) and [`playwright.extended.config.ts`](../../../playwright.extended.config.ts), and CI fails on an uncollected spec, which is what stops a silently-never-run file from shipping.
 - Call `collectPageErrors(page)` and assert the array is empty at the end; some regressions surface only as uncaught exceptions.
-- A test that sets no viewport runs only at desktop width in PR CI (the admin specs also get the `admin-narrow` project). The [nightly](#nightly-e2e) runs it at phone size too, on Pixel 7 Chromium, Firefox at 390 × 844 and iPhone 13 WebKit; only the `real-*` and `sync-*` specs stay on desktop. A test that assumes the desktop layout therefore passes on its PR and fails the next night. Below 768px a detail panel opens as a full-screen dialog that covers the page, and its close control is named Close where the aside's is Close details. Branch on `(page.viewportSize()?.width ?? 1280) < 768` as [`consumer-memory.spec.ts`](../../../e2e/consumer-memory.spec.ts) does, or skip with a reason when the behavior exists only on desktop.
+- A test that sets no viewport runs only at desktop width in PR CI (an admin test tagged `@narrow` also runs in `admin-narrow`). The [nightly](#nightly-e2e) runs it at phone size too, on Pixel 7 Chromium, Firefox at 390 × 844 and iPhone 13 WebKit; only the `real-*` and `sync-*` specs stay on desktop. A test that assumes the desktop layout therefore passes on its PR and fails the next night. Below 768px a detail panel opens as a full-screen dialog that covers the page, and its close control is named Close where the aside's is Close details. Branch on `(page.viewportSize()?.width ?? 1280) < 768` as [`consumer-memory.spec.ts`](../../../e2e/consumer-memory.spec.ts) does, or skip with a reason when the behavior exists only on desktop.
 - Keep each spec to one user-visible flow. The suite is a smoke test, not a regression matrix: unit-test branching logic, use e2e for "does the whole thing boot".
 
 ### Nightly E2E
 
 It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC. It no longer gates a release: releases are dispatched by hand (see [RELEASE.md](../../../RELEASE.md#publishing-a-release)).
 
-[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. The Linux job is a matrix of three groups, each on its own runner with its own containers, because the suite keeps one worker per job and the whole of it took almost four hours: `consumer` (every project not named below, so a new project lands there), `sso` (`oidc-*`, `saml-*`, `min-version-gate-*`) and `admin` (`admin-*`, `admin-narrow-*`). The regex per group is in the matrix in `nightly.yml`; the failure alert names the group, for example `e2e / linux (sso)`. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
+[`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. The Linux job is a matrix of three groups, each on its own runner with its own containers, because the suite keeps one worker per job and the whole of it took almost four hours: `consumer` (every project not named below, so a new project lands there), `sso` (`oidc-*`, `saml-*`, `min-version-gate-*`) and `admin` (`admin-*`; `admin-narrow` is left out, since each device brings its own width). The regex per group is in the matrix in `nightly.yml`; the failure alert names the group, for example `e2e / linux (sso)`. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
 
 The macOS WebKit projects run each test in a saved profile. Safari's private browsing keeps storage in memory instead, so a test that needs that behavior opens its own context with `browser.newContext()`, like the private-window test in [`consumer-docx-preview.spec.ts`](../../../e2e/consumer-docx-preview.spec.ts) does.
 

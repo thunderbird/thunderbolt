@@ -46,6 +46,7 @@ permissions:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.name }})
     if: >-
       (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
       github.actor != 'thunderbolt-release-bot[bot]'
@@ -56,9 +57,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Playwright splits shards by test count, and the `consumer` project holds most of the
-        # test time, so two shards came out lopsided (~830s vs ~525s of tests); three even it out.
-        shard: [1/3, 2/3, 3/3]
+        # Each job names its projects, so it boots only the servers they use (`projectPorts` in
+        # playwright.config.ts). `consumer` holds most of the test time, so it takes three jobs.
+        include:
+          - name: consumer 1/3
+            args: --project=consumer --shard=1/3
+          - name: consumer 2/3
+            args: --project=consumer --shard=2/3
+          - name: consumer 3/3
+            args: --project=consumer --shard=3/3
+          - name: sso and onboarding
+            args: --project=oidc --project=saml --project=min-version-gate --project=onboarding --project=artifact
+            policies: true
+          - name: admin
+            args: --project=admin --project=admin-narrow
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,16 +101,17 @@ jobs:
       - name: Fail on spec files no project collects
         run: bun run e2e:check-collected
 
-      - name: Run e2e tests (shard ${{ matrix.shard }})
-        run: bunx playwright test --shard=${{ matrix.shard }}
+      - name: Run e2e tests (${{ matrix.name }})
+        run: bunx playwright test ${{ matrix.args }}
 
       - name: Run the org policy e2e tests
-        # They change org-wide policies, so they run alone, after this shard's tests, in one shard.
-        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        # They change org-wide policies, so they run alone, in a job that runs no other admin spec.
+        if: ${{ !cancelled() && matrix.policies }}
         env:
           E2E_POLICIES: 'true'
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-policies
-        run: bunx playwright test --project=admin-policies
+        # Playwright empties its output folder when a run starts. A separate folder keeps the first run's screenshots.
+        run: bunx playwright test --project=admin-policies --output=test-results/policies
 
       - name: Upload blob report
         if: always()
@@ -109,7 +122,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the org policy blob report
-        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        if: ${{ !cancelled() && matrix.policies }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: blob-report-policies
@@ -135,18 +148,13 @@ jobs:
     # Each shard boots its own harness (under a minute: Docker, build, preview)
     # + its slice of the suite, which is nearly all of the job's time. Sharding
     # and E2EE_WORKERS both cut it; build-once would only save billing minutes.
-    # 15 min leaves headroom over a healthy shard while failing a stuck one fast.
+    # 15 min is about twice what a healthy shard takes, 4/4 included: it boots the
+    # harness a second time, for the passkey specs.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1/4, 2/4, 3/4, 4/4]
-        passkeys: [false]
-        # The passkey specs need PASSKEY_ENABLED, which changes every other spec's
-        # sync setup, so they run alone (playwright.e2ee.config.ts).
-        include:
-          - shard: 1/1
-            passkeys: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,20 +177,36 @@ jobs:
         timeout-minutes: 3
         run: bun run browsers:install
 
-      - name: Run PowerSync E2EE suite (shard ${{ matrix.shard }}${{ matrix.passkeys && ', passkeys' || '' }})
-        # Playwright names every blob `report-<shard>.zip`, so this job's shard
-        # 1/4 and the `e2e` job's shard 1/3 both produce `report-1.zip` — and
-        # the report job's `merge-multiple: true` flattens one onto the other.
+      - name: Run PowerSync E2EE suite (shard ${{ matrix.shard }})
+        # Playwright names a blob after its `--project` filters and shard, so two
+        # sharded jobs without `--project`, like this one, both produce
+        # `report-1.zip`, and the report job's `merge-multiple: true` flattens one
+        # onto the other.
         # Nothing reports the loser as missing: the merge proceeds with whatever
         # survived, so half the run disappears from the HTML report, and an
         # interleaved overwrite corrupts the zip outright. Name this suite's
         # blobs apart; job-index keeps them unique across its own shards.
         env:
           PLAYWRIGHT_BLOB_OUTPUT_NAME: e2ee-report-${{ strategy.job-index }}.zip
-          E2E_PASSKEY_ENABLED: ${{ matrix.passkeys }}
-          # Two spec files at a time. Each test uses its own account, so files don't share data.
+          # Two tests at a time. Tests that can run together never share an account.
           E2EE_WORKERS: 2
+          # The weight of each shard. 1/4 gets fewer tests because most of them are attacks/canary-404-*, which take
+          # about twice as long as the others. Playwright doesn't document this variable; without it the split is even
+          # and 1/4 runs a minute longer.
+          PWTEST_SHARD_WEIGHTS: '15:24:23:23'
         run: bash scripts/run-e2ee-powersync.sh --shard=${{ matrix.shard }}
+
+      - name: Run the passkey specs
+        # They need PASSKEY_ENABLED, which changes every other spec's sync setup, so they run alone
+        # (playwright.e2ee.config.ts), after the shard with the least to do.
+        if: ${{ !cancelled() && matrix.shard == '4/4' }}
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: e2ee-report-passkeys.zip
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-passkeys
+          E2E_PASSKEY_ENABLED: 'true'
+          E2EE_WORKERS: 2
+        # Its own output folder keeps the shard's screenshots, as in the org policy run above.
+        run: bash scripts/run-e2ee-powersync.sh --skip-build --output=test-results/passkeys
 
       - name: Upload PowerSync E2EE blob report
         if: always()
@@ -193,6 +217,14 @@ jobs:
           # matched nothing and left this suite's results unmerged.
           name: blob-report-powersync-${{ strategy.job-index }}
           path: blob-report/
+          retention-days: 7
+
+      - name: Upload the passkey blob report
+        if: ${{ !cancelled() && matrix.shard == '4/4' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blob-report-powersync-passkeys
+          path: blob-report-passkeys/
           retention-days: 7
 
       - name: Upload test screenshots

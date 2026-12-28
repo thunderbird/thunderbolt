@@ -5,22 +5,23 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
-const e2eSignInCode = '12345678'
+export const e2eSignInCode = '12345678'
 
 /**
  * The backend refuses a second code for the same email within `defaultCooldownMs` (15 s, waitlist/routes.ts; 15_250
- * adds a margin); `wait` sleeps out what remains for an address this process already asked. Tests inject `now` and
- * `sleep`.
+ * adds a margin); `wait` sleeps out what remains for an address this process already asked. `playwright.config.ts` turns
+ * the cooldown off with `TEST_OTP_COOLDOWN_MS`, and the QA replays keep it. Tests inject `now` and `sleep`.
  */
 export const createOtpCooldown = (
   now = Date.now,
   sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+  cooldownMs = Number(process.env.TEST_OTP_COOLDOWN_MS ?? 15_250),
 ) => {
   const requestTimes = new Map<string, number>()
   return {
     wait: async (email: string) => {
       const lastRequest = requestTimes.get(email)
-      const remaining = lastRequest === undefined ? 0 : 15_250 - (now() - lastRequest)
+      const remaining = lastRequest === undefined ? 0 : cooldownMs - (now() - lastRequest)
       if (remaining > 0) {
         await sleep(remaining)
       }
@@ -32,15 +33,19 @@ export const createOtpCooldown = (
 
 const otpCooldown = createOtpCooldown()
 
+/**
+ * For a locator handler: click the overlay, but give up after 5 s. A page load can remove it before the click lands,
+ * and a click without a limit would wait until the interrupted step times out.
+ */
+export const clickIfStillThere = (target: Locator) => target.click({ timeout: 5_000 }).catch(() => undefined)
+
 /** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
 export const dismissAutomaticSyncSetup = async (page: Page) => {
   await page.addLocatorHandler(
     page
       .getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
       .getByRole('button', { name: 'Close', exact: true }),
-    async (close) => {
-      await close.click()
-    },
+    clickIfStillThere,
     { times: 1 },
   )
 }

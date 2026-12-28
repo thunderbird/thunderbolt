@@ -57,14 +57,17 @@ export default defineConfig({
     storageState: undefined,
   },
   projects: [
-    ...(baseConfig.projects?.flatMap((project) =>
-      browsers.map(({ name, device }) => ({
-        ...project,
-        name: `${project.name}-${name}`,
-        // Drop the base project's Chrome executablePath; only the Chromium devices set their own.
-        use: { ...project.use, launchOptions: {}, ...device, baseURL: project.use?.baseURL },
-      })),
-    ) ?? []),
+    // Without `admin-narrow`: each device sets its own viewport, so it would only repeat `admin`.
+    ...(baseConfig.projects
+      ?.filter((project) => project.name !== 'admin-narrow')
+      .flatMap((project) =>
+        browsers.map(({ name, device }) => ({
+          ...project,
+          name: `${project.name}-${name}`,
+          // Drop the base project's Chrome executablePath; only the Chromium devices set their own.
+          use: { ...project.use, launchOptions: {}, ...device, baseURL: project.use?.baseURL },
+        })),
+      ) ?? []),
     {
       name: `extended-real-${browsers[0].name}`,
       testMatch: /\/real-.*\.spec\.ts$/,

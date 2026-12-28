@@ -19,38 +19,42 @@ test.afterEach(async ({ adminApi }) => {
   added.length = 0
 })
 
-test('an admin adds a domain, sees its record, fails to verify it and removes it', async ({ page, adminApi }) => {
-  const domain = `e2e-${crypto.randomUUID().slice(0, 8)}.thunderbolt.test`
-  added.push(domain)
+test(
+  'an admin adds a domain, sees its record, fails to verify it and removes it',
+  { tag: '@narrow' },
+  async ({ page, adminApi }) => {
+    const domain = `e2e-${crypto.randomUUID().slice(0, 8)}.thunderbolt.test`
+    added.push(domain)
 
-  await page.goto('/admin/sign-in-methods')
-  await expect(page.getByRole('heading', { name: 'Sign In', exact: true })).toBeVisible()
+    await page.goto('/admin/sign-in-methods')
+    await expect(page.getByRole('heading', { name: 'Sign In', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'New Sign-in Method' }).click()
-  await page.getByRole('button', { name: 'Domain', exact: true }).click()
-  const form = page.locator('form', { has: page.getByRole('textbox', { name: 'Domain' }) })
-  await form.getByRole('textbox', { name: 'Domain' }).fill(domain)
-  await form.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'New Sign-in Method' }).click()
+    await page.getByRole('button', { name: 'Domain', exact: true }).click()
+    const form = page.locator('form', { has: page.getByRole('textbox', { name: 'Domain' }) })
+    await form.getByRole('textbox', { name: 'Domain' }).fill(domain)
+    await form.getByRole('button', { name: 'Add', exact: true }).click()
 
-  await expect(page.getByRole('heading', { name: domain, exact: true })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Record name' })).toHaveValue(`_thunderbolt-verification.${domain}`)
-  await expect(page.getByRole('textbox', { name: 'Record value' })).toHaveValue(/^thunderbolt-verification=\S+$/)
+    await expect(page.getByRole('heading', { name: domain, exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Record name' })).toHaveValue(`_thunderbolt-verification.${domain}`)
+    await expect(page.getByRole('textbox', { name: 'Record value' })).toHaveValue(/^thunderbolt-verification=\S+$/)
 
-  await page.getByRole('button', { name: 'Verify', exact: true }).click()
-  // The backend's resolver retries before it gives up on a lookup.
-  await expect(page.getByText('The last check failed')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText(missingRecordReason)).toBeVisible()
-  const enrollment = page.getByRole('switch', { name: 'Open to enrollment' })
-  await expect(enrollment).toBeDisabled()
-  await expect(enrollment).toHaveAccessibleDescription(/Verify this domain before opening it to enrollment\./)
+    await page.getByRole('button', { name: 'Verify', exact: true }).click()
+    // The backend's resolver retries before it gives up on a lookup.
+    await expect(page.getByText('The last check failed')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(missingRecordReason)).toBeVisible()
+    const enrollment = page.getByRole('switch', { name: 'Open to enrollment' })
+    await expect(enrollment).toBeDisabled()
+    await expect(enrollment).toHaveAccessibleDescription(/Verify this domain before opening it to enrollment\./)
 
-  await choosePanelAction(page, 'Remove')
-  const confirm = page.getByRole('alertdialog')
-  await expect(confirm).toContainText(`Remove ${domain}?`)
-  await confirm.getByRole('button', { name: 'Remove domain' }).click()
+    await choosePanelAction(page, 'Remove')
+    const confirm = page.getByRole('alertdialog')
+    await expect(confirm).toContainText(`Remove ${domain}?`)
+    await confirm.getByRole('button', { name: 'Remove domain' }).click()
 
-  await expect(confirm).toBeHidden()
-  await expect(page.getByRole('button', { name: `Open ${domain}` })).toHaveCount(0)
-  const { items } = await adminApi.request<{ items: OrgDomain[] }>('GET', 'admin/domains')
-  expect(items.map((item) => item.domain)).not.toContain(domain)
-})
+    await expect(confirm).toBeHidden()
+    await expect(page.getByRole('button', { name: `Open ${domain}` })).toHaveCount(0)
+    const { items } = await adminApi.request<{ items: OrgDomain[] }>('GET', 'admin/domains')
+    expect(items.map((item) => item.domain)).not.toContain(domain)
+  },
+)

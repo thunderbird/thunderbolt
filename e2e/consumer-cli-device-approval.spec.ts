@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { APIRequestContext, Locator } from '@playwright/test'
-import { collectPageErrors, createOtpCooldown } from './helpers'
+import { collectPageErrors } from './helpers'
 import { expect, test, type Page } from './test'
 
 // The consumer backend in playwright.config.ts; the test plays the CLI against it.
@@ -11,7 +11,6 @@ const authUrl = 'http://localhost:8005/v1/api/auth'
 const cliClientId = 'thunderbolt-cli'
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
 const signInCode = '12345678'
-const otpCooldown = createOtpCooldown()
 
 /** Starts a CLI login the way the CLI does and returns its codes. */
 const startCliLogin = async (request: APIRequestContext) => {
@@ -46,9 +45,8 @@ const seedNewBrowser = (page: Page) =>
     }
   })
 
-/** Asks for an email code with the sign-in dialog's Continue button, then stamps the backend's resend cooldown. */
-const requestCode = async (signIn: Locator, email: string) => {
-  await otpCooldown.wait(email)
+/** Asks for an email code with the sign-in dialog's Continue button. */
+const requestCode = async (signIn: Locator) => {
   const submit = signIn.getByRole('button', { name: 'Continue', exact: true })
   await expect(submit).toBeEnabled()
   const requested = signIn
@@ -56,7 +54,6 @@ const requestCode = async (signIn: Locator, email: string) => {
     .waitForResponse((response) => new URL(response.url()).pathname === '/v1/waitlist/join')
   await submit.click()
   expect((await requested).ok()).toBe(true)
-  otpCooldown.requested(email)
 }
 
 // In local mode the sign-in modal is the server connection flow.
@@ -73,7 +70,7 @@ const signInFromApprovalPage = async (page: Page, email: string) => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const signIn = signInDialog(page)
   await signIn.getByPlaceholder('Email', { exact: true }).fill(email)
-  await requestCode(signIn, email)
+  await requestCode(signIn)
   await page.locator('input[autocomplete="one-time-code"]').fill(signInCode)
   await deferSync(page)
 }
@@ -148,7 +145,7 @@ test('a browser whose session the server ended signs in again and approves the c
   await expect(page.getByText("Code didn't work", { exact: true })).toBeHidden()
 
   await signIn.getByPlaceholder('Email', { exact: true }).fill(email)
-  await requestCode(signIn, email)
+  await requestCode(signIn)
   await page.locator('input[autocomplete="one-time-code"]').fill(signInCode)
   await deferSync(page)
 

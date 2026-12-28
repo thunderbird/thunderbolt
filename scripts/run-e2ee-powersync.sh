@@ -10,7 +10,8 @@
 # stack is never disturbed. Any extra args are forwarded to `playwright test`
 # (e.g. `bash scripts/run-e2ee-powersync.sh migration.spec.ts`, or `--shard=1/3`).
 #
-# Local iteration speedups (both no-ops on CI, safe to combine):
+# Local iteration speedups (safe to combine; in CI only the passkey run passes
+# --skip-build):
 #   --keep         Leave the Docker harness running after the tests instead of
 #                  tearing it down, AND reuse an already-running one. Uses a
 #                  stable compose project name so repeated runs share the same
@@ -22,7 +23,7 @@
 #                  A spec-only or backend-only change never touches the frontend
 #                  bundle, so the build is pure waste on repeat runs. Requires a
 #                  dist/ from a prior full run.
-# Env alternatives: E2EE_KEEP=1, E2EE_SKIP_BUILD=1, E2EE_WORKERS=N (parallel files).
+# Env alternatives: E2EE_KEEP=1, E2EE_SKIP_BUILD=1, E2EE_WORKERS=N (parallel tests).
 
 set -euo pipefail
 

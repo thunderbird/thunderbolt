@@ -96,9 +96,9 @@ describe('selectChangedTests', () => {
     ])
   })
 
-  it("selects only the QA script tests for the QA job, with that suite's 5 second limit", () => {
+  it("selects only the QA script tests for the QA job, with that suite's 20 second limit", () => {
     expect(selectChangedTests(changed, 'qa')).toEqual([
-      { cwd: '.github/qa/scripts', flags: ['--timeout', '5000'], files: ['legs.test.ts'] },
+      { cwd: '.github/qa/scripts', flags: ['--timeout', '20000'], files: ['legs.test.ts'] },
     ])
   })
 

@@ -6,10 +6,10 @@
  * Helpers for the admin screens' Playwright specs.
  *
  * - **Naming:** an admin spec is `e2e/admin-<area>.spec.ts`, at the top of `e2e/`. Only the `admin`
- *   (desktop) and `admin-narrow` (400 px) projects run it, against the admin stack in
- *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008 with the admin server on 8009
+ *   (desktop) and, for tests tagged `@narrow`, `admin-narrow` (400 px) projects run it, against the
+ *   admin stack in `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008 with the admin server on 8009
  *   in the same process, and two login-hint IdPs (`adminIdpUrls`). A spec that changes an org-wide
- *   policy is `admin-<area>.policies.spec.ts` instead, which only `admin-policies` runs, after the
+ *   policy is `admin-<area>.policies.spec.ts` instead, which only `admin-policies` runs, never beside the
  *   other two.
  * - **Shared org:** every admin spec, in every worker, runs against the same organization. Use unique
  *   names and emails (`uniqueEmail`, `uniqueName`), never assert global counts or list positions,
@@ -40,7 +40,7 @@ import {
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
-import { openSidebarOnMobile } from '../helpers'
+import { clickIfStillThere, openSidebarOnMobile } from '../helpers'
 import { adminSpareIdpSecretPrefix, encodeLoginHint, type IdpIdentity } from './mock-idp'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
@@ -88,26 +88,12 @@ const readStoredToken = (storageState: StorageState) => {
 
 const signedInTimeoutMs = 30_000
 
-/** The backend refuses a second code for one address within 15 s; past that, it answers again. */
-export const otpCooldownMs = 15_250
-
-/**
- * Sign in by email code on the SSO deployment's fallback page, then wait for the chat UI. When the
- * address asked for a code moments ago (a worker restarted), wait out the backend's cooldown once.
- */
+/** Sign in by email code on the SSO deployment's fallback page, then wait for the chat UI. */
 export const signInByEmailCode = async (page: Page, email: string) => {
   await closeSyncSetupWhenItOpens(page)
   await page.goto('/sign-in/email-code')
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
-  const requestCode = async () => {
-    const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/v1/waitlist/join')
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    return (await response).status()
-  }
-  if ((await requestCode()) === 429) {
-    await page.waitForTimeout(otpCooldownMs)
-    expect(await requestCode()).toBe(200)
-  }
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.locator('input[autocomplete="one-time-code"]').fill(e2eSignInCode)
   await waitForChatPastSyncSetup(page)
 }
@@ -122,9 +108,7 @@ const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up
  * wizard still preparing blocks actions until Close appears, then gets closed.
  */
 const closeSyncSetupWhenItOpens = (page: Page) =>
-  page.addLocatorHandler(syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }), async (close) => {
-    await close.click()
-  })
+  page.addLocatorHandler(syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }), clickIfStillThere)
 
 /** Wait for the chat `textarea` with the wizard gone. On failure the page state is attached. */
 const waitForChatPastSyncSetup = async (page: Page) => {
@@ -151,7 +135,7 @@ const attachSignInState = async (page: Page) => {
 
 /**
  * Ask for an email code for `email` and sign in with it, over HTTP. Answers the sign-in response, or the
- * code request's when the backend refused to send one (a 429 within `otpCooldownMs`). It never retries.
+ * code request's when the backend refused to send one.
  */
 export const requestEmailCodeSignIn = async (request: APIRequestContext, email: string) => {
   const headers = { Origin: adminAppUrl }
@@ -329,19 +313,9 @@ export const canaryStatus = async (request: APIRequestContext, token: string) =>
     await request.get(`${adminApiBaseUrl}/encryption/canary`, { headers: { Authorization: `Bearer ${token}` } })
   ).status()
 
-/** Ask for an email code and sign in over HTTP, waiting out the code cooldown once if it refuses. */
-export const requestEmailCodeSignInPastCooldown = async (request: APIRequestContext, email: string) => {
-  const first = await requestEmailCodeSignIn(request, email)
-  if (first.status() !== 429) {
-    return first
-  }
-  await new Promise((done) => setTimeout(done, otpCooldownMs))
-  return requestEmailCodeSignIn(request, email)
-}
-
-/** The HTTP status of an email-code sign-in for `email` right now: 200 when allowed, 403 when access is refused. Waits out the code cooldown once. */
+/** The HTTP status of an email-code sign-in for `email` right now: 200 when allowed, 403 when access is refused. */
 export const signInStatus = async (request: APIRequestContext, email: string) =>
-  (await requestEmailCodeSignInPastCooldown(request, email)).status()
+  (await requestEmailCodeSignIn(request, email)).status()
 
 /** SCIM requests as the identity provider makes them, with a connection's token. */
 export const createScimClient = (request: APIRequestContext, token: string) => {

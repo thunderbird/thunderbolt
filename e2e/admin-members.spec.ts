@@ -33,7 +33,7 @@ test.afterEach(async ({ adminApi }) => {
   }
 })
 
-test('an admin finds a member by search and renames them', async ({ page, adminApi }) => {
+test('an admin finds a member by search and renames them', { tag: '@narrow' }, async ({ page, adminApi }) => {
   const member = await adminApi.seedMember()
   const name = uniqueName('Renamed')
 
@@ -104,29 +104,29 @@ test("a local admin's panel gives the email-code sign-in address, with no warnin
   await expect(page.getByText('No admin can sign in without your identity provider')).toHaveCount(0)
 })
 
-test('blocking a member refuses their next request, and unblocking lets them sign in again', async ({
-  page,
-  adminApi,
-  request,
-}) => {
-  test.slow()
-  const member = await adminApi.seedMember()
-  expect(await canaryStatus(request, member.token)).not.toBe(401)
+test(
+  'blocking a member refuses their next request, and unblocking lets them sign in again',
+  { tag: '@narrow' },
+  async ({ page, adminApi, request }) => {
+    test.slow()
+    const member = await adminApi.seedMember()
+    expect(await canaryStatus(request, member.token)).not.toBe(401)
 
-  await openMember(page, member.email)
-  await choosePanelAction(page, 'Block')
-  await page.getByLabel('Reason (optional)').fill('Lost laptop')
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Block member' }).click()
-  await expect(page.getByText('Blocked by an admin')).toBeVisible()
-  await expect(page.getByText(/^Blocked on .+: Lost laptop$/)).toBeVisible()
+    await openMember(page, member.email)
+    await choosePanelAction(page, 'Block')
+    await page.getByLabel('Reason (optional)').fill('Lost laptop')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Block member' }).click()
+    await expect(page.getByText('Blocked by an admin')).toBeVisible()
+    await expect(page.getByText(/^Blocked on .+: Lost laptop$/)).toBeVisible()
 
-  expect(await canaryStatus(request, member.token)).toBe(401)
-  expect(await signInStatus(request, member.email)).toBe(403)
+    expect(await canaryStatus(request, member.token)).toBe(401)
+    expect(await signInStatus(request, member.email)).toBe(403)
 
-  await choosePanelAction(page, 'Unblock')
-  await expect(page.getByText('Can sign in')).toBeVisible()
-  expect(await signInStatus(request, member.email)).toBe(200)
-})
+    await choosePanelAction(page, 'Unblock')
+    await expect(page.getByText('Can sign in')).toBeVisible()
+    expect(await signInStatus(request, member.email)).toBe(200)
+  },
+)
 
 test("an admin can't block themselves", async ({ page, adminApi, adminSession }) => {
   const self = await adminApi.findMember(adminSession.email)
@@ -205,7 +205,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   expect(await signInStatus(request, member.email)).toBe(200)
 })
 
-test('an active member can be deleted', async ({ page, adminApi }) => {
+test('an active member can be deleted', { tag: '@narrow' }, async ({ page, adminApi }) => {
   const member = await adminApi.seedMember()
 
   await openMember(page, member.email)

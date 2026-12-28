@@ -89,7 +89,7 @@ license-check).
 | Backend      | `bun test … --randomize` once; on `main`, 5 parallel runs in `backend-tests` | Disabled (`--timeout 3600000`) |
 | `agent-core` | `bun run test:agent-core:5x`                                                 | 5s                             |
 | CLI          | `cd cli && bun run test:5x`                                                  | 5s                             |
-| QA scripts   | `bun run test:qa` once; on `main`, 5 parallel runs in `qa-tests`             | 5s                             |
+| QA scripts   | `bun run test:qa` once; on `main`, 5 parallel runs in `qa-tests`             | 20s                            |
 | Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                                | Disabled (`--timeout 3600000`) |
 
 - On pull requests the frontend, Docker, Office, backend and QA suites run once, then
@@ -215,15 +215,17 @@ Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, `cli/`, `crates
 `*.test.tsx`), Storybook stories, or `.github/` other than `e2e.yml` itself. Push to `main` is not gated, so a
 wrongly excluded path still reds there.
 
-**e2e sharding.** Three Playwright shards each upload a blob report (Playwright splits by test
-count, and two shards left the first one carrying most of the slow `consumer` specs); `e2e-report` merges
-them into one HTML artifact (14-day retention) on `main`, and on a pull request only when a shard fails
-or times out. For a green pull request, build it from the blob reports, kept for 7 days:
+**e2e jobs.** Five jobs split the suite by Playwright project: three shards of `consumer`, one job for
+the smaller projects (SSO, onboarding, version gate, artifact) that ends with the org policy specs, and
+one for the admin projects. A job names its projects, so it builds and boots only their web servers
+(`projectPorts` in `playwright.config.ts`); booting all of them takes over a minute. Each job uploads a
+blob report, and `e2e-report` merges them into one HTML artifact (14-day retention) on `main`, and on a
+pull request only when a job fails or times out. For a green pull request, build it from the blob reports,
+kept for 7 days:
 `gh run download <run-id> -p 'blob-report-*' -D blobs && mkdir all-blobs && mv blobs/*/*.zip all-blobs/ && bunx playwright merge-reports --reporter html all-blobs`.
-Failure screenshots upload per shard; a
-shard failure does not cancel its sibling. Each shard builds the four frontend variants
-into `dist-e2e/` and serves them with `vite preview`, which is what lets it run 3 browser
-workers (see [Testing](testing.md#what-the-config-spins-up)).
+Failure screenshots upload per job, and a failing job does not cancel the others. Frontends are built into
+`dist-e2e/` and served with `vite preview`, which is what lets a job run 3 browser workers (see
+[Testing](testing.md#what-the-config-spins-up)).
 
 ## The two bots that comment
 

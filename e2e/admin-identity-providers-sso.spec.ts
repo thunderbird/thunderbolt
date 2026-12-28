@@ -102,7 +102,7 @@ test('an admin adds an OIDC connection, people sign in through it, and a new sec
   await expect(page.getByLabel('New client secret')).toBeEditable()
 })
 
-test('an admin retires an SSO connection after confirming', async ({ page, adminApi }) => {
+test('an admin retires an SSO connection after confirming', { tag: '@narrow' }, async ({ page, adminApi }) => {
   const connection = await adminApi.seedOidcConnection()
   seeded.push(connection.id)
 

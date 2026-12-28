@@ -10,6 +10,7 @@ import { createCaptchaProvider } from '@/auth/captcha'
 import { createGoogleAuthRoutes } from '@/auth/google'
 import { createMicrosoftAuthRoutes } from '@/auth/microsoft'
 import { createOidcConfigRoutes } from '@/auth/oidc'
+import { testOtpCooldownMs } from '@/auth/otp-constants'
 import { createSsoDesktopCallbackRoutes } from '@/auth/sso-desktop-callback'
 import { createStandaloneLogger } from '@/config/logger'
 import { createCorsMiddleware } from '@/config/cors'
@@ -263,7 +264,7 @@ export const createApp = async (deps?: AppDeps) => {
           database,
           auth,
           emailService: deps?.waitlistEmailService,
-          cooldownMs: deps?.otpCooldownMs,
+          cooldownMs: deps?.otpCooldownMs ?? testOtpCooldownMs(),
           ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings),
         }),
       )

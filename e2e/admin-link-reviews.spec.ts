@@ -141,23 +141,23 @@ test('a held SSO link waits above Members, and approving it lets the person sign
   expect(reviews.map((review) => review.incomingEmail)).toContain(person.email)
 })
 
-test('rejecting a held link keeps the person refused, and the rejected link can still be approved', async ({
-  page,
-  browser,
-  viewport,
-}) => {
-  const [connection] = connections
-  const person = await holdLink(browser, viewport, connection)
+test(
+  'rejecting a held link keeps the person refused, and the rejected link can still be approved',
+  { tag: '@narrow' },
+  async ({ page, browser, viewport }) => {
+    const [connection] = connections
+    const person = await holdLink(browser, viewport, connection)
 
-  await openReview(page, person.email)
-  await decide(page, 'Reject')
+    await openReview(page, person.email)
+    await decide(page, 'Reject')
 
-  await expectRefused(browser, viewport, connection, person)
-  // Checked before opening: on narrow screens the panel covers the list.
-  await searchMembers(page, person.email)
-  await expect(reviewRow(page, person.email)).toContainText('Rejected')
-  await reviewRow(page, person.email).click()
-  await panelMenu(page).click()
-  await expect(page.getByRole('menuitem', { name: 'Approve', exact: true })).toBeEnabled()
-  await expect(page.getByRole('menuitem', { name: 'Reject', exact: true })).toHaveCount(0)
-})
+    await expectRefused(browser, viewport, connection, person)
+    // Checked before opening: on narrow screens the panel covers the list.
+    await searchMembers(page, person.email)
+    await expect(reviewRow(page, person.email)).toContainText('Rejected')
+    await reviewRow(page, person.email).click()
+    await panelMenu(page).click()
+    await expect(page.getByRole('menuitem', { name: 'Approve', exact: true })).toBeEnabled()
+    await expect(page.getByRole('menuitem', { name: 'Reject', exact: true })).toHaveCount(0)
+  },
+)

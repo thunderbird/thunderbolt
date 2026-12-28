@@ -258,14 +258,15 @@ test.describe('model policy', () => {
       url: `http://127.0.0.1:${fakeProviderPort}/org/v1`,
       apiKey: e2eOrgModelKey,
     })
-    const modelName = uniqueName('Visibility model')
     const {
       items: [model],
     } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
       providerConnectionId: connection.id,
-      models: [{ model: fakeOpenAiModelId, name: modelName }],
+      models: [{ model: fakeOpenAiModelId, name: uniqueName('Visibility model') }],
     })
-    expect(model.visibility).toBe('members')
+    // On a retry the server restores the model the first attempt removed, with its old name and visibility.
+    const modelName = model.name
+    await adminApi.request('PATCH', `admin/org-models/${model.id}`, { visibility: 'members' })
     try {
       await page.goto('/admin/thunderbolt/models')
       await page.getByRole('button', { name: `Open ${modelName}` }).click()

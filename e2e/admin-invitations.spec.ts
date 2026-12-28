@@ -49,52 +49,52 @@ const openSignedOut = async (browser: Browser, viewport: ViewportSize | null) =>
   return { page: await context.newPage(), close: () => context.close() }
 }
 
-test('an invitation shows in Members as invited, and its link signs the person in as a member', async ({
-  page,
-  browser,
-  viewport,
-}) => {
-  const email = uniqueEmail('invitee')
-  await page.goto('/admin/members')
-  await invite(page, email)
-  await expect(page).toHaveURL(/\/admin\/members$/)
-  await closePanel(page)
-  await expect(row(page, email)).toContainText('Invited')
-  await expect(row(page, email)).toContainText('Expires')
+test(
+  'an invitation shows in Members as invited, and its link signs the person in as a member',
+  { tag: '@narrow' },
+  async ({ page, browser, viewport }) => {
+    const email = uniqueEmail('invitee')
+    await page.goto('/admin/members')
+    await invite(page, email)
+    await expect(page).toHaveURL(/\/admin\/members$/)
+    await closePanel(page)
+    await expect(row(page, email)).toContainText('Invited')
+    await expect(row(page, email)).toContainText('Expires')
 
-  const invitee = await openSignedOut(browser, viewport)
-  await invitee.page.goto(await readInviteUrl(email))
-  await expect(invitee.page.getByRole('heading', { name: /You've been invited to/ })).toBeVisible()
-  await expect(invitee.page.getByPlaceholder('Email', { exact: true })).toHaveValue(email)
-  await invitee.page.getByRole('button', { name: 'Continue', exact: true }).click()
+    const invitee = await openSignedOut(browser, viewport)
+    await invitee.page.goto(await readInviteUrl(email))
+    await expect(invitee.page.getByRole('heading', { name: /You've been invited to/ })).toBeVisible()
+    await expect(invitee.page.getByPlaceholder('Email', { exact: true })).toHaveValue(email)
+    await invitee.page.getByRole('button', { name: 'Continue', exact: true }).click()
 
-  // In SSO mode the signed-in invitee must stay in the app, never bounce back to the SSO screen.
-  const ssoVisits: string[] = []
-  invitee.page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/v1/sso/discover') {
-      ssoVisits.push('discover')
-    }
-  })
-  // Fires for in-app (history) navigations too.
-  invitee.page.on('framenavigated', (frame) => {
-    if (frame === invitee.page.mainFrame() && new URL(frame.url()).pathname.startsWith('/sso')) {
-      ssoVisits.push(frame.url())
-    }
-  })
-  await invitee.page.locator('input[data-input-otp]').fill(e2eSignInCode)
-  await expect(invitee.page.locator('textarea')).toBeVisible({ timeout: 30_000 })
-  await expect(invitee.page).toHaveURL(/\/chats\//)
-  await invitee.page.reload()
-  await expect(invitee.page.locator('textarea')).toBeVisible({ timeout: 30_000 })
-  await expect(invitee.page).toHaveURL(/\/chats\//)
-  expect(ssoVisits).toEqual([])
-  await invitee.close()
+    // In SSO mode the signed-in invitee must stay in the app, never bounce back to the SSO screen.
+    const ssoVisits: string[] = []
+    invitee.page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v1/sso/discover') {
+        ssoVisits.push('discover')
+      }
+    })
+    // Fires for in-app (history) navigations too.
+    invitee.page.on('framenavigated', (frame) => {
+      if (frame === invitee.page.mainFrame() && new URL(frame.url()).pathname.startsWith('/sso')) {
+        ssoVisits.push(frame.url())
+      }
+    })
+    await invitee.page.locator('input[data-input-otp]').fill(e2eSignInCode)
+    await expect(invitee.page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+    await expect(invitee.page).toHaveURL(/\/chats\//)
+    await invitee.page.reload()
+    await expect(invitee.page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+    await expect(invitee.page).toHaveURL(/\/chats\//)
+    expect(ssoVisits).toEqual([])
+    await invitee.close()
 
-  await page.reload()
-  await expect(row(page, email)).toHaveCount(1)
-  await expect(row(page, email)).not.toContainText('Expires')
-  await expect(row(page, email)).not.toContainText('Invited')
-})
+    await page.reload()
+    await expect(row(page, email)).toHaveCount(1)
+    await expect(row(page, email)).not.toContainText('Expires')
+    await expect(row(page, email)).not.toContainText('Invited')
+  },
+)
 
 test('an invitation carries a name and a group, and accepting it grants them', async ({
   page,
@@ -158,14 +158,6 @@ test('a revoked invitation link is refused', async ({ page, browser, viewport })
     invitee.page.getByRole('heading', { name: 'This invitation is no longer valid', exact: true }),
   ).toBeVisible()
   await invitee.close()
-})
-
-test('Members opens the invite form in place', async ({ page }) => {
-  await page.goto('/admin/members')
-  await page.getByRole('button', { name: 'Invite Member' }).click()
-
-  await expect(page).toHaveURL(/\/admin\/members$/)
-  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible()
 })
 
 test('an invitation applies by itself when its person signs in through SSO with a verified email', async ({

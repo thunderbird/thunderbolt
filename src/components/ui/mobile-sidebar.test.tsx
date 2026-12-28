@@ -259,6 +259,22 @@ describe('MobileSidebar', () => {
     expect(animateSpy).toHaveBeenCalled()
   })
 
+  it('reports the close only once the foreground can take focus', async () => {
+    const inertAtClose: boolean[] = []
+    render(
+      <Harness
+        onOpenChange={() => {}}
+        onCloseComplete={() => inertAtClose.push(getMain().firstElementChild!.hasAttribute('inert'))}
+      />,
+    )
+    expect(getMain().firstElementChild).toHaveAttribute('inert')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await flushAnimations()
+
+    expect(inertAtClose).toEqual([false])
+  })
+
   it('cancels an in-flight close when reopened before it settles', async () => {
     const onCloseComplete = mock()
     const onCloseCancel = mock()

@@ -327,7 +327,7 @@ describe('preview deploy path gate', () => {
 })
 
 describe('release image path gate', () => {
-  const paths = loadWorkflow('images-publish.yml').on.push?.paths ?? []
+  const paths = loadWorkflow<Workflow>('images-publish.yml').on.push?.paths ?? []
 
   it.each(dockerfileInputs())('rebuilds the images on main when %s changes', (source) => {
     const file = statSync(join(repoRoot, source)).isDirectory() ? `${source}/x` : source
@@ -337,7 +337,7 @@ describe('release image path gate', () => {
 
 describe('preview teardown', () => {
   it('tears down same-repo PRs on close and leaves fork PRs to the hourly cleanup', () => {
-    const teardown = loadWorkflow('preview-destroy.yml')
+    const teardown = loadWorkflow<Workflow>('preview-destroy.yml')
     expect(teardown.on.pull_request?.types).toEqual(['closed'])
     const runs = (event: string, headRepo: string | null) =>
       evaluate(teardown.jobs['resolve-pr']?.if ?? 'true', {
@@ -351,14 +351,14 @@ describe('preview teardown', () => {
   })
 
   it('only rewrites an existing preview comment', () => {
-    const comment = loadWorkflow('preview-destroy.yml').jobs.comment?.steps?.find((step) =>
+    const comment = loadWorkflow<Workflow>('preview-destroy.yml').jobs.comment?.steps?.find((step) =>
       step.uses?.startsWith('marocchino/sticky-pull-request-comment@'),
     )
     expect(comment?.with?.only_update).toBe(true)
   })
 
   it('says the cleanup took over when a newer destroy of the same stack supersedes this one', () => {
-    const comment = loadWorkflow('preview-destroy.yml').jobs.comment
+    const comment = loadWorkflow<Workflow>('preview-destroy.yml').jobs.comment
     expect(comment?.if).not.toContain('needs.destroy.result')
     expect(comment?.steps?.[0]?.with?.message).toContain(
       "needs.destroy.result == 'cancelled' && '**Preview teardown handed to the hourly cleanup**",
@@ -366,7 +366,7 @@ describe('preview teardown', () => {
   })
 
   it('destroys with the current Cloudflare token, not the one saved when the stack was deployed', () => {
-    const steps = loadWorkflow('stack-deploy.yml').jobs.destroy?.steps ?? []
+    const steps = loadWorkflow<Workflow>('stack-deploy.yml').jobs.destroy?.steps ?? []
     const tokenStep = steps.find((step) => step.name === 'Use the current Cloudflare token')
     expect(tokenStep?.env?.INPUT_CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
     const refresh = steps.find((step) => step.name === 'Refresh')
@@ -380,8 +380,8 @@ describe('preview teardown', () => {
     expect(steps.indexOf(refresh!)).toBeLessThan(steps.indexOf(destroy!))
 
     const callers = [
-      loadWorkflow('preview-destroy.yml').jobs.destroy,
-      loadWorkflow('preview-cleanup.yml').jobs['destroy-orphans'],
+      loadWorkflow<Workflow>('preview-destroy.yml').jobs.destroy,
+      loadWorkflow<Workflow>('preview-cleanup.yml').jobs['destroy-orphans'],
     ]
     for (const caller of callers) {
       expect(caller?.secrets?.CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
@@ -390,7 +390,7 @@ describe('preview teardown', () => {
 
   describe('restoring the config before a destroy', () => {
     const tokenScript =
-      loadWorkflow('stack-deploy.yml').jobs.destroy?.steps?.find(
+      loadWorkflow<Workflow>('stack-deploy.yml').jobs.destroy?.steps?.find(
         (step) => step.name === 'Use the current Cloudflare token',
       )?.run ?? ''
 
@@ -492,7 +492,7 @@ printf '%s' "\${pos[1]}" > "$file"
   })
 
   it('queues deploys and destroys of the same stack instead of racing them', () => {
-    const { deploy, destroy } = loadWorkflow('stack-deploy.yml').jobs
+    const { deploy, destroy } = loadWorkflow<Workflow>('stack-deploy.yml').jobs
     const perStack = { group: 'pulumi-stack-${{ inputs.stack_name }}', 'cancel-in-progress': false }
     expect(deploy?.concurrency).toEqual(perStack)
     expect(destroy?.concurrency).toEqual(perStack)

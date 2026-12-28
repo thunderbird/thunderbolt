@@ -856,6 +856,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust toolchain
+        id: rust-toolchain
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
           components: rustfmt, clippy
@@ -881,14 +882,16 @@ jobs:
           ./scripts/check-glib-variantstriter.sh x86_64-unknown-linux-gnu
           ./scripts/check-glib-variantstriter.sh aarch64-unknown-linux-gnu
 
-      - name: Cache cargo build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # rustc is in the key because a new version rebuilds everything: an exact hit on the old one's target would
+      # stay cold on every run and never save the new target.
+      - name: Restore cargo build cache
+        id: cargo-build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src-tauri/target/
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ hashFiles('src-tauri/src/**/*.rs') }}
+          key: ${{ runner.os }}-cargo-build-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-build-${{ hashFiles('src-tauri/Cargo.lock') }}-
-            ${{ runner.os }}-cargo-build-
+            ${{ runner.os }}-cargo-build-${{ steps.rust-toolchain.outputs.cachekey }}-
 
       - name: Install system dependencies
         run: |
@@ -951,6 +954,17 @@ jobs:
           cargo build --all-targets
           cargo clippy --all-targets -- -D warnings
           cargo test
+
+      # Main saves each new key. A pull request saves only when nothing matched, so its later pushes are warm until
+      # main has an entry. Each entry is about 0.75 GB of the repository's 10 GB.
+      - name: Save cargo build cache
+        if: >-
+          steps.cargo-build.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' || steps.cargo-build.outputs.cache-matched-key == '')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src-tauri/target/
+          key: ${{ steps.cargo-build.outputs.cache-primary-key }}
 
   # Everything backend except the main test suite, run once on every event. The binary smoke boots against
   # Postgres (inside a compiled binary PGlite can't find its pglite.data).

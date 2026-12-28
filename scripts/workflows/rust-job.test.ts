@@ -72,3 +72,24 @@ it('checks the ACP client crate only when it or the workflow changed', () => {
   expect(evaluate(condition, { 'needs.detect-changes.outputs.acp-crate': 'true' })).toBe(true)
   expect(evaluate(condition, { 'needs.detect-changes.outputs.acp-crate': 'false' })).toBe(false)
 })
+
+describe('cargo build cache', () => {
+  const saves = (ref: string, { hit = 'false', matched = '' }) =>
+    evaluate(stepNamed('Save cargo build cache').if ?? '', {
+      'github.ref': ref,
+      'steps.cargo-build.outputs.cache-hit': hit,
+      'steps.cargo-build.outputs.cache-matched-key': matched,
+    })
+
+  it('is saved by main for each new key', () => {
+    expect(saves('refs/heads/main', {})).toBe(true)
+    expect(saves('refs/heads/main', { matched: 'older' })).toBe(true)
+    expect(saves('refs/heads/main', { hit: 'true', matched: 'same' })).toBe(false)
+  })
+
+  it('is saved by a pull request only when nothing matched', () => {
+    expect(saves('refs/pull/7/merge', {})).toBe(true)
+    expect(saves('refs/pull/7/merge', { matched: 'older' })).toBe(false)
+    expect(saves('refs/pull/7/merge', { hit: 'true', matched: 'same' })).toBe(false)
+  })
+})

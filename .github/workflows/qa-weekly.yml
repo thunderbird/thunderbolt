@@ -2135,11 +2135,12 @@ jobs:
           run=$!
           # Kept off the step's output: the group kill below can miss a sleep caught mid-fork, which must hold no pipe.
           left=$(( QA_LEG_START + (JOB_TIMEOUT_MINUTES - 8) * 60 - $(date +%s) ))
-          { sleep $(( left > 0 ? left : 0 )) && kill -TERM -- "-$run"; } < /dev/null > /dev/null 2>&1 &
+          stopped="$RUNNER_TEMP/stopped-at-deadline"
+          { sleep $(( left > 0 ? left : 0 )) && touch "$stopped" && kill -TERM -- "-$run"; } < /dev/null > /dev/null 2>&1 &
           deadline=$!
           wait "$run" || code=$?
-          # The deadline's group is gone only once it has stopped the run.
-          if ! kill -- "-$deadline" 2> /dev/null; then
+          kill -- "-$deadline" 2> /dev/null || true
+          if [ -e "$stopped" ]; then
             echo "::warning::The run was stopped at its deadline, so it counts as inconclusive"
             code=3
           fi

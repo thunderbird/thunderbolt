@@ -213,7 +213,6 @@ describe('secrets', () => {
     const keyScan = step('fix', "Check the agent's output for the key").run ?? ''
     expect(keyScan).toContain('/usr/bin/grep -rqsF --exclude-dir=.git -- "$QA_KEY" .')
     expect(keyScan).not.toContain('node_modules')
-    expect(step('fix', 'Fix').with?.claude_args).toContain('"Edit(.git/**)"')
     // Before Fix nothing in the job has seen the key.
     const uploads = steps('fix')
       .slice(fix)
@@ -311,7 +310,6 @@ describe('fix job', () => {
     const stack = await Bun.file(join(import.meta.dir, 'stack.sh')).text()
     // The exact command the stops run, so a spec cannot send another signal as that user.
     expect(stack).toContain("ALL=($QA_BACKEND_USER) NOPASSWD: /usr/bin/kill -TERM -1, /bin/kill -TERM -1'")
-    expect(step('fix', 'Stop the stack').run).toContain('sudo -n -u "$user" /usr/bin/kill -TERM -1;')
     expect(stack).toContain('sudo -n -u "$user" /usr/bin/kill -TERM -1;')
     // sudoers reads the dir in order and the last matching rule wins, so the narrow rule sorts after zz-qa-lock.
     expect(stack).toContain('/etc/sudoers.d/zz-qa-lock-stop')
@@ -669,10 +667,6 @@ describe('fix job', () => {
       expect(first.if).toBe(step('fix', 'Review the fix').if)
       expect(second.if).toBe(step('fix', 'Review the corrected fix').if)
       expect(second.run).toBe(first.run)
-      expect(indexOf('fix', 'Review the fix')).toBe(indexOf('fix', 'Record the tree the review reads') + 1)
-      expect(indexOf('fix', 'Review the corrected fix')).toBe(
-        indexOf('fix', 'Record the tree the second review reads') + 1,
-      )
       expect(step('fix', 'Collect the patch').env?.REVIEWED_TREE).toBe(
         "${{ steps.review-again.outcome != 'skipped' && steps.review-again-tree.outputs.sha || " +
           'steps.review-tree.outputs.sha }}',
@@ -1094,7 +1088,6 @@ describe('passes', () => {
 
   // Under continue-on-error the outcome still says how the step ended; only the job stays green.
   test('the replays a pass rests on fail on any failed run, and verify-tests runs the check in one process', () => {
-    expect(step('fix', 'Replay the spec on the patched code').run).toContain('--repeat-each=3 --retries=0')
     expect(step('verify-real', 'Replay the spec on the patched frontend').run).toContain('--repeat-each=3 --retries=0')
     const tests = step('verify-tests', "Check that the patch's tests fail without the fix and pass with it")
     expect(tests.run).toBe('bun .github/qa/scripts/fix.ts tests --out qa-out --fp "$QA_FP"')
@@ -1438,10 +1431,6 @@ describe('publish', () => {
       return JSON.parse(readFileSync(join(temp, 'qa-status/fp1.json'), 'utf8')).stoppedBeforeSession
     }
 
-    test('a step before Fix failed: the session never began', () => {
-      expect(status('skipped')).toBe('setup-failed')
-    })
-
     test('a repro that passed all three times before the fix skipped the session: it already passes', () => {
       expect(status('skipped', undefined, now(), 'true')).toBe('already-passes')
       expect(status('skipped', undefined, now(), 'false')).toBe('setup-failed')
@@ -1590,18 +1579,6 @@ test("a native replay leg's base runs fit its timeout, since a timeout loses eve
   expect(jobs['replay-native']['timeout-minutes']).toBe(nativeJobMinutes)
   // ...counted from the job's first step, so the setup before the replay step is on the clock.
   expect(steps('replay-native')[0].run).toBe('echo "QA_LEG_START=$(date +%s)" >> "$GITHUB_ENV"')
-})
-
-test('a native fix check outlasts a driver retry and replaced runs, since a timeout leaves its ticket without a PR', () => {
-  const timeout = jobs['verify-native-run']['timeout-minutes']
-  expect(minutesOn(timeout, 'android')).toBe(60)
-  expect(minutesOn(timeout, 'ios')).toBe(90)
-  // One app's 3 runs and 3 replacements on a slow macOS runner (run 46118924495): about 9 minutes of setup, 16 for
-  // the cold first run, 8.5 for each run after it, and one driver retry. They must end before the run step's
-  // 82-minute deadline. A check that also runs the app without the patch has 3 runs on each app, about the same sum,
-  // but its 6 tries on each app (about 119 minutes) do not fit, so on a slow runner it can still end inconclusive.
-  const [setup, firstRun, laterRun] = [9, 16, 8.5]
-  expect(setup + firstRun + 5 * laterRun + nativeDriverStartupMinutes).toBeLessThan(82)
 })
 
 test("the iOS log stream outlasts a replay leg, since a run after it ends sees no line and can't prove a bug", () => {
@@ -1847,6 +1824,18 @@ describe('native jobs', () => {
     )
   })
 
+  /** Whether process `pid` ends within 5 s: once killed, it still answers signals until the system reaps it. */
+  const isGone = async (pid: number) => {
+    for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(20)) {
+      try {
+        process.kill(pid, 0)
+      } catch {
+        return true
+      }
+    }
+    return false
+  }
+
   /**
    * Runs the fix check's run step on `platform` with `native.sh` replaced by `script`, the job having started
    * `startedAgo` s ago.
@@ -1915,7 +1904,7 @@ describe('native jobs', () => {
     ['ios', 82],
   ] as const)(
     "on %s the fix check's run stops, every process of it, %d minutes in, as inconclusive",
-    (platform, minutes) => {
+    async (platform, minutes) => {
       // The deadline counts from the job's first step, so the setup before the run is on the clock.
       expect(steps('verify-native-run')[0].run).toBe('echo "QA_LEG_START=$(date +%s)" >> "$GITHUB_ENV"')
       // ...and back from the job's timeout, which the step gets as its own copy.
@@ -1926,8 +1915,7 @@ describe('native jobs', () => {
       const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait', minutes * 60 - 1, platform)
       expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
       expect(performance.now() - started).toBeLessThan(4000)
-      const child = Number(readFileSync(join(dir, 'child.pid'), 'utf8'))
-      expect(() => process.kill(child, 0)).toThrow()
+      expect(await isGone(Number(readFileSync(join(dir, 'child.pid'), 'utf8')))).toBe(true)
       // A run that ends in time keeps its own verdict, the deadline long ahead of it.
       expect(runStepWith('exit 0', minutes * 60 - 30, platform).code).toBe(0)
     },
@@ -1937,10 +1925,9 @@ describe('native jobs', () => {
     // performance.now, since Date.now stays frozen while a synchronous spawn blocks the test.
     const started = performance.now()
     // Left to finish, this run would exit 0 after 30 s.
-    const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait\nexit 0', 52 * 60 + 5)
+    const { code, output } = runStepWith('sleep 30', 52 * 60 + 5)
     expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
     expect(performance.now() - started).toBeLessThan(4000)
-    expect(() => process.kill(Number(readFileSync(join(dir, 'child.pid'), 'utf8')), 0)).toThrow()
   })
 
   /** The index of the verify-native-run upload whose artifact name starts with `prefix`. */

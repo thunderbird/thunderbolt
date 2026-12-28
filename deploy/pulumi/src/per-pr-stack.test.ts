@@ -20,6 +20,11 @@ const required = [
   'database-url-version',
   'powersync-storage-url-version',
   'exec-secrets-policy',
+  'frontend-tg',
+  'backend-tg',
+  'marketing-tg',
+  'powersync-tg',
+  'admin-tg',
 ]
 const waiting = new Map<string, () => void>()
 
@@ -142,6 +147,14 @@ test('a preview publishes the admin server on its own host and points the backen
   expect(byName('admin-svc')?.loadBalancers).toEqual([
     { targetGroupArn: 'arn:admin-admin-tg', containerName: 'admin', containerPort: 8001 },
   ])
+})
+
+test('every target group of a preview drains for 5 seconds, not the AWS default of 300', async () => {
+  await deploy('drain', false)
+  const targetGroups = created.filter(
+    ({ type, name }) => type === 'aws:lb/targetGroup:TargetGroup' && name.startsWith('drain-'),
+  )
+  expect(targetGroups.map(({ inputs }) => inputs.deregistrationDelay)).toEqual([5, 5, 5, 5, 5])
 })
 
 test('the admin rule never takes the PowerSync rule priority of a nearby PR', () => {

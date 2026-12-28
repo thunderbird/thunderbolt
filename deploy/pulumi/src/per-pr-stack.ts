@@ -211,12 +211,18 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
   // -------- 3. Per-PR target groups (5: frontend, backend, marketing, powersync, admin) --------
   // Keycloak's TG lives in the shared stack. PowerSync is per-PR: it replicates
   // this PR's own database, which a shared instance can't (one source DB each).
+
+  // Teardown deletes the services in three stages, and each stage waits out the drain (300s by
+  // default). Fine on a preview only: a redeploy now cuts streams that are still open.
+  const deregistrationDelay = 5
+
   const frontendTg = new aws.lb.TargetGroup(`${name}-frontend-tg`, {
     namePrefix: 'tb-fe',
     port: 8080,
     protocol: 'HTTP',
     targetType: 'ip',
     vpcId: shared.vpcId,
+    deregistrationDelay,
     healthCheck: { path: '/', healthyThreshold: 2, interval: 30 },
     tags: { Name: `${name}-frontend` },
   })
@@ -227,6 +233,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     protocol: 'HTTP',
     targetType: 'ip',
     vpcId: shared.vpcId,
+    deregistrationDelay,
     healthCheck: { path: '/v1/health', healthyThreshold: 2, interval: 30 },
     tags: { Name: `${name}-backend` },
   })
@@ -237,6 +244,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     protocol: 'HTTP',
     targetType: 'ip',
     vpcId: shared.vpcId,
+    deregistrationDelay,
     healthCheck: { path: '/', healthyThreshold: 2, interval: 30 },
     tags: { Name: `${name}-marketing` },
   })
@@ -247,6 +255,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     protocol: 'HTTP',
     targetType: 'ip',
     vpcId: shared.vpcId,
+    deregistrationDelay,
     healthCheck: { path: '/probes/liveness', healthyThreshold: 2, interval: 30 },
     tags: { Name: `${name}-powersync` },
   })
@@ -257,6 +266,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     protocol: 'HTTP',
     targetType: 'ip',
     vpcId: shared.vpcId,
+    deregistrationDelay,
     healthCheck: { path: '/v1/health', healthyThreshold: 2, interval: 30 },
     tags: { Name: `${name}-admin` },
   })

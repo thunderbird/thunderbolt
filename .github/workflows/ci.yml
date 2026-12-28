@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      acp-crate: ${{ steps.filter.outputs.acp-crate }}
       agent-core: ${{ steps.filter.outputs.agent-core }}
       office: ${{ steps.filter.outputs.office }}
       cli: ${{ steps.filter.outputs.cli }}
@@ -60,6 +61,9 @@ jobs:
               - 'src-tauri/capabilities/**'
               - 'src-tauri/tauri*.conf.json'
               - 'crates/**'
+            acp-crate:
+              - 'crates/**'
+              - '.github/workflows/ci.yml'
             # The Office sources, every file the two suites and their preload load eagerly, and the
             # build and test configuration. Lazy imports that reach the rest of the app are left out,
             # so update the list when the suites' imports change; main runs the job on every push.
@@ -925,7 +929,9 @@ jobs:
       # above never compiles it. Its wasm cdylib is the deployed artifact; the rlib
       # target lets these host-target checks run without a wasm toolchain — the
       # .cargo/config.toml rustflags are scoped to wasm32, so no --target override.
+      # src-tauri does not depend on it, so it runs only when the crate or this workflow changes.
       - name: Build and check ACP client crate
+        if: needs.detect-changes.outputs.acp-crate == 'true'
         env:
           CARGO_INCREMENTAL: 0
           RUSTC_WRAPPER: ''

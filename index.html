@@ -6,6 +6,23 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      // A desktop sign-in that returns through the hosted callback goes straight to the app's
+      // loopback listener, before any module reads storage or starts analytics. The state format
+      // and ports match createDesktopRelayState (src/lib/desktop-oauth-relay.ts) and OAUTH_PORTS
+      // (src-tauri/src/commands.rs); src/lib/desktop-oauth-relay.test.ts runs this script.
+      ;(function () {
+        if (window.isTauri || location.pathname !== '/oauth/callback') {
+          return
+        }
+        var states = new URLSearchParams(location.search).getAll('state')
+        var match = states.length === 1 && /^loopback\.(1742[1-3])\.[\w-]+$/.exec(states[0])
+        if (match) {
+          document.documentElement.dataset.oauthRelay = 'true'
+          location.replace('http://localhost:' + match[1] + '/' + location.search)
+        }
+      })()
+    </script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"

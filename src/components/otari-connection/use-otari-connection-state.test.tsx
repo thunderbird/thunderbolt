@@ -74,6 +74,7 @@ describe('Otari connection', () => {
     expect(screen.getByRole('button', { name: 'Connect Otari' })).toBeEnabled()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.getByText('Connect to the official Otari server.')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Data region' })).toHaveTextContent('United States')
     expect(screen.queryByText(/Your provider keys stay in Otari/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Custom URL' }))
@@ -328,6 +329,20 @@ describe('Otari connection', () => {
     await act(async () => result.current.connect())
     expect(deps.connect).toHaveBeenCalledTimes(1)
     expect(result.current.selected).toBe('provider/new-model')
+  })
+
+  it('connects an EU account to the EU region without treating it as a custom server', async () => {
+    const deps = {
+      connect: mock(async (_origin: string) => 'otari-key'),
+      loadModels: mock(async (_origin: string) => [{ id: 'provider/model' }]),
+    }
+    const { result } = renderHook(() => useOtariConnectionState(undefined, deps), { wrapper: createTestProvider() })
+    act(() => result.current.setOrigin('https://eu.api.otari.ai'))
+    await act(async () => result.current.connect())
+    expect(result.current.isCustomUrl).toBe(false)
+    expect(deps.connect.mock.calls[0][0]).toBe('https://eu.api.otari.ai')
+    expect(deps.loadModels.mock.calls[0][0]).toBe('https://eu.api.otari.ai')
+    expect(result.current.dashboard).toBe('https://otari.ai/dashboard/')
   })
 
   it('keeps Otari authorization when the catalog request fails and retries it', async () => {

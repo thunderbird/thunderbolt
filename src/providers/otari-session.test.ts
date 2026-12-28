@@ -194,4 +194,10 @@ describe('Otari delegated-key lifecycle', () => {
     expect(otariAuth.revokeOtariToken).toHaveBeenCalledWith('https://other.example', 'unused-token')
     expect((await getProviderCredentials(getDb(), id))?.access_token).toBe('old-token')
   })
+
+  it('keeps the saved US grant when cleanup names the API host instead of otari.ai', async () => {
+    await save('old-token', { url: 'https://api.otari.ai/api/v1' })
+    await discardOtariAuthorization(getDb(), 'https://api.otari.ai', 'old-token')
+    expect(otariAuth.revokeOtariToken).not.toHaveBeenCalled()
+  })
 })

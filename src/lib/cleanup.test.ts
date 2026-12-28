@@ -312,7 +312,7 @@ describe('clearIdentityScopedMemory', () => {
     })
     const dependencies = await startOtari(exchange)
     const returned = captureOtariBrowserReturn(
-      new URL(`https://app.test/oauth/otari?code=one-use&state=${authorizationState}`),
+      new URL(`https://app.test/oauth/otari?code=one-use&state=${authorizationState}&iss=https://api.otari.ai`),
       dependencies,
     )!
     clearOtariBrowserReturn(returned.id)

@@ -71,8 +71,11 @@ export const createMockAuthClient = (options: MockAuthClientOptions = {}): AuthC
     },
     signOut,
     $fetch: fetch,
-    // Sign-in reads the session it may replace (anonymous promotion keeps its local data).
-    $store: { atoms: { session: { get: () => ({ data: session, isPending }), subscribe: () => () => {} } } },
+    // Sign-in reads the session it may replace (anonymous promotion keeps its local data), and a
+    // cleared token writes a signed-out session.
+    $store: {
+      atoms: { session: { get: () => ({ data: session, isPending }), set: () => {}, subscribe: () => () => {} } },
+    },
     $Infer: {} as AuthClient['$Infer'],
   } as unknown as AuthClient
 }

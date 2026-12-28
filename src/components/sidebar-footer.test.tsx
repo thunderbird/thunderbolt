@@ -16,6 +16,7 @@ import { clearAllKeys, generateAK, mintDEK, storeAK, storeDEK } from '@/crypto'
 import { useConfigStore } from '@/api/config-store'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
+import { clearSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { createMockHttpClient } from '@/test-utils/http-client'
 import type { HttpClient } from '@/lib/http'
@@ -286,6 +287,32 @@ describe('SidebarFooter', () => {
 
       expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
       expect(screen.getByTestId('mobile-sidebar-open')).toHaveTextContent('true')
+    })
+  })
+
+  describe('after the server ended the session', () => {
+    afterEach(clearSessionEnded)
+
+    it('says the session ended and opens sign-in', () => {
+      markSessionEnded('ada@example.com')
+      renderWithProviders(createMockAuthClient({ session: null }))
+
+      const button = screen.getByRole('button', { name: 'Session ended. Sign in again' })
+      expect(button).toHaveTextContent('Session ended')
+      expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+
+      fireEvent.click(button)
+      expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
+    })
+
+    it('keeps saying it after the sign-in dialog closes', () => {
+      markSessionEnded()
+      renderWithProviders(createMockAuthClient({ session: null }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Session ended. Sign in again' }))
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+
+      expect(screen.getByRole('button', { name: 'Session ended. Sign in again' })).toBeInTheDocument()
     })
   })
 

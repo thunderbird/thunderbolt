@@ -69,6 +69,7 @@ import {
   getEncryptionOperationSignal,
 } from '@/crypto/key-storage-lifetime'
 import { getAuthToken, getDeviceId } from '@/lib/auth-token'
+import { isSsoMode } from '@/lib/auth-mode'
 import {
   clearRecoveryPhrasePending,
   dispatchRecoveryPhraseChanged,
@@ -879,7 +880,8 @@ export const ensureSessionBound = async (httpClient: HttpClient): Promise<void> 
   // session: a re-authentication produces a new token and therefore a new,
   // unbound session, which must be bound again.
   const token = getAuthToken()
-  if (token && token === lastBoundToken) {
+  // Signed out: there is no session to bind. SSO authenticates with a cookie, so it binds without a token.
+  if ((!token && !isSsoMode()) || (token && token === lastBoundToken)) {
     return
   }
   if (inflightBind?.token === token) {

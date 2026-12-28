@@ -30,7 +30,14 @@ const controls: ReturnType<typeof useAiProviderConnections> = {
   disconnect: () => {},
   remove: () => {},
 }
-const authorization = { authorize: async () => {}, cancel: () => {}, isPending: false, error: null, manual: null }
+const authorization = {
+  authorize: async () => {},
+  cancel: () => {},
+  returnedOtariUrl: undefined,
+  isPending: false,
+  error: null,
+  manual: null,
+}
 const connection: ProviderConnection = {
   id: 'test-connection',
   provider: 'openrouter',

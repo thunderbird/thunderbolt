@@ -14,9 +14,11 @@ import {
 import { fetch as nativeFetch } from './fetch'
 import { http, HttpError } from './http'
 import { getIdentitySignal } from './identity-lifetime'
+import { mobileOAuthRedirectUri } from './oauth-redirect'
 
-export const tinfoilClientId =
-  import.meta.env.VITE_TINFOIL_CLIENT_ID || 'oauthc_SDVdLmN2tIicRCMaqNGijBTNKZceSmEjwolKnycjrypWSCvN'
+/** Registered with the hosted app's redirects; a build that overrides it keeps the plain loopback redirect. */
+export const hostedTinfoilClientId = 'oauthc_SDVdLmN2tIicRCMaqNGijBTNKZceSmEjwolKnycjrypWSCvN'
+export const tinfoilClientId = import.meta.env.VITE_TINFOIL_CLIENT_ID || hostedTinfoilClientId
 export const tinfoilManageSubscriptionUrl = 'https://dash.tinfoil.sh/?tab=billing'
 const failed = msg`Could not connect to Tinfoil. Try again, or use an API key.`
 const reconnect = msg`Your Tinfoil connection has expired. Reconnect Tinfoil in Settings → Connections.`
@@ -76,6 +78,7 @@ export const createTinfoilAuth = (clientId = tinfoilClientId, overrides: Partial
   const authorization = createProviderAuthorization(
     {
       authorizationEndpoint: 'https://dash.tinfoil.sh/oauth/authorize',
+      relayRedirectUri: clientId === hostedTinfoilClientId ? mobileOAuthRedirectUri : undefined,
       buildUrl: (challenge, redirectUri, state) =>
         getTinfoilAuthorizationUrl({ challenge, redirectUri, state }, clientId),
     },

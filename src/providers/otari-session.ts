@@ -59,7 +59,10 @@ export const revokeStoredOtariAuthorization = async (
 export const discardOtariAuthorization = (db: AnyDrizzleDatabase, origin: string, token: string): Promise<void> =>
   withProviderOAuthLock(id, async () => {
     const current = await readSession(db)
-    if (current.authorization?.token === token && current.authorization.origin === origin) {
+    if (
+      current.authorization?.token === token &&
+      current.authorization.origin === getOtariAuthorizationOrigin(origin)
+    ) {
       return
     }
     await revokeOtariToken(origin, token)

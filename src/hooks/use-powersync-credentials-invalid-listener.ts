@@ -14,7 +14,9 @@ import {
   takeUndeliveredCredentialsInvalid,
   type CredentialsInvalidReason,
 } from '@/lib/held-credentials-invalid'
-import { getLocalDataStatus, subscribeLocalDataStatus } from '@/lib/local-data-owner'
+import { getLocalDataStatus, isOpenLocalDataAnonymous, subscribeLocalDataStatus } from '@/lib/local-data-owner'
+import { getStoredTokenAccount } from '@/lib/session-cache'
+import { getSessionEnded, markSessionEnded } from '@/lib/session-ended'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -106,6 +108,14 @@ export const usePowerSyncCredentialsInvalidListener = ({
           return
         }
         hasDispatchedSignInModalRef.current = true
+        // A token still here means the server just refused it. Without one this is another tab
+        // signing out, which needs no notice. An anonymous session has no account to return to.
+        // A note already here came from the boot check. Without a known account, the open slot
+        // still says whether its owner was anonymous.
+        const user = getStoredTokenAccount()
+        if (getAuthToken() && !(user?.isAnonymous ?? isOpenLocalDataAnonymous()) && !getSessionEnded()) {
+          markSessionEnded(user?.email ?? undefined)
+        }
         // Clear the dead token and stop sync so PowerSync stops looping on 401s; preserve DB,
         // encryption keys, and device id. Sign-in success re-enables sync (sign-in-modal-context).
         clearAuthToken()

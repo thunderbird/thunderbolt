@@ -90,9 +90,12 @@ Tinfoil uses OAuth 2.1 PKCE with the public Thunderbolt client ID (override with
 `VITE_TINFOIL_CLIENT_ID`). Authorization and subscription checkout run at
 `https://dash.tinfoil.sh/oauth/authorize`; token exchange, refresh, and revocation
 call `https://api.tinfoil.sh/oauth/{token,revoke}` directly. No backend or client
-secret is required. Register desktop loopbacks `http://localhost:17421/`, `:17422/`,
-and `:17423/`, each web deployment's `/oauth/tinfoil` URL, and the native mobile app
-link `https://app.thunderbolt.io/oauth/callback`. Mobile PKCE state survives an app
+secret is required. Register each web deployment's `/oauth/tinfoil` URL and
+`https://app.thunderbolt.io/oauth/callback`, which serves both the native mobile app
+link and the desktop relay (see [Tauri shell](tauri-shell.md#hosted-relay-for-desktop-provider-sign-in)).
+A client set through `VITE_TINFOIL_CLIENT_ID` redirects desktop straight to its
+loopbacks instead, so register `http://localhost:17421/`, `:17422/` and `:17423/`
+for it. Mobile PKCE state survives an app
 restart; callbacks validate the exact origin/path, unique state and code, and a
 ten-minute lifetime. API keys remain an alternative.
 
@@ -293,16 +296,28 @@ and removal reuses the connection's confirmation and soft-delete operation.
 Otari connects through a registered public OAuth client with S256 PKCE. The
 official server is the default; Custom URL supports another HTTPS deployment or
 HTTP loopback for local development. Browser authorization redirects in the same
-tab. Desktop uses the existing native loopback listener, while native mobile
-uses the same verified HTTPS app link as Google and Microsoft. Pending mobile
+tab. Desktop uses the existing native loopback listener. On both official
+regions it returns through the hosted callback relay, because the official server
+rejects loopback redirects; a custom URL keeps the plain loopback redirect.
+Native mobile uses the same verified HTTPS app link as Google and Microsoft. Pending mobile
 authorization survives an app restart. None of these flows requires a
 Thunderbolt backend.
 
 The Otari deployment must register the `thunderbolt` client, the web deployment's
-`/oauth/otari` redirect, desktop `http://localhost/` loopback redirect, and mobile
-`https://app.thunderbolt.io/oauth/callback` redirect. Browser deployments also
+`/oauth/otari` redirect, and `https://app.thunderbolt.io/oauth/callback`, which
+serves mobile and the desktop relay. A self-hosted deployment also registers the
+desktop `http://localhost/` loopback redirect. Browser deployments also
 need their origin in Otari's CORS configuration. The app uses Otari's standard
 `/api/v1/oauth/apps/authorize` and `/api/v1/oauth/apps/token` endpoints.
+
+The official server has two regions. An account and its keys belong to one
+region. The user picks the region before signing in. A US account signs
+in and runs on `https://api.otari.ai`, and an EU account on
+`https://eu.api.otari.ai`. `otari.ai` itself serves only the dashboard, and
+both regions link there. The callback's `iss` must equal the API origin where
+authorization started, so a region switch on Otari's side fails closed instead
+of exchanging the code at the wrong host. A custom server is its own API origin
+and issuer, as before.
 
 After workspace approval, the user chooses a searchable catalog model and
 Thunderbolt verifies its tool support before saving it. The model keeps the

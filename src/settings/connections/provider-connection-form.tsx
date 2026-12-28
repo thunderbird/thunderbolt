@@ -12,7 +12,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LabelTooltip } from '@/components/ui/label-tooltip'
 import { StatusCard } from '@/components/ui/status-card'
+import { OtariRegionSelect } from '@/components/otari-connection'
 import { ProviderConnectionButton } from '@/components/provider-connection-button'
+import { getOtariAuthorizationOrigin, getOtariEndpoints } from '@/lib/otari-auth'
 import type { ProviderAuthMethod, ProviderConnection, ProviderType } from '@/providers/types'
 import type { useProviderAuthorization } from '@/providers/use-provider-authorization'
 import { type ProviderConnectionFormState, useProviderConnectionForm } from './use-provider-connection-form'
@@ -218,6 +220,14 @@ export const ProviderConnectionFormView = ({
             />
           </div>
         )}
+      {provider === 'otari' && !state.editing && !state.customUrl && (
+        <OtariRegionSelect
+          id="connection-region"
+          origin={getOtariAuthorizationOrigin(state.url)}
+          disabled={state.busy}
+          onChange={(origin) => state.dispatch({ field: 'url', value: getOtariEndpoints(origin).api })}
+        />
+      )}
       {state.authMethod === 'api_key' && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">

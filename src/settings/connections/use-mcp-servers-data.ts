@@ -43,15 +43,22 @@ const clientGenerationOf = (client: MCPClient): number => {
  * though their tools stay in `serverTools`.
  */
 export const useMcpServersData = (db: AnyDrizzleDatabase, connections: MCPServerConnection[]) => {
-  const { data: allServers = [], isSuccess: areServersReady } = useQuery({
+  const { data: allServers = [], isSuccess: areServerRowsReady } = useQuery({
     queryKey: ['mcp-servers'],
     query: toCompilableQuery(getRemoteMcpServers(db)),
   })
-  const servers = useMemo(() => allServers.filter((server) => !isGoogleMcpServerId(server.id)), [allServers])
-  const { data: secrets = [] } = useQuery({
+  const { data: secrets = [], isPending: areSecretsPending } = useQuery({
     queryKey: ['mcp-secrets'],
     query: toCompilableQuery(getMcpServerCredentialRows(db)),
+    // A local read: left at the default, it would wait for a connection and keep the list empty offline.
+    networkMode: 'always',
   })
+  // The edit form copies the saved credential when it opens, so no server is listed until that first read settles.
+  const areServersReady = areServerRowsReady && !areSecretsPending
+  const servers = useMemo(
+    () => (areSecretsPending ? [] : allServers.filter((server) => !isGoogleMcpServerId(server.id))),
+    [allServers, areSecretsPending],
+  )
   const credentialsById = useMemo(
     () =>
       secrets.reduce<Record<string, CredentialSummary>>((summaries, row) => {

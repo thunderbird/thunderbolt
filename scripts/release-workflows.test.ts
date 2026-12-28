@@ -110,7 +110,7 @@ it('preview marketing builds never send contact inquiries to the AI backend', ()
     readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
   ) as { jobs: { publish: { steps: { name?: string; with: Record<string, string> }[] } } }
   expect(preview.jobs.publish.with.vite_backend_url).toBe(
-    'https://api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io/v1',
+    'https://api-pr-${{ github.event.pull_request.number || inputs.pr_number }}.preview.thunderbolt.io/v1',
   )
   const marketing = images.jobs.publish.steps.find(
     (step: { name?: string }) => step.name === 'Build and push marketing',

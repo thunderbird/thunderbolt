@@ -197,6 +197,7 @@ describe('starting another chat', () => {
 
     act(() => result.current.startNewChat())
 
+    expect(result.current.isChatOpen).toBe(true)
     expect(result.current.openChatId).not.toBe('thread-1')
     expect(result.current.draftChatId).toBe(result.current.openChatId)
     // A brand-new chat has no row, so it stays out of the URL until its first

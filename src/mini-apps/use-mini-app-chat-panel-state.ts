@@ -15,7 +15,7 @@
  * It owns no DOM and no bridge, so it can be driven directly.
  */
 
-import { useCallback, useRef, useState } from 'react'
+import { startTransition, useCallback, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 
@@ -281,9 +281,13 @@ export const useMiniAppChatPanelState = (): MiniAppChatPanelState => {
    *
    * The chat it replaces is not lost: it has a row if it was ever sent to, and
    * the history menu lists it.
+   *
+   * In a transition because the router applies the new URL in one. Outside it,
+   * the new id would render while the URL still names the previous chat, and be
+   * cleared above as stale, which closed the panel.
    */
   const startNewChat = useCallback(() => {
-    showChat(uuidv7(), false)
+    startTransition(() => showChat(uuidv7(), false))
   }, [showChat])
 
   /*

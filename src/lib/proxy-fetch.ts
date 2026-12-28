@@ -32,7 +32,7 @@ import { encodeBase64Url } from '@shared/base64url'
 import { encodeWsBearer, wsBearerSubprotocolPrefix, wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { appVersionHeader } from './app-version'
 import { handleAppVersionUnsupported } from './app-version-unsupported'
-import { getAuthToken } from './auth-token'
+import { getAuthToken, isCurrentAuthRequest } from './auth-token'
 import { isLoopbackHost } from './mcp-url-validation'
 import { isTauri } from './platform'
 import { nativeFetch } from './native-fetch'
@@ -259,7 +259,8 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
     // upstream. Only our own backend may trigger app-wide auth or upgrade gates.
     if (isCurrent() && !proxyResponse.headers.has(finalUrlHeader)) {
       await raiseOuterHopVersionBlock(proxyResponse, isCurrent)
-      await handleSessionRejected(proxyResponse, isCurrent)
+      // A 401 for a request sent signed out or with an earlier token doesn't mean the current session was rejected.
+      await handleSessionRejected(proxyResponse, () => isCurrent() && isCurrentAuthRequest(proxyRequest.headers))
     }
     return unwrapHostedResponse(proxyResponse)
   }

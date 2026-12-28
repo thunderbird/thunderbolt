@@ -10,6 +10,7 @@ import { evaluate, interpolate, loadWorkflow, matchesPaths, type ExpressionConte
 
 type Step = {
   name?: string
+  if?: string
   uses?: string
   run?: string
   env?: { [name: string]: string }
@@ -200,6 +201,16 @@ describe('preview deploy trust policy', () => {
     for (const name of names) {
       expect(interpolate(name, context)).toEndWith('pr-42')
     }
+  })
+
+  it.each([
+    ['a preview', jobs.publish?.with?.platforms ?? '', false],
+    ['a push to main', null, true],
+    ['a multi-arch build', 'linux/amd64,linux/arm64', true],
+  ])('installs arm64 emulation for %s only when it builds arm64', (_, platforms, installs) => {
+    const { publish } = loadWorkflow<Workflow>('images-publish.yml').jobs
+    const qemu = publish?.steps?.find((step) => step.uses?.startsWith('docker/setup-qemu-action@'))
+    expect(evaluate(qemu?.if ?? 'true', { 'inputs.platforms': platforms })).toBe(installs)
   })
 
   it('makes a new push start a new run', () => {

@@ -202,8 +202,7 @@ files never count. The
 filter looks at the whole PR diff, not the latest push, so once a PR touches an input every
 later push redeploys. GitHub only checks the first 300 changed files, so a larger PR whose
 inputs fall outside them gets no preview. Dispatch `preview-deploy.yml` with the PR number
-to force a preview. When a PR has no Preview Deploy run and nothing is serving at its URL,
-`pr-metrics.yml` skips Lighthouse instead of waiting for it.
+to force a preview.
 
 **e2e is path-gated on PRs.** `e2e.yml` skips pull requests that only touch `docs/`, `web/`,
 Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, `cli/`, `crates/`, `.agents/`,
@@ -226,7 +225,7 @@ workers (see [Testing](testing.md#what-the-config-spins-up)).
 ### `pr-metrics.yml`
 
 Posts one updating comment: changed lines (excluding tests, migrations and lockfiles),
-gzipped bundle size, test coverage, Lighthouse scores.
+gzipped bundle size and test coverage.
 
 - The bundle number is the **entry chunk only**: both `size-limit` entries in
   `package.json` are measured, but the workflow reads `.[0].size`, the JS entry chunk
@@ -234,14 +233,13 @@ gzipped bundle size, test coverage, Lighthouse scores.
 - Nothing is enforced: neither entry declares a `limit`, so the mechanism is the comment's
   delta colouring (red above +50 KB, yellow above +10 KB) on the entry chunk that
   [AGENTS.md's code-splitting rules](../../../AGENTS.md) protect.
-- The baseline is a cache entry written on every push to `main` (`pr-metrics-main-<sha>`) by
-  `ci.yml`'s `main-metrics` job, which runs the same `bun test --cwd=src --coverage` command as
-  the PR side. A `pr-metrics-main-` prefix fallback compares a base commit with no entry
-  against an earlier `main` build.
-- Lighthouse is advisory: [`lighthouserc.js`](../../../lighthouserc.js) sets every assertion
-  to `warn` and reports the median of three runs. It scores the **Pulumi app preview's
-  signed-out entry**, which may follow SSO redirects to the identity provider. Use the
-  [performance harness](performance.md) for authenticated chat and interaction measurements.
+- Coverage counts the `src/` suites without the three Office script suites, which the `office` job runs.
+- The baseline is a cache entry written on every push to `main` (`pr-metrics-v2-main-<sha>`) by
+  `ci.yml`'s `main-metrics` job. Both sides get the coverage from
+  [`scripts/workflows/coverage-total.sh`](../../../scripts/workflows/coverage-total.sh), which gives `N/A` when a test
+  worker crashed, because the total would be wrong. A `pr-metrics-v2-main-` prefix fallback compares a base commit with no entry
+  against an earlier `main` build. When you change its test command, raise the version in the key in both
+  workflows: PRs then show "no baseline yet" until `main` saves one, instead of a false delta.
 
 ### Local branch metrics
 
@@ -307,10 +305,10 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
 only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
-| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                                                          |
-| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
+| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                  |
+| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations and cross-device behaviour; use the [performance harness](performance.md) for measurements |
 
 Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).

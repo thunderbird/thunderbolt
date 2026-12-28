@@ -227,16 +227,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -304,16 +294,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -371,16 +351,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -429,16 +399,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -598,16 +558,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: agent-core-bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            agent-core-bun-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -640,16 +590,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
 
       - name: Install dependencies
         run: |
@@ -717,16 +657,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-
-      - name: Cache Bun dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-
 
       - name: Install dependencies
         run: |

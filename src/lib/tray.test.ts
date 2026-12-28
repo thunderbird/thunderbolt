@@ -22,6 +22,12 @@ describe('TrayManager', () => {
     expect(core.invoke).not.toHaveBeenCalled()
   })
 
+  it('leaves close handling to the window on Flatpak', async () => {
+    spyOn(platform, 'isFlatpak').mockReturnValue(true)
+    await TrayManager.initIfSupported()
+    expect(core.invoke).not.toHaveBeenCalled()
+  })
+
   it('waits for native initialization to finish', async () => {
     const nativeReady = Promise.withResolvers<void>()
     const invoked = Promise.withResolvers<void>()

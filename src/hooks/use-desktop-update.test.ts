@@ -445,7 +445,8 @@ describe('shared automatic update check', () => {
     { desktop: true, development: true, nativeDebug: false },
     { desktop: true, development: true, nativeDebug: true },
     { desktop: true, development: false, nativeDebug: true },
-    { desktop: true, development: false, nativeDebug: false },
+    { desktop: true, development: false, nativeDebug: false, flatpak: true },
+    { desktop: true, development: false, nativeDebug: false, flatpak: false },
   ])('gates automatic and manual checks for %j', async (environment) => {
     const { store, check } = setup(desktopUpdatesEnabled(environment))
     const view = renderHook(() => useDesktopUpdate(store))
@@ -454,7 +455,8 @@ describe('shared automatic update check', () => {
       await view.result.current.checkForUpdates()
       await view.result.current.primaryAction()
     })
-    const releaseDesktop = environment.desktop && !environment.development && !environment.nativeDebug
+    const releaseDesktop =
+      environment.desktop && !environment.development && !environment.nativeDebug && !environment.flatpak
     expect(check).toHaveBeenCalledTimes(releaseDesktop ? 3 : 0)
     expect(view.result.current).toMatchObject({
       enabled: releaseDesktop,

@@ -18,7 +18,7 @@ import {
   describeCliInstallError,
   installThunderboltCli,
 } from '@/lib/cli-install'
-import { getPlatform, isTauri } from '@/lib/platform'
+import { getPlatform, isFlatpak, isTauri } from '@/lib/platform'
 import { AgentListRow } from './agent-list-row'
 import { IconTile } from '@/components/settings/icon-tile'
 
@@ -57,6 +57,10 @@ type ThunderboltCliRowProps = CliRuntime & {
  */
 export const isThunderboltCliOffered = ({ platform, architecture, isTauriEnv: isTauriEnvProp }: CliRuntime = {}) => {
   const isTauriEnv = isTauriEnvProp ?? isTauri()
+  // The sandbox's ~/.local/bin isn't on the user's terminal PATH.
+  if (isFlatpak()) {
+    return false
+  }
   const runtimeArchitecture = architecture ?? (isTauriEnv ? arch() : 'unknown')
   return !isTauriEnv || canInstallThunderboltCli(platform ?? getPlatform(), runtimeArchitecture)
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Thunderbolt
+Comment=Chat, research and code with AI
+Exec=thunderbolt
+Icon=net.thunderbird.thunderbolt
+Terminal=false
+Categories=Office;
+Keywords=AI;Chat;Research;Assistant;
+StartupWMClass=thunderbolt

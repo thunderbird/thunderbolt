@@ -13,6 +13,7 @@ interface ImportMetaEnv {
   readonly VITE_AUTH_ENABLE_ANONYMOUS?: 'true' | 'false'
   /** `altcha` solves a proof-of-work challenge before anonymous sign-in. Must match the API's CAPTCHA_PROVIDER. */
   readonly VITE_CAPTCHA_PROVIDER?: 'altcha'
+  readonly VITE_FLATPAK?: 'true'
   readonly VITE_APP_VERSION?: string
   readonly TAURI_ENV_DEBUG: boolean
   /** Operator key-escrow public key (THU-804): base64 raw uncompressed P-256 point. Unset = no escrow. */

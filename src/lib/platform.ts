@@ -6,6 +6,9 @@ import { isTauri as isTauriCore } from '@tauri-apps/api/core'
 import { platform, type Platform } from '@tauri-apps/plugin-os'
 import type { DatabaseType } from '../db/database'
 
+/** Flatpak owns updates and the GNOME runtime does not ship an AppIndicator tray. */
+export const isFlatpak = (): boolean => import.meta.env.VITE_FLATPAK === 'true'
+
 /** Matches Render PR preview hostnames: thunderbolt-pr-{number}.onrender.com */
 export const prPreviewHostRegex = /^thunderbolt-pr-\d+\.onrender\.com$/
 

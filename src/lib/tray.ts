@@ -5,12 +5,12 @@
 import { msg } from '@lingui/core/macro'
 import { i18n } from '@lingui/core'
 import { invoke } from '@tauri-apps/api/core'
-import { isTauriDesktop } from './platform'
+import { isFlatpak, isTauriDesktop } from './platform'
 
 export class TrayManager {
   /** Native code owns the tray across HMR and reloads; each initialization refreshes its labels. */
   static async initIfSupported(): Promise<void> {
-    if (!isTauriDesktop()) {
+    if (!isTauriDesktop() || isFlatpak()) {
       return
     }
     await invoke('initialize_tray', {

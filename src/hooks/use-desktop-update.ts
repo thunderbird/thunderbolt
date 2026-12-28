@@ -7,7 +7,7 @@ import { msg } from '@lingui/core/macro'
 import { useEffect } from 'react'
 import { create, useStore, type StoreApi } from 'zustand'
 import type { Update } from '@tauri-apps/plugin-updater'
-import { isDesktop } from '@/lib/platform'
+import { isDesktop, isFlatpak } from '@/lib/platform'
 import { getPowerSyncInstance } from '@/db/powersync/sync-state'
 import { setPostUpdateFlag, clearPostUpdateFlag } from '@/lib/post-update-redirect'
 
@@ -172,9 +172,10 @@ type UpdateServices = {
 /** Development apps have no update endpoint, including production assets built by `tauri build --debug`. */
 export const desktopUpdatesEnabled = ({
   desktop = isDesktop(),
+  flatpak = isFlatpak(),
   development = import.meta.env.DEV,
   nativeDebug = import.meta.env.TAURI_ENV_DEBUG,
-} = {}): boolean => desktop && !development && !nativeDebug
+} = {}): boolean => desktop && !flatpak && !development && !nativeDebug
 
 /** Own the update lifecycle across every UI surface, admitting native work synchronously. */
 export const createDesktopUpdateStore = (services: UpdateServices) => {

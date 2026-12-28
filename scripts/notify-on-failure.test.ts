@@ -239,6 +239,38 @@ describe('notify-on-failure', () => {
     expect(email).toContain('failed step')
   })
 
+  test('names the cancelled job, which is how GitHub reports a timeout, only when none failed', async () => {
+    const alertFor = async (jobs: object[]) => {
+      const calls: Call[] = []
+      const baseFetch = fakeFetch(false, calls)
+      const fetchFn: typeof fetch = (async (request, init) =>
+        String(request).includes('/attempts/1/jobs?')
+          ? Response.json({ jobs })
+          : baseFetch(request, init)) as typeof fetch
+      await notify(input, fetchFn)
+      return calls.find((call) => call.url === 'https://api.resend.com/emails')?.body
+    }
+    const timedOut = {
+      name: 'shard-2',
+      conclusion: 'cancelled',
+      html_url: 'https://github.com/job/2',
+      steps: [
+        { name: 'Install dependencies', conclusion: 'success' },
+        { name: 'Run E2E tests', conclusion: 'cancelled' },
+      ],
+    }
+    const failed = { name: 'shard-1', conclusion: 'failure', html_url: 'https://github.com/job/1' }
+
+    const alone = await alertFor([{ ...failed, conclusion: 'success' }, timedOut])
+    expect(alone).toContain('- shard-2: https://github.com/job/2\\n  - Run E2E tests')
+    expect(alone).not.toContain('Install dependencies')
+    expect(alone).not.toContain('shard-1')
+
+    const besideFailure = await alertFor([failed, timedOut])
+    expect(besideFailure).toContain('shard-1')
+    expect(besideFailure).not.toContain('shard-2')
+  })
+
   test('repeat failure adds a comment without another email', async () => {
     const calls: Call[] = []
     const state: FakeState = { created: false, description: '', failEmailCount: 0, failMarkCount: 0 }

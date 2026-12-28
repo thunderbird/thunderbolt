@@ -242,14 +242,15 @@ jobs:
           retention-days: 14
 
   notify:
-    needs: [e2e, e2e-report]
-    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || (needs.e2e.result == 'success' && needs.e2e-report.result == 'success')) }}
+    needs: [e2e, powersync-e2ee, e2e-report]
+    # A job that times out counts as 'cancelled'. When the whole run is cancelled, `!cancelled()` skips this one.
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (needs.e2e.result == 'success' && needs['powersync-e2ee'].result == 'success' && needs.e2e-report.result == 'success')) }}
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+      conclusion: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

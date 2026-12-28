@@ -81,16 +81,6 @@ jobs:
           cache: false
           rustflags: ''
 
-      - name: Cache cargo dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-build-signed-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-build-signed-
-
       # Imports the team's Apple Developer certificate from secrets and exports the
       # signing + notarization env vars. Copied verbatim from desktop-release.yml so
       # the signed output is identical to a real release build (incl. entitlements).

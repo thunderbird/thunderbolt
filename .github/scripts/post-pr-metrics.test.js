@@ -276,6 +276,16 @@ describe('test coverage', () => {
     restore()
   })
 
+  test('shows a drop that rounds to zero as -0.0%', async () => {
+    fs.writeFileSync(BASELINE_FILE, JSON.stringify({ bundleSize: 200000, coverage: '80.02' }))
+    const restore = withEnv({ BUILD_OUTCOME: 'success', COVERAGE: '80.01', PREVIEW_READY: 'false' })
+    const gh = makeGithub()
+    await postPrMetrics({ github: gh, context: makeContext(), baselineDir: BASELINE_DIR })
+    const body = gh._mocks.createComment.mock.calls[0][0].body
+    expect(body).toContain(':green_circle: 80.02% → 80.01% (-0.0%)')
+    restore()
+  })
+
   test('shows red circle when coverage drops > 2%', async () => {
     fs.writeFileSync(BASELINE_FILE, JSON.stringify({ bundleSize: 200000, coverage: '80.0' }))
     const restore = withEnv({ BUILD_OUTCOME: 'success', COVERAGE: '77.0', PREVIEW_READY: 'false' })

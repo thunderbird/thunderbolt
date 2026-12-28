@@ -69,7 +69,7 @@ module.exports = async ({ github, context, baselineDir = '.metrics-baseline' }) 
   })()
 
   // Builds the test coverage cell for the markdown table.
-  // - Red if coverage dropped more than 2%, yellow if any drop, green otherwise.
+  // - Red if coverage dropped more than 2%, yellow if the drop still shows after rounding to 0.1%, green otherwise.
   // - Falls back gracefully when coverage couldn't be parsed or no baseline exists yet.
   // Guard against baselineCoverage being "N/A" (written by ci.yml when coverage
   // parsing fails on main) — it's truthy but produces NaN when passed to parseFloat.
@@ -78,7 +78,8 @@ module.exports = async ({ github, context, baselineDir = '.metrics-baseline' }) 
     if (!COVERAGE || COVERAGE === 'N/A') return '—'
     if (!isNaN(baselineCoverageParsed)) {
       const delta = (parseFloat(COVERAGE) - baselineCoverageParsed).toFixed(1)
-      const sign = parseFloat(delta) >= 0 ? '+' : ''
+      // Not `>= 0`: a drop under 0.05 rounds to '-0.0', which would print as '+-0.0%'.
+      const sign = delta.startsWith('-') ? '' : '+'
       const icon =
         parseFloat(delta) < -2 ? ':red_circle:' : parseFloat(delta) < 0 ? ':yellow_circle:' : ':green_circle:'
       return `${icon} ${baselineCoverage}% → ${COVERAGE}% (${sign}${delta}%)`

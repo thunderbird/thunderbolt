@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-set-inline-links"
+description = "Enables the set_inline_links command without any pre-configured scope."
+commands.allow = ["set_inline_links"]
+
+[[permission]]
+identifier = "deny-set-inline-links"
+description = "Denies the set_inline_links command without any pre-configured scope."
+commands.deny = ["set_inline_links"]

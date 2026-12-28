@@ -80,13 +80,15 @@ Syntax errors carry line and column.
 
 `runIframeVerification` mounts the wrapped HTML in a hidden
 `sandbox="allow-scripts"` iframe off-screen and waits for the harness's
-`postMessage`:
+ESP connection:
 
-- An error message resolves `{ ok: false }` immediately.
-- The first `artifact-ready` cancels the 4 s hard timeout and opens a 250 ms
-  grace window for a late async failure.
-- Repeat `ready` messages are ignored, so a page cannot defer completion forever
-  by re-sending one.
+- A `ui/notifications/error` notification resolves `{ ok: false }` immediately.
+- The first `ui/notifications/size-changed` notification, which the harness sends only after
+  the page's `load` and which the connection accepts only after the `ui/initialize`
+  handshake, cancels the 4 s hard timeout and opens a 250 ms grace window for a late
+  async failure.
+- Later size reports are ignored, so a page cannot defer completion forever by
+  reporting again.
 
 Two limits before you trust a pass:
 
@@ -116,6 +118,10 @@ Inline JS and CSS run (and may `eval`) and `data:`/`blob:` media loads;
 everything else is denied. `connect-src` inherits `default-src 'none'`: no
 `fetch`, XHR or WebSocket.
 
+### Native webview (desktop and mobile)
+
+On Tauri the visible artifact is a native webview, not an iframe (see [unified pages](unified-pages.md)). It receives the same `wrapArtifactHtml` output as verification, so the CSP is identical. Streaming previews, verification and the chat-thread preview still use the iframe.
+
 ### iframe sandbox
 
 `allow-scripts`, never `allow-same-origin`: together they would hand the page
@@ -143,20 +149,55 @@ The verdict is persisted and trusted on reload, and a remote producer verifies
 wherever it runs ([Who can produce one](#who-can-produce-one)), so the sandbox
 and the CSP are what actually hold. A visible render only ever happens after
 verification and both use the same `wrapArtifactHtml`, so a page that dodges the
-injection never sends `artifact-ready` and is rejected rather than shown without
+injection never completes the handshake or reports a size and is rejected rather than shown without
 its CSP. **Do not add a render path that skips verification.**
 
 ## The harness protocol
 
-`wrapArtifactHtml(html, nonce)` splices the CSP meta tag and a small
-error-reporting script into `<head>`, creating one if the document has none. It
+`wrapArtifactHtml(html, nonce, sessionId)` splices the CSP meta tag and a small
+guest script into `<head>`, creating one if the document has none. It
 is the first script in the document, so its listeners install before any
 model-authored code can throw or overwrite `window.onerror`.
 
-It posts `artifact-ready`, `artifact-height` and `artifact-error` (exception or
-unhandled rejection), each carrying a per-render `artifactNonce` so one page
-cannot spoof another's result. `parseHarnessMessage` is the single validator of
-`event.source` and the nonce, so verifier and renderer cannot drift apart.
+The harness is the `artifact` surface of the
+[Embedded Surface Protocol](embedded-surface-protocol.md) (ESP): JSON-RPC 2.0 with the
+ESP envelope (`jsonrpc`, `protocol` marker, `sessionId`) over a document-owned
+`MessageChannel` port, driven by the shared `createSurfaceConnection` core. The pieces:
+
+| Piece                             | File                                | Owns                                                                                                                             |
+| --------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Guest script, artifact vocabulary | `src/artifacts/harness-protocol.ts` | The injected script, `ui/notifications/size-changed`, the error `reason`, the CSP                                                |
+| Transport                         | `src/artifacts/transport.ts`        | Peer authentication, the port, the unload signal                                                                                 |
+| Host connection                   | `src/artifacts/connection.ts`       | Wires the transport to `createSurfaceConnection`, the guest's notifications, and `requestArtifactPage` for the `page/*` requests |
+
+**Handshake.** The guest's first request, sent before any page script runs, is `ui/initialize`
+declaring surface `artifact` and the `errors` capability. The host answers with the session id the
+host injected into the bootstrap. This replaces the old `ready` notification. Nothing is accepted
+from the guest before it, so a notification sent first is dropped, and later messages queue behind it
+in port order. Because the handshake precedes the page, "the page has loaded" is the first
+`ui/notifications/size-changed`, which the harness sends on `load`: the frame offers the page
+driver its request handle, and calls `onReady`, then.
+
+**Messages after the handshake:**
+
+- Guest to host notifications: `ui/notifications/error` (the core's name, with the artifact's
+  `reason`: exception, unhandled rejection, or a throwing host-request handler; message clamped
+  to `espLimits.runtimeError`) and `ui/notifications/size-changed` (`{ height }`, the artifact
+  extension; the name follows MCP Apps).
+- Host to guest requests: the `page/*` page-driver methods, answered from
+  `window.__artifactHandlers`. They use `espDeadlinesMs.dom`. An unknown method answers
+  `methodNotFound`, a malformed request `invalidRequest`, and a handler that throws
+  `internalError`; callers see any error reply, a timeout or a close as a `null` result.
+
+**Authentication lives in the transport.** The per-render nonce is checked once, on the
+`artifact-connect` bootstrap that transfers the port (`createArtifactTransport`, which also verifies
+`event.source` and that exactly one port arrived). After that the port is the credential: it belongs
+to the document that created it, so a replacement document can neither receive requests nor forge
+replies. The session id is the second guard: a message naming another session, such as one queued by
+the previous document, is ignored before it is parsed. On unload the guest posts an
+`artifact-disconnect` control message (not ESP, because a `MessagePort` cannot report its own
+closing) and the transport closes, which settles every outstanding request as closed. A bad frame
+never throws into the host: it is dropped or answered, and bounds clamp rather than reject.
 
 Details that look arbitrary but are not:
 

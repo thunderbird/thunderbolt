@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-set-inline-links"
+description = "Enables the browser_set_inline_links command without any pre-configured scope."
+commands.allow = ["browser_set_inline_links"]
+
+[[permission]]
+identifier = "deny-browser-set-inline-links"
+description = "Denies the browser_set_inline_links command without any pre-configured scope."
+commands.deny = ["browser_set_inline_links"]

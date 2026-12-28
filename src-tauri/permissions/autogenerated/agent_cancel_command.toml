@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-cancel-command"
+description = "Enables the agent_cancel_command command without any pre-configured scope."
+commands.allow = ["agent_cancel_command"]
+
+[[permission]]
+identifier = "deny-agent-cancel-command"
+description = "Denies the agent_cancel_command command without any pre-configured scope."
+commands.deny = ["agent_cancel_command"]

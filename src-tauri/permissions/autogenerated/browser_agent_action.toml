@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-agent-action"
+description = "Enables the browser_agent_action command without any pre-configured scope."
+commands.allow = ["browser_agent_action"]
+
+[[permission]]
+identifier = "deny-browser-agent-action"
+description = "Denies the browser_agent_action command without any pre-configured scope."
+commands.deny = ["browser_agent_action"]

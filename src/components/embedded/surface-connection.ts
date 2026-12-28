@@ -55,6 +55,8 @@ import {
 } from '@shared/embedded-surface-protocol'
 import { isRecord } from '@shared/lib/is-record'
 
+import { inspectEspTraffic } from './surface-inspector'
+
 /** Callbacks a transport delivers to. */
 export type SurfaceTransportListener = {
   /** An inbound payload from an already-authenticated sender. Unparsed. */
@@ -183,16 +185,10 @@ export const defineSurfaceNotification = <P>({
 export type SurfaceConnectionOptions = {
   transport: SurfaceTransport
   /**
-   * This document session's id. For transports that inject a bootstrap
-   * (artifacts, browser pages) it is the id handed to that bootstrap; for a
-   * Mini App it is freshly minted and returned in the `ui/initialize` result.
+   * This document session's id: the id handed to the transport's bootstrap
+   * (artifacts, browser pages) and returned in the `ui/initialize` result.
    */
   sessionId: string
-  /**
-   * Accept a first `ui/initialize` with no `sessionId`. Only for the Mini App
-   * profile, whose transport authenticates that request by source and origin.
-   */
-  allowSessionlessInitialize?: boolean
   host: {
     name: string
     capabilities: EspHostCapabilities
@@ -238,6 +234,7 @@ const boundGuestError = ({ data, ...error }: EspError): EspError => {
   return bounded.status === 'ok' && bounded.value !== undefined ? { ...error, data: bounded.value } : error
 }
 
+/** A request outcome for a failure the host decided locally, in the same shape as an error the guest returned. */
 const errorOutcome = (code: EspErrorCode, message: string): SurfaceRequestOutcome<never> => ({
   status: 'error',
   error: { code, message },
@@ -267,11 +264,16 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
 
   const send = (message: EspMessage) => {
     if (!lifetime.signal.aborted) {
+      inspect('host→guest', message)
       transport.send(message)
     }
   }
 
   const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId } as const
+
+  /** Feeds the dev-only devtools extension. Only traffic of this session is shown, so nothing unauthenticated is. */
+  const inspect = (direction: 'host→guest' | 'guest→host', message: unknown) =>
+    inspectEspTraffic({ direction, sessionId, surface: guest?.surface ?? null, at: Date.now(), message })
 
   const reply = (id: EspRequestId, result: unknown) => send({ ...envelope, id, result })
 
@@ -421,23 +423,9 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
 
   /**
    * The session check, run on the raw payload so it costs property reads
-   * rather than a schema. A sessionless payload passes only as a candidate for
-   * the Mini App profile's first `ui/initialize`.
+   * rather than a schema. A wrong, previous or absent session id is ignored.
    */
-  const isOwnSession = (data: unknown) => {
-    if (!isRecord(data)) {
-      return false
-    }
-    if (data.sessionId === sessionId) {
-      return true
-    }
-    return (
-      data.sessionId === undefined &&
-      options.allowSessionlessInitialize === true &&
-      guest === null &&
-      data.method === espCoreMethods.initialize
-    )
-  }
+  const isOwnSession = (data: unknown) => isRecord(data) && data.sessionId === sessionId
 
   /**
    * Dispatches a guest notification. Handlers are isolated like request
@@ -469,11 +457,10 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       return
     }
     const message = classifyEspMessage(data)
-    // A sessionless payload was admitted only as a `ui/initialize`; if it turns
-    // out to be anything else, it is ignored rather than answered.
-    if (!message || (message.sessionId === undefined && message.kind !== 'request')) {
+    if (!message) {
       return
     }
+    inspect('guest→host', data)
 
     switch (message.kind) {
       case 'request':

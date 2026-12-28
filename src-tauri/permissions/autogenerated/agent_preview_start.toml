@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-preview-start"
+description = "Enables the agent_preview_start command without any pre-configured scope."
+commands.allow = ["agent_preview_start"]
+
+[[permission]]
+identifier = "deny-agent-preview-start"
+description = "Denies the agent_preview_start command without any pre-configured scope."
+commands.deny = ["agent_preview_start"]

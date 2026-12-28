@@ -10,13 +10,14 @@ import { Button } from '@/components/ui/button'
 import { SectionCard } from '@/components/ui/section-card'
 import {
   desktopUpdateActionLabel,
+  desktopUpdatesEnabled,
   useDesktopUpdate,
   type UpdateErrorPhase,
   type UpdateStatus,
 } from '@/hooks/use-desktop-update'
 import { getAppVersion } from '@/lib/app-version'
 import { downloadLinks } from '@/lib/download-links'
-import { getPlatform, isDesktop, isMobile, isTauri } from '@/lib/platform'
+import { getPlatform, isMobile, isTauri } from '@/lib/platform'
 
 // A whole sentence per phase and per shape, rather than a translated prefix glued
 // to the raw error with a hardcoded `: ` and `.`. The separator and the full stop
@@ -67,7 +68,7 @@ const desktopStatusText = (
 export const AppVersionSection = () => {
   const { t } = useLingui()
   const appVersion = getAppVersion() ?? 'unknown'
-  const desktop = isDesktop()
+  const desktop = desktopUpdatesEnabled()
   const mobile = isMobile()
   const { enabled, status, update, error, errorPhase, downloadProgress, primaryAction, checkForUpdates } =
     useDesktopUpdate()

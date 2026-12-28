@@ -14,13 +14,11 @@
  * worth publishing, and rows worth pointing at. It is still one file and one
  * `useState`.
  *
- * Tools are WebMCP tools: `useRegisterTool` is a thin React wrapper over
- * `window.toolManager.registerTool()`, and the same objects work there as they
- * are. Replace the orders with your own state and the tools with your own verbs.
+ * Replace the orders with your own state and the tools with your own verbs.
  */
 
-import { defaultHostOrigin, exposedToHost, useRegisterTool, useThunderbolt } from '@thunderbolt/miniapp-sdk'
-import { useEffect, useState } from 'react'
+import { useThunderbolt, type ThunderboltTool } from '@thunderbolt/miniapp-sdk'
+import { useEffect, useMemo, useState } from 'react'
 
 type OrderStatus = 'open' | 'filled' | 'cancelled'
 
@@ -61,17 +59,6 @@ const money = (value: number) => `$${value.toFixed(2).replace(/\B(?=(\d{3})+(?!\
  */
 const hostOrigin = process.env.NEXT_PUBLIC_THUNDERBOLT_HOST_ORIGIN
 
-/**
- * Who may discover the tools. Native WebMCP only exposes a tool across origins
- * to the origins named here, and in the web app Thunderbolt is the parent frame.
- *
- * `exposedToHost` rather than `[origin]`: WebMCP refuses a plain-http origin
- * outright, so a self-hosted `http://thunderbolt.lan` would fail every
- * registration. It returns an empty list for such a host, and the tools still
- * reach Thunderbolt through the bridge.
- */
-const exposedTo = exposedToHost(hostOrigin ?? defaultHostOrigin)
-
 const Page = () => {
   const [orders, setOrders] = useState<Order[]>(initialOrders)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -81,23 +68,19 @@ const Page = () => {
   const exposure = open.reduce((total, order) => total + order.quantity * order.price, 0)
 
   /*
+   * `tools` is read through a ref inside the hook, so rebuilding this array
+   * every render costs nothing — but memoising keeps it out of effect
+   * dependencies.
+   *
    * `set_order_status` changes data and `summarise_book` only reads, and the
    * annotations say so. Thunderbolt still asks the user before running either:
    * a call can carry arguments the model wrote, which can hold the user's
    * private data, so the app's own word cannot waive the prompt.
-   *
-   * Both return a sentence for the model. WebMCP serializes whatever `execute`
-   * returns, and a caller only learns that a throwing tool failed, so a problem
-   * the model could fix (an unknown id) is described in the result instead.
-   *
-   * Always return a value (a sentence for the model works). A tool that returns
-   * nothing is reported as failed, even though it ran.
    */
-  useRegisterTool(
-    {
-      name: 'set_order_status',
-      naturalLanguageProperties: {
-        title: 'Change an order status',
+  const tools = useMemo<ThunderboltTool[]>(
+    () => [
+      {
+        name: 'set_order_status',
         description:
           'Fill or cancel one order by its id. Use this when the user asks to act on an order rather than describing what would happen.',
         inputSchema: {
@@ -108,48 +91,38 @@ const Page = () => {
           },
           required: ['id', 'status'],
         },
-        outputSchema: { type: 'string' },
-        annotations: { readOnlyHint: false },
+        annotations: { readOnlyHint: false, title: 'Change an order status' },
+        // `args` is typed `never` on the contract, so the implementer names its
+        // shape here rather than casting inside the body.
+        execute: ({ id, status }: { id: string; status: OrderStatus }) => {
+          const order = initialOrders.find((entry) => entry.id === id)
+          if (!order) {
+            return `No order ${id}. Ids are ${initialOrders.map((entry) => entry.id).join(', ')}.`
+          }
+          if (!statuses.includes(status)) {
+            return `"${status}" is not a status. Use one of ${statuses.join(', ')}.`
+          }
+          setOrders((current) => current.map((entry) => (entry.id === id ? { ...entry, status } : entry)))
+          setSelectedId(id)
+          return `${id} (${order.side} ${order.quantity} ${order.symbol}) is now ${status}.`
+        },
       },
-      // `input` is typed `never` on the contract, so the implementer names its
-      // shape here rather than casting inside the body.
-      execute: ({ id, status }: { id: string; status: OrderStatus }) => {
-        const order = initialOrders.find((entry) => entry.id === id)
-        if (!order) {
-          return `No order ${id}. Ids are ${initialOrders.map((entry) => entry.id).join(', ')}.`
-        }
-        if (!statuses.includes(status)) {
-          return `"${status}" is not a status. Use one of ${statuses.join(', ')}.`
-        }
-        setOrders((current) => current.map((entry) => (entry.id === id ? { ...entry, status } : entry)))
-        setSelectedId(id)
-        return `${id} (${order.side} ${order.quantity} ${order.symbol}) is now ${status}.`
-      },
-    },
-    { exposedTo },
-  )
-
-  useRegisterTool(
-    {
-      name: 'summarise_book',
-      naturalLanguageProperties: {
-        title: 'Summarise the book',
+      {
+        name: 'summarise_book',
         description: 'Read back every order with its status, plus the open exposure. Call this before quoting numbers.',
-        inputSchema: { type: 'object', properties: {} },
-        outputSchema: { type: 'string' },
-        annotations: { readOnlyHint: true },
+        inputSchema: { type: 'object', properties: {}, required: [] },
+        annotations: { readOnlyHint: true, title: 'Summarise the book' },
+        execute: () =>
+          [
+            `${orders.length} orders, ${open.length} still open, open exposure ${money(exposure)}.`,
+            ...orders.map(
+              (order) =>
+                `${order.id}: ${order.side} ${order.quantity} ${order.symbol} at ${money(order.price)} — ${order.status}.`,
+            ),
+          ].join(' '),
       },
-      // Reads this render's state: the hook always runs the latest `execute`.
-      execute: () =>
-        [
-          `${orders.length} orders, ${open.length} still open, open exposure ${money(exposure)}.`,
-          ...orders.map(
-            (order) =>
-              `${order.id}: ${order.side} ${order.quantity} ${order.symbol} at ${money(order.price)} — ${order.status}.`,
-          ),
-        ].join(' '),
-    },
-    { exposedTo },
+    ],
+    [orders, open.length, exposure],
   )
 
   /*
@@ -176,7 +149,7 @@ const Page = () => {
     selection: selected ?? undefined,
   })
 
-  const { connected, hostContext } = useThunderbolt('Order Book', { hostOrigin, getContext })
+  const { connected, hostContext } = useThunderbolt('Order Book', tools, { hostOrigin, getContext })
 
   // Writing to documentElement is a side effect on something outside React's
   // tree, which is what useEffect is actually for.

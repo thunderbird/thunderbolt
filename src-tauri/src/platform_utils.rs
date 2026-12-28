@@ -105,7 +105,7 @@ async fn save_to_downloads<R: Runtime>(
 /// `~/Downloads`. On Linux the folder is created if missing, as
 /// `user-dirs.dirs` can name one that was never made.
 #[cfg(desktop)]
-fn downloads_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+pub(crate) fn downloads_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let folder = app.path().download_dir();
     #[cfg(not(any(windows, target_os = "macos")))]
     if matches!(folder, Err(tauri::Error::UnknownPath)) {
@@ -434,7 +434,7 @@ async fn abort_save<R: Runtime>(app: AppHandle<R>, id: u64) -> Result<(), SaveEr
 
 /// `report.docx` → `report (1).docx`, as a browser and `withSuffix` in `src/lib/download.ts` do.
 #[cfg(desktop)]
-fn with_suffix(name: &str, attempt: u32) -> String {
+pub(crate) fn with_suffix(name: &str, attempt: u32) -> String {
     if attempt == 0 {
         return name.to_owned();
     }
@@ -450,7 +450,7 @@ fn with_suffix(name: &str, attempt: u32) -> String {
 /// `name:Zone.Identifier` stream path, so the mark would land on another file.
 /// macOS and Linux accept all three, so `Meeting 10:30.docx` saves there.
 #[cfg(desktop)]
-fn is_plain_basename(name: &str) -> bool {
+pub(crate) fn is_plain_basename(name: &str) -> bool {
     let windows_safe = !cfg!(windows) || (!name.contains(':') && !name.ends_with(['.', ' ']));
     windows_safe && Path::new(name).file_name() == Some(OsStr::new(name))
 }
@@ -467,7 +467,7 @@ fn zone_identifier_stream(path: &Path) -> std::ffi::OsString {
 }
 
 #[cfg(windows)]
-fn mark_from_internet(path: &Path) -> std::io::Result<()> {
+pub(crate) fn mark_from_internet(path: &Path) -> std::io::Result<()> {
     std::fs::write(zone_identifier_stream(path), ZONE_IDENTIFIER)
 }
 
@@ -481,7 +481,7 @@ fn quarantine_value(unix_seconds: u64) -> String {
 
 /// A clock set before 1970 writes time 0 rather than refusing the save.
 #[cfg(target_os = "macos")]
-fn mark_from_internet(path: &Path) -> std::io::Result<()> {
+pub(crate) fn mark_from_internet(path: &Path) -> std::io::Result<()> {
     let now = std::time::SystemTime::UNIX_EPOCH
         .elapsed()
         .unwrap_or_default();
@@ -494,7 +494,7 @@ fn mark_from_internet(path: &Path) -> std::io::Result<()> {
 
 /// Linux has no mark-of-the-web that file managers or office suites read, so nothing is written.
 #[cfg(all(desktop, not(any(windows, target_os = "macos"))))]
-fn mark_from_internet(_path: &Path) -> std::io::Result<()> {
+pub(crate) fn mark_from_internet(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 

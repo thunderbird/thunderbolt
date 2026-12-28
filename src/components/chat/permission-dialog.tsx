@@ -9,11 +9,11 @@ import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { ShieldAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 type PermissionDialogProps = {
-  onAlwaysAllowAgent: () => void
-  onAlwaysAllowTool: () => void
+  onAlwaysAllowAgent?: () => void
+  onAlwaysAllowTool?: () => void
   onRespond: (response: RequestPermissionResponse) => void
   request: RequestPermissionRequest
 }
@@ -87,6 +87,14 @@ export const PermissionDialog = ({
 }: PermissionDialogProps) => {
   const { i18n, t } = useLingui()
   const [responded, setResponded] = useState(false)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+
+  // Move focus into the prompt when it appears so a keyboard user reaches the buttons with one Tab. The dialog
+  // itself takes focus, not a button: Enter or Space typed into the composer must not answer the prompt by accident.
+  useEffect(() => {
+    dialogRef.current?.focus()
+  }, [])
 
   const allowOption = findAllowOption(request.options)
   const toolCall = request.toolCall
@@ -110,13 +118,21 @@ export const PermissionDialog = ({
     )
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 my-2" role="dialog">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 my-2 outline-none"
+      role="dialog"
+      aria-labelledby={titleId}
+    >
       <div className="flex items-center gap-2">
         <ShieldAlert className="size-4 text-warning" />
         <span className="font-medium text-[length:var(--font-size-body)]">{i18n._(toolKindLabel(kind))}</span>
       </div>
 
-      <p className="text-[length:var(--font-size-sm)] text-muted-foreground">{title}</p>
+      <p id={titleId} className="text-[length:var(--font-size-sm)] text-muted-foreground">
+        {title}
+      </p>
 
       {toolInput !== undefined && (
         <div className="flex flex-col gap-1">
@@ -157,7 +173,7 @@ export const PermissionDialog = ({
         ))}
       </div>
 
-      {allowOption && (
+      {allowOption && onAlwaysAllowTool && onAlwaysAllowAgent && (
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
           <Button variant="ghost" size="sm" disabled={responded} onClick={() => respondOnce(onAlwaysAllowTool)}>
             {i18n._(alwaysAllowKindLabel(kind))}

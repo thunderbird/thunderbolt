@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-preview-status"
+description = "Enables the agent_preview_status command without any pre-configured scope."
+commands.allow = ["agent_preview_status"]
+
+[[permission]]
+identifier = "deny-agent-preview-status"
+description = "Denies the agent_preview_status command without any pre-configured scope."
+commands.deny = ["agent_preview_status"]

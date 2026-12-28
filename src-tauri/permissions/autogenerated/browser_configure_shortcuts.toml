@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-configure-shortcuts"
+description = "Enables the browser_configure_shortcuts command without any pre-configured scope."
+commands.allow = ["browser_configure_shortcuts"]
+
+[[permission]]
+identifier = "deny-browser-configure-shortcuts"
+description = "Denies the browser_configure_shortcuts command without any pre-configured scope."
+commands.deny = ["browser_configure_shortcuts"]

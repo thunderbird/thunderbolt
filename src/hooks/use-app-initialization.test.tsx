@@ -27,6 +27,10 @@ import { closeTestLocalData } from '@/test-utils/local-data'
 import * as reconcile from '@/lib/reconcile-defaults'
 import * as onboarding from '@/lib/returning-user-onboarding'
 
+// mock.module outlives this file, so keep the real modules to put back in afterAll.
+const realTauriCore = { ...(await import('@tauri-apps/api/core')) }
+const realTauriOs = { ...(await import('@tauri-apps/plugin-os')) }
+
 mock.module('@tauri-apps/api/core', () => ({
   isTauri: () => false,
   invoke: mock(),
@@ -92,6 +96,8 @@ describe('useAppInitialization', () => {
   })
 
   afterAll(async () => {
+    mock.module('@tauri-apps/api/core', () => realTauriCore)
+    mock.module('@tauri-apps/plugin-os', () => realTauriOs)
     await teardownTestDatabase()
     // Boot opened a slot and began following other tabs; later files must start without one.
     closeTestLocalData()

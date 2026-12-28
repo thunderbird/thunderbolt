@@ -49,7 +49,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-const ALLOWED_WEBVIEWS: &[&str] = &["main"];
+const ALLOWED_WEBVIEWS: &[&str] = &["main", RESIZE_GRIP];
+
+/// The browser resize grip is a bundled page in its own child webview (src/browser_resize.rs).
+/// It loads no third-party content, and its one command only relays bounded drag gestures.
+const RESIZE_GRIP: &str = "browser-resize-handle";
+const RESIZE_GRIP_PERMISSIONS: &[&str] = &["allow-browser-resize-drag"];
 
 fn manifest_dir() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -120,6 +125,20 @@ fn every_capability_targets_only_the_main_webview() {
                     .is_some_and(|label| ALLOWED_WEBVIEWS.contains(&label)),
                 "{name} targets webview {label}; only {ALLOWED_WEBVIEWS:?} may hold capabilities"
             );
+            // Anything beyond `main` may hold only what that webview needs.
+            if label.as_str() != Some("main") {
+                let permissions: Vec<&str> = capability["permissions"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{name} must list its permissions"))
+                    .iter()
+                    .map(|permission| permission.as_str().unwrap_or("<non-string>"))
+                    .collect();
+                assert_eq!(
+                    permissions, RESIZE_GRIP_PERMISSIONS,
+                    "{name} gives the resize grip more than its drag command"
+                );
+                assert_eq!(webviews.len(), 1, "{name} shares the grip's capability");
+            }
         }
     }
 }

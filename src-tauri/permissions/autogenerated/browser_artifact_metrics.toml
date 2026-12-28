@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-artifact-metrics"
+description = "Enables the browser_artifact_metrics command without any pre-configured scope."
+commands.allow = ["browser_artifact_metrics"]
+
+[[permission]]
+identifier = "deny-browser-artifact-metrics"
+description = "Denies the browser_artifact_metrics command without any pre-configured scope."
+commands.deny = ["browser_artifact_metrics"]

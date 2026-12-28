@@ -73,6 +73,7 @@ import { ContextOverflowModal } from '../context-overflow-modal'
 import { ContextUsageIndicator, useCompactionSummaryState } from '../context-usage'
 import { supportsPiCompaction } from '@/acp/built-in-model-support'
 import { PromptInput } from '../ui/prompt-input'
+import { AgentExecutionControls } from '../agent-execution-controls'
 import { EffortSelector } from './effort-selector'
 import { ChatModelPicker } from './chat-model-picker'
 import { ChatAttestation } from './attestation'
@@ -281,6 +282,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const {
       chatInstance,
       chatThread,
+      projectId,
       connectionStatus,
       connectionError,
       id: chatThreadId,
@@ -629,6 +631,17 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           return
         }
         frame = requestAnimationFrame(() => {
+          // BrowserRouter updates history before concurrent React navigation commits.
+          // A newer click must win even while this old composer is still mounted.
+          const historyKey = (window.history.state as { key?: string } | null)?.key ?? 'default'
+          if (
+            historyKey !== location.key ||
+            window.location.pathname !== location.pathname ||
+            window.location.search !== location.search ||
+            window.location.hash !== location.hash
+          ) {
+            return
+          }
           // Queried from the form rather than read off `textareaRef`: that ref
           // is filled during render, and the mount render runs before the form
           // ref itself is set.
@@ -640,7 +653,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           void showAndroidKeyboard()
           // Consume the request so a back/forward navigation can't re-raise the
           // keyboard over a chat the user came to read.
-          navigate(`${location.pathname}${location.search}`, { replace: true, state: {} })
+          navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: {} })
         })
       }
       void focusComposer()
@@ -648,7 +661,16 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
         isCancelled = true
         cancelAnimationFrame(frame)
       }
-    }, [focusRequested, closeMobileSidebar, navigate, location.pathname, location.search, showAndroidKeyboard])
+    }, [
+      focusRequested,
+      closeMobileSidebar,
+      navigate,
+      location.key,
+      location.pathname,
+      location.search,
+      location.hash,
+      showAndroidKeyboard,
+    ])
 
     // The enabled skills a `/slug` can resolve to. The overflow estimate below
     // and the send-time resolver in `ai/fetch.ts` resolve tokens through the
@@ -930,6 +952,14 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           onUploadFile={acceptsAttachments ? () => fileInputRef.current?.click() : undefined}
           onOpenConnections={minimalMode ? undefined : () => navigate('/settings/connections')}
         />
+        {isBuiltInAgent(selectedAgent) && (
+          <AgentExecutionControls
+            key={chatThreadId}
+            threadId={chatThreadId}
+            projectId={projectId ?? undefined}
+            disabled={isBusy || isConnecting}
+          />
+        )}
         {isConnecting ? (
           <div
             role="status"

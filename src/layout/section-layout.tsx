@@ -4,11 +4,9 @@
 
 import { CreateItemLayout } from '@/components/create-item/create-item-layout'
 import { FloatingHeader } from '@/components/floating-header'
-import { SidebarInset } from '@/components/ui/sidebar'
 import { PageFallback } from '@/loading'
 import { Suspense, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
-import { TopBannerColumn } from './top-banner-column'
 
 /** The chrome around the settings and admin pages: floating header, scroll area and page Suspense. */
 export const SectionLayout = () => {
@@ -19,28 +17,26 @@ export const SectionLayout = () => {
   // so their scrolling content can pass beneath the scrim instead of clipping.
   return (
     <>
-      <SidebarInset className="h-full overflow-hidden flex flex-col">
-        <TopBannerColumn>
-          <CreateItemLayout>
-            <div
-              className="relative flex flex-col h-full"
-              style={
-                {
-                  paddingBottom: 'var(--kb, 0px)',
-                  '--page-create-action-clearance-inset': 'max(var(--safe-area-bottom-padding) - var(--kb, 0px), 0px)',
-                } as CSSProperties
-              }
-            >
-              <FloatingHeader />
-              <div className="flex-1 overflow-auto md:pt-[var(--header-inset)]">
-                <Suspense fallback={<PageFallback />}>
-                  <Outlet />
-                </Suspense>
-              </div>
+      <div className="h-full overflow-hidden flex flex-col">
+        <CreateItemLayout>
+          <div
+            className="relative flex flex-col h-full"
+            style={
+              {
+                paddingBottom: 'var(--kb, 0px)',
+                '--page-create-action-clearance-inset': 'max(var(--safe-area-bottom-padding) - var(--kb, 0px), 0px)',
+              } as CSSProperties
+            }
+          >
+            <FloatingHeader />
+            <div className="flex-1 overflow-auto md:pt-[var(--header-inset)]">
+              <Suspense fallback={<PageFallback />}>
+                <Outlet />
+              </Suspense>
             </div>
-          </CreateItemLayout>
-        </TopBannerColumn>
-      </SidebarInset>
+          </div>
+        </CreateItemLayout>
+      </div>
     </>
   )
 }

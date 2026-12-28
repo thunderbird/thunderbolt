@@ -15,7 +15,7 @@ import { useDeleteNonProjectChats } from '@/hooks/use-delete-non-project-chats'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSettings } from '@/hooks/use-settings'
 import { trackEvent } from '@/lib/posthog'
-import { miniAppPath, useChatDestination } from '@/mini-apps/use-chat-destination'
+import { pagePath } from '@/pages/page-path'
 import { useSearchPalette } from '@/search/search-palette-context'
 import { useLingui } from '@lingui/react/macro'
 import { useMutation } from '@tanstack/react-query'
@@ -133,11 +133,11 @@ export default function Sidebar() {
   // animation competes for the main thread and makes the gesture visibly jank.
   // Desktop navigation remains synchronous.
   const navigateAndCloseSidebar = useCallback(
-    async (path: string) => {
+    async (path: string, returnTo?: string) => {
       if (isMobile) {
         await closeMobileSidebar()
       }
-      navigate(path)
+      navigate(path, returnTo ? { state: { returnTo } } : undefined)
     },
     [closeMobileSidebar, isMobile, navigate],
   )
@@ -150,20 +150,12 @@ export default function Sidebar() {
     startNewChat()
   }
 
-  const chatDestination = useChatDestination()
-
   const handleChatClick = useCallback(
-    // `miniAppId` comes from the row rather than being looked up here: the row
-    // already has it, and depending on `chatThreads` churned this callback's
-    // identity on every live-query result — which re-rendered every memoized
-    // row in the list.
-    (threadId: string, miniAppId: string | null) => {
+    (threadId: string) => {
       trackEvent('chat_select', { chat_id: threadId })
-      // A chat that came from an app opens inside it, not at `/chats/:id` —
-      // see `useChatDestination` for when that isn't possible.
-      void navigateAndCloseSidebar(chatDestination(threadId, miniAppId))
+      void navigateAndCloseSidebar(`/chats/${threadId}`)
     },
-    [chatDestination, navigateAndCloseSidebar],
+    [navigateAndCloseSidebar],
   )
 
   const handleNavigate = (path: string) => {
@@ -201,14 +193,14 @@ export default function Sidebar() {
             deleteChatDialogRef={deleteChatDialogRef}
             threadIdRef={threadIdRef}
             showTasks={experimentalFeatureTasks.value}
-            // Web and desktop only, gated on viewport to match `MiniAppPage`
-            // (which explains itself if a deep link lands here anyway).
-            showMiniApps={!isMobile}
+            showPages
             activeSection={activeSection}
             onSectionChange={setActiveSection}
             onCreateNewChat={createNewChat}
             onTasksClick={() => handleNavigate('/tasks')}
-            onMiniAppClick={(appId) => handleNavigate(miniAppPath(appId))}
+            onPageClick={(pageId, returnTo) => {
+              void navigateAndCloseSidebar(pagePath(pageId), returnTo)
+            }}
             onRename={handleRename}
             onExport={requestExport}
             onChatClick={handleChatClick}

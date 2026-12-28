@@ -21,6 +21,13 @@ describe('renderHtmlTool', () => {
     expect(() => renderHtmlTool.parameters.parse({ html: '<p>x</p>' })).toThrow()
   })
 
+  it('tells the model the sandbox has no storage and no form submission', () => {
+    const description = renderHtmlTool.parameters.shape.html.description
+    expect(description).toContain('localStorage')
+    expect(description).toContain('in memory')
+    expect(description).toContain('<form>')
+  })
+
   // The success path renders in a real iframe (covered by verify-html tests + the
   // app run). The failure path short-circuits on static checks before any iframe,
   // so it is deterministic here.

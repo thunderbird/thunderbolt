@@ -21,6 +21,7 @@ import {
 } from '@/ai/retry-budget'
 import { createTurnTelemetry as defaultCreateTurnTelemetry, type TurnTelemetry } from '@/ai/turn-telemetry'
 import { createWebToolBudget, type WebToolBudget } from '@/ai/web-tool-budget'
+import { browserController } from '@/browser/browser-controller'
 import { resolveWebToolIntent, webBudgetExhaustedMessage } from '@/ai/turn-web-budget'
 import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
@@ -29,6 +30,7 @@ import { agentTakesMemberSkills } from '@/dal/org-agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
 import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
+import { maxProjectInstructionsLength } from '@/dal/projects'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
@@ -70,12 +72,15 @@ import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
 import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { Chat } from '@ai-sdk/react'
+import { getAgentExecution } from '@/agent-execution/store'
+import { getProjectExecution } from '@/agent-execution/project-execution'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
 import { v7 as uuidv7 } from 'uuid'
 import { z } from 'zod'
 import { deriveToolKey, findAllowOption, useChatStore } from './chat-store'
 import { withStoppedReplyMarkers } from './stopped-prompts'
+import { waitForChatThreadWrites } from './chat-thread-write'
 import {
   endsWithEmptyReply,
   mergeSyncedMessages,
@@ -212,17 +217,36 @@ const requestPermissionViaStore = (
   sessionId: string,
   agentId: string,
   request: RequestPermissionRequest,
+  signal?: AbortSignal | null,
+  rememberAllowances = true,
 ): Promise<RequestPermissionResponse> => {
   const toolKey = deriveToolKey(request)
   const allowOption = findAllowOption(request.options)
 
-  if (allowOption && useChatStore.getState().isAlwaysAllowed(agentId, toolKey)) {
+  if (rememberAllowances && allowOption && useChatStore.getState().isAlwaysAllowed(agentId, toolKey)) {
     return Promise.resolve({ outcome: { outcome: 'selected', optionId: allowOption.optionId } })
   }
 
   return new Promise<RequestPermissionResponse>((resolve) => {
     const requestId = uuidv7()
-    useChatStore.getState().setPendingPermission(sessionId, { agentId, requestId, request, resolve })
+    const cancel = () => {
+      if (useChatStore.getState().sessions.get(sessionId)?.pendingPermission?.requestId === requestId) {
+        useChatStore.getState().resolvePendingPermission(sessionId, { outcome: { outcome: 'cancelled' } })
+      }
+    }
+    useChatStore.getState().setPendingPermission(sessionId, {
+      agentId,
+      requestId,
+      request,
+      resolve: (response) => {
+        signal?.removeEventListener('abort', cancel)
+        resolve(response)
+      },
+    })
+    signal?.addEventListener('abort', cancel, { once: true })
+    if (signal?.aborted) {
+      cancel()
+    }
   })
 }
 
@@ -379,13 +403,23 @@ export const createAgentRoutingFetch = (
    * `search_project_chats` is deliberately not advertised: it is an AI-SDK tool
    * registered on the built-in toolset, and an ACP agent runs its own — promising
    * it here would invite the agent to call something that does not exist.
+   *
+   * The instructions are cut to the length the project form allows. An ACP
+   * agent gets this block on every prompt and we cannot see its context window,
+   * so a value that bypassed the form (a synced or imported edit) must not
+   * grow the prompt without bound.
    */
   const resolveAcpProjectSection = async (threadId: string): Promise<string | undefined> => {
     const projectContext = await loadProjectContext(getDb(), threadId)
     if (!projectContext) {
       return undefined
     }
-    return buildProjectPromptSection(projectContext.prompt, { hasSearchableChats: false }) ?? undefined
+    const { instructions } = projectContext.prompt
+    const prompt = {
+      ...projectContext.prompt,
+      instructions: instructions?.slice(0, maxProjectInstructionsLength) ?? null,
+    }
+    return buildProjectPromptSection(prompt, { hasSearchableChats: false }) ?? undefined
   }
 
   const resolve = async (init: RequestInit | undefined, operation: 'prompt' | 'compact') => {
@@ -393,6 +427,7 @@ export const createAgentRoutingFetch = (
       throw new Error('Missing init')
     }
 
+    await waitForChatThreadWrites(id)
     const { getMcpClients, reconnectClient, sessions } = useChatStore.getState()
 
     // Read clients fresh per send (not a hydrate-time snapshot) so a server
@@ -497,21 +532,23 @@ export const createAgentRoutingFetch = (
     // Built-in re-resolves skill instructions itself (ai/fetch.ts); for ACP
     // agents we resolve here and fold them into the prompt via the adapter.
     // A sealed org agent takes no member skill, a forced `/slug` included.
+    const takesMemberContent = isBuiltInAgent(selectedAgent) || (await agentTakesMemberSkills(getDb(), selectedAgent))
     const skillInstructions =
-      isBuiltInAgent(selectedAgent) || !(await agentTakesMemberSkills(getDb(), selectedAgent))
+      isBuiltInAgent(selectedAgent) || !takesMemberContent
         ? undefined
         : await resolveAcpSkillInstructions(requestMessages)
     // Same split for project context: built-in builds it in `ai/fetch.ts`, so
     // without this a chat in a project silently lost its instructions and
     // knowledge the moment it was answered by a remote or managed agent.
     // Gated on the session's own `projectId` so a chat outside a project — the
-    // common case — never pays for the lookup.
+    // common case — never pays for the lookup. A sealed org agent gets no
+    // member content, so it gets no project instructions either.
     const projectSection =
-      isBuiltInAgent(selectedAgent) || !session.projectId ? undefined : await resolveAcpProjectSection(id)
-    // Built-in auto-run is a product decision restoring pre-#1032 behavior for all tools, including network-capable tools.
-    const requestPermission = isBuiltInAgent(selectedAgent)
-      ? undefined
-      : (request: RequestPermissionRequest) => requestPermissionViaStore(id, selectedAgent.id, request)
+      isBuiltInAgent(selectedAgent) || !takesMemberContent || !session.projectId
+        ? undefined
+        : await resolveAcpProjectSection(id)
+    const requestPermission = (request: RequestPermissionRequest, signal?: AbortSignal) =>
+      requestPermissionViaStore(id, selectedAgent.id, request, signal ?? init.signal, !isBuiltInAgent(selectedAgent))
 
     // Again after the awaits above, since the agent may have been disabled or deleted while it
     // connected. The hosted agent posts as soon as `adapter.fetch` runs; the ACP
@@ -562,6 +599,13 @@ export const createAgentRoutingFetch = (
       projectSection,
       onAcpSessionId: persistAcpSessionId,
       requestPermission,
+      execution: isBuiltInAgent(selectedAgent)
+        ? session.projectId
+          ? await getProjectExecution(getDb(), session.projectId)
+          : getAgentExecution(id)
+        : undefined,
+      workspaceId: session.projectId ? `project-${session.projectId}` : id,
+      projectId: session.projectId ?? undefined,
       onSessionSideEffect: applySessionSideEffect,
       getAcpCompactions: session.chatInstance.getAcpCompactions,
       onAcpSessionEvent: session.chatInstance.onAcpSessionEvent,
@@ -740,6 +784,7 @@ type TurnModelProperties = { model_id: string; model_name: string; provider: str
 type TurnState = {
   model: Model | undefined
   telemetry: TurnTelemetry | undefined
+  releaseBrowserControl: (() => void) | undefined
   modelProperties: TurnModelProperties | undefined
   traceId: string | undefined
   engine: DebugTranscriptEngine | undefined
@@ -751,12 +796,19 @@ type TurnState = {
 const createTurnState = (): TurnState => ({
   model: undefined,
   telemetry: undefined,
+  releaseBrowserControl: undefined,
   modelProperties: undefined,
   traceId: undefined,
   engine: undefined,
   agentId: undefined,
   completed: false,
 })
+
+/** End only this turn's browser activity, including when final persistence fails. */
+const releaseBrowserControl = (turn: TurnState): void => {
+  turn.releaseBrowserControl?.()
+  turn.releaseBrowserControl = undefined
+}
 
 const getTraceProperties = (telemetry: TurnTelemetry | undefined) => ({
   trace_id: telemetry?.traceId,
@@ -817,6 +869,7 @@ export const createChatInstance = (
       return
     }
     turn.telemetry = createTurnTelemetry()
+    turn.releaseBrowserControl = browserController.startAgentTurn(turn.telemetry.traceId)
     turn.engine = 'legacy'
     turn.traceId = turn.telemetry.traceId
     turn.telemetry.setDimensions({
@@ -919,6 +972,7 @@ export const createChatInstance = (
     outcome: 'success' | 'error' | 'abort',
     message?: ThunderboltUIMessage,
   ) => {
+    releaseBrowserControl(turn)
     if (turn.completed) {
       return
     }
@@ -936,6 +990,7 @@ export const createChatInstance = (
 
   /** Clear retry state and replace the completed turn's request budget. */
   const resetRetryStateForNewTurn = () => {
+    releaseBrowserControl(currentTurn)
     if (retryTimeout) {
       clearTimeout(retryTimeout)
       retryTimeout = null
@@ -1083,6 +1138,9 @@ export const createChatInstance = (
       !messages[messages.length - 1].metadata?.acpCommand,
     onFinish: finishWithAcpEvents(async ({ message, isError, isAbort }) => {
       const finishedTurn = currentTurn
+      if (isAbort || (!isError && message && !isEmptyAssistantMessage(message))) {
+        releaseBrowserControl(finishedTurn)
+      }
       const resetRetryStateIfUnswapped = () => {
         if (currentTurn !== finishedTurn) {
           return
@@ -1092,7 +1150,12 @@ export const createChatInstance = (
       /** Persist the terminal snapshot independently of mounted UI subscribers. */
       const saveFinalMessage = async (completedMessage: ThunderboltUIMessage) => {
         finishedTurn.telemetry?.startPhase('final_save')
-        await saveMessages({ id, messages: [completedMessage] })
+        try {
+          await saveMessages({ id, messages: [completedMessage] })
+        } catch (error) {
+          releaseBrowserControl(finishedTurn)
+          throw error
+        }
         finishedTurn.telemetry?.endPhase('final_save')
       }
 
@@ -1544,6 +1607,7 @@ export const createChatInstance = (
    * leaves the user message trailing, exactly the shape that hook auto-runs.
    */
   instance.stop = async function () {
+    releaseBrowserControl(currentTurn)
     compaction.controller?.abort()
     stopRequested = true
     // Mirrored into the store for the two reactive consumers: the composer's

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-agent-snapshot"
+description = "Enables the browser_agent_snapshot command without any pre-configured scope."
+commands.allow = ["browser_agent_snapshot"]
+
+[[permission]]
+identifier = "deny-browser-agent-snapshot"
+description = "Denies the browser_agent_snapshot command without any pre-configured scope."
+commands.deny = ["browser_agent_snapshot"]

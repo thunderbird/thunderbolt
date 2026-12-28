@@ -4,6 +4,8 @@
 
 import { AcpCompactionNotice } from '@/components/context-usage'
 import { isRenderHtmlPart } from '@/artifacts/render-html-tool'
+import { PageMessagePart } from '@/pages/page-message-part'
+import { publishedPageOutput } from '@/pages/published-page-output'
 import {
   artifactRendersStandalone,
   filterMessageParts,
@@ -34,6 +36,8 @@ type AssistantMessageProps = {
    *  (see `useThreadSources`). Defaults to the message's own `metadata.sources`. */
   sources?: SourceMetadata[]
   isStreaming: boolean
+  /** The turn is live, including the gap between a tool result and the next tokens, when `isStreaming` is false. */
+  isGenerating?: boolean
   /** Hide the created-file cards until the turn ends, so a file the model may still replace never shows. */
   holdFiles?: boolean
   isLastMessage?: boolean
@@ -74,6 +78,7 @@ export const mountMessageParts = (
   haystackReferences?: HaystackReferenceMeta[],
   mcpTools?: UIMessageMetadata['mcpTools'],
   hasReply = false,
+  isGenerating = false,
 ) => {
   const partElements: ReactNode[] = []
   // File chips are not counted, so holding them back never moves another part's animation class.
@@ -174,7 +179,15 @@ export const mountMessageParts = (
         break
       }
       case 'tool':
-        appendPart(<ArtifactMessagePart part={part as ToolOrDynamicToolUIPart} />, partIndex)
+        // Only verified artifact and published-page results are lifted out of tool groups.
+        appendPart(
+          isRenderHtmlPart(part as ToolOrDynamicToolUIPart) ? (
+            <ArtifactMessagePart part={part as ToolOrDynamicToolUIPart} replyStreaming={isStreaming || isGenerating} />
+          ) : (
+            <PageMessagePart part={part as ToolOrDynamicToolUIPart} messageId={messageId} />
+          ),
+          partIndex,
+        )
         break
     }
   })
@@ -187,6 +200,7 @@ export const AssistantMessage = memo(
     message,
     sources: threadSources,
     isStreaming,
+    isGenerating = false,
     holdFiles = false,
     isLastMessage = false,
     isLastAssistantMessage = false,
@@ -226,10 +240,12 @@ export const AssistantMessage = memo(
           haystackReferences,
           mcpTools,
           hasReply,
+          isGenerating,
         ),
       [
         groupedParts,
         isStreaming,
+        isGenerating,
         message.id,
         reasoningTime,
         reasoningStartTimes,
@@ -257,7 +273,10 @@ export const AssistantMessage = memo(
     // same condition that actually lifts the card out (streaming or verified-ok), so a
     // last message whose only render_html call FAILED still gets the normal reserve.
     const hasArtifact = useMemo(
-      () => message.parts.some((part) => isRenderHtmlPart(part) && artifactRendersStandalone(part)),
+      () =>
+        message.parts.some(
+          (part) => (isRenderHtmlPart(part) && artifactRendersStandalone(part)) || publishedPageOutput(part),
+        ),
       [message.parts],
     )
 
@@ -299,6 +318,7 @@ export const AssistantMessage = memo(
       prevProps.message.metadata === nextProps.message.metadata &&
       prevProps.sources === nextProps.sources &&
       prevProps.isStreaming === nextProps.isStreaming &&
+      prevProps.isGenerating === nextProps.isGenerating &&
       prevProps.holdFiles === nextProps.holdFiles &&
       prevProps.isLastMessage === nextProps.isLastMessage &&
       prevProps.isLastAssistantMessage === nextProps.isLastAssistantMessage &&

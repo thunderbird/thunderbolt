@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-cleanup-output-files"
+description = "Enables the agent_cleanup_output_files command without any pre-configured scope."
+commands.allow = ["agent_cleanup_output_files"]
+
+[[permission]]
+identifier = "deny-agent-cleanup-output-files"
+description = "Denies the agent_cleanup_output_files command without any pre-configured scope."
+commands.deny = ["agent_cleanup_output_files"]

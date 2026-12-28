@@ -191,43 +191,11 @@ describe('session checks', () => {
     expect(connection.guest()).toBeNull()
   })
 
-  it('accepts a sessionless first ui/initialize only when the profile allows it', async () => {
-    const { connection, deliver, sent } = setup({ allowSessionlessInitialize: true })
-    const { sessionId: _, ...sessionless } = envelope
-    deliver({ ...sessionless, id: 'init', method: 'ui/initialize', params: initializeParams })
-
-    expect(lastSent(sent)).toMatchObject({ sessionId, result: { sessionId } })
-    expect((await connection.ready).status).toBe('ready')
-  })
-
-  it('requires the session id on every message after a sessionless initialize', () => {
-    const { deliver, sent } = setup({ allowSessionlessInitialize: true })
-    const { sessionId: _, ...sessionless } = envelope
-    deliver({ ...sessionless, id: 'init', method: 'ui/initialize', params: initializeParams })
-    const before = sent.length
-    deliver({ ...sessionless, id: 'init-2', method: 'ui/initialize', params: initializeParams })
-    deliver({ ...sessionless, id: 3, method: 'anything' })
-
-    expect(sent).toHaveLength(before)
-  })
-
   it('never answers a malformed message from another session', () => {
     const { deliver, sent } = setup()
     deliver({ ...envelope, sessionId: 'other', id: 7, method: 'x', result: 1 })
 
     expect(sent).toEqual([])
-  })
-
-  it('admits a sessionless payload only as a well-formed ui/initialize', () => {
-    const { connection, deliver, sent } = setup({ allowSessionlessInitialize: true })
-    const { sessionId: _, ...sessionless } = envelope
-    deliver({ ...sessionless, id: 1, method: 'ui/other' })
-    deliver({ ...sessionless, method: 'ui/initialize', params: initializeParams })
-    deliver({ ...sessionless, id: 'init', method: 'ui/initialize', result: 'confused' })
-    deliver({ ...sessionless, id: 2, result: 'a reply' })
-
-    expect(sent).toEqual([])
-    expect(connection.guest()).toBeNull()
   })
 })
 

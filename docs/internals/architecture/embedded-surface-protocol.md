@@ -1,25 +1,23 @@
 # Embedded Surface Protocol
 
-The Embedded Surface Protocol (ESP) is the one wire format between Thunderbolt and a web page it shows to the user: a
-[Mini App](mini-apps.md), an [HTML artifact](artifacts.md), or, later, a desktop browser page. It replaces the Mini App
-bridge's own envelope (`shared/mini-app-protocol.ts`) and the artifact harness's nonce-stamped messages.
+The Embedded Surface Protocol (ESP) is the one wire format between Thunderbolt and a web page it shows to the user: an
+[HTML artifact](artifacts.md) today, and a pinned browser page next.
 
 Throughout this page, **document** means the web page loaded in a surface, in the browser sense of `window.document`:
-the Mini App's page inside its iframe (in the desktop app, its own webview once THU-1545 lands), the artifact's HTML
-inside its sandbox, or the page in the desktop browser webview. It never means a file or a user's document. Each load of a page is a new document, so a navigation or reload
-ends one document and starts the next.
+the artifact's HTML inside its sandbox, or the page in the desktop browser webview. It never means a file or a user's
+document. Each load of a page is a new document, so a navigation or reload ends one document and starts the next.
 
-**Status:** the RPC core has landed, and nothing calls it yet. The Mini App and artifact bridges move onto it in THU-1436
-and THU-1437. Until then `createPendingRequests` (`src/components/embedded/pending-requests.ts`) still correlates their
-requests.
+**Status:** the RPC core has two callers: the artifact harness (`src/artifacts/connection.ts`) and native browser
+pages (`src/browser/native-connection.ts`), each with its own transport. The WebMCP tool layer described under [Tools](#tools) is not in the tree: it
+depended on the WebMCP tool API, which the unified-pages work retired, and returns with whatever surface needs it.
 
 ## Where the code lives
 
-| Layer           | File                                            | Owns                                                                                          |
-| --------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Wire format     | `shared/embedded-surface-protocol.ts`           | Envelope, classification, handshake schema, capabilities, error codes, deadlines, size limits |
-| Host connection | `src/components/embedded/surface-connection.ts` | Handshake and version negotiation, session checks, correlation, dispatch, teardown            |
-| Transport       | One per surface (not yet written)               | Moving bytes and authenticating the sender                                                    |
+| Layer           | File                                            | Owns                                                                                                                                 |
+| --------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Wire format     | `shared/embedded-surface-protocol.ts`           | Envelope, classification, handshake schema, capabilities, error codes, deadlines, size limits                                        |
+| Host connection | `src/components/embedded/surface-connection.ts` | Handshake and version negotiation, session checks, correlation, dispatch, teardown                                                   |
+| Transport       | One per surface                                 | Moving bytes and authenticating the sender. Artifacts: `src/artifacts/transport.ts`; native pages: `src/browser/native-transport.ts` |
 
 The connection never branches on which surface it is talking to. Anything that differs between surfaces belongs in the
 transport. The wire module imports `zod` at runtime, so only frontend and guest code may import it. The backend must not,
@@ -37,9 +35,8 @@ Every message is JSON-RPC 2.0 plus two fields:
   anything without the marker is ignored before parsing.
 - **`sessionId`** names one document session, meaning one load of the page. A new document (navigation, reload) means a
   new connection and a new id.
-  It is absent only on the first `ui/initialize` from a Mini App in an iframe, which that transport authenticates by
-  source and origin instead (`allowSessionlessInitialize`). Transports that inject a bootstrap (artifacts, and native
-  webviews) hand the guest its session id up front.
+  Transports inject a bootstrap (artifacts, and native webviews) that hands the guest its session id up front, and the
+  connection ignores any payload that does not carry it.
 
 ## Order of checks on an inbound payload
 
@@ -61,8 +58,8 @@ capabilities. The host checks the version against `espSupportedProtocolVersions`
 newer wire gets `unsupportedProtocolVersion` with the host's versions in `data`, not a generic `invalidParams`. The reply
 carries the session id, the host's name and capabilities, and its context (theme, locale, platform).
 
-Compatibility is a **set** of versions. Mini Apps are independent customer deployments, so a new version is added beside
-the old one for an overlap window, and dropping support is a line someone deletes on purpose.
+Compatibility is a **set** of versions, so a new version can be added beside the old one for an overlap window, and
+dropping support is a line someone deletes on purpose.
 
 If no `ui/initialize` arrives within `espDeadlinesMs.handshake`, `ready` reports `timeout` and the connection closes. A
 late `ui/initialize` cannot bring back a session the host has already been told is dead.
@@ -111,31 +108,61 @@ up the concurrency slots for the rest of the session.
 
 ## Tools
 
-Guest tools are WebMCP tools. The guest keeps descriptors and callbacks in its own registry (native WebMCP or the
-SDK's shim) and ESP carries MCP's three methods, defined in `shared/embedded-surface-tools.ts`:
+Not in the tree today. The design carried guest tools as WebMCP tools over MCP's `tools/list`, `tools/call` and
+`notifications/tools/list_changed`, with `shared/embedded-surface-tools.ts` and `createSurfaceTools` on top of the
+connection. That layer depended on the WebMCP tool API that the unified-pages work retired, so it was left out of the
+restore; `espLimits` still carries its budgets. A surface that brings tools back restores that layer and keeps the
+rule that guest descriptions and results are untrusted text, fenced before a model reads them, with approval left to
+the consumer.
 
-| Method                             | Direction    | Carries                                                        |
-| ---------------------------------- | ------------ | -------------------------------------------------------------- |
-| `tools/list`                       | host → guest | Descriptors only: name, description, input schema, annotations |
-| `tools/call`                       | host → guest | One tool name and JSON arguments; the result is one string     |
-| `notifications/tools/list_changed` | guest → host | Nothing. The host lists again                                  |
+## Notifications
 
-`createSurfaceTools` (`src/components/embedded/surface-tools.ts`) is the host side. One instance serves one document
-session, so a new document starts with an empty list. It lists after the handshake and after each `list_changed`,
-honors 20 of those per session, and lets only the newest discovery publish. Descriptors parse one at a time: a bad
-name, a missing description or an oversized schema drops that tool only, a duplicate name keeps the first, and a
-malformed annotation reads as absent. A name must be 1-60 characters of `[a-zA-Z0-9_-]`, because the host offers it to
-the model as `app_<name>`.
+`espGuestNotifications.runtimeError` (`ui/notifications/error`, params `{ message }`, clamped to
+`espLimits.runtimeError`) is the core's one guest to host notification: a guest that declares the `errors` capability
+reports "something threw in here", and the host shows it. A surface may add fields (the artifact adds `reason`) but
+never renames the method. Like every notification it is dropped before `ui/initialize`.
 
-Descriptions and results are untrusted guest text, and the host fences them before a model reads them. The fence lives
-in one place, `src/components/embedded/tool-fence.ts`: `createSurfaceTools` fences every result it returns, and the
-tool-list helpers fence descriptions for the system prompt. Both neutralize the fence's own markers in the guest's text,
-case-insensitively and tolerant of whitespace, so a guest cannot end its own fence.
+## The artifact surface
 
-Approval is the consumer's step, not the tools module's. Whatever calls `createSurfaceTools.call` must wait for the
-user first, and an app's `readOnlyHint` never skips it: every call waits for the user's approval mode, never the
-guest's word. `createMiniAppTools` does this today on the v3 wire. `createSurfaceTools` is not exported from the
-`@/components/embedded` barrel until THU-1436 gives it a first caller.
+The artifact is the first surface on the core. Its transport (`createArtifactTransport`) is a document-owned
+`MessageChannel` port: it binds the port from an `artifact-connect` bootstrap only when the sender is the frame's
+window, the render nonce matches and exactly one port arrived, and it closes when the guest posts an
+`artifact-disconnect` control message on unload. That authentication is the transport's job and the core never sees it;
+the session id (injected into the artifact's bootstrap) is the core's.
+
+The guest sends `ui/initialize` first, declaring surface `artifact` and the `errors` capability. The artifact adds one
+method of its own, `ui/notifications/size-changed` (`{ height }`), and its host to guest requests are the `page/*`
+page-driver methods. Neither belongs to the core: a browser page has no frame to size, and `page/*` is the driver's
+vocabulary. The details, including how verification and the frame read the handshake, are in
+[artifacts.md](artifacts.md#the-harness-protocol).
+
+## The native browser page surface
+
+A native page (desktop webview, mobile webview) cannot send anything back: `page-driver.js` is evaluated into it by
+the privileged adapter and grants the page no IPC, no message channel and no listener the page could post to. That
+guarantee stays. So `createNativeTransport` makes the **TypeScript adapter the guest**: it opens the session with
+`ui/initialize` (surface `browser`, no capabilities), and answers each host `page/*` request by relaying it to a
+`NativePageRelay`. The desktop relay (`src/browser/native-relay.ts`) calls the Tauri commands that evaluate the
+driver; the mobile relay (`src/pages/adapters/mobile-relay.ts`) calls the pages plugin. Rust and the plugin hold the
+only expressions that ever run in the page.
+
+There is no sender to authenticate, because both ends are the app's own process and nothing the page writes reaches
+the transport. A relay failure becomes an `internalError` reply carrying its message; a method outside `page/*` is
+`methodNotFound`.
+
+Action tickets keep working because every relayed request gets an `AbortSignal`. `page/action` hands it to
+`invokeBrowserAction`, which holds the native input ticket. Stop aborts the caller's signal, which aborts the relay
+and revokes queued input while the caller is told at once; replacing the document closes the connection, which
+aborts every relay still running. A new document needs a new connection. The host deadline
+(`nativePageDeadlineMs`) is above `espDeadlinesMs.dom` because native work has budgets of its own.
+
+## Inspecting traffic
+
+In a dev build the connection records every message of its session, in both directions, in
+`src/components/embedded/surface-inspector.ts`. The tap is gated on `import.meta.env.DEV`, so a release build drops
+it. The last 500 messages sit in `window.__thunderboltEspTraffic`, and the Firefox and Chrome panel in
+[`devtools-extension/`](../../../devtools-extension/README.md) polls that buffer with `inspectedWindow.eval`. Long
+strings are cut in the tap's copy, and only authenticated, own-session messages are recorded.
 
 ## Bounds
 
@@ -150,6 +177,4 @@ The numbers live in `espDeadlinesMs` and `espLimits`. They are not repeated here
 ## Error codes
 
 `-326xx` codes are JSON-RPC 2.0's predefined ones, so generic client libraries report them sensibly. `-320xx` codes are
-ESP's own (`espErrorCodes`). They share numbers with `miniAppRpcErrors` but not meanings: `-32001` is
-`capabilityUnavailable` here and `authUnavailable` in the Mini App protocol. A guest SDK speaking both during the
-migration must not map one onto the other.
+ESP's own (`espErrorCodes`).

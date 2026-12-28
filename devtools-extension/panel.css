@@ -1,0 +1,88 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:root {
+  color-scheme: light dark;
+  font:
+    12px system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  border-bottom: 1px solid #8884;
+}
+header input {
+  flex: 1;
+  min-width: 0;
+}
+main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+#list {
+  flex: 1.4;
+  overflow: auto;
+}
+#detail {
+  flex: 1;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border-left: 1px solid #8884;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font:
+    11px ui-monospace,
+    monospace;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  background: Canvas;
+  padding: 2px 6px;
+  border-bottom: 1px solid #8884;
+}
+td {
+  padding: 2px 6px;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+tr.row {
+  cursor: default;
+}
+tr.row:hover {
+  background: #8882;
+}
+tr.row.selected {
+  background: #3b82f655;
+}
+tr.out td.arrow {
+  color: #2563eb;
+}
+tr.in td.arrow {
+  color: #16a34a;
+}
+tr.failure td {
+  color: #dc2626;
+}
+tr.slow td.took {
+  color: #d97706;
+}

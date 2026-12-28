@@ -197,8 +197,11 @@ const saveToDownloads = async (request: DownloadRequest, invoke: DownloadNative[
   }
 }
 
-/** A file a phone saved. Phones show no download bar, so the app says where it went. */
-export type MobileSave = { name: string; platform: 'ios' | 'android' }
+/**
+ * A file the app saved without a browser download bar to show it: a phone's save, or a download from the desktop
+ * in-app browser. The notice says where it went.
+ */
+export type MobileSave = { name: string; platform: 'ios' | 'android' | 'desktop' }
 
 const mobileSaveListeners = new Set<(save: MobileSave) => void>()
 

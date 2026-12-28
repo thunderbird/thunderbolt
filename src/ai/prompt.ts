@@ -68,15 +68,10 @@ export type PromptParams = {
    * builder only decides *where* it sits.
    */
   projectSection?: string | null
+  /** Stable instructions for the unified page tools, only when they are registered. */
+  browserSection?: string | null
   /** Bounded saved facts, included only when memory is enabled. */
   memorySection?: string | null
-  /**
-   * Pre-rendered `# Mini App` section when an embedded app is open (see
-   * `src/mini-apps/mini-app-prompt.ts`). Carries the app's identity only — its
-   * live state is read through the `get_app_context` tool, so this stays stable
-   * across a session and doesn't invalidate the prompt cache.
-   */
-  miniAppSection?: string | null
 }
 
 export type PromptParts = {
@@ -116,8 +111,8 @@ export const createPromptParts = (
     skills = [],
     supportsTools = true,
     projectSection = null,
+    browserSection = null,
     memorySection = null,
-    miniAppSection = null,
     appLanguage = sourceLocale,
   }: PromptParams,
   currentDate: Date = new Date(),
@@ -166,7 +161,7 @@ Reasoning: low
 ${thunderboltSection ? `\n${thunderboltSection}\n` : ''}
 # Context
 ${contextSection}
-${projectSection ? `\n${projectSection}\n` : ''}${miniAppSection ? `\n${miniAppSection}\n` : ''}
+${projectSection ? `\n${projectSection}\n` : ''}
 # Tools
 ${buildWebToolsPrompt(availableToolNames)}
 ${buildMemoryInstructions(availableToolNames, selectedMemoryToolNames)}
@@ -188,6 +183,7 @@ When repeating a value in a follow-up, preserve its earlier date, scope and qual
 Think about what widget components to show the user, then work backwards to the tools you need.
 Widget components are \`<widget:…>\` tags you write inline in your reply; load the matching skill to get a widget's exact syntax before using it. When a widget covers what was asked, emit its tag — never rebuild it as an HTML artifact.
 Don't mention tool names unless asked.
+${browserSection ? `\n${browserSection}` : ''}
 ${toolsOverride ? `\n${toolsOverride}` : ''}
 ${mcpServersSummary ? `\n## Connected MCP Servers\nTools from these external services must be loaded before use (tool names prefixed by server name):\n${mcpServersSummary}\nWhen the user asks about one of these services, call \`${loadToolsToolName}\` with the exact names you need unless an earlier \`load_tools\` call in this chat already loaded them, then call them. Loaded tools stay available for the rest of the chat.` : ''}
 ${skillDisclosure ? `\n${skillDisclosure}` : ''}

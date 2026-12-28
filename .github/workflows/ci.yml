@@ -24,6 +24,7 @@ jobs:
   detect-changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       acp-crate: ${{ steps.filter.outputs.acp-crate }}
@@ -847,6 +848,8 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    # A cold run takes ~7min; one far past that is a stalled download holding a runner.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -889,17 +892,25 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
+          packages=(
+            libwebkit2gtk-4.1-dev
+            build-essential
+            curl
+            wget
+            file
+            libxdo-dev
+            libssl-dev
+            libayatana-appindicator3-dev
             librsvg2-dev
+          )
+          sudo apt-get update
+          # The Azure mirror sometimes crawls (68 MB in 7m38s) without stalling, so apt never fails over by itself.
+          # Only the download is capped, so the timeout cannot interrupt dpkg.
+          sudo timeout 90 apt-get install -y --download-only "${packages[@]}" || {
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+            sudo apt-get update
+          }
+          sudo apt-get install -y "${packages[@]}"
 
       - name: Build and check Rust code
         env:

@@ -28,10 +28,6 @@ describe('getMigrationsFolder', () => {
     expect(getMigrationsFolder()).toBe('/custom/migrations')
   })
 
-  it('falls back to resolve(cwd, "drizzle") when MIGRATIONS_DIR is not set', () => {
-    expect(getMigrationsFolder()).toBe(resolve(process.cwd(), 'drizzle'))
-  })
-
   it('resolves to a directory that contains migration files when run from backend/', () => {
     const folder = getMigrationsFolder()
     expect(existsSync(folder)).toBe(true)

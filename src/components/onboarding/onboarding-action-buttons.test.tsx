@@ -41,13 +41,6 @@ describe('OnboardingActionButtons', () => {
       expect(continueButton).toBeInTheDocument()
     })
 
-    it('should render back button with arrow icon', () => {
-      renderComponent()
-
-      const backButton = screen.getAllByRole('button')[0] // Back button (icon only)
-      expect(backButton).toBeInTheDocument()
-    })
-
     it('should give the icon-only back button an accessible name', () => {
       renderComponent()
 
@@ -176,29 +169,6 @@ describe('OnboardingActionButtons', () => {
       const continueButton = screen.getByRole('button', { name: 'Next Step' })
       expect(continueButton).toBeInTheDocument()
     })
-
-    it('should display default continue text when not provided', () => {
-      renderComponent()
-
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      expect(continueButton).toBeInTheDocument()
-    })
-  })
-
-  describe('Layout and Structure', () => {
-    it('should have proper flex layout', () => {
-      const { container } = renderComponent()
-
-      const wrapper = container.firstChild as HTMLElement
-      expect(wrapper).toHaveClass('flex', 'flex-1', 'w-full', 'justify-between')
-    })
-
-    it('should have responsive gap classes', () => {
-      const { container } = renderComponent()
-
-      const rightSection = container.querySelector('.flex.space-x-2')
-      expect(rightSection).toBeInTheDocument()
-    })
   })
 
   describe('Accessibility', () => {
@@ -208,42 +178,9 @@ describe('OnboardingActionButtons', () => {
       const buttons = screen.getAllByRole('button')
       expect(buttons).toHaveLength(3) // Back, Skip, Continue
     })
-
-    it('should be keyboard accessible', () => {
-      renderComponent()
-
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      const skipButton = screen.getByRole('button', { name: 'Skip' })
-      const backButton = screen.getAllByRole('button')[0]
-
-      expect(continueButton).toBeInTheDocument()
-      expect(skipButton).toBeInTheDocument()
-      expect(backButton).toBeInTheDocument()
-    })
-
-    it('should support keyboard navigation', () => {
-      renderComponent()
-
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      continueButton.focus()
-      expect(continueButton).toHaveFocus()
-    })
   })
 
   describe('Edge Cases', () => {
-    it('should handle multiple rapid clicks', () => {
-      renderComponent()
-
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-
-      // Rapid clicks
-      fireEvent.click(continueButton)
-      fireEvent.click(continueButton)
-      fireEvent.click(continueButton)
-
-      expect(mockOnContinue).toHaveBeenCalledTimes(3)
-    })
-
     it('should work with undefined callback functions', () => {
       renderComponent({ onBack: undefined, onSkip: undefined })
 
@@ -263,27 +200,6 @@ describe('OnboardingActionButtons', () => {
 
       const buttons = screen.getAllByRole('button')
       expect(buttons).toHaveLength(2) // Skip and Continue only
-    })
-  })
-
-  describe('Button Styling', () => {
-    it('should apply correct button variants', () => {
-      renderComponent()
-
-      const backButton = screen.getAllByRole('button')[0]
-      const skipButton = screen.getByRole('button', { name: 'Skip' })
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-
-      expect(backButton).toBeInTheDocument()
-      expect(skipButton).toBeInTheDocument()
-      expect(continueButton).toBeInTheDocument()
-    })
-
-    it('should apply full width to continue button when no other buttons', () => {
-      renderComponent({ showBack: false, showSkip: false })
-
-      const continueButton = screen.getByRole('button', { name: 'Continue' })
-      expect(continueButton).toHaveClass('w-full')
     })
   })
 })

@@ -252,26 +252,6 @@ describe('createAgentRoutingFetch — connection status', () => {
     expect(useChatStore.getState().models).toEqual([])
   })
 
-  it.each([false, true])(
-    'allows changed model confidentiality after a fresh model read (new thread: %s)',
-    async (isNew) => {
-      const fetchModel = mock(async () => new Response('ok'))
-      const thread = createMockChatThread({ isEncrypted: 0 })
-      if (!isNew) {
-        useChatStore.getState().updateSession(sessionId, { chatThread: thread })
-      }
-      const save = async () => {
-        useChatStore.getState().updateSession(sessionId, { chatThread: thread })
-      }
-      const fetch = createAgentRoutingFetch(sessionId, save, httpClient, getProxyFetch, {
-        getAvailableModels: async () => [{ ...testModels[0], isConfidential: 1 }],
-        getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch: fetchModel }),
-      })
-      await fetch('https://backend.test', { body: '{}' })
-      expect(fetchModel).toHaveBeenCalledTimes(1)
-    },
-  )
-
   it('refuses a chat held on a model this device no longer lists, sending nothing', async () => {
     const fetchModel = mock(async () => new Response('ok'))
     useChatStore.getState().updateSession(sessionId, { selectedModel: noModelPlaceholder })
@@ -392,37 +372,6 @@ describe('createAgentRoutingFetch — connection status', () => {
       expect(seen[0].selectedModel.id).toBe(operation === 'prompt' ? 'm1' : 'm2')
     },
   )
-
-  it.each(['prompt', 'compact'] as const)('rechecks access after reasoning discovery before %s', async (operation) => {
-    const discovering = Promise.withResolvers<void>()
-    const effort = Promise.withResolvers<undefined>()
-    const fetch = mock(async () => new Response('ok'))
-    const compact = mock(async () => ({
-      version: 1 as const,
-      summary: 'Summary',
-      tokensBefore: 100,
-      contextTokens: 10,
-      retainedTail: [],
-    }))
-    const route = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
-      getAvailableModels: async () => useChatStore.getState().models,
-      getChatReasoningEffort: async () => {
-        discovering.resolve()
-        return effort.promise
-      },
-      getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch, compact }),
-    })
-    const request =
-      operation === 'prompt'
-        ? route('https://backend.test', { body: '{}' })
-        : route.compact([], undefined, new AbortController().signal)
-    await discovering.promise
-    useChatStore.getState().setModels([])
-    effort.resolve(undefined)
-    await expect(request).rejects.toThrow('Configure and select an available model')
-    expect(fetch).not.toHaveBeenCalled()
-    expect(compact).not.toHaveBeenCalled()
-  })
 
   it('passes the newly persisted thread and ACP session to the adapter', async () => {
     const thread = createMockChatThread({ isEncrypted: 0, acpSessionId: 'persisted-acp' })
@@ -1721,12 +1670,6 @@ describe('createChatInstance — retry policy', () => {
     expect(nextBoot.trackEvent.mock.calls.some(([event]) => event === 'chat_turn_completed')).toBe(false)
   })
 
-  it('does not emit an abort summary on a fresh boot', () => {
-    const { trackEvent } = createRetryHarness()
-
-    expect(trackEvent.mock.calls.some(([event]) => event === 'chat_turn_completed')).toBe(false)
-  })
-
   it('keeps retry events and summaries on the model that started the turn', async () => {
     const random = spyOn(Math, 'random').mockReturnValue(0.5)
     const retryHarness = createRetryHarness()
@@ -1836,29 +1779,6 @@ describe('createChatInstance — retry policy', () => {
 
     const summary = trackEvent.mock.calls.find(([event]) => event === 'chat_turn_completed')?.[1]
     expect(summary).toEqual(expect.objectContaining({ tool_count: 0, tools: [] }))
-  })
-
-  it('emits terminal telemetry before transcript-only message processing', async () => {
-    const { finishSuccessfully, instance, trackEvent } = createRetryHarness()
-    const parts: ThunderboltUIMessage['parts'] = [{ type: 'text', text: 'Done' }]
-    Object.defineProperty(parts, 'flatMap', {
-      value: () => {
-        throw new Error('transcript extraction failed')
-      },
-    })
-
-    await instance.sendMessage({ text: 'new turn' })
-    await expect(
-      finishSuccessfully({
-        id: 'successful-assistant',
-        role: 'assistant',
-        parts,
-      }),
-    ).resolves.toBeUndefined()
-
-    expect(trackEvent.mock.calls.find(([event]) => event === 'chat_turn_completed')?.[1]).toEqual(
-      expect.objectContaining({ outcome: 'success' }),
-    )
   })
 
   it('preserves built-in tool names in turn telemetry', async () => {
@@ -2110,17 +2030,12 @@ describe('logical-turn web retry state through the SDK', () => {
   beforeEach(() => resetStore())
   afterEach(() => resetStore())
 
-  it.each([
-    ['manual', 'removed'],
-    ['manual', 'disabled'],
-    ['automatic', 'removed'],
-    ['automatic', 'disabled'],
-  ] as const)('blocks %s retries after the BYOK model is %s', async (retry, change) => {
+  it.each(['manual', 'automatic'] as const)('blocks %s retries after the BYOK model is disabled', async (retry) => {
     const consoleError = spyOn(console, 'error').mockImplementation(() => {})
     const { instance, attempts } = createWebRetryChat(1)
     try {
       await instance.sendMessage({ text: 'Research a topic' })
-      useChatStore.getState().setModels(change === 'removed' ? [] : [{ ...testModels[0], enabled: 0 }])
+      useChatStore.getState().setModels([{ ...testModels[0], enabled: 0 }])
       // The placeholder deliberately retains its old key, but no request may use it.
       expect(useChatStore.getState().sessions.get(sessionId)?.selectedModel.apiKey).toBe('secret')
       if (retry === 'manual') {

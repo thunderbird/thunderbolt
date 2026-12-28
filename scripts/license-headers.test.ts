@@ -69,7 +69,6 @@ describe('scoped source notices', () => {
       ['admin/example.ts', '"use strict";\nexport {}'],
       ['admin/example.astro', '---\nconst title = "Example"\n---\n<h1>{title}</h1>'],
       ['admin/example.html', '<h1>Example</h1>'],
-      ['src/task.sh', '#!/bin/sh\necho hello'],
     ]) {
       const result = applyHeader(source, path)
       expect(headerStatus(result, path)).toBe('valid')

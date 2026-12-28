@@ -162,17 +162,6 @@ describe('mountMessageParts', () => {
       expect(result[0]).toBeDefined()
     })
 
-    it('passes isStreaming prop to tool group', () => {
-      const toolGroup = createToolGroupPart([createToolPart('output-available')])
-      const parts: GroupedUIPart[] = [toolGroup]
-      const streamingResult = mountMessageParts(parts, true, testMessageId, testReasoningTime)
-      const notStreamingResult = mountMessageParts(parts, false, testMessageId, testReasoningTime)
-
-      expect(streamingResult[0]).toBeDefined()
-      expect(notStreamingResult[0]).toBeDefined()
-      // Both should render but with different props
-    })
-
     it('correctly identifies last part in message', () => {
       const toolGroup1 = createToolGroupPart([createToolPart('output-available')])
       const toolGroup2 = createToolGroupPart([createToolPart('output-available')])
@@ -183,14 +172,6 @@ describe('mountMessageParts', () => {
       // Both tool groups should render
       expect(result[0]).toBeDefined()
       expect(result[1]).toBeDefined()
-    })
-
-    it('passes hasTextInMessage flag when text part exists', () => {
-      const toolGroup = createToolGroupPart([createToolPart('output-available')])
-      const parts: GroupedUIPart[] = [toolGroup, createTextPart('Some text')]
-      const result = mountMessageParts(parts, true, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(2)
     })
 
     it('does not set hasTextInMessage when only tools exist', () => {
@@ -232,31 +213,9 @@ describe('mountMessageParts', () => {
 
       expect(result).toHaveLength(3)
     })
-
-    it('handles message with only reasoning and text (no tools)', () => {
-      const reasoningPart = createReasoningPart('Thinking...')
-      const parts: GroupedUIPart[] = [
-        createReasoningGroupPart([{ type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }]),
-        createTextPart('Direct answer'),
-      ]
-      const result = mountMessageParts(parts, false, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(2)
-    })
   })
 
   describe('streaming states', () => {
-    it('handles streaming message with incomplete tools', () => {
-      const toolGroup = createToolGroupPart([
-        createToolPart('output-available'),
-        createToolPart('input-streaming'), // Still loading
-      ])
-      const parts: GroupedUIPart[] = [toolGroup]
-      const result = mountMessageParts(parts, true, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(1)
-    })
-
     it('handles streaming message with completed tools but no text yet', () => {
       const toolGroup = createToolGroupPart([createToolPart('output-available'), createToolPart('output-available')])
       const parts: GroupedUIPart[] = [toolGroup]
@@ -274,33 +233,6 @@ describe('mountMessageParts', () => {
       const result = mountMessageParts(parts, false, testMessageId, testReasoningTime)
 
       expect(result).toHaveLength(2)
-    })
-  })
-
-  describe('edge cases', () => {
-    it('handles tool group with errored tools', () => {
-      const toolGroup = createToolGroupPart([createToolPart('output-available'), createToolPart('output-error')])
-      const parts: GroupedUIPart[] = [toolGroup]
-      const result = mountMessageParts(parts, true, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(1)
-    })
-
-    it('handles message with only reasoning', () => {
-      const reasoningPart = createReasoningPart('Just thinking out loud...')
-      const parts: GroupedUIPart[] = [
-        createReasoningGroupPart([{ type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }]),
-      ]
-      const result = mountMessageParts(parts, false, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(1)
-    })
-
-    it('handles message with only tools (no text or reasoning)', () => {
-      const parts: GroupedUIPart[] = [createToolGroupPart([createToolPart('output-available')])]
-      const result = mountMessageParts(parts, false, testMessageId, testReasoningTime)
-
-      expect(result).toHaveLength(1)
     })
   })
 })

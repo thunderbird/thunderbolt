@@ -162,20 +162,6 @@ describe('useLocationNameDisplay', () => {
     expect(recorded).toHaveLength(1)
   })
 
-  /**
-   * A lookup while the query is still in flight would fire on every mount,
-   * defeating the setting — the stored value reads as empty until it settles.
-   */
-  it('does not resolve off the empty value the query reports while loading', () => {
-    setActiveLocale('pt-BR')
-    const recorded: Recorded[] = []
-
-    const { result } = renderWithSettings(createFakeHttpClient(recorded))
-
-    expect(result.current.isLoading).toBe(true)
-    expect(recorded).toEqual([])
-  })
-
   it('never looks up under English, where the stored name is already correct', async () => {
     await updateSettings(getDb(), { location_id: '2867714', location_name: 'Munich, Bavaria, Germany' })
     const recorded: Recorded[] = []

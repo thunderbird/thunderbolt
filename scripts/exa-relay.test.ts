@@ -89,9 +89,12 @@ it('relays MCP requests without forwarding browser cookies or app headers', asyn
     appType: 'custom',
     logLevel: 'silent',
     plugins: [exaRelayPlugin()],
+    optimizeDeps: { noDiscovery: true, include: [] },
     server: {
       host: '127.0.0.1',
       port: 0,
+      watch: null,
+      hmr: false,
       proxy: {
         '^/_exa/mcp(?:\\?|$)': {
           ...exaRelayProxies['^/_exa/mcp(?:\\?|$)'],

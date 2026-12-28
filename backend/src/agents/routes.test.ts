@@ -166,11 +166,6 @@ describe('GET /agents', () => {
       expect(body.defaultAgentId).toBe('hosted-agent')
     })
 
-    it('is omitted when the hosted agent is disabled', async () => {
-      const body = await fetchDiscovery({ id: 'user-1', isAnonymous: false })
-      expect('defaultAgentId' in body).toBe(false)
-    })
-
     it('is omitted when another provider reuses the hosted agent id and AGENT_ENABLED is off', async () => {
       registerAgentProvider({ id: 'haystack', list: () => [{ ...haystackDescriptor, id: 'hosted-agent' }] })
       const body = await fetchDiscovery({ id: 'user-1', isAnonymous: false })

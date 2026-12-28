@@ -61,10 +61,6 @@ describe('handleAppVersionUnsupported', () => {
   })
 
   describe('version-block latch', () => {
-    it('is not blocked before any 426', () => {
-      expect(isAppVersionBlocked()).toBe(false)
-    })
-
     it('latches synchronously on a 426, before the event is dispatched', () => {
       // The sync layer reads the latch, not the event, so it must already be set
       // by the time any listener (or an in-flight connect) observes the block.

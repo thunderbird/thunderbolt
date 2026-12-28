@@ -20,13 +20,13 @@ const fileId = '00000000-0000-4000-8000-000000000001'
 const fileBytes = 5_000_000
 
 const settle = async (done: () => boolean) => {
-  await act(async () => {
-    const deadline = performance.now() + 3000
-    while (!done() && performance.now() < deadline) {
+  const deadline = performance.now() + 3000
+  while (!done() && performance.now() < deadline) {
+    await act(async () => {
       await new Promise((resolve) => setImmediate(resolve))
       await getClock().runAllAsync()
-    }
-  })
+    })
+  }
 }
 
 const renderDialog = (onExport = mock((_includeFiles: boolean) => {}), onCancel = mock(() => {})) => {

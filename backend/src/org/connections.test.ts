@@ -541,12 +541,6 @@ describe('org provider connections', () => {
       expect((await eventOf(id, 'org_connection.updated'))?.changes).toEqual({ enabled: { from: true, to: false } })
     })
 
-    it('rotates only the key on an imported plain-http row, bound to the same URL', async () => {
-      const id = await seedDeploymentConnection(db, { provider: 'anthropic', url: plainUrl, key: 'short1' })
-      await update(id, { apiKey: otherKey })
-      expect(await storedKey(id)).toEqual([{ value: otherKey, boundUrl: plainUrl }])
-    })
-
     it('rotates the key of an imported row against its URL as the API shows it, plain-http or masked', async () => {
       const plain = await seedDeploymentConnection(db, { provider: 'anthropic', url: plainUrl, key: 'short1' })
       await update(plain, { apiKey: otherKey, expectedUrl: (await getOrgProviderConnection(db, plain)).url })

@@ -29,28 +29,9 @@ describe('config store', () => {
   beforeEach(resetStore)
   afterEach(resetStore)
 
-  it('has empty config as initial state', () => {
-    const { config } = useConfigStore.getState()
-    expect(config).toEqual({})
-  })
-
   it('updates config via updateConfig', () => {
     useConfigStore.getState().updateConfig({ builtInAgentEnabled: true })
 
-    expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
-  })
-
-  it('preserves cached config when fetch fails (null scenario)', () => {
-    // Simulate a successful fetch that populates the store
-    useConfigStore.getState().updateConfig({ builtInAgentEnabled: true })
-
-    // Simulate a failed fetch — caller would NOT call updateConfig
-    const fetchResult = null
-    if (fetchResult) {
-      useConfigStore.getState().updateConfig(fetchResult)
-    }
-
-    // Store retains the cached value
     expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
   })
 

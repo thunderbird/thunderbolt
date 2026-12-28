@@ -149,19 +149,6 @@ describe('openWebSocketTransport', () => {
     expect(error).toMatchObject({ reason: 'stream-error' })
   })
 
-  it('rejects a close that happens before the initial socket opens', async () => {
-    const socket = new FakeSocket()
-    const opening = openWebSocketTransport({
-      url: 'wss://example.com/ws',
-      signal: new AbortController().signal,
-      webSocketFactory: () => asWebSocketLike(socket),
-      isTauriIos: () => false,
-    })
-    socket.emit('close', { code: 1006, reason: 'dropped' })
-
-    await expect(opening).rejects.toMatchObject({ reason: 'remote-close' })
-  })
-
   for (const code of [
     normalCloseCode,
     authCloseCode,

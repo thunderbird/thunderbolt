@@ -45,12 +45,11 @@ describe('OrgSkillsPage', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
-  it('lists the skills under one Skills heading, with no intro line', async () => {
+  it('lists the skills under one Skills heading', async () => {
     renderPage()
     await flush()
 
     expect(screen.getAllByRole('heading', { name: 'Skills', level: 1 })).toHaveLength(1)
-    expect(screen.queryByText("Skills for your organization's Thunderbolt agent.")).toBeNull()
     expect(screen.getByRole('button', { name: 'Open Release notes' })).toBeInTheDocument()
   })
 

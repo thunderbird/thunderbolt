@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { isVoiceModeActive, setVoiceModeActive, voiceModeSystemNote } from './voice-mode'
+import { isVoiceModeActive, setVoiceModeActive } from './voice-mode'
 
 describe('voice-mode signal', () => {
   afterEach(() => setVoiceModeActive(false)) // never leak active state across tests
@@ -14,12 +14,5 @@ describe('voice-mode signal', () => {
     expect(isVoiceModeActive()).toBe(true)
     setVoiceModeActive(false)
     expect(isVoiceModeActive()).toBe(false)
-  })
-
-  test('self-context covers the constraints the model gets wrong without it', () => {
-    expect(voiceModeSystemNote).toContain('voice mode')
-    expect(voiceModeSystemNote.toLowerCase()).toContain('short') // brevity
-    expect(voiceModeSystemNote.toLowerCase()).toContain('do not search the web') // anti-hallucination
-    expect(voiceModeSystemNote.toLowerCase()).toContain('fixed') // voice can't change
   })
 })

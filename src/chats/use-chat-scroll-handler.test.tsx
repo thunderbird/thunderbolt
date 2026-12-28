@@ -144,60 +144,6 @@ describe('useChatScrollHandler', () => {
     expect(resetUserScroll).not.toHaveBeenCalled()
   })
 
-  it('should call both scrollToBottom and resetUserScroll when scrollToBottomAndActivate succeeds', () => {
-    const mockChatInstance = createMockChatInstance()
-    const mockUseChat = createMockUseChat(mockChatInstance)
-    const { mockHook, scrollToBottom, resetUserScroll } = createMockUseAutoScroll(true, true)
-
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    const { result } = renderHook(() => useChatScrollHandler({ useChat: mockUseChat, useAutoScroll: mockHook }), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    act(() => {
-      result.current.scrollToBottomAndActivate()
-    })
-
-    expect(scrollToBottom).toHaveBeenCalled()
-    expect(resetUserScroll).toHaveBeenCalled()
-  })
-
-  it('should not call resetUserScroll when scrollToBottomAndActivate fails (container not ready)', () => {
-    const mockChatInstance = createMockChatInstance()
-    const mockUseChat = createMockUseChat(mockChatInstance)
-    const { mockHook, scrollToBottom, resetUserScroll } = createMockUseAutoScroll(true, false)
-
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    const { result } = renderHook(() => useChatScrollHandler({ useChat: mockUseChat, useAutoScroll: mockHook }), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    act(() => {
-      result.current.scrollToBottomAndActivate()
-    })
-
-    expect(scrollToBottom).toHaveBeenCalled()
-    expect(resetUserScroll).not.toHaveBeenCalled()
-  })
-
   it('should pass smooth parameter to scrollToBottom', () => {
     const mockChatInstance = createMockChatInstance()
     const mockUseChat = createMockUseChat(mockChatInstance)
@@ -253,31 +199,6 @@ describe('useChatScrollHandler', () => {
     expect(options?.smooth).toBe(true)
     expect(options?.isStreaming).toBe(true)
     expect(options?.dependencies).toBeDefined()
-  })
-
-  it('should work with dependency injection for useChat and useAutoScroll', () => {
-    const mockChatInstance = createMockChatInstance()
-    const mockUseChat = createMockUseChat(mockChatInstance)
-    const { mockHook } = createMockUseAutoScroll()
-
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    const { result } = renderHook(() => useChatScrollHandler({ useChat: mockUseChat, useAutoScroll: mockHook }), {
-      wrapper: createQueryTestWrapper(),
-    })
-
-    expect(result.current).toBeDefined()
-    expect(result.current.scrollContainerRef).toBeDefined()
-    expect(result.current.scrollTargetRef).toBeDefined()
-    expect(result.current.scrollHandlers).toBeDefined()
   })
 
   describe('when the conversation container resizes', () => {

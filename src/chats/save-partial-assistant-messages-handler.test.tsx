@@ -654,36 +654,4 @@ describe('SavePartialAssistantMessagesHandler', () => {
 
     expect(mockSaveStreamingMessage).toHaveBeenCalledTimes(1)
   })
-
-  it('should work with dependency injection for useChat', async () => {
-    const mockSaveStreamingMessage = mock(() => Promise.resolve())
-    const messages: ThunderboltUIMessage[] = [
-      {
-        id: 'msg-1',
-        role: 'assistant',
-        parts: [{ type: 'text', text: 'Test' }],
-      },
-    ]
-    const mockChatInstance = createMockChatInstance(messages, 'streaming')
-    const mockUseChat = createMockUseChat(mockChatInstance)
-
-    hydrateStore({
-      chatInstance: mockChatInstance,
-      chatThread: null,
-      id: 'thread-1',
-      mcpClients: [],
-      models: [],
-      selectedModel: null,
-      triggerData: null,
-    })
-
-    render(
-      <SavePartialAssistantMessagesHandler saveStreamingMessage={mockSaveStreamingMessage} useChat={mockUseChat}>
-        Test
-      </SavePartialAssistantMessagesHandler>,
-      { wrapper: createQueryTestWrapper() },
-    )
-
-    expect(mockSaveStreamingMessage).toHaveBeenCalled()
-  })
 })

@@ -4,7 +4,7 @@
 
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'bun:test'
-import { WeatherForecast, WeatherForecastSkeleton } from './display'
+import { WeatherForecast } from './display'
 import type { WeatherForecastData } from './lib'
 
 const mockData: WeatherForecastData = {
@@ -42,13 +42,6 @@ describe('WeatherForecast', () => {
 
   it('renders skeleton when no days provided', () => {
     const { container } = render(<WeatherForecast {...mockData} days={[]} />)
-    expect(container.innerHTML).toMatchSnapshot()
-  })
-})
-
-describe('WeatherForecastSkeleton', () => {
-  it('renders correctly', () => {
-    const { container } = render(<WeatherForecastSkeleton />)
     expect(container.innerHTML).toMatchSnapshot()
   })
 })

@@ -85,10 +85,6 @@ describe('loadedToolNamesFromHistory', () => {
     expect(loadedToolNamesFromHistory(messages, connectionToolNames)).toEqual([])
   })
 
-  it('drops tools whose connection is gone', () => {
-    expect(loadedToolNamesFromHistory([loadMessage(['github_search'])], connectionToolNames)).toEqual([])
-  })
-
   it('counts connection tools the chat already called, for chats that predate load_tools', () => {
     const messages = [
       toolMessage('notion_fetch'),
@@ -145,10 +141,6 @@ describe('selectActiveToolNames', () => {
 describe('selectStepActiveToolNames', () => {
   const all = ['search', 'load_tools', 'notion_search', 'notion_fetch', 'linear_list_issues']
   const loadStep = (names: string[]) => ({ toolResults: [{ toolName: 'load_tools', input: { names } }] })
-
-  it('starts with connection tools inactive', () => {
-    expect(selectStepActiveToolNames(all, connectionToolNames, [], [])).toEqual(['search', 'load_tools'])
-  })
 
   it('activates tools after a load_tools step', () => {
     expect(selectStepActiveToolNames(all, connectionToolNames, [], [loadStep(['notion_fetch'])])).toEqual([

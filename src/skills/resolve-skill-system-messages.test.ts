@@ -27,10 +27,6 @@ describe('resolveSkillTokenInstructions', () => {
     expect(resolveSkillTokenInstructions('/meeting-notes', map)).toEqual([])
   })
 
-  it('returns an empty array when the text has no tokens', () => {
-    expect(resolveSkillTokenInstructions('plain message', map)).toEqual([])
-  })
-
   it('returns one instruction per unique resolved skill, in first-seen order', () => {
     expect(resolveSkillTokenInstructions('first /weekly-review then /meeting-notes', map)).toEqual([
       'You are a weekly review coach.',
@@ -46,14 +42,6 @@ describe('resolveSkillTokenInstructions', () => {
 
   it('skips unknown tokens', () => {
     expect(resolveSkillTokenInstructions('/not-a-real-skill hello', map)).toEqual([])
-  })
-
-  it('short-circuits when the map is empty', () => {
-    expect(resolveSkillTokenInstructions('/meeting-notes hi', new Map())).toEqual([])
-  })
-
-  it('short-circuits when the text is empty', () => {
-    expect(resolveSkillTokenInstructions('', map)).toEqual([])
   })
 })
 

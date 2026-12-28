@@ -37,15 +37,6 @@ const groupById = (groups: ReturnType<typeof categorizeModels>, id: string) => {
 }
 
 describe('categorizeModels', () => {
-  test('all models are available in one group, no disabled sections', () => {
-    const groups = categorizeModels([confidentialModel, standardModel, customModel])
-
-    expect(groups).toHaveLength(1)
-    expect(groups[0].id).toBe('available')
-    expect(groups[0].items).toHaveLength(3)
-    expect(groups[0].items.every((i) => !i.disabled)).toBe(true)
-  })
-
   test('offers all configured models', () => {
     const groups = categorizeModels([confidentialModel, standardModel, customModel])
     expect(groups).toHaveLength(1)
@@ -123,7 +114,7 @@ describe('needsApiKey', () => {
 })
 
 describe('standalone model visibility', () => {
-  test('omits all hosted entries, including those in disabled confidentiality groups', () => {
+  test('omits all hosted entries, including confidential ones', () => {
     const own = makeModel({
       id: 'own',
       name: 'OpenRouter default',
@@ -140,8 +131,6 @@ describe('standalone model visibility', () => {
     })
     const groups = categorizeModels([standardModel, confidentialModel, managed, own], '')
     expect(groups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
-    const privateGroups = categorizeModels([standardModel, confidentialModel, managed, own], '')
-    expect(privateGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
     expect(categorizeModels([standardModel, managed], '')).toEqual([])
   })
 

@@ -513,15 +513,13 @@ describe('trackError test cases', () => {
     })
   })
 
-  it('handles missing PostHog client gracefully', () => {
-    // Test the case where PostHog client is null (simulating no initialization)
-    // We can't easily reset the module variable, so we'll test the behavior
-    // by calling trackError with a PostHog error code which should be skipped
+  it("does not send PostHog's own errors to PostHog", async () => {
     const error: HandleError = {
       code: 'POSTHOG_FETCH_FAILED',
       message: 'Failed to fetch PostHog configuration',
     }
 
+    await initPosthog(createMockHttpClient('test-key'))
     trackError(error)
 
     expect(mockCaptureException).not.toHaveBeenCalled()
@@ -543,22 +541,6 @@ describe('trackError test cases', () => {
 
     expect(mockCaptureException).toHaveBeenCalledWith(error.code, {
       $exception_type: 'TRAY_INIT_FAILED',
-    })
-  })
-
-  it('tracks errors with minimal required fields', async () => {
-    const mockHttpClient = createMockHttpClient('test-key')
-    await initPosthog(mockHttpClient)
-
-    const error: HandleError = {
-      code: 'APP_DIR_CREATION_FAILED',
-      message: 'Could not create app directory',
-    }
-
-    trackError(error)
-
-    expect(mockCaptureException).toHaveBeenCalledWith(error.code, {
-      $exception_type: 'APP_DIR_CREATION_FAILED',
     })
   })
 })
@@ -608,16 +590,6 @@ describe('deferred startup telemetry', () => {
     await initializing
     expect(capturedOptions?.opt_out_capturing_by_default).toBe(true)
     expect(mockOptOut).toHaveBeenCalledTimes(1)
-    expect(mockCapture).not.toHaveBeenCalled()
-  })
-
-  it('overrides a stored SDK opt-in when app consent is false before flushing startup events', async () => {
-    await updateSettings(getDb(), { data_collection: false })
-    trackEvent('app_content_ready', { content_ready_ms: 150 })
-
-    expect((await initPosthog(createMockHttpClient())).success).toBe(true)
-    expect(mockOptOut).toHaveBeenCalledTimes(1)
-    expect(sdkOptedOut).toBe(true)
     expect(mockCapture).not.toHaveBeenCalled()
   })
 

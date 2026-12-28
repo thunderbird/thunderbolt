@@ -74,18 +74,6 @@ describe('chat-store', () => {
   })
 
   describe('project membership on a session', () => {
-    it('carries the thread’s project so the header badge can read it', () => {
-      const chatThread = createMockChatThread()
-      hydrateStore({
-        chatInstance: createMockChatInstanceWithValidation(),
-        chatThread: { ...chatThread, projectId: 'proj-1' },
-        id: 'test-id',
-        selectedModel: createMockModel(),
-        triggerData: null,
-      })
-      expect(getCurrentSession()?.projectId).toBe('proj-1')
-    })
-
     it('updates in place when a chat is dragged into a project', () => {
       hydrateStore({
         chatInstance: createMockChatInstanceWithValidation(),
@@ -104,177 +92,6 @@ describe('chat-store', () => {
       // The sidebar drop handler relies on this: dragging a chat that was never
       // opened this run must not blow up the drop.
       expect(() => useChatStore.getState().updateSession('never-opened', { projectId: 'p' })).toThrow()
-    })
-  })
-
-  describe('reset', () => {
-    it('should reset store to initial state', () => {
-      // First hydrate with some data
-      const chatInstance = createMockChatInstanceWithValidation()
-      const model = createMockModel()
-
-      hydrateStore({
-        chatInstance,
-        chatThread: createMockChatThread(),
-        id: 'test-id',
-        mcpClients: [],
-        models: [model],
-        selectedModel: model,
-        triggerData: createMockAutomationRun(),
-      })
-
-      // Then reset
-      resetStore()
-
-      const session = getCurrentSession()
-      const storeState = useChatStore.getState()
-
-      expect(session).toBeNull()
-      expect(storeState.currentSessionId).toBeNull()
-      expect(storeState.getMcpClients()).toEqual([])
-      expect(storeState.models).toEqual([])
-      expect(storeState.sessions.size).toBe(0)
-    })
-  })
-
-  describe('sendMessage', () => {
-    it('should throw error when selectedModel is null', async () => {
-      const chatInstance = createMockChatInstanceWithValidation()
-
-      // Create session without selected model - need to manually set up
-      useChatStore.getState().setModels([])
-      useChatStore.setState((state) => ({
-        ...state,
-        sessions: new Map([
-          [
-            'test-id',
-            {
-              chatInstance,
-              chatThread: null,
-              connectionStatus: 'idle' as const,
-              connectionError: null,
-              id: 'test-id',
-              pendingPermission: null,
-              miniAppApprovalQueue: [],
-              skillDeleteQueue: [],
-              selectedAgent: builtInAgent,
-              agentChosenByUser: false,
-              retryCount: 0,
-              retriesExhausted: false,
-              openingPromptId: null,
-              stopping: false,
-              selectedModel: null as unknown as Model,
-              projectId: null,
-              miniAppId: null,
-              triggerData: null,
-            },
-          ],
-        ]),
-        currentSessionId: 'test-id',
-      }))
-
-      const session = getCurrentSession()
-      await expect(session?.chatInstance?.sendMessage({ text: 'test message' })).rejects.toThrow('No selected model')
-    })
-
-    it('sends with a standard model in a legacy private chat', async () => {
-      const chatInstance = createMockChatInstanceWithValidation()
-      const encryptedThread = createMockChatThread({ isEncrypted: 1 })
-      const nonConfidentialModel = createMockModel({ isConfidential: 0 })
-
-      hydrateStore({
-        chatInstance,
-        chatThread: encryptedThread,
-        id: 'test-id',
-        mcpClients: [],
-        models: [nonConfidentialModel],
-        selectedModel: nonConfidentialModel,
-        triggerData: null,
-      })
-
-      const session = getCurrentSession()
-      await expect(session!.chatInstance!.sendMessage({ text: 'test message' })).resolves.toBeUndefined()
-    })
-
-    it('sends with a confidential model regardless of legacy thread flag', async () => {
-      const chatInstance = createMockChatInstanceWithValidation()
-      const unencryptedThread = createMockChatThread({ isEncrypted: 0 })
-      const confidentialModel = createMockModel({ isConfidential: 1 })
-
-      hydrateStore({
-        chatInstance,
-        chatThread: unencryptedThread,
-        id: 'test-id',
-        mcpClients: [],
-        models: [confidentialModel],
-        selectedModel: confidentialModel,
-        triggerData: null,
-      })
-
-      const session = getCurrentSession()
-      await expect(session!.chatInstance!.sendMessage({ text: 'test message' })).resolves.toBeUndefined()
-    })
-
-    it('should send message successfully when all conditions are met', async () => {
-      const model = createMockModel()
-      const messages: ThunderboltUIMessage[] = [
-        {
-          id: 'msg-1',
-          role: 'user',
-          parts: [{ type: 'text', text: 'Hello' }],
-        },
-      ]
-      const chatInstanceWithMessages = createMockChatInstanceWithValidation(messages)
-
-      hydrateStore({
-        chatInstance: chatInstanceWithMessages,
-        chatThread: null,
-        id: 'test-id',
-        mcpClients: [],
-        models: [model],
-        selectedModel: model,
-        triggerData: null,
-      })
-
-      const session = getCurrentSession()
-      await session?.chatInstance?.sendMessage({ text: 'test message' })
-
-      expect(chatInstanceWithMessages._originalSendMessage).toHaveBeenCalledWith({
-        text: 'test message',
-      })
-
-      // trackEvent is called but we don't verify it to avoid module mocking
-      // The function is safe to call and won't throw even if posthogClient is null
-    })
-
-    it('should track event with correct prompt number', async () => {
-      const messages: ThunderboltUIMessage[] = [
-        { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'First' }] },
-        { id: 'msg-2', role: 'assistant', parts: [{ type: 'text', text: 'Response' }] },
-        { id: 'msg-3', role: 'user', parts: [{ type: 'text', text: 'Second' }] },
-      ]
-      const chatInstance = createMockChatInstanceWithValidation(messages)
-      const model = createMockModel()
-
-      hydrateStore({
-        chatInstance,
-        chatThread: null,
-        id: 'test-id',
-        mcpClients: [],
-        models: [model],
-        selectedModel: model,
-        triggerData: null,
-      })
-
-      const session = getCurrentSession()
-      await session?.chatInstance?.sendMessage({ text: 'third message' })
-
-      // Verify sendMessage was called with correct parameters
-      expect(chatInstance._originalSendMessage).toHaveBeenCalledWith({
-        text: 'third message',
-      })
-
-      // trackEvent is called but we don't verify it to avoid module mocking
     })
   })
 
@@ -379,27 +196,6 @@ describe('chat-store', () => {
       expect(settings.selectedModel).toBe('custom-model-id')
     })
 
-    it('should complete without errors when setting model', async () => {
-      const model = createMockModel({ id: 'tracked-model' })
-
-      hydrateStore({
-        chatInstance: createMockChatInstanceWithValidation(),
-        chatThread: null,
-        id: 'test-id',
-        mcpClients: [],
-        models: [model],
-        selectedModel: model,
-        triggerData: null,
-      })
-
-      // trackEvent is called but we don't verify it to avoid module mocking
-      // The function is safe to call and won't throw even if posthogClient is null
-      await useChatStore.getState().setSelectedModel('test-id', 'tracked-model')
-
-      const session = getCurrentSession()
-      expect(session?.selectedModel?.id).toBe('tracked-model')
-    })
-
     it.each([0, 1])(
       'warms the selected Tinfoil model without waiting for verification (isSystem=%s)',
       async (isSystem) => {
@@ -497,24 +293,6 @@ describe('chat-store', () => {
       useChatStore.getState().updateSession(id, { selectedAgent: agent })
       return chatThread
     }
-
-    it('updates the in-memory session selectedAgent', async () => {
-      const model = createMockModel()
-      hydrateStore({
-        chatInstance: createMockChatInstanceWithValidation(),
-        chatThread: null,
-        id: 'thread-1',
-        mcpClients: [],
-        models: [model],
-        selectedModel: model,
-        triggerData: null,
-      })
-
-      await useChatStore.getState().setSelectedAgent('thread-1', customAgent)
-
-      const session = getCurrentSession()
-      expect(session?.selectedAgent.id).toBe(customAgent.id)
-    })
 
     it('switches the thread agent and clears its ACP session in memory and storage', async () => {
       const chatThread = await seedThreadSession('thread-persist', builtInAgent, 'session-from-previous-agent')

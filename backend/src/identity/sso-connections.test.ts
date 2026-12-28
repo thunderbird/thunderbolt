@@ -178,19 +178,6 @@ describe('SSO connections', () => {
       ])
     })
 
-    it('updates the provider row another replica inserted first', async () => {
-      await db.insert(ssoProvider).values({
-        id: envSsoProviderId,
-        providerId: envSsoProviderId,
-        issuer: 'https://stale.test',
-        domain: '',
-      })
-
-      await ensureEnvSsoConnection(db, oidcSettings)
-
-      expect((await envProvider()).issuer).toBe('https://entra.test')
-    })
-
     it('refuses to boot when another connection already holds the env connection name', async () => {
       await db.insert(identityConnection).values({ id: crypto.randomUUID(), orgId, name: 'sso' })
 

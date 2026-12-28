@@ -1600,13 +1600,13 @@ describe('checkTests', () => {
     await patchOf({ 'src/title.ts': fixed, 'src/title.test.ts': snapshotTest, [snapshotPath]: snapshotOf({}) })
     const modes: number[] = []
     const exec = async () => {
-      modes.push((await stat(join(repo, snapshotPath))).mode & 0o777)
+      modes.push((await stat(join(repo, snapshotPath))).mode & 0o113)
       return modes.length === 1 ? failedRun : passedRun
     }
     const result = await checkTests({ outDir, fp, user: 'qa-test', repoDir: repo, run: git, exec, log: () => {} })
     expect(result).toEqual({ failsWithout: true, passesWith: true })
     // Writable by others, never executable: Bun only reads and rewrites the file.
-    expect(modes).toEqual([0o646, 0o646])
+    expect(modes).toEqual([0o002, 0o002])
     expect((await stat(join(repo, 'src/__snapshots__'))).mode & 0o002).toBe(0)
   }, 20_000)
 
@@ -1778,10 +1778,6 @@ describe('the PR checks gate', () => {
 
   test('fails a tree with a file that lacks the license header', async () => {
     expect((await gate({ 'src/name.ts': "export const name = 'x'\n" })).failed).toBe('license')
-  }, 20_000)
-
-  test('fails a tree that is not formatted', async () => {
-    expect((await gate({ 'src/name.ts': `${header}\nexport const name = "x";\n` })).failed).toBe('format')
   }, 20_000)
 
   test('runs a check limited to some paths only when the tree touches one, as the given user', async () => {

@@ -7,18 +7,6 @@ import { describe, expect, it } from 'bun:test'
 import { createPendingRequests } from './pending-requests'
 
 describe('createPendingRequests', () => {
-  it('resolves a request with the reply it was sent for', async () => {
-    const pending = createPendingRequests()
-    let sentId = 0
-
-    const answer = pending.issue((id) => {
-      sentId = id
-    }, 1_000)
-    pending.settle(sentId, { items: ['a'] })
-
-    expect(await answer).toEqual({ items: ['a'] })
-  })
-
   it('gives each request its own id, so concurrent replies do not cross', async () => {
     const pending = createPendingRequests()
     const ids: number[] = []
@@ -60,19 +48,6 @@ describe('createPendingRequests', () => {
     expect(pending.settle(sentId, 'first')).toBe(true)
     expect(pending.settle(sentId, 'duplicate')).toBe(false)
     expect(await answer).toBe('first')
-  })
-
-  it('does not fire a timeout for a request that already answered', async () => {
-    const pending = createPendingRequests()
-    let sentId = 0
-
-    const answer = pending.issue((id) => {
-      sentId = id
-    }, 50)
-    pending.settle(sentId, 'answered')
-    await getClock().runAllAsync()
-
-    expect(await answer).toBe('answered')
   })
 
   it('releases everything outstanding on teardown', async () => {

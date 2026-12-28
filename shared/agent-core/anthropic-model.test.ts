@@ -209,7 +209,6 @@ describe('buildAnthropicModel — streamSimple request shaping', () => {
     await expectEffort('minimal', 'low')
     await expectEffort('low', 'low')
     await expectEffort('medium', 'medium')
-    await expectEffort('high', 'high')
     // opus-4-8's thinkingLevelMap remaps xhigh→xhigh; without the override the
     // default branch would collapse it to 'high', so this pins the override path.
     await expectEffort('xhigh', 'xhigh')

@@ -30,14 +30,6 @@ describe('DeviceRevoked', () => {
       wrapper: createTestProvider(),
     })
 
-  it('renders heading and description', () => {
-    renderComponent()
-    expect(screen.getByRole('heading', { name: 'Device access revoked' })).toBeInTheDocument()
-    expect(
-      screen.getByText('This device was signed out remotely and its local data has been cleared.'),
-    ).toBeInTheDocument()
-  })
-
   it('calls window.location.replace("/") when Back to App is clicked', () => {
     renderComponent()
     fireEvent.click(screen.getByRole('button', { name: 'Back to App' }))

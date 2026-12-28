@@ -193,6 +193,8 @@ for (const viewport of [
       const close = about.getByRole('button', { name: 'Close', exact: true })
       const firstParagraph = about.getByRole('paragraph').first()
       await expect(firstParagraph).toHaveCSS('text-align', 'left')
+      // The dialog zooms in, so boxes read one after the other during the animation do not share a scale.
+      await about.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
       const closeBounds = (await close.boundingBox())!
       const titleBounds = (await about.getByRole('heading').boundingBox())!
       expect(titleBounds.x + titleBounds.width).toBeLessThan(closeBounds.x)

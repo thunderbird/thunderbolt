@@ -102,11 +102,6 @@ describe('Triggers DAL', () => {
   })
 
   describe('getAllEnabledTriggers', () => {
-    it('should return empty array when no triggers exist', async () => {
-      const triggers = await getAllEnabledTriggers(getDb())
-      expect(triggers).toHaveLength(0)
-    })
-
     it('should return only enabled triggers', async () => {
       const db = getDb()
       const modelId = uuidv7()
@@ -320,31 +315,6 @@ describe('Triggers DAL', () => {
 
     it('should not throw when no triggers exist for prompt', async () => {
       await expect(deleteTriggersForPrompt(getDb(), 'non-existent-prompt-id')).resolves.toBeUndefined()
-    })
-
-    it('should handle prompt with no triggers', async () => {
-      const db = getDb()
-      const modelId = uuidv7()
-      const promptId = uuidv7()
-
-      // Create model and prompt without triggers
-      await db.insert(modelsTable).values({
-        id: modelId,
-        provider: 'openai',
-        name: 'Test Model',
-        model: 'gpt-4',
-        isSystem: 0,
-        enabled: 1,
-      })
-
-      await db.insert(promptsTable).values({
-        id: promptId,
-        prompt: 'Test prompt',
-        modelId: modelId,
-      })
-
-      // Should not throw
-      await expect(deleteTriggersForPrompt(getDb(), promptId)).resolves.toBeUndefined()
     })
 
     it('should not return soft-deleted triggers via getAllEnabledTriggers', async () => {

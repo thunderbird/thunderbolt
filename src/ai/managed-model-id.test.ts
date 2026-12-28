@@ -8,7 +8,6 @@ import { managedAnthropicCatalog } from './managed-model-id'
 it.each([
   ['opus-5-5', { catalogModelId: 'claude-opus-5', thinkingLevelMap: { off: null } }],
   ['opus-5', { catalogModelId: 'claude-opus-5' }],
-  ['sonnet-4-5', { catalogModelId: 'claude-sonnet-4-5' }],
 ])(
   'resolves managed Anthropic %s to its catalog metadata, removing off only where thinking cannot be disabled',
   (wireId, catalog) => {

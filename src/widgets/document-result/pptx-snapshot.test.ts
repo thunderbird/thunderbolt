@@ -4,6 +4,7 @@
 
 import { describe, expect, it, spyOn } from 'bun:test'
 import { strToU8, zipSync } from 'fflate'
+import PptxGenJS from 'pptxgenjs'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { overlappingStoredEntries, withDeclaredSize, withZip64Count } from '@/test-utils/zip-fixtures'
 import { matchPowerPoint, pptxPreviewLimits, renderPptxSnapshot } from './pptx-snapshot'
@@ -112,7 +113,7 @@ describe('renderPptxSnapshot', () => {
   it('says a deck with a part that unpacks to more than it declares cannot be previewed', async () => {
     const logged = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const zip = zipSync({ 'ppt/slides/padding.xml': new Uint8Array(64 * 1024 * 1024).fill(32) })
+      const zip = zipSync({ 'ppt/slides/padding.xml': new Uint8Array(1024).fill(32) })
 
       const snapshot = await renderPptxSnapshot(new Blob([withDeclaredSize(zip, 'ppt/slides/padding.xml', 9)]))
 
@@ -122,15 +123,24 @@ describe('renderPptxSnapshot', () => {
     }
   })
 
-  it('says a zip with no slides, such as a renamed workbook, cannot be previewed', async () => {
+  it.each([
+    [
+      'a renamed workbook',
+      async () =>
+        zipSync({
+          '[Content_Types].xml': strToU8(
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+          ),
+          'xl/workbook.xml': strToU8('<workbook/>'),
+        }),
+    ],
+    ['a deck with no slides', async () => (await new PptxGenJS().write({ outputType: 'uint8array' })) as Uint8Array],
+  ])('says %s cannot be previewed', async (_, build) => {
     const logged = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const zip = zipSync({
-        '[Content_Types].xml': strToU8('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
-        'xl/workbook.xml': strToU8('<workbook/>'),
+      expect(await renderPptxSnapshot(new Blob([(await build()) as Uint8Array<ArrayBuffer>]))).toEqual({
+        kind: 'unreadable',
       })
-
-      expect(await renderPptxSnapshot(new Blob([zip]))).toEqual({ kind: 'unreadable' })
       expect(logged.mock.calls[0][1]).toEqual(new Error('The deck has no slides'))
     } finally {
       logged.mockRestore()

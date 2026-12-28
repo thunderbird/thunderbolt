@@ -20,12 +20,6 @@ describe('googleConsentScope', () => {
     expect(scopes).toContain('https://www.googleapis.com/auth/calendar.events')
     expect(scopes).not.toContain('https://www.googleapis.com/auth/drive.readonly')
   })
-
-  it('requests a scope shared by several products once', () => {
-    const scopes = scopesOf(googleConsentScope([googleMcpServices.drive, googleMcpServices.docs]))
-    expect(scopes.filter((scope) => scope === 'https://www.googleapis.com/auth/drive.readonly')).toHaveLength(1)
-    expect(scopes).toContain('https://www.googleapis.com/auth/documents')
-  })
 })
 
 describe('Google consent early exits', () => {

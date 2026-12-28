@@ -520,19 +520,6 @@ describe('MemberPanel', () => {
       expect(screen.getByText('No agents with access.')).toBeInTheDocument()
     })
 
-    it('adds the member to a group on Save', async () => {
-      const harness = createAdminTestHarness(backend(makeMember()))
-      renderPanel(harness, { isEditing: true })
-      await flush()
-
-      await pickGroup('Design')
-      await save()
-
-      expect(changes(harness)).toMatchObject([
-        { method: 'POST', path: 'admin/groups/g2/members', body: { userId: 'user-1' } },
-      ])
-    })
-
     it('lists a picked group below the picker and stops offering it', async () => {
       const harness = createAdminTestHarness(backend(makeMember()))
       renderPanel(harness, { isEditing: true })

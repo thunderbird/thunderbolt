@@ -167,13 +167,6 @@ describe('Sidebar reactivity', () => {
       expect(screen.queryByText('Waiting for project')).toBeNull()
     })
 
-    it('offers the Settings section by default', () => {
-      useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
-      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-
-      expect(screen.getByLabelText('Settings')).toBeInTheDocument()
-    })
-
     it('offers Projects outside minimal mode and hides it in minimal mode', async () => {
       useConfigStore.setState({ config: {}, configLoaded: true })
       renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
@@ -191,12 +184,6 @@ describe('Sidebar reactivity', () => {
         useConfigStore.setState(state)
         renderWithReactivity(<Sidebar />, { tables: ['chat_threads', 'projects'], wrapper: SidebarTestWrapper })
       }
-
-      it('lists the project drop targets outside minimal mode', async () => {
-        await renderWithProject({ config: {}, configLoaded: true })
-
-        expect(await waitForElement(() => screen.queryByText('Projects'))).toBeInTheDocument()
-      })
 
       it('hides the project drop targets in minimal mode', async () => {
         await renderWithProject(minimalConfig)
@@ -263,12 +250,6 @@ describe('Sidebar reactivity', () => {
 
       expect(await waitForElement(() => screen.queryByRole('button', { name: 'Audit Log' }))).toBeInTheDocument()
       expect(screen.getByLabelText('Admin')).toBeInTheDocument()
-      expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
-    })
-
-    it('shows no section toggle until the config has loaded', () => {
-      renderWithReactivity(<Sidebar />, { tables: ['chat_threads'], wrapper: SidebarTestWrapper })
-
       expect(screen.queryByLabelText('Settings')).not.toBeInTheDocument()
     })
 

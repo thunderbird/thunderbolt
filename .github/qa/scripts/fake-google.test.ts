@@ -129,11 +129,11 @@ const toolError = async (product: string, accessToken: string, name: string, arg
   return result.content[0].text
 }
 
-const day = 86_400_000
 /** The next Thursday after today, as the calendar tools' offset-free local date. */
 const nextThursday = () => {
-  const today = Date.now() - (Date.now() % day)
-  return new Date(today + ((4 - new Date().getUTCDay() + 7) % 7 || 7) * day).toISOString().slice(0, 10)
+  const date = new Date()
+  date.setUTCDate(date.getUTCDate() + ((4 - date.getUTCDay() + 7) % 7 || 7))
+  return date.toISOString().slice(0, 10)
 }
 
 const events = (accessToken: string, calendarId?: string) =>

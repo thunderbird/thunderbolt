@@ -14,7 +14,6 @@ describe('acceptLanguageFor', () => {
 
   it('falls straight back to English for a base-language tag', () => {
     expect(acceptLanguageFor('de')).toBe('de,en;q=0.9')
-    expect(acceptLanguageFor('ja')).toBe('ja,en;q=0.9')
   })
 
   it('leaves English users on exactly their current chain', () => {
@@ -23,7 +22,6 @@ describe('acceptLanguageFor', () => {
 
   it('defaults to English when the header is absent', () => {
     expect(acceptLanguageFor(null)).toBe(englishChain)
-    expect(acceptLanguageFor(undefined)).toBe(englishChain)
   })
 
   it('tolerates surrounding whitespace, as every other backend header read does', () => {

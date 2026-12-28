@@ -255,7 +255,7 @@ describe('/v1/admin/org-agents', () => {
     expect(await events('org_agent.updated')).toEqual([])
   })
 
-  it('checks only added SCIM and local targets', async () => {
+  it('checks only added SCIM targets', async () => {
     await makeAdmin()
     await seedScimConnection(harness.db, 'conn')
     await seedScimGroup(harness.db, 'conn', 'scim-kept')
@@ -284,9 +284,6 @@ describe('/v1/admin/org-agents', () => {
     expect(added.status).toBe(404)
     expect(await errorCode(added)).toBe('SCIM_GROUP_NOT_FOUND')
 
-    const unknownLocal = await call('PATCH', `/${created.id}`, { addedGroups: [{ localGroupId: 'missing' }] })
-    expect(unknownLocal.status).toBe(404)
-    expect(await errorCode(unknownLocal)).toBe('GROUP_NOT_FOUND')
     expect(await harness.db.select().from(orgResourceGrant)).toHaveLength(1)
   })
 

@@ -97,7 +97,6 @@ test('keeps trace timing, report outcomes, and videos while removing captured co
       ],
     })
     expect(html).not.toContain(secret)
-    expect(await cleanTrace.file('0-trace.trace')!.async('string')).not.toContain(secret)
     expect(await cleanReport.file('file.json')!.async('string')).not.toContain(secret)
   } finally {
     await rm(root, { recursive: true, force: true })

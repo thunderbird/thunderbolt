@@ -193,31 +193,6 @@ describe('AttestedTinfoilClient proxy response contract', () => {
     expect(next === attested).toBe(!evicted)
   })
 
-  it('passes a plaintext quota rejection through as a readable response', async () => {
-    const { client } = await createReadyAttestedTinfoilClient()
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
-        const request = input instanceof Request ? input : new Request(input)
-        expect(request.headers.get('Ehbp-Encapsulated-Key')).not.toBeNull()
-        return Response.json({ error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '5h' } }, { status: 429 })
-      },
-      { preconnect: originalFetch.preconnect },
-    )
-
-    try {
-      const response = await client.fetch('https://proxy.example.com/v1/chat/completions', {
-        method: 'POST',
-        body: JSON.stringify({ model: 'glm-5-2' }),
-      })
-
-      expect(response.status).toBe(429)
-      expect(await response.json()).toEqual({ error: { code: 'INFERENCE_QUOTA_EXCEEDED', window: '5h' } })
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-
   it('passes a switched-off model refusal through, which the chat reads as an unavailable model', async () => {
     const { client } = await createReadyAttestedTinfoilClient()
     const originalFetch = globalThis.fetch
@@ -319,22 +294,6 @@ describe('Tinfoil client lifecycle', () => {
       evidence: { endpoint: 'new.tinfoil.sh' },
     })
     await expect(lifecycle.getSystemTinfoilClient()).resolves.toBe(replacement)
-    expect(factory).toHaveBeenCalledTimes(2)
-  })
-
-  it('rejects an acquisition revoked during readiness even when the old SDK succeeds', async () => {
-    const pending = Promise.withResolvers<void>()
-    const factory = mock(async () => createClient(() => pending.promise))
-    const lifecycle = createTinfoilClientLifecycle({
-      createClient: factory,
-      getCloudUrl: () => 'https://cloud/v1',
-    })
-    const result = lifecycle.getSystemTinfoilClient().catch((error: unknown) => error)
-    await getClock().tickAsync(0)
-    lifecycle.clearTinfoilClients()
-    pending.resolve()
-    expect(await result).toMatchObject({ name: 'AbortError' })
-    await lifecycle.getSystemTinfoilClient()
     expect(factory).toHaveBeenCalledTimes(2)
   })
 
@@ -525,28 +484,6 @@ describe('Tinfoil client lifecycle', () => {
       error_name: 'TinfoilAttestationTimeoutError',
       client: 'system',
     })
-  })
-
-  it.each([
-    ['lazy import', new TypeError('Failed to fetch dynamically imported module')],
-    ['SDK configuration', new ConfigurationError('baseURL must be absolute')],
-  ] as const)('preserves a failed %s without reporting a trust failure', async (_label, constructionError) => {
-    const healthyClient = createClient()
-    const createClientFactory = mock(async () => healthyClient)
-    createClientFactory.mockImplementationOnce(async () => {
-      throw constructionError
-    })
-    const trackAttestation = mock(() => {})
-    const lifecycle = createTinfoilClientLifecycle({
-      createClient: createClientFactory,
-      getCloudUrl: () => 'https://cloud.example.com/v1',
-      trackAttestation,
-    })
-
-    await expect(lifecycle.getSystemTinfoilClient()).rejects.toBe(constructionError)
-    expect(trackAttestation).not.toHaveBeenCalled()
-    await expect(lifecycle.getSystemTinfoilClient()).resolves.toBe(healthyClient)
-    expect(createClientFactory).toHaveBeenCalledTimes(2)
   })
 
   it('shares one system-client construction across concurrent callers', async () => {

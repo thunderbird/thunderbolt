@@ -22,7 +22,7 @@ import type { AuthAdapter } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { canUseOrgResource, grantedResourceIds, loadMemberGroups, type OrgResourceType } from './access'
 
 const orgId = getCurrentOrganizationId()
@@ -281,16 +281,17 @@ describe('org resource access', () => {
 
   it('finds a SCIM group’s grants by connection and group', async () => {
     await seedScimConnection('okta')
+    await seedScimConnection('entra')
     await grantToScimGroup('custom-agent', 'okta', 'okta-engineering')
-    await grantToScimGroup('other-agent', 'okta', 'okta-engineering')
+    await grantToScimGroup('other-agent', 'entra', 'okta-engineering')
     await grantToScimGroup('other-agent', 'okta', 'okta-sales')
 
-    const rows = await db
-      .select({ resourceId: orgResourceGrant.resourceId })
-      .from(orgResourceGrant)
-      .where(
-        and(eq(orgResourceGrant.identityConnectionId, 'okta'), eq(orgResourceGrant.scimGroupId, 'okta-engineering')),
-      )
-    expect(rows.map((row) => row.resourceId).sort()).toEqual(['custom-agent', 'other-agent'])
+    const groups = {
+      userId: 'u',
+      membershipId: 'm',
+      localGroupIds: [],
+      scimGroups: [{ identityConnectionId: 'okta', scimGroupId: 'okta-engineering' }],
+    }
+    expect(await grantedResourceIds(db, groups, 'agent')).toEqual(['custom-agent'])
   })
 })

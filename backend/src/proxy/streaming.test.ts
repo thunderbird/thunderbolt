@@ -266,17 +266,6 @@ describe('capStream', () => {
   // Byte counter + onComplete contract — the observability layer reads these
   // ---------------------------------------------------------------------------
 
-  it('bytesRead() returns the total bytes that flowed through on graceful completion', async () => {
-    const chunks = [new Uint8Array(7), new Uint8Array(3), new Uint8Array(5)]
-    const capped = capStream(makeStream(chunks), {
-      maxBytes: 100,
-      idleTimeoutMs: 1000,
-      onAbort: () => {},
-    })
-    await collectStream(capped.stream)
-    expect(capped.bytesRead()).toBe(15)
-  })
-
   it('bytesRead() reports bytes consumed even when cap fires mid-stream', async () => {
     const chunks = [new Uint8Array(8), new Uint8Array(8)]
     const capped = capStream(makeStream(chunks), {

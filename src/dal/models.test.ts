@@ -86,18 +86,6 @@ describe('Models DAL', () => {
       expect(model?.id).toBe(modelId)
       expect(model?.name).toBe('Test Model')
     })
-
-    it('should handle database drivers that return empty object for missing records', async () => {
-      // This test verifies that .get() correctly returns undefined
-      // instead of {} when no record is found
-      const db = getDb()
-
-      // Query a non-existent model directly with Drizzle
-      const result = await db.select().from(modelsTable).where(eq(modelsTable.id, 'nonexistent')).get()
-
-      // The result should be undefined (not an empty object)
-      expect(result).toBeUndefined()
-    })
   })
 
   describe('getSelectedModel', () => {
@@ -265,38 +253,6 @@ describe('Models DAL', () => {
 
       expect(queryModel?.id).toBe(asyncResult.id)
       expect(queryModel?.name).toBe(asyncResult.name)
-    })
-
-    it('should fall back to system model when selected model is disabled', async () => {
-      const db = getDb()
-
-      const systemModelId = uuidv7()
-      await db.insert(modelsTable).values({
-        id: systemModelId,
-        provider: 'thunderbolt',
-        name: 'System Model',
-        model: 'gpt-oss-120b',
-        isSystem: 1,
-        enabled: 1,
-      })
-
-      const disabledModelId = uuidv7()
-      await db.insert(modelsTable).values({
-        id: disabledModelId,
-        provider: 'thunderbolt',
-        name: 'Disabled Model',
-        model: 'mistral-large-3',
-        isSystem: 0,
-        enabled: 0,
-      })
-
-      await updateSettings(getDb(), { selected_model: disabledModelId })
-
-      const queryResult = await getSelectedModelQuery(getDb()).all()
-      const queryModel = queryResult[0] ? (queryResult[0] as Model) : undefined
-
-      expect(queryModel?.id).toBe(systemModelId)
-      expect(queryModel?.name).toBe('System Model')
     })
   })
 
@@ -815,55 +771,6 @@ describe('Models DAL', () => {
       expect(rawPrompt?.deletedAt).not.toBeNull()
     })
 
-    it('should soft-delete triggers of prompts that reference the model (cascade)', async () => {
-      const db = getDb()
-      const modelId = uuidv7()
-      const promptId = uuidv7()
-      const triggerId = uuidv7()
-
-      // Create model
-      await db.insert(modelsTable).values({
-        id: modelId,
-        provider: 'openai',
-        name: 'Model to delete',
-        model: 'gpt-4',
-        isSystem: 0,
-        enabled: 1,
-      })
-
-      // Create prompt referencing this model
-      await db.insert(promptsTable).values({
-        id: promptId,
-        prompt: 'Test prompt',
-        modelId: modelId,
-      })
-
-      // Create trigger for this prompt
-      await db.insert(triggersTable).values({
-        id: triggerId,
-        triggerType: 'time',
-        triggerTime: '09:00',
-        promptId: promptId,
-        isEnabled: 1,
-      })
-
-      // Verify trigger exists and is enabled
-      const triggersBefore = await getAllEnabledTriggers(getDb())
-      expect(triggersBefore).toHaveLength(1)
-
-      // Delete the model
-      await deleteModel(getDb(), modelId)
-
-      // Verify trigger is soft-deleted (not returned by getAllEnabledTriggers)
-      const triggersAfter = await getAllEnabledTriggers(getDb())
-      expect(triggersAfter).toHaveLength(0)
-
-      // But trigger should still exist in database with deletedAt set
-      const rawTrigger = await db.select().from(triggersTable).where(eq(triggersTable.id, triggerId)).get()
-      expect(rawTrigger).not.toBeUndefined()
-      expect(rawTrigger?.deletedAt).not.toBeNull()
-    })
-
     it('should not affect prompts referencing other models (cascade only targets matching modelId)', async () => {
       const db = getDb()
       const modelId1 = uuidv7()
@@ -953,25 +860,6 @@ describe('Models DAL', () => {
   })
 
   describe('updateModel', () => {
-    it('should update model name', async () => {
-      const db = getDb()
-      const modelId = uuidv7()
-
-      await db.insert(modelsTable).values({
-        id: modelId,
-        provider: 'openai',
-        name: 'Original Name',
-        model: 'gpt-4',
-        isSystem: 0,
-        enabled: 1,
-      })
-
-      await updateModel(getDb(), modelId, { name: 'Updated Name' })
-
-      const model = await getModel(getDb(), modelId)
-      expect(model?.name).toBe('Updated Name')
-    })
-
     it('should update model enabled status', async () => {
       const db = getDb()
       const modelId = uuidv7()

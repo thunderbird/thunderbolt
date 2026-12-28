@@ -317,34 +317,6 @@ describe('provider authorization without a model', () => {
     expect(onConnected).not.toHaveBeenCalled()
   })
 
-  it.each(['exa', 'tavily'] as const)(
-    'stores %s MCP OAuth as a provider connection without creating an MCP credential',
-    async (provider) => {
-      const start = spyOn(mcpOAuth, 'startMcpOAuthFlow').mockImplementation(async (args) => {
-        await args.saveCredentials!({
-          type: 'oauth',
-          access_token: 'access',
-          refresh_token: 'refresh',
-          clientId: 'registered',
-          issuer: 'https://auth.example',
-          tokenEndpoint: 'https://auth.example/token',
-          expires_at: Date.now() + 3600000,
-        })
-        return { status: 'completed' }
-      })
-      const { result, onConnected } = setup()
-      await act(async () => result.current.authorize({ provider, name: provider }))
-      expect(start.mock.calls[0]?.[0].serverId).toBe(`oauth:${provider}`)
-      expect(await getProviderCredentials(getDb(), `oauth:${provider}`)).toMatchObject({
-        access_token: 'access',
-        oauth: { clientId: 'registered' },
-      })
-      expect(await getMcpServerCredentials(getDb(), `oauth:${provider}`)).toBeNull()
-      expect(onConnected).toHaveBeenCalledWith(`oauth:${provider}`)
-      expect(result.current.isPending).toBe(false)
-    },
-  )
-
   it.each(['openrouter', 'tinfoil'] as const)(
     'rejects %s disabled immediately after the authorization save commits',
     async (provider) => {
@@ -771,30 +743,6 @@ describe('provider authorization without a model', () => {
     }
     expect(start.mock.calls[0][0]?.signal?.aborted).toBe(true)
     await act(async () => grant.resolve('must-not-save'))
-    expect(await getProviderConnections(getDb())).toEqual([])
-    expect(onConnected).not.toHaveBeenCalled()
-  })
-
-  it.each(['cancel', 'unmount'] as const)('revokes a Tinfoil grant issued after %s', async (action) => {
-    const grant = Promise.withResolvers<{ access_token: string; refresh_token: string; expires_at: number }>()
-    spyOn(tinfoilAuth, 'startConnection').mockImplementation(() => grant.promise)
-    const { result, onConnected, unmount } = setup()
-    const authorization = result.current.authorize({ provider: 'tinfoil', name: 'Tinfoil' })
-    await act(async () => {})
-    if (action === 'cancel') {
-      act(() => result.current.cancel())
-    } else {
-      unmount()
-    }
-    await act(async () => {
-      grant.resolve({
-        access_token: 'unused-access',
-        refresh_token: 'unused-refresh',
-        expires_at: Date.now() + 900_000,
-      })
-      await authorization
-    })
-    expect(tinfoilAuth.revoke).toHaveBeenCalledWith('unused-refresh')
     expect(await getProviderConnections(getDb())).toEqual([])
     expect(onConnected).not.toHaveBeenCalled()
   })

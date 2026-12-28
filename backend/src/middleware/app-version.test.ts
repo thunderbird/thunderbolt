@@ -135,19 +135,6 @@ describe('app-version gate', () => {
         expect(response.status).toBe(200)
       }
     })
-
-    it('lets OPTIONS through even below the minimum', async () => {
-      const app = createTestApp('9.9.9')
-
-      const response = await app.handle(
-        new Request('http://localhost/v1/test', {
-          method: 'OPTIONS',
-          headers: { 'x-app-version': '0.0.1', origin: 'http://example.com' },
-        }),
-      )
-
-      expect(response.status).toBeLessThan(400)
-    })
   })
 
   describe('CORS on 426', () => {

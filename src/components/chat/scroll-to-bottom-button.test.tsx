@@ -66,39 +66,9 @@ describe('ScrollToBottomButton', () => {
       })
 
       // The className is applied to the m.div wrapper, not the button
-      // We can verify the button exists and has proper styling
       const button = screen.getByRole('button', { name: 'Scroll to bottom' })
       expect(button).toBeInTheDocument()
-      expect(button.className).toContain('rounded-full')
-    })
-
-    it('should have proper accessibility label', async () => {
-      const onClick = mock()
-
-      render(<ScrollToBottomButton isVisible={true} onClick={onClick} />)
-
-      await act(async () => {
-        await getClock().tickAsync(300)
-      })
-
-      const button = screen.getByRole('button', { name: 'Scroll to bottom' })
-      expect(button).toHaveAttribute('aria-label', 'Scroll to bottom')
-    })
-  })
-
-  describe('icon', () => {
-    it('should render chevron-down icon', async () => {
-      const onClick = mock()
-
-      render(<ScrollToBottomButton isVisible={true} onClick={onClick} />)
-
-      await act(async () => {
-        await getClock().tickAsync(300)
-      })
-
-      const button = screen.getByRole('button', { name: 'Scroll to bottom' })
-      const svg = button.querySelector('svg')
-      expect(svg).toBeInTheDocument()
+      expect(button.parentElement).toHaveClass('custom-class')
     })
   })
 })

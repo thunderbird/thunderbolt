@@ -77,6 +77,7 @@ test('disconnect closes the menu and removes every listener', () => {
   desktop.dispatchEvent(new Event('change'))
   expect(host.getAttribute('aria-expanded')).toBe('test')
   link.focus()
+  button.setAttribute('aria-expanded', 'true')
   link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   expect(document.activeElement).toBe(link)
 })

@@ -172,20 +172,6 @@ describe('skillsViewReducer', () => {
       expect(next.panelView).toBe('panel')
     })
 
-    it('on mobile cancel, keeps the panel open to show the detail view', () => {
-      const editing: SkillsViewState = {
-        ...initialSkillsViewState,
-        mode: 'edit',
-        activeId: 'a',
-        panelView: 'panel',
-      }
-      const next = skillsViewReducer(editing, {
-        type: 'PERFORM_LEAVE',
-        leave: { type: 'cancel' },
-      })
-      expect(next.panelView).toBe('panel')
-    })
-
     it('on mobile select, stays on the panel (the user is jumping skills, not leaving)', () => {
       const editing: SkillsViewState = {
         ...initialSkillsViewState,

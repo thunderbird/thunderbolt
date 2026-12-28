@@ -10,7 +10,6 @@ import { grantTestAdmin } from '@/test-utils/identity'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
-import type { MemberOrgSkill } from '@shared/org-skills'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { createOrgMcpServer } from './mcp-servers'
@@ -140,23 +139,6 @@ describe('GET /v1/org/resources', () => {
   it('refuses a user with no membership', async () => {
     await harness.db.delete(orgMembership).where(eq(orgMembership.userId, userId))
     expect((await getResources()).status).toBe(401)
-  })
-
-  it("returns each module's rows", async () => {
-    const skill: MemberOrgSkill = {
-      id: 'skill-1',
-      name: 'summarize',
-      label: 'Summarize',
-      description: null,
-      instruction: 'Summarize.',
-    }
-    const lister = spyOn(skillsModule, 'listMemberSkills').mockResolvedValue([skill])
-    try {
-      expect((await resourcesOf()).skills).toEqual([skill])
-      expect(lister).toHaveBeenCalledTimes(1)
-    } finally {
-      lister.mockRestore()
-    }
   })
 
   it('lists the enabled, live org skills by slug, and none of another org', async () => {

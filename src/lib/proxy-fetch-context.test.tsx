@@ -38,21 +38,6 @@ describe('useFetch + ProxyFetchProvider', () => {
   })
 
   it('returns a stable fetch reference across re-renders when cloudUrl is unchanged', () => {
-    const fakeFetch = mock(async () => new Response('ok')) as unknown as FetchFn
-    const TestProvider = createTestProvider()
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <TestProvider>
-        <ProxyFetchProvider proxyFetch={fakeFetch}>{children}</ProxyFetchProvider>
-      </TestProvider>
-    )
-
-    const { result, rerender } = renderHook(() => useFetch(), { wrapper })
-    const first = result.current
-    rerender()
-    expect(result.current).toBe(first)
-  })
-
-  it('builds a real proxyFetch when no override is given and `cloud_url` falls back to the default', () => {
     const TestProvider = createTestProvider()
     const wrapper = ({ children }: { children: ReactNode }) => (
       <TestProvider>
@@ -60,9 +45,10 @@ describe('useFetch + ProxyFetchProvider', () => {
       </TestProvider>
     )
 
-    const { result } = renderHook(() => useFetch(), { wrapper })
-
-    expect(typeof result.current).toBe('function')
+    const { result, rerender } = renderHook(() => useFetch(), { wrapper })
+    const first = result.current
+    rerender()
+    expect(result.current).toBe(first)
   })
 
   it('throws a clear error when used outside of ProxyFetchProvider', () => {

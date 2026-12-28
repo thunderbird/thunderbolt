@@ -342,9 +342,9 @@ exit 0
     },
   })
   Bun.spawnSync(['kill', `-${signal}`, readFileSync(join(dir, 'qa-emulator.pid'), 'utf8').trim()])
-  // The watcher writes the status once the emulator has ended.
+  // The watcher writes the status once the emulator has ended, and a core dump can delay that by seconds.
   const status = join(dir, 'qa-emulator-1.status')
-  for (let tries = 0; tries < 100 && !existsSync(status); tries++) Bun.sleepSync(20)
+  for (let tries = 0; tries < 500 && !existsSync(status); tries++) Bun.sleepSync(20)
   return {
     proc,
     args: readFileSync(join(dir, 'emulator-args'), 'utf8'),
@@ -373,14 +373,11 @@ test('device android boots on the first free console port and never takes anothe
   expect(args).toStartWith('-avd qa-android -port 5558 ')
 })
 
-test.each([
-  ['SEGV', 11],
-  ['KILL', 9],
-])('the status file of a boot whose emulator gets SIG%s records that signal', (signal, number) => {
-  const { proc, status } = bootBeside('emulator-5554', [], signal)
+test('the status file of a boot records the signal that killed its emulator', () => {
+  const { proc, status } = bootBeside('emulator-5554', [], 'SEGV')
 
   expect(proc.exitCode).toBe(0)
-  expect(status).toBe(`was killed by signal ${number} (SIG${signal})\n`)
+  expect(status).toBe('was killed by signal 11 (SIGSEGV)\n')
 })
 
 test("device-lost prints adb's state, how the emulator ended and the numbers of the latest boot's crash lines", () => {
@@ -713,14 +710,18 @@ fi
 exec /bin/sleep 30
 `,
   )
-  writeFileSync(join(bin, 'sleep'), `#!/bin/bash\necho x >> '${sleeps}'\n`)
-  writeFileSync(join(bin, 'date'), `#!/bin/bash\necho $((FAKE_NOW + $(cat '${sleeps}' 2> /dev/null | wc -l) / 5))\n`)
-  for (const tool of ['xcrun', 'sleep', 'date']) chmodSync(join(bin, tool), 0o755)
+  chmodSync(join(bin, 'xcrun'), 0o755)
+  // Shell functions, not programs on the PATH: a run sleeps up to 600 times, and each program would start a process.
+  const fakes = join(bin, 'fakes.sh')
+  writeFileSync(
+    fakes,
+    `sleep() { echo x >> '${sleeps}'; }\ndate() { echo $((FAKE_NOW + $(cat '${sleeps}' 2> /dev/null | wc -l) / 5)); }\n`,
+  )
   const file = join(bin, 'webview.log')
   const lines = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n') : [])
   const run = (command: 'logs' | 'wait-logs', now = 1000) =>
     Bun.spawnSync(['bash', native, command, ...(command === 'logs' ? ['ios'] : []), 'UDID-1', file], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_NOW: String(now) },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BASH_ENV: fakes, FAKE_NOW: String(now) },
     })
   return { run, file, pids: () => lines(pids), sleeps: () => lines(sleeps).filter(Boolean).length }
 }

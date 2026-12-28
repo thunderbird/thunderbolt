@@ -71,7 +71,7 @@ describe('selectChangedTests', () => {
   it('skips test files that test:ci does not run', () => {
     const outside = [
       'scripts/performance/harness.test.ts',
-      'e2e/fake-mcp-server.test.ts',
+      'e2e/keycloak/load.test.ts',
       'deploy/config/marketing-nginx.test.ts',
       'shared/reasoning-effort.test.tsx',
     ]

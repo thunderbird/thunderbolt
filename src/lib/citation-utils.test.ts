@@ -39,12 +39,6 @@ describe('decodeCitationSources', () => {
       expect(result).toBeNull()
     })
 
-    it('returns null for non-array JSON', () => {
-      const result = decodeCitationSources('{"id":"1"}')
-
-      expect(result).toBeNull()
-    })
-
     it('returns null for malformed JSON', () => {
       const result = decodeCitationSources('[{"id":"1"')
 
@@ -78,13 +72,6 @@ describe('decodeCitationSources', () => {
   describe('edge cases', () => {
     it('returns null for empty string', () => {
       expect(decodeCitationSources('')).toBeNull()
-    })
-
-    it('prefers raw JSON when string starts with [', () => {
-      const json = JSON.stringify(validSources)
-      const result = decodeCitationSources(json)
-
-      expect(result).toEqual(validSources)
     })
   })
 
@@ -175,11 +162,6 @@ describe('decodeCitationSources', () => {
           isPrimary: true,
         },
       ]
-      expect(decodeCitationSources(JSON.stringify(sources))).toEqual(sources)
-    })
-
-    it('accepts missing optional fields', () => {
-      const sources = [{ id: '1', title: 'Test', url: 'https://example.com' }]
       expect(decodeCitationSources(JSON.stringify(sources))).toEqual(sources)
     })
   })

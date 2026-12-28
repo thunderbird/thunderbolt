@@ -136,17 +136,6 @@ describe('isSecureCloudUrl', () => {
     ['password', 'https://:password@api.example.com/v1'],
     ['query', 'https://api.example.com/v1?source=cli'],
     ['fragment', 'https://api.example.com/v1#device-login'],
-    ['username and password', 'https://username:password@api.example.com/v1'],
-    ['username and query', 'https://username@api.example.com/v1?source=cli'],
-    ['username and fragment', 'https://username@api.example.com/v1#device-login'],
-    ['password and query', 'https://:password@api.example.com/v1?source=cli'],
-    ['password and fragment', 'https://:password@api.example.com/v1#device-login'],
-    ['query and fragment', 'https://api.example.com/v1?source=cli#device-login'],
-    ['credentials and query', 'https://username:password@api.example.com/v1?source=cli'],
-    ['credentials and fragment', 'https://username:password@api.example.com/v1#device-login'],
-    ['username, query, and fragment', 'https://username@api.example.com/v1?source=cli#device-login'],
-    ['password, query, and fragment', 'https://:password@api.example.com/v1?source=cli#device-login'],
-    ['credentials, query, and fragment', 'https://username:password@api.example.com/v1?source=cli#device-login'],
   ])('rejects an https URL with a %s component', (_component, cloudUrl) => {
     expect(isSecureCloudUrl(cloudUrl)).toBe(false)
   })

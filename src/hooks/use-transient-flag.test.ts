@@ -58,15 +58,4 @@ describe('useTransientFlag', () => {
 
     expect(result.current.isSet).toBe(true)
   })
-
-  /** A late fire must not set state on a component that has gone. */
-  it('clears its timer on unmount', async () => {
-    const { result, unmount } = renderHook(() => useTransientFlag(2000))
-    act(() => result.current.flag())
-    unmount()
-
-    await act(async () => {
-      await getClock().tickAsync(2000)
-    })
-  })
 })

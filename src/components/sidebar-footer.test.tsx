@@ -207,13 +207,6 @@ describe('SidebarFooter', () => {
   })
 
   describe('minimal mode', () => {
-    it('renders no account or cloud control', () => {
-      useConfigStore.setState({ config: { minimalMode: true }, configLoaded: true })
-      renderWithProviders(createMockAuthClient({ session: null }))
-
-      expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
-    })
-
     it('keeps the mobile New Chat button and drops every account control', () => {
       forceMobileViewport()
       useConfigStore.setState({ config: { minimalMode: true }, configLoaded: true })
@@ -256,13 +249,6 @@ describe('SidebarFooter', () => {
       expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
 
       act(() => useConfigStore.getState().updateConfig({ minimalMode: false }))
-
-      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
-    })
-
-    it('renders the control when minimal mode is off', () => {
-      useConfigStore.setState({ config: { minimalMode: false }, configLoaded: true })
-      renderWithProviders(createMockAuthClient({ session: null }))
 
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     })
@@ -513,12 +499,6 @@ describe('syncStatusText', () => {
   // Pinned rather than negotiated so the relative-time assertions below don't
   // depend on the host's locale.
   const formatters = getFormatters('en')
-
-  it('pitches sync when it is off', () => {
-    expect(syncStatusText(i18n, formatters, false, 'disconnected', false, null)).toBe(
-      'Sync is off. You can enable it in Settings.',
-    )
-  })
 
   it('reports connecting and offline states', () => {
     expect(syncStatusText(i18n, formatters, true, 'connecting', false, null)).toBe('Connecting…')

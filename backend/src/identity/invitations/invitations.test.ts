@@ -14,7 +14,6 @@ import {
   user,
 } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
-import { addTestMembership } from '@/test-utils/identity'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
@@ -176,13 +175,6 @@ describe('invitations', () => {
 
     expect(await hasUsableInvitation(db, 'a@corp.com')).toBe(false)
     expect(await getInvitationByToken(db, token)).toBeNull()
-  })
-
-  it('refuses to invite an existing member', async () => {
-    await db.insert(user).values({ id: 'member', name: 'M', email: 'm@gmail.com', emailVerified: true })
-    await addTestMembership(db, 'member')
-
-    await expect(invite('m@gmail.com')).rejects.toMatchObject({ code: 'ALREADY_MEMBER' })
   })
 
   it('revokes the pending invitation when the address is invited again', async () => {

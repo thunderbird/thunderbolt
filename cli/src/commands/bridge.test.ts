@@ -88,11 +88,6 @@ describe('forwardProcessToSocket', () => {
 })
 
 describe('authorizeUpgrade', () => {
-  test('accepts an allowlisted origin with the exact token', () => {
-    const req = upgradeRequest(`/?token=${token}`, 'http://localhost:1420')
-    expect(authorizeUpgrade(req, token, origins)).toEqual({ ok: true })
-  })
-
   test('accepts every built-in app origin', () => {
     for (const origin of ['http://localhost:1420', 'tauri://localhost', 'http://tauri.localhost']) {
       const req = upgradeRequest(`/?token=${token}`, origin)

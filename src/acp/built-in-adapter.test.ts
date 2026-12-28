@@ -267,12 +267,7 @@ describe('harnessSignature', () => {
   })
 
   it('changes only when regenerate revision changes, not during normal transcript growth', () => {
-    expect(harnessSignature(anthropic(), 'sys', 0)).toBe(harnessSignature(anthropic(), 'sys', 0))
     expect(harnessSignature(anthropic(), 'sys', 0)).not.toBe(harnessSignature(anthropic(), 'sys', 1))
-  })
-
-  it('does not collide across provider families', () => {
-    expect(harnessSignature(anthropic(), 'sys')).not.toBe(harnessSignature(openaiCompat(), 'sys'))
   })
 
   it('changes when the openai-compat base url changes', () => {

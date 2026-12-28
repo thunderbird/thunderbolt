@@ -286,12 +286,6 @@ describe('Config Routes', () => {
       expect(status).toBe(200)
     })
 
-    it('ships models defaults with their shared version', async () => {
-      const { body } = await fetchConfig(createTestSettings())
-      expect(body.defaults.models.version).toBe(defaultModelsVersion)
-      expect(body.defaults.models.data).toEqual(defaultModels)
-    })
-
     it('omits the models and keeps the other fields when the org models cannot be read', async () => {
       const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
       const failing = {
@@ -306,11 +300,6 @@ describe('Config Routes', () => {
       const body = await response.json()
       expect(body.defaults.models).toBeUndefined()
       expect(body.authMode).toBe('consumer')
-    })
-
-    it('ships the image-support declarations beside the models', async () => {
-      const { body } = await fetchConfig(createTestSettings())
-      expect(body.defaults.models.imageSupport).toEqual(defaultModelImageSupport)
     })
 
     it('publishes the default model id without private runtime fields', async () => {

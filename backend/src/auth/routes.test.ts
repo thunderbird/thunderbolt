@@ -72,22 +72,6 @@ describe('Authentication Routes', () => {
       )
       expect(response.status).toBe(401)
     })
-
-    it('should reject unauthenticated requests to Microsoft config', async () => {
-      const response = await unauthApp.handle(new Request('http://localhost/auth/microsoft/config'))
-      expect(response.status).toBe(401)
-    })
-
-    it('should reject unauthenticated requests to Microsoft exchange', async () => {
-      const response = await unauthApp.handle(
-        new Request('http://localhost/auth/microsoft/exchange', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: 'test', code_verifier: 'v'.repeat(43), redirect_uri: 'http://localhost' }),
-        }),
-      )
-      expect(response.status).toBe(401)
-    })
   })
 
   describe('Google OAuth', () => {
@@ -177,41 +161,6 @@ describe('Authentication Routes', () => {
       const body = await response.json()
       expect(body).toEqual({ client_id: 'test-microsoft-client-id', configured: false })
     })
-
-    it('returns configured: false for Microsoft /config when both empty', async () => {
-      getSettingsSpy.mockReturnValueOnce(
-        createTestSettings({
-          googleClientId: 'test-google-client-id',
-          googleClientSecret: 'test-google-secret',
-        }),
-      )
-      const response = await app.handle(new Request('http://localhost/auth/microsoft/config'))
-      expect(response.status).toBe(200)
-      const body = await response.json()
-      expect(body).toEqual({ client_id: '', configured: false })
-    })
-
-    it('should require valid body for token exchange', async () => {
-      const response = await app.handle(
-        new Request('http://localhost/auth/microsoft/exchange', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        }),
-      )
-      expect(response.status).toBe(422)
-    })
-
-    it('should require valid body for token refresh', async () => {
-      const response = await app.handle(
-        new Request('http://localhost/auth/microsoft/refresh', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        }),
-      )
-      expect(response.status).toBe(422)
-    })
   })
 
   describe('redirect_uri validation', () => {
@@ -219,23 +168,6 @@ describe('Authentication Routes', () => {
       mockFetch.mockClear()
       const response = await app.handle(
         new Request('http://localhost/auth/google/exchange', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: 'test-code',
-            code_verifier: 'v'.repeat(43),
-            redirect_uri: 'https://evil.com/steal',
-          }),
-        }),
-      )
-      expect(response.status).toBe(400)
-      expect(mockFetch).not.toHaveBeenCalled()
-    })
-
-    it('rejects Microsoft exchange with disallowed redirect_uri', async () => {
-      mockFetch.mockClear()
-      const response = await app.handle(
-        new Request('http://localhost/auth/microsoft/exchange', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

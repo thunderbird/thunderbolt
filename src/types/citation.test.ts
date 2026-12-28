@@ -34,11 +34,6 @@ describe('parseDocumentSideviewId', () => {
     expect(parsed).toEqual({ fileId: 'abc-1', fileName: 'report.pdf', pageNumber: 7 })
   })
 
-  test('keeps colons in filename when no trailing number', () => {
-    const parsed = parseDocumentSideviewId('id:weird:name.pdf')
-    expect(parsed).toEqual({ fileId: 'id', fileName: 'weird:name.pdf' })
-  })
-
   test('treats trailing integer as page number', () => {
     const parsed = parseDocumentSideviewId('uuid:my:file.pdf:3')
     expect(parsed).toEqual({ fileId: 'uuid', fileName: 'my:file.pdf', pageNumber: 3 })

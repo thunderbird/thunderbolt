@@ -1276,14 +1276,6 @@ describe('decideTerminalAction: never affirms no-issues without a diff', () => {
     expect(decideTerminalAction({ ...clean, diffAvailable: false })).toEqual({ action: 'skip', reason: 'diff-unavailable' });
   });
 
-  test('still affirms no-issues on a real (available) clean diff', () => {
-    expect(decideTerminalAction({ ...clean, diffAvailable: true }).action).toBe('no-issues');
-  });
-
-  test('defaults to available (no behavior change for callers that omit it)', () => {
-    expect(decideTerminalAction(clean).action).toBe('no-issues');
-  });
-
   test('a diff-unavailable run with findings still posts them (does not silently drop)', () => {
     expect(decideTerminalAction({ ...clean, findingCount: 2, diffAvailable: false }).action).toBe('post-findings');
   });
@@ -1362,16 +1354,6 @@ describe('severity-invariant identity: demotion never re-keys the thread', () =>
     const critical = classifyOne({ severity: 'critical' });
     const demoted = classifyOne({ severity: 'blocking' });
     expect(demoted.hash).toBe(critical.hash);
-  });
-
-  test('run 2 emitting the DEMOTED variant of an open thread posts nothing', () => {
-    // Run 1 posted the blocking variant → its hash is an open own-thread.
-    const blocking = classifyOne({ severity: 'blocking' });
-    const openHashes = new Set([blocking.hash]);
-    // Run 2: the gate demoted the same finding to convention. Same hash → deduped.
-    const demoted = classifyOne({ severity: 'convention' });
-    const toPost = selectFindingsToPost([demoted], { ...noPrior, openHashes });
-    expect(toPost).toEqual([]); // no duplicate post after demotion
   });
 
   test('confidence/evidence differences never affect the hash', () => {

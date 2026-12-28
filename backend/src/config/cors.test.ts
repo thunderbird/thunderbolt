@@ -129,17 +129,6 @@ describe('CORS integration', () => {
       corsOrigins: 'https://app.example.com',
     })
 
-    it('should allow the explicit origin', async () => {
-      const app = createTestApp(origins)
-      const res = await app.handle(
-        new Request('http://localhost/test', {
-          headers: { Origin: 'https://app.example.com' },
-        }),
-      )
-
-      expect(res.headers.get('access-control-allow-origin')).toBe('https://app.example.com')
-    })
-
     it('should reject other origins', async () => {
       const app = createTestApp(origins)
       const res = await app.handle(

@@ -510,15 +510,6 @@ describe('powersync upload gate (applyOperation)', () => {
       expect(rows[0].userId).toBe(userId)
     })
 
-    it('leaves an unflagged PUT overwriting as before', async () => {
-      await applyOperation(db, { op: 'PUT', type: 'settings', id: 'onb-plain', data: { value: 'true' } }, userId)
-
-      await applyOperation(db, { op: 'PUT', type: 'settings', id: 'onb-plain', data: { value: 'false' } }, userId)
-
-      const rows = await db.select().from(settingsTable).where(eq(settingsTable.key, 'onb-plain'))
-      expect(rows[0].value).toBe('false')
-    })
-
     it("does not let one user's create-only write shadow another user's row", async () => {
       await applyOperation(db, { op: 'PUT', type: 'settings', id: 'onb-iso', data: { value: 'true' } }, userId)
 

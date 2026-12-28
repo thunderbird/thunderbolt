@@ -22,11 +22,6 @@ describe('pinnedOrgEscrowPublicKey', () => {
     }
   })
 
-  it('returns the pinned key when set', () => {
-    env.VITE_ORG_ESCROW_PUBLIC_KEY = 'BNPkxi77YSUg'
-    expect(pinnedOrgEscrowPublicKey()).toBe('BNPkxi77YSUg')
-  })
-
   it('trims surrounding whitespace a build pipeline may introduce', () => {
     env.VITE_ORG_ESCROW_PUBLIC_KEY = '  BNPkxi77YSUg\n'
     expect(pinnedOrgEscrowPublicKey()).toBe('BNPkxi77YSUg')

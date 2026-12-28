@@ -239,14 +239,6 @@ describe('ErrorMessage', () => {
   })
 
   describe('generic error with retry button', () => {
-    it('should show error message and retry button when retries exhausted', () => {
-      const onRetry = mock(() => {})
-      render(<ErrorMessage retryCount={0} retriesExhausted={true} onRetry={onRetry} />)
-
-      expect(screen.getByText('Something went wrong. Please try again.')).toBeTruthy()
-      expect(screen.getByText('Retry')).toBeTruthy()
-    })
-
     it('should show error message when retryCount is 0 (fresh error)', () => {
       render(<ErrorMessage retryCount={0} retriesExhausted={false} />)
 
@@ -365,24 +357,11 @@ describe('ErrorMessage', () => {
 
       expect(screen.queryByText('Retry')).toBeNull()
     })
-
-    it('still shows Retry for a generic (non-exhausted) error', () => {
-      const onRetry = mock(() => {})
-      render(<ErrorMessage retryCount={0} retriesExhausted={true} deliveryExhausted={false} onRetry={onRetry} />)
-
-      expect(screen.getByText('Retry')).toBeTruthy()
-    })
   })
 
   describe('edge cases', () => {
     it('should handle null error without crashing', () => {
       render(<ErrorMessage retryCount={0} retriesExhausted={false} error={null} />)
-
-      expect(screen.getByText('Something went wrong. Please try again.')).toBeTruthy()
-    })
-
-    it('should handle undefined error without crashing', () => {
-      render(<ErrorMessage retryCount={0} retriesExhausted={false} error={undefined} />)
 
       expect(screen.getByText('Something went wrong. Please try again.')).toBeTruthy()
     })

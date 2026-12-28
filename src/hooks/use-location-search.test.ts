@@ -90,16 +90,6 @@ describe('useLocationSearch', () => {
       expect(result.current.locations).toEqual([])
       expect(result.current.isSearching).toBe(false)
     })
-
-    it('should provide control functions', () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider(),
-      })
-
-      expect(typeof result.current.setOpen).toBe('function')
-      expect(typeof result.current.setSearchQuery).toBe('function')
-      expect(typeof result.current.clearSearch).toBe('function')
-    })
   })
 
   describe('State management', () => {
@@ -119,18 +109,6 @@ describe('useLocationSearch', () => {
       })
 
       expect(result.current.open).toBe(false)
-    })
-
-    it('should handle search query changes', () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider(),
-      })
-
-      act(() => {
-        result.current.setSearchQuery('New York')
-      })
-
-      expect(result.current.searchQuery).toBe('New York')
     })
 
     it('should clear search when clearSearch is called', () => {
@@ -264,76 +242,6 @@ describe('useLocationSearch', () => {
 
       expect(recorded[0]).toEqual({ query: 'Munique', language: 'pt-BR' })
     })
-
-    it('should handle search errors gracefully', async () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider({ mockResponse: [] }),
-      })
-
-      act(() => {
-        result.current.setSearchQuery('New York')
-      })
-
-      // Wait for debounce (300ms) and all async operations to complete
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      // Additional act to ensure state updates from the finally block are processed
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      expect(result.current.locations).toEqual([])
-      expect(result.current.isSearching).toBe(false)
-    })
-
-    it('should show loading state during search', async () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider({ mockResponse: mockLocationResponse }),
-      })
-
-      act(() => {
-        result.current.setSearchQuery('San Francisco')
-      })
-
-      // Check loading state before debounce completes
-      expect(result.current.isSearching).toBe(false)
-
-      // Wait for debounce (300ms) to trigger search, then wait for response
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-
-      // After all async operations complete, loading should be false and data should be present
-      expect(result.current.isSearching).toBe(false)
-      expect(result.current.locations.length).toBeGreaterThan(0)
-    })
-
-    it('should transform API response correctly', async () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider({ mockResponse: mockLocationResponse }),
-      })
-
-      act(() => {
-        result.current.setSearchQuery('test')
-      })
-
-      // Wait for debounce (300ms)
-      await act(async () => {
-        await getClock().tickAsync(300)
-      })
-
-      expect(result.current.locations.length).toBeGreaterThan(0)
-
-      // Verify transformation
-      const firstLocation = result.current.locations[0]
-      expect(firstLocation).toHaveProperty('name')
-      expect(firstLocation).toHaveProperty('city')
-      expect(firstLocation).toHaveProperty('coordinates')
-      expect(firstLocation.coordinates).toHaveProperty('lat')
-      expect(firstLocation.coordinates).toHaveProperty('lng')
-    })
   })
 
   describe('Edge cases', () => {
@@ -371,37 +279,6 @@ describe('useLocationSearch', () => {
 
       // Should not make API call for whitespace-only queries
       expect(result.current.locations).toEqual([])
-    })
-
-    it('should update results when query changes', async () => {
-      const { result } = renderHook(() => useLocationSearch(), {
-        wrapper: createTestProvider({ mockResponse: mockLocationResponse }),
-      })
-
-      // First query
-      act(() => {
-        result.current.setSearchQuery('San Francisco')
-      })
-
-      // Wait for debounce (300ms)
-      await act(async () => {
-        await getClock().tickAsync(300)
-      })
-
-      expect(result.current.locations.length).toBeGreaterThan(0)
-
-      // Change query
-      act(() => {
-        result.current.setSearchQuery('New York')
-      })
-
-      // Wait for debounce (300ms)
-      await act(async () => {
-        await getClock().tickAsync(300)
-      })
-
-      // Results should update (may be same in mock, but query changed)
-      expect(result.current.searchQuery).toBe('New York')
     })
   })
 })

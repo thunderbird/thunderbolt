@@ -415,20 +415,6 @@ it('does not authorize a new synced keyless connection without a legacy model UR
   expect((await getProviderConnections(getDb()))[0].connected).toBe(false)
 })
 
-it('does not reconnect a migrated keyless server after a local disconnect', async () => {
-  await getDb().insert(modelsTable).values({
-    id: 'local',
-    provider: 'custom',
-    name: 'Local',
-    model: 'test',
-    url: 'http://localhost:1234/v1',
-  })
-  await migrateProviderConnections(getDb())
-  await disconnectProviderConnection(getDb(), 'legacy-model:local')
-  await migrateProviderConnections(getDb())
-  expect((await getProviderConnections(getDb()))[0].connected).toBe(false)
-})
-
 it('does not create an API-key connection at another device’s synced OAuth identity', async () => {
   await getDb().insert(modelsTable).values({
     id: 'different-device-auth',

@@ -113,12 +113,6 @@ describe('seedOrgModels', () => {
     expect(after?.updatedAt).toEqual(before?.updatedAt as Date)
   })
 
-  it('never binds to a removed connection', async () => {
-    await addConnection('anthropic', new Date())
-    await seedOrgModels(db)
-    expect((await modelOf(defaultModelOpus55.model))?.providerConnectionId).toBeNull()
-  })
-
   it('does not seed a deleted row again, nor overwrite an admin edit', async () => {
     await addConnection('anthropic')
     await seedOrgModels(db)

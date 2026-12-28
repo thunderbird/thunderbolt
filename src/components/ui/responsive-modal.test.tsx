@@ -14,7 +14,6 @@ import {
   getResponsiveModalSurfaceClass,
   getResponsiveModalSurfaceStyle,
   ResponsiveModal,
-  ResponsiveModalCancel,
   ResponsiveModalContent,
   ResponsiveModalContentComposable,
   ResponsiveModalDescription,
@@ -291,22 +290,5 @@ describe('ResponsiveModal', () => {
       const content = screen.getByTestId('content')
       expect(content.className).not.toContain('justify-center')
     })
-  })
-
-  it('gives the mobile cancel action a frosted fill', () => {
-    render(<ResponsiveModalCancel className="custom-class" />, { wrapper: createTestProvider() })
-
-    const cancel = screen.getByRole('button', { name: 'Cancel' })
-    expect(cancel).toHaveClass('max-md:bg-background/80')
-    expect(cancel).toHaveClass('max-md:backdrop-blur-md')
-    expect(cancel).toHaveClass('custom-class')
-  })
-
-  it('anchors modal actions at the bottom of the surface', () => {
-    renderModal()
-
-    expect(screen.getByRole('button', { name: 'Action' }).closest('[data-slot="form-footer"]')?.className).toContain(
-      'mt-auto',
-    )
   })
 })

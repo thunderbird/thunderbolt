@@ -183,21 +183,6 @@ describe('MCP Servers DAL', () => {
   })
 
   describe('getRemoteMcpServers', () => {
-    it('should return empty array when no remote servers exist', async () => {
-      const db = getDb()
-      const serverId = uuidv7()
-
-      await db.insert(mcpServersTable).values({
-        id: serverId,
-        name: 'STDIO Server',
-        type: 'stdio',
-        enabled: 1,
-      })
-
-      const servers = await getRemoteMcpServers(getDb())
-      expect(servers).toEqual([])
-    })
-
     it('should return HTTP and SSE servers with URLs, excluding stdio', async () => {
       const db = getDb()
       const httpId = uuidv7()
@@ -503,23 +488,6 @@ describe('MCP Servers DAL', () => {
       const remoteServers = await getRemoteMcpServers(getDb())
       expect(remoteServers).toHaveLength(1)
       expect(remoteServers[0]?.id).toBe(serverId)
-    })
-
-    it('should create a stdio server excluded from getRemoteMcpServers', async () => {
-      const serverId = uuidv7()
-
-      await createMcpServer(getDb(), {
-        id: serverId,
-        name: 'STDIO Server',
-        type: 'stdio',
-        enabled: 1,
-      })
-
-      const remoteServers = await getRemoteMcpServers(getDb())
-      expect(remoteServers).toHaveLength(0)
-
-      const allServers = await getAllMcpServers(getDb())
-      expect(allServers).toHaveLength(1)
     })
   })
 })

@@ -161,6 +161,7 @@ describe('useMcpSync while a connect is pending', () => {
     await getDb().delete(orgMcpServersTable)
     triggerChange(['org_mcp_servers'])
     await waitForElement(() => null, 200)
+    expect(screen.queryByText('org-1:org:true')).not.toBeInTheDocument()
     gate.resolve()
 
     // The first run, resumed, added the org server: the second must take it away again.

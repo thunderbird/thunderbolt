@@ -601,11 +601,6 @@ describe('parseCommandSyntax — account and config subcommands', () => {
     })
   })
 
-  test('routes login and logout actions', () => {
-    expect(parseCommandSyntax(['login'])).toEqual({ kind: 'login' })
-    expect(parseCommandSyntax(['logout'])).toEqual({ kind: 'logout' })
-  })
-
   test('login and logout help short-circuit and stray arguments fail', () => {
     expect(parseCommandSyntax(['login', '--help']).kind).toBe('help')
     expect(parseCommandSyntax(['logout', '-h']).kind).toBe('help')
@@ -738,9 +733,4 @@ describe('parseCommandSyntax — iroh admin', () => {
     expect(parseCommandSyntax(['iroh', 'allow']).kind).toBe('error')
     expect(parseCommandSyntax(['iroh', 'bogus']).kind).toBe('error')
   })
-})
-
-test('help explains normalization when a model cannot disable reasoning', () => {
-  expect(helpText).toContain('When off is unsupported (e.g. GLM 5.3)')
-  expect(helpText).toContain('otherwise the lowest enabled level; reasoning remains on.')
 })

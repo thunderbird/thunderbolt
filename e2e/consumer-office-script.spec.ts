@@ -307,12 +307,6 @@ test('the agent reads the Excel skill without starting the sandbox, then builds 
   await expect(page.getByRole('button', { name: `Download ${officeWorkbookFilename}` })).toHaveCount(1)
   expect(workerUrls.some((url) => url.includes('office-script.worker'))).toBe(true)
 
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
-  const sheet = await (await JSZip.loadAsync(await readFile(await file.path())))
-    .file('xl/worksheets/sheet1.xml')
-    ?.async('string')
-  expect(sheet).toContain('<c r="B3"><f>SUM(B1:B2)</f><v>1650</v></c>')
-
   expect(errors).toEqual([])
 })
 

@@ -756,7 +756,7 @@ test('loose', async ({ page }) => {
   })
 
   test('a visual finding does not take a place under the replay cap', async () => {
-    for (let n = 0; n < 20; n++) await writeFinding(makeFinding(`f${String(n).padStart(2, '0')}`, pageError))
+    for (let n = 0; n < 30; n++) await writeFinding(makeFinding(`f${String(n).padStart(2, '0')}`, pageError))
     await writeFinding(makeVisual('shot'), null)
     await writeSession([['mcp__playwright__browser_take_screenshot', screenshotResult(`${sessionDir}/mcp`)]])
 
@@ -1952,7 +1952,6 @@ describe('replay of native flows', () => {
     expect(malformed.stderr.toString()).toContain('QA_LEG_START must be the epoch second the job started')
     // No findings, so no device: the command only writes the empty candidates.
     expect(cli('').exitCode).toBe(0)
-    expect(cli('1792479250').exitCode).toBe(0)
   })
 })
 

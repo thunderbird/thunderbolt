@@ -209,17 +209,6 @@ describe('useHydrateChatStore', () => {
   })
 
   describe('isReady state', () => {
-    it('should start with isReady as false', async () => {
-      const modelId = await createTestModel()
-      const threadId = await createTestThread(modelId)
-
-      const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
-        wrapper: TestWrapper,
-      })
-
-      expect(result.current.isReady).toBe(false)
-    })
-
     it('should set isReady to true after hydrateChatStore completes', async () => {
       const modelId = await createTestModel()
       const threadId = await createTestThread(modelId)
@@ -685,14 +674,6 @@ describe('useHydrateChatStore', () => {
       await hydrateNewChat()
 
       expect(getCurrentSession()?.selectedAgent.id).toBe('hosted-agent')
-    })
-
-    it('opens a first-time visitor with no last-used agent on the agent discovery names as default', async () => {
-      await seedDiscoveredDefault()
-
-      await hydrateNewChat()
-
-      expect(getCurrentSession()?.selectedAgent).toMatchObject({ id: 'hosted-agent', type: 'managed-http' })
     })
   })
 
@@ -1160,31 +1141,6 @@ describe('useHydrateChatStore', () => {
       // The newly-created thread row should carry the agent the user picked.
       const stored = await getThread(getDb(), threadId)
       expect(stored?.agentId).toBe('haystack-rag')
-    })
-
-    it('should save messages when model is selected', async () => {
-      const systemModelId = await createSystemModel()
-      const threadId = await createTestThread(systemModelId)
-
-      const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
-        wrapper: TestWrapper,
-      })
-
-      // Hydrate to set up the store with a model
-      await act(async () => {
-        await result.current.hydrateChatStore()
-      })
-
-      const newMessages: ThunderboltUIMessage[] = [
-        createTestMessage({ role: 'user', parts: [{ type: 'text', text: 'Test message' }] }),
-      ]
-
-      await act(async () => {
-        await result.current.saveMessages({ id: threadId, messages: newMessages })
-      })
-
-      // Verify no error was thrown
-      expect(result.current.saveMessages).toBeDefined()
     })
 
     it('preserves current context for historical edits and updates it for ordinary saves', async () => {

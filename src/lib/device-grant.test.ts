@@ -182,15 +182,6 @@ describe('approveDeviceCode', () => {
     expect(fetch).toHaveBeenCalledWith('/device/approve', { method: 'POST', body: { userCode: 'ABCD1234' } })
   })
 
-  it('POSTs the userCode to /device/approve and succeeds', async () => {
-    const { client, fetch } = fakeClient(() => ({ data: { success: true }, error: null }))
-
-    const result = await approveDeviceCode(client, 'ABCD1234')
-
-    expect(result).toEqual({ ok: true })
-    expect(fetch).toHaveBeenCalledWith('/device/approve', { method: 'POST', body: { userCode: 'ABCD1234' } })
-  })
-
   it('reports expiry when the code expired before approval', async () => {
     const { client } = fakeClient(() => ({
       data: null,

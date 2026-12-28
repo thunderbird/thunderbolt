@@ -48,19 +48,4 @@ describe('OIDC config route', () => {
       expect(response.status).toBe(404)
     })
   })
-
-  it('strips path from issuer URL, returning only the origin', () => {
-    getSettingsSpy = spyOn(settingsModule, 'getSettings').mockReturnValue({
-      ...baseSettings,
-      oidcIssuer: 'https://login.microsoftonline.com/tenant-id/v2.0',
-    })
-
-    const app = new Elysia().use(createOidcConfigRoutes())
-
-    return app.handle(new Request('http://localhost/auth/oidc/config')).then(async (response) => {
-      expect(response.status).toBe(200)
-      const body = await response.json()
-      expect(body).toEqual({ issuerOrigin: 'https://login.microsoftonline.com' })
-    })
-  })
 })

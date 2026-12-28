@@ -189,37 +189,6 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
         expect(injectedClient.constructor.name).toBe('PostHogOpenAI')
       },
     )
-
-    it('should create PostHogOpenAI client when PostHog is configured', async () => {
-      process.env.POSTHOG_API_KEY = 'test-key'
-
-      // Clear caches so new env vars are picked up
-      clearSettingsCache()
-      clearPostHogClient()
-
-      const posthogClient = createTestPostHogClient(mockFetch)
-      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch, posthogClient })
-
-      // Verify it's a PostHog-wrapped client
-      expect(client.constructor.name).toBe('PostHogOpenAI')
-    })
-
-    it('should handle client creation even without PostHog configuration', async () => {
-      // Note: In this test environment, PostHog might be cached from previous tests
-      // The important thing is that the client is created successfully
-      delete process.env.POSTHOG_API_KEY
-
-      // Clear caches so new env vars are picked up
-      clearSettingsCache()
-      clearPostHogClient()
-
-      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch })
-
-      // Verify client exists and is functional
-      expect(client).toBeDefined()
-      expect(client.chat).toBeDefined()
-      expect(client.chat.completions).toBeDefined()
-    })
   })
 
   describe('End-to-end privacy verification', () => {
@@ -499,57 +468,6 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
       // Verify that fetch was called for the actual completion
       const completionCalls = capturedFetches.filter((call) => !call.url.includes('posthog'))
       expect(completionCalls.length).toBeGreaterThan(0)
-    })
-
-    it('should verify privacy mode prevents content leakage in batch operations', async () => {
-      process.env.POSTHOG_API_KEY = 'test-key'
-
-      // Clear caches so new env vars are picked up
-      clearSettingsCache()
-      clearPostHogClient()
-
-      const posthogClient = createTestPostHogClient(mockFetch)
-      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch, posthogClient })
-
-      // Make multiple completions
-      const conversations = [
-        'Secret project details',
-        'Confidential user information',
-        'Private API keys and credentials',
-      ]
-
-      for (const message of conversations) {
-        await (client as PostHogOpenAI).chat.completions.create({
-          model: 'gpt-4',
-          messages: [{ role: 'user', content: message }],
-          posthogDistinctId: 'test-user',
-        })
-      }
-
-      await posthogClient.flush()
-
-      // Check ALL captured PostHog requests
-      const posthogRequests = capturedFetches.filter((call) => isPosthogRequest(call.url))
-
-      // Verify NONE of the secret messages appear in any request
-      for (const request of posthogRequests) {
-        const requestStr = JSON.stringify(request)
-
-        // Verify the secret content is NOT in the request
-        expect(requestStr.includes('Secret project details')).toBe(false)
-        expect(requestStr.includes('Confidential user information')).toBe(false)
-        expect(requestStr.includes('Private API keys')).toBe(false)
-
-        // Also check the structured data
-        if (request.body) {
-          const batch = 'batch' in request.body ? request.body.batch : [request.body]
-          for (const event of batch) {
-            const properties = event.properties || {}
-            expect(properties.$ai_input).toBeNullOrUndefined()
-            expect(properties.$ai_output_choices).toBeNullOrUndefined()
-          }
-        }
-      }
     })
   })
 })

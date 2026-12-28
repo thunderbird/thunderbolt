@@ -101,9 +101,6 @@ describe('createParser', () => {
         value: 'test',
       },
     })
-
-    expect(parse({ value: '' })).toBeNull()
-    expect(parse({})).toBeNull()
   })
 
   it('handles schemas with many arguments', () => {
@@ -128,9 +125,6 @@ describe('createParser', () => {
         d: '4',
       },
     })
-
-    // Missing any argument should fail
-    expect(parse({ a: '1', b: '2', c: '3' })).toBeNull()
   })
 
   it('ignores extra attributes not in schema', () => {

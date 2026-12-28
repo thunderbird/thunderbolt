@@ -77,9 +77,12 @@ it('relays opaque bytes and streams responses without forwarding browser or app 
     appType: 'custom',
     logLevel: 'silent',
     plugins: [tinfoilSearchRelayPlugin()],
+    optimizeDeps: { noDiscovery: true, include: [] },
     server: {
       host: '127.0.0.1',
       port: 0,
+      watch: null,
+      hmr: false,
       proxy: {
         '^/_tinfoil/search(?:\\?|$)': { ...tinfoilSearchProxy, target: `http://127.0.0.1:${upstreamAddress.port}` },
       },

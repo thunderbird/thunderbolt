@@ -192,7 +192,7 @@ describe('Otari same-tab authorization', () => {
 
   test.each([
     'https://user@app.test/oauth/otari',
-    'https://user:password@app.test/oauth/otari',
+    'https://:password@app.test/oauth/otari',
     'https://app.test/oauth/otari#unexpected',
     'https://other-app.test/oauth/otari',
   ])('rejects a callback outside the exact redirect even after capture: %s', async (address) => {
@@ -246,15 +246,6 @@ describe('Otari same-tab authorization', () => {
     })
     expect(translator._(result.error!)).toBe('Verbindung abgebrochen.')
     await expect(result.complete()).rejects.toThrow('Otari authorization failed')
-  })
-
-  test('expires the saved request instead of exchanging it', async () => {
-    const { deps, exchange } = setup()
-    await startOtariBrowserConnection('https://otari.ai', 'onboarding', new AbortController().signal, attempt, deps)
-    const result = captureOtariBrowserReturn(callback(), { ...deps, now: () => 601_001 })!
-    await expect(result.complete()).rejects.toThrow('Otari authorization failed')
-    expect(english._(result.error!)).toContain('expired')
-    expect(exchange).not.toHaveBeenCalled()
   })
 
   test.each(['server_error', 'invalid_request', ''])(

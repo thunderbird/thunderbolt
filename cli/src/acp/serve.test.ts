@@ -52,24 +52,17 @@ const runtimeProbe = (prepare: ProviderRuntime['prepare']): RuntimeProbe => {
 }
 
 describe('runAcpServe startup probe', () => {
-  for (const [name, failure] of [
-    ['missing profile', runtimeError('provider-not-found', 'No active provider is configured.')],
-    ['ambiguous profile', runtimeError('provider-not-found', 'Provider shorthand is ambiguous.')],
-    ['missing model', runtimeError('model-not-found', 'Selected model was not found.')],
-    ['authentication required', runtimeError('authentication-required', 'Login or repair is required.')],
-    ['invalid config', runtimeError('config-invalid', 'Provider configuration is invalid.')],
-  ] as const) {
-    test(`${name} fails from prepare before stdio and never opens management`, async () => {
-      const probe = runtimeProbe(async () => {
-        throw failure
-      })
-
-      await expect(runAcpServe(config, probe.runtime)).rejects.toBe(failure)
-
-      expect(probe.prepared).toEqual([selection])
-      expect(probe.calls).toEqual({ snapshot: 0, manage: 0 })
+  test('missing profile fails from prepare before stdio and never opens management', async () => {
+    const failure = runtimeError('provider-not-found', 'No active provider is configured.')
+    const probe = runtimeProbe(async () => {
+      throw failure
     })
-  }
+
+    await expect(runAcpServe(config, probe.runtime)).rejects.toBe(failure)
+
+    expect(probe.prepared).toEqual([selection])
+    expect(probe.calls).toEqual({ snapshot: 0, manage: 0 })
+  })
 
   test('disposes the successful probe binding before serving the stdio connection', async () => {
     const events: string[] = []

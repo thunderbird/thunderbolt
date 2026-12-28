@@ -14,7 +14,7 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { getClock } from '@/testing-library'
 import { mockLocationData } from '@/test-utils/http-client'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { render, waitFor } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
@@ -623,22 +623,6 @@ describe('OnboardingDialog', () => {
       await flush()
       expect(screen.getByText('What should we call you?')).toBeInTheDocument()
     })
-
-    it('can finish onboarding without a model when AI setup is skipped', async () => {
-      useLocalSettingsStore.setState({ cloudUrl: 'https://chosen.example.com/v1', localMode: true })
-      await reconcileDefaults(getDb())
-      await updateSettings(getDb(), { onboarding_current_step: '7' })
-      render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
-      await flush()
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      await flush()
-      const settings = await getSettings(getDb(), {
-        user_has_completed_onboarding: false,
-        onboarding_current_step: '1',
-      })
-      expect(settings.userHasCompletedOnboarding).toBe(true)
-      expect(settings.onboardingCurrentStep).toBe('1')
-    })
   })
   it('completes onboarding in one write and permits retry after that write fails', async () => {
     await reconcileDefaults(getDb())
@@ -797,55 +781,7 @@ describe('OnboardingDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
       await getClock().runAllAsync()
     })
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
-  })
-
-  describe('Component rendering', () => {
-    it('should render without crashing', () => {
-      render(<OnboardingDialog />, {
-        wrapper: createRouterWrapper(),
-      })
-    })
-
-    it('should handle location state changes', () => {
-      const oauthState = {
-        oauth: {
-          code: 'mock_auth_code_12345',
-          state: 'mock_state_67890',
-          error: undefined,
-        },
-      }
-
-      render(<OnboardingDialog />, {
-        wrapper: createRouterWrapper(oauthState),
-      })
-    })
-
-    it('should handle OAuth error state', () => {
-      const oauthErrorState = {
-        oauth: {
-          code: undefined,
-          state: 'mock_state_67890',
-          error: 'access_denied',
-        },
-      }
-
-      render(<OnboardingDialog />, {
-        wrapper: createRouterWrapper(oauthErrorState),
-      })
-    })
-  })
-
-  describe('Integration with database', () => {
-    it('should work with real database operations', async () => {
-      render(<OnboardingDialog />, {
-        wrapper: createRouterWrapper(),
-      })
-
-      await waitFor(() => {
-        expect(true).toBe(true)
-      })
-    })
+    expect(screen.getByRole('switch', { name: 'Saved memories' })).toBeInTheDocument()
   })
 
   /**

@@ -225,19 +225,6 @@ describe('createAuthenticatedClient', () => {
     expect(req.headers.get('Authorization')).toBe('Bearer google-oauth-token')
   })
 
-  it('preserves caller-provided Authorization on POST requests', async () => {
-    const fetch = mockFetch()
-    const client = createAuthenticatedClient('https://api.example.com', () => 'app-token', { fetch })
-
-    await client.post('https://www.googleapis.com/gmail/v1/users/me/messages/send', {
-      json: { raw: 'base64data' },
-      headers: { Authorization: 'Bearer google-oauth-token' },
-    })
-
-    const req = fetch.mock.calls[0][0] as Request
-    expect(req.headers.get('Authorization')).toBe('Bearer google-oauth-token')
-  })
-
   it('still sets app token when no Authorization header is provided', async () => {
     const fetch = mockFetch()
     const client = createAuthenticatedClient('https://api.example.com', () => 'app-token', { fetch })
@@ -589,16 +576,6 @@ describe('app-version-unsupported detection', () => {
     expect(event).toBeTruthy()
     // The body stream belongs to the caller — detection must not consume it.
     expect(body.bodyUsed).toBe(false)
-  })
-
-  it('does not dispatch app_version_unsupported on other backend error statuses', async () => {
-    const fetch = mock<FetchFn>(() => Promise.resolve(new Response(null, { status: 500 })))
-    const client = createAuthenticatedClient('https://api.example.com', () => 'token', { fetch })
-
-    await expect(client.get('https://api.example.com/data')).rejects.toBeInstanceOf(HttpError)
-
-    const event = dispatchSpy.mock.calls.find((call) => (call[0] as CustomEvent).type === appVersionUnsupported)
-    expect(event).toBeUndefined()
   })
 
   it('ignores a 426 from an external URL (only app-backend 426 blocks the app)', async () => {

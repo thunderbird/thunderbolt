@@ -100,11 +100,6 @@ describe('RenameChatDialog', () => {
     expect(screen.getByRole('textbox', { name: 'Chat name' })).toHaveValue('Renamed')
   })
 
-  it('renders with the current title in the input', () => {
-    setup()
-    expect(screen.getByDisplayValue('My Chat')).toBeInTheDocument()
-  })
-
   it('uses "New Chat" when title is null', () => {
     setup(null)
     expect(screen.getByDisplayValue('New Chat')).toBeInTheDocument()

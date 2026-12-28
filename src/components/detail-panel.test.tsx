@@ -127,28 +127,6 @@ describe('DetailPanelSurface', () => {
     expect(scrollArea).not.toContainElement(screen.getByText('MCP server'))
   })
 
-  it('floats the mobile footer over the body behind a gradually faded blur', () => {
-    forceMobileViewport()
-    render(
-      <DetailPanelSurface open onClose={() => {}}>
-        <DetailPanel title="Detail title" onClose={() => {}}>
-          <p>Detail body</p>
-          <FormFooter>
-            <button type="button">Save</button>
-          </FormFooter>
-        </DetailPanel>
-      </DetailPanelSurface>,
-    )
-
-    const scrollArea = screen.getByText('Detail body').parentElement
-    expect(scrollArea?.className).toContain(floatingFormFooterClass)
-    expect(floatingFormFooterClass).toContain('before:backdrop-blur-[4px]')
-    // Masked, so the blur has no hard top edge...
-    expect(floatingFormFooterClass).toContain('mask-image:linear-gradient(to_top')
-    // ...and on a pseudo-element, so the mask can't fade the buttons themselves.
-    expect(floatingFormFooterClass).not.toMatch(/form-footer\]\]:(backdrop-blur|bg-gradient)/)
-  })
-
   it('anchors the mobile footer to the panel edge and scrims through it', () => {
     expect(floatingFormFooterClass).toContain('[bottom:var(--modal-footer-inset)]')
     expect(floatingFormFooterClass).toContain('inset-x-4')

@@ -172,12 +172,12 @@ describe('ensureSelfEnrollment', () => {
       id: 'device-1',
       userId: 'user-1',
       name: 'Synced device',
-      nodeId: null,
+      nodeId: 'node-abc',
     })
     const { client, post } = fakeClient()
 
     await ensureSelfEnrollment(client, async () => 'node-abc')
 
-    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).not.toHaveBeenCalled()
   })
 })

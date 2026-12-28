@@ -20,11 +20,10 @@ import {
   user,
 } from '@/db/schema'
 import { type FreshDatabase, migrationsFolder, migrationsUpTo, upgradeTestDatabases } from '@/test-utils/migrations'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
-import { readFile, rm } from 'fs/promises'
-import { join } from 'path'
+import { rm } from 'fs/promises'
 
 /** The last migration before the org resources tables. */
 const lastOldMigration = '0048_identity-foundation'
@@ -100,50 +99,41 @@ const insertOneOfEach = async (db: typeof DbType) => {
   await db.insert(orgPolicy).values({ orgId, key: 'personal_models_allowed', value: 'false', updatedBy: userId })
 }
 
-it('lists the org resources migration in the journal', async () => {
-  const journal = JSON.parse(await readFile(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')) as {
-    entries: { tag: string }[]
-  }
-  expect(journal.entries.map((entry) => entry.tag)).toContain('0049_org-resources')
-})
-
 describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip, open }) => {
   if (skip) {
-    it.skip('needs TEST_POSTGRES_URL', () => {})
     return
   }
-
-  let database: FreshDatabase
-  let db: typeof DbType
-
-  beforeEach(async () => {
-    database = await open()
-    db = database.db
-  })
-
-  afterEach(async () => {
-    await database?.close()
-  })
 
   it(
     'creates every org table on a clean database',
     async () => {
-      await database.migrate(migrationsFolder)
-      await seedOrgAndUser(db)
-      await insertOneOfEach(db)
+      const database = await open()
+      try {
+        const { db } = database
+        await database.migrate(migrationsFolder)
+        await seedOrgAndUser(db)
+        await insertOneOfEach(db)
 
-      expect(await db.select().from(orgPolicy)).toHaveLength(1)
-      expect(await db.select().from(orgModel)).toHaveLength(2)
-      const [connection] = await db.select().from(orgProviderConnection)
-      expect(connection).toMatchObject({ origin: 'admin', enabled: true, config: {}, deletedAt: null })
+        expect(await db.select().from(orgPolicy)).toHaveLength(1)
+        expect(await db.select().from(orgModel)).toHaveLength(2)
+        const [connection] = await db.select().from(orgProviderConnection)
+        expect(connection).toMatchObject({ origin: 'admin', enabled: true, config: {}, deletedAt: null })
+      } finally {
+        await database.close()
+      }
     },
     migrationTimeoutMs,
   )
 
   describe('on a database migrated by the previous release', () => {
+    let database: FreshDatabase
+    let db: typeof DbType
     let oldMigrations: string
 
-    beforeEach(async () => {
+    // One upgrade for the whole suite: each takes seconds, and no test changes the rows it seeds.
+    beforeAll(async () => {
+      database = await open()
+      db = database.db
       oldMigrations = await migrationsUpTo(lastOldMigration)
       await database.migrate(oldMigrations)
       await seedOrgAndUser(db)
@@ -161,6 +151,13 @@ describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip,
     }, migrationTimeoutMs)
 
     afterEach(async () => {
+      for (const table of [orgAgent, orgModel, orgSkill, orgProviderConnection, identityConnection]) {
+        await db.delete(table)
+      }
+    })
+
+    afterAll(async () => {
+      await database?.close()
       await rm(oldMigrations, { recursive: true, force: true })
     })
 

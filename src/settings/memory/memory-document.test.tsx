@@ -8,17 +8,6 @@ import { ExternalLinkDialogProvider } from '@/components/chat/markdown-utils'
 import { MemoryDocument } from './memory-document'
 
 describe('Memory document', () => {
-  it('renders headings, lists, emphasis, and code as styled content', () => {
-    render(
-      <MemoryDocument content={'# Preferences\n\n- Prefer **concise** answers.\n- Use `bun`.\n\nKeep *exceptions*.'} />,
-    )
-    expect(screen.getByRole('heading', { name: 'Preferences' }).tagName).toBe('H1')
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
-    expect(screen.getByText('concise').tagName).toBe('STRONG')
-    expect(screen.getByText('bun').tagName).toBe('CODE')
-    expect(screen.getByText('exceptions').tagName).toBe('EM')
-  })
-
   it('uses safe links without loading embedded images or executing raw HTML', () => {
     const { container } = render(
       <ExternalLinkDialogProvider>

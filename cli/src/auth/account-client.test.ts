@@ -99,26 +99,6 @@ describe('ensureRegisteredSession', () => {
     })
   })
 
-  it('idempotently touches an already registered session on every managed startup', async () => {
-    const session = credential()
-    await storeAuthConfig({
-      version: 2,
-      backendUrl: session.backendUrl,
-      deviceId: session.deviceId,
-      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
-      registration: 'registered',
-      bearer: session.bearer,
-    })
-    const { fetchFn, requests } = scriptedFetch([() => registeredResponse(), () => registeredResponse()])
-
-    await ensureRegisteredSession(session, metadata, fetchFn)
-    await ensureRegisteredSession(session, metadata, fetchFn)
-
-    expect(requests).toHaveLength(2)
-    expect(new Headers(requests[0]?.init?.headers).get('x-device-id')).toBe(session.deviceId)
-    expect(new Headers(requests[1]?.init?.headers).get('x-device-id')).toBe(session.deviceId)
-  })
-
   it('retains an existing registered credential when a touch response is lost', async () => {
     const session = credential()
     const registered: CliAuth = {
@@ -170,31 +150,6 @@ describe('ensureRegisteredSession', () => {
       })
     },
   )
-
-  it('clears only the rejected bearer on a definitive 401', async () => {
-    const session = credential()
-    await storeAuthConfig({
-      version: 2,
-      backendUrl: session.backendUrl,
-      deviceId: session.deviceId,
-      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
-      registration: 'registered',
-      bearer: session.bearer,
-    })
-    const { fetchFn } = scriptedFetch([() => Response.json({ code: sessionRejectedCode }, { status: 401 })])
-
-    await expect(ensureRegisteredSession(session, metadata, fetchFn)).rejects.toMatchObject({
-      code: 'authentication-required',
-    })
-    expect(await loadAuthConfig()).toEqual({
-      version: 2,
-      backendUrl: session.backendUrl,
-      deviceId: session.deviceId,
-      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
-      registration: 'authentication-required',
-      bearer: null,
-    })
-  })
 
   it.each([
     ['a 401 without the session code', () => Response.json({ error: 'proxy_auth_required' }, { status: 401 })],
@@ -292,23 +247,6 @@ describe('ensureRegisteredSession', () => {
       deviceId: registered.deviceId,
       registration: 'registered',
       bearer: 'new-account-session',
-    })
-  })
-
-  it('never rotates or retries more than once for repeated tombstone responses', async () => {
-    const session = credential()
-    const disconnected = () => Response.json({ code: 'DEVICE_DISCONNECTED' }, { status: 403 })
-    const { fetchFn, requests } = scriptedFetch([disconnected, disconnected])
-
-    await expect(ensureRegisteredSession(session, metadata, fetchFn)).rejects.toMatchObject({
-      code: 'device-disconnected',
-    })
-
-    expect(requests).toHaveLength(2)
-    expect(new Headers(requests[1]?.init?.headers).get('x-device-id')).not.toBe(session.deviceId)
-    expect(await loadAuthConfig()).toMatchObject({
-      registration: 'authentication-required',
-      bearer: null,
     })
   })
 

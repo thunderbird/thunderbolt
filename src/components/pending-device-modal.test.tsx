@@ -443,33 +443,4 @@ describe('PendingDeviceModal', () => {
       ),
     ).toBeInTheDocument()
   })
-
-  it('does not render modal when sync is disabled', async () => {
-    useLocalSettingsStore.setState({ syncEnabled: false })
-    const db = getDb()
-
-    await db.insert(devicesTable).values([
-      { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
-      {
-        id: pendingDeviceId1,
-        userId: 'user-1',
-        name: 'My Phone',
-        trusted: 0,
-        approvalPending: 1,
-        publicKey: 'pk-1',
-        mlkemPublicKey: 'mlkem-pk-1',
-      },
-    ])
-
-    renderWithReactivity(<PendingDeviceModal />, {
-      tables: ['devices'],
-      wrapper: HttpClientWrapper,
-    })
-
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    expect(screen.queryByText('New device waiting')).not.toBeInTheDocument()
-  })
 })

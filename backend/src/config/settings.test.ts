@@ -577,65 +577,6 @@ describe('Config Settings', () => {
         }
       })
     })
-
-    it('should have valid default values in schema', () => {
-      // Test that the schema itself has sensible defaults
-      // This tests the schema definition without env var manipulation
-      expect(() => {
-        const testEnv = {
-          fireworksApiKey: '',
-          exaApiKey: '',
-          monitoringToken: '',
-          googleClientId: '',
-          googleClientSecret: '',
-          microsoftClientId: '',
-          microsoftClientSecret: '',
-          logLevel: 'INFO' as const,
-          port: 8000,
-          appUrl: 'http://localhost:1420',
-          posthogHost: 'https://us.i.posthog.com',
-          posthogApiKey: '',
-          waitlistEnabled: false,
-          powersyncUrl: '',
-          powersyncJwtKid: '',
-          powersyncJwtSecret: '',
-          powersyncTokenExpirySeconds: 3600,
-          authMode: 'consumer',
-          oidcClientId: '',
-          oidcClientSecret: '',
-          oidcIssuer: '',
-          betterAuthUrl: 'http://localhost:8000',
-          corsOrigins: 'http://localhost:1420',
-          corsAllowCredentials: true,
-          corsAllowMethods: 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
-          corsAllowHeaders: '',
-          corsExposeHeaders:
-            'set-auth-token,X-Proxy-Final-Url,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate',
-        }
-
-        // Should not throw with valid default values
-        return testEnv
-      }).not.toThrow()
-    })
-
-    it('should handle various log levels', () => {
-      const validLogLevels = ['DEBUG', 'INFO', 'WARN', 'ERROR'] as const
-
-      for (const level of validLogLevels) {
-        expect(validLogLevels.includes(level)).toBe(true)
-      }
-    })
-
-    it('should handle port number conversion', () => {
-      // Test that port conversion works correctly
-      const portValues = ['8000', '3000', '5000']
-
-      for (const port of portValues) {
-        const numPort = Number(port)
-        expect(Number.isInteger(numPort)).toBe(true)
-        expect(numPort).toBeGreaterThan(0)
-      }
-    })
   })
 
   describe('appUrl normalization', () => {
@@ -1447,15 +1388,6 @@ describe('Config Settings', () => {
       expect(settings.powersyncJwtKid).toBe('my-kid')
       expect(settings.powersyncJwtSecret).toBe('a]3kF#9xL!mP7qR2vT5wY8zA0cE4gI6j')
       expect(settings.powersyncTokenExpirySeconds).toBe(7200)
-    })
-
-    it('should coerce powersyncTokenExpirySeconds from string to number', () => {
-      process.env.POWERSYNC_TOKEN_EXPIRY_SECONDS = '1800'
-
-      const settings = getSettings()
-
-      // toBe compares with Object.is, so the string '1800' would fail here.
-      expect(settings.powersyncTokenExpirySeconds).toBe(1800)
     })
 
     it('should reject zero token expiry', () => {

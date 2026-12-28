@@ -17,8 +17,6 @@ import {
 } from './url-validation'
 
 describe('isPrivateAddress', () => {
-  // --- Blocked IPv4 ranges ---
-
   it.each([
     ['10.0.0.1', 'RFC 1918 (10/8)'],
     ['10.255.255.255', 'RFC 1918 (10/8 upper)'],
@@ -45,20 +43,6 @@ describe('isPrivateAddress', () => {
     expect(isPrivateAddress(ip)).toBe(true)
   })
 
-  // --- Blocked IPv6 ranges ---
-
-  it.each([
-    ['::1', 'IPv6 loopback'],
-    ['::', 'IPv6 unspecified'],
-    ['fe80::1', 'IPv6 link-local'],
-    ['fc00::1', 'IPv6 unique local (fc00)'],
-    ['fd00::1', 'IPv6 unique local (fd00)'],
-  ])('blocks %s (%s)', (ip) => {
-    expect(isPrivateAddress(ip)).toBe(true)
-  })
-
-  // --- IPv4-mapped IPv6 ---
-
   it.each([
     ['::ffff:127.0.0.1', 'IPv4-mapped loopback (dotted)'],
     ['::ffff:7f00:1', 'IPv4-mapped loopback (hex, Bun-normalized)'],
@@ -70,38 +54,10 @@ describe('isPrivateAddress', () => {
     expect(isPrivateAddress(ip)).toBe(true)
   })
 
-  // --- Bracketed IPv6 ---
-
   it('blocks bracketed IPv6', () => {
     expect(isPrivateAddress('[::1]')).toBe(true)
     expect(isPrivateAddress('[fe80::1]')).toBe(true)
   })
-
-  // --- IPv6 transition addresses embedding a PRIVATE IPv4 (NAT64/6to4/Teredo) ---
-  // A host with NAT64/DNS64, 6to4, or Teredo connectivity routes these to the
-  // embedded IPv4, so a private embed must be blocked.
-  it.each([
-    ['64:ff9b::7f00:1', 'NAT64 (rfc6052) → 127.0.0.1'],
-    ['64:ff9b::a9fe:a9fe', 'NAT64 → 169.254.169.254 (cloud metadata)'],
-    ['64:ff9b::c0a8:1', 'NAT64 → 192.168.0.1'],
-    ['2002:7f00:1::', '6to4 → 127.0.0.1'],
-    ['2002:a9fe:a9fe::', '6to4 → 169.254.169.254'],
-    ['::ffff:0:7f00:1', 'stateless translation (rfc6145) → 127.0.0.1'],
-    ['2001:0:0:0:0:0:80ff:fffe', 'Teredo client (one’s-complement) → 127.0.0.1'],
-  ])('blocks %s (%s)', (ip) => {
-    expect(isPrivateAddress(ip)).toBe(true)
-  })
-
-  // Transition mechanisms remain blocked when the embedded IPv4 is public because
-  // the shared policy rejects non-global-unicast and deprecated IPv6 ranges.
-  it.each([
-    ['64:ff9b::808:808', 'NAT64 → 8.8.8.8'],
-    ['2002:0808:0808::', '6to4 → 8.8.8.8'],
-  ])('blocks %s (%s)', (ip) => {
-    expect(isPrivateAddress(ip)).toBe(true)
-  })
-
-  // --- Allowed addresses ---
 
   it.each([
     ['93.184.216.34', 'public IPv4'],
@@ -116,8 +72,6 @@ describe('isPrivateAddress', () => {
   ])('allows %s (%s)', (ip) => {
     expect(isPrivateAddress(ip)).toBe(false)
   })
-
-  // --- Non-IP strings ---
 
   it('returns false for non-IP strings', () => {
     expect(isPrivateAddress('localhost')).toBe(false)

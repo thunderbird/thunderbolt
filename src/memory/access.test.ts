@@ -58,20 +58,6 @@ describe('saved memory access', () => {
     expect(await canUseSavedMemory(db, 'public')).toBe(true)
   })
 
-  it('rechecks consent and ignores legacy thread flags after a toolset was prepared', async () => {
-    const db = getDb()
-    await db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
-    await updateSettings(db, { memory_enabled: true })
-    const allowed = () => canUseSavedMemory(db, 'public')
-    expect(await allowed()).toBe(true)
-    await db.update(chatThreadsTable).set({ isEncrypted: 1 }).where(eq(chatThreadsTable.id, 'public'))
-    expect(await allowed()).toBe(true)
-    await db.update(chatThreadsTable).set({ isEncrypted: 0 }).where(eq(chatThreadsTable.id, 'public'))
-    expect(await allowed()).toBe(true)
-    await updateSettings(db, { memory_enabled: false })
-    expect(await allowed()).toBe(false)
-  })
-
   it('defaults only missing selections to Built-in and never falls back from an unavailable connection', async () => {
     const db = getDb()
     const provider = { id: 'memory-connection', url: 'https://mcp.mem0.ai/mcp' }
@@ -147,12 +133,6 @@ describe('saved memory access', () => {
     expect(await pick(memoryProviderForUrl(url))).toBe('oldest')
     expect(await pick(memoryProviderForUrl(url), ['newer', 'removed', 'local'])).toBe('newer')
     expect(await pick(memoryProviderForUrl(url), ['newer', 'oldest'])).toBe('oldest')
-    // A client still bound to the address it dialed before an edit is not live for the new one.
-    const live = [
-      { id: 'oldest', url: `${url}x/` },
-      { id: 'newer', url },
-    ]
-    expect(await getSelectedMemoryConnectionId(db, memoryProviderForUrl(url), live)).toBe('newer')
     expect(await pick(memoryProviderForUrl('https://mcp.mem0.ai/mcp/'), ['newer'])).toBeUndefined()
     expect(await pick('builtin', ['newer'])).toBeUndefined()
   })

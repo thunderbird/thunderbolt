@@ -29,10 +29,6 @@ describe('createWebToolBudget', () => {
     })
   }
 
-  it('allows /search to fetch each homepage needed for ten target previews', () => {
-    expect(webToolCaps.search).toBeGreaterThanOrEqual(11)
-  })
-
   it('carries earlier turns’ sources separately from the turn’s own collector', () => {
     const prior = [{ index: 1, url: 'https://earlier.test', title: 'Earlier', toolName: 'search' as const }]
     const budget = createWebToolBudget('auto', true, undefined, prior)

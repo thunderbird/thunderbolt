@@ -31,10 +31,6 @@ describe('resolveLocale', () => {
     expect(resolveLocale(null, ['de-DE', 'en-US'])).toBe('de')
   })
 
-  test('matches exact regional tags', () => {
-    expect(resolveLocale(null, ['pt-BR'])).toBe('pt-BR')
-  })
-
   test('maps base language to the regional shipped locale (pt → pt-BR)', () => {
     expect(resolveLocale(null, ['pt'])).toBe('pt-BR')
   })

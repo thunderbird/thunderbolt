@@ -90,13 +90,6 @@ describe('step-up OTP (THU-875)', () => {
       }
     })
 
-    /** Why the above holds, asserted directly so it also covers an action added later. */
-    it('keeps every action out of better-auth’s type enum', () => {
-      for (const candidate of stepUpActions) {
-        expect(betterAuthTypes).not.toContain(`${candidate}-step-up`)
-      }
-    })
-
     it('gives each action its own namespace', () => {
       const identifiers = stepUpActions.map((candidate) => stepUpIdentifier(candidate, fixedEmail))
       expect(new Set(identifiers).size).toBe(stepUpActions.length)

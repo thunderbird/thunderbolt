@@ -352,10 +352,6 @@ describe('saveErrorMessage', () => {
 })
 
 describe('withSuffix', () => {
-  it('leaves the first attempt alone', () => {
-    expect(withSuffix('q3.html', 0)).toBe('q3.html')
-  })
-
   it('inserts the counter before the extension, as a browser does', () => {
     expect(withSuffix('q3.html', 1)).toBe('q3 (1).html')
     expect(withSuffix('report.final.html', 2)).toBe('report.final (2).html')

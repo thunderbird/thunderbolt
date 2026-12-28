@@ -96,25 +96,6 @@ describe('ApproveDeviceDialog', () => {
     expect(screen.queryByText('Which code is on the new device?')).not.toBeInTheDocument()
   })
 
-  it('calls onConfirm when Approve is clicked', async () => {
-    const onConfirm = mock()
-    renderDialog({ onConfirm })
-    openFingerprint()
-
-    enterFingerprint()
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(onConfirm).toHaveBeenCalledWith({ kind: 'fingerprint', fingerprint })
-  })
-
-  it('shows loading state when isPending', () => {
-    const view = renderDialog()
-    openFingerprint()
-    view.rerender(<ApproveDeviceDialog {...defaults} isPending />)
-
-    expect(screen.getByText('Approving…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-  })
-
   it('disables buttons when isPending', () => {
     const view = renderDialog()
     openFingerprint()

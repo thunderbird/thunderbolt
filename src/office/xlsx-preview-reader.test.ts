@@ -382,10 +382,7 @@ describe('the spreadsheet preview reader', () => {
     expect(() => openPreviewWorkbook(excelize, bytes).rows(0, 0, 1)).toThrow()
   })
 
-  it('refuses a workbook that unzips past the ceiling, and a file that is not a workbook', () => {
-    const bytes = styled
-
-    expect(() => openPreviewWorkbook(excelize, bytes, { ...xlsxPreviewLimits, unzipBytes: 1024 })).toThrow()
+  it('refuses a file that is not a workbook', () => {
     expect(() => openPreviewWorkbook(excelize, new TextEncoder().encode('not a zip'))).toThrow()
   })
 

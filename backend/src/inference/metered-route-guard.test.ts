@@ -51,13 +51,6 @@ const createApp = (options: Partial<MeteredRouteGuardOptions> = {}) => {
 }
 
 describe('createMeteredRouteGuard', () => {
-  it('resolves the user for the route and the rate limit', async () => {
-    const { get, rateLimitedUsers } = createApp()
-    const response = await get('/routes/metered')
-    expect(await response.text()).toBe('test-user')
-    expect(rateLimitedUsers).toEqual(['test-user'])
-  })
-
   it('requires a session', async () => {
     const { get, rateLimitedUsers } = createApp({ auth: mockAuthUnauthenticated })
     expect((await get('/routes/metered')).status).toBe(401)

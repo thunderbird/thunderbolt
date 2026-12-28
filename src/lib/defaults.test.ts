@@ -46,13 +46,6 @@ describe('defaults', () => {
 })
 
 describe('defaults-hash', () => {
-  test('hashModel produces consistent hashes', () => {
-    const model = defaultModels[0]
-    const hash1 = hashModel(model)
-    const hash2 = hashModel(model)
-    expect(hash1).toBe(hash2)
-  })
-
   test('hashModel detects changes in any field', () => {
     const model = defaultModels[0]
     const originalHash = hashModel(model)
@@ -91,13 +84,6 @@ describe('defaults-hash', () => {
       userId: model.userId,
     }
     expect(hashModel(model)).toBe(hashModel(reorderedModel))
-  })
-
-  test('hashPrompt produces consistent hashes', () => {
-    const prompt = defaultAutomations[0]
-    const hash1 = hashPrompt(prompt)
-    const hash2 = hashPrompt(prompt)
-    expect(hash1).toBe(hash2)
   })
 
   test('hashPrompt detects changes in any field', () => {
@@ -156,13 +142,6 @@ describe('defaults-hash', () => {
     const restored = { ...modified, name: model.name }
     const restoredHash = hashModel(restored)
     expect(restoredHash).toBe(originalHash)
-  })
-
-  test('hashSetting produces consistent hashes', () => {
-    const setting = defaultSettings[0]
-    const hash1 = hashSetting(setting)
-    const hash2 = hashSetting(setting)
-    expect(hash1).toBe(hash2)
   })
 
   test('hashSetting detects changes in value', () => {

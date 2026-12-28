@@ -135,9 +135,10 @@ describe('unzipWithinLimits', () => {
   })
 
   it('refuses parts that really unpack past the byte limit together', () => {
-    const zip = zipSync({ 'a.bin': spaces(), 'b.bin': spaces() })
+    const part = new Uint8Array(768 * 1024).fill(32)
+    const zip = zipSync({ 'a.bin': part, 'b.bin': part })
 
-    expect(() => unzipWithinLimits(zip, limits)).toThrow(new ZipLimitError('bytes'))
+    expect(() => unzipWithinLimits(zip, { ...limits, bytes: mib })).toThrow(new ZipLimitError('bytes'))
   })
 
   it('counts stored parts that share one payload at their packed size', () => {

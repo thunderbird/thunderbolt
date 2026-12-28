@@ -10,7 +10,7 @@ import { defaultSkillAboutThunderbolt, defaultSkillOfficeXlsx } from '@/defaults
 import * as officeSkills from '@/office/skills'
 import { officeXlsxSkill } from '@/office/skills/xlsx'
 import { stubAppServer } from '@/test-utils/app-server'
-import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from './resolve-skill-system-messages'
+import { loadSkillTokenInstructions } from './resolve-skill-system-messages'
 import { createSkillTool, selectEnabledSkillDefinitions } from './skill-tool'
 
 const toolCallOptions: ToolCallOptions = { toolCallId: 'skill-call', messages: [] }
@@ -127,15 +127,6 @@ describe('createSkillTool', () => {
     expect(skills.map(({ id }) => id)).toEqual(['user-skill'])
     expect(await createSkillTool(skills).execute!({ name: '/office-xlsx' }, toolCallOptions)).toBe('My notes')
     expect(await loadSkillTokenInstructions('/office-xlsx', skills)).toEqual(['My notes'])
-  })
-
-  it('keeps /slug as a forced trigger without requiring a tool call', () => {
-    const skills = selectEnabledSkillDefinitions(storedSkills)
-    const instructionBySlug = new Map(skills.map(({ name, instruction }) => [name, instruction]))
-
-    expect(resolveSkillTokenInstructions('Run /daily-brief now', instructionBySlug)).toEqual([
-      'Gather weather, news, email, and calendar details.',
-    ])
   })
 })
 

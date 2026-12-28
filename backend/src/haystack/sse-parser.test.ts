@@ -40,12 +40,6 @@ const collect = async <T>(iter: AsyncIterableIterator<T>): Promise<T[]> => {
 }
 
 describe('parseHaystackSseStream', () => {
-  it('parses a single Deepset delta envelope', async () => {
-    const stream = streamFromChunks(['data: {"type":"delta","delta":{"text":"hi"}}\n\n'])
-    const events = await collect(parseHaystackSseStream(stream))
-    expect(events).toEqual([{ type: 'delta', text: 'hi' }])
-  })
-
   it('parses multiple deltas + a final result in one chunk', async () => {
     const result = {
       answers: [

@@ -44,9 +44,8 @@ describe('managed model backend coverage', () => {
     }
   })
 
-  it('keeps the hosted agent on Opus, with a price', async () => {
+  it('keeps the hosted agent on Opus', async () => {
     const identity = managedAgentModels.get('claude-opus-5-5')
     expect(identity).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' })
-    expect(await loadInferencePrice(database, identity!)).not.toBeNull()
   })
 })

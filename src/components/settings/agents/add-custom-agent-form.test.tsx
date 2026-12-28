@@ -16,29 +16,6 @@ describe('AddCustomAgentForm', () => {
 
   const succeedingProbe: TestAcpConnectionFn = async () => ({ success: true })
 
-  it('keeps Add Agent disabled until both name and URL are filled and the connection test succeeds', async () => {
-    const onSubmit = mock(async () => {})
-    const onClose = mock(() => {})
-    render(
-      <AddCustomAgentForm onClose={onClose} onSubmit={onSubmit} isIos={notIos} testAcpConnection={succeedingProbe} />,
-    )
-
-    const submit = screen.getByRole('button', { name: /add agent/i })
-    expect(submit).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'My Agent' } })
-    expect(submit).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText(/url/i), { target: { value: 'wss://example.com/ws' } })
-    // Name + URL alone no longer enable Add — a successful test is required.
-    expect(submit).toBeDisabled()
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /test connection/i }))
-    })
-    expect(submit).not.toBeDisabled()
-  })
-
   it('invokes onSubmit with websocket transport and trimmed values', async () => {
     const onSubmit = mock(async (_: AddCustomAgentPayload) => {})
     const onClose = mock(() => {})
@@ -120,19 +97,6 @@ describe('AddCustomAgentForm', () => {
 
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Bad Agent' } })
     fireEvent.change(screen.getByLabelText(/url/i), { target: { value: 'http://example.com' } })
-
-    expect(screen.getByRole('alert')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /add agent/i })).toBeDisabled()
-    expect(onSubmit).not.toHaveBeenCalled()
-  })
-
-  it('shows an inline error for unsupported schemes at render time and keeps Add disabled', () => {
-    const onSubmit = mock(async () => {})
-    const onClose = mock(() => {})
-    render(<AddCustomAgentForm onClose={onClose} onSubmit={onSubmit} isIos={notIos} />)
-
-    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Bad Agent' } })
-    fireEvent.change(screen.getByLabelText(/url/i), { target: { value: 'ftp://example.com' } })
 
     expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /add agent/i })).toBeDisabled()

@@ -94,14 +94,6 @@ describe('SourceList', () => {
       const separators = container.querySelectorAll('[data-slot="separator-root"]')
       expect(separators).toHaveLength(2)
     })
-
-    it('should not render separator after last item', () => {
-      const { container } = renderWithProvider(<SourceList sources={[mockSources[0]]} />)
-
-      // Single item should have no separators
-      const separators = container.querySelectorAll('[data-slot="separator-root"]')
-      expect(separators).toHaveLength(0)
-    })
   })
 
   describe('ordering', () => {
@@ -159,16 +151,6 @@ describe('SourceList', () => {
       const list = screen.getByRole('list')
       expect(list).toBeInTheDocument()
     })
-
-    it('should have proper ARIA structure', () => {
-      renderWithProvider(<SourceList sources={mockSources} />)
-
-      const list = screen.getByRole('list')
-      const listItems = screen.getAllByRole('listitem')
-
-      expect(list).toBeInTheDocument()
-      expect(listItems).toHaveLength(3)
-    })
   })
 
   describe('styling', () => {
@@ -177,51 +159,6 @@ describe('SourceList', () => {
 
       const list = screen.getByRole('list')
       expect(list).toHaveClass('custom-class')
-    })
-
-    it('should have container styling', () => {
-      renderWithProvider(<SourceList sources={mockSources} />)
-
-      const list = screen.getByRole('list')
-      expect(list).toHaveClass('overflow-hidden')
-    })
-  })
-
-  describe('edge cases', () => {
-    it('should handle sources with missing metadata', () => {
-      const sourcesWithMissing: CitationSource[] = [
-        {
-          id: '1',
-          title: '',
-          url: 'https://example.com/first',
-        },
-      ]
-
-      renderWithProvider(<SourceList sources={sourcesWithMissing} />)
-
-      // URL should be displayed as title
-      expect(screen.getByText('https://example.com/first')).toBeInTheDocument()
-      // Unknown site name should be shown
-      expect(screen.getByText('Unknown')).toBeInTheDocument()
-    })
-
-    it('should handle many sources without performance issues', () => {
-      const manySources = Array.from({ length: 20 }, (_, i) => ({
-        id: String(i),
-        title: `Article ${i}`,
-        url: `https://example.com/${i}`,
-        siteName: `Site ${i}`,
-      }))
-
-      renderWithProvider(<SourceList sources={manySources} />)
-
-      const listItems = screen.getAllByRole('listitem')
-      expect(listItems).toHaveLength(20)
-
-      // Should have 19 separators for 20 items
-      const { container } = renderWithProvider(<SourceList sources={manySources} />)
-      const separators = container.querySelectorAll('[data-slot="separator-root"]')
-      expect(separators).toHaveLength(19)
     })
   })
 })

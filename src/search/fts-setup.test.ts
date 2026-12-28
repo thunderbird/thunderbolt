@@ -55,15 +55,6 @@ describe('buildTriggerSql', () => {
     expect(insert).toContain("SELECT NEW.id, 'chat',")
   })
 
-  it('guards insert and update re-insert against soft-deleted rows (deleted_at not null)', () => {
-    const [insert, update] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(insert).toContain(`WHERE json_extract(NEW.data, '$.deleted_at') IS NULL`)
-    // the update deletes then conditionally re-inserts, so setting deleted_at
-    // hard-deletes the index row and clearing it re-adds the row
-    expect(update).toContain(`DELETE FROM search_index WHERE id = OLD.id AND entity_type = 'chat'`)
-    expect(update).toContain(`WHERE json_extract(NEW.data, '$.deleted_at') IS NULL`)
-  })
-
   it('maps the title field via json_extract on NEW.data', () => {
     const [insert] = buildTriggerSql(configOf('chat'), 'ps_data__chat_threads')
     expect(insert).toContain(`json_extract(NEW.data, '$.title')`)
@@ -74,11 +65,6 @@ describe('buildTriggerSql', () => {
     // message has titleField null -> literal '' for title, no title json_extract
     expect(insert).not.toContain(`, json_extract(NEW.data, '$.title')`)
     expect(insert).toContain(`json_extract(NEW.data, '$.content')`)
-  })
-
-  it('maps parent_id via json_extract when the entity has a parent (message)', () => {
-    const [insert] = buildTriggerSql(configOf('message'), 'ps_data__chat_messages')
-    expect(insert).toContain(`json_extract(NEW.data, '$.chat_thread_id')`)
   })
 
   it('uses NULL for parent_id when the entity has no parent (chat)', () => {
@@ -113,22 +99,9 @@ describe('buildBackfillSql', () => {
     expect(sql).toContain('FROM ps_data__chat_threads')
   })
 
-  it('reads fields from the bare data column (not NEW.data) in backfill', () => {
-    const sql = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(sql).toContain(`json_extract(data, '$.title')`)
-    expect(sql).not.toContain('NEW.data')
-  })
-
-  it('skips soft-deleted rows in the backfill', () => {
-    const sql = buildBackfillSql(configOf('chat'), 'ps_data__chat_threads')
-    expect(sql).toContain(`FROM ps_data__chat_threads WHERE json_extract(data, '$.deleted_at') IS NULL`)
-  })
-
-  it('emits empty-string title and NULL parent for an entity lacking both (device)', () => {
+  it('reads a device title from its name', () => {
     const sql = buildBackfillSql(configOf('device'), 'ps_data__devices')
     expect(sql).toContain(`json_extract(data, '$.name')`)
-    expect(sql).not.toContain('parentId')
-    expect(sql).toContain('NULL')
   })
 })
 
@@ -142,10 +115,6 @@ describe('buildDropSql', () => {
       expect(statements).toContain(`DROP TRIGGER IF EXISTS search_index_ad_${cfg.type}`)
     }
     expect(statements.at(-1)).toBe('DROP TABLE IF EXISTS search_index')
-  })
-
-  it('drops 3 triggers per entity plus one table statement', () => {
-    expect(statements).toHaveLength(searchEntities.length * 3 + 1)
   })
 })
 

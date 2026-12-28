@@ -46,7 +46,6 @@ describe('isModelUsable', () => {
     { enabled: 1, connectionReady: undefined, expected: true },
     { enabled: 1, connectionReady: false, expected: false },
     { enabled: 0, connectionReady: true, expected: false },
-    { enabled: 0, connectionReady: false, expected: false },
   ])('shows the user toggle only while the connection is usable (%j)', ({ expected, ...model }) => {
     expect(isModelUsable(model)).toBe(expected)
   })

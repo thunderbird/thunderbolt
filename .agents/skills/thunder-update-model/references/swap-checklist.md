@@ -227,8 +227,7 @@ Report `experimental` from the provider catalog. Done when `bun run test:agent-c
     `bun test src/ai/eval --timeout 5000` passes and the post-eval test passes in `bun run test`.
 20. universal. e2e literals: `e2e/native-smoke/ios.yaml` (`DEFAULT_MODEL` in the `env` block feeds
     `visible` and `tapOn`; the Opus name sits in `tapOn` and `assertVisible`), `e2e/native-smoke/linux.ts`
-    (button text), `e2e/fake-provider.ts` and
-    `e2e/consumer-fake-provider.spec.ts` (the direct model's `internalName`). Specs that
+    (button text) and `e2e/fake-provider.ts` (the direct model's `internalName`). Specs that
     import the export constant follow the rename through `bun run type-check` (`tsconfig.e2e.json`).
     Done when type-check passes and no e2e file names the leaving model's display or internal name.
     The weekly QA agent (`.github/qa/`, run by `qa-weekly.yml`) pins the catalog in prose:

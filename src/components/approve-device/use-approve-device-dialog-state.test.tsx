@@ -186,10 +186,15 @@ describe('useApproveDeviceDialogState', () => {
   it('rejects a reveal the server held past the deadline', async () => {
     const rendered = renderDialogState()
     await settle()
+    for (let elapsed = 0; elapsed < 57_000; elapsed += 1500) {
+      await tick()
+    }
+    // The server answers before the request times out but after the reveal deadline, so only the deadline check that runs
+    // after the response can reject the reveal.
     rendered.relay.row = { ...rendered.relay.row!, reveal }
-    rendered.relay.getDelayMs = 70_000
+    rendered.relay.getDelayMs = 5_000
     await tick()
-    await tick(70_000)
+    await tick(5_000)
     expect(rendered.hook.result.current.state.step).toBe('unavailable')
   })
 

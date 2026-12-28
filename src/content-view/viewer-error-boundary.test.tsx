@@ -138,18 +138,5 @@ describe('LocalViewerLoadFailure', () => {
       expect(screen.queryByText("The preview couldn't load")).toBeNull()
       expect(load).toHaveBeenCalledTimes(2)
     })
-
-    it('shows the viewer when the file is opened again', async () => {
-      const { Panel } = panelWithBrokenFirstLoad()
-      render(<Panel />)
-      await flush()
-      expect(screen.getByText("The preview couldn't load")).toBeInTheDocument()
-      cleanup()
-
-      render(<Panel />)
-      await flush()
-
-      expect(screen.getByText('viewer file-a')).toBeInTheDocument()
-    })
   })
 })

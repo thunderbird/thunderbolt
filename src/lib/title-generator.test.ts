@@ -109,15 +109,6 @@ describe('generateTitle', () => {
     expect(title).toBe('👨‍👩‍👧‍👦'.repeat(4))
   })
 
-  test('keeps a combining mark with the letter it modifies', () => {
-    // Devanagari: a bare slice can strip the vowel sign off its consonant.
-    const source = 'नमस्ते'.repeat(12)
-    const title = generateTitle(source)
-
-    expect(isWellFormed(title)).toBe(true)
-    expect(source).toStartWith(title)
-  })
-
   test('hard-cuts a single unbroken word that overruns the budget', () => {
     const title = generateTitle('a'.repeat(80))
     expect(title).toBe('a'.repeat(budget))

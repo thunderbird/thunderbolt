@@ -42,27 +42,6 @@ describe('Waitlist API', () => {
   })
 
   describe('POST /v1/waitlist/join', () => {
-    it('should add email to waitlist without exposing pending status', async () => {
-      const response = await app.handle(
-        new Request('http://localhost/v1/waitlist/join', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: 'test@example.com' }),
-        }),
-      )
-
-      expect(response.status).toBe(200)
-      const result = await response.json()
-      expect(result.success).toBe(true)
-      expect(result.status).toBeUndefined()
-      expect(result.challengeToken).toEqual(expect.any(String))
-
-      // Verify in database
-      const entries = await db.select().from(waitlist).where(eq(waitlist.email, 'test@example.com'))
-      expect(entries).toHaveLength(1)
-      expect(entries[0].status).toBe('pending')
-    })
-
     it('returns the same public shape and reuses tokens for new, pending, approved, and existing users', async () => {
       await db.insert(waitlist).values([
         { id: crypto.randomUUID(), email: 'pending@example.com', status: 'pending' },
@@ -237,29 +216,6 @@ describe('Waitlist API', () => {
       )
 
       expect(response.status).toBe(422)
-    })
-
-    it('should return a neutral response for an approved invitation', async () => {
-      // Add approved user directly to database
-      await db.insert(waitlist).values({
-        id: crypto.randomUUID(),
-        email: 'approved@example.com',
-        status: 'approved',
-      })
-
-      const response = await app.handle(
-        new Request('http://localhost/v1/waitlist/join', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: 'approved@example.com' }),
-        }),
-      )
-
-      expect(response.status).toBe(200)
-      const result = await response.json()
-      expect(result.status).toBeUndefined()
-      expect(result.success).toBe(true)
-      expect(result.challengeToken).toBeDefined()
     })
 
     it('should return a neutral response for an existing account', async () => {

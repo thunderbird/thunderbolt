@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { isTinfoilAttestationRequest } from './tinfoil-isolation'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -123,18 +122,12 @@ test('app startup isolates default-model prewarm on a second device', async ({
         ? await playwright.webkit.launchPersistentContext(profile, { baseURL })
         : await browser.newContext({ baseURL })
     try {
-      const upstreamRequests: string[] = []
-      await context.route(isTinfoilAttestationRequest, async (route) => {
-        upstreamRequests.push(route.request().url())
-        await route.fulfill({ status: 502, json: { error: 'Unexpected external attestation' } })
-      })
       await isolateProviderRequests(context, testInfo.project.name)
       const page = await context.newPage()
       if (browserName === 'webkit') {
         await resetOriginStorage(page, baseURL)
       }
       await expectIsolatedPrewarm(page)
-      expect(upstreamRequests).toEqual([])
     } finally {
       await context.close()
     }

@@ -235,11 +235,6 @@ describe('assistant-message utilities', () => {
 
     const foldedRow: GroupedUIPart = { type: 'created_files', files: [] }
 
-    it('folds two same-name saves at their last step', () => {
-      const calls = [save(first), save(second)]
-      expect(groupMessageParts(calls)).toEqual([steps(calls[0]), foldedRow, steps(calls[1]), row(second, first)])
-    })
-
     it('orders three snapshots newest first and preserves their edit flags', () => {
       const calls = [save(first), save(second), save(third)]
       expect(groupMessageParts(calls)).toEqual([
@@ -314,14 +309,6 @@ describe('assistant-message utilities', () => {
       expect(finishedGroup).toEqual([
         { type: 'reasoning_group', items: [{ type: 'tool', content: finished, id: finished.toolCallId }] },
         row(first),
-      ])
-    })
-
-    it('shows no chips for a failed run, only its step', () => {
-      const failed = officeCall({ ok: false, error: 'boom', logs: '' })
-
-      expect(groupMessageParts([failed])).toEqual([
-        { type: 'reasoning_group', items: [{ type: 'tool', content: failed, id: failed.toolCallId }] },
       ])
     })
   })

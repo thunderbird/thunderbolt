@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { getFormatters } from '@/i18n/format'
 import type { ReasoningGroupItem } from '@/lib/assistant-message'
 import type { UIMessageMetadata } from '@/types'
 import '@testing-library/jest-dom'
@@ -79,15 +80,14 @@ describe('ReasoningItem', () => {
       const part: ReasoningGroupItem = { type: 'reasoning', content: reasoningPart, id: 'reasoning-0' }
       const mockOnClick = mock()
 
-      render(
-        <ReasoningItem part={part} onClick={mockOnClick} reasoningTime={testReasoningTime} isGroupReasoning={false} />,
-      )
+      render(<ReasoningItem part={part} onClick={mockOnClick} reasoningTime={testReasoningTime} isGroupReasoning />)
 
       // Check that Brain icon is rendered (it's an SVG, so we check for the button)
       const button = screen.getByRole('button')
       expect(button).toBeInTheDocument()
       // The icon should be present (not the loader)
       expect(button.querySelector('svg')).toBeInTheDocument()
+      expect(button.querySelector('.animate-spin')).not.toBeInTheDocument()
     })
 
     it('should render loader when reasoning is streaming', () => {
@@ -110,8 +110,7 @@ describe('ReasoningItem', () => {
 
       render(<ReasoningItem part={part} onClick={mockOnClick} reasoningTime={1500} isGroupReasoning={false} />)
 
-      // formatDuration(1500) should format to something like "1.5s"
-      expect(screen.getByText(/1\.5s|1s/i)).toBeInTheDocument()
+      expect(screen.getByText(getFormatters('en').duration(1500))).toBeInTheDocument()
     })
 
     it('should display "..." when loading and no duration', () => {
@@ -170,14 +169,13 @@ describe('ReasoningItem', () => {
       const part: ReasoningGroupItem = { type: 'tool', content: toolPart, id: toolPart.toolCallId }
       const mockOnClick = mock()
 
-      render(
-        <ReasoningItem part={part} onClick={mockOnClick} reasoningTime={testReasoningTime} isGroupReasoning={false} />,
-      )
+      render(<ReasoningItem part={part} onClick={mockOnClick} reasoningTime={testReasoningTime} isGroupReasoning />)
 
       const button = screen.getByRole('button')
       expect(button).toBeInTheDocument()
       // Icon should be present (not the loader)
       expect(button.querySelector('svg')).toBeInTheDocument()
+      expect(button.querySelector('.animate-spin')).not.toBeInTheDocument()
     })
 
     it('should render loader when tool is loading', () => {
@@ -239,8 +237,7 @@ describe('ReasoningItem', () => {
 
       render(<ReasoningItem part={part} onClick={mockOnClick} reasoningTime={2500} isGroupReasoning={false} />)
 
-      // formatDuration(2500) should format to something like "2.5s"
-      expect(screen.getByText(/2\.5s|2s/i)).toBeInTheDocument()
+      expect(screen.getByText(getFormatters('en').duration(2500))).toBeInTheDocument()
     })
 
     it('should display "..." when loading and no duration', () => {
@@ -251,31 +248,6 @@ describe('ReasoningItem', () => {
       render(<ReasoningItem part={part} onClick={mockOnClick} isGroupReasoning />)
 
       expect(screen.getByText('...')).toBeInTheDocument()
-    })
-
-    it('should display "-" when not loading and no duration', () => {
-      const toolPart = createMockToolPart('test_tool', 'output-available')
-      const part: ReasoningGroupItem = { type: 'tool', content: toolPart, id: toolPart.toolCallId }
-      const mockOnClick = mock()
-
-      render(<ReasoningItem part={part} onClick={mockOnClick} isGroupReasoning={false} />)
-
-      expect(screen.getByText('-')).toBeInTheDocument()
-    })
-
-    it('should call onClick when clicked', () => {
-      const toolPart = createMockToolPart('test_tool', 'output-available')
-      const part: ReasoningGroupItem = { type: 'tool', content: toolPart, id: toolPart.toolCallId }
-      const mockOnClick = mock()
-
-      render(
-        <ReasoningItem part={part} onClick={mockOnClick} reasoningTime={testReasoningTime} isGroupReasoning={false} />,
-      )
-
-      const button = screen.getByRole('button')
-      fireEvent.click(button)
-
-      expect(mockOnClick).toHaveBeenCalledTimes(1)
     })
   })
 

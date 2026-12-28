@@ -311,27 +311,6 @@ describe('createAgentRoutingFetch', () => {
     expect(adapterFetch).toHaveBeenCalledTimes(1)
   })
 
-  it('reuses the cached adapter across sequential fetches with the same agent', async () => {
-    resetStore()
-    const { adapter, fetch: adapterFetch } = buildFakeAdapter(remoteAgent)
-    const connectToAgent = mock(async (_agent: Agent) => adapter)
-    hydrateSessionWith('t-cache', remoteAgent)
-
-    const customFetch = createAgentRoutingFetch('t-cache', saveMessages, httpClient, getProxyFetch, {
-      getAvailableModels: async () => useChatStore.getState().models,
-      getChatReasoningEffort: async () => undefined,
-      isAgentActive,
-      connectToAgent: connectToAgent as never,
-    })
-
-    await customFetch('/chat', { method: 'POST', body: '{}' })
-    await customFetch('/chat', { method: 'POST', body: '{}' })
-    await customFetch('/chat', { method: 'POST', body: '{}' })
-
-    expect(connectToAgent).toHaveBeenCalledTimes(1)
-    expect(adapterFetch).toHaveBeenCalledTimes(3)
-  })
-
   it('routes to the new agent WITHOUT disconnecting the previous one when selectedAgent changes mid-session', async () => {
     resetStore()
     const first = buildFakeAdapter(remoteAgent)

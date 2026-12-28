@@ -38,8 +38,9 @@ Postgres: `readCell`, `writeCell`, `swapCells` over a `CellRef` of `{ table, row
 `attacks/org-key-substitution.spec.ts`), plus `createIsolatedDevice`, `revokeTrustedDevice`,
 `signOutKeepingData`, `getEncryptionKeyNames`, `deviceLabels`.
 
-`attacks/primitives.spec.ts` is the toolkit's own self-test: read it first to see each primitive
-used once.
+Read `attacks/ciphertext-placement.spec.ts` first to see `writeCell` and `swapCells` in use, and
+`attacks/device-id-spoofing.spec.ts` for `revokedDeviceContext`. `attacks/primitives.spec.ts` only
+checks that a stolen session holds no keys.
 
 Throwaway attempts go in `e2e/e2ee/attacks/scratch/`. **Every confirmed break becomes a permanent
 spec** at `e2e/e2ee/attacks/<name>.spec.ts`, named for the claim it defends, through

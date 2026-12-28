@@ -141,40 +141,6 @@ describe('Chat Messages DAL', () => {
       expect(messages).toEqual([])
     })
 
-    it('should return messages for a thread', async () => {
-      const threadId = uuidv7()
-      const db = getDb()
-
-      await db.insert(chatThreadsTable).values({
-        id: threadId,
-        title: 'Test Thread',
-        isEncrypted: 0,
-      })
-
-      const messageId1 = uuidv7()
-      const messageId2 = uuidv7()
-
-      await db.insert(chatMessagesTable).values([
-        {
-          id: messageId1,
-          chatThreadId: threadId,
-          role: 'user',
-          content: 'Hello',
-        },
-        {
-          id: messageId2,
-          chatThreadId: threadId,
-          role: 'assistant',
-          content: 'Hi there!',
-        },
-      ])
-
-      const messages = await getChatMessages(getDb(), threadId)
-      expect(messages).toHaveLength(2)
-      expect(messages.map((m) => m.id)).toContain(messageId1)
-      expect(messages.map((m) => m.id)).toContain(messageId2)
-    })
-
     it('should return messages ordered by id', async () => {
       const threadId = uuidv7()
       const db = getDb()
@@ -212,20 +178,6 @@ describe('Chat Messages DAL', () => {
   })
 
   describe('getLastMessage', () => {
-    it('should return null when thread has no messages', async () => {
-      const threadId = uuidv7()
-      const db = getDb()
-
-      await db.insert(chatThreadsTable).values({
-        id: threadId,
-        title: 'Test Thread',
-        isEncrypted: 0,
-      })
-
-      const lastMessage = await getLastMessage(getDb(), threadId)
-      expect(lastMessage).toBeNull()
-    })
-
     it('should return the last message for a thread', async () => {
       const threadId = uuidv7()
       const db = getDb()

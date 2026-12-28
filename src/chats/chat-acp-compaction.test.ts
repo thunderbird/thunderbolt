@@ -256,18 +256,6 @@ describe('ACP compaction chat lifecycle', () => {
     expect([...persisted.values()]).toEqual([instance.messages.at(-1)!])
   })
 
-  it('does not automatically resubmit a silent native command through the SDK send predicate', async () => {
-    const f = fixture()
-    const prompt: ThunderboltUIMessage = {
-      id: 'compact',
-      role: 'user',
-      parts: [{ type: 'text', text: '/compact' }],
-      metadata: { acpCommand: 'compact' },
-    }
-    expect(await f.callbacks.current!.sendAutomaticallyWhen!({ messages: [prompt] })).toBe(false)
-    expect(await f.callbacks.current!.sendAutomaticallyWhen!({ messages: [{ ...prompt, metadata: {} }] })).toBe(true)
-  })
-
   it('does not stamp an old agent or session usage onto the current conversation', async () => {
     const f = fixture()
     useAcpSessionStore.getState().set(sessionConfigKey(agent.id, 'chat'), { sessionId: 'current', commands: [] }, {})

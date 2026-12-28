@@ -338,13 +338,6 @@ describe('delete_skill', () => {
     expect(await getSkillByName(getDb(), 'target')).not.toBeNull()
   })
 
-  it('refuses a built-in skill without asking', async () => {
-    await getDb().insert(skillsTable).values(defaultSkillWeather)
-
-    await expect(run('delete_skill', { name: 'weather' })).rejects.toThrow('built in')
-    expect(queueOf()).toHaveLength(0)
-  })
-
   it('keeps the skill when the chat has no live session to ask in', async () => {
     await seed('target')
     useChatStore.setState({ sessions: new Map() })

@@ -465,7 +465,7 @@ describe('org model inference', () => {
     provider.state.mode = { kind: 'stall' }
     const controller = new AbortController()
     const pending = chat(model.id, { signal: controller.signal })
-    const started = Date.now() + 1000
+    const started = Date.now() + 10_000
     while (provider.calls.length === 0 && Date.now() < started) {
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
@@ -477,7 +477,7 @@ describe('org model inference', () => {
     const outcome = response === null ? 'aborted' : ((await response.json()) as { error: { code: string } }).error.code
     expect(['aborted', 'ORG_MODEL_UPSTREAM_UNREACHABLE']).toContain(outcome)
     expect(capture).not.toHaveBeenCalled()
-    const deadline = Date.now() + 1000
+    const deadline = Date.now() + 10_000
     while ((await db.select().from(inferenceUsage)).length > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10))
     }

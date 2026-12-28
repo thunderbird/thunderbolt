@@ -9,6 +9,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import readXlsxFile from 'read-excel-file/node'
 import { xlsmMime, xlsxMime } from '@/files/transformers'
 import type { StoredFile } from '@/lib/file-blob-storage'
+import { memoize } from '@/lib/memoize'
 import { officeSkillNames, type SandboxLimits, sandboxLimits } from './constants'
 import { createOfficeScriptTool, type OfficeScriptOutput } from './office-script-tool'
 import { runSandboxedScript, type SandboxJob, type SandboxResult, type SandboxRuntime } from './sandbox'
@@ -71,6 +72,14 @@ const storeAttachment = (filename: string, bytes: Uint8Array<ArrayBuffer>): Stor
 const packageFile = async (specifier: string) =>
   new Uint8Array(await Bun.file(Bun.resolveSync(specifier, import.meta.dir)).arrayBuffer())
 
+/** Engines that write a workbook before the script under test runs. Loading them takes seconds, so tests share them. */
+const fixtureEngines = memoize(async () =>
+  loadSpreadsheetEngines(
+    await packageFile('excelize-wasm/excelize.wasm.gz'),
+    await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
+  ),
+)
+
 const partsOf = async (file: StoredFile) => unzipSync(new Uint8Array(await file.blob.arrayBuffer()))
 
 const textOf = (parts: Record<string, Uint8Array>, part: string) => strFromU8(parts[part])
@@ -118,10 +127,9 @@ const runOkWith = async (runner: Runner, script: string, inputs?: string[]) => {
   return { output, file: attachmentStore.get(output.files[0].id)! }
 }
 
-describe.each([
-  ['with Symbol.dispose', inProcess],
-  ['without Symbol.dispose', withoutSymbolDispose],
-] as const)('run_office_script on workbooks %s', (_, runner) => {
+describe('run_office_script on workbooks', () => {
+  const runner = withoutSymbolDispose
+
   const run = (script: string, inputs?: string[], limits?: Partial<SandboxLimits>) =>
     toolWith(runner, limits).execute({ script, inputs }) as Promise<OfficeScriptOutput>
 
@@ -436,10 +444,7 @@ saveFile('table.xlsx', f.WriteToBuffer().buffer)
   })
 
   it('edits a workbook opened with its password, and saves it without one', async () => {
-    const engines = await loadSpreadsheetEngines(
-      await packageFile('excelize-wasm/excelize.wasm.gz'),
-      await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
-    )
+    const engines = await fixtureEngines()
     const locked = engines.excelize.NewFile()
     locked.SetCellValue('Sheet1', 'A1', 5)
     const { buffer } = locked.WriteToBuffer({ Password: 'pw' })
@@ -668,10 +673,7 @@ saveFile('a.xlsx', fflate.zipSync(parts))
   })
 
   it('keeps a fetching formula the workbook had, and look-alikes that fetch nothing', async () => {
-    const engines = await loadSpreadsheetEngines(
-      await packageFile('excelize-wasm/excelize.wasm.gz'),
-      await packageFile('@ironcalc/wasm/wasm_bg.wasm'),
-    )
+    const engines = await fixtureEngines()
     const book = engines.excelize.NewFile()
     book.SetCellFormula('Sheet1', 'A1', '_xlfn.WEBSERVICE("https://example.com/feed")')
     const { buffer } = book.WriteToBuffer()
@@ -928,7 +930,7 @@ saveFile('empty.xlsx', f.WriteToBuffer().buffer)
   })
 })
 
-// Once, not in both runners: the pattern scan these guard is the same code whether or not `Symbol.dispose` exists.
+// In-process, so these also cover workbook calls where `Symbol.dispose` exists, as in Chromium.
 describe('run_office_script storing formula results', () => {
   // JavaScriptCore stopped matching a sheetData from about 0.65 MiB with a pattern that tested every character of
   // it. Thirty rows of 28,000 characters reach 0.8 MiB with few formulas to compute.

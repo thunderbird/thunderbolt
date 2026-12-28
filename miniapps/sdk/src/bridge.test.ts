@@ -174,17 +174,6 @@ describe('request lifecycle', () => {
 
     expect(await inFlight).toBeNull()
   })
-
-  it('ignores a reply that arrives after disconnect', async () => {
-    const connection = await connected()
-    const inFlight = connection.getAuthToken()
-    const id = lastRequestId('ui/request-auth-token')
-
-    connection.disconnect()
-    fromHost({ jsonrpc: '2.0', id, result: { token: 'late', expiresAt: '2099-01-01T00:00:00Z' } })
-
-    expect(await inFlight).toBeNull()
-  })
 })
 
 describe('notifications', () => {

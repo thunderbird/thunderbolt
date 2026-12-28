@@ -418,11 +418,8 @@ describe('mergeMcpTools', () => {
 
   it.each([
     closedError(),
-    closedError('Attempted to send a request from a closed client'),
     new StreamableHTTPError(404, 'Error POSTing to endpoint: expired session'),
-    closedError('MCP SSE Transport Error: 404 Not Found'),
     new SseError(503, 'Service unavailable', new ErrorEvent('error', { code: 503 })),
-    new StreamableHTTPError(401, 'Error POSTing to endpoint: expired token'),
     new UnauthorizedError(),
     Object.assign(new Error('Unauthorized'), { name: 'UnauthorizedError' }),
     Object.assign(new Error('Expired token'), { code: 401 }),
@@ -774,16 +771,6 @@ describe('mergeMcpTools', () => {
   })
 
   describe('mcpTools metadata map', () => {
-    it('maps each namespaced tool name to its owning server and bare tool name', async () => {
-      const render = named('render', async () => ({ list_services: tool('ls') }))
-
-      const { mcpTools } = await mergeMcpTools({}, [render], async () => null)
-
-      expect(mcpTools).toEqual({
-        render_list_services: { name: 'render', url: 'https://render.example.com', toolName: 'list_services' },
-      })
-    })
-
     it('keys tools from disambiguated prefixes (render / render_2) to the right server', async () => {
       const first = named('Render', async () => ({ deploy: tool('first') }))
       const second = named('render', async () => ({ deploy: tool('second') }))

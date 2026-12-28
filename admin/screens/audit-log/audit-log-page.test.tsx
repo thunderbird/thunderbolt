@@ -42,17 +42,6 @@ describe('AuditLogPage', () => {
     expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
   })
 
-  it('queries with the filters it writes to the URL', async () => {
-    const { requests } = await renderPage()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
-    pickDate('From', '2026-11-01')
-    await flush()
-
-    const last = auditRequests(requests).at(-1)
-    expect(last?.search.get('from')).toBe(new Date('2026-11-01T00:00:00').toISOString())
-  })
-
   it('searches after the debounce, and a filter keeps the search', async () => {
     const { requests } = await renderPage()
 

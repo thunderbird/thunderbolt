@@ -260,10 +260,8 @@ describe('ensureValidMcpOAuthToken', () => {
     },
   )
 
-  const mem0Url = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'mem0')!)
   const bankUrl = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'hindsight')!, 'work-notes')
   it.each([
-    [mem0Url, 'https://mcp.mem0.ai/', 'https://mcp.mem0.ai/'],
     [bankUrl, 'https://api.hindsight.vectorize.io/mcp', 'https://api.hindsight.vectorize.io/mcp'],
     [bankUrl, undefined, 'https://api.hindsight.vectorize.io/mcp/work-notes/'],
   ])('refreshes and stores a token for the memory address %s (pinned audience %s)', async (url, resource, sent) => {
@@ -533,12 +531,6 @@ describe('ensureValidMcpOAuthToken', () => {
     await expect(
       ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh),
     ).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
-  })
-
-  it('throws when the server has no oauth credentials at all', async () => {
-    await expect(ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch)).rejects.toThrow(
-      /no OAuth credentials/,
-    )
   })
 
   describe('destination', () => {

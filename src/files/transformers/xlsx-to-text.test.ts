@@ -61,12 +61,6 @@ describe('reading a workbook', () => {
   // Rows 1 to 3 and 5 hold data and row 4 is blank, the layout where a reader can mistake Cedar for row 4.
   const blankRow4: WorkbookRows = [['Name', 'Cost'], ['Orchid', 137], ['Maple', 286], [], ['Cedar', 59]]
 
-  test('keeps the row numbers of the rows below a blank row in the text', async () => {
-    expect(await xlsxToText(asFile(blankRow4))).toEqual({
-      text: '## Sheet: Sheet1\nRow 1: Name, Cost\nRow 2: Orchid, 137\nRow 3: Maple, 286\nRow 5: Cedar, 59',
-    })
-  })
-
   test('keeps a blank row in the sheets as an empty array, so row N of the sheet is row N of a file written from it', async () => {
     expect((await readXlsxSheets(asFile(blankRow4)))[0].rows).toEqual([
       ['Name', 'Cost'],

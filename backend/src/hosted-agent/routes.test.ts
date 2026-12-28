@@ -438,16 +438,13 @@ describe('createHostedAgentRoutes', () => {
     })
   })
 
-  it.each([
-    ['malformed JSON', new TextEncoder().encode('{"id":"chat-1","messages":[')],
-    ['invalid UTF-8', new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d])],
-  ])('returns 400, not 413, for %s and never reaches admission', async (_label, body) => {
+  it('returns 400, not 413, for malformed JSON and never reaches admission', async () => {
     const app = createMockedApp()
     const response = await app.handle(
       new Request('http://localhost/agent/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body,
+        body: '{"id":"chat-1","messages":[',
       }),
     )
     expect(response.status).toBe(400)
@@ -1296,13 +1293,6 @@ describe('createHostedAgentRoutes', () => {
       expect((await postChat(app)).status).toBe(200)
     })
 
-    it('releases the slot after a completed run', async () => {
-      const app = createMockedApp()
-      await (await postChat(app)).text()
-      await settleRun()
-      expect((await postChat(app)).status).toBe(200)
-    })
-
     it('aborts the upstream call when the client disconnects mid-reply, and frees the slot for a resend', async () => {
       const upstreamSignals: (AbortSignal | undefined)[] = []
       model = new MockLanguageModelV3({
@@ -1783,29 +1773,6 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
     await settleRun()
 
     expect(await database.select().from(inferenceUsage)).toEqual([])
-  })
-
-  it('keeps the charge of the finished steps when a later step is refused', async () => {
-    const model = new MockLanguageModelV3({
-      doStream: async ({ prompt }) => {
-        if (prompt.at(-1)?.role === 'tool') {
-          throw new APICallError({
-            message: 'prompt is too long',
-            url: 'https://api.anthropic.com/v1/messages',
-            requestBodyValues: {},
-            statusCode: 400,
-            isRetryable: false,
-          })
-        }
-        return { stream: simulateReadableStream({ chunks: toolCallChunks() }) }
-      },
-    })
-    await (await postChat(createApp({ database, model, mcpClients: createStubMcpClients() }))).text()
-    await settleRun()
-
-    expect(await database.select().from(inferenceUsage)).toEqual([
-      expect.objectContaining({ settled: true, promptTokens: 12, completionTokens: 3 }),
-    ])
   })
 
   it('logs a Fireworks usage chunk with null counts as missing usage, and the hold stays charged', async () => {

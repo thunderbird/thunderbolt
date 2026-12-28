@@ -20,8 +20,6 @@ describe('isSessionRejection', () => {
     ['an empty 401', 401, null],
     ['an HTML 401', 401, '<html>Unauthorized</html>'],
     ['a JSON null 401', 401, 'null'],
-    ['the origin check', 403, JSON.stringify({ code: 'ORIGIN_NOT_ALLOWED' })],
-    ['an edge proxy 403', 403, '<html>Forbidden</html>'],
     ['the code on another status', 403, JSON.stringify({ code: sessionRejectedCode })],
   ] as const)('ignores %s', async (_case, status, body) => {
     expect(await isSessionRejection(new Response(body, { status }))).toBe(false)

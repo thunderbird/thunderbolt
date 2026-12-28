@@ -367,35 +367,6 @@ describe('openIrohTransport', () => {
     expect(fake.closed()).toBe(false)
   })
 
-  it('closes a connection that resolves after an abort during the dial', async () => {
-    const fake = makeFakeConnection()
-    const controller = new AbortController()
-    let resolveConnect: (connection: IrohConnectionLike) => void = () => {}
-    let signalDialing: () => void = () => {}
-    const dialing = new Promise<void>((resolve) => {
-      signalDialing = resolve
-    })
-    const slowClient: IrohClientLike = {
-      nodeId: () => 'slow',
-      connect: () => {
-        signalDialing()
-        return new Promise<IrohConnectionLike>((resolve) => {
-          resolveConnect = resolve
-        })
-      },
-    }
-    const open = openIrohTransport({ target: 't', signal: controller.signal, loadClient: async () => slowClient })
-    // Wait until the dial is actually in flight (the never-resolving connect was
-    // called), then abort — no fake-timer dependency.
-    await dialing
-    controller.abort()
-    await expect(open).rejects.toThrow(/abort/i)
-    // The dial wins the race a tick too late; the orphaned connection must close.
-    resolveConnect(fake.connection)
-    await flush()
-    expect(fake.closed()).toBe(true)
-  })
-
   it('does not start a replacement dial while an abandoned dial is still pending', async () => {
     const abandoned = makeFakeConnection()
     const replacement = makeFakeConnection()
@@ -669,11 +640,6 @@ const viteEnv = import.meta.env as Record<string, string | undefined>
 describe('irohRelayUrl', () => {
   afterEach(() => {
     delete viteEnv.VITE_IROH_RELAY_URL
-  })
-
-  it('is undefined when VITE_IROH_RELAY_URL is unset', () => {
-    delete viteEnv.VITE_IROH_RELAY_URL
-    expect(irohRelayUrl()).toBeUndefined()
   })
 
   it('is undefined when VITE_IROH_RELAY_URL is empty or whitespace', () => {

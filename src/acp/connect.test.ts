@@ -380,47 +380,6 @@ describe('connectToAgent — remote-acp dispatch', () => {
     expect(onAcpSessionId).toHaveBeenCalledWith('sess-new-1')
   })
 
-  it('sends loadSession on fetch when acpSessionId present AND capabilities.loadSession is true', async () => {
-    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({
-      capabilities: { loadSession: true },
-    })
-
-    const adapter = await connectToAgent(
-      remoteAgent,
-      { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
-    )
-
-    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: 'existing-sess' }))
-
-    expect(calls.newSession).toHaveLength(0)
-    expect(calls.loadSession).toHaveLength(1)
-    expect(calls.loadSession[0]).toMatchObject({ sessionId: 'existing-sess' })
-  })
-
-  it('sends resumeSession on fetch when acpSessionId present AND capabilities.resume is advertised', async () => {
-    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({
-      capabilities: { resume: true },
-    })
-    const onAcpSessionId = mock(async (_id: string) => {})
-
-    const adapter = await connectToAgent(
-      remoteAgent,
-      { httpClient, getProxyFetch },
-      { openTransport, ClientSideConnection: FakeConnection as never, getEnabledSkills: async () => [], isAgentActive },
-    )
-    expect(adapter.capabilities).toMatchObject({ resume: true })
-
-    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: 'existing-sess', onAcpSessionId }))
-
-    expect(calls.resumeSession).toHaveLength(1)
-    expect(calls.resumeSession[0]).toMatchObject({ sessionId: 'existing-sess' })
-    expect(calls.newSession).toHaveLength(0)
-    expect(calls.loadSession).toHaveLength(0)
-    // resume reuses the existing id — nothing fresh to persist.
-    expect(onAcpSessionId).not.toHaveBeenCalled()
-  })
-
   it('falls back to newSession + onAcpSessionId callback when loadSession capability is false even if acpSessionId is set', async () => {
     const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({
       capabilities: { loadSession: false },

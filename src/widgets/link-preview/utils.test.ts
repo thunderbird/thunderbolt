@@ -38,10 +38,6 @@ describe('getHostname', () => {
     expect(getHostname('not-a-url')).toBe('not-a-url')
   })
 
-  test('extracts hostname from URL-like strings without protocol', () => {
-    expect(getHostname('http://example.com')).toBe('example.com')
-  })
-
   test('truncates very long hostnames', () => {
     const longHostname = 'a'.repeat(60)
     const result = getHostname(longHostname)

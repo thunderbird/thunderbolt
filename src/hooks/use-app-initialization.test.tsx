@@ -102,27 +102,6 @@ describe('useAppInitialization', () => {
     Object.defineProperty(globalThis, 'indexedDB', realIndexedDb)
   })
 
-  it('provides correct hook interface', async () => {
-    const mockHttpClient = createMockHttpClient(mockPostHogConfig)
-    const { result } = renderHook(() => useAppInitialization(mockHttpClient), {
-      wrapper: createTestProvider({ mockResponse: mockPostHogConfig }),
-    })
-
-    // Advance timers to complete initialization
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    expect(result.current).toBeDefined()
-    expect(result.current).toHaveProperty('initData')
-    expect(result.current).toHaveProperty('initError')
-    expect(result.current).toHaveProperty('isInitializing')
-    expect(result.current).toHaveProperty('retry')
-    expect(result.current).toHaveProperty('clearDatabase')
-    expect(typeof result.current.retry).toBe('function')
-    expect(typeof result.current.clearDatabase).toBe('function')
-  })
-
   it('initializes on mount and completes successfully', async () => {
     const mockHttpClient = createMockHttpClient(mockPostHogConfig)
     const { result } = renderHook(() => useAppInitialization(mockHttpClient), {
@@ -464,30 +443,6 @@ describe('useAppInitialization', () => {
       // The fake close keeps the test database open, while resetDatabase clears its registration.
       setDatabase(database)
     }
-  })
-
-  it('retry function reinitializes the app', async () => {
-    const mockHttpClient = createMockHttpClient(mockPostHogConfig)
-    const { result } = renderHook(() => useAppInitialization(mockHttpClient), {
-      wrapper: createTestProvider({ mockResponse: mockPostHogConfig }),
-    })
-
-    // Advance timers to complete initialization
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-
-    expect(result.current.isInitializing).toBe(false)
-    expect(result.current.initData).toBeDefined()
-
-    await act(async () => {
-      await result.current.retry()
-      await getClock().runAllAsync()
-    })
-
-    expect(result.current.isInitializing).toBe(false)
-    expect(result.current.initData).toBeDefined()
-    expect(result.current.initError).toBeUndefined()
   })
 
   it.each([false, true])('provides the persisted sidebar preference (%s) before the layout mounts', async (open) => {

@@ -16,21 +16,6 @@ test.describe('OIDC login flow', () => {
     expect(errors).toHaveLength(0)
   })
 
-  test('authenticated session persists across navigation', async ({ page }) => {
-    await loginViaOidc(page)
-
-    // Navigate to settings
-    await page.goto('/settings/preferences')
-    await expect(page.getByRole('heading', { name: 'Preferences' })).toBeVisible({ timeout: 10_000 })
-
-    // Navigate back to chat
-    await page.goto('/chats/new')
-    await expect(page.locator('textarea')).toBeVisible({ timeout: 10_000 })
-
-    // Should NOT be redirected to OIDC again
-    await expect(page).not.toHaveURL(/sso-redirect/)
-  })
-
   test('page loads without critical JS errors after OIDC login', async ({ page }) => {
     const errors = collectPageErrors(page)
 

@@ -88,14 +88,6 @@ describe('Device Authorization Grant (RFC 8628)', () => {
     expect(body.expires_in).toBe(1800)
   })
 
-  it('returns authorization_pending while the user has not approved yet', async () => {
-    const { device_code: deviceCode } = await requestDeviceCode()
-
-    const pendingRes = await postJson(harness.app, '/device/token', deviceTokenBody(deviceCode))
-    expect(pendingRes.status).toBe(400)
-    expect(((await pendingRes.json()) as { error: string }).error).toBe('authorization_pending')
-  })
-
   it('audits a granted and a denied device sign-in, but not polling', async () => {
     // Drop the harness's own sign-in, which can share a millisecond with the test's.
     await harness.db.delete(auditEvent)

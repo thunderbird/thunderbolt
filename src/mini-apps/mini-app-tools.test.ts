@@ -174,7 +174,10 @@ describe('createMiniAppTools', () => {
 
   it('gives a tool with no declared schema a usable empty one', () => {
     const { toolset } = build([readTool])
-    expect(toolset.app_get_totals.inputSchema).toBeDefined()
+    expect((toolset.app_get_totals.inputSchema as { jsonSchema: unknown }).jsonSchema).toEqual({
+      type: 'object',
+      properties: {},
+    })
   })
 })
 
@@ -215,12 +218,6 @@ describe('buildMiniAppToolsPromptSection fencing', () => {
     const section = buildMiniAppToolsPromptSection([hostile]) ?? ''
 
     expect(section.split('<app-provided-tool-list>')).toHaveLength(2)
-  })
-
-  it('leaves an ordinary description untouched', () => {
-    const plain: MiniAppTool = { name: 'read_rows', description: 'Read the visible rows.' }
-
-    expect(buildMiniAppToolsPromptSection([plain])).toContain('Read the visible rows.')
   })
 })
 

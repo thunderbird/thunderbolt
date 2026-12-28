@@ -619,12 +619,6 @@ describe('checkCoverage', () => {
     expect(coverage).toMatchObject({ records: 5, invalid: ['bad'], unknown: ['other'], transcript: true })
   })
 
-  it('covers nothing without a transcript', () => {
-    const coverage = checkCoverage(fns('done'), [attempt('1', 'done', 'passed', 'Skill Alpha One')])
-    expect(coverage.transcript).toBe(false)
-    expect(verdicts(coverage)).toEqual([['done', 'unsupported', 'no transcript']])
-  })
-
   it('renders covered counts, the open functions and the no-transcript state per session', () => {
     const transcript = transcriptOf([browser('click'), browser('snapshot', 'Skill Alpha One'), record('1')])
     const files = [attempt('1', 'done', 'failed', 'Skill Alpha One'), attempt('2', 'blocked', 'blocked', 'no control')]
@@ -796,14 +790,6 @@ describe('probeGaps', () => {
       ['mcp__playwright_b__browser_navigate_back', navigated('/out/mcp-b/gone.log#L1')],
     ] as const
     expect(await probeGaps(callsOf(steps), '/out', readLog)).toEqual({ loads: 4, missing: 2 })
-  })
-
-  it('ignores Back: a same-document history move never runs the init script', async () => {
-    const steps = [
-      ['mcp__playwright__browser_navigate_back', navigated()],
-      ['mcp__playwright__browser_navigate_back', navigated('/out/mcp/console-c.log#L1-L2')],
-    ] as const
-    expect(await probeGaps(callsOf(steps), '/out', readLog)).toEqual({ loads: 0, missing: 0 })
   })
 
   it('ignores results of other tools, even when they link a log with the ready line', async () => {

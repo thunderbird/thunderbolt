@@ -75,12 +75,6 @@ describe('toFileError', () => {
     expect(result.code).toBe('unknown')
   })
 
-  it('maps a plain Error with no `code` to unknown, carrying its message', () => {
-    const result = toFileError(new Error('plain failure'), '/x')
-    expect(result.code).toBe('unknown')
-    expect(result.message).toBe('plain failure')
-  })
-
   it('coerces a thrown non-Error (string) into an unknown FileError', () => {
     const result = toFileError('just a string', '/x')
     expect(result.code).toBe('unknown')

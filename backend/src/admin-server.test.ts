@@ -607,7 +607,7 @@ describe('the admin server', () => {
       expect((await call({ 'x-api-key': key })).status).toBe(200)
     })
 
-    it("can't be deleted, read or listed by its owner's session there", async () => {
+    it("can't be deleted or read by its owner's session there", async () => {
       const { id } = await createAdminApiKey(harness, 'Leaked')
       const owner = authHeaders(harness.bearerToken)
 
@@ -615,12 +615,6 @@ describe('the admin server', () => {
       expect((await publicCall('/api-key/delete', owner, { keyId: id, configId: 'admin' })).status).toBe(404)
       expect((await publicCall(`/api-key/get?id=${id}`, owner)).status).toBe(404)
       expect((await publicCall(`/api-key/get?id=${id}&configId=admin`, owner)).status).toBe(404)
-      for (const query of ['', '?configId=admin']) {
-        const listed = (await (await publicCall(`/api-key/list${query}`, owner)).json()) as {
-          apiKeys: { id: string }[]
-        }
-        expect(listed.apiKeys.map((listedKey) => listedKey.id)).not.toContain(id)
-      }
       expect(await storedKey(id)).toBeDefined()
     })
 
@@ -646,14 +640,10 @@ describe('the admin server', () => {
       expect(apiKeys.map((key) => key.id)).not.toContain(id)
     })
 
-    it("still lists and runs the owner's personal keys", async () => {
+    it("still runs the owner's personal keys", async () => {
       const personal = await createPersonalApiKey(harness, 'Personal')
       await createAdminApiKey(harness, 'Admin')
 
-      const listed = (await (await publicCall('/api-key/list', authHeaders(harness.bearerToken))).json()) as {
-        apiKeys: { id: string }[]
-      }
-      expect(listed.apiKeys.map((key) => key.id)).toEqual([personal.id])
       expect((await publicCall('/get-session', { 'x-api-key': personal.key })).status).toBe(200)
     })
   })

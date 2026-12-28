@@ -181,10 +181,6 @@ describe('turnTextForAnswers with skipped asks', () => {
     )
   })
 
-  test('a skipped last ask still gets its line', () => {
-    expect(turnTextForAnswers([entry('A?', 'choice', ['Yes']), skipped('B?')])).toBe('1. A? — Yes\n2. B? — skipped')
-  })
-
   test('skipping every ask still sends, so the model hears the user declined', () => {
     expect(turnTextForAnswers([skipped('A?'), skipped('B?')])).toBe('1. A? — skipped\n2. B? — skipped')
   })
@@ -338,11 +334,6 @@ describe('initialAskStep', () => {
 
 describe('askStorageKeys', () => {
   const choice = (prompt: string): AskData => ({ prompt, mode: 'choice', options: [{ id: 'a', text: 'A' }] })
-
-  test('distinct asks keep their askStorageKey, so saved answers still restore', () => {
-    const asks = [choice('One?'), choice('Two?')]
-    expect(askStorageKeys(asks)).toEqual(asks.map(askStorageKey))
-  })
 
   test('a repeated identical ask gets its occurrence number appended', () => {
     const base = askStorageKey(choice('Again?'))

@@ -101,7 +101,8 @@ describe('org domain service', () => {
       throw Object.assign(new Error(code), { code })
     }
 
-  const auditOf = (action: string) => db.select().from(auditEvent).where(eq(auditEvent.action, action))
+  const auditOf = (action: string) =>
+    db.select().from(auditEvent).where(eq(auditEvent.action, action)).orderBy(auditEvent.occurredAt)
 
   it('adds a normalized domain, unverified and closed, with a random token', async () => {
     const row = await addOrgDomain(db, { domain: 'Corp.COM', actorId })

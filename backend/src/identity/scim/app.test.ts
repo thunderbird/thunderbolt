@@ -4,6 +4,7 @@
 
 import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
 import { clearSettingsCache } from '@/config/settings'
+import { rateLimits } from '@/db/rate-limit-schema'
 import { createApp } from '@/index'
 import { getSharedIsolatedTestDb } from '@/test-utils/db'
 import { insertTestUsers } from '@/test-utils/identity'
@@ -25,6 +26,8 @@ describe('SCIM through createApp', () => {
     Object.assign(process.env, env)
     clearSettingsCache()
     app = await createApp({ database: db })
+    // Earlier test files share this database and its per-minute budgets.
+    await db.delete(rateLimits)
     const actorId = `scim-admin-${uniqueSuffix()}`
     await insertTestUsers(db, { id: actorId, name: 'Admin', email: `${actorId}@example.com`, emailVerified: true })
     ;({ token } = await createScimConnection(createBetterAuthPlugin(db).auth, {

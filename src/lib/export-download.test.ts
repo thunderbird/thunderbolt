@@ -29,10 +29,6 @@ describe('exportFilenameFor', () => {
 describe('chatExportFilenameFor', () => {
   const date = new Date(2026, 5, 16, 12, 0, 0)
 
-  it('names the file after the chat and the local day', () => {
-    expect(chatExportFilenameFor('Trip plan', date)).toBe('thunderbolt-chat-Trip plan-2026-06-16.zip')
-  })
-
   it('keeps dots and case inside the title', () => {
     expect(chatExportFilenameFor('Meeting with Dr. Smith', date)).toBe(
       'thunderbolt-chat-Meeting with Dr. Smith-2026-06-16.zip',

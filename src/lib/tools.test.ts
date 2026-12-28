@@ -402,14 +402,6 @@ describe('getAvailableTools with injected availability', () => {
     expect(disabled.some(({ name }) => name.startsWith('microsoft'))).toBe(false)
   })
 
-  it('leaves Google tools to its built-in MCP servers', async () => {
-    const tools = await getAvailableTools(
-      stubHttpClient,
-      undefined,
-      context({ integrationStatus: integrationStatus({ googleConnected: true, googleEnabled: true }) }),
-    )
-    expect(tools.some(({ name }) => name.startsWith('google'))).toBe(false)
-  })
   it('exposes Tinfoil through Pi with the same private source collector and no extra key', async () => {
     useSearchProviderStore.getState().selectSearchConnection('private')
     useLocalSettingsStore.setState({ cloudUrl: '' })

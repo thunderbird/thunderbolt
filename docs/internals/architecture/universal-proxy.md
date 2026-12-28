@@ -11,8 +11,7 @@ always uses the relay, which adds the key ([mcp-connections.md](mcp-connections.
 | `ALL /v1/proxy`   | [backend/src/proxy/routes.ts](../../../backend/src/proxy/routes.ts) |
 | `WS /v1/proxy/ws` | [backend/src/proxy/ws.ts](../../../backend/src/proxy/ws.ts)         |
 
-The upstream is named in a header, and there is no MCP-specific route: `e2e/proxy-mcp.spec.ts`
-asserts the browser's URL ends in `/v1/proxy`. The proxy exists because a browser cannot call a
+The upstream is named in a header, and there is no MCP-specific route. The proxy exists because a browser cannot call a
 provider API that sends no `Access-Control-Allow-Origin`; it maps headers and forwards bytes, and
 the caller's credential passes through untouched and is never stored (except for an org MCP
 server with a key, whose stored key replaces it). So it is general-purpose
@@ -388,8 +387,7 @@ hence the model factory takes `getProxyFetch: () => FetchFn`.
 the backend suite gets, because same-process Bun WS event delivery is flaky under load
 ([.github/workflows/ci.yml](../../../.github/workflows/ci.yml)).
 
-The Playwright specs `e2e/proxy-fetch.spec.ts`, `e2e/proxy-passthrough-headers.spec.ts`,
-`e2e/proxy-mcp.spec.ts` and `e2e/proxy-websocket.spec.ts` pin the browser-side wire format against a
-stubbed transport (`page.route()` for the HTTP specs, a `globalThis.WebSocket` stub for the relay
-spec), because the backend's SSRF guard blocks loopback upstreams and no real upstream can be stood
-up in dev.
+[src/lib/proxy-fetch.test.ts](../../../src/lib/proxy-fetch.test.ts) pins the browser-side wire format of
+`createProxyFetch` and `createProxyWebSocket`. The Playwright spec `e2e/proxy-credential-destination.spec.ts`
+checks the requests the app sends to `/v1/proxy` and answers them itself, because the backend's SSRF
+guard blocks loopback upstreams.

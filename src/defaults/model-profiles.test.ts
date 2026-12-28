@@ -78,12 +78,6 @@ describe('hashModelProfile', () => {
 })
 
 describe('defaultModelProfiles', () => {
-  test('each profile has a non-null modelId', () => {
-    for (const profile of defaultModelProfiles) {
-      expect(profile.modelId).toBeTruthy()
-    }
-  })
-
   test('profile set pairs 1:1 with the default model set', () => {
     // Catches wiring bugs — a profile pointing at a removed/renamed model, or a
     // model shipped without its profile — without needing a manual count bump

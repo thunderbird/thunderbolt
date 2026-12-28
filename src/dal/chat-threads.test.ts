@@ -855,27 +855,6 @@ describe('Chat Threads DAL', () => {
   })
 
   describe('updateChatThread', () => {
-    it('should update thread title', async () => {
-      const threadId = uuidv7()
-      const db = getDb()
-
-      // Create initial thread
-      await db.insert(chatThreadsTable).values({
-        id: threadId,
-        title: 'Original Title',
-        isEncrypted: 0,
-      })
-
-      // Update title
-      await updateChatThread(getDb(), threadId, { title: 'Updated Title' })
-
-      // Verify update
-      const updatedThread = await getChatThread(getDb(), threadId)
-      expect(updatedThread?.title).toBe('Updated Title')
-      expect(updatedThread?.id).toBe(threadId)
-      expect(updatedThread?.isEncrypted).toBe(0) // Should remain unchanged
-    })
-
     it('should update context size', async () => {
       const threadId = uuidv7()
       const db = getDb()
@@ -894,25 +873,6 @@ describe('Chat Threads DAL', () => {
       const updatedThread = await getChatThread(getDb(), threadId)
       expect(updatedThread?.contextSize).toBe(2000)
       expect(updatedThread?.title).toBe('Test Thread') // Should remain unchanged
-    })
-
-    it('should update triggeredBy field', async () => {
-      const threadId = uuidv7()
-      const db = getDb()
-
-      // Create initial thread
-      await db.insert(chatThreadsTable).values({
-        id: threadId,
-        title: 'Test Thread',
-        isEncrypted: 0,
-      })
-
-      // Update triggeredBy to null (since we don't have a valid prompt ID)
-      await updateChatThread(getDb(), threadId, { triggeredBy: null })
-
-      // Verify update
-      const updatedThread = await getChatThread(getDb(), threadId)
-      expect(updatedThread?.triggeredBy).toBeNull()
     })
 
     it('should update wasTriggeredByAutomation field', async () => {

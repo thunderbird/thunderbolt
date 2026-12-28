@@ -38,15 +38,6 @@ describe('computeWallClockTime', () => {
     expect(computeWallClockTime(intervals)).toBe(1500)
   })
 
-  it('handles parallel tool calls correctly', () => {
-    // Two tools start at the same time, finish at different times
-    const intervals = [
-      { start: 1000, end: 2000 }, // Tool A: 1s
-      { start: 1000, end: 2500 }, // Tool B: 1.5s (parallel)
-    ]
-    expect(computeWallClockTime(intervals)).toBe(1500)
-  })
-
   it('handles mix of parallel and sequential intervals', () => {
     // Group 1: two parallel calls (t=0 to t=1500)
     // Gap

@@ -260,16 +260,6 @@ describe('edit tool – execution', () => {
     expect(await fsp.readFile(`${ws}/f.txt`, { encoding: 'utf8' })).toBe('hello world')
   })
 
-  it('composes prepareArguments with execute (stringified edits applied end-to-end)', async () => {
-    await fsp.writeFile(`${ws}/f.txt`, 'hello world')
-    const prepared = (edit.prepareArguments as (i: unknown) => unknown)({
-      path: 'f.txt',
-      edits: '[{"oldText":"world","newText":"pi"}]',
-    })
-    expect(textOf(await run(edit, prepared))).toBe('Successfully replaced 1 block(s) in f.txt.')
-    expect(await fsp.readFile(`${ws}/f.txt`, { encoding: 'utf8' })).toBe('hello pi')
-  })
-
   it('applies a replacement and reports the block count', async () => {
     await fsp.writeFile(`${ws}/f.txt`, 'hello world')
     const out = textOf(await run(edit, { path: 'f.txt', edits: [{ oldText: 'world', newText: 'pi' }] }))

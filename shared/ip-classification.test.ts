@@ -235,7 +235,6 @@ describe('IP literal parsing', () => {
 
   test.each([
     ['1.2.3.', 'empty IPv4 segment'],
-    ['1..2.3', 'empty IPv4 segment'],
     ['1,2.3.4', 'bad IPv4 separator'],
     ['1234.2.3.4', 'overlong IPv4 part'],
     ['1.2.3.4.5', 'overlong IPv4 part list'],

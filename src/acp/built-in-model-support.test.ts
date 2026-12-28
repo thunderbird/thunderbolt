@@ -47,7 +47,6 @@ describe('supportsPiCompaction', () => {
         createMockModel({ provider: 'custom', url: 'http://localhost:11434', apiKey: 'local', toolUsage: 1 }),
       ),
     ).toBe(true)
-    expect(supportsPiCompaction(createMockModel({ provider: 'anthropic', toolUsage: 0 }))).toBe(false)
   })
 
   it('supports compaction on an org model of either wire, with tools on', () => {

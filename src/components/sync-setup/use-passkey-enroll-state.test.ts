@@ -45,7 +45,9 @@ describe('usePasskeyEnrollState', () => {
     await teardownTestDatabase()
   })
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Every test file shares one IndexedDB, and a key pair left there makes the hook bind the session first.
+    await clearAllKeys()
     spyOn(console, 'error').mockImplementation(() => {})
   })
 

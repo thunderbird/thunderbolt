@@ -148,15 +148,6 @@ describe('buildFetchOptions onRequest', () => {
     return headers
   }
 
-  it('sets the platform and app language on every request', () => {
-    setActiveLocale('ja')
-
-    const headers = runOnRequest()
-
-    expect(headers.get('X-Client-Platform')).toBe('web')
-    expect(headers.get('X-App-Language')).toBe('ja')
-  })
-
   // better-fetch merges client and per-call options with a shallow spread, so a
   // call that passes its own `fetchOptions.headers` (OTP verify, magic-link
   // verify) would lose anything set via client-level `headers`. Setting them in
@@ -831,24 +822,6 @@ describe('subscribeSessionCachePersist', () => {
     atom.emit({ data: { user: { id: 'old' }, session: { token: 'old' } } })
     expect(getCachedSession()).toBeNull()
     unsubscribe()
-  })
-
-  it('does not persist when data is null (initial / signed-out state)', () => {
-    const atom = createFakeSubscribableAtom()
-    subscribeSessionCachePersist(createFakeClient(atom))
-
-    atom.emit({ data: null })
-
-    expect(getCachedSession()).toBeNull()
-  })
-
-  it('does not persist when user or session are null (empty payload)', () => {
-    const atom = createFakeSubscribableAtom()
-    subscribeSessionCachePersist(createFakeClient(atom))
-
-    atom.emit({ data: { user: null, session: null } })
-
-    expect(getCachedSession()).toBeNull()
   })
 
   it.each([null, { user: null, session: null }])(

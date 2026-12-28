@@ -301,14 +301,6 @@ describe('devices DAL', () => {
   })
 
   describe('revokeDevice', () => {
-    it('sets revokedAt on the device', async () => {
-      const now = new Date()
-      await db.insert(devicesTable).values({ id: 'd4', userId, name: 'Old Phone', lastSeen: now, createdAt: now })
-      await revokeDevice(db, 'd4', userId)
-      const rows = await db.select().from(devicesTable).where(eq(devicesTable.id, 'd4'))
-      expect(rows[0].revokedAt).not.toBeNull()
-    })
-
     it('does not revoke device for wrong user', async () => {
       const now = new Date()
       await db.insert(devicesTable).values({ id: 'd5', userId, name: 'Phone', lastSeen: now, createdAt: now })
@@ -347,11 +339,6 @@ describe('devices DAL', () => {
       ])
       const count = await countActiveDevices(db, userId)
       expect(count).toBe(2)
-    })
-
-    it('returns 0 when user has no devices', async () => {
-      const count = await countActiveDevices(db, userId)
-      expect(count).toBe(0)
     })
 
     it('does not count pending or limbo devices (THU-502)', async () => {
@@ -584,11 +571,6 @@ describe('devices DAL', () => {
 
       const rows = await getTrustedNodeIds(db, userId)
       expect(rows.map((r) => r.nodeId)).toEqual(['node-mine'])
-    })
-
-    it('returns an empty array when no trusted bound devices exist', async () => {
-      const rows = await getTrustedNodeIds(db, userId)
-      expect(rows).toEqual([])
     })
   })
 

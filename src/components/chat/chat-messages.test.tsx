@@ -992,32 +992,6 @@ describe('ChatMessages', () => {
       expect(lastAssistantMessage?.style.minHeight).toBe('')
     })
 
-    it('should pass isStreaming to last assistant message when streaming', () => {
-      const messages: ThunderboltUIMessage[] = [
-        createTestMessage({
-          role: 'assistant',
-          parts: [{ type: 'text', text: 'Streaming response' }],
-        }),
-      ]
-      const mockChatInstance = createMockChatInstance(messages, 'streaming')
-      const mockUseChat = createMockUseChat(mockChatInstance)
-
-      hydrateStore({
-        chatInstance: mockChatInstance,
-        chatThread: createMockChatThread(),
-        id: 'thread-1',
-        mcpClients: [],
-        models: [],
-        selectedModel: null,
-        triggerData: null,
-      })
-
-      render(<ChatMessages useChat={mockUseChat} />, { wrapper: createTestWrapper() })
-
-      // Message should be rendered (isStreaming prop is passed to AssistantMessage)
-      expect(screen.getByText('Streaming response')).toBeInTheDocument()
-    })
-
     it('should not pass isStreaming to non-last assistant messages', () => {
       const messages: ThunderboltUIMessage[] = [
         createTestMessage({
@@ -1049,34 +1023,7 @@ describe('ChatMessages', () => {
       // Both messages should be rendered
       expect(screen.getByText('First response')).toBeInTheDocument()
       expect(screen.getByText('Second response')).toBeInTheDocument()
-    })
-  })
-
-  describe('dependency injection', () => {
-    it('should work with dependency injection for useChat', () => {
-      const messages: ThunderboltUIMessage[] = [
-        createTestMessage({ role: 'user', parts: [{ type: 'text', text: 'Hello' }] }),
-      ]
-      const mockChatInstance = createMockChatInstance(messages)
-      const mockUseChat = createMockUseChat(mockChatInstance)
-
-      hydrateStore({
-        chatInstance: mockChatInstance,
-        chatThread: createMockChatThread(),
-        id: 'thread-1',
-        mcpClients: [],
-        models: [],
-        selectedModel: null,
-        triggerData: null,
-      })
-
-      const { container } = render(<ChatMessages useChat={mockUseChat} />, {
-        wrapper: createTestWrapper(),
-      })
-
-      // Component should render without errors
-      expect(container).toBeInTheDocument()
-      expect(screen.getByText('Hello')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Copy message' })).toHaveLength(1)
     })
   })
 

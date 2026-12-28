@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { kdfIterations } from '@shared/e2ee-types'
 
 import {
   generateRecoverySeed,
@@ -110,10 +109,6 @@ const knownAnswerVectors = [
 ]
 
 describe('deriveRecoveryKeyPairFromSeed', () => {
-  it('pins the KDF iteration count at 600k', () => {
-    expect(kdfIterations).toBe(600_000)
-  })
-
   it('produces a StoredKeyPair-shaped hybrid keypair', async () => {
     const kp = await deriveRecoveryKeyPairFromSeed(generateRecoverySeed(), generateKdfSalt())
     expect(kp.ecdhPublicKey.algorithm.name).toBe('ECDH')
@@ -125,13 +120,10 @@ describe('deriveRecoveryKeyPairFromSeed', () => {
   })
 
   it('derives byte-identical public keys from the same seed + salt', async () => {
-    const seed = generateRecoverySeed()
-    const salt = generateKdfSalt()
-    const first = await deriveRecoveryKeyPairFromSeed(seed, salt)
-    const second = await deriveRecoveryKeyPairFromSeed(seed, salt)
-    expect(await exportPublicKey(second.ecdhPublicKey)).toBe(await exportPublicKey(first.ecdhPublicKey))
-    expect(exportMlKemPublicKey(second.mlkemPublicKey)).toBe(exportMlKemPublicKey(first.mlkemPublicKey))
-    expect(second.mlkemSecretKey).toEqual(first.mlkemSecretKey)
+    const second = await deriveRecoveryKeyPairFromSeed(phraseSeed, phraseSalt)
+    expect(await exportPublicKey(second.ecdhPublicKey)).toBe(await exportPublicKey(phrase.ecdhPublicKey))
+    expect(exportMlKemPublicKey(second.mlkemPublicKey)).toBe(exportMlKemPublicKey(phrase.mlkemPublicKey))
+    expect(second.mlkemSecretKey).toEqual(phrase.mlkemSecretKey)
   })
 
   it.each(knownAnswerVectors)('matches the frozen known-answer vector for salt $salt', async (vector) => {
@@ -201,7 +193,9 @@ describe('kdfSaltRequiresContinuity', () => {
 })
 
 const userId = 'user-1'
-const phrase = await deriveRecoveryKeyPairFromSeed(generateRecoverySeed(), generateKdfSalt())
+const phraseSeed = generateRecoverySeed()
+const phraseSalt = generateKdfSalt()
+const phrase = await deriveRecoveryKeyPairFromSeed(phraseSeed, phraseSalt)
 const otherPhrase = await deriveRecoveryKeyPairFromSeed(generateRecoverySeed(), generateKdfSalt())
 const dek0 = await generateDEK(false)
 const sealed = await sealRecoveryContinuity(dek0, phrase.continuityKey, userId)

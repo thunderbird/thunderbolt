@@ -45,7 +45,6 @@ describe('file drop navigation', () => {
   it.each([
     { label: 'plain text', types: ['text/plain'] },
     { label: 'URLs', types: ['text/uri-list'] },
-    { label: 'text and URLs', types: ['text/plain', 'text/uri-list'] },
     { label: 'an empty transfer', types: [] },
     { label: 'no transfer', types: null },
   ])('leaves $label unchanged', ({ types }) => {

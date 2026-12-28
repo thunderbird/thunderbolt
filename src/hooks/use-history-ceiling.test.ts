@@ -48,19 +48,6 @@ describe('history ceiling store', () => {
     resetHistoryCeilingForTests()
   })
 
-  it('starts at 0', () => {
-    expect(getHistoryCeiling()).toBe(0)
-  })
-
-  it('applies navigations and exposes the raised ceiling via the snapshot', () => {
-    trackHistoryCeiling(NavigationType.Push, 1)
-    trackHistoryCeiling(NavigationType.Push, 2)
-    expect(getHistoryCeiling()).toBe(2)
-
-    trackHistoryCeiling(NavigationType.Pop, 0)
-    expect(getHistoryCeiling()).toBe(2)
-  })
-
   it('notifies subscribers only when the ceiling actually changes', () => {
     let notifications = 0
     const unsubscribe = subscribeToHistoryCeiling(() => {

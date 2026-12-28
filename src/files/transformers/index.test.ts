@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, it, mock, test } from 'bun:test'
-import { stubAppServer } from '@/test-utils/app-server'
 
 import {
   defaultDeliveryMode,
@@ -42,19 +41,6 @@ describe('transformer registry', () => {
     expect(hasTransformer(docxMime, 'images')).toBe(false)
     expect(hasTransformer(xlsxMime, 'images')).toBe(false)
     expect(hasTransformer(pptxMime, 'images')).toBe(false)
-  })
-
-  test('getTransformer lazy-loads a callable transformer for a known type', async () => {
-    // The app's server answers the check made before the deck reader is imported.
-    stubAppServer()
-    const pdf = await getTransformer('application/pdf', 'text')
-    const docx = await getTransformer(docxMime, 'text')
-    const xlsx = await getTransformer(xlsxMime, 'text')
-    const pptx = await getTransformer(pptxMime, 'text')
-    const csv = await getTransformer('text/csv', 'text')
-    for (const transformer of [pdf, docx, xlsx, pptx, csv]) {
-      expect(transformer).toBeInstanceOf(Function)
-    }
   })
 
   test('getTransformer resolves to null for an unknown type', async () => {

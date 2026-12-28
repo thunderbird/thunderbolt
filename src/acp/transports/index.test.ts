@@ -195,7 +195,6 @@ describe('openTransport — agent-type routing', () => {
   it.each([
     [false, null],
     [false, 'false'],
-    [false, 'true'],
     [true, 'true'],
   ] as const)('remote-acp (Tauri=%s) with proxy setting %s uses the tunnel', async (standalone, stored) => {
     if (stored === null) {

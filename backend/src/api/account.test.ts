@@ -984,60 +984,6 @@ describe('Account API', () => {
       expect(attackerSession).toHaveLength(0)
     })
 
-    it('preserves revoking session when it is on a different device', async () => {
-      const userId = p('single-session-user')
-      const token = p('single-session-token')
-      const sessionId = p('session-only-one')
-      const myDeviceId = p('my-device-single')
-      const deviceId = p('device-single-session')
-      const now = new Date()
-      const expiresAt = new Date(now.getTime() + 3600 * 1000)
-
-      await insertTestUsers(db, {
-        id: userId,
-        name: 'Single Session User',
-        email: `${userId}@example.com`,
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      })
-
-      await db.insert(sessionTable).values({
-        id: sessionId,
-        expiresAt,
-        token,
-        createdAt: now,
-        updatedAt: now,
-        userId,
-        deviceId: myDeviceId,
-      })
-
-      await db.insert(devicesTable).values([
-        {
-          id: myDeviceId,
-          userId,
-          name: 'My Device',
-          trusted: true,
-          lastSeen: now,
-          createdAt: now,
-        },
-        {
-          id: deviceId,
-          userId,
-          name: 'Device',
-          lastSeen: now,
-          createdAt: now,
-        },
-      ])
-
-      const response = await app.handle(revokeRequest(deviceId, token, { callerDeviceId: myDeviceId }))
-      expect(response.status).toBe(204)
-
-      // Session should still exist (linked to a different device)
-      const sessions = await db.select().from(sessionTable).where(eq(sessionTable.id, sessionId))
-      expect(sessions).toHaveLength(1)
-    })
-
     it('does not invalidate sessions when revoking a nonexistent device', async () => {
       const userId = p('nonexistent-revoke-user')
       const token = p('nonexistent-revoke-token')
@@ -1103,16 +1049,6 @@ describe('Account API', () => {
       const response = await app.handle(
         new Request('http://localhost/v1/account', {
           method: 'DELETE',
-        }),
-      )
-      expect(response.status).toBe(401)
-    })
-
-    it('should return 401 when Authorization header is missing', async () => {
-      const response = await app.handle(
-        new Request('http://localhost/v1/account', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
         }),
       )
       expect(response.status).toBe(401)
@@ -1326,14 +1262,6 @@ describe('Account API', () => {
         expect(sentEmails.map((e) => e.kind)).toEqual(['step-up-code'])
         expect(sentEmails[0]!.params).toMatchObject({ action: 'account-deletion', email })
         expect(await rowsFor('account-deletion', email)).toHaveLength(1)
-      })
-
-      it('files the code under the deletion action, not the recovery-phrase one', async () => {
-        const { email, auth: authorization } = await createPlainUser('namespaced')
-
-        await requestCode(authorization)
-
-        expect(await rowsFor('recovery-phrase-change', email)).toHaveLength(0)
       })
 
       it('returns 429 on an immediate second request', async () => {

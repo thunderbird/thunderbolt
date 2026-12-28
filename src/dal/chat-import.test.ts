@@ -131,20 +131,6 @@ describe('rekeyChat', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it("derives at least 48 bits and keeps the generator's counter", () => {
-    const id = '019a1b2c-3d4e-7abc-8def-0123456789ab'
-    const [message] = messagesOf(
-      rekeyChat(
-        { chat_threads: [thread], chat_messages: [{ id, chatThreadId: 't', parentId: null }] },
-        'user-b',
-        archive,
-      ),
-    )
-    const newId = String(message.id)
-    expect(newId.slice(0, 25)).toBe(id.slice(0, 25))
-    expect(newId.slice(25)).not.toBe(id.slice(25))
-  })
-
   it('derives different ids for different owners', () => {
     expect(threadsOf(rekeyChat(tables, 'user-b', archive))[0].id).not.toBe(
       threadsOf(rekeyChat(tables, 'user-c', archive))[0].id,
@@ -317,13 +303,6 @@ describe('ownedFileId', () => {
 describe('id derivation of a copied chat', () => {
   const owned = (id: string) =>
     (rekeyChat({ chat_threads: [{ id }], chat_messages: [] }, 'owner', archive).chat_threads[0] as { id: string }).id
-
-  it('keeps only the timestamp of a uuid v7 and stays a valid uuid v7', () => {
-    const source = uuidv7()
-    const id = owned(source)
-    expect(id.slice(0, 14)).toBe(source.slice(0, 14))
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  })
 
   it('keeps the timestamp, version and 32 counter bits and derives the rest', () => {
     const source = uuidv7()

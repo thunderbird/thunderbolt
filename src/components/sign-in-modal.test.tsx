@@ -139,24 +139,6 @@ describe('SignInModal', () => {
       renderModal({ open: false })
       expect(screen.queryByText('Continue with email')).not.toBeInTheDocument()
     })
-
-    it('does not display feature-selling cards (simple sign-in modal)', async () => {
-      renderModal()
-      await waitForModal()
-      expect(screen.queryByText('Access more powerful AI models')).not.toBeInTheDocument()
-      expect(screen.queryByText('Sync chats between devices')).not.toBeInTheDocument()
-    })
-
-    it('displays email input placeholder', async () => {
-      renderModal()
-      expect(await screen.findByPlaceholderText('Email')).toBeInTheDocument()
-    })
-
-    it('displays send button', async () => {
-      renderModal()
-      await waitForModal()
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
-    })
   })
 
   describe('email input', () => {
@@ -175,16 +157,6 @@ describe('SignInModal', () => {
       const button = screen.getByRole('button', { name: 'Continue' })
 
       expect(button).toBeDisabled()
-    })
-
-    it('enables submit button when email has value', async () => {
-      renderModal()
-      const input = await waitForModal()
-      const button = screen.getByRole('button', { name: 'Continue' })
-
-      fireEvent.change(input, { target: { value: 'test@example.com' } })
-
-      expect(button).not.toBeDisabled()
     })
 
     it('disables submit button when email is only whitespace', async () => {
@@ -273,21 +245,6 @@ describe('SignInModal', () => {
       })
     })
 
-    it('shows sent state after successful submission', async () => {
-      renderModal()
-
-      const input = await waitForModal()
-      fireEvent.change(input, { target: { value: 'test@example.com' } })
-      fireEvent.submit(input.closest('form')!)
-
-      await act(async () => {
-        await getClock().tickAsync(100)
-      })
-
-      expect(screen.getByText('Check your email')).toBeInTheDocument()
-      expect(screen.queryByText(/localhost/)).not.toBeInTheDocument()
-    })
-
     it('does not submit when email is empty', async () => {
       renderModal()
       const input = await waitForModal()
@@ -345,17 +302,6 @@ describe('SignInModal', () => {
   })
 
   describe('modal close behavior', () => {
-    it('resets state when modal is closed', async () => {
-      renderModal()
-      const input = await waitForModal()
-
-      // Enter email
-      fireEvent.change(input, { target: { value: 'test@example.com' } })
-
-      // Verify email is stored
-      expect(input).toHaveValue('test@example.com')
-    })
-
     it('calls onOpenChange when close button is clicked in sent state', async () => {
       renderModal()
 

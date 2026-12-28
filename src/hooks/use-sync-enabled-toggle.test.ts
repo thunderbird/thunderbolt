@@ -85,18 +85,6 @@ describe('useSyncEnabledToggle', () => {
     expect(mockSetSyncEnabled).not.toHaveBeenCalledWith(true)
   })
 
-  it('returns sync toggle state and handlers', () => {
-    const { result } = renderHook(() => useSyncEnabledToggle())
-
-    expect(result.current).toMatchObject({
-      syncEnabled: expect.any(Boolean),
-      syncSetupOpen: false,
-      setSyncSetupOpen: expect.any(Function),
-      handleSyncToggle: expect.any(Function),
-      handleSyncSetupComplete: expect.any(Function),
-    })
-  })
-
   it('does not enable sync after its settings surface is unmounted', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     const lookup = Promise.withResolvers<boolean>()
@@ -186,12 +174,3 @@ it('reads the authoritative sync preference without a duplicate change event', (
 })
 
 afterEach(() => useLocalSettingsStore.setState({ syncEnabled: false }))
-
-it('reads the authoritative sync preference without a duplicate change event', () => {
-  useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
-  const { result } = renderHook(() => useSyncEnabledToggle())
-  act(() => useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true))
-  expect(result.current.syncEnabled).toBe(true)
-  act(() => useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false))
-  expect(result.current.syncEnabled).toBe(false)
-})

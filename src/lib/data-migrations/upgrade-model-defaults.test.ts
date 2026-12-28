@@ -94,16 +94,6 @@ describe('upgradeModelDefaults', () => {
     expect(row?.name).toBe('My local llama')
   })
 
-  it('does nothing to a row already on the current slug', async () => {
-    const seeded = await seedRow({ name: defaultModelOpus55.name, model: defaultModelOpus55.model })
-
-    await upgradeModelDefaults(getDb())
-
-    const row = await readRow()
-    expect(row?.model).toBe(defaultModelOpus55.model)
-    expect(row?.defaultHash).toBe(hashModel(seeded))
-  })
-
   it('does not resurrect a soft-deleted row', async () => {
     await seedRow({ name: 'Sonnet 4.5', model: 'sonnet-4.5', deletedAt: '2026-01-01T00:00:00.000Z' })
 

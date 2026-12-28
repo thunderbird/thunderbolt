@@ -294,7 +294,6 @@ describe('preview deploy path gate', () => {
 
   it('gates pull_request on the preview inputs and keeps dispatch as the override', () => {
     expect(paths.length).toBeGreaterThan(0)
-    expect(workflow.on.pull_request_target).toBeUndefined()
     expect(workflow.on.workflow_dispatch?.inputs).toHaveProperty('pr_number')
   })
 

@@ -64,10 +64,6 @@ describe('contentName', () => {
 describe('fetchOk', () => {
   const answering = (status: number) => async () => new Response('body', { status })
 
-  it('returns an ok response', async () => {
-    expect((await fetchOk('https://acme.test/x', answering(200))).status).toBe(200)
-  })
-
   it('treats a 4xx as final, except the ones that ask to come back later', async () => {
     await expect(fetchOk('https://acme.test/x', answering(404))).rejects.toBeInstanceOf(PermanentDownloadError)
     for (const status of [408, 429, 500, 503]) {

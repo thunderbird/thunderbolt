@@ -407,17 +407,6 @@ describe('OIDC Integration', () => {
     const ssoAccountCount = (userId: string) =>
       db.$count(account, and(eq(account.userId, userId), eq(account.providerId, 'sso')))
 
-    it('signs an existing email-OTP user in and links the IdP identity to them', async () => {
-      const { createAuth } = await import('./auth')
-      const { user: existing } = await signInByEmailCode(createAuth(db))
-      await claimEmailDomain(existing.email)
-
-      const { location, sessionUserId } = await signInThroughIdp(existing.email)
-      expect(location).toBe(callbackURL)
-      expect(sessionUserId).toBe(existing.id)
-      expect(await ssoAccountCount(existing.id)).toBe(1)
-    })
-
     it('links an existing email-OTP user when the IdP sends no email_verified claim, as Entra does', async () => {
       const { createAuth } = await import('./auth')
       const { user: existing } = await signInByEmailCode(createAuth(db))

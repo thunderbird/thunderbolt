@@ -84,14 +84,6 @@ describe('friendlyOAuthError', () => {
 describe('handleMcpOAuthCallback', () => {
   const validCallback: McpOAuthCallback = { code: 'auth-code', state: 'nonce', iss: 'https://as.example.com' }
 
-  it('does nothing when there is no oauth payload', async () => {
-    const { deps, cards, clearNavState, completeMcpOAuthFlow } = makeDeps()
-    await handleMcpOAuthCallback(undefined, getDb(), deps)
-    expect(clearNavState).not.toHaveBeenCalled()
-    expect(cards).toHaveLength(0)
-    expect(completeMcpOAuthFlow).not.toHaveBeenCalled()
-  })
-
   it('does not touch nav state or consume the payload when no MCP flow is pending', async () => {
     // A callback that isn't ours (no pending handshake) must be left untouched —
     // clearing nav state here would silently drop another flow's authorization code.

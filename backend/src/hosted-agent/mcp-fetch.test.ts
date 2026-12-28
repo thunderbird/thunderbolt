@@ -86,7 +86,8 @@ describe('createMcpFetch', () => {
     const { fetchFn } = stubFetch(neverAnswers)
     const started = performance.now()
     await expect(createMcpFetch(fetchFn, limits)(url, { method: 'DELETE' })).rejects.toThrow('timed out')
-    expect(performance.now() - started).toBeLessThan(1_000)
+    // The app's own deadline is 3 s, so ending sooner means the 50 ms passed in was used.
+    expect(performance.now() - started).toBeLessThan(3_000)
   })
 
   it("keeps the caller's own signal on a DELETE", async () => {

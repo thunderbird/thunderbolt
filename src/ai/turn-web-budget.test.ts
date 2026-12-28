@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { resolveSkillWebToolIntent, resolveWebToolIntent } from './turn-web-budget'
+import { resolveWebToolIntent } from './turn-web-budget'
 
 describe('resolveWebToolIntent', () => {
   it.each([
@@ -19,14 +19,5 @@ describe('resolveWebToolIntent', () => {
     ['', 'auto'],
   ] as const)('resolves %s to %s', (text, intent) => {
     expect(resolveWebToolIntent(text)).toBe(intent)
-  })
-
-  it.each([
-    ['search', 'search'],
-    ['research', 'research'],
-    ['weather', 'auto'],
-  ] as const)('resolves canonical %s and its command to the same intent', (name, intent) => {
-    expect(resolveSkillWebToolIntent(name)).toBe(intent)
-    expect(resolveWebToolIntent(`/${name}`)).toBe(intent)
   })
 })

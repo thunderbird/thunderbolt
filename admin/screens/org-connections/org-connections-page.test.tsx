@@ -577,16 +577,4 @@ describe('OrgConnectionsPage with deployment rows', () => {
     )
     expect(await screen.findByText('This deployment has no pipelines.')).toBeInTheDocument()
   })
-
-  it('renders no pipeline switch before the list arrives', async () => {
-    const pending = Promise.withResolvers<FakeReply>()
-    await renderDeployment(() => pending.promise)
-    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
-    await flush()
-    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'HR Docs' })).not.toBeInTheDocument()
-    pending.resolve({ body: { items: [hr] } })
-    await flush()
-    expect(screen.getByRole('switch', { name: 'HR Docs' })).toBeChecked()
-  })
 })

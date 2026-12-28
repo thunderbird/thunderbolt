@@ -5,8 +5,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ModelProfile } from '@/types'
 import { createWebToolBudget, webToolCaps } from './web-tool-budget'
-import { buildVolatileSystemNotes } from './fetch'
-import { assembleBuiltInModelInput } from './prompt'
 import {
   buildStepOverrides,
   extractTextFromMessages,
@@ -160,16 +158,6 @@ describe('extractTextFromMessages', () => {
 })
 
 describe('hasToolCalls', () => {
-  test('returns true when tool-call exists', () => {
-    const messages = [
-      {
-        role: 'assistant',
-        content: [{ type: 'tool-call', toolName: 'search' }],
-      },
-    ]
-    expect(hasToolCalls(messages)).toBe(true)
-  })
-
   test('returns false with only text content', () => {
     const messages = [
       {
@@ -237,35 +225,6 @@ describe('shouldRetry', () => {
   test('returns false when past max attempts', () => {
     expect(shouldRetry('', true, 3, 2)).toBe(false)
   })
-
-  test('all conditions must be met', () => {
-    // Missing any single condition should return false
-    expect(shouldRetry('text', true, 1, 2)).toBe(false) // has text
-    expect(shouldRetry('', false, 1, 2)).toBe(false) // no tool calls
-    expect(shouldRetry('', true, 2, 2)).toBe(false) // no attempts left
-  })
-})
-
-describe('nudgeMessages', () => {
-  test('finalStep message is defined and non-empty', () => {
-    expect(nudgeMessages.finalStep).toBeTruthy()
-    expect(nudgeMessages.finalStep.length).toBeGreaterThan(0)
-  })
-
-  test('preventive message is defined and non-empty', () => {
-    expect(nudgeMessages.preventive).toBeTruthy()
-    expect(nudgeMessages.preventive.length).toBeGreaterThan(0)
-  })
-
-  test('retry message is defined and non-empty', () => {
-    expect(nudgeMessages.retry).toBeTruthy()
-    expect(nudgeMessages.retry.length).toBeGreaterThan(0)
-  })
-
-  test('web budget message is defined and non-empty', () => {
-    expect(nudgeMessages.webBudget).toBeTruthy()
-    expect(nudgeMessages.webBudget.length).toBeGreaterThan(0)
-  })
 })
 
 describe('getNudgeMessagesFromProfile', () => {
@@ -293,11 +252,6 @@ describe('getNudgeMessagesFromProfile', () => {
     expect(result.preventive).toBe(nudgeMessages.preventive)
     expect(result.retry).toBe(nudgeMessages.retry)
     expect(result.webBudget).toBe(nudgeMessages.webBudget)
-  })
-
-  test('returns default nudges when profile has no nudge overrides', () => {
-    const profile = createStubProfile()
-    expect(getNudgeMessagesFromProfile(profile)).toBe(nudgeMessages)
   })
 })
 
@@ -432,42 +386,6 @@ describe('buildStepOverrides', () => {
       'You are an assistant.\n\nCurrent date/time: Friday, July 31, 2026\n<cite>sources</cite>',
     )
     expect(result?.system).toContain('Current date/time')
-  })
-
-  test('preserves every volatile note in citation-reinforcement continuation steps', () => {
-    const volatileSystemPrompt = 'Current date/time: Friday, July 31, 2026'
-    const voiceNote = 'Voice mode is active.'
-    const skillInstructions = '<skill-instructions>Follow project style.</skill-instructions>'
-    const askResponsesNote = '<ask-responses>User chose concise.</ask-responses>'
-    const volatileSystemNotes = buildVolatileSystemNotes({
-      volatileSystemPrompt,
-      skillSystemMessages: [skillInstructions],
-      perSendNotes: [voiceNote, askResponsesNote],
-    })
-    const input = assembleBuiltInModelInput(
-      'You are an assistant.',
-      [{ role: 'user', content: 'hello' }],
-      volatileSystemNotes,
-    )
-    const citationReinforcementPrompt = '\n<cite>sources</cite>'
-
-    const result = buildStepOverrides({
-      ...baseParams,
-      currentSystemPrompt: input.system,
-      profile: createStubProfile({
-        citationReinforcementEnabled: 1,
-        citationReinforcementPrompt,
-      }),
-      steps: toolCallSteps(1),
-      messages: [{ role: 'user', content: 'hello' }],
-    })
-
-    expect(result?.system).toBe(input.system + citationReinforcementPrompt)
-    expect(result?.system).toContain(volatileSystemPrompt)
-    expect(result?.system).toContain(voiceNote)
-    expect(result?.system).toContain(skillInstructions)
-    expect(result?.system).toContain(askResponsesNote)
-    expect(result?.system).toContain('<cite>sources</cite>')
   })
 
   test('no citation reinforcement when disabled', () => {

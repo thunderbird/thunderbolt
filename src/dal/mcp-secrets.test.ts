@@ -66,11 +66,6 @@ describe('MCP Secrets DAL', () => {
   })
 
   describe('getMcpServerCredentials', () => {
-    it('should return null when no row exists', async () => {
-      const credentials = await getMcpServerCredentials(getDb(), uuidv7())
-      expect(credentials).toBeNull()
-    })
-
     it('preserves exact credential bytes in a snapshot and rejects a changed representation', async () => {
       const db = getDb()
       const id = uuidv7()
@@ -196,14 +191,6 @@ describe('MCP Secrets DAL', () => {
   })
 
   describe('setMcpServerCredentials', () => {
-    it('should round-trip the bearer credentials blob', async () => {
-      const id = uuidv7()
-      await setMcpServerCredentials(getDb(), id, { type: 'bearer', token: 'secret-token' })
-
-      const credentials = await getMcpServerCredentials(getDb(), id)
-      expect(credentials).toEqual({ type: 'bearer', token: 'secret-token' })
-    })
-
     it('should round-trip the oauth credentials blob', async () => {
       const id = uuidv7()
       const oauthCredentials = {

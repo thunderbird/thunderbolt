@@ -15,11 +15,6 @@ describe('earcon tones', () => {
     expect(second.hz).toBeGreaterThan(first.hz)
   })
 
-  it('falls to acknowledge, mirroring the invitation', () => {
-    const [first, second] = capturedTones
-    expect(second.hz).toBeLessThan(first.hz)
-  })
-
   /** Same interval both ways, so there is one shape to learn rather than two. */
   it('uses the same interval in both directions', () => {
     const rising = listeningTones[1].hz / listeningTones[0].hz

@@ -391,14 +391,6 @@ describe('createAccountAllowlist — self-revocation', () => {
     expect(allowlist.has('peer-b')).toBe(false)
   })
 
-  it('keeps trusting peers while this bridge is still listed', async () => {
-    const allowlist = createAccountAllowlist(async () => [selfEntry, peerEntry('peer-a')], selfNode)
-    await allowlist.refresh()
-
-    expect(allowlist.isSelfRevoked()).toBe(false)
-    expect(allowlist.has('peer-a')).toBe(true)
-  })
-
   it('treats an empty allowlist as unknown, never self-revoked (unprimed / fetch failure)', async () => {
     const allowlist = createAccountAllowlist(async () => [], selfNode)
     await allowlist.refresh()

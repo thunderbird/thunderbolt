@@ -98,10 +98,6 @@ describe('createMcpTransport', () => {
     expect(typeof transport.send).toBe('function')
     expect(typeof transport.close).toBe('function')
   })
-
-  it('does not throw building an iroh transport (no relay dial happens until start())', () => {
-    expect(() => createMcpTransport('b'.repeat(52), 'iroh', cloudUrl, {})).not.toThrow()
-  })
 })
 
 describe('buildMcpHeaders', () => {

@@ -47,9 +47,17 @@ test.describe('PowerSync E2EE key rotation', () => {
     await enableTasks(page)
     await waitForEncryptedSetting(userId, 'experimental_feature_tasks')
     const taskIdsBeforeCreate = await getTaskIds(userId)
+    const uploaded: string[] = []
+    page.on('requestfinished', (request) => {
+      if (request.url().endsWith('/powersync/upload')) {
+        uploaded.push(request.postData() ?? '')
+      }
+    })
     await createTask(page, taskText)
     const [taskRow] = await waitForNewEncryptedTasks(userId, taskIdsBeforeCreate)
     expect(taskRow).toBeDefined()
+    // Leaving the page before the upload is answered makes the app send the task again, with a new ciphertext.
+    await expect.poll(() => uploaded.some((body) => body.includes(taskRow!.id))).toBe(true)
 
     const before = await getEncryptionServerSnapshot(userId)
     const ciphertextBefore = await getTaskCiphertext(taskRow!.id)

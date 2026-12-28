@@ -992,9 +992,8 @@ describe('admin API', () => {
         ])
       })
 
-      it('has no role-mapping routes, and does not treat a SCIM group id as a local group', async () => {
-        expect((await call('GET', '/v1/admin/groups/scim-group-id/members')).status).toBe(404)
-        expect((await call('GET', '/v1/admin/role-mappings')).status).toBe(404)
+      it('refuses to list the members of an unknown group (404)', async () => {
+        expect((await call('GET', '/v1/admin/groups/missing/members')).status).toBe(404)
       })
     })
 

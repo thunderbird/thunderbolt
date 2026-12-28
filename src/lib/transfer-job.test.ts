@@ -104,16 +104,6 @@ describe('transfer job', () => {
     expect(isTransferBusy()).toBe(false)
   })
 
-  it('ends an export whose picker was dismissed quietly, since nothing was stopped', async () => {
-    startTransferJob(
-      'export',
-      async () => Promise.reject(new DOMException('dismissed', 'AbortError')),
-      () => null,
-    )
-    await flush()
-    expect(getTransferJob()).toEqual({ status: 'idle' })
-  })
-
   it('never offers a stop for an import, whose confirmed write runs to the end', async () => {
     const { handle, task } = controllable<ImportPreview>()
     startTransferJob('import', task, () => 'failed')

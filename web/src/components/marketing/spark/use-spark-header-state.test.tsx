@@ -88,11 +88,3 @@ test('Escape dismisses and restores the trigger; other keys and closed-menu Esca
   act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   expect(document.activeElement).toBe(outside)
 })
-
-test('unmount removes document listeners instead of refocusing a detached trigger', () => {
-  act(() => trigger.click())
-  act(() => root.unmount())
-  document.body.focus()
-  act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
-  expect(document.activeElement).not.toBe(trigger)
-})

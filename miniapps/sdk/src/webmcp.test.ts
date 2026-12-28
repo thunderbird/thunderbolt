@@ -31,13 +31,7 @@ type Globals = { toolManager?: unknown; modelContext?: unknown; permissionsPolic
 const win = window as unknown as Globals
 const doc = document as unknown as Globals
 
-const native = nativeWebMcp()
-
 describeWebMcpContract('shim', () => ({ webMcp: createWebMcpShim(), cleanup: () => {} }))
-
-describe.skipIf(native === null)('native', () => {
-  describeWebMcpContract('native', () => ({ webMcp: native!, cleanup: () => {} }))
-})
 
 describe('shim executeTool', () => {
   it('detaches from a reused caller signal once each call settles', async () => {

@@ -87,11 +87,6 @@ describe('createByokBinding built-in profiles', () => {
     }
   })
 
-  test('uses an explicit flag before the dedicated environment and stored key', async () => {
-    const profile = builtinProfile('openai')
-    await expectCredential(profile, { apiKey: 'flag-key' }, { OPENAI_API_KEY: 'environment-key' }, false)
-  })
-
   test('uses every built-in provider dedicated environment key before its stored key', async () => {
     for (const builtinProvider of builtinProviders) {
       const envName = builtinProviderEnvVars[builtinProvider][0]

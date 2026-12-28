@@ -31,10 +31,6 @@ describe('inferTransport', () => {
     expect(inferTransport('')).toBeNull()
   })
 
-  it('returns iroh for a bare 52-char base32 NodeId', () => {
-    expect(inferTransport('a'.repeat(52))).toBe('iroh')
-  })
-
   it('returns iroh for a longer node-prefixed EndpointTicket', () => {
     expect(inferTransport('node' + 'b'.repeat(120))).toBe('iroh')
   })

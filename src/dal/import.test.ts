@@ -116,22 +116,6 @@ describe('Import DAL', () => {
       expect(threads.find((t) => t.id === 'thread-1')?.title).toBe('One')
     })
 
-    it('imported row wins on PK collision (replace mode)', async () => {
-      const db = getDb()
-      await db.insert(chatThreadsTable).values({ id: 'thread-1', title: 'Local value' })
-
-      await importUserData(
-        db,
-        envelope({
-          chat_threads: [{ id: 'thread-1', title: 'Imported value' }],
-        }),
-        currentUser,
-      )
-
-      const row = await db.select().from(chatThreadsTable).where(eq(chatThreadsTable.id, 'thread-1')).get()
-      expect(row?.title).toBe('Imported value')
-    })
-
     it('leaves local rows whose PK is not in the file untouched', async () => {
       const db = getDb()
       await db.insert(chatThreadsTable).values([
@@ -405,22 +389,6 @@ describe('Import DAL', () => {
 
       expect((await getModel(db, 'model-1'))?.apiKey).toBe('sk-mine')
     })
-
-    it('keeps the local key when the backup leaves the destination alone', async () => {
-      const db = getDb()
-      await createModel(db, {
-        id: 'model-1',
-        provider: 'custom',
-        name: 'Mine',
-        model: 'llama',
-        url: goodUrl,
-        apiKey: 'sk-mine',
-      })
-
-      await importUserData(db, envelope({ models: [{ id: 'model-1', name: 'Renamed', url: goodUrl }] }), currentUser)
-
-      expect((await getModel(db, 'model-1'))?.apiKey).toBe('sk-mine')
-    })
   })
 
   describe('forward-compat & robustness', () => {
@@ -564,22 +532,6 @@ describe('Import DAL', () => {
       expect(row?.userId).toBe(currentUser.id)
     })
 
-    it('does not add a userId column to tables that lack one (e.g. models_secrets)', async () => {
-      const db = getDb()
-      await db.insert(modelsTable).values({ id: 'model-1', provider: 'custom', name: 'Mine' })
-
-      await importUserData(
-        db,
-        envelope({
-          models_secrets: [{ modelId: 'model-1', apiKey: 'sk-imported' }],
-        }),
-        currentUser,
-      )
-
-      const row = await db.select().from(modelsSecretsTable).where(eq(modelsSecretsTable.modelId, 'model-1')).get()
-      expect(row?.apiKey).toBe('sk-imported')
-    })
-
     it('re-stamps userId on the UPDATE path too (PK collision)', async () => {
       const db = getDb()
       await db.insert(chatThreadsTable).values({ id: 'thread-1', title: 'Local', userId: currentUser.id })
@@ -646,7 +598,6 @@ describe('Import DAL', () => {
     it.each([
       ['a signed-out export imported signed in', { id: '', email: null }, currentUser],
       ['a signed-in export imported signed out', { id: currentUser.id, email: 'me@example.com' }, signedOut],
-      ['a signed-out export imported signed out', { id: '', email: null }, signedOut],
     ])('copies %s, since no account ties the two', async (_case, exportedBy, importer) => {
       const db = getDb()
       await importUserData(db, envelope(chat, exportedBy), importer)

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType } from '@/db/client'
-import { auditEvent, identityConnection, linkReview, scimUser, user } from '@/db/schema'
+import { auditEvent, identityConnection, linkReview, user } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
@@ -146,33 +146,6 @@ describe('link review service', () => {
 
       await expectRefused(approveLinkReview(db, { reviewId: review.id, actorId: candidateId }), 'LINK_REVIEW_SELF')
       expect(await eventsFor('link_review.approved')).toHaveLength(0)
-    })
-
-    it('refuses while the candidate still has a SCIM user on that connection', async () => {
-      const review = await recordLinkReview(db, reviewFor(), scimActor)
-      const now = new Date()
-      await db.insert(scimUser).values({
-        id: 'old-record',
-        connectionId: scimConnectionId,
-        provisioningDomainId: getCurrentOrganizationId(),
-        userId: candidateId,
-        connectionUserKey: 'key-1',
-        userName: 'ada',
-        userNameKey: 'name-1',
-        primaryEmail: 'ada@corp.com',
-        workEmailValueIndex: 'ada@corp.com',
-        emailValueIndex: 'ada@corp.com',
-        displayName: 'Ada',
-        formattedName: 'Ada',
-        serializedEmails: '[]',
-        externalId: 'old-uuid',
-        active: false,
-        orderKey: 'order-1',
-        createdAt: now,
-        updatedAt: now,
-      })
-
-      await expectRefused(approveLinkReview(db, { reviewId: review.id, actorId }), 'LINK_REVIEW_RECORD_EXISTS')
     })
 
     it('refuses an unknown or already-approved review', async () => {

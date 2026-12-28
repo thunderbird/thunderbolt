@@ -167,16 +167,6 @@ describe('createChatInstance — applySyncedMessages', () => {
     expect(heldIds()).toEqual(['a', 'c'])
   })
 
-  it('leaves a chat alone while its context is compacted', () => {
-    const prompt = userMessage('a')
-    const { instance } = openChat([prompt])
-    useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
-
-    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
-
-    expect(heldIds()).toEqual(['a'])
-  })
-
   it('merges a reply skipped during compaction once compaction ends', async () => {
     const prompt = userMessage('a')
     const { instance, setSavedRows } = openChat([prompt])

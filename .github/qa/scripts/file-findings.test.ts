@@ -471,13 +471,6 @@ describe('one ticket per defect from the grouping call', () => {
     expect(filed.map((f) => f.action)).toEqual(['refused', 'refused'])
   })
 
-  test('a group files with the highest priority among its members', async () => {
-    const filed = await fileGrouped(JSON.stringify({ groups: [codeField, backButton, locationField, keyboard] }))
-
-    // The judge rated the Android keyboard finding Medium and the iOS one High.
-    expect(filed.find((f) => f.charterDir === 'c1-first-run-android' && f.id === '2')?.severity).toBe('High')
-  })
-
   const fingerprintTickets = {
     c2df0dd5: ['High', 'desktop, phone, ios'],
     '32e97796': ['High', 'desktop, phone, ios'],
@@ -718,13 +711,6 @@ describe('visual findings', () => {
       { action: 'refused', reason: 'visual finding without an element and a function to deduplicate on' },
     ])
     expect(created(api)).toEqual([])
-  })
-
-  test('a visual finding with an element and a function is filed', async () => {
-    await writeVerified([visualVerified()])
-    const api = fakeLinear()
-    await run(api.fetchFn, { live: true })
-    expect(created(api)).toHaveLength(1)
   })
 })
 

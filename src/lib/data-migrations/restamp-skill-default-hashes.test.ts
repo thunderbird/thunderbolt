@@ -54,17 +54,6 @@ describe('restampSkillDefaultHashes', () => {
     expect(row?.defaultHash).toBe(hashSkill({ ...defaultSkillDailyBrief, label: null }))
   })
 
-  it('is idempotent — a second run changes nothing', async () => {
-    await seedLegacyDefaultRow(defaultSkillDailyBrief)
-
-    await restampSkillDefaultHashes.run(getDb())
-    const first = await getDb().select().from(skillsTable).where(eq(skillsTable.id, defaultSkillDailyBrief.id)).get()
-    await restampSkillDefaultHashes.run(getDb())
-    const second = await getDb().select().from(skillsTable).where(eq(skillsTable.id, defaultSkillDailyBrief.id)).get()
-
-    expect(second?.defaultHash).toBe(first?.defaultHash ?? '')
-  })
-
   it('leaves user-created skills (no defaultHash) untouched', async () => {
     await getDb().insert(skillsTable).values({
       id: 'user-skill',

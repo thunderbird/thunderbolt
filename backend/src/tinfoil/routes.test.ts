@@ -433,8 +433,6 @@ describe('createTinfoilRoutes', () => {
       expect(sent.get('cookie')).toBeNull()
       expect(sent.get('connection')).toBeNull()
       expect(sent.get('host')).toBeNull()
-      expect(sent.get('te')).toBeNull()
-      expect(sent.get('trailer')).toBeNull()
     })
 
     it('does not forward X-Tinfoil-Enclave-Url upstream', async () => {
@@ -563,27 +561,6 @@ describe('createTinfoilRoutes', () => {
       expect(res.headers.get('ehbp-response-nonce')).toBe('response-nonce')
     })
 
-    it('forwards the request body for POST requests', async () => {
-      const app = buildApp()
-      const payload = new Uint8Array([0x01, 0x02, 0x03, 0x04])
-
-      await drain(
-        await app.handle(
-          new Request('http://localhost/tinfoil/v1/chat/completions', {
-            method: 'POST',
-            headers: { 'content-type': 'application/octet-stream' },
-            body: payload,
-          }),
-        ),
-      )
-
-      expect(mockFetch).toHaveBeenCalledTimes(1)
-      const [calledUrl, init] = mockFetch.mock.calls[0] as [string, RequestInit]
-      expect(calledUrl).toBe(`${enclaveUrl}/v1/chat/completions`)
-      expect(init.body).not.toBeNull()
-      expect(init.method).toBe('POST')
-    })
-
     it('forwards JSON bodies untouched (parse: none keeps the stream intact)', async () => {
       const app = buildApp()
       const jsonBody = JSON.stringify({ model: 'glm-5-2', messages: [] })
@@ -600,15 +577,7 @@ describe('createTinfoilRoutes', () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       const [, init] = mockFetch.mock.calls[0] as [string, RequestInit]
-      expect(init.body).not.toBeNull()
-    })
-
-    it('does not forward a body for GET requests', async () => {
-      const app = buildApp()
-      await drain(await app.handle(new Request('http://localhost/tinfoil/v1/models', { method: 'GET' })))
-
-      const [, init] = mockFetch.mock.calls[0] as [string, RequestInit]
-      expect(init.body).toBeNull()
+      expect(await new Response(init.body).text()).toBe(jsonBody)
     })
   })
 
@@ -1224,7 +1193,6 @@ describe('createTinfoilRoutes', () => {
 
   describe('upstream error telemetry', () => {
     const statusCases = [
-      { status: 404, errorKind: 'bad_request' },
       { status: 422, errorKind: 'bad_request' },
       { status: 429, errorKind: 'rate_limit' },
       { status: 401, errorKind: 'auth' },

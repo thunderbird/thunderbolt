@@ -98,15 +98,6 @@ it('cancels the fallback timer after a visible tab becomes hidden', async () => 
   expect(work).not.toHaveBeenCalled()
 })
 
-it('defers optional work and cancels it before it starts', async () => {
-  const work = mock()
-  const cancel = afterPaint(work)
-  expect(work).not.toHaveBeenCalled()
-  cancel()
-  await getClock().runAllAsync()
-  expect(work).not.toHaveBeenCalled()
-})
-
 it('warms routes serially and stops scheduling after cancellation', async () => {
   const first = Promise.withResolvers<void>()
   const firstLoader = mock(() => first.promise)

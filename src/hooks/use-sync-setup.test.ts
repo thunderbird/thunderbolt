@@ -128,37 +128,11 @@ describe('useSyncSetup reducer', () => {
     expect(waiting.approvalFingerprint).toBe('local-fingerprint')
     expect(reducer(waiting, { type: 'RESET' }).approvalFingerprint).toBe('')
   })
-  it('routes a migration into the recovery-key display step', () => {
-    const next = reducer(initialState, { type: 'SET_RECOVERY_KEY', payload: 'word '.repeat(24).trim() })
-    expect(next.step).toBe('recovery-key-display')
-    expect(next.recoveryKey).toContain('word')
-    expect(next.isLoading).toBe(false)
-  })
-
-  it('sends an additional device to the approval-waiting step', () => {
-    const next = reducer(initialState, { type: 'DETECTED_ADDITIONAL_DEVICE' })
-    expect(next.step).toBe('approval-waiting')
-  })
 
   it('keeps the introduction mounted while setup runs', () => {
     const next = reducer(initialState, { type: 'CONTINUE_INTRO' })
     expect(next.step).toBe('intro')
     expect(next.isLoading).toBe(true)
-  })
-
-  it('routes a denied device to the denied step and stops the spinner', () => {
-    // The approval-waiting device polls; a denial is the terminal answer, so it
-    // must leave the waiting step AND clear isLoading or the UI spins forever.
-    const waiting = reducer(initialState, { type: 'DETECTED_ADDITIONAL_DEVICE' })
-    const next = reducer({ ...waiting, isLoading: true }, { type: 'DEVICE_DENIED' })
-    expect(next.step).toBe('denied')
-    expect(next.isLoading).toBe(false)
-  })
-
-  it('remembers the account passkey slot found at detection', () => {
-    const next = reducer(initialState, { type: 'SET_PASSKEY_SLOT', payload: 'cred-1' })
-    expect(next.passkeySlotCredentialId).toBe('cred-1')
-    expect(next.step).toBe('intro')
   })
 
   it('routes directly into the passkey step without a success detour', () => {

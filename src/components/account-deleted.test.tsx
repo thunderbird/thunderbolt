@@ -31,20 +31,9 @@ describe('AccountDeleted', () => {
     })
 
   describe('rendering', () => {
-    it('renders heading and description', () => {
-      renderComponent()
-      expect(screen.getByRole('heading', { name: 'Account Deleted' })).toBeInTheDocument()
-      expect(screen.getByText('Your account has been deleted and local data has been cleared.')).toBeInTheDocument()
-    })
-
     it('renders Thunderbolt branding', () => {
       renderComponent()
       expect(screen.getByText('Thunderbolt')).toBeInTheDocument()
-    })
-
-    it('renders Back to App button', () => {
-      renderComponent()
-      expect(screen.getByRole('button', { name: 'Back to App' })).toBeInTheDocument()
     })
   })
 

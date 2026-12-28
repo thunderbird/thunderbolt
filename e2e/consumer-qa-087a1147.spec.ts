@@ -13,7 +13,7 @@ test('preferred name typed is kept after reload', async ({ page }) => {
   const name = page.getByRole('textbox', { name: 'Your name' })
   await name.fill('Zed')
   await page.getByRole('radio', { name: 'Light mode' }).click()
-  await page.waitForTimeout(1000)
+  await expect(page.locator('label[aria-label="Modified item"]').filter({ hasText: 'Preferred Name' })).toBeVisible()
   await name.fill('Bobby')
   await name.press('Enter')
   await page.waitForTimeout(2000)

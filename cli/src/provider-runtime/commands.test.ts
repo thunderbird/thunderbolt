@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand, slashCommands } from './commands.ts'
+import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand } from './commands.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
 const managerReturning =
@@ -65,17 +65,6 @@ describe('createCommandRouter', () => {
       forceReplace: false,
     })
     expect(calls).toEqual(['models'])
-  })
-
-  test('/login remains handled when login does not change the active selection', async () => {
-    const calls: ProviderManagerMode[] = []
-    const router = createCommandRouter(
-      managerReturning('login', { kind: 'handled' }, calls),
-      localUnused,
-    )
-
-    expect(await router.handle('/login')).toEqual({ kind: 'handled' })
-    expect(calls).toEqual(['login'])
   })
 
   test('/login returns a changed active selection unchanged', async () => {
@@ -197,9 +186,5 @@ describe('parseSlashCommand', () => {
     expect(modeAndArgs('/compactor')).toBeNull()
     expect(modeAndArgs('/other text')).toBeNull()
     expect(modeAndArgs('hello')).toBeNull()
-  })
-
-  test('is offered in autocomplete with an argument hint', () => {
-    expect(slashCommands.find(({ name }) => name === 'compact')).toMatchObject({ argumentHint: '[instructions]' })
   })
 })

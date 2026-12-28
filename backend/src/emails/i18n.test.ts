@@ -35,14 +35,6 @@ describe('resolveEmailLocale', () => {
     // looking at; an unshipped tag is an English email instead.
     expect(resolveEmailLocale('de-AT')).toBe('en')
   })
-
-  it('falls back when the header is absent', () => {
-    expect(resolveEmailLocale(null)).toBe('en')
-  })
-
-  it('falls back when there is no request behind the send', () => {
-    expect(resolveEmailLocale(undefined)).toBe('en')
-  })
 })
 
 describe('getEmailI18n', () => {

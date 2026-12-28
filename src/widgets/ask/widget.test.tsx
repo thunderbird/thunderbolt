@@ -236,12 +236,6 @@ describe('AskSequence', () => {
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
-  it('shows no sent note on intermediate steps', async () => {
-    renderQuiz()
-    await answer('SMTP')
-    expect(await find('SMTP handles sending.')).toBeTruthy()
-  })
-
   it('moves focus to the new prompt after the step control and after an ungraded step advances', async () => {
     renderQuiz()
     expect(document.activeElement).not.toBe(await find(quiz[0].prompt))

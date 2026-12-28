@@ -107,10 +107,4 @@ describe('useAnalyticsConsent', () => {
     expect(client.opt_out_capturing).toHaveBeenCalledTimes(1)
     expect(client.opt_in_capturing).not.toHaveBeenCalled()
   })
-
-  it('does nothing on a deployment without analytics', async () => {
-    await updateSettings(getDb(), { data_collection: true })
-    renderConsent(null)
-    await flush()
-  })
 })

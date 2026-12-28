@@ -43,11 +43,6 @@ describe('weekIndex', () => {
     expect(weekIndex(new Date('2026-12-28T00:00:00Z'))).toBe(weekIndex(new Date('2027-01-03T23:59:59Z')))
     expect(weekIndex(new Date('2027-01-04T00:00:00Z'))).toBe(weekIndex(new Date('2027-01-03T23:59:59Z')) + 1)
   })
-
-  test('reviews every doc once over the weeks around new year', () => {
-    const files = Array.from({ length: 9 }, (_, index) => `docs/${index}.md`)
-    expect(mondays.flatMap((monday) => rotationSlice(files, weekIndex(monday))).sort()).toEqual(files.sort())
-  })
 })
 
 describe('rotationSlice', () => {

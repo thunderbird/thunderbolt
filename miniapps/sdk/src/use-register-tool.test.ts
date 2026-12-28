@@ -148,10 +148,8 @@ describe('useRegisterTool', () => {
     const error = spyOn(console, 'error').mockImplementation(() => {})
 
     // Unmount before the registration settles: the abort rejects it, by design.
-    await act(async () => {
-      root.render(createElement(Harness, { tool: tool() }))
-      root.unmount()
-    })
+    act(() => root.render(createElement(Harness, { tool: tool() })))
+    act(() => root.unmount())
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(error).not.toHaveBeenCalled()

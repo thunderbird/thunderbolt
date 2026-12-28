@@ -256,6 +256,7 @@ describe('native saves', () => {
         expect(options.create).toBe(false)
         await new Promise<void>((resolve) => (pending.release = resolve))
         order.push('append landed')
+        return
       }
       return writeFile(path, data, options)
     }
@@ -476,10 +477,6 @@ describe('openSaveSink', () => {
 })
 
 describe('clearStagedExports', () => {
-  it('does nothing without browser storage', async () => {
-    await clearStagedExports(undefined)
-  })
-
   it('does nothing when no export was ever staged', async () => {
     const missing = async () =>
       ({

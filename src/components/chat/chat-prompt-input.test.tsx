@@ -250,16 +250,6 @@ describe('ChatPromptInput', () => {
       expect(onRender.mock.calls.length).toBeGreaterThan(initialRenders)
     })
 
-    it('should render textarea with placeholder', () => {
-      const { mockUseChat } = setupStore()
-
-      render(<ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} />, {
-        wrapper: TestWrapper,
-      })
-
-      expect(screen.getByPlaceholderText('Ask me anything…')).toBeInTheDocument()
-    })
-
     it('unmounts the pinned-skills queries once the chat has messages and restores them for an empty chat', () => {
       const { mockUseChat, mockChatInstance } = setupStore()
       const previousConfig = useConfigStore.getState()
@@ -315,16 +305,6 @@ describe('ChatPromptInput', () => {
 
       expect(screen.getByLabelText('Stop generating')).toBeInTheDocument()
       expect(screen.queryByLabelText('Send message')).toBeNull()
-    })
-
-    it('shows the Stop button while streaming', () => {
-      const { mockUseChat } = setupStore('streaming')
-
-      render(<ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} />, {
-        wrapper: TestWrapper,
-      })
-
-      expect(screen.getByLabelText('Stop generating')).toBeInTheDocument()
     })
 
     it('preserves an editable draft while compaction blocks sending and allows stopping', () => {
@@ -606,32 +586,6 @@ describe('ChatPromptInput', () => {
   })
 
   describe('mobile layout', () => {
-    it('should apply mobile class names', () => {
-      const { mockUseChat } = setupStore()
-
-      const { container } = render(
-        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile(true)} />,
-        { wrapper: TestWrapper },
-      )
-
-      const form = container.querySelector('form')
-      expect(form?.className).toContain('gap-0')
-      expect(form?.className).toContain('p-2')
-    })
-
-    it('should apply unified class names when not mobile', () => {
-      const { mockUseChat } = setupStore()
-
-      const { container } = render(
-        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile(false)} />,
-        { wrapper: TestWrapper },
-      )
-
-      const form = container.querySelector('form')
-      expect(form?.className).toContain('gap-0')
-      expect(form?.className).toContain('p-2')
-    })
-
     it('keeps context controls available on mobile', () => {
       const { mockUseChat } = setupStore()
 
@@ -1336,19 +1290,9 @@ describe('ChatPromptInput', () => {
       expect(screen.queryByRole('alert')).toBeNull()
       expect(useChatStore.getState().sessions.get('thread-1')?.selectedModel.id).toBe(confidentialModel.id)
     })
-
-    it('sends with a standard model', async () => {
-      const { sendMessage, submit } = renderWithModel(createMockModel({ isConfidential: 0 }))
-
-      expect(screen.queryByRole('alert')).toBeNull()
-      await submit()
-      expect(sendMessage).toHaveBeenCalledTimes(1)
-    })
   })
 
   describe('legacy encrypted chat on a non-built-in agent', () => {
-    const notice = "This private chat won't run on Assistant. Switch to Thunderbolt to run it."
-
     /** An automation thread (`isEncrypted` 1 unless overridden) ending on its unanswered prompt, on the hosted agent. */
     const renderAutomationThread = ({ isEncrypted = 1 }: { isEncrypted?: 0 | 1 } = {}) => {
       const { mockUseChat, mockChatInstance } = setupStore('ready', [
@@ -1375,10 +1319,9 @@ describe('ChatPromptInput', () => {
       useConfigStore.setState({ config: {}, configLoaded: false })
     })
 
-    it('shows no notice and allows typed and voice sends', async () => {
+    it('allows typed and voice sends', async () => {
       const { container, sendMessage } = renderAutomationThread()
 
-      expect(screen.queryByText(notice)).toBeNull()
       expect(screen.getByRole('button', { name: 'Start voice mode' })).toBeEnabled()
 
       fireEvent.change(screen.getByPlaceholderText('Ask me anything…'), { target: { value: 'Go on' } })
@@ -1386,29 +1329,6 @@ describe('ChatPromptInput', () => {
         fireEvent.submit(container.querySelector('form')!)
       })
       expect(sendMessage).toHaveBeenCalledTimes(1)
-    })
-
-    it('stays quiet on the built-in agent', () => {
-      renderAutomationThread()
-
-      act(() => {
-        useChatStore.getState().updateSession('thread-1', { selectedAgent: builtInAgent })
-      })
-
-      expect(screen.queryByText(notice)).toBeNull()
-    })
-
-    it('stays quiet where the deployment has no built-in agent', () => {
-      useConfigStore.setState({ config: { builtInAgentEnabled: false } })
-      renderAutomationThread()
-
-      expect(screen.queryByText("This private chat won't run on Assistant.")).toBeNull()
-    })
-
-    it('stays quiet for an unencrypted chat', () => {
-      renderAutomationThread({ isEncrypted: 0 })
-
-      expect(screen.queryByText(notice)).toBeNull()
     })
   })
 
@@ -2159,33 +2079,6 @@ describe('ChatPromptInput', () => {
 
       expect(textarea.value).toBe('explain this chart')
       expect(textarea).not.toHaveFocus()
-    })
-  })
-
-  describe('dependency injection', () => {
-    it('should accept injected useChat', () => {
-      const { mockUseChat } = setupStore()
-
-      const { container } = render(<ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} />, {
-        wrapper: TestWrapper,
-      })
-
-      expect(container.querySelector('form')).not.toBeNull()
-    })
-
-    it('should accept injected useContextTracking', () => {
-      const { mockUseChat } = setupStore()
-
-      const { container } = render(
-        <ChatPromptInput
-          useChat={mockUseChat}
-          useContextTracking={createMockUseContextTracking()}
-          useIsMobile={createMockUseIsMobile()}
-        />,
-        { wrapper: TestWrapper },
-      )
-
-      expect(container.querySelector('form')).not.toBeNull()
     })
   })
 

@@ -311,12 +311,13 @@ describe('Office script retries', () => {
   })
 })
 
-describe.each([
-  ['with Symbol.dispose', inProcess],
-  ['without Symbol.dispose', withoutSymbolDispose],
-] as const)('run_office_script %s', (_, runner) => {
+describe('run_office_script', () => {
   const tool = (deps: OfficeScriptToolDeps = {}, limits: Partial<SandboxLimits> = {}) =>
-    createOfficeScriptTool({ runScript: (job) => runner(job, { ...sandboxLimits, ...limits }), storeFiles, ...deps })
+    createOfficeScriptTool({
+      runScript: (job) => withoutSymbolDispose(job, { ...sandboxLimits, ...limits }),
+      storeFiles,
+      ...deps,
+    })
 
   const call = (deps: OfficeScriptToolDeps, script: string, inputs?: string[]) =>
     tool(deps).execute({ script, inputs }) as Promise<OfficeScriptOutput>
@@ -463,19 +464,6 @@ describe.each([
     expect(await textOf(stored(files[0].id))).toContain('Reviewed copy')
     expect(new Uint8Array(await stored(attached.id).blob.arrayBuffer())).toEqual(original)
     expect(await textOf(stored(attached.id))).not.toContain('Reviewed copy')
-  })
-
-  it('edits a file it made earlier in the thread, with no new upload', async () => {
-    const { files: made } = await okFiles(call(thread, docxScript('report.docx')))
-
-    // A later send: a new tool, which finds the file through the thread.
-    const { files } = await okFiles(
-      call(thread, replaceTextScript('report.docx', 'Revenue up 12%', 'Revenue up 15%'), ['report.docx']),
-    )
-
-    expect(files[0]).toMatchObject({ filename: 'report.docx', edited: true })
-    expect(await textOf(stored(files[0].id))).toContain('Revenue up 15%')
-    expect(await textOf(stored(made[0].id))).toContain('Revenue up 12%')
   })
 
   it('edits a file it made earlier in the same send, before the thread has stored it', async () => {
@@ -1382,7 +1370,7 @@ saveFile('report.docx', fflate.zipSync(parts))
     const bothFinished = Promise.withResolvers<void>()
     const concurrent = createOfficeScriptTool({
       runScript: async (job) => {
-        const result = await runner(job, sandboxLimits)
+        const result = await withoutSymbolDispose(job, sandboxLimits)
         if (++finishedRuns === 2) {
           bothFinished.resolve()
         }
@@ -1554,6 +1542,22 @@ saveFile('report.docx', fflate.zipSync(parts))
   })
 })
 
+// The suite above runs without `Symbol.dispose`. Chromium has it, so this suite repeats four failing scripts with it.
+describe('run_office_script with Symbol.dispose', () => {
+  it.each([
+    ['a syntax error', 'const x = ;', 'SyntaxError'],
+    ['a refused save', 'saveFile("a.docx", "UEsDBBQ")', 'needs the bytes as a Uint8Array or an ArrayBuffer'],
+    ['the time limit', 'while (true) {}', 'more than 0.2 seconds'],
+    ['a promise that never settles', 'await new Promise(() => {})', 'never finished'],
+  ])('reports %s', async (_, script, error) => {
+    const runScript = (job: SandboxJob) => inProcess(job, { ...sandboxLimits, timeoutMs: 200 })
+    expect(await createOfficeScriptTool({ runScript, storeFiles }).execute({ script })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(error),
+    })
+  })
+})
+
 describe('Office script tool description', () => {
   const workspace: ReadWorkspaceFile = async () => ({ status: 'missing' })
 
@@ -1565,7 +1569,6 @@ describe('Office script tool description', () => {
   it('tells the model to load the Office skills only when it has some', () => {
     const load = 'Before writing or editing a script, load the listed Office skill'
     expect(createOfficeScriptTool().description).not.toContain(load)
-    expect(createOfficeScriptTool({ skills: [] }).description).not.toContain(load)
     expect(createOfficeScriptTool({ skills: ['office-docx', 'office-xlsx'] }).description).toContain(
       'unless its instructions are already in context: office-docx, office-xlsx.',
     )

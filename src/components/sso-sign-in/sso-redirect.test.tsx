@@ -514,8 +514,15 @@ describe('SsoRedirect', () => {
     it('does not open another system browser when a signed-out session refetches during loopback sign-in', async () => {
       const backgroundSession = Promise.withResolvers<Response>()
       const sessionRequests: Request[] = []
+      // An auth client left mounted by an earlier test also refetches when the browser comes back online. This test uses
+      // its own host so that it counts only its own requests.
+      const cloudUrl = 'https://loopback.example.test/v1'
       globalThis.fetch = withDiscovery(async (input, init) => {
-        sessionRequests.push(new Request(input, init))
+        const request = new Request(input, init)
+        if (!request.url.startsWith(cloudUrl)) {
+          return Response.json(null)
+        }
+        sessionRequests.push(request)
         return sessionRequests.length === 1 ? Response.json(null) : backgroundSession.promise
       })
       Object.assign(window, { isTauri: true })
@@ -532,8 +539,8 @@ describe('SsoRedirect', () => {
         return () => {}
       })
       const replace = spyOn(window.location, 'replace').mockImplementation(() => undefined)
-      useLocalSettingsStore.setState({ cloudUrl: 'https://api.example.test/v1' })
-      const authClient = createAuthClientInstance('https://api.example.test/v1')
+      useLocalSettingsStore.setState({ cloudUrl })
+      const authClient = createAuthClientInstance(cloudUrl)
       const view = render(
         <AuthContext.Provider value={{ authClient }}>
           <MemoryRouter>

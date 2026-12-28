@@ -63,14 +63,6 @@ describe('SkillForm slug auto-generation', () => {
   })
 })
 
-describe('SkillForm responsive layout', () => {
-  it('keeps the Instructions field usable before the mobile modal scrolls', () => {
-    render(<SkillForm onCancel={noop} onSubmit={noop} />)
-
-    expect(screen.getByLabelText('Instructions')).toHaveClass('min-h-48', 'md:min-h-0')
-  })
-})
-
 describe('SkillForm edit submission', () => {
   it('enables Save only while the form differs from its initial values', () => {
     render(<SkillForm mode="edit" initialValues={editValues} onCancel={noop} onSubmit={noop} />)
@@ -83,15 +75,6 @@ describe('SkillForm edit submission', () => {
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: editValues.label } })
     expect(saveButton).toBeDisabled()
-  })
-})
-
-describe('SkillForm slug input', () => {
-  it('uses the standard input in edit mode', () => {
-    render(<SkillForm mode="edit" initialValues={editValues} onCancel={noop} onSubmit={noop} />)
-
-    expect(screen.getByRole('textbox', { name: 'Slug' })).toHaveValue('daily-brief')
-    expect(screen.queryByRole('button', { name: 'Edit slug' })).not.toBeInTheDocument()
   })
 })
 

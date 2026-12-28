@@ -218,14 +218,3 @@ describe('org agent wire identity', () => {
     expect(await sessionOf('t1')).toBe('session-t1')
   })
 })
-
-describe('clearOrgResources', () => {
-  beforeAll(setupTestDatabase)
-  afterAll(teardownTestDatabase)
-
-  it('empties every org table', async () => {
-    await fetchAndStoreOrgResources(getDb(), clientAnswering(json(reply)), new AbortController().signal)
-    await clearOrgResources(getDb())
-    expect(await rowCounts()).toEqual([0, 0, 0, 0])
-  })
-})

@@ -362,15 +362,6 @@ describe('signInWithPasskey — accepted session', () => {
     },
   )
 
-  it('does not need a second session response after verification succeeds', async () => {
-    const authClient = makeAuthClient([{ data: { challenge: 'abc' } }, { data: acceptedSession }], {
-      data: null,
-      error: { message: 'offline' },
-    })
-    await expect(signInWithPasskey(authClient)).resolves.toEqual({ userId: 'user-1' })
-    expect(authClient.getSession).not.toHaveBeenCalled()
-  })
-
   it('never lets a server-chosen PRF request reach the authenticator or a PRF output reach the server', async () => {
     startAuthentication.mockImplementationOnce(async () => ({
       id: 'cred-auth',

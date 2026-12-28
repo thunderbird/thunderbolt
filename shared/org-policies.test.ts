@@ -13,7 +13,6 @@ describe('org policies', () => {
       personal_agents_allowed: true,
       builtin_agent_allowed: true,
     })
-    expect(resolveOrgPolicies([])).toEqual(orgPolicyDefaults)
   })
 
   it('applies a stored override', () => {

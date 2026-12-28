@@ -39,7 +39,8 @@ describe('audit writers', () => {
     await cleanup()
   })
 
-  const eventsFor = (groupId: string) => db.select().from(auditEvent).where(eq(auditEvent.targetId, groupId))
+  const eventsFor = (groupId: string) =>
+    db.select().from(auditEvent).where(eq(auditEvent.targetId, groupId)).orderBy(auditEvent.occurredAt)
   const groupExists = async (groupId: string) => (await db.$count(localGroup, eq(localGroup.id, groupId))) > 0
 
   it('commits an event with the change it records', async () => {

@@ -72,9 +72,13 @@ describe('Debug transcript intake', () => {
       ipRateLimit: createIpTierRateLimit(db, { enabled: true, trustedProxy: 'cloudflare' }, 'debug-transcript-intake'),
     })
 
-    for (let index = 0; index < 600; index++) {
-      expect((await post(JSON.stringify(body), 'unknown', '10.5.0.1')).status).toBe(401)
-    }
+    // One request short of the limit of 600, so the next one is the last allowed.
+    await db.insert(rateLimits).values({
+      key: 'debug-transcript-intake:ip:10.5.0.1',
+      points: 599,
+      expire: new Date(Date.now() + 3_600_000),
+    })
+    expect((await post(JSON.stringify(body), 'unknown', '10.5.0.1')).status).toBe(401)
     const blocked = await post(JSON.stringify(body), 'unknown', '10.5.0.1')
     expect(blocked.status).toBe(429)
     expect(await blocked.json()).toEqual({ error: 'Too many requests. Please try again later.' })
@@ -119,9 +123,13 @@ describe('Debug transcript intake', () => {
   })
 
   it('rate limits per client', async () => {
-    for (let i = 0; i < 600; i++) {
-      expect((await post(JSON.stringify(body), 'acme-key')).status).toBe(201)
-    }
+    // One request short of the limit of 600, so the next one is the last allowed.
+    await db.insert(rateLimits).values({
+      key: 'debug-transcript-intake:client:acme',
+      points: 599,
+      expire: new Date(Date.now() + 3_600_000),
+    })
+    expect((await post(JSON.stringify(body), 'acme-key')).status).toBe(201)
     expect((await post(JSON.stringify(body), 'acme-key')).status).toBe(429)
   })
 

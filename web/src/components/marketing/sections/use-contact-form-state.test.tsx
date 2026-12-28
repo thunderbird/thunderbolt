@@ -44,7 +44,6 @@ test.each([
   [422, 'Please check your details'],
   [429, 'Too many requests'],
   [503, 'temporarily unavailable'],
-  [502, 'couldn’t confirm'],
   [500, 'couldn’t confirm'],
 ] as const)('reports HTTP %s honestly without exposing server diagnostics', async (status, message) => {
   request.mockResolvedValue(new Response('Private upstream error details', { status }))

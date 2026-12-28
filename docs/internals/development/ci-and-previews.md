@@ -58,6 +58,8 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 | `cli`            | `cli/**`, `shared/agent-core/**` and the shared contracts the CLI imports                                                                   | CLI type-check, tests (5x), build, and an artifact smoke test                                           |
 | `wasm-artifact`  | `src/acp/iroh/pkg/**`, crate inputs, source-manifest tests, or `ci.yml`                                                                     | Staleness gate, source-manifest tests, `SOURCES.txt` and `CHECKSUMS.txt` verification                   |
 | `rust`           | `src-tauri/**` Rust sources/manifests or `crates/**`                                                                                        | The RUSTSEC tripwire, then `cargo build`/`clippy -D warnings`/`test`                                    |
+| `qa-tests`       | `.github/qa/**` and what the QA scripts import                                                                                              | The QA suite: once on PRs (plus changed files 5x), five parallel randomized runs on push to `main`      |
+| `qa-checks`      | Same paths as `qa-tests`                                                                                                                    | QA type check, the layout probe, and starting the QA stack as another user                              |
 
 Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
@@ -85,20 +87,23 @@ license-check).
 | Backend      | `bun test … --randomize` once; on `main`, 5 parallel runs in `backend-tests` | Disabled (`--timeout 3600000`) |
 | `agent-core` | `bun run test:agent-core:5x`                                                 | 5s                             |
 | CLI          | `cd cli && bun run test:5x`                                                  | 5s                             |
+| QA scripts   | `bun run test:qa` once; on `main`, 5 parallel runs in `qa-tests`             | 5s                             |
 | Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                                | Disabled (`--timeout 3600000`) |
 
-- On pull requests the frontend, Docker, Office and backend suites run once, then
-  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
+- On pull requests the frontend, Docker, Office, backend and QA suites run once, then
+  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend|qa>` re-runs only the test files the
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
-  was most of the critical path. Push to `main` still runs every suite 5x. The backend does it as five parallel
-  `backend-tests` runs, each a randomized pass over the whole suite on its own runner.
+  was most of the critical path. Push to `main` still runs every suite 5x. The backend and QA suites do it as five
+  parallel `backend-tests` and `qa-tests` runs, each a randomized pass over the whole suite on its own runner.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script, except a failure in
-  one of `main`'s `backend-tests` runs: each is a separate process with its own seed, which `bun test`
-  prints at the end as `--seed=<n>`. Run that job's test command again with `--seed=<n>` added and
+  one of `main`'s `backend-tests` or `qa-tests` runs: each is a separate process with its own seed, which `bun test`
+  prints at the end as `--seed=<n>`. For the backend, run that job's test command again with `--seed=<n>` added and
   `TEST_POSTGRES_URL` pointing at a Postgres, as the job's is: without it the Postgres suites skip,
   the run holds different tests and the seed no longer gives the job's order. The full command is in
-  [backend/docs/testing.md](../../../backend/docs/testing.md).
+  [backend/docs/testing.md](../../../backend/docs/testing.md). A `qa-tests` run works the same way:
+  `QA_TEST_USER=qa-test bun run test:qa --seed=<n>`. Create that user first, as the job does; without
+  it the tests that run as a second user skip.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
   5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
   `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the

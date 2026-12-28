@@ -15,6 +15,8 @@ const changed = [
   'deploy/config/nginx.test.ts',
   'deploy/config/marketing-nginx.test.ts',
   '.github/scripts/post-pr-metrics.test.js',
+  '.github/qa/scripts/legs.test.ts',
+  '.github/qa/scripts/legs.ts',
   'e2e/helpers.test.ts',
   'e2e/oidc-login.spec.ts',
   'backend/src/auth/otp.test.ts',
@@ -23,20 +25,28 @@ const changed = [
   'docs/README.md',
 ]
 
+const noLimit = ['--timeout', '3600000']
+
 describe('parseTestScript', () => {
-  it('reads cwd, path arguments and ignore patterns from each bun test invocation', () => {
+  it('reads cwd, timeout, path arguments and ignore patterns from each bun test invocation', () => {
     const script =
       "bun test --cwd=src --timeout 3600000 --rerun-each ${RERUN_EACH:-1} --path-ignore-patterns='office/office-script-*.test.ts' && " +
       'bun test shared/*.test.ts scripts/thunderbot/ ./.github/scripts/a.test.js --randomize && ' +
       'bun test --cwd=e2e helpers.test.ts --timeout 5000'
     expect(parseTestScript(script)).toEqual([
-      { cwd: 'src', include: ['src/**/*.test.{ts,tsx,js,mjs}'], exclude: ['src/office/office-script-*.test.ts'] },
+      {
+        cwd: 'src',
+        flags: noLimit,
+        include: ['src/**/*.test.{ts,tsx,js,mjs}'],
+        exclude: ['src/office/office-script-*.test.ts'],
+      },
       {
         cwd: '.',
+        flags: [],
         include: ['shared/*.test.ts', 'scripts/thunderbot/**/*.test.{ts,tsx,js,mjs}', '.github/scripts/a.test.js'],
         exclude: [],
       },
-      { cwd: 'e2e', include: ['e2e/helpers.test.ts'], exclude: [] },
+      { cwd: 'e2e', flags: ['--timeout', '5000'], include: ['e2e/helpers.test.ts'], exclude: [] },
     ])
   })
 })
@@ -44,16 +54,17 @@ describe('parseTestScript', () => {
 describe('selectChangedTests', () => {
   it('groups frontend tests by the cwd their suite runs from, leaving other suites out', () => {
     expect(selectChangedTests(changed, 'frontend')).toEqual([
-      { cwd: 'src', files: ['chats/chat-list.test.tsx'] },
+      { cwd: 'src', flags: noLimit, files: ['chats/chat-list.test.tsx'] },
       {
         cwd: '.',
+        flags: noLimit,
         files: [
           'shared/defaults/models.test.ts',
           'scripts/thunderbot/select.test.ts',
           '.github/scripts/post-pr-metrics.test.js',
         ],
       },
-      { cwd: 'e2e', files: ['helpers.test.ts'] },
+      { cwd: 'e2e', flags: noLimit, files: ['helpers.test.ts'] },
     ])
   })
 
@@ -68,17 +79,27 @@ describe('selectChangedTests', () => {
   })
 
   it('selects only the nginx test for the Docker-backed step', () => {
-    expect(selectChangedTests(changed, 'docker')).toEqual([{ cwd: '.', files: ['deploy/config/nginx.test.ts'] }])
+    expect(selectChangedTests(changed, 'docker')).toEqual([
+      { cwd: '.', flags: noLimit, files: ['deploy/config/nginx.test.ts'] },
+    ])
   })
 
   it('selects only the Office script suites for the office job', () => {
     expect(selectChangedTests(changed, 'office')).toEqual([
-      { cwd: 'src', files: ['office/office-script-excel.test.ts'] },
+      { cwd: 'src', flags: noLimit, files: ['office/office-script-excel.test.ts'] },
     ])
   })
 
   it('excludes the segregated WebSocket suites from the backend re-run', () => {
-    expect(selectChangedTests(changed, 'backend')).toEqual([{ cwd: 'backend', files: ['src/auth/otp.test.ts'] }])
+    expect(selectChangedTests(changed, 'backend')).toEqual([
+      { cwd: 'backend', flags: noLimit, files: ['src/auth/otp.test.ts'] },
+    ])
+  })
+
+  it("selects only the QA script tests for the QA job, with that suite's 5 second limit", () => {
+    expect(selectChangedTests(changed, 'qa')).toEqual([
+      { cwd: '.github/qa/scripts', flags: ['--timeout', '5000'], files: ['legs.test.ts'] },
+    ])
   })
 
   it('returns no groups when no test file changed', () => {

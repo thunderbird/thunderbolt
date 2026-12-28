@@ -37,8 +37,9 @@ that configurations such as `/language:rust` were "not found": those languages h
 new alerts in the scanned ones still fail the check.
 
 `image-scan.yml` runs Trivy over the six published `:latest` images and reports HIGH and CRITICAL
-findings that have a fix to code scanning, one category per image. Findings never fail the job. It covers
-what Dependabot's security alerts can't see: the packages inside container images.
+findings that have a fix to code scanning, one category per image and architecture. One job scans them all.
+Findings never fail it. A scan that cannot run does, after the other reports are uploaded, and its error names
+the image. It covers what Dependabot's security alerts can't see: the packages inside container images.
 
 Release workflows: [RELEASE.md](../../../RELEASE.md).
 

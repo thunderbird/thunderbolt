@@ -45,8 +45,7 @@ const outcomeLabels: Record<AuditOutcome, MessageDescriptor> = {
 
 type AuditLogFiltersProps = {
   filters: AuditEventQuery
-  /** A function composes onto the latest filters, so a second change made before a render keeps the first. */
-  onChange: (next: AuditEventQuery | ((latest: AuditEventQuery) => AuditEventQuery)) => void
+  onChange: (next: AuditEventQuery) => void
 }
 
 const Field = ({ id, label, children }: { id: string; label: string; children: ReactNode }) => (
@@ -107,7 +106,7 @@ export const AuditLogFiltersButton = ({ filters, onChange }: AuditLogFiltersProp
   const activeCount = Object.values(filters).filter(Boolean).length
   const { isMobile } = useIsMobile()
 
-  const set = (update: Partial<AuditEventQuery>) => onChange((latest) => ({ ...latest, ...update }))
+  const set = (update: Partial<AuditEventQuery>) => onChange({ ...filters, ...update })
   const fromSelect = (value: string) => (value === any ? undefined : value)
   const { outcome, actorId, targetType, connectionId } = filters
 
@@ -252,7 +251,7 @@ export const AuditLogFilterChips = ({ filters, onChange }: AuditLogFiltersProps)
     return null
   }
 
-  const set = (update: Partial<AuditEventQuery>) => onChange((latest) => ({ ...latest, ...update }))
+  const set = (update: Partial<AuditEventQuery>) => onChange({ ...filters, ...update })
   const { action, from, to, outcome, actorId, targetType, targetId, connectionId } = filters
   const actionLabel = action ? getAuditActionLabel(action) : null
   const actionName = action ? (actionLabel ? i18n._(actionLabel) : action) : ''

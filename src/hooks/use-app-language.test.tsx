@@ -11,7 +11,7 @@ import { getClock } from '@/testing-library'
 import { PowerSyncReactivityTestProvider } from '@/test-utils/powersync-mock'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { PostHogProvider } from '@/lib/posthog'
 import type { PostHog } from 'posthog-js'
 import { useAppLanguage } from './use-app-language'
@@ -243,5 +243,22 @@ describe('useAppLanguage', () => {
     expect(getActiveLocale()).toBe('de')
     expect(localStorage.getItem(storageKey)).toBe('de')
     expect(await storedLanguage()).toBe('de')
+  })
+
+  it('logs a write that fails because sign-out closed the database, and does not retry it', async () => {
+    stubBrowserLanguages(['de'])
+    const closed = new Error('Client has already been closed')
+    const write = Promise.withResolvers<never>()
+    using transaction = spyOn(getDb(), 'transaction').mockReturnValue(write.promise)
+    using logError = spyOn(console, 'error').mockImplementation(() => {})
+
+    renderWithSettingReader()
+    // The hook has to render the pending write first: a retry can only start when that state ends.
+    await flush()
+    write.reject(closed)
+    await flush()
+
+    expect(logError).toHaveBeenCalledWith('Failed to seed the language', closed)
+    expect(transaction).toHaveBeenCalledTimes(1)
   })
 })

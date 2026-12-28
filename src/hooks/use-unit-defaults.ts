@@ -113,11 +113,14 @@ export const useUnitDefaults = () => {
     // Writing them one at a time would both fail (SQLite rejects a `begin`
     // inside an open transaction, so `Promise.all` loses all but the first) and
     // risk leaving half a region's conventions behind.
-    void updateSettings(
+    //
+    // Signing out with "Delete data" empties the database before closing it. The
+    // units then read as unset, and this write fails if the close comes first.
+    updateSettings(
       db,
       Object.fromEntries(units.filter(([, setting]) => isUnseeded(setting)).map(([key]) => [key, valueFor[key]])),
       { recomputeHash: true },
-    )
+    ).catch((error) => console.error('Failed to seed the unit settings', error))
   })
 
   useEffect(() => {

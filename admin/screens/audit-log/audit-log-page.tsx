@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { ScrollText } from 'lucide-react'
-import { startTransition, useOptimistic } from 'react'
+import { startTransition, useDeferredValue, useOptimistic } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -43,6 +43,22 @@ export const AuditLogPage = () => {
   const setSearch = (value: string) => go({ ...filters, q: value.trim() || undefined })
   const isFiltered = Object.values(query).some(Boolean)
   const list = useAuditEventList(query)
+  // The rows are slow to render, so they wait until the typed key or the picked filter is on screen.
+  const rows = useDeferredValue(
+    <AuditEventList
+      filters={query}
+      selection={{ selectedId: page.selectedId, onSelect: page.requestSelect }}
+      empty={
+        isFiltered ? (
+          <SettingsNoResults>
+            <Trans>No matching events.</Trans>
+          </SettingsNoResults>
+        ) : (
+          <EmptyState icon={ScrollText} title={t`No events yet`} />
+        )
+      }
+    />,
+  )
 
   return (
     <AdminPage
@@ -56,19 +72,7 @@ export const AuditLogPage = () => {
       }
     >
       <AuditLogFilterChips filters={filters} onChange={setFilters} />
-      <AuditEventList
-        filters={query}
-        selection={{ selectedId: page.selectedId, onSelect: page.requestSelect }}
-        empty={
-          isFiltered ? (
-            <SettingsNoResults>
-              <Trans>No matching events.</Trans>
-            </SettingsNoResults>
-          ) : (
-            <EmptyState icon={ScrollText} title={t`No events yet`} />
-          )
-        }
-      />
+      {rows}
     </AdminPage>
   )
 }

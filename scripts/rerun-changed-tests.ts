@@ -23,7 +23,13 @@ const toGlob = (cwd: string, arg: string) => join(cwd, arg.endsWith('/') ? `${ar
 
 /** The flags a re-run keeps, so a test passes or fails in it as it does in the suite. */
 const keptFlags = (tokens: string[]) =>
-  tokens.filter((token, i) => token === '--timeout' || tokens[i - 1] === '--timeout')
+  tokens.filter(
+    (token, i) =>
+      token === '--timeout' ||
+      tokens[i - 1] === '--timeout' ||
+      token.startsWith('--parallel=') ||
+      token === '--no-isolate',
+  )
 
 /**
  * Reads the `bun test` invocations of a package.json script (joined with `&&`) as group rules, so the
@@ -63,6 +69,7 @@ const rules: Record<Scope, GroupRule[]> = {
   backend: [
     {
       cwd: 'backend',
+      // Not in parallel: each worker runs the preload's `afterAll`, which closes the test database, after every file.
       flags: ['--timeout', '3600000'],
       include: [`backend/src/**/${testFile}`],
       // Run once with retries in their own step; see the backend-checks job in ci.yml.

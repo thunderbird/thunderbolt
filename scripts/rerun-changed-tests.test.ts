@@ -26,17 +26,18 @@ const changed = [
 ]
 
 const noLimit = ['--timeout', '3600000']
+const onWorkers = (count: number) => [...noLimit, `--parallel=${count}`, '--no-isolate']
 
 describe('parseTestScript', () => {
-  it('reads cwd, timeout, path arguments and ignore patterns from each bun test invocation', () => {
+  it('reads cwd, the flags to keep, path arguments and ignore patterns from each bun test invocation', () => {
     const script =
-      "bun test --cwd=src --timeout 3600000 --rerun-each ${RERUN_EACH:-1} --path-ignore-patterns='office/office-script-*.test.ts' && " +
+      "bun test --cwd=src --timeout 3600000 --rerun-each ${RERUN_EACH:-1} --parallel=4 --no-isolate --path-ignore-patterns='office/office-script-*.test.ts' && " +
       'bun test shared/*.test.ts scripts/thunderbot/ ./.github/scripts/a.test.js --randomize && ' +
       'bun test --cwd=e2e helpers.test.ts --timeout 5000'
     expect(parseTestScript(script)).toEqual([
       {
         cwd: 'src',
-        flags: noLimit,
+        flags: onWorkers(4),
         include: ['src/**/*.test.{ts,tsx,js,mjs}'],
         exclude: ['src/office/office-script-*.test.ts'],
       },
@@ -54,7 +55,7 @@ describe('parseTestScript', () => {
 describe('selectChangedTests', () => {
   it('groups frontend tests by the cwd their suite runs from, leaving other suites out', () => {
     expect(selectChangedTests(changed, 'frontend')).toEqual([
-      { cwd: 'src', flags: noLimit, files: ['chats/chat-list.test.tsx'] },
+      { cwd: 'src', flags: onWorkers(4), files: ['chats/chat-list.test.tsx'] },
       {
         cwd: '.',
         flags: noLimit,
@@ -86,11 +87,11 @@ describe('selectChangedTests', () => {
 
   it('selects only the Office script suites for the office job', () => {
     expect(selectChangedTests(changed, 'office')).toEqual([
-      { cwd: 'src', flags: noLimit, files: ['office/office-script-excel.test.ts'] },
+      { cwd: 'src', flags: onWorkers(3), files: ['office/office-script-excel.test.ts'] },
     ])
   })
 
-  it('excludes the segregated WebSocket suites from the backend re-run', () => {
+  it('excludes the segregated WebSocket suites from the backend re-run, which stays on one process', () => {
     expect(selectChangedTests(changed, 'backend')).toEqual([
       { cwd: 'backend', flags: noLimit, files: ['src/auth/otp.test.ts'] },
     ])

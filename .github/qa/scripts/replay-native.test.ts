@@ -558,12 +558,12 @@ test('the diagnostics after a loss end by the deadline, their own adb call too, 
     },
   ])
   expect(overrun).toBeLessThan(0)
+  expect(hung).toHaveLength(1)
   // The adb call gets the same hard kill as the step around it, which ends 1 s after the deadline at the latest.
-  const until = Date.now() + 1_500 - overrun
-  while (Date.now() < until && Bun.spawnSync(['kill', '-0', ...hung]).exitCode === 0) {
+  const until = performance.now() + 1_500 - overrun
+  while (performance.now() < until && Bun.spawnSync(['kill', '-0', ...hung]).exitCode === 0) {
     Bun.sleepSync(50)
   }
-  expect(hung).toHaveLength(1)
   expect(Bun.spawnSync(['kill', '-0', ...hung]).exitCode).not.toBe(0)
 }, 15_000)
 

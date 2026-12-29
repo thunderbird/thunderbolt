@@ -174,20 +174,16 @@ export const test = browserTest.extend({
   },
 })
 
-/**
- * `test` in a German browser. The `locale` option alone is not enough in
- * Chromium: it only reaches pages Playwright is attached to, so the page a
- * navigation leaves reads the host's languages (`en-US` on CI) while its last
- * effects still run, and can mirror or seed English for the page that replaces
- * it. `--accept-lang` makes the browser itself German; Firefox and WebKit ignore
- * the flag. The flag is added to the project's launch options, so its browser
- * executable still applies. Overriding a launch option starts its own worker.
- */
+/** Chromium can save the host language during a redirect after Playwright detaches from the page. */
 export const deTest = test.extend({
   locale: 'de-DE',
   launchOptions: [
-    async ({ launchOptions }, use) =>
-      use({ ...launchOptions, args: [...(launchOptions.args ?? []), '--accept-lang=de-DE,de'] }),
+    async ({ browserName, launchOptions }, use) => {
+      if (browserName !== 'chromium') {
+        return use(launchOptions)
+      }
+      await use({ ...launchOptions, args: [...(launchOptions.args ?? []), '--accept-lang=de-DE,de'] })
+    },
     { scope: 'worker' },
   ],
 })

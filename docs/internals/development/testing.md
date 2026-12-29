@@ -326,7 +326,8 @@ Each anchor records a breakage:
 
 - **`loginViaOidc(page)`**: navigates to `/` and waits for the chat textarea while `AuthGate → /sso-redirect → mock IdP → backend callback → session` runs. The mock IdP auto-approves, so there is nothing to type.
 - **`loginViaSaml(page)`**: same shape against the SAML mock IdP, which auto-generates the `SAMLResponse` and posts it to the ACS endpoint.
-- **`logoutViaSidebar(page, option)`**: opens the account popover, clicks "Log out", optionally picks "Delete data from device" (`option: 'delete'`), confirms, waits for the signed-out page.
+- **`logoutViaSidebar(page, option, labels)`** signs out from the account menu and checks the signed-out URL and heading. It keeps local data by default. Pass `'delete'` to clear it. Supply translated labels if the app is in another language.
+- **`openLogoutDialog(page)`** opens the confirmation dialog. Use it to test a failed sign-out, then call **`expectSignedOut(page)`** after the retry.
 - **`loginViaEmailCode(page)`** signs in with a unique `@thunderbolt.test` address and the fixed code `12345678`. It returns the address once the chat input is visible and the automatic sync prompt has closed. Playwright sets `TEST_OTP_COOLDOWN_MS=0` to skip the 15-second wait between codes for the same address. The backend honors this setting only with `NODE_ENV=test`. `WAITLIST_AUTO_APPROVE_DOMAINS=thunderbolt.test` is required because a pending waitlist user's sign-in codes are deleted.
 - **`openSidebarOnMobile(page)`**: opens the mobile drawer before a test selects sidebar content; a no-op on desktop, which already renders it.
 - **`collectPageErrors(page)`**: subscribes to `pageerror` and returns an errors array, filtering harmless Tauri-only noise (`__TAURI__`, `convertFileSrc`).
@@ -339,7 +340,7 @@ Each anchor records a breakage:
 - **`adminRouteStatus(request, token)`**: 200 while a member's token is an admin's, 403 once it isn't.
 - **`routeIdpIdentity(page, identity)`**, **`readInviteUrl(email)`**, **`openAdminSection(page)`**: pick who the mock IdP signs in, read an invitation's link from the backend log, open the admin sidebar section.
 
-For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ locale: 'de-DE' })`. Chromium applies `locale` only to pages Playwright is attached to, so the page a redirect leaves reads the host's languages (`en-US` on CI) and can write them into storage for the next page. `deTest` also passes `--accept-lang=de-DE,de`, which makes the browser itself German. A test for another non-English locale needs the same launch option.
+For a German browser, use `deTest` from `e2e/test.ts`. It sets the Playwright locale to `de-DE` in every browser. On Chromium it also passes `--accept-lang=de-DE,de`. Without that flag, a page can save the host language during a redirect after Playwright detaches. Keep this flag specific to Chromium. WebKit on Linux rejects it at startup.
 
 ### Current Specs
 

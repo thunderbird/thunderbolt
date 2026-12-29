@@ -137,4 +137,37 @@ describe('useThrottledCallback', () => {
     expect(callback).toHaveBeenCalledTimes(2)
     expect(callback.mock.calls[1]?.[0]).toBe('third')
   })
+
+  it('callNow fires immediately, drops the pending trailing call and restarts the window', async () => {
+    const callback = mock((..._args: string[]) => {})
+    const { result } = renderHook(() => useThrottledCallback(callback, 100))
+
+    act(() => {
+      result.current('first')
+      result.current('second') // trailing pending, due at +100
+    })
+    await act(async () => {
+      await getClock().tickAsync(60)
+    })
+    act(() => {
+      result.current.callNow('now')
+    })
+    expect(callback.mock.calls.map((call) => call[0])).toEqual(['first', 'now'])
+
+    // Past the stale trailing call's due time: it must have been dropped.
+    await act(async () => {
+      await getClock().tickAsync(60)
+    })
+    expect(callback).toHaveBeenCalledTimes(2)
+
+    // +120 is outside the original window but inside the restarted one (ends at +160), so it defers.
+    act(() => {
+      result.current('later')
+    })
+    expect(callback).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await getClock().tickAsync(50)
+    })
+    expect(callback.mock.calls.at(-1)?.[0]).toBe('later')
+  })
 })

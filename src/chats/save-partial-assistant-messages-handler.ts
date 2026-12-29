@@ -5,19 +5,20 @@
 import { withoutPendingPiHeaders } from '@/lib/message-utils'
 import { useThrottledCallback } from '@/hooks/use-throttle'
 import type { SaveStreamingMessageFunction, ThunderboltUIMessage } from '@/types'
-import { type PropsWithChildren, useEffect } from 'react'
+import { type PropsWithChildren, useEffect, useRef } from 'react'
 import { useCurrentChatSession } from './chat-store'
 import { useChat as useChat_default } from '@ai-sdk/react'
 import { messageBookkeepingThrottleMs } from './chat-throttle'
 
 /**
  * How often, at most, an in-flight assistant message is persisted while it
- * streams. Partial saves serve crash recovery and other devices that follow the
- * open chat, so a coarser cadence than the per-token render rate is fine — the authoritative complete save runs
- * in the chat instance's `onFinish`. Larger = fewer heavy writes (full-message
- * JSON serialize + E2EE re-encryption of the growing message) during the stream.
+ * streams. A save also runs immediately when a new step begins (the previous
+ * step and its tool results are complete) and restarts this window. Each write
+ * serializes the whole growing message and re-encrypts it as a full upload op,
+ * so the cadence stays coarse; up to this long of streamed text can be lost on
+ * a crash. The authoritative complete save runs in the chat instance's `onFinish`.
  */
-const streamingSaveThrottleMs = 500
+export const streamingSaveThrottleMs = 5_000
 
 type SavePartialAssistantMessagesHandlerProps = PropsWithChildren<{
   saveStreamingMessage: SaveStreamingMessageFunction
@@ -44,6 +45,8 @@ export const SavePartialAssistantMessagesHandler = ({
 
   const isStreaming = status === 'streaming'
 
+  const lastSeen = useRef<{ id: string; steps: number } | null>(null)
+
   const throttledSave = useThrottledCallback((message: ThunderboltUIMessage, parentId: string | null) => {
     saveStreamingMessage({ threadId: chatThreadId, message, parentId })
   }, streamingSaveThrottleMs)
@@ -66,9 +69,18 @@ export const SavePartialAssistantMessagesHandler = ({
       return
     }
     const snapshot = withoutPendingPiHeaders(latestMessage)
-    if (snapshot.parts.some((part) => part.type !== 'step-start')) {
-      throttledSave(snapshot, parentId)
+    const steps = snapshot.parts.filter((part) => part.type === 'step-start').length
+    const isBoundary = lastSeen.current?.id === snapshot.id && steps > lastSeen.current.steps
+    lastSeen.current = { id: snapshot.id, steps }
+
+    if (!snapshot.parts.some((part) => part.type !== 'step-start')) {
+      return
     }
+    if (isBoundary) {
+      throttledSave.callNow(snapshot, parentId)
+      return
+    }
+    throttledSave(snapshot, parentId)
   }, [messages, isStreaming, throttledSave])
 
   return children

@@ -15,7 +15,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock 
 import { Chat } from '@ai-sdk/react'
 import type { ChatStatus } from 'ai'
 import { Profiler } from 'react'
-import { SavePartialAssistantMessagesHandler } from './save-partial-assistant-messages-handler'
+import { messageBookkeepingThrottleMs } from './chat-throttle'
+import { SavePartialAssistantMessagesHandler, streamingSaveThrottleMs } from './save-partial-assistant-messages-handler'
 
 type StreamingSaveParams = { threadId: string; message: ThunderboltUIMessage; parentId: string | null }
 
@@ -90,7 +91,7 @@ describe('SavePartialAssistantMessagesHandler', () => {
       const savesAtFinish = saveStreamingMessage.mock.calls.length
       expect(chatInstance.messages.at(-1)).toEqual(completeMessage)
       await act(async () => {
-        await getClock().tickAsync(1_000)
+        await getClock().tickAsync(streamingSaveThrottleMs + 100)
       })
       // This must hold before the messages throttle expires as well: the final
       // save owned by onFinish cannot be overwritten by a queued older partial.
@@ -125,7 +126,7 @@ describe('SavePartialAssistantMessagesHandler', () => {
     if (boundary === 'unmount') {
       view.unmount()
       await act(async () => {
-        await getClock().tickAsync(1000)
+        await getClock().tickAsync(streamingSaveThrottleMs + 100)
       })
       expect(saveStreamingMessage).toHaveBeenCalledTimes(1)
       return
@@ -143,7 +144,7 @@ describe('SavePartialAssistantMessagesHandler', () => {
     await act(async () => {
       chatInstance.messages = [...chatInstance.messages, nextAnswer]
       chatInstance.transition('streaming')
-      await getClock().tickAsync(1000)
+      await getClock().tickAsync(streamingSaveThrottleMs)
     })
     expect(saveStreamingMessage.mock.calls.map(([params]) => params)).toEqual([
       { threadId: 'thread-1', message: partial('initial'), parentId: user.id },
@@ -575,7 +576,7 @@ describe('SavePartialAssistantMessagesHandler', () => {
     expect(mockSaveStreamingMessage).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      await getClock().tickAsync(600)
+      await getClock().tickAsync(streamingSaveThrottleMs + 100)
     })
 
     // Trailing call flushed once with the freshest snapshot.
@@ -649,10 +650,117 @@ describe('SavePartialAssistantMessagesHandler', () => {
     // Advance well past the throttle interval: the trailing save must NOT fire,
     // so it can't clobber onFinish's complete save with a stale snapshot.
     await act(async () => {
-      await getClock().tickAsync(1000)
+      await getClock().tickAsync(streamingSaveThrottleMs + 100)
     })
 
     expect(mockSaveStreamingMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves immediately at a step boundary and restarts the throttle window', async () => {
+    const user: ThunderboltUIMessage = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }
+    const answer = (parts: ThunderboltUIMessage['parts']): ThunderboltUIMessage => ({
+      id: 'answer-1',
+      role: 'assistant',
+      parts,
+    })
+    const chatInstance = new StreamingChat({
+      messages: [user, answer([{ type: 'step-start' }, { type: 'text', text: 'a' }])],
+    })
+    chatInstance.transition('streaming')
+    hydrateStore({ chatInstance, chatThread: null, id: 'thread-1', selectedModel: null, triggerData: null })
+    const saveStreamingMessage = mock((_params: StreamingSaveParams) => Promise.resolve())
+    render(<SavePartialAssistantMessagesHandler saveStreamingMessage={saveStreamingMessage} />, {
+      wrapper: createQueryTestWrapper(),
+    })
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      chatInstance.messages = [user, answer([{ type: 'step-start' }, { type: 'text', text: 'ab' }])]
+      await getClock().tickAsync(10)
+    })
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(1)
+
+    // Move 2 s into the first window so a window that was not restarted would end before the restarted one.
+    await act(async () => {
+      await getClock().tickAsync(2_000)
+    })
+
+    const boundaryParts: ThunderboltUIMessage['parts'] = [
+      { type: 'step-start' },
+      { type: 'text', text: 'ab' },
+      { type: 'step-start' },
+      {
+        type: 'tool-run_office_script',
+        toolCallId: 'office',
+        state: 'output-available',
+        input: { script: 'x' },
+        output: 'done',
+      },
+      { type: 'step-start' },
+      { type: 'text', text: 'c' },
+    ]
+    await act(async () => {
+      chatInstance.messages = [user, answer(boundaryParts)]
+      await getClock().tickAsync(messageBookkeepingThrottleMs)
+    })
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(2)
+    expect(saveStreamingMessage.mock.calls[1]?.[0].message.parts).toEqual(boundaryParts)
+
+    // The original window would end at 5 s; the restarted one ends 5 s after the boundary save.
+    const latestParts = (ms: number): ThunderboltUIMessage['parts'] => [
+      ...boundaryParts,
+      { type: 'text', text: 'd'.repeat(ms + 1) },
+    ]
+    for (let ms = 0; ms < 4_800; ms += 100) {
+      await act(async () => {
+        chatInstance.messages = [user, answer(latestParts(ms))]
+        await getClock().tickAsync(100)
+      })
+    }
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      await getClock().tickAsync(300)
+    })
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(3)
+    expect(saveStreamingMessage.mock.calls[2]?.[0].message.parts).toEqual(latestParts(4_700))
+  })
+
+  it('treats a first framing-only step-start as a baseline, not a boundary', async () => {
+    const user: ThunderboltUIMessage = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }
+    const answer = (id: string, parts: ThunderboltUIMessage['parts']): ThunderboltUIMessage => ({
+      id,
+      role: 'assistant',
+      parts,
+    })
+    const previous = answer('answer-0', [{ type: 'text', text: 'x' }])
+    const chatInstance = new StreamingChat({ messages: [user, previous] })
+    chatInstance.transition('streaming')
+    hydrateStore({ chatInstance, chatThread: null, id: 'thread-1', selectedModel: null, triggerData: null })
+    const saveStreamingMessage = mock((_params: StreamingSaveParams) => Promise.resolve())
+    render(<SavePartialAssistantMessagesHandler saveStreamingMessage={saveStreamingMessage} />, {
+      wrapper: createQueryTestWrapper(),
+    })
+    // A leading save just happened, so the throttle window is open for the new message.
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(1)
+
+    const nextUser = { ...user, id: 'user-2' }
+    for (const parts of [
+      [{ type: 'step-start' }],
+      [{ type: 'step-start' }, { type: 'text', text: 'a' }],
+    ] as ThunderboltUIMessage['parts'][]) {
+      await act(async () => {
+        chatInstance.messages = [user, previous, nextUser, answer('answer-1', parts)]
+        await getClock().tickAsync(messageBookkeepingThrottleMs)
+      })
+    }
+    // The first step-start is only a baseline: no immediate boundary save inside the window.
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await getClock().tickAsync(streamingSaveThrottleMs)
+    })
+    expect(saveStreamingMessage).toHaveBeenCalledTimes(2)
   })
 
   it('should work with dependency injection for useChat', async () => {

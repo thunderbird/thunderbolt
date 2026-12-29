@@ -961,6 +961,38 @@ describe('resolveOpenAiCompatConnection (Otari)', () => {
   })
 })
 
+describe('resolveOpenAiCompatConnection (thunderbolt)', () => {
+  let originalSettings: ReturnType<typeof useLocalSettingsStore.getState>
+  let previousHref: string
+  beforeEach(() => {
+    originalSettings = useLocalSettingsStore.getState()
+    previousHref = window.location.href
+    window.location.href = 'https://app.example.com/chats'
+  })
+  afterEach(() => {
+    useLocalSettingsStore.setState(originalSettings)
+    window.location.href = previousHref
+  })
+
+  it('resolves a relative cloudUrl against the page origin', () => {
+    useLocalSettingsStore.setState({ cloudUrl: '/v1', localMode: false })
+    const conn = resolveOpenAiCompatConnection({ provider: 'thunderbolt' } as Model, () => stubProxyFetch)
+    expect(conn?.baseURL).toBe('https://app.example.com/v1')
+  })
+
+  it('keeps an absolute cloudUrl', () => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://backend.example/v1', localMode: false })
+    const conn = resolveOpenAiCompatConnection({ provider: 'thunderbolt' } as Model, () => stubProxyFetch)
+    expect(conn?.baseURL).toBe('https://backend.example/v1')
+  })
+
+  it('gives the managed Anthropic SDK an absolute baseURL for a relative cloudUrl', () => {
+    useLocalSettingsStore.setState({ cloudUrl: '/v1', localMode: false })
+    const connection = resolveManagedAnthropicConnection({ provider: 'thunderbolt' } as Model, () => stubProxyFetch)
+    expect(new URL(`${connection.baseURL}/v1/messages`).href).toBe('https://app.example.com/v1/chat/v1/messages')
+  })
+})
+
 describe('provider connection transport', () => {
   let originalSettings: ReturnType<typeof useLocalSettingsStore.getState>
   beforeEach(() => {

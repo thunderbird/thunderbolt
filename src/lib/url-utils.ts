@@ -43,7 +43,7 @@ export const normalizeBackendUrl = (url: string): string => url.replace(/\/+$/, 
  * themselves, but callers that hand the value to an SDK need an absolute one.
  * Absolute values need no base, including in native webviews with an opaque origin.
  */
-export const resolveAbsoluteBackendUrl = (url: string, origin: string = window.location.origin): string => {
-  const resolved = /^https?:\/\//i.test(url) ? new URL(url) : new URL(url, origin)
+export const resolveAbsoluteBackendUrl = (url: string, origin?: string): string => {
+  const resolved = /^https?:\/\//i.test(url) ? new URL(url) : new URL(url, origin ?? window.location.origin)
   return normalizeBackendUrl(resolved.toString())
 }

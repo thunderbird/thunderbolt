@@ -66,6 +66,7 @@ import { classifyErrorKind, createChatErrorResponse } from '@/lib/error-utils'
 import { fetch as baseFetch } from '@/lib/fetch'
 import { isLoopbackHost } from '@/lib/mcp-url-validation'
 import { normalizeOpenAiBaseUrl } from '@/lib/openai-base-url'
+import { resolveAbsoluteBackendUrl } from '@/lib/url-utils'
 import { createLiveProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { createToolset, getAvailableTools, loadConnectedSearchApis, type ToolCallCache } from '@/lib/tools'
 import { recordDebugTranscriptRetry, recordDebugTranscriptSystemPrompts } from '@/debug-transcript/recorder'
@@ -470,7 +471,7 @@ export const resolveOpenAiCompatConnection = (
         withAppVersionHeader(sso ? ssoFetch : backendFetch),
         modelConfig.id,
       )
-      return { baseURL: cloudUrl, apiKey: token, fetch: providerFetch }
+      return { baseURL: resolveAbsoluteBackendUrl(cloudUrl), apiKey: token, fetch: providerFetch }
     }
     case 'openai':
       return modelConfig.apiKey

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { parseTestScript, selectChangedTests } from './rerun-changed-tests'
+import { parseTestScript, rerunFlags, selectChangedTests } from './rerun-changed-tests'
 
 const changed = [
   'src/chats/chat-list.test.tsx',
@@ -108,4 +108,15 @@ describe('selectChangedTests', () => {
   it('returns no groups when no test file changed', () => {
     expect(selectChangedTests(['src/chats/chat-list.tsx', 'docs/README.md'], 'frontend')).toEqual([])
   })
+})
+
+it('splits only multi-file backend repeats across two processes', () => {
+  const files = ['src/auth/otp.test.ts', 'src/waitlist/routes.test.ts']
+  const backend = { cwd: 'backend', files, flags: noLimit }
+  expect(rerunFlags(backend)).toEqual([
+    [...noLimit, '--shard=1/2'],
+    [...noLimit, '--shard=2/2'],
+  ])
+  expect(rerunFlags({ ...backend, files: files.slice(0, 1) })).toEqual([noLimit])
+  expect(rerunFlags({ cwd: 'src', files, flags: onWorkers(4) })).toEqual([onWorkers(4)])
 })

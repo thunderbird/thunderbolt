@@ -97,12 +97,15 @@ On pull requests, CI runs the frontend, Docker, Office, backend and QA suites on
 files five times. On `main`, CI runs all five suites five times. The backend and QA jobs each use
 five runners on `main`, with a separate random seed on each runner.
 
+For backend repeats, CI splits two or more files between two Bun processes on the same runner.
+Each process runs its files five times. The first pass still runs the whole suite in one process.
+
 Both the first pass and the repeats use four Bun workers for `src/` and `admin/` and three for Office.
 With `--parallel=<n> --no-isolate`, each worker reuses modules across files. The next free worker
 takes the next file, so a seed alone can't reproduce the exact order. To repeat these suites locally,
 run `bun run test:5x` and `bun run test:office:5x`.
 
-To reproduce a backend or QA failure, replace `12345` with the seed at the end of the job log.
+To reproduce a failure in the first backend or QA pass, replace `12345` with the seed at the end of that step.
 For the backend, use the [PostgreSQL test command](../../../backend/docs/testing.md#in-ci).
 For QA, create the second user as the job does and run
 `QA_TEST_USER=qa-test bun run test:qa --seed=12345`. Without those prerequisites Bun skips tests,

@@ -179,11 +179,13 @@ Avoid bare `bun test` at the repo root. It can pick up suites with their own set
 
 On pull requests, [`backend-tests`](../../.github/workflows/ci.yml) runs the suite once and repeats the changed test files five times. On `main`, five runners each run the full suite in a random order. Release version bumps skip CI.
 
+When a PR changes at least two backend test files, Bun splits the repeats between two processes on the same runner. Each file runs five times in one process. The step waits for both processes and fails if either fails. The log shows the second process's output after the first so each seed stays with its results.
+
 Bun defaults to five seconds per test. CI passes `--timeout 3600000` so the ten-minute limit on each step takes effect first. Setting `--timeout 0` can hang async tests.
 
 The `backend-checks` job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` separately. Bun can delay or drop WebSocket events when the client and server share a busy process. Keep new WebSocket E2E tests in those files. CI allows up to five attempts and fails if all five fail.
 
-To reproduce a `backend-tests` run, replace `12345` with the seed at the end of the job log. This command uses the development stack's PostgreSQL instance. Without `TEST_POSTGRES_URL`, Bun skips the PostgreSQL suites and the same seed gives a different order.
+To reproduce the first pass, replace `12345` with the seed at the end of that step. This command uses the development stack's PostgreSQL instance. Without `TEST_POSTGRES_URL`, Bun skips the PostgreSQL suites and the same seed gives a different order.
 
 ```bash
 (
@@ -192,4 +194,11 @@ To reproduce a `backend-tests` run, replace `12345` with the seed at the end of 
     bun test --timeout 3600000 --randomize --seed=12345 \
     $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
 )
+```
+
+To repeat the backend tests changed in your branch, run this from the repository root. The script compares committed files with the branch point and picks a fresh seed for each process.
+
+```bash
+TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:${POSTGRES_PORT:-5433}/postgres \
+  RERUN_BASE="$(git merge-base origin/main HEAD)" bun scripts/rerun-changed-tests.ts backend
 ```

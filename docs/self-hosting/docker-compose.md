@@ -148,6 +148,16 @@ Both swaps below mean editing `deploy/docker-compose.yml` directly. The settings
 
 **Managed PostgreSQL.** Point `DATABASE_URL` and the sync service's two connection strings at it, then remove the `postgres` service. The bundled database is prepared for replication on first boot and a managed one is not, so before switching you must set it up by hand: enable logical replication (`wal_level=logical`), create a role named `powersync_role` with the `REPLICATION` and `BYPASSRLS` attributes, create a publication named `powersync` covering all tables, and create a second database named `powersync_storage` for the sync service's own bookkeeping. `deploy/docker/postgres-init/01-powersync.sh` is the script that does all of this on the bundled database; run it against the managed one by hand. Don't put `powersync_storage` on managed PostgreSQL 17. The [self-hosting overview](./README.md) has the detail.
 
+## Compact sync storage
+
+The sync service keeps every superseded change until it is compacted, so its storage grows and returning devices download more than they need. Compact it daily from the host's crontab:
+
+```bash
+0 3 * * * cd /path/to/thunderbolt/deploy && /usr/bin/docker compose run --rm -T powersync compact
+```
+
+Use the absolute path to `docker` that `which docker` prints, because cron has a minimal `PATH`. Run it from `deploy/`, the directory you started the stack from. Compaction is safe while the stack is running.
+
 ## Upgrade
 
 ```bash

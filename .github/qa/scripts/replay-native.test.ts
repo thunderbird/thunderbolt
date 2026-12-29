@@ -151,7 +151,10 @@ if [ '${failure}' = device-info ]; then
   sleep 1
   echo 'maestro ended normally' >> '${calls}'
 fi
-[ '${failure}' = assertion ] && { echo 'Assertion failed: /deviceInfo failed, code: 500, body: )' >&2; exit 1; }
+if [ '${failure}' = assertion ]; then
+  echo 'Assertion failed: Exception in thread "main" UnknownFailure(/deviceInfo failed, code: 500, body: ) at maestro.orchestra.Orchestra.initJsEngine(Orchestra.kt:375)' >&2
+  exit 1
+fi
 echo 'tauri://localhost:1:2: CONSOLE ERROR ${probeCheckbox}' >> '${join(dir, 'webview.log')}'
 echo 'tauri://localhost:1:2: CONSOLE ERROR ${probeButton}' >> '${join(dir, 'webview.log')}'
 exit 0

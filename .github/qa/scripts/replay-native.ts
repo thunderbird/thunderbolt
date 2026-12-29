@@ -222,9 +222,8 @@ export const createRunFlow = (opts: {
         // Maestro's main thread died before the first command, but other JVM threads can keep the job alive.
         if (
           ios &&
-          stderr.includes('Exception in thread "main" UnknownFailure(') &&
-          stderr.includes('/deviceInfo failed, code: 500,') &&
-          stderr.includes('at maestro.orchestra.Orchestra.initJsEngine(')
+          /^Exception in thread "main" UnknownFailure\(.*\/deviceInfo failed, code: 500,/m.test(stderr) &&
+          /^[ \t]+at maestro\.orchestra\.Orchestra\.initJsEngine\(/m.test(stderr)
         ) {
           proc.kill('SIGKILL')
           await Promise.all([proc.exited, stdout])

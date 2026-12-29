@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import './lib/install-webkit-own-property'
+import { installEd25519SubtleFallback } from './lib/ed25519-subtle-fallback'
 
 /**
  * Polyfills that need to run before the rest of the application code.
@@ -14,6 +15,7 @@ import './lib/install-webkit-own-property'
  *     stop it).
  *   • `crypto.randomUUID` (missing on older/embedded WebKit/Gecko engines such as
  *     Firefox Focus or legacy Safari versions.)
+ *   • Ed25519 public keys in `crypto.subtle` (missing on WebViews before Chromium 137; Tinfoil attestation needs them).
  */
 
 // @ts-ignore – we’re intentionally augmenting the global `crypto` object
@@ -109,3 +111,7 @@ export const installUrlParsePolyfill = (): void => {
 }
 
 installUrlParsePolyfill()
+
+if (globalThis.crypto?.subtle) {
+  installEd25519SubtleFallback(crypto.subtle)
+}

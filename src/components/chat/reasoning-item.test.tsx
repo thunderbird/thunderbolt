@@ -61,6 +61,23 @@ const createMockDynamicToolPart = (
 describe('ReasoningItem', () => {
   const testReasoningTime = 1000
 
+  it('displays approval and controller timing separately for completed computer operations', () => {
+    const tool = {
+      ...createMockToolPart('computer_press'),
+      output: { computer_use_timing: { approvalMs: 31000, controllerMs: 600, refreshed: true } },
+    } as ToolUIPart
+    render(
+      <ReasoningItem
+        part={{ type: 'tool', content: tool, id: tool.toolCallId }}
+        onClick={mock()}
+        isGroupReasoning={false}
+      />,
+    )
+    expect(screen.getByText(/Approval:/)).toBeInTheDocument()
+    expect(screen.getByText(/Controller:/)).toBeInTheDocument()
+    expect(screen.getByText('Target refreshed')).toBeInTheDocument()
+  })
+
   describe('reasoning type', () => {
     it('should render reasoning item with "Thinking" label', () => {
       const reasoningPart = createMockReasoningPart()

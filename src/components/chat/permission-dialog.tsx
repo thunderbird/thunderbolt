@@ -12,6 +12,7 @@ import { ShieldAlert } from 'lucide-react'
 import { useState } from 'react'
 
 type PermissionDialogProps = {
+  allowRemembered?: boolean
   onAlwaysAllowAgent: () => void
   onAlwaysAllowTool: () => void
   onRespond: (response: RequestPermissionResponse) => void
@@ -81,6 +82,7 @@ const formatToolInput = (input: unknown): string | undefined =>
  */
 export const PermissionDialog = ({
   request,
+  allowRemembered = true,
   onRespond,
   onAlwaysAllowTool,
   onAlwaysAllowAgent,
@@ -157,7 +159,7 @@ export const PermissionDialog = ({
         ))}
       </div>
 
-      {allowOption && (
+      {allowOption && allowRemembered && (
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
           <Button variant="ghost" size="sm" disabled={responded} onClick={() => respondOnce(onAlwaysAllowTool)}>
             {i18n._(alwaysAllowKindLabel(kind))}

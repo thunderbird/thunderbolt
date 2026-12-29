@@ -87,7 +87,10 @@ const hydrate = () => {
 }
 
 /** Build a chat instance whose retry callbacks and original methods are observable. */
-const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {}) => {
+const createRetryHarness = (
+  saveMessages: SaveMessagesFunction = async () => {},
+  telemetryFactory?: typeof createTurnTelemetry,
+) => {
   const regenerate = mock(async () => {})
   const sendMessage = mock(async (_message: ThunderboltUIMessage) => {})
   const budgets: TurnBudget[] = []
@@ -121,6 +124,7 @@ const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {})
   const instance = createChatInstance(sessionId, [], saveMessages, httpClient, getProxyFetch, {
     createChat,
     createTurnBudget: createTrackedTurnBudget,
+    createTurnTelemetry: telemetryFactory,
     wakeAdapterReconnect,
     trackEvent,
   })
@@ -1606,6 +1610,31 @@ describe('createChatInstance — retry policy', () => {
 
     expect(Object.hasOwn(beforeDisable.metadata ?? {}, 'debugTranscript')).toBe(true)
     expect(Object.hasOwn(afterDisable.metadata ?? {}, 'debugTranscript')).toBe(false)
+  })
+
+  it('persists startup timing on the finished reply even with debug capture disabled', async () => {
+    let now = 0
+    const telemetry = createTurnTelemetry({ now: () => now })
+    const saveMessages = mock(async (_input: Parameters<SaveMessagesFunction>[0]) => {})
+    const { finishSuccessfully, instance } = createRetryHarness(saveMessages, () => telemetry)
+    setDebugTranscriptCaptureEnabled(false)
+    await instance.sendMessage({ text: 'test timing' })
+    now = 100
+    const firstByte = telemetry.beginProviderRequest()
+    now = 1100
+    firstByte()
+    now = 1400
+    telemetry.markFirstToken()
+    const message: ThunderboltUIMessage = {
+      id: 'timed-assistant',
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Done' }],
+    }
+    instance.messages = [message]
+    await finishSuccessfully(message)
+    const timing = { requestStartMs: 100, firstByteMs: 1000, firstTokenMs: 1400 }
+    expect(saveMessages.mock.calls[0]?.[0].messages[0]?.metadata?.startupTiming).toEqual(timing)
+    expect(instance.messages[0]?.metadata?.startupTiming).toEqual(timing)
   })
 
   it('tracks scalar model identifiers and one correlated success summary', async () => {

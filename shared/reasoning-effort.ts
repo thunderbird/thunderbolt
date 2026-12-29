@@ -12,7 +12,11 @@ export type ReasoningEffort = (typeof reasoningEfforts)[number]
 export const piThinkingLevels: readonly ModelThinkingLevel[] = reasoningEfforts.map((effort) =>
   effort === 'none' ? 'off' : effort,
 )
-export type ReasoningCapabilities = { kind?: 'effort' | 'toggle'; efforts: readonly ReasoningEffort[] }
+export type ReasoningCapabilities = {
+  kind?: 'effort' | 'toggle'
+  efforts: readonly ReasoningEffort[]
+  defaultEffort?: ReasoningEffort
+}
 export const noReasoningEffort: ReasoningCapabilities = { efforts: [] }
 
 /** Validate persisted preferences and provider metadata without inventing support. */
@@ -42,6 +46,7 @@ export const preferredReasoningEffort = (
   }
   return (
     resolveReasoningEffort(profileEffort, capabilities) ??
+    resolveReasoningEffort(capabilities.defaultEffort, capabilities) ??
     resolveReasoningEffort(capabilities.kind === 'toggle' ? 'none' : undefined, capabilities) ??
     resolveReasoningEffort('medium', capabilities) ??
     resolveReasoningEffort('high', capabilities) ??

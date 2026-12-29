@@ -196,6 +196,7 @@ export type UIMessageMetadata = {
   debugTranscript?: DebugTranscriptMessageMetadataV1
   usage?: LanguageModelV2Usage
   oauthRetry?: boolean
+  startupTiming?: { firstByteMs?: number; firstTokenMs?: number; requestStartMs?: number }
   reasoningTime?: Record<string, number>
   reasoningStartTimes?: Record<string, number>
   sources?: SourceMetadata[]

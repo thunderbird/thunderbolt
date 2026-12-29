@@ -44,6 +44,8 @@
 
 import { bindModelProvider, type ModelProviderBinding } from '@/providers/model-connection'
 import { readProfileThinkingLevel } from '@/ai/profile-thinking-level'
+import { withProviderResponseTiming } from '@/ai/provider-response-timing'
+import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import {
   aiFetchStreamingResponse,
   prepareAiRequestConfig,
@@ -109,6 +111,7 @@ type HarnessRecord = {
   readonly baseTools: AgentHarnessTool<undefined>[]
   /** Mutable prompt cell read by the harness's per-turn system-prompt callback. */
   readonly systemPrompt: { current: string }
+  readonly turnTelemetry: { current: TurnTelemetry | undefined; compacting: boolean }
 }
 
 /** A thread's cached build, tagged with the config {@link harnessSignature} it was
@@ -258,7 +261,7 @@ export const resolvePiModel = async (
  *  thinking level is derived from the model's profile for both families. */
 const resolvePiModelDescriptor = async (
   agentCore: AgentCoreModule,
-  context: Pick<AgentAdapterContext, 'selectedModel' | 'getProxyFetch' | 'telemetry'>,
+  context: Pick<AgentAdapterContext, 'selectedModel' | 'getProxyFetch' | 'telemetry' | 'reasoningEffort'>,
   profile: ModelProfile | null,
   options: TinfoilClientOptions = {},
 ): Promise<ResolvedPiModel | null> => {
@@ -440,7 +443,8 @@ const resolvePiModelDescriptor = async (
       baseURL: connection.baseURL,
       apiKey: connection.apiKey,
       fetch: wrapFetch(connection.fetch),
-      reasoning: hasExplicitReasoning(profile),
+      reasoning:
+        hasExplicitReasoning(profile) || (model.provider === 'custom' && context.reasoningEffort !== undefined),
       contextWindow: model.contextWindow ?? undefined,
       supportsImages,
     },
@@ -543,15 +547,21 @@ const buildHarnessRecord = async (
   compaction?: CompactionCheckpoint,
 ): Promise<HarnessRecord> => {
   const systemPrompt = { current: composeAppHarnessSystemPrompt(config, notes) }
+  const turnTelemetry = { current: context.telemetry, compacting: false }
   const harness = await agentCore.buildAppHarness({
-    model: resolved.descriptor,
+    model: {
+      ...resolved.descriptor,
+      fetch: withProviderResponseTiming(resolved.descriptor.fetch, () =>
+        turnTelemetry.compacting ? undefined : turnTelemetry.current,
+      ),
+    },
     systemPrompt: () => systemPrompt.current,
     thinkingLevel: resolved.thinkingLevel,
     threadId: context.threadId,
     history,
     compaction,
   })
-  return { harness, baseTools: harness.getTools(), systemPrompt }
+  return { harness, baseTools: harness.getTools(), systemPrompt, turnTelemetry }
 }
 
 /** Refresh per-send prompt and app/MCP tool closures on a persistent harness.
@@ -856,6 +866,8 @@ const fetchViaHarness = async (
   )
   const record = await cached.record
   init.signal?.throwIfAborted()
+  record.turnTelemetry.current = context.telemetry
+  record.turnTelemetry.compacting = false
   await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
   init.signal?.throwIfAborted()
   await prepareHarnessForSend(agentCore, record, config, messages, notes)
@@ -890,6 +902,8 @@ const fetchViaHarness = async (
           signal: init.signal ?? undefined,
           overheadTokens: estimateHarnessOverhead(agentCore, record),
           onStatus: (event) => {
+            // The summary shares the provider transport, but startup metrics belong to the reply.
+            record.turnTelemetry.compacting = event.status === 'compacting'
             // Stop may close the UI stream before the checkpoint is published.
             // Rebuild from saved history next time, including after failed saves.
             if (event.status === 'compacted') {
@@ -923,6 +937,7 @@ const fetchViaHarness = async (
           cached.signature = null
           throw error
         } finally {
+          record.turnTelemetry.compacting = false
           removeBudgetFloor()
           removeToolLoader()
           removeContext()
@@ -1098,6 +1113,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
       throw error
     })
     init.signal?.throwIfAborted()
+    record.turnTelemetry.current = undefined
     await record.harness.setReasoningEffort(context.reasoningEffort, resolved.thinkingLevel)
     init.signal?.throwIfAborted()
     // Compaction summarises history; the per-send notes belong to a reply turn.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-noca-disconnect"
+description = "Enables the noca_disconnect command without any pre-configured scope."
+commands.allow = ["noca_disconnect"]
+
+[[permission]]
+identifier = "deny-noca-disconnect"
+description = "Denies the noca_disconnect command without any pre-configured scope."
+commands.deny = ["noca_disconnect"]

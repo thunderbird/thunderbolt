@@ -17,6 +17,10 @@ pub const APP_COMMANDS: &[&str] = &[
     "start_oauth_server",
     "stop_oauth_server",
     "install_thunderbolt_cli",
+    "noca_connect",
+    "noca_connect_installed",
+    "noca_disconnect",
+    "noca_request",
     "retry_webview_after_crash",
 ];
 

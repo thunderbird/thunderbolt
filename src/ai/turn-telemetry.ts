@@ -26,6 +26,15 @@ export type TurnToolTiming = {
 
 export type TurnTelemetryPayload = Record<string, string | number | boolean | string[] | TurnToolTiming[] | undefined>
 
+export type TurnStartupTiming = {
+  /** Elapsed from the provider request to its first nonempty response-body chunk. */
+  firstByteMs?: number
+  /** Elapsed from send until the first generated text or reasoning delta. */
+  firstTokenMs?: number
+  /** Elapsed from send until the successful provider request began. */
+  requestStartMs?: number
+}
+
 export type TurnTelemetry = {
   readonly traceId: string
   getEngine: () => TurnEngine | undefined
@@ -33,6 +42,8 @@ export type TurnTelemetry = {
   startPhase: (name: TurnPhase) => void
   endPhase: (name: TurnPhase) => void
   markFirstToken: () => void
+  beginProviderRequest: () => () => void
+  getStartupTiming: () => TurnStartupTiming
   recordRetry: (retry: { layer: TurnRetryLayer; reason: string; attempt: number }) => void
   recordStep: () => void
   recordTool: (toolName: string, durationMs: number) => void
@@ -73,6 +84,7 @@ export const createTurnTelemetry = ({
     provider?: string
   } = {}
   let firstTokenAt: number | undefined
+  let firstProviderByte: { at: number; requestStartedAt: number } | undefined
   let errorClass: string | undefined
   let attempts = 1
   let stepCount = 0
@@ -104,6 +116,21 @@ export const createTurnTelemetry = ({
     markFirstToken: () => {
       firstTokenAt ??= now()
     },
+    beginProviderRequest: () => {
+      const requestStartedAt = now()
+      return () => {
+        firstProviderByte ??= { at: now(), requestStartedAt }
+      }
+    },
+    getStartupTiming: () => ({
+      ...(firstProviderByte
+        ? {
+            firstByteMs: roundDuration(firstProviderByte.at - firstProviderByte.requestStartedAt),
+            requestStartMs: roundDuration(firstProviderByte.requestStartedAt - startedAt),
+          }
+        : {}),
+      ...(firstTokenAt === undefined ? {} : { firstTokenMs: roundDuration(firstTokenAt - startedAt) }),
+    }),
     recordRetry: ({ layer, reason, attempt }) => {
       retryLayers.add(layer)
       retryReasons.add(reason)

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { getClock } from '@/testing-library'
 import { ContentViewProvider } from '@/content-view/context'
-import { AssistantMessage, mountMessageParts } from './assistant-message'
+import { AssistantMessage, mountMessageParts, StartupTiming } from './assistant-message'
 
 const createReasoningPart = (text: string): ReasoningUIPart =>
   ({
@@ -482,4 +482,20 @@ it('renders an ACP compaction row between the surrounding assistant text', () =>
   )
   expect(container.textContent).toContain('Before compactionCompactedAfter compaction')
   cleanup()
+})
+
+describe('startup timing UI', () => {
+  it('shows TTFB, first token and setup as separate timings', () => {
+    render(<StartupTiming timing={{ firstByteMs: 1250, firstTokenMs: 2500, requestStartMs: 400 }} />)
+    expect(screen.getByText(/TTFB:/)).toBeInTheDocument()
+    expect(screen.getByText(/First token:/)).toBeInTheDocument()
+    expect(screen.getByText(/Setup:/)).toBeInTheDocument()
+  })
+  it('does not invent measurements for older or incomplete replies', () => {
+    const { rerender } = render(<StartupTiming timing={undefined} />)
+    expect(screen.queryByTestId('startup-timing')).toBeNull()
+    rerender(<StartupTiming timing={{ firstTokenMs: 0 }} />)
+    expect(screen.queryByText(/TTFB:/)).toBeNull()
+    expect(screen.getByText(/First token:/)).toBeInTheDocument()
+  })
 })

@@ -14,6 +14,8 @@ mod engine_support;
 #[cfg(test)]
 mod frame_origin_acl;
 mod navigation_guard;
+#[cfg(desktop)]
+mod noca;
 pub mod oauth_server;
 pub mod platform_utils;
 #[cfg(desktop)]
@@ -38,6 +40,7 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     #[cfg(desktop)]
     {
         builder = builder.manage(tray::TrayState::default());
+        builder = builder.manage(noca::NocaState::default());
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Err(error) = commands::show_main_window(app.clone()) {
                 eprintln!("Could not restore the main window: {error}");
@@ -67,6 +70,14 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             commands::start_oauth_server,
             commands::stop_oauth_server,
             commands::install_thunderbolt_cli,
+            #[cfg(desktop)]
+            noca::noca_connect,
+            #[cfg(desktop)]
+            noca::noca_connect_installed,
+            #[cfg(desktop)]
+            noca::noca_disconnect,
+            #[cfg(desktop)]
+            noca::noca_request,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
         ]);

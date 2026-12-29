@@ -21,8 +21,13 @@ export const PermissionDialogHost = () => {
   }
 
   const allowOption = findAllowOption(pendingPermission.request.options)!
+  const respondCurrent = (response: Parameters<typeof resolvePendingPermission>[1]) => {
+    if (useChatStore.getState().sessions.get(id)?.pendingPermission?.requestId === pendingPermission.requestId) {
+      resolvePendingPermission(id, response)
+    }
+  }
   const resolveAlwaysAllow = () => {
-    resolvePendingPermission(id, { outcome: { outcome: 'selected', optionId: allowOption.optionId } })
+    respondCurrent({ outcome: { outcome: 'selected', optionId: allowOption.optionId } })
   }
   const handleAlwaysAllowTool = () => {
     allowAlwaysForTool(pendingPermission.agentId, deriveToolKey(pendingPermission.request))
@@ -35,8 +40,10 @@ export const PermissionDialogHost = () => {
 
   return (
     <PermissionDialog
+      key={pendingPermission.requestId}
       request={pendingPermission.request}
-      onRespond={(response) => resolvePendingPermission(id, response)}
+      allowRemembered={pendingPermission.allowRemembered}
+      onRespond={respondCurrent}
       onAlwaysAllowTool={handleAlwaysAllowTool}
       onAlwaysAllowAgent={handleAlwaysAllowAgent}
     />

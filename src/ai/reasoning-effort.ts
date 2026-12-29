@@ -4,6 +4,7 @@
 
 import { z } from 'zod'
 import { managedAnthropicCatalog } from './managed-model-id'
+import { createOllamaReasoningLoader } from './ollama-reasoning'
 import { http } from '@/lib/http'
 import type { Model } from '@/types'
 import { getSettings } from '@/dal/settings'
@@ -44,6 +45,7 @@ const routerCatalogSchema = z.object({
 
 /** Create a capability resolver with one shared provider catalog cache. */
 export const createReasoningCapabilitiesLoader = () => {
+  const loadOllama = createOllamaReasoningLoader()
   const loadRouterCatalog = createReasoningCatalogLoader('OpenRouter', async () =>
     routerCatalogSchema.parse(
       await http.get('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(10_000) }).json(),
@@ -55,6 +57,9 @@ export const createReasoningCapabilitiesLoader = () => {
 
   /** Resolve capabilities from the serving provider, never from the existence of a profile preference. */
   return async (model: Model): Promise<ReasoningCapabilities> => {
+    if (model.provider === 'custom') {
+      return loadOllama(model)
+    }
     if (model.provider === 'tinfoil') {
       return (await loadTinfoilCatalog()).get(model.model) ?? noReasoningEffort
     }

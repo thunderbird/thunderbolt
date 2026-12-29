@@ -16,6 +16,8 @@ test('a changed setting survives a reload', async ({ page }) => {
   await loginViaEmailCode(page)
   await page.goto('/settings/preferences')
 
+  await expect(page.getByRole('heading', { name: 'Local computer use (experimental)' })).toHaveCount(0)
+
   const language = page.getByTestId('language')
   await expect(language).toBeVisible({ timeout: 30_000 })
   await language.click()

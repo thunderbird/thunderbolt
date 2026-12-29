@@ -1,5 +1,4 @@
-# Run by `native.sh control` on the calibration build, which pins a button over the lower half of any focused text
-# field (cover.js). A finding's `repro_flow` for the replay is this same text.
+# The calibration build covers the lower half of the focused field so the layout probe can detect it.
 - launchApp
 - extendedWaitUntil:
     visible: Connect your AI|Welcome to Thunderbolt!
@@ -11,34 +10,21 @@
     commands:
       - tapOn: I agree to the Privacy Policy.*
       - tapOn: Continue
-      - extendedWaitUntil:
-          visible: Choose your setup
-          timeout: 120000
 - runFlow:
     when:
       visible: Connect your AI
     commands:
-      - tapOn: Toggle Sidebar
-      - tapOn: Sign in
+      # The button label can include the Waitlist badge.
+      - tapOn: Continue with email.*
+# Android can append the field description to its label.
 - extendedWaitUntil:
-    visible: Cloud \(Waitlist\)
+    visible: Email.*
     timeout: 120000
-- tapOn: Cloud \(Waitlist\)
-# The app stops waiting for the server after 5 s and shows "Couldn't reach Thunderbolt Cloud" with Continue to try
-# again. A slow first request can hit that, so Continue is tapped again only while the waitlist form is missing.
-- retry:
-    maxRetries: 3
-    commands:
-      - runFlow:
-          when:
-            notVisible: Want early access?
-          commands:
-            - tapOn: Continue
-      - extendedWaitUntil:
-          visible: Want early access?
-          timeout: 30000
+- waitForAnimationToEnd
+# Clear autofocus so the next tap lands on the field instead of the cover.
+- tapOn: Continue with email
 - waitForAnimationToEnd
 - tapOn:
-    text: Email
+    text: Email.*
     retryTapIfNoChange: true
 - waitForAnimationToEnd

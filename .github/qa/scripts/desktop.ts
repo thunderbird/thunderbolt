@@ -14,7 +14,8 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Key, remote } from 'webdriverio'
 import { fakeProviderReply } from '../../../e2e/fake-provider'
-import { completeSetup } from '../../../e2e/native-smoke/setup-wizard'
+import { readExportArchive } from '../../../e2e/export-archive'
+import { clickButton, completeSetup } from '../../../e2e/native-smoke/setup-wizard'
 import { axePath, type LayoutProblem } from '../layout'
 
 declare global {
@@ -205,13 +206,13 @@ const checks = async (out: string, downloads: string): Promise<CheckResult[]> =>
       })
       try {
         await (await browser.$('#export-data-button')).click()
-        // The app creates the file and then writes it, so wait until it parses. waitUntil retries while this throws.
+        await clickButton(browser, 'Export')
+        // The download appears before the ZIP is complete. waitUntil retries while the reader throws.
         await browser.waitUntil(
           async () => {
             const name = (await readdir(downloads)).find((f) => f.startsWith('thunderbolt-export-'))
             if (!name) return false
-            JSON.parse(await readFile(join(downloads, name), 'utf8'))
-            return true
+            return (await readExportArchive(join(downloads, name))).manifest.schemaVersion === 2
           },
           { timeout: 15_000, timeoutMsg: `no valid export in ${downloads}` },
         )

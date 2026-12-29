@@ -68,7 +68,7 @@ env:
   QA_EXPLORE_MAX_TURNS: 552
   QA_EXPLORE_TIMEOUT_MINUTES: 63
   QA_FIX_MAX_BUDGET_USD: 20
-  QA_FIX_MAX_TURNS: 200
+  QA_FIX_MAX_TURNS: 405
   QA_FIX_TIMEOUT_MINUTES: 60
   # The independent review of a patch, run up to twice per fix job. Not calibrated yet.
   QA_REVIEW_MAX_BUDGET_USD: 5
@@ -578,6 +578,9 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.build.outputs.nativeBuilds) }}
+    # Only the Android build sets this output.
+    outputs:
+      gradleKey: ${{ steps.java.outputs.cache-primary-key }}
     env:
       QA_PLATFORM: ${{ matrix.target.platform }}
       QA_APP_FILE: ${{ matrix.target.platform == 'ios' && 'Thunderbolt Dev.app' || 'app-debug.apk' }}
@@ -593,6 +596,7 @@ jobs:
       - *install
       # The Android build, the SDK tools and Maestro need Java. verify-native-run sets QA_NO_DEVICE when it has no app.
       - &setup-java
+        id: java
         if: env.QA_NO_DEVICE != 'true'
         uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5
         with:
@@ -1994,7 +1998,7 @@ jobs:
   # checkout the patch never ran in.
   verify-native-build:
     name: verify-native-build ${{ matrix.check.fp }} ${{ matrix.check.platform }}
-    needs: [build, file, fix]
+    needs: [build, build-native, file, fix]
     if: ${{ !cancelled() && needs.file.outputs.plan != '' && fromJSON(needs.file.outputs.plan).verifyNative[0] != null }}
     runs-on: ${{ matrix.check.platform == 'ios' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 45
@@ -2014,6 +2018,14 @@ jobs:
       - *restore-bun-linux
       - *install
       - *setup-java
+      # The patch runs here, so this job may restore the cache but must never save it.
+      - name: Restore the Gradle dependencies
+        if: env.QA_PLATFORM == 'android' && needs.build-native.outputs.gradleKey != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # The path must match the one setup-java uses to compute the cache version.
+          path: /home/runner/.gradle/caches
+          key: ${{ needs.build-native.outputs.gradleKey }}
       - *native-build-tools
       # This attempt's fix output only, by pattern: when the fix job ran in an earlier attempt there is none, the
       # build step below finds no patch, and publish hands the ticket to a person.
@@ -2135,11 +2147,17 @@ jobs:
           run=$!
           # Kept off the step's output: the group kill below can miss a sleep caught mid-fork, which must hold no pipe.
           left=$(( QA_LEG_START + (JOB_TIMEOUT_MINUTES - 8) * 60 - $(date +%s) ))
-          { sleep $(( left > 0 ? left : 0 )) && kill -TERM -- "-$run"; } < /dev/null > /dev/null 2>&1 &
+          expired="$RUNNER_TEMP/qa-verify-expired"
+          {
+            sleep $(( left > 0 ? left : 0 ))
+            # Record the timeout first. The run can exit before the timer does.
+            : > "$expired"
+            kill -TERM -- "-$run"
+          } < /dev/null > /dev/null 2>&1 &
           deadline=$!
           wait "$run" || code=$?
-          # The deadline's group is gone only once it has stopped the run.
-          if ! kill -- "-$deadline" 2> /dev/null; then
+          kill -- "-$deadline" 2> /dev/null || true
+          if [ -f "$expired" ]; then
             echo "::warning::The run was stopped at its deadline, so it counts as inconclusive"
             code=3
           fi

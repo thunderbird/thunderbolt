@@ -7,7 +7,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { linear } from '../../../scripts/notify-on-failure'
+import { HttpError, linear } from '../../../scripts/notify-on-failure'
 import {
   type Finding,
   findingId,
@@ -200,14 +200,45 @@ const createIssue = async (ctx: Ctx, title: string, description: string, sev: Se
   return issueCreate.issue
 }
 
-export const addComment = async ({ fetchFn, key }: LinearAuth, issueId: string, body: string) => {
-  const { commentCreate } = await linear<{ commentCreate: { success: boolean } }>(
-    fetchFn,
-    key,
-    'mutation Comment($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success } }',
-    { issueId, body },
-  )
-  if (!commentCreate.success) throw new Error('Linear did not add the comment')
+/** Linear may have saved the comment before returning 503. Reuse its UUID on every attempt. */
+export const addComment = async (
+  { fetchFn, key }: LinearAuth,
+  issueId: string,
+  body: string,
+  waits = [2_000, 8_000, 20_000],
+) => {
+  const id = crypto.randomUUID()
+  const saved = async () => {
+    const { comments } = await linear<{ comments: { nodes: { id: string }[] } }>(
+      fetchFn,
+      key,
+      'query FindComment($id: ID!) { comments(first: 1, filter: { id: { eq: $id } }) { nodes { id } } }',
+      { id },
+    )
+    return comments.nodes[0]?.id === id
+  }
+  for (let attempt = 0; ; attempt++) {
+    let sent = false
+    try {
+      if (attempt > 0 && (await saved())) return
+      sent = true
+      const { commentCreate } = await linear<{ commentCreate: { success: boolean } }>(
+        fetchFn,
+        key,
+        'mutation Comment($id: String!, $issueId: String!, $body: String!) { commentCreate(input: { id: $id, issueId: $issueId, body: $body }) { success } }',
+        { id, issueId, body },
+      )
+      if (!commentCreate.success) throw new Error('Linear did not add the comment')
+      return
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 503) throw error
+      if (attempt === waits.length) {
+        if (sent && (await saved())) return
+        throw error
+      }
+      await Bun.sleep(waits[attempt])
+    }
+  }
 }
 
 /** The model chose the screenshot, so an image's content type comes from its bytes, never from its name. */

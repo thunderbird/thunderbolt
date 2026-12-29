@@ -4,7 +4,8 @@
 
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import * as platform from '@/lib/platform'
 import { getClock } from '@/testing-library'
 import type { CliInstallError, CliInstallResult } from '@/lib/cli-install'
 import { isThunderboltCliOffered, ThunderboltCliDetail, ThunderboltCliRow } from './thunderbolt-cli'
@@ -36,6 +37,15 @@ const clickInstall = async () => {
 }
 
 describe('ThunderboltCliRow', () => {
+  it('hides the host installer on Flatpak even on a supported architecture', () => {
+    const flatpak = spyOn(platform, 'isFlatpak').mockReturnValue(true)
+    try {
+      expect(renderRow({ platform: 'linux' }).container).toBeEmptyDOMElement()
+    } finally {
+      flatpak.mockRestore()
+    }
+  })
+
   it('renders an agent-style row that opens the detail panel', () => {
     const onOpen = mock(() => {})
     renderRow({ onOpen })

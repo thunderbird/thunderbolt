@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.thunderbird.thunderbolt</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0 AND LicenseRef-proprietary</project_license>
+  <name>Thunderbolt</name>
+  <developer id="net.thunderbird">
+    <name>Thunderbird</name>
+  </developer>
+  <summary>Chat, research and code with AI</summary>
+  <description>
+    <p>Choose a model provider or connect a local model. Organize conversations into
+    projects, work with attachments and connect tools to your assistant.</p>
+  </description>
+  <launchable type="desktop-id">net.thunderbird.thunderbolt.desktop</launchable>
+  <url type="homepage">https://www.thunderbolt.io/</url>
+  <url type="bugtracker">https://github.com/thunderbird/thunderbolt/issues</url>
+  <url type="vcs-browser">https://github.com/thunderbird/thunderbolt</url>
+</component>

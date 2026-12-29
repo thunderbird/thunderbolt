@@ -26,6 +26,35 @@ sudo apt install libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
 
 Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). `make doctor` checks for these on Linux.
 
+#### Local Flatpak bundle
+
+On a Linux machine with the dependencies above, Bun and stable Rust, install Flatpak,
+AppStream and the desktop file validator. From the repository root, run:
+
+```bash
+sudo apt install flatpak appstream desktop-file-utils
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gnome.Platform//50 org.gnome.Sdk//50
+sh scripts/flatpak/build.sh
+bundle="src-tauri/target/release/bundle/flatpak/net.thunderbird.thunderbolt-$(flatpak --default-arch).flatpak"
+flatpak install --user --bundle "$bundle"
+flatpak run net.thunderbird.thunderbolt
+```
+
+This compiles the Tauri desktop app on the build machine for its own architecture.
+It checks the resulting executable against the GNOME 50 runtime. If the library
+check fails, use a distribution with compatible system libraries. The build needs
+network access to fetch dependencies. The output is a local, unsigned bundle.
+Review [the licensing terms](https://github.com/thunderbird/thunderbolt/blob/main/LICENSING.md)
+before redistributing any build, particularly the admin code.
+
+The app uses Wayland with an X11 fallback, graphics acceleration, audio and network
+access. It has no blanket home directory access. The tray and host CLI installer
+are disabled. Closing the window quits the app. Flatpak manages updates instead of
+the in-app updater. To replace a local build, rebuild it and run
+`flatpak install --user --reinstall --bundle "$bundle"`. To remove the app while
+keeping its data, run `flatpak uninstall --user net.thunderbird.thunderbolt`.
+
 ## Bootstrap
 
 1. **Clone and install.**

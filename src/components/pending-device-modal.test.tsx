@@ -452,50 +452,62 @@ describe('PendingDeviceModal', () => {
     expect(await waitForElement(() => screen.queryByRole('dialog'))).toHaveTextContent('My Phone')
   })
 
-  it('keeps a newer confirmation open when a previous denial finishes', async () => {
-    const db = getDb()
-    const pending = { userId: 'user-1', trusted: 0, approvalPending: 1 }
-    await db.insert(devicesTable).values([
-      { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
-      { ...pending, id: pendingDeviceId1, name: 'Phone', createdAt: '2026-01-01T00:00:00Z' },
-    ])
-    const denial = Promise.withResolvers<void>()
-    const deny = spyOn(encryption, 'denyDeviceWithProof').mockReturnValue(denial.promise)
-    try {
-      const { triggerChange } = renderWithReactivity(<PendingDeviceModal />, {
-        tables: ['devices'],
-        wrapper: HttpClientWrapper,
-      })
-      await waitForElement(() => screen.queryByText('Phone'))
-      fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-      const confirmation = screen.getByRole('alertdialog')
-      fireEvent.click(within(confirmation).getByRole('button', { name: 'Deny' }))
-      await waitForElement(() => screen.queryByText('Denying…'))
-
-      fireEvent.keyDown(confirmation, { key: 'Escape' })
-      await act(async () => {
-        await db.insert(devicesTable).values({
-          ...pending,
-          id: uuidv7(),
-          name: 'Tablet',
-          createdAt: '2026-01-02T00:00:00Z',
+  it.each(['retry', 'cancel'])(
+    'ignores Escape while denying a device and lets the user %s after an error',
+    async (action) => {
+      const db = getDb()
+      const pending = { userId: 'user-1', trusted: 0, approvalPending: 1 }
+      await db.insert(devicesTable).values([
+        { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
+        { ...pending, id: pendingDeviceId1, name: 'Phone', createdAt: '2026-01-01T00:00:00Z' },
+      ])
+      const denial = Promise.withResolvers<void>()
+      const deny = spyOn(encryption, 'denyDeviceWithProof')
+        .mockReturnValueOnce(denial.promise)
+        .mockResolvedValue(undefined)
+      try {
+        const { triggerChange } = renderWithReactivity(<PendingDeviceModal />, {
+          tables: ['devices'],
+          wrapper: HttpClientWrapper,
         })
-        triggerChange(['devices'])
-      })
-      await waitForElement(() => screen.queryByText('Tablet'))
-      fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        await waitForElement(() => screen.queryByText('Phone'))
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        const confirmation = screen.getByRole('alertdialog')
+        fireEvent.click(within(confirmation).getByRole('button', { name: 'Deny' }))
+        fireEvent.keyDown(confirmation, { key: 'Escape' })
+        await waitForElement(() => screen.queryByText('Denying…'))
+        await act(async () => {
+          await db.insert(devicesTable).values({
+            ...pending,
+            id: uuidv7(),
+            name: 'Tablet',
+            createdAt: '2026-01-02T00:00:00Z',
+          })
+          triggerChange(['devices'])
+          await getClock().runAllAsync()
+        })
 
-      const cancel = screen.getByRole('button', { name: 'Cancel' })
-      expect(cancel).toBeEnabled()
-      expect(cancel).toHaveFocus()
-      await act(async () => {
-        denial.resolve()
-        await getClock().runAllAsync()
-      })
-      expect(screen.getByRole('alertdialog', { name: 'Deny this device?' })).toBeVisible()
-      expect(cancel).toHaveFocus()
-    } finally {
-      deny.mockRestore()
-    }
-  })
+        fireEvent.keyDown(confirmation, { key: 'Escape' })
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        await act(async () => {
+          denial.reject(new Error('Unable to deny this device'))
+          await getClock().runAllAsync()
+        })
+        expect(screen.getByRole('alert')).toHaveTextContent('Unable to deny this device')
+
+        if (action === 'retry') {
+          fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        } else {
+          fireEvent.keyDown(confirmation, { key: 'Escape' })
+        }
+        await waitForElement(() => screen.queryByText('Tablet'))
+        expect(deny).toHaveBeenCalledTimes(action === 'retry' ? 2 : 1)
+        expect(deny).toHaveBeenLastCalledWith(expect.anything(), pendingDeviceId1)
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+        expect(within(screen.getByRole('alertdialog')).queryByRole('alert')).toBeNull()
+      } finally {
+        deny.mockRestore()
+      }
+    },
+  )
 })

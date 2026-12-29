@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMatch } from 'react-router'
 import type { Device } from '@/dal'
 import { Smartphone } from 'lucide-react'
@@ -29,6 +29,8 @@ const SyncedPendingDeviceModal = () => {
   // Keep the selected device even if a newer request arrives during confirmation.
   const [decision, setDecision] = useState<{ action: 'approve' | 'deny'; device: Device } | null>(null)
 
+  // Escape can arrive before React renders the disabled Cancel button.
+  const submitting = useRef(false)
   const approveMutation = useApproveDevice()
   const denyMutation = useDenyDevice()
   const { unverified } = useDeviceKeyTrust()
@@ -40,15 +42,18 @@ const SyncedPendingDeviceModal = () => {
   // Mount only one dialog at a time so the notification can't take focus from a confirmation.
   if (decision) {
     const { device } = decision
-    const close = () => setDecision((current) => (current === decision ? null : current))
+    const mutation = decision.action === 'approve' ? approveMutation : denyMutation
+    const callbacks = {
+      onSuccess: () => setDecision(null),
+      onSettled: () => {
+        submitting.current = false
+      },
+    }
     const onOpenChange = (open: boolean) => {
-      if (open) {
-        return
+      if (!open && !submitting.current) {
+        mutation.reset()
+        setDecision(null)
       }
-      // Escape can close the dialog while the request is still in flight.
-      const mutation = decision.action === 'approve' ? approveMutation : denyMutation
-      mutation.reset()
-      close()
     }
 
     if (decision.action === 'approve') {
@@ -57,12 +62,12 @@ const SyncedPendingDeviceModal = () => {
           device={device}
           open
           onOpenChange={onOpenChange}
-          onConfirm={async (confirmation) => {
-            await approveMutation.mutateAsync({ device, confirmation })
-            close()
+          onConfirm={(confirmation) => {
+            submitting.current = true
+            return approveMutation.mutateAsync({ device, confirmation }, callbacks)
           }}
           onDeny={() => setDecision({ action: 'deny', device })}
-          isPending={approveMutation.isPending}
+          isPending={mutation.isPending}
         />
       )
     }
@@ -71,8 +76,11 @@ const SyncedPendingDeviceModal = () => {
       <RevokeDeviceDialog
         open
         onOpenChange={onOpenChange}
-        onConfirm={() => denyMutation.mutate(device.id, { onSuccess: close })}
-        isPending={denyMutation.isPending}
+        onConfirm={() => {
+          submitting.current = true
+          denyMutation.mutate(device.id, callbacks)
+        }}
+        isPending={mutation.isPending}
         variant="pending"
         error={denyMutation.error?.message}
       />

@@ -172,7 +172,20 @@ test.describe('PowerSync E2EE multi-device enrollment', () => {
       await cancel.click()
       await expect(notification.locator(':focus')).toBeVisible()
       await notification.getByRole('button', { name: 'Deny' }).click()
-      await confirmation.getByRole('button', { name: 'Deny' }).click()
+
+      const sendDenial = Promise.withResolvers<void>()
+      await page.route(`**/devices/${deviceId}/deny`, async (route) => {
+        await sendDenial.promise
+        await route.continue()
+      })
+      try {
+        await confirmation.getByRole('button', { name: 'Deny' }).click()
+        await expect(cancel).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(confirmation.getByRole('button', { name: 'Denying…' })).toBeVisible()
+      } finally {
+        sendDenial.resolve()
+      }
 
       await waitForConsumedChallenge(userId, 'deny')
       await waitForDeviceState(

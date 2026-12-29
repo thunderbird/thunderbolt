@@ -28,7 +28,7 @@ export const AuditLogPage = () => {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const page = useResourcePageState()
-  // The router applies a new URL in a transition. Until it lands, show and build on the search just written.
+  // A second filter can change before the URL updates. Apply it to the latest selection.
   const [search, setWritten] = useOptimistic(parseAuditLogSearch(params))
   const { q, ...filters } = search
   const searched = useDebounce(q, searchDebounceMs)
@@ -43,7 +43,7 @@ export const AuditLogPage = () => {
   const setSearch = (value: string) => go({ ...filters, q: value.trim() || undefined })
   const isFiltered = Object.values(query).some(Boolean)
   const list = useAuditEventList(query)
-  // The rows are slow to render, so they wait until the typed key or the picked filter is on screen.
+  // Keep typing and filter changes responsive while React renders the rows.
   const rows = useDeferredValue(
     <AuditEventList
       filters={query}

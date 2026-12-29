@@ -54,7 +54,7 @@ export const useAppLanguage = () => {
 
   const activeLocale = resolveLocale(settingValue, getBrowserLanguages())
 
-  // `isSaving` stays out: it ends when the write fails too, and the effect would then retry in a loop.
+  // Checking `isSaving` here would retry every failed write in a loop.
   const canSeed = !isLoading && !isModified && settingValue === null
 
   // `useEffectEvent` keeps the unstable `setValue` out of the deps so the
@@ -62,7 +62,7 @@ export const useAppLanguage = () => {
   const seedFromBrowser = useEffectEvent(() => {
     const inferred = resolveLocale(null, getBrowserLanguages())
     if (inferred !== sourceLocale) {
-      // Can fail during a sign-out that deletes the data, like the write in `useUnitDefaults`.
+      // Signing out can close the database before this write finishes.
       setValue(inferred, { recomputeHash: true }).catch((error) => console.error('Failed to seed the language', error))
     }
   })

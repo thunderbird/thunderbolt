@@ -271,20 +271,9 @@ export const useMiniAppChatPanelState = (): MiniAppChatPanelState => {
   )
 
   /**
-   * Start a fresh conversation, leaving the one before it where it was.
-   *
-   * Deliberately unconditional, which is the opposite of `openChat`: an app
-   * asking to *open* the panel must never discard what is in it, but a person
-   * pressing "New chat" is asking for precisely that. Without it the panel
-   * could only ever show the conversation you already had or one from history,
-   * so the first chat you opened was the last one you could start.
-   *
-   * The chat it replaces is not lost: it has a row if it was ever sent to, and
-   * the history menu lists it.
-   *
-   * In a transition because the router applies the new URL in one. Outside it,
-   * the new id would render while the URL still names the previous chat, and be
-   * cleared above as stale, which closed the panel.
+   * "New chat" always starts a new conversation. Sent chats stay in history.
+   * Update the URL and chat ID in the same transition. If the old URL renders with the new ID,
+   * the stale-chat check above closes the panel.
    */
   const startNewChat = useCallback(() => {
     startTransition(() => showChat(uuidv7(), false))

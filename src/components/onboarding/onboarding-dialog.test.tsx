@@ -63,16 +63,12 @@ afterEach(async () => {
   await resetTestDatabase()
 })
 
-/** What the OAuth callback hands the wizard in `location.state`. */
-type OAuthLocationState = { oauth: { code?: string; state?: string; error?: string } }
-
 const createRouterWrapper =
-  (locationState?: OAuthLocationState, authClient?: AuthClient) =>
+  (authClient?: AuthClient) =>
   ({ children }: { children: ReactNode }) => {
     const TestProvider = createTestProvider({ mockResponse: mockLocationData, authClient })
-    const entries = [{ pathname: '/', state: locationState ?? null }]
     return (
-      <MemoryRouter initialEntries={entries}>
+      <MemoryRouter>
         <TestProvider>
           <SignInModalProvider>{children}</SignInModalProvider>
         </TestProvider>
@@ -385,7 +381,7 @@ describe('OnboardingDialog', () => {
         session: { user: { id: 'server-user', email: 'person@example.com' } },
       })
       const sessionSpy = spyOn(authClient, 'useSession')
-      const { rerender } = render(<OnboardingDialog />, { wrapper: createRouterWrapper(undefined, authClient) })
+      const { rerender } = render(<OnboardingDialog />, { wrapper: createRouterWrapper(authClient) })
       await flush()
       await flush()
       expect(screen.queryByLabelText('Thunderbolt server address')).not.toBeInTheDocument()
@@ -411,7 +407,7 @@ describe('OnboardingDialog', () => {
       await updateSettings(getDb(), { onboarding_current_step: '8' })
       const signInEmailOtp = mock(async () => ({ data: { user: { id: 'cloud-user', isNew: true } }, error: null }))
       render(<OnboardingDialog />, {
-        wrapper: createRouterWrapper(undefined, createMockAuthClient({ signInEmailOtp })),
+        wrapper: createRouterWrapper(createMockAuthClient({ signInEmailOtp })),
       })
       await flush()
       // The code field keeps a timer running, so the steps after it advance a bounded amount instead of draining all.
@@ -717,7 +713,7 @@ describe('OnboardingDialog', () => {
     await reconcileDefaults(getDb())
     await updateSettings(getDb(), { onboarding_current_step: '3' })
     render(<OnboardingDialog />, {
-      wrapper: createRouterWrapper(undefined, createMockAuthClient({ session: { user } })),
+      wrapper: createRouterWrapper(createMockAuthClient({ session: { user } })),
     })
     await act(async () => {
       await getClock().runAllAsync()

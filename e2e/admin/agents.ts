@@ -43,9 +43,6 @@ export const openMemberAgents = async (page: Page) => {
   await expect(page.getByTestId('agent-list')).toBeVisible()
 }
 
-export const orgResourcesReply = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/org/resources')
-
 /** A member signed in in their own browser, in a new group, with the group's id. */
 export const memberInNewGroup = async (
   memberPage: () => Promise<{ page: Page; email: string }>,

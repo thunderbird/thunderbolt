@@ -12,10 +12,8 @@ import { afterAll } from 'bun:test'
 import { closeSharedIsolatedTestDb, testDbManager } from './db'
 import { testSecretsEncryptionKey } from './settings'
 
-// Tests run on the PGlite databases in ./db, never on the client in db/client.ts, which importing createApp builds.
-// A Postgres client connects on its first query, so this one costs nothing and a test that queries it fails. With
-// PGlite it would start an empty database inside whichever test runs first, for seconds of its time limit. The
-// address also keeps a developer's own DATABASE_URL out of reach.
+// Tests inject PGlite from ./db. Importing createApp also creates the app client.
+// Use a lazy Postgres client so imports skip a second database startup and stray queries fail locally.
 process.env.DATABASE_DRIVER = 'postgres'
 process.env.DATABASE_URL = 'postgresql://unused@127.0.0.1:1/unused'
 

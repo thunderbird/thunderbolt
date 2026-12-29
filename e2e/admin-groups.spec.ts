@@ -44,6 +44,7 @@ test('a group grants no admin: its members stay members, and the member links ba
 
   await expect(page.getByRole('heading', { name: 'Create Group' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
+  adminApi.createdGroupIds.push(await adminApi.groupIdByName(groupName))
   expect(await adminRouteStatus(request, member.token)).toBe(403)
 
   // The member's groups link to the group; no role comes from it.
@@ -64,7 +65,7 @@ test(
     await choosePanelAction(page, 'Edit')
     await page.getByLabel('Name', { exact: true }).fill(renamed)
     await page.getByRole('button', { name: /from the group$/ }).click()
-    // Removing a current member asks first; it still applies on Save.
+    // Confirmation changes the form. Save applies the removal.
     const confirm = page.getByRole('alertdialog', { name: /^Remove .+ from .+\?$/ })
     await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page.getByRole('button', { name: /from the group$/ })).toHaveCount(0)
@@ -72,8 +73,7 @@ test(
     await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
     await expect(page.getByText('No members yet', { exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: 'More' }).click()
-    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    await choosePanelAction(page, 'Delete')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
     await expect(page).toHaveURL(/\/admin\/groups$/)
     await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
@@ -136,10 +136,12 @@ test('an unreachable admin server shows an error state, and Try again loads the 
   const adminRequests = `${adminServerApiUrl}/admin/**`
   await page.route(adminRequests, (route) => route.abort('connectionrefused'))
 
+  const requested = page.waitForRequest(`${adminServerApiUrl}/admin/groups**`)
   await page.goto('/admin/groups')
+  await requested
   // The app also keeps an empty sr-only live region with role=alert, so match on the text.
   const alert = page.getByRole('alert').filter({ hasText: "Couldn't load this list" })
-  await expect(alert).toContainText("Couldn't load this list")
+  await expect(alert).toBeVisible()
   await expect(alert).toContainText("Can't reach the admin server")
   await expect(page.getByRole('button', { name: `Open ${group.name}`, exact: true })).toHaveCount(0)
 

@@ -253,7 +253,7 @@ describe('useAppLanguage', () => {
     using logError = spyOn(console, 'error').mockImplementation(() => {})
 
     renderWithSettingReader()
-    // The hook has to render the pending write first: a retry can only start when that state ends.
+    // Render the pending write before rejecting it so the hook sees the state change.
     await flush()
     write.reject(closed)
     await flush()

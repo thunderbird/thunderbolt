@@ -176,7 +176,7 @@ test(
       name: `Open Group created ${group.name} by ${created.actorLabel}`,
       exact: true,
     })
-    // No row highlight check: on narrow screens the panel covers the list.
+    // On narrow screens the panel covers the selected row.
     await row.click()
 
     const panel = page.getByRole('complementary').or(page.getByRole('dialog'))

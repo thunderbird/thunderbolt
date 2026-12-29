@@ -2,14 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { loginViaEmailCode } from './helpers'
+import { loginViaEmailCode, syncSetupDialog } from './helpers'
 import { expect, test, type Page } from './test'
 
 type SignInFrameWindow = typeof window & { signInDialogHeadings: string[] }
 
 /** Reopen the sync wizard after the generic sign-in helper defers it. */
 const openSyncWizard = async (page: Page, additional = false) => {
-  const dialog = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+  const dialog = syncSetupDialog(page)
   await page.goto('/settings/preferences')
   await page.getByRole('switch', { name: 'Sync This Device With Cloud' }).click()
   await expect(
@@ -30,6 +30,8 @@ for (const viewport of [
       browser,
       baseURL,
     }, testInfo) => {
+      // Both devices start the app and sign in. WebKit can take over a minute to finish the second setup.
+      test.setTimeout(120_000)
       const email = await loginViaEmailCode(page)
       const first = await openSyncWizard(page)
       await first.getByRole('button', { name: 'Continue', exact: true }).click()

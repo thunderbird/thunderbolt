@@ -683,8 +683,8 @@ describe('ChatPromptInput', () => {
       expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
     })
 
-    it('should disable submit on enter when mobile viewport', () => {
-      const { mockUseChat } = setupStore()
+    it('leaves Enter for a newline on a phone', () => {
+      const { mockUseChat, mockChatInstance } = setupStore()
 
       const { container } = render(
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile(true)} />,
@@ -692,14 +692,9 @@ describe('ChatPromptInput', () => {
       )
 
       const textarea = container.querySelector('textarea')!
-      const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
-      const preventDefaultSpy = mock(() => {})
-      Object.defineProperty(enterEvent, 'preventDefault', { value: preventDefaultSpy })
-
-      textarea.dispatchEvent(enterEvent)
-
-      // On mobile, Enter should NOT be prevented (it creates a newline naturally)
-      expect(preventDefaultSpy).not.toHaveBeenCalled()
+      fireEvent.change(textarea, { target: { value: 'First line' } })
+      expect(fireEvent.keyDown(textarea, { key: 'Enter' })).toBe(true)
+      expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
     })
 
     it('tracks overflow with scalar model properties only', async () => {
@@ -1293,24 +1288,6 @@ describe('ChatPromptInput', () => {
   })
 
   describe('legacy encrypted chat on a non-built-in agent', () => {
-    /** An automation thread (`isEncrypted` 1 unless overridden) ending on its unanswered prompt, on the hosted agent. */
-    const renderAutomationThread = ({ isEncrypted = 1 }: { isEncrypted?: 0 | 1 } = {}) => {
-      const { mockUseChat, mockChatInstance } = setupStore('ready', [
-        { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Daily brief' }] },
-      ])
-      act(() => {
-        useChatStore.getState().updateSession('thread-1', {
-          chatThread: createMockChatThread({ isEncrypted }),
-          selectedAgent: { ...hostedAgent, name: 'Assistant' },
-        })
-      })
-      const { container } = render(
-        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
-        { wrapper: TestWrapper },
-      )
-      return { container, sendMessage: mockChatInstance.sendMessage }
-    }
-
     beforeEach(() => {
       useConfigStore.setState({ config: {}, configLoaded: true })
     })
@@ -1319,8 +1296,20 @@ describe('ChatPromptInput', () => {
       useConfigStore.setState({ config: {}, configLoaded: false })
     })
 
-    it('allows typed and voice sends', async () => {
-      const { container, sendMessage } = renderAutomationThread()
+    it('enables voice mode and sends typed messages', async () => {
+      const { mockUseChat, mockChatInstance } = setupStore('ready', [
+        { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Daily brief' }] },
+      ])
+      act(() => {
+        useChatStore.getState().updateSession('thread-1', {
+          chatThread: createMockChatThread({ isEncrypted: 1 }),
+          selectedAgent: { ...hostedAgent, name: 'Assistant' },
+        })
+      })
+      const { container } = render(
+        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
+        { wrapper: TestWrapper },
+      )
 
       expect(screen.getByRole('button', { name: 'Start voice mode' })).toBeEnabled()
 
@@ -1328,7 +1317,7 @@ describe('ChatPromptInput', () => {
       await act(async () => {
         fireEvent.submit(container.querySelector('form')!)
       })
-      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(mockChatInstance.sendMessage).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1387,6 +1376,46 @@ describe('ChatPromptInput', () => {
   })
 
   describe('attach control', () => {
+    it('waits for both files when the second selection finishes first', async () => {
+      const { mockUseChat, mockChatInstance } = setupStore()
+      useConfigStore.setState({ configLoaded: true })
+      const { container } = render(<ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} />, {
+        wrapper: TestWrapper,
+      })
+      expect(screen.getByRole('button', { name: 'Start voice mode' })).toBeEnabled()
+      const textarea = container.querySelector('textarea')!
+      const picker = container.querySelector('input[type="file"]')!
+      const firstWrite = Promise.withResolvers<void>()
+      spyOn(attachmentStorage, 'putAttachment').mockImplementationOnce(() => firstWrite.promise)
+      fireEvent.change(textarea, { target: { value: 'Compare' } })
+      for (const name of ['first.txt', 'second.txt']) {
+        fireEvent.change(picker, { target: { files: [new File([name], name, { type: 'text/plain' })] } })
+      }
+      try {
+        await act(async () => {
+          await getClock().runAllAsync()
+        })
+        expect(screen.getByLabelText('Remove second.txt')).toBeVisible()
+        expect(fireEvent.keyDown(textarea, { key: 'Enter' })).toBe(false)
+        expect(fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true })).toBe(true)
+        expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
+        expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+        expect(textarea).toHaveValue('Compare')
+      } finally {
+        await act(async () => firstWrite.resolve())
+      }
+      expect(fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })).toBe(true)
+      expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      expect(mockChatInstance.sendMessage).toHaveBeenCalledWith({
+        parts: expect.arrayContaining([
+          { type: 'text', text: 'Compare' },
+          expect.objectContaining({ data: expect.objectContaining({ filename: 'second.txt' }) }),
+          expect.objectContaining({ data: expect.objectContaining({ filename: 'first.txt' }) }),
+        ]),
+      })
+    })
+
     const openAddMenu = () =>
       fireEvent.pointerDown(screen.getByRole('button', { name: 'Add to chat' }), { button: 0, ctrlKey: false })
 

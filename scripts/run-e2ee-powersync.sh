@@ -10,20 +10,11 @@
 # stack is never disturbed. Any extra args are forwarded to `playwright test`
 # (e.g. `bash scripts/run-e2ee-powersync.sh migration.spec.ts`, or `--shard=1/3`).
 #
-# Local iteration speedups (safe to combine; in CI only the passkey run passes
-# --skip-build):
-#   --keep         Leave the Docker harness running after the tests instead of
-#                  tearing it down, AND reuse an already-running one. Uses a
-#                  stable compose project name so repeated runs share the same
-#                  containers — the second run's `up` is a fast no-op, skipping
-#                  the ~30-60s boot + readiness wait. Tear down manually when
-#                  done (the command is printed on exit).
-#   --skip-build   Reuse the existing dist/ instead of a cold `vite build` before
-#                  `vite preview` (sets E2EE_SKIP_BUILD for the Playwright config).
-#                  A spec-only or backend-only change never touches the frontend
-#                  bundle, so the build is pure waste on repeat runs. Requires a
-#                  dist/ from a prior full run.
-# Env alternatives: E2EE_KEEP=1, E2EE_SKIP_BUILD=1, E2EE_WORKERS=N (parallel tests).
+# For repeat runs, combine either or both of these flags with E2EE_WORKERS=N.
+#   --keep (E2EE_KEEP=1) reuses the running Compose project. The script prints
+#     the command to stop it on exit.
+#   --skip-build (E2EE_SKIP_BUILD=1) reuses dist/. Rebuild after a frontend
+#     change. CI reuses the build only for the passkey run on the same runner.
 
 set -euo pipefail
 

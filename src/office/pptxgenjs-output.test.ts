@@ -7,7 +7,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { runSandboxedScript } from './sandbox'
 import { loadTestSandboxRuntime } from './sandbox-test-runtime'
 
-// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
 setDefaultTimeout(60_000)
 
 const runtime = await loadTestSandboxRuntime()

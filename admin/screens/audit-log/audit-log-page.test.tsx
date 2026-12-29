@@ -19,7 +19,7 @@ const renderPage = async (initialEntries?: string[], events = [makeAuditEvent()]
   const harness = createAdminTestHarness(
     ({ path, search }) => {
       if (path === 'admin/audit-events') {
-        // A search matches none of the seeded events, as a term the server finds nowhere.
+        // Simulate a search with no matches.
         return { body: { events: search.get('q') ? [] : events, nextCursor: null } }
       }
       return { body: events.find((event) => path === `admin/audit-events/${event.id}`) ?? { items: [] } }

@@ -10,7 +10,7 @@ import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { adminQueryKeys } from '../../api/query-keys'
-import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
+import { createAdminTestHarness, type FakeRequest, flush } from '../../test-utils'
 import { OrgConnectionsPage } from './org-connections-page'
 
 const timestamp = '2026-11-30T12:00:00.000Z'
@@ -398,10 +398,8 @@ describe('OrgConnectionsPage with deployment rows', () => {
 
   let removedRows: RemovedOrgConnection[] = []
 
-  /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
-  const renderDeployment = async (
-    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
-  ) => {
+  /** Render both deployment connections and their two Haystack pipelines. */
+  const renderDeployment = async () => {
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
         return { body: { items: removedRows } }
@@ -413,7 +411,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
         return { body: { items: [] } }
       }
       if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
-        return pipelines()
+        return { body: { items: [hr, legal] } }
       }
       if (request.path === 'admin/deployment-agents/hr-docs') {
         return { body: { ...hr, ...(request.body as object) } }

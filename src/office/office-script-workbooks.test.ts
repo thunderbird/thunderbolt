@@ -12,14 +12,12 @@ import type { StoredFile } from '@/lib/file-blob-storage'
 import { memoize } from '@/lib/memoize'
 import { officeSkillNames, type SandboxLimits, sandboxLimits } from './constants'
 import { createOfficeScriptTool, type OfficeScriptOutput } from './office-script-tool'
-import { runSandboxedScript, type SandboxJob, type SandboxResult, type SandboxRuntime } from './sandbox'
-import { loadTestSandboxRuntime } from './sandbox-test-runtime'
+import { runSandboxedScript, type SandboxRuntime } from './sandbox'
+import { createNoDisposeWorker, loadTestSandboxRuntime, type TestRunner } from './sandbox-test-runtime'
 import { loadSpreadsheetEngines } from './spreadsheet-engines'
 
-// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
 setDefaultTimeout(60_000)
-
-type Runner = (job: SandboxJob, limits: SandboxLimits) => Promise<SandboxResult>
 
 const runtime = await loadTestSandboxRuntime()
 
@@ -32,27 +30,10 @@ const countingRuntime: SandboxRuntime = {
   },
 }
 
-const inProcess: Runner = (job, limits) => runSandboxedScript(countingRuntime, job, limits)
+const inProcess: TestRunner = (job, limits) => runSandboxedScript(countingRuntime, job, limits)
 
-// The same runs in a Bun Worker without `Symbol.dispose`, standing in for system WebKit, one at a time.
-const worker = new Worker(new URL('./no-symbol-dispose.test-worker.ts', import.meta.url))
-const workerReady = new Promise<void>((resolve) => {
-  worker.onmessage = () => resolve()
-})
-let queue: Promise<unknown> = workerReady
-const withoutSymbolDispose: Runner = (job, limits) => {
-  const run = queue.then(
-    () =>
-      new Promise<SandboxResult>((resolve) => {
-        worker.onmessage = ({ data }: MessageEvent<SandboxResult>) => resolve(data)
-        worker.postMessage({ job, limits })
-      }),
-  )
-  queue = run
-  return run
-}
-
-afterAll(() => worker.terminate())
+const { run: withoutSymbolDispose, terminate } = createNoDisposeWorker()
+afterAll(terminate)
 
 const attachmentStore = new Map<string, StoredFile>()
 
@@ -113,7 +94,7 @@ saveFile('budget.xlsx', f.WriteToBuffer().buffer)
 `
 
 /** The tool over one runner, its files kept in the attachment store, with these limits, offering these skills. */
-const toolWith = (runner: Runner, limits: Partial<SandboxLimits> = {}, skills: string[] = []) =>
+const toolWith = (runner: TestRunner, limits: Partial<SandboxLimits> = {}, skills: string[] = []) =>
   createOfficeScriptTool({
     runScript: (job) => runner(job, { ...sandboxLimits, ...limits }),
     storeFiles: async (files) => files.forEach((file) => attachmentStore.set(file.id, file)),
@@ -122,7 +103,7 @@ const toolWith = (runner: Runner, limits: Partial<SandboxLimits> = {}, skills: s
   })
 
 /** Run a script that must succeed, and the first file it saved. */
-const runOkWith = async (runner: Runner, script: string, inputs?: string[]) => {
+const runOkWith = async (runner: TestRunner, script: string, inputs?: string[]) => {
   const output = (await toolWith(runner).execute({ script, inputs })) as OfficeScriptOutput
   if (!output.ok) {
     throw new Error(output.error)

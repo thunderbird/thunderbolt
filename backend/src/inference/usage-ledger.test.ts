@@ -5,6 +5,7 @@
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { createTestDb } from '@/test-utils/db'
+import { defaultModels } from '@shared/defaults/models'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { resolve } from 'path'
@@ -200,7 +201,15 @@ describe('inference usage ledger', () => {
       })
     })
 
-    it('loads all three exact canonical current prices', async () => {
+    it('prices every confidential catalog model', async () => {
+      const models = defaultModels.filter(({ isConfidential }) => isConfidential === 1).map(({ model }) => model)
+      expect(models).toEqual(['deepseek-v4-1-flash', 'glm-5-3', 'kimi-k3-1-pro'])
+      for (const model of models) {
+        await loadRequiredPrice(database, { provider: 'tinfoil', model })
+      }
+    })
+
+    it('loads the exact token rates for the direct model and two legacy models', async () => {
       expect(await loadInferencePrice(database, deepseekIdentity)).toEqual({
         ...deepseekIdentity,
         inputNanoUsdPerToken: 300n,

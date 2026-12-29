@@ -7,6 +7,7 @@ import { parseTestScript, selectChangedTests } from './rerun-changed-tests'
 
 const changed = [
   'src/chats/chat-list.test.tsx',
+  'admin/screens/members/members-page.test.tsx',
   'src/chats/chat-list.tsx',
   'src/office/office-script-excel.test.ts',
   'shared/defaults/models.test.ts',
@@ -26,17 +27,18 @@ const changed = [
 ]
 
 const noLimit = ['--timeout', '3600000']
+const onWorkers = (count: number) => [...noLimit, `--parallel=${count}`, '--no-isolate']
 
 describe('parseTestScript', () => {
   it('reads cwd, timeout, path arguments and ignore patterns from each bun test invocation', () => {
     const script =
-      "bun test --cwd=src --timeout 3600000 --rerun-each ${RERUN_EACH:-1} --path-ignore-patterns='office/office-script-*.test.ts' && " +
+      "bun test --cwd=src --timeout 3600000 --rerun-each ${RERUN_EACH:-1} --parallel=4 --no-isolate --path-ignore-patterns='office/office-script-*.test.ts' && " +
       'bun test shared/*.test.ts scripts/thunderbot/ ./.github/scripts/a.test.js --randomize && ' +
       'bun test --cwd=e2e helpers.test.ts --timeout 5000'
     expect(parseTestScript(script)).toEqual([
       {
         cwd: 'src',
-        flags: noLimit,
+        flags: onWorkers(4),
         include: ['src/**/*.test.{ts,tsx,js,mjs}'],
         exclude: ['src/office/office-script-*.test.ts'],
       },
@@ -54,7 +56,8 @@ describe('parseTestScript', () => {
 describe('selectChangedTests', () => {
   it('groups frontend tests by the cwd their suite runs from, leaving other suites out', () => {
     expect(selectChangedTests(changed, 'frontend')).toEqual([
-      { cwd: 'src', flags: noLimit, files: ['chats/chat-list.test.tsx'] },
+      { cwd: 'src', flags: onWorkers(4), files: ['chats/chat-list.test.tsx'] },
+      { cwd: 'admin', flags: onWorkers(4), files: ['screens/members/members-page.test.tsx'] },
       {
         cwd: '.',
         flags: noLimit,
@@ -86,7 +89,7 @@ describe('selectChangedTests', () => {
 
   it('selects only the Office script suites for the office job', () => {
     expect(selectChangedTests(changed, 'office')).toEqual([
-      { cwd: 'src', flags: noLimit, files: ['office/office-script-excel.test.ts'] },
+      { cwd: 'src', flags: onWorkers(3), files: ['office/office-script-excel.test.ts'] },
     ])
   })
 

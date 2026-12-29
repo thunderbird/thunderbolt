@@ -8,9 +8,8 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export const e2eSignInCode = '12345678'
 
 /**
- * The backend refuses a second code for the same email within `defaultCooldownMs` (15 s, waitlist/routes.ts; 15_250
- * adds a margin); `wait` sleeps out what remains for an address this process already asked. `playwright.config.ts` turns
- * the cooldown off with `TEST_OTP_COOLDOWN_MS`, and the QA replays keep it. Tests inject `now` and `sleep`.
+ * Wait out the 15-second limit between codes for one email, plus 250 ms for the round trip.
+ * Playwright disables that limit in its test backends. QA replays keep it.
  */
 export const createOtpCooldown = (
   now = Date.now,
@@ -33,22 +32,26 @@ export const createOtpCooldown = (
 
 const otpCooldown = createOtpCooldown()
 
-/**
- * For a locator handler: click the overlay, but give up after 5 s. A page load can remove it before the click lands,
- * and a click without a limit would wait until the interrupted step times out.
- */
-export const clickIfStillThere = (target: Locator) => target.click({ timeout: 5_000 }).catch(() => undefined)
+/** The same wizard opens after sign-in and from Preferences. */
+export const syncSetupDialog = (page: Page) => page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
 
-/** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
-export const dismissAutomaticSyncSetup = async (page: Page) => {
-  await page.addLocatorHandler(
-    page
-      .getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
-      .getByRole('button', { name: 'Close', exact: true }),
-    clickIfStillThere,
-    { times: 1 },
+/** Admin tests can dismiss every prompt. Other tests may open the wizard themselves after sign-in. */
+export const dismissAutomaticSyncSetup = (page: Page, mode: 'once' | 'always' = 'once') =>
+  page.addLocatorHandler(
+    syncSetupDialog(page).getByRole('button', { name: 'Close', exact: true }),
+    async (close) => {
+      try {
+        // WebKit can keep waiting for the button to stop moving even after it accepts keyboard input.
+        await close.press('Enter', { timeout: 5_000 })
+      } catch (error) {
+        // A navigation may have dismissed the wizard first.
+        if (await close.isVisible()) {
+          throw error
+        }
+      }
+    },
+    mode === 'once' ? { times: 1 } : undefined,
   )
-}
 
 /**
  * Signs in up to the code and awaits nothing after it, so it works with onboarding on. Signing in again with the same
@@ -75,6 +78,8 @@ export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUI
 export const loginViaEmailCode = async (page: Page, email?: string) => {
   const signedIn = await enterEmailCode(page, email)
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+  // A pending sign-in handler could dismiss the next sync dialog the test opens.
+  await expect(page.getByTestId('sync-setup-backdrop')).toHaveCount(0)
   return signedIn
 }
 

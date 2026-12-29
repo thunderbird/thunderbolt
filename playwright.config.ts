@@ -9,7 +9,7 @@ import { portsToStart } from './e2e/ports-to-start'
 import { idpCertSingleLine } from './e2e/saml-test-certs'
 
 const isCI = !!process.env.CI
-// Specs sign in again with one address; see `testOtpCooldownMs` (backend/src/auth/otp-constants.ts).
+// Tests that sign in twice with the same email can request the next code immediately.
 process.env.TEST_OTP_COOLDOWN_MS ??= '0'
 const mockOidcPort = process.env.MOCK_OIDC_PORT ?? '9876'
 const mockSamlPort = process.env.MOCK_SAML_PORT ?? '9877'
@@ -24,7 +24,7 @@ const oidcBackendPort = 8002
 
 // SAML: frontend 1422, backend 8003 (off :8001 to keep both backends in their own band)
 const samlVitePort = 1422
-export const samlBackendPort = 8003
+const samlBackendPort = 8003
 
 // Min-version gate: frontend 1423, backend 8004. A dedicated OIDC-mode backend
 // with MIN_APP_VERSION pinned ABOVE the build-fixed VITE_APP_VERSION so every
@@ -40,7 +40,7 @@ const gateMinAppVersion = '99.0.0'
 // Admin screens: an OIDC-mode backend whose env `sso` connection points at one login-hint IdP,
 // with a second IdP free for specs that register their own connection.
 const adminVitePort = 1427
-export const adminBackendPort = 8008
+const adminBackendPort = 8008
 /** The admin server, in the admin backend's process (`backend/src/dev.ts`): PGlite can't be shared across processes. */
 const adminServerPort = 8009
 const adminEnvIdpPort = Number(process.env.ADMIN_ENV_IDP_PORT ?? 9882)
@@ -213,8 +213,7 @@ export default defineConfig({
       use: { ...desktopChrome, baseURL: `http://localhost:${adminVitePort}` },
     },
     {
-      // The phone-width layout: only the flows tagged `@narrow`, at least one per admin screen. The nightly runs all of
-      // `admin` on phones.
+      // Run at least one flow per admin screen at phone width. The nightly runs the full set.
       name: 'admin-narrow',
       testMatch: adminSpecs,
       testIgnore: adminPolicySpecs,
@@ -226,7 +225,7 @@ export default defineConfig({
       ? []
       : [
           {
-            // Org-wide policy changes: run alone and serially.
+            // Policy changes affect the entire organization.
             name: 'admin-policies',
             testMatch: adminPolicySpecs,
             // One worker, test after test: these change state every other test sees.
@@ -247,16 +246,18 @@ export default defineConfig({
     },
   ],
   webServer: [
-    ...[consumerVitePort, onboardingVitePort].map((port) => frontendServer(port === consumerVitePort ? 'consumer' : 'onboarding', port, {
-      // A shell/.env VITE_AUTH_MODE=sso would otherwise use SSO against a consumer backend.
-      VITE_AUTH_MODE: 'thunderbolt',
-      VITE_SKIP_ONBOARDING: String(port === consumerVitePort),
-      // Keep the email entry page instead of silently creating an anonymous session.
-      VITE_AUTH_ENABLE_ANONYMOUS: 'false',
-      VITE_BYPASS_WAITLIST: 'false',
-      VITE_THUNDERBOLT_CLOUD_URL: `http://localhost:${consumerBackendPort}/v1`,
-      VITE_THUNDERBOLT_CLOUD_SERVICE_URL: `http://localhost:${consumerBackendPort}/v1`,
-    })),
+    ...[consumerVitePort, onboardingVitePort].map((port) =>
+      frontendServer(port === consumerVitePort ? 'consumer' : 'onboarding', port, {
+        // A shell/.env VITE_AUTH_MODE=sso would otherwise use SSO against a consumer backend.
+        VITE_AUTH_MODE: 'thunderbolt',
+        VITE_SKIP_ONBOARDING: String(port === consumerVitePort),
+        // Keep the email entry page instead of silently creating an anonymous session.
+        VITE_AUTH_ENABLE_ANONYMOUS: 'false',
+        VITE_BYPASS_WAITLIST: 'false',
+        VITE_THUNDERBOLT_CLOUD_URL: `http://localhost:${consumerBackendPort}/v1`,
+        VITE_THUNDERBOLT_CLOUD_SERVICE_URL: `http://localhost:${consumerBackendPort}/v1`,
+      }),
+    ),
     // --- Consumer backend ---
     {
       command: backendCommand,

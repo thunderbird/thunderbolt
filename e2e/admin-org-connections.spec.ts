@@ -51,7 +51,7 @@ test(
     await page.getByRole('button', { name: 'Test connection' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Reached the server' })).toBeVisible()
 
-    // Nothing listens on port 9: the test must fail, so the pass above means something.
+    // Port 9 has no server, so the second probe should fail.
     await page.getByLabel('Server URL').fill('http://localhost:9/v1')
     await page.getByRole('button', { name: 'Test connection' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Could not reach the server' })).toBeVisible()
@@ -60,7 +60,7 @@ test(
     await page.getByRole('button', { name: 'Save connection' }).click()
     await expect(page.getByText('Key ending in ••••ABCD')).toBeVisible()
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-    // A full navigation abandons a body still being read, so every one is read first.
+    // Navigating away interrupts pending response reads.
     await traffic.settled()
     await page.goto('/admin/thunderbolt/connections')
     await expect(page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
@@ -119,7 +119,7 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
     const member = await context.newPage()
     const traffic = recordTraffic(member)
     await signInByEmailCode(member, uniqueEmail())
-    // A full navigation abandons a body still being read, so every one is read first.
+    // Navigating away interrupts pending response reads.
     await traffic.settled()
     await member.goto('/settings/connections')
     const row = member.getByRole('button', { name: `Open ${name}`, exact: true })

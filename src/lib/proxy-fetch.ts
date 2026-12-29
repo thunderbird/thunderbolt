@@ -259,7 +259,7 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
     // upstream. Only our own backend may trigger app-wide auth or upgrade gates.
     if (isCurrent() && !proxyResponse.headers.has(finalUrlHeader)) {
       await raiseOuterHopVersionBlock(proxyResponse, isCurrent)
-      // A 401 for a request sent signed out or with an earlier token doesn't mean the current session was rejected.
+      // A late 401 can belong to an earlier session or a signed-out request.
       await handleSessionRejected(proxyResponse, () => isCurrent() && isCurrentAuthRequest(proxyRequest.headers))
     }
     return unwrapHostedResponse(proxyResponse)

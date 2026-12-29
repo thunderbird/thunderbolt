@@ -1824,7 +1824,7 @@ describe('native jobs', () => {
     )
   })
 
-  /** Whether process `pid` ends within 5 s: once killed, it still answers signals until the system reaps it. */
+  /** Wait for the OS to reap the child. A signal check still finds a process that has just exited. */
   const isGone = async (pid: number) => {
     for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(20)) {
       try {

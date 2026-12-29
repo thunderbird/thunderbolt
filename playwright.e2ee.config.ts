@@ -16,19 +16,10 @@ import { getChromeLaunchOptions } from './scripts/chrome'
 import { testOrgEscrowPublicKey } from './e2e/e2ee/org-escrow-key'
 
 const isCI = !!process.env.CI
-// Several devices sign in with one address; see `testOtpCooldownMs` (backend/src/auth/otp-constants.ts).
+// Several devices sign in with one email. The test backend can issue each code immediately.
 process.env.TEST_OTP_COOLDOWN_MS ??= '0'
-// Opt-in local speedups (see scripts/run-e2ee-powersync.sh):
-//   E2EE_SKIP_BUILD=1 — reuse the existing dist/ instead of a cold prod build.
-//     A spec-only or backend-only change does not touch the frontend bundle, so
-//     the multi-minute `vite build` is pure waste on repeat runs. Requires a
-//     dist/ from a prior full run; `vite preview` fails loudly without one.
-//   E2EE_WORKERS=N — parallelize across tests (a `describe.serial` block stays
-//     on one worker, in order). Tests that can run together never share an
-//     account, so data is isolated. The ceiling is CPU and RAM: several wa-sqlite
-//     contexts thrash a constrained runner and produce FALSE failures, so raise
-//     this deliberately (2–3 on a capable box). CI's 4-vCPU runners use 2
-//     (e2e.yml). Default: 1.
+// Reuse dist/ only when the frontend is unchanged. CI reuses it for the passkey run.
+// Each worker opens several databases. CI uses two workers on four cores to avoid timeouts.
 const skipBuild = !!process.env.E2EE_SKIP_BUILD
 const workers = process.env.E2EE_WORKERS ? Number(process.env.E2EE_WORKERS) : 1
 const frontendPort = 1423
@@ -101,16 +92,13 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: passkeyRun ? passkeySpecs : '**/e2e/e2ee/**/*.spec.ts',
   testIgnore: passkeyRun ? undefined : passkeySpecs,
-  // `--shard` then splits by test too. By file, one CI shard got twice the work of another.
+  // Splitting by file left one runner with twice as much work as another.
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   workers,
   reporter: isCI ? 'blob' : 'list',
-  // These are heavy multi-device flows (build + several OTP logins
-  // + cross-device sync waits) run two at a time on a constrained CI runner; 120s per
-  // test is too tight once the migration itself succeeds and the follower/recovery
-  // phases run.
+  // Signing in on several devices and waiting for them to sync can take over two minutes on CI.
   timeout: 240_000,
   expect: { timeout: 15_000 },
   use: {

@@ -14,7 +14,7 @@ import { officeDocxSkill } from './skills/docx'
 import { officePptxSkill } from './skills/pptx'
 import { officeXlsxSkill } from './skills/xlsx'
 
-// Each run starts the sandbox and its libraries, which takes seconds on a slow or busy machine.
+// Starting a fresh sandbox and loading its libraries can exceed Bun's five-second limit.
 setDefaultTimeout(60_000)
 
 const runtime = await loadTestSandboxRuntime()

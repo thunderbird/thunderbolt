@@ -23,8 +23,7 @@ import {
 } from './ws-bearer-auth'
 import { encodeWsBearer } from '@shared/ws-bearer'
 
-// The cache window is shorter than production's 1 s, so a test can sleep past it, but long enough for a slow runner to
-// make its next check inside it. No poll comes due during a test: a test that needs one runs it through `spyOnPolls`.
+// Leave time for a second cache hit on busy runners. Tests trigger polls explicitly with `spyOnPolls`.
 const guardTiming: WsSessionGuardTiming = { pollMs: 60_000, cacheMs: 400 }
 const pastCacheMs = guardTiming.cacheMs + 20
 
@@ -32,7 +31,7 @@ type GuardAuth = Parameters<typeof createWsSessionGuard>[0]
 const createFastGuard = (auth: GuardAuth, header: string | null, reject: (code: number, reason: string) => void) =>
   createWsSessionGuard(auth, header, reject, guardTiming)
 
-/** Record the guard groups' poll timers, so a test can run a poll itself. */
+/** Capture poll callbacks so tests can trigger them without waiting a minute. */
 const spyOnPolls = () => {
   const spy = spyOn(globalThis, 'setInterval')
   const calls = () =>

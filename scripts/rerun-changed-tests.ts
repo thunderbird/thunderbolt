@@ -23,7 +23,13 @@ const toGlob = (cwd: string, arg: string) => join(cwd, arg.endsWith('/') ? `${ar
 
 /** The flags a re-run keeps, so a test passes or fails in it as it does in the suite. */
 const keptFlags = (tokens: string[]) =>
-  tokens.filter((token, i) => token === '--timeout' || tokens[i - 1] === '--timeout')
+  tokens.filter(
+    (token, i) =>
+      token === '--timeout' ||
+      tokens[i - 1] === '--timeout' ||
+      token.startsWith('--parallel=') ||
+      token === '--no-isolate',
+  )
 
 /**
  * Reads the `bun test` invocations of a package.json script (joined with `&&`) as group rules, so the

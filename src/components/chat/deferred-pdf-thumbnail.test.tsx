@@ -5,6 +5,7 @@
 import * as attachmentStorage from '@/lib/file-blob-storage'
 import { stubAppServer } from '@/test-utils/app-server'
 import { controlIntersectionObserver } from '@/test-utils/mock-intersection-observer'
+import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn, type Mock } from 'bun:test'
@@ -64,8 +65,7 @@ describe('deferred PDF thumbnails', () => {
 
     const [observer] = visibility.observers
     await act(async () => observer.emit(true))
-    await act(async () => void (await import('./pdf-thumbnail')))
-    await flush()
+    await waitForElement(() => (attachment.mock.calls.length ? document.body : null))
     expect(attachment).toHaveBeenCalledTimes(1)
     expect(attachment).toHaveBeenCalledWith('visible-pdf')
     expect(observer.disconnect).toHaveBeenCalledTimes(1)

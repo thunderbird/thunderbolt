@@ -39,7 +39,7 @@ test('Admin picked before the redirect from / lands stays open on /chats/new', a
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
   await page.goto('/')
   await openAdminSection(page)
-  // Full speed again: throttled, the chat page can take longer than the 10 s limit below.
+  // Only the click needs a slow CPU. Restore full speed before waiting for the chat page.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
 
   await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()

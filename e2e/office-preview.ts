@@ -38,7 +38,6 @@ export const sendAttachment = async (
   await loginViaEmailCode(page)
   await chooseFakeModel(page)
   await page.locator('input[type="file"]').setInputFiles(file)
-  // A message sent before the composer shows the file goes without it.
   await expect(page.getByRole('button', { name: /^Remove / })).toBeVisible()
   const modelRequest = page.waitForRequest((request) => {
     const body = request.method() === 'POST' ? (request.postData() ?? '') : ''

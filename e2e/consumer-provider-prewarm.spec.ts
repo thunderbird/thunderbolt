@@ -91,6 +91,20 @@ for (const viewport of [
       await expect(selector).toContainText(model.name)
       await expect(page.getByRole('button', { name: 'Verification failed', exact: true })).toBeVisible()
 
+      // The picker starts verification before it saves the choice. Reloading can interrupt that write.
+      await expect
+        .poll(() =>
+          page.evaluate(async () => {
+            const databasePath = '/src/db/database.ts'
+            const modelsPath = '/src/dal/models.ts'
+            const { getDb } = (await import(/* @vite-ignore */ databasePath)) as typeof import('../src/db/database')
+            const { getSelectedModel } = (await import(
+              /* @vite-ignore */ modelsPath
+            )) as typeof import('../src/dal/models')
+            return (await getSelectedModel(getDb())).id
+          }),
+        )
+        .toBe(model.id)
       await Promise.all([attestation(), page.reload()])
       await expect(selector).toContainText(model.name)
       await selector.click()

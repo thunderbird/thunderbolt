@@ -139,7 +139,7 @@ describe('legacy empty-response retry capture', () => {
 /** Mirror the `MCPClientError` the SDK throws after a transport drop. The
  *  runtime instance `name` is `'MCPClientError'` (the `AI_MCPClientError`
  *  constant is only the marker symbol). */
-const closedError = (message = 'Connection closed') => Object.assign(new Error(message), { name: 'MCPClientError' })
+const closedError = () => Object.assign(new Error('Connection closed'), { name: 'MCPClientError' })
 
 /** A `Tool` is opaque to `mergeMcpTools` (it only spreads the map), so a tagged
  *  sentinel is enough to assert which client's tools landed in the result. */

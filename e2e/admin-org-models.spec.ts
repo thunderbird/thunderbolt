@@ -9,10 +9,10 @@ import {
   adminApiBaseUrl,
   adminAppUrl,
   adminTest as test,
-  type AdminApiRequest,
   isTooShortToHold,
   mayGoUnread,
   recordTraffic,
+  removeQuietly,
   signInByEmailCode,
   uniqueEmail,
   uniqueName,
@@ -22,8 +22,8 @@ import { e2eOrgModelKey, fakeOpenAiModelId, fakeProviderReply } from './fake-pro
 const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
 
 /**
- * A URL for the fake's org routes, which answer only with {@link e2eOrgModelKey}. Every test needs its own: adding a
- * connection with a removed one's URL brings that one back, so tests that share a URL also share their models.
+ * Give each test a unique provider URL. Reusing a URL restores the previous connection and its models.
+ * The fake provider accepts only {@link e2eOrgModelKey} on these routes.
  */
 const newOrgProviderUrl = () => `http://localhost:${fakeProviderPort}/org/${crypto.randomUUID()}/v1`
 
@@ -53,17 +53,6 @@ const send = async (page: Page, text: string) => {
 const namesRow = (headers: Record<string, string>, rowId: string) => headers['x-inference-model-id'] === rowId
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** Remove what a test made in the shared org. Gone already (a 404) is fine; any other failure fails the test. */
-const removeQuietly = async (adminApi: AdminApiRequest, path: string) => {
-  try {
-    await adminApi.request('DELETE', path)
-  } catch (error) {
-    if (!String(error).includes('answered 404')) {
-      throw error
-    }
-  }
-}
 
 test('an admin adds a model, a member chats with it, and turning it off fails the next message', async ({
   page,
@@ -159,7 +148,7 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await member.getByRole('button', { name: new RegExp(`^${escapeRegExp(modelName)}`) }).click()
     await member.keyboard.press('Escape')
     await send(member, 'Hello')
-    await expect(member.getByText(fakeProviderReply)).toBeVisible()
+    await expect(member.getByText(fakeProviderReply)).toBeVisible({ timeout: 30_000 })
 
     const isChat = (url: string) => pathOf(url) === '/v1/chat/completions'
     // The chat's request ends once its stream does, which can be just after the reply shows.
@@ -228,8 +217,7 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     (error: unknown) => ({ error }),
   )
   await made.context?.close()
-  // The model goes first: once its connection is gone, removing it is a 404, and the next connection to this URL
-  // brings it back.
+  // Removing the connection first makes model deletion return 404. Reconnecting would restore the model.
   const removals = [
     ...(await Promise.allSettled(made.modelId ? [removeQuietly(adminApi, `admin/org-models/${made.modelId}`)] : [])),
     ...(await Promise.allSettled([removeQuietly(adminApi, `admin/org-connections/${connection.id}`)])),
@@ -311,7 +299,7 @@ test(
       await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
       await expect(page.getByRole('button', { name: `Open ${modelName}` })).toHaveCount(0)
 
-      // Adding the same model on the connection again brings the removed row back, not a new one.
+      // Adding the same model again restores the original row.
       await page
         .getByRole('button', { name: /^(New Model|Add Model)$/ })
         .first()

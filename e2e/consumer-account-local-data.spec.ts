@@ -8,11 +8,9 @@ import { fakeProviderReply } from './fake-provider'
 import { expect, test as baseTest, type Page } from './test'
 import { collectPageErrors, enterEmailCode, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
 
-// THU-963: data left on the device by one account must never reach another account in the same profile.
-
 type Export = { user: { email: string | null }; tables: { mcp_servers: unknown[]; mcp_secrets: unknown[] } }
 
-const serverName = 'THU963 synthetic A'
+const serverName = 'Account A local server'
 const mcpUrl = 'http://127.0.0.1:39999/mcp'
 
 /**
@@ -34,7 +32,7 @@ const test = baseTest.extend({
   ],
 })
 
-// Some tests here sign in three times, which is slow on macOS WebKit, so every test gets twice the 60 s default.
+// Signing in three times can take over a minute on macOS WebKit.
 test.describe.configure({ timeout: 120_000 })
 
 const isOffMachine = (url: URL) => !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
@@ -65,7 +63,6 @@ test.beforeEach(async ({ context }) => {
 test.afterEach(async () => {
   // A request can be seen a moment before the route handler answers it, so poll rather than read once.
   await expect.poll(() => offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
-  console.warn(`[THU-963] off-machine requests answered locally: ${JSON.stringify(offMachine.answered)}`)
 })
 
 /** Import one inert MCP server carrying a synthetic bearer through Connections → Advanced (JSON). */

@@ -130,7 +130,7 @@ describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip,
     let db: typeof DbType
     let oldMigrations: string
 
-    // One upgrade for the whole suite: each takes seconds, and no test changes the rows it seeds.
+    // All tests read the same rows, so the suite can share one upgrade.
     beforeAll(async () => {
       database = await open()
       db = database.db

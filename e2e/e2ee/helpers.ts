@@ -440,18 +440,18 @@ export const trackSyncTokenRequests = (page: Page): { count: () => number } => {
 }
 
 /**
- * Follow the sync uploads the page makes from now on. `answered` waits for the server's reply to the one that carries
- * `rowId`. When a test leaves the page before that reply, the app sends the row again with a new ciphertext, which
+ * Follow the sync uploads the page makes from now on. `answered` waits until the server has accepted the one that
+ * carries `rowId`. When a test leaves the page before that, the app sends the row again with a new ciphertext, which
  * replaces whatever the test wrote to it on the server.
  */
-export const trackUploads = (page: Page): { answered: (rowId: string) => Promise<void> } => {
+export const trackUploads = (page: Page) => {
   const bodies: string[] = []
   page.on('requestfinished', (request) => {
-    if (request.url().endsWith('/powersync/upload')) {
+    if (request.url().endsWith('/powersync/upload') && request.existingResponse()?.ok()) {
       bodies.push(request.postData() ?? '')
     }
   })
-  return { answered: (rowId) => expect.poll(() => bodies.some((body) => body.includes(rowId))).toBe(true) }
+  return { answered: (rowId: string) => expect.poll(() => bodies.some((body) => body.includes(rowId))).toBe(true) }
 }
 
 export const createTask = async (page: Page, taskText: string): Promise<void> => {

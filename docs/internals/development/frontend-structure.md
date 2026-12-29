@@ -178,9 +178,8 @@ rather than in JS, relevant when porting a vaul-era animation. Its backdrop deli
 and blurs less than `modalOverlayClass`, and sits below the `z-50` modal layer: a card
 drawer is shallow and swipe-away, not blocking.
 
-**`Sheet`** is the Radix side sheet, imported today only by a test,
-`src/components/ui/surface-haptics.test.tsx`; new slide-in surfaces
-use `Drawer` or `ResponsiveModal`.
+Only `src/components/ui/surface-haptics.test.tsx` imports the Radix `Sheet`. Use `Drawer` or
+`ResponsiveModal` for new slide-in panels.
 
 ## Related
 

@@ -460,7 +460,7 @@ it('persists an upgraded model and its local disconnect across actual database r
   const restarted = new Database()
   try {
     const db = await original.initialize({ type: 'bun-sqlite', path })
-    await applySchema(db)
+    await db.transaction(applySchema)
     await db.insert(modelsTable).values({
       id: 'old-profile',
       provider: 'custom',
@@ -517,7 +517,7 @@ it('keeps different local keys and selected-model intent when metadata moves bet
       [a, 'device-a-key'],
       [b, 'device-b-key'],
     ] as const) {
-      await applySchema(db)
+      await db.transaction(applySchema)
       await db.insert(modelsTable).values({
         id: 'shared-model',
         provider: 'custom',

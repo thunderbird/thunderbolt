@@ -54,6 +54,8 @@ test('an admin adds a skill and a member chat with the built-in agent uses it', 
   adminApi,
   memberPage,
 }) => {
+  // The two streamed replies can take 30 seconds each, on top of setup and sign-in.
+  test.slow()
   const skill = uniqueSkill()
   try {
     await page.goto('/admin/thunderbolt/skills')

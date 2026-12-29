@@ -204,6 +204,75 @@ describe('SavePartialAssistantMessagesHandler', () => {
     expect(chatInstance.messages[0].parts).toEqual([writing, ready, dynamic])
   })
 
+  it('keeps a 120 s, 20-step agent turn within the write and upload budget', async () => {
+    const threadId = 'thread-1'
+    const user: ThunderboltUIMessage = { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Go' }] }
+    const stepCount = 20
+    const stepSeconds = 6
+    const toolOutput = 'o'.repeat(9_500)
+    const stepParts = (step: number, text: string): ThunderboltUIMessage['parts'] => [
+      { type: 'step-start' },
+      {
+        type: 'tool-search',
+        toolCallId: `call-${step}`,
+        state: 'output-available',
+        input: { query: `step ${step}` },
+        output: toolOutput,
+      } as ThunderboltUIMessage['parts'][number],
+      { type: 'text', text },
+    ]
+    const assistantAt = (step: number, second: number): ThunderboltUIMessage => ({
+      id: 'answer-1',
+      role: 'assistant',
+      parts: Array.from({ length: step }, (_, index) =>
+        stepParts(index, index === step - 1 ? 't'.repeat(100 * (second + 1)) : 't'.repeat(100 * stepSeconds)),
+      ).flat(),
+    })
+
+    const chatInstance = new StreamingChat({ messages: [user, assistantAt(1, 0)] })
+    chatInstance.transition('streaming')
+    hydrateStore({ chatInstance, chatThread: null, id: threadId, selectedModel: null, triggerData: null })
+    const db = getDb()
+    await db.insert(chatThreadsTable).values({ id: threadId, title: 'Test', isEncrypted: 0 })
+
+    let writes = 0
+    let serializedPartsBytes = 0
+    const saveStreamingMessage = async ({ threadId, message, parentId }: StreamingSaveParams) => {
+      writes++
+      serializedPartsBytes += JSON.stringify(message.parts).length
+      await saveStreamingAssistantMessage(db, threadId, message, parentId)
+    }
+    render(<SavePartialAssistantMessagesHandler saveStreamingMessage={saveStreamingMessage} />, {
+      wrapper: createQueryTestWrapper(),
+    })
+
+    for (let second = 0; second < stepCount * stepSeconds; second++) {
+      const step = Math.floor(second / stepSeconds) + 1
+      await act(async () => {
+        chatInstance.messages = [user, assistantAt(step, second % stepSeconds)]
+        await getClock().tickAsync(1000)
+      })
+    }
+
+    // The final save onFinish performs; the user prompt row is not counted.
+    const finalMessage = assistantAt(stepCount, stepSeconds - 1)
+    await act(async () => {
+      chatInstance.messages = [user, finalMessage]
+      chatInstance.transition('ready')
+    })
+    await saveStreamingMessage({ threadId, message: finalMessage, parentId: user.id })
+
+    const finalBytes = JSON.stringify(finalMessage.parts).length
+    const writeBudget = 20 + 24 + 1 // ticket: steps + ceil(120 s / 5 s) + final
+    const k = 30
+    expect(finalBytes).toBeGreaterThanOrEqual(190_000)
+    // The throttle fired between step boundaries, so this is not just one write per step.
+    expect(writes).toBeGreaterThan(20)
+    expect(writes).toBeLessThanOrEqual(writeBudget)
+    // The serialized `parts` argument is a proxy for upload bytes, not the upload bytes themselves.
+    expect(serializedPartsBytes).toBeLessThanOrEqual(k * finalBytes)
+  })
+
   it('should render children without modification', () => {
     const mockSaveStreamingMessage = mock(() => Promise.resolve())
     const mockChatInstance = createMockChatInstance()

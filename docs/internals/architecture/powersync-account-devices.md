@@ -44,7 +44,7 @@ Backend: primary keys and one `user_id` index per table. No composite foreign ke
    | [deploy/config/powersync-config.yaml](../../../deploy/config/powersync-config.yaml)   | baked into the `thunderbolt-powersync` image: preview (Pulumi) and prod |
    | [deploy/k8s/templates/configmaps.yaml](../../../deploy/k8s/templates/configmaps.yaml) | Helm-rendered config for enterprise k8s                                 |
 
-   In each, add a line under `sync_config.content` to the `queries` of the `user_essentials` stream (latency-sensitive, priority 1) or the `user_data` stream (the rest, priority 2), copying the gate the other lines carry, e.g. `- SELECT * FROM powersync.my_table WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)`.
+   In each, add a line under `sync_config.content` to the `queries` of the `user_essentials` stream (latency-sensitive, priority 1) the `user_data` stream (the rest, priority 2) or the `user_messages` stream (priority 3, for bulky, message-like tables that grow with chat history and must not delay the lists), copying the gate the other lines carry, e.g. `- SELECT * FROM powersync.my_table WHERE user_id IN active_device_account OR (user_id = auth.user_id() AND auth.parameter('device_id') IS NULL)`.
 
    Never add a table to `device_self`. That stream delivers one row — the requesting device's own — to a device whose other streams revocation has removed, so anything else put there would keep syncing to revoked devices.
 

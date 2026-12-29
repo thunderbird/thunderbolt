@@ -361,6 +361,8 @@ export default defineConfig({
     exclude: [
       '@journeyapps/wa-sqlite',
       '@powersync/web',
+      // Vite reloads the setup page if it first sees the worker imports during sync.
+      'powersync-web-internal',
       'quickjs-wasi',
       'office-sandbox-docx',
       'office-sandbox-pptxgenjs',

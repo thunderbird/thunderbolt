@@ -28,13 +28,13 @@ jobs:
 
   notify:
     needs: publish
-    if: ${{ always() && !cancelled() && (needs.publish.result == 'success' || needs.publish.result == 'failure') }}
+    if: ${{ always() && !cancelled() && needs.publish.result != 'skipped' }}
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.publish.result == 'failure' && 'failure' || 'success' }}
+      conclusion: ${{ needs.publish.result == 'success' && 'success' || 'failure' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

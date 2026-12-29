@@ -154,13 +154,13 @@ jobs:
 
   notify:
     needs: deploy
-    if: ${{ always() && !cancelled() && (github.event_name == 'schedule' || inputs.stack_name == 'previews-shared') && (needs.deploy.result == 'success' || needs.deploy.result == 'failure') }}
+    if: ${{ always() && !cancelled() && (github.event_name == 'schedule' || inputs.stack_name == 'previews-shared') && needs.deploy.result != 'skipped' }}
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.deploy.result == 'failure' && 'failure' || 'success' }}
+      conclusion: ${{ needs.deploy.result == 'success' && 'success' || 'failure' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

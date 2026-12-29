@@ -111,13 +111,13 @@ jobs:
     if: >-
       always() && !cancelled() && github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
-      (needs.keycloak.result == 'success' || needs.keycloak.result == 'failure')
+      needs.keycloak.result != 'skipped'
     permissions:
       actions: read
       contents: read
     uses: ./.github/workflows/notify-on-failure.yml
     with:
-      conclusion: ${{ needs.keycloak.result }}
+      conclusion: ${{ needs.keycloak.result == 'success' && 'success' || 'failure' }}
     secrets:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

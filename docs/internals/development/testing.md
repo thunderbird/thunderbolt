@@ -45,7 +45,7 @@ helm unittest deploy/k8s
 # Run SSO and SCIM against real Keycloak realms (local only, see keycloak-validation.md)
 bun run test:keycloak
 
-# Load-test an initial SCIM sync of 5,000 users (local only, needs TEST_POSTGRES_URL)
+# Sync 5,000 SCIM users twice (local only, needs TEST_POSTGRES_URL)
 bun run test:scim-load
 ```
 
@@ -59,9 +59,10 @@ bun run test:scim-load
 
 ### Website and demo tooling
 
-The public site has its own dependencies, DOM test setup, and commands in `web/`:
-`bun run test`, `bun run test:coverage`, `bun run typecheck`, and `bun run build`.
-These tests are intentionally outside the app's root suite. `web.yml` runs them for website changes.
+Run the public site's checks from `web/`. `bun run test` and `bun run test:coverage` cover `src/`.
+The roadmap tests read the built pages. To match [website CI](../../../.github/workflows/web.yml),
+run `bun run typecheck`, then `bun run build` and `bun test ./test/roadmap.test.ts --timeout 5000`.
+
 The `demo-videos.yml` workflow separately installs FFmpeg and the skill's Python requirements,
 then runs `bun run test:demo-videos`; see the [editing guide](../../../.agents/skills/thunder-demo-videos/references/editing.md#helper-checks).
 
@@ -108,7 +109,7 @@ The app's in-browser adapter around the npm `@earendil-works/pi-agent-core` pack
 
 ### `vite.config.test.ts`
 
-[`vite.config.test.ts`](../../../vite.config.test.ts) is the other suite no script or workflow runs. It asserts [`vite.config.ts`](../../../vite.config.ts) keeps `server.fs.strict` and the explicit `@fs` allowlist, the guard against serving backend source and config over `/@fs`. Run `bun test vite.config.test.ts` by hand whenever you touch `server.fs`.
+When you change `server.fs` in [`vite.config.ts`](../../../vite.config.ts), run `bun test ./vite.config.test.ts --timeout 5000` from the repo root. This [manual check](../../../vite.config.test.ts) verifies that Vite restricts file access to the frontend directories and keeps backend source and config off `/@fs`.
 
 ## Testing Guidelines
 

@@ -10,7 +10,7 @@ import { auditEvent, membershipSource, orgMembership, scimGroupMember, scimUser 
 import { insertTestUsers } from '@/test-utils/identity'
 import { createPostgresTestDb, postgresTestUrl } from '@/test-utils/postgres'
 import { createScimClient, entraUser, type ScimClient, scimGroupSchema, uniqueSuffix } from '@/test-utils/scim'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'bun:test'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { createScimConnection } from './connections'
@@ -79,8 +79,6 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
     externalId: crypto.randomUUID(),
     userName: `load-${index}-${uniqueSuffix()}@load.example`,
   }))
-  const scimIds = new Map<string, string>()
-  let peakConnections = 0
   /** Requests the per-credential budget refused and that were sent again. */
   let throttled = 0
 
@@ -90,10 +88,11 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
       process.env.RATE_LIMIT_ENABLED = 'true'
       clearSettingsCache()
     }
-    const testDb = await createPostgresTestDb()
+    // Four workers can hold 12 advisory locks, enough to leave a shared pool with no connection for writes.
+    const testDb = await createPostgresTestDb(workerCount)
     ;({ db, close } = testDb)
-    const apps = Array.from({ length: workerCount }, () =>
-      new Elysia({ prefix: '/v1' }).use(createBetterAuthPlugin(db).plugin),
+    const apps = testDb.workers.map((worker) =>
+      new Elysia({ prefix: '/v1' }).use(createBetterAuthPlugin(worker).plugin),
     )
     const actorId = `load-admin-${uniqueSuffix()}`
     await insertTestUsers(db, { id: actorId, name: 'Admin', email: `${actorId}@example.com`, emailVerified: true })
@@ -134,14 +133,17 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
     )
 
   it(
-    'provisions every user and group membership once, with no request left failing',
+    'provisions all users and memberships once and records no new audit events when users sync again',
     async () => {
+      const scimIds = new Map<string, string>()
+      let peakConnections = 0
       const sampler = setInterval(async () => {
         const [row] = (await db.execute(
           sql`select count(*)::int as connections from pg_stat_activity where datname = current_database()`,
         )) as unknown as { connections: number }[]
         peakConnections = Math.max(peakConnections, row.connections)
       }, 250)
+      onTestFinished(() => clearInterval(sampler))
       const start = performance.now()
       await inPool(
         users.map((user) => async () => {
@@ -172,9 +174,6 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
         concurrency,
       )
       summarize('Initial sync', timings, performance.now() - start)
-      clearInterval(sampler)
-      console.log(`Refused by the SCIM budget and sent again: ${throttled}`)
-
       expect(timings.filter((timing) => timing.status >= 300)).toEqual([])
       expect(await db.$count(scimUser, eq(scimUser.connectionId, scimConnectionId))).toBe(userCount)
       expect(await db.$count(membershipSource, eq(membershipSource.identityConnectionId, connectionId))).toBe(userCount)
@@ -186,17 +185,10 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
         ),
       ).toBe(userCount)
       expect(await db.$count(scimGroupMember, inArray(scimGroupMember.groupId, groups))).toBe(userCount)
-      console.log(`Peak Postgres connections during the sync: ${peakConnections}`)
-    },
-    60 * 60_000,
-  )
 
-  it(
-    'writes nothing when the same sync runs again',
-    async () => {
       timings.length = 0
       const eventsBefore = await db.$count(auditEvent)
-      const start = performance.now()
+      const repeatStart = performance.now()
       await inPool(
         users.map((user) => async () => {
           await lookUp(user.externalId)
@@ -206,7 +198,9 @@ describe.skipIf(!postgresTestUrl || !userCount)(`initial SCIM sync of ${userCoun
         }),
         concurrency,
       )
-      summarize('Repeated sync', timings, performance.now() - start)
+      summarize('Repeated sync', timings, performance.now() - repeatStart)
+      console.log(`Refused by the SCIM budget and sent again: ${throttled}`)
+      console.log(`Peak Postgres connections across both syncs: ${peakConnections}`)
 
       expect(timings.filter((timing) => timing.status >= 300)).toEqual([])
       expect(await db.$count(auditEvent)).toBe(eventsBefore)

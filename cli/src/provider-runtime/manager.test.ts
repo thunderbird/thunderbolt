@@ -396,7 +396,23 @@ describe('provider manager deferred outcomes', () => {
 
     await runProviderManager(presentationIO, runtime, 'login', controller.signal)
 
-    expect(managed[0]).toMatchObject({ type: 'login', presentation: { promptToOpenBrowser }, signal: controller.signal })
+    expect(managed[0]).toMatchObject({
+      type: 'login',
+      presentation: { promptToOpenBrowser },
+      signal: controller.signal,
+    })
+  })
+
+  test('aborting the post-login choice under a live harness does not name the saved default', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const { io, writes } = scriptedIO({})
+    const { runtime } = runtimeHarness(snapshot('thunderbolt'))
+
+    await runProviderManager(io, runtime, 'login', controller.signal, () => 'thunderbolt')
+
+    expect(writes).toContain('  Keeping the current model\n')
+    expect(writes.join('')).not.toContain('DeepSeek')
   })
 
   test('carries cancellation through the first-run account login path', async () => {
@@ -504,7 +520,9 @@ describe('provider manager deferred outcomes', () => {
       providerStage: createProviderStageContext(),
     })
 
-    expect(await liveByokManager(scriptedIO({}).io, savedThunderbolt.runtime, 'logout', undefined, () => byokId)).toEqual({
+    expect(
+      await liveByokManager(scriptedIO({}).io, savedThunderbolt.runtime, 'logout', undefined, () => byokId),
+    ).toEqual({
       kind: 'handled',
     })
 
@@ -576,11 +594,10 @@ describe('provider manager menus', () => {
   })
 
   test('first-run account choice logs in and returns one deferred activation', async () => {
-    const { io } = scriptedIO({ choices: ['thunderbolt-account'] })
+    const { io, writes } = scriptedIO({ choices: ['thunderbolt-account'] })
     const { runtime, managed } = runtimeHarness(snapshot(null))
 
     const result = await runProviderManager(io, runtime, 'first-run')
-
     expect(result).toEqual({
       kind: 'switch',
       selection: { providerId: 'thunderbolt', model: snapshot(null).thunderbolt.defaultModelId },
@@ -593,6 +610,7 @@ describe('provider manager menus', () => {
     })
     expect(managed).toHaveLength(1)
     expect(managed[0]).toMatchObject({ type: 'login', presentation: io })
+    expect(writes).toContain('  Keeping DeepSeek V4.1 Flash\n')
   })
 
   test('successful first-run BYOK add persists the profile as active across a runtime restart', async () => {

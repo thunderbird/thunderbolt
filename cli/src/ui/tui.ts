@@ -657,7 +657,6 @@ export const runTuiRepl = async (
     scrollback,
     editor,
     () => activeController?.signal,
-    () => currentModel === undefined ? undefined : modelPresentation(runtime, currentModel).id,
   )
 
   const done = Promise.withResolvers<void>()

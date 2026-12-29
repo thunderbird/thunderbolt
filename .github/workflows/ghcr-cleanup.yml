@@ -69,7 +69,9 @@ jobs:
 
   notify:
     needs: cleanup
-    if: ${{ always() && !cancelled() && needs.cleanup.result != 'skipped' }}
+    if: >-
+      always() && !cancelled() && needs.cleanup.result != 'skipped' &&
+      (needs.cleanup.result != 'success' || !inputs.dry_run)
     permissions:
       actions: read
       contents: read

@@ -4,8 +4,8 @@ on:
   workflow_call:
     inputs:
       conclusion:
-        # GitHub reports a job that timed out as 'cancelled', and `cancelled()` is true only when the whole run was.
-        description: "'failure' when any job the caller needs failed or timed out, 'success' when they all passed."
+        # A job timeout reports 'cancelled' in needs, as can a job superseded in a concurrency group.
+        description: "Report failed or cancelled jobs as 'failure'. Skip the call when the entire run was cancelled."
         required: true
         type: string
       incident:

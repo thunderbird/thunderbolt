@@ -2699,6 +2699,7 @@ jobs:
     needs:
       - build
       - explore
+      - cache-system-image
       - build-native
       - explore-native
       - replay
@@ -2715,7 +2716,11 @@ jobs:
       - report
       - native-control
       - desktop-shell
-    if: ${{ always() && !cancelled() && needs.build.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    # A filtered or dry run can reveal a failure, but cannot show that the weekly run recovered.
+    if: >-
+      always() && !cancelled() && needs.build.result != 'skipped' && github.ref == 'refs/heads/main' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+      (!inputs.dry_run && (inputs.fix_from_run != '' || inputs.charters == '')))
     permissions:
       actions: read
       contents: read

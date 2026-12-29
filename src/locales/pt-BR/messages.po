@@ -4369,6 +4369,10 @@ msgstr "Baixe o arquivo para abrir em um editor de texto."
 msgid "Download update"
 msgstr "Baixar atualização"
 
+#: src/components/chat/syncing-messages.tsx
+msgid "Downloading messages… {percent}"
+msgstr ""
+
 #: src/components/update-notification.tsx
 msgid "Downloading update…"
 msgstr "Baixando a atualização…"
@@ -6173,7 +6177,7 @@ msgstr "Carregando a identidade de emparelhamento deste app…"
 msgid "Loading your invitation…"
 msgstr "Carregando seu convite…"
 
-#: src/components/chat/chat-ui.tsx
+#: src/components/chat/syncing-messages.tsx
 #: src/components/device-approval.tsx
 #: src/components/sidebar-footer.tsx
 #: src/widgets/connect-integration/widget.tsx
@@ -8790,6 +8794,7 @@ msgid "Retrieving data…"
 msgstr "Obtendo dados…"
 
 #: src/components/chat/error-message.tsx
+#: src/components/chat/syncing-messages.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/sidebar-footer.tsx
 #: src/components/update-notification.tsx

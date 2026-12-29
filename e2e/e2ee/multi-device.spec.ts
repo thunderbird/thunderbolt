@@ -167,6 +167,11 @@ test.describe('PowerSync E2EE multi-device enrollment', () => {
       await notification.getByRole('button', { name: 'Deny' }).click()
       const confirmation = page.getByRole('alertdialog')
       await expect(confirmation.getByText('Deny this device?')).toBeVisible()
+      const cancel = confirmation.getByRole('button', { name: 'Cancel' })
+      await expect(cancel).toBeFocused()
+      await cancel.click()
+      await expect(notification.locator(':focus')).toBeVisible()
+      await notification.getByRole('button', { name: 'Deny' }).click()
       await confirmation.getByRole('button', { name: 'Deny' }).click()
 
       await waitForConsumedChallenge(userId, 'deny')
@@ -218,6 +223,7 @@ test.describe('PowerSync E2EE multi-device enrollment', () => {
       await waitForDeviceState(userId, deviceId, (state) => state.approvalPending)
 
       const approval = await openPendingApproval(page, device.page)
+      await expect(page.getByText('New device waiting', { exact: true })).toHaveCount(0)
       await approval.getByRole('group', { name: 'Codes to choose from' }).waitFor({ timeout: 30_000 })
       // A second device asks while the first is being approved, so it is now the newest pending one.
       await loginViaConsumerOtp(newer.page, email)

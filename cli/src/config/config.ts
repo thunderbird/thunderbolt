@@ -6,15 +6,15 @@
 
 import { randomUUID } from 'node:crypto'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
-import { defaultModelId } from '../../../shared/defaults/models.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
 import { hasExactKeys, isNonblankString, isRecord, parseJson, uuidPattern } from '../lib/json.ts'
 import { readFileOrNull, withSecureFileLock, writeSecureFile } from '../lib/secure-fs.ts'
 import { createStateError } from '../lib/state-error.ts'
+import { defaultModelId as bundledDefaultModelId } from '../../../shared/defaults/models.ts'
 import { configPath } from '../paths.ts'
 import { isContextWindow } from '../provider-runtime/context-window.ts'
-import type { ByokProfile, CliConfig as CliConfigV3 } from '../provider-runtime/types.ts'
+import type { ByokProfile, CliConfig } from '../provider-runtime/types.ts'
 
 export type { CliConfig } from '../provider-runtime/types.ts'
 
@@ -23,13 +23,15 @@ export type LegacyCliConfig =
   | { readonly provider: 'openai-compat'; readonly model: string; readonly apiKey?: string; readonly baseUrl: string }
   | { readonly provider: BuiltinProvider; readonly model: string; readonly apiKey?: string }
 
-type ParsedConfig = { readonly config: CliConfigV3; readonly migrated: boolean }
+/** `rewritten` is the canonical file contents when the read migrated them, else null. */
+type ParsedConfig = { readonly config: CliConfig; readonly rewritten: string | null }
+const serialize = (config: object): string => `${JSON.stringify(config, null, 2)}\n`
 const observedConfigContents = new Map<string, string | null>()
 
 const baseProfileKeys = ['id', 'label', 'defaultModel', 'apiKey', 'credentialStatus', 'provider'] as const
 
 /**
- * The keys this CLI knows at each level of the v3 file. A newer CLI may add keys under version 3, so
+ * The keys this CLI knows at each level of the current file. A newer CLI may add keys under version 4, so
  * an older one ignores keys it does not know and writes them back unchanged when it saves, instead of
  * rejecting the whole file or deleting the newer CLI's settings. Keys it does know stay strict.
  */
@@ -112,20 +114,15 @@ const migrateFireworksProfile = (profile: ByokProfile): ByokProfile => {
   return { ...profile, credentialStatus: 'authentication-required' }
 }
 
-/** Reconstructs the strict v3 config schema from untrusted JSON, ignoring keys it does not know. */
-const parseConfig = (raw: unknown): CliConfigV3 | null => {
+/** Reconstructs the strict config schema (a version-3 file reads the same way, see `migrateV3Config`) from untrusted JSON, ignoring keys it does not know. */
+const parseConfig = (raw: unknown, version: 3 | 4 = 4): CliConfig | null => {
   if (!isRecord(raw)) return null
   const value = partitionKeys(raw, knownConfigKeys).known
   if (!hasExactKeys(value, ['version', 'activeProviderId', 'thunderbolt', 'providers'])) return null
-  if (value.version !== 3 || !isRecord(value.thunderbolt)) return null
+  if (value.version !== version || !isRecord(value.thunderbolt)) return null
   const thunderbolt = partitionKeys(value.thunderbolt, knownThunderboltKeys).known
-  if (
-    !hasExactKeys(thunderbolt, ['defaultModelId']) ||
-    typeof thunderbolt.defaultModelId !== 'string' ||
-    !uuidPattern.test(thunderbolt.defaultModelId)
-  ) {
-    return null
-  }
+  const savedModelId = thunderbolt.defaultModelId
+  if (savedModelId !== undefined && (typeof savedModelId !== 'string' || !uuidPattern.test(savedModelId))) return null
   if (value.activeProviderId !== null && !isNonblankString(value.activeProviderId)) return null
   if (!Array.isArray(value.providers)) return null
 
@@ -147,9 +144,9 @@ const parseConfig = (raw: unknown): CliConfigV3 | null => {
   }
 
   return {
-    version: 3,
+    version: 4,
     activeProviderId: value.activeProviderId,
-    thunderbolt: { defaultModelId: thunderbolt.defaultModelId },
+    thunderbolt: savedModelId === undefined ? {} : { defaultModelId: savedModelId },
     providers,
   }
 }
@@ -158,7 +155,7 @@ const parseConfig = (raw: unknown): CliConfigV3 | null => {
  * Adds back the keys this CLI does not know from the file it last read, so saving never deletes a
  * newer CLI's settings. A profile's unknown keys follow its id; a removed profile takes them with it.
  */
-const withCarriedUnknownKeys = (config: CliConfigV3, previousContents: string | null | undefined): object => {
+const withCarriedUnknownKeys = (config: CliConfig, previousContents: string | null | undefined): object => {
   if (!previousContents) return config
   const previous: unknown = JSON.parse(previousContents)
   if (!isRecord(previous)) return config
@@ -204,8 +201,8 @@ const parseLegacyConfig = (value: unknown): LegacyCliConfig | null => {
   return { provider: value.provider, model: value.model, apiKey: value.apiKey }
 }
 
-/** Converts an unvalidated historical profile into active v3 BYOK state. */
-const migrateLegacyConfig = (legacy: LegacyCliConfig): CliConfigV3 => {
+/** Converts an unvalidated historical profile into active BYOK state. */
+const migrateLegacyConfig = (legacy: LegacyCliConfig): CliConfig => {
   const id = `byok-${randomUUID()}`
   const base = {
     id,
@@ -221,31 +218,47 @@ const migrateLegacyConfig = (legacy: LegacyCliConfig): CliConfigV3 => {
   )
 
   return {
-    version: 3,
+    version: 4,
     activeProviderId: id,
-    thunderbolt: { defaultModelId },
+    thunderbolt: {},
     providers: [profile],
   }
 }
+
+/**
+ * Version 3 seeded the bundled default model as if the user had picked it, so it cannot be told from
+ * a real pick except by value: drop it when it is the seed, keep any other id.
+ */
+const migrateV3Config = (config: CliConfig): CliConfig =>
+  config.thunderbolt.defaultModelId === bundledDefaultModelId ? { ...config, thunderbolt: {} } : config
 
 /** Parses JSON and differentiates invalid schemas from unsupported versions. */
 const parseStoredConfig = (contents: string, path: string): ParsedConfig => {
   const parsed = parseJson(contents, createStateError('config', 'config-invalid', path))
 
   const current = parseConfig(parsed)
-  if (current !== null) return { config: current, migrated: false }
+  if (current !== null) return { config: current, rewritten: null }
+
+  const previous = parseConfig(parsed, 3)
+  if (previous !== null) {
+    const config = migrateV3Config(previous)
+    return { config, rewritten: serialize(withCarriedUnknownKeys(config, contents)) }
+  }
 
   if (isRecord(parsed) && typeof parsed.version === 'number') {
-    if (parsed.version !== 3) throw createStateError('config', 'config-version-unsupported', path)
+    if (parsed.version !== 3 && parsed.version !== 4) throw createStateError('config', 'config-version-unsupported', path)
     throw createStateError('config', 'config-invalid', path)
   }
   const legacy = parseLegacyConfig(parsed)
-  if (legacy !== null) return { config: migrateLegacyConfig(legacy), migrated: true }
+  if (legacy !== null) {
+    const config = migrateLegacyConfig(legacy)
+    return { config, rewritten: serialize(config) }
+  }
   throw createStateError('config', 'config-invalid', path)
 }
 
-/** Loads strict v3 state and atomically migrates historical single-profile state. */
-export const loadConfig = (path: string = configPath()): Promise<CliConfigV3 | null> =>
+/** Loads strict state and atomically migrates historical single-profile state. */
+export const loadConfig = (path: string = configPath()): Promise<CliConfig | null> =>
   withSecureFileLock(path, async () => {
     const contents = await readFileOrNull(path)
     if (contents === null) {
@@ -254,14 +267,14 @@ export const loadConfig = (path: string = configPath()): Promise<CliConfigV3 | n
     }
 
     const parsed = parseStoredConfig(contents, path)
-    const canonicalContents = parsed.migrated ? `${JSON.stringify(parsed.config, null, 2)}\n` : contents
-    if (parsed.migrated) await writeSecureFile(path, canonicalContents)
+    const canonicalContents = parsed.rewritten ?? contents
+    if (parsed.rewritten !== null) await writeSecureFile(path, canonicalContents)
     observedConfigContents.set(path, canonicalContents)
     return parsed.config
   })
 
-/** Validates and atomically persists strict v3 state. */
-export const saveConfig = async (config: CliConfigV3, path: string = configPath()): Promise<void> => {
+/** Validates and atomically persists strict state. */
+export const saveConfig = async (config: CliConfig, path: string = configPath()): Promise<void> => {
   const canonical = parseConfig(config)
   if (canonical === null) throw createStateError('config', 'config-invalid', path)
   await withSecureFileLock(path, async () => {
@@ -269,7 +282,7 @@ export const saveConfig = async (config: CliConfigV3, path: string = configPath(
     if (expectedContents !== undefined && (await readFileOrNull(path)) !== expectedContents) {
       throw new Error('Provider configuration changed on disk. Retry the command.')
     }
-    const contents = `${JSON.stringify(withCarriedUnknownKeys(canonical, expectedContents), null, 2)}\n`
+    const contents = serialize(withCarriedUnknownKeys(canonical, expectedContents))
     await writeSecureFile(path, contents)
     observedConfigContents.set(path, contents)
   })

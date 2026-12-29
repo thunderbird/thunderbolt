@@ -12,6 +12,7 @@ describe('org policies', () => {
       personal_models_allowed: true,
       personal_agents_allowed: true,
       builtin_agent_allowed: true,
+      default_model_id: null,
     })
     expect(resolveOrgPolicies([])).toEqual(orgPolicyDefaults)
   })
@@ -40,6 +41,15 @@ describe('org policies', () => {
         resolveOrgPolicies([
           { key: 'builtin_agent_allowed', value: serializeOrgPolicy('builtin_agent_allowed', value) },
         ]).builtin_agent_allowed,
+      ).toBe(value)
+    }
+  })
+
+  it('round-trips a model id and a cleared pick', () => {
+    for (const value of ['model-id', null]) {
+      expect(
+        resolveOrgPolicies([{ key: 'default_model_id', value: serializeOrgPolicy('default_model_id', value) }])
+          .default_model_id,
       ).toBe(value)
     }
   })

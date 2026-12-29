@@ -14,7 +14,7 @@ export const useAdminOrgModels = () => {
   const queryClient = useQueryClient()
   const list = useQuery({
     queryKey: adminQueryKeys.orgModels.list(),
-    queryFn: async () => (await api.orgModels.list()).items,
+    queryFn: () => api.orgModels.list(),
   })
   const invalidate = () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.all })
   const update = useMutation({
@@ -25,7 +25,15 @@ export const useAdminOrgModels = () => {
     await api.orgModels.remove(id)
     await invalidate()
   }
-  return { list, items: list.data ?? [], update, remove }
+  return {
+    list,
+    items: list.data?.items ?? [],
+    pickedModelId: list.data?.pickedModelId ?? null,
+    defaultModelId: list.data?.defaultModelId ?? null,
+    fallbackModelId: list.data?.fallbackModelId ?? null,
+    update,
+    remove,
+  }
 }
 
 /** How long a connection's catalog is kept: each read is a provider call with the stored key. */

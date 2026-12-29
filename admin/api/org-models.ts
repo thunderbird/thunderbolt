@@ -18,7 +18,17 @@ const segment = encodeURIComponent
 
 /** Calls for `admin/org-models`: the models on the org's connections. The catalog and test run on the server, with the stored key. */
 export const createOrgModelsApi = (http: HttpClient, { read, send }: AdminApiHelpers) => ({
-  list: () => read<{ items: OrgModel[] }>(http.get('admin/org-models')),
+  /**
+   * The models, the admin's stored pick (`null` for none), the effective default members get and the
+   * model that replaces it while it is unusable.
+   */
+  list: () =>
+    read<{
+      items: OrgModel[]
+      pickedModelId: string | null
+      defaultModelId: string | null
+      fallbackModelId: string | null
+    }>(http.get('admin/org-models')),
   /** Add models on one connection; the answer holds them, created or already there. */
   create: (body: CreateOrgModelsBody) => read<{ items: OrgModel[] }>(http.post('admin/org-models', { json: body })),
   update: (id: string, body: UpdateOrgModelBody) =>

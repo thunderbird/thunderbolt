@@ -44,7 +44,12 @@ describe('createAdminApi', () => {
   })
 
   it('reads and changes the org policies', async () => {
-    const policies = { personal_models_allowed: false, personal_agents_allowed: true, builtin_agent_allowed: true }
+    const policies = {
+      personal_models_allowed: false,
+      personal_agents_allowed: true,
+      builtin_agent_allowed: true,
+      default_model_id: null,
+    }
     const { api, requests } = setup({ body: policies })
     expect(await api.orgPolicies.get()).toEqual(policies)
     expect(await api.orgPolicies.update({ personal_models_allowed: false })).toEqual(policies)

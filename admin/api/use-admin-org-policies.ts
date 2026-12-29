@@ -21,7 +21,12 @@ export const useAdminOrgPolicies = () => {
     onMutate: () => queryClient.cancelQueries({ queryKey: adminQueryKeys.orgPolicies }),
     onSuccess: (next) => queryClient.setQueryData(adminQueryKeys.orgPolicies, next),
     // A read that started after `onMutate` could still land stale; read again once the change settles.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgPolicies }),
+    // The default model policy also changes which model the models list marks as the default.
+    onSettled: (_next, _error, patch) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgPolicies }),
+        'default_model_id' in patch && queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.all }),
+      ]),
   })
   return { policies, update }
 }

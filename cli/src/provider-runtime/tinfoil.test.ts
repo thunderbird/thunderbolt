@@ -235,7 +235,7 @@ describe('createTinfoilBinding', () => {
       const loadCatalog = mock(async () => catalog)
       const { runtime: providerRuntime } = await createTestProviderRuntime({
         loadConfig: async () => ({
-          version: 3,
+          version: 4,
           activeProviderId: 'thunderbolt',
           thunderbolt: { defaultModelId: confidentialModel.id },
           providers: [],

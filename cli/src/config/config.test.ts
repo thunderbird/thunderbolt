@@ -47,9 +47,9 @@ const spawnConfigWriter = (path: string, activeProviderId: string) =>
     [path, activeProviderId],
   )
 
-/** Creates a representative valid v3 config. */
+/** Creates a representative valid config. */
 const createConfig = (): CliConfig => ({
-  version: 3,
+  version: 4,
   activeProviderId: 'profile-openai',
   thunderbolt: { defaultModelId },
   providers: [
@@ -68,7 +68,7 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-describe('CLI config v3 persistence', () => {
+describe('CLI config persistence', () => {
   test('roundtrips the strict versioned config through the canonical API', async () => {
     const path = await temporaryConfigPath()
     const config = createConfig()
@@ -76,6 +76,15 @@ describe('CLI config v3 persistence', () => {
     await saveConfig(config, path)
 
     expect(await loadConfig(path)).toEqual(config)
+  })
+
+  test('roundtrips an empty thunderbolt config without inventing a model', async () => {
+    const path = await temporaryConfigPath()
+    const config = { ...createConfig(), thunderbolt: {} }
+
+    await saveConfig(config, path)
+
+    expect((await loadConfig(path))?.thunderbolt).toEqual({})
   })
 
   test('rejects one of two cross-process writers that loaded the same predecessor', async () => {
@@ -296,15 +305,55 @@ describe('CLI config v3 persistence', () => {
     expect(await readFile(path, 'utf8')).toBe(original)
   })
 
+  test('loads a config that saved no managed default model', async () => {
+    const path = await temporaryConfigPath()
+    await writeRawConfig(path, `${JSON.stringify({ ...createConfig(), thunderbolt: {} })}\n`)
+
+    const loaded = await loadConfig(path)
+
+    expect(loaded?.thunderbolt).toEqual({})
+  })
+
   test('rejects future versions without changing their bytes', async () => {
     const path = await temporaryConfigPath()
-    const original = `${JSON.stringify({ ...createConfig(), version: 4 })}\n`
+    const original = `${JSON.stringify({ ...createConfig(), version: 5 })}\n`
     await writeRawConfig(path, original)
 
     await expect(loadConfig(path)).rejects.toMatchObject({
       code: 'config-version-unsupported',
     })
     expect(await readFile(path, 'utf8')).toBe(original)
+  })
+})
+
+describe('version 3 CLI config migration', () => {
+  const v3 = (defaultModelId: string) => ({
+    ...createConfig(),
+    version: 3,
+    thunderbolt: { defaultModelId, futureKey: 1 },
+  })
+
+  test('drops the seeded bundled default so the org default applies, and saves version 4', async () => {
+    const path = await temporaryConfigPath()
+    await writeRawConfig(path, `${JSON.stringify(v3(defaultModelId))}\n`)
+
+    const loaded = await loadConfig(path)
+
+    expect(loaded).toMatchObject({ version: 4, thunderbolt: {} })
+    const saved = JSON.parse(await readFile(path, 'utf8'))
+    expect(saved.version).toBe(4)
+    expect(saved.thunderbolt).toEqual({ futureKey: 1 })
+  })
+
+  test('keeps a saved pick that is not the bundled default', async () => {
+    const path = await temporaryConfigPath()
+    const picked = '00000000-0000-4000-8000-000000000001'
+    await writeRawConfig(path, `${JSON.stringify(v3(picked))}\n`)
+
+    const loaded = await loadConfig(path)
+
+    expect(loaded?.thunderbolt.defaultModelId).toBe(picked)
+    expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(4)
   })
 })
 
@@ -316,7 +365,8 @@ describe('legacy CLI config migration', () => {
     const migrated = await loadConfig(path)
     const profile = migrated?.providers[0]
 
-    expect(migrated).toMatchObject({ version: 3, thunderbolt: { defaultModelId } })
+    expect(migrated).toMatchObject({ version: 4, thunderbolt: {} })
+    expect(migrated?.thunderbolt.defaultModelId).toBeUndefined()
     expect(migrated?.activeProviderId).toBe(profile?.id)
     expect(profile).toMatchObject({
       provider: 'openai',

@@ -57,7 +57,7 @@ const dispatchProbe = (outcome: CommandOutcome = { kind: 'handled' }): DispatchP
   const snapshot: ProviderRuntime['snapshot'] = () => ({
     revision: 0,
     activeProviderId: null,
-    thunderbolt: { status: 'not authenticated', defaultModelId: 'managed-default' },
+    thunderbolt: { status: 'not authenticated', defaultModelId: 'managed-default', orgDefaultModelId: 'managed-default' },
     providers: [],
   })
   const runtime: ProviderRuntime = {

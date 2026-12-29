@@ -49,6 +49,7 @@ const snapshot = (
   thunderbolt: {
     status: 'not authenticated',
     defaultModelId: 'managed-default',
+    orgDefaultModelId: 'managed-default',
     models: [{ id: 'managed-default', label: 'Managed default' }],
   },
   providers: [
@@ -332,7 +333,7 @@ describe('bootstrapBeforeHarness', () => {
       let receivedSignal: AbortSignal | undefined
       const providerRuntime = await createProviderRuntime({
         loadConfig: async () => ({
-          version: 3,
+          version: 4,
           activeProviderId: 'thunderbolt',
           thunderbolt: { defaultModelId: bundledManagedCatalog.defaultModelId },
           providers: [],

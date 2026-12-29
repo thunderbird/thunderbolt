@@ -89,6 +89,19 @@ from every model picker and refused by the server, for everyone, including peopl
 the organization. It needs its provider's connection too, and the row names it. A confidential model's
 ID can't be changed. See [Managing the built-in models](../self-hosting/models.md#managing-the-built-in-models).
 
+### Default model
+
+New chats start on the default model, unless the member picked another. Until you choose one it is the first model members can use. To choose
+one, open a model and pick **Set as default** from the **More** menu. The list marks it with a **Default** badge.
+
+Turning off or removing the default asks you to confirm, and names the model that takes its place: the first
+model members can use. If there is none, members have no model to use. While the default is off, members get
+that replacement; turning it back on makes it the default again. A **Members only** default is not the default
+for signed-out people.
+
+The terminal app follows the default too: signed-in, it starts on the default model unless the person picked one
+themselves in the terminal, which then wins.
+
 ## Skills
 
 **Skills** → **New Skill** (on an empty list, **Create your first skill**) opens **Create Skill**, the
@@ -126,7 +139,8 @@ Thunderbolt agent** is on. A member who can't sign in has none.
 ## Policies
 
 Three switches, all on by default. They hide parts of the app only: your server refuses nothing by
-them, and what a member already set up keeps working.
+them, and what a member already set up keeps working. The default model is also stored as a policy, but
+you set it from **Models**.
 
 | Policy                     | Where                   | Off hides                                                                                    |
 | -------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |

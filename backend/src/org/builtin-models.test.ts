@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { orgModel, orgProviderConnection } from '@/db/schema'
+import { orgModel, orgPolicy, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { defaultModels } from '@shared/defaults/models'
@@ -92,6 +92,14 @@ describe('getConfigModels', () => {
       isConfidential: 1,
       contextWindow: 128_000,
     })
+  })
+
+  it('names an admin model as the default when it is picked', async () => {
+    await addAdminModels()
+    await env.db
+      .insert(orgPolicy)
+      .values({ orgId: getCurrentOrganizationId(), key: 'default_model_id', value: 'admin-Alpha' })
+    expect((await getConfigModels(env.db, { isMember: true })).defaultModelId).toBe('admin-Alpha')
   })
 
   it('keeps a model whose connection was never set, as the bundle does', async () => {

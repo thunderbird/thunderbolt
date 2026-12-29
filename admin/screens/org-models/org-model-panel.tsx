@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Star, Trash2 } from 'lucide-react'
 import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
@@ -39,16 +39,35 @@ const ConnectionLink = ({ model }: { model: OrgModel }) => {
 }
 
 /** A saved model: its upstream id, connection and tool use, a test run on the server, and its actions. */
-const OrgModelView = ({ page, model }: { page: ResourcePageState; model: OrgModel }) => {
+const OrgModelView = ({
+  page,
+  model,
+  isDefault,
+  isPicked,
+  onSetDefault,
+}: {
+  page: ResourcePageState
+  model: OrgModel
+  isDefault: boolean
+  isPicked: boolean
+  onSetDefault: () => void
+}) => {
   const test = useOrgModelTest(model.providerConnectionId ?? '')
   const formatters = useFormatters()
   const { i18n } = useLingui()
+  const isModelUsable = model.enabled && (model.providerConnectionId === null || model.connectionEnabled)
   return (
     <DetailPanel
       title={model.name}
       onClose={page.close}
       actions={
         <DetailActionsMenu>
+          {!isPicked && (
+            <DropdownMenuItem disabled={!isModelUsable} onClick={onSetDefault}>
+              <Star />
+              <Trans>Set as default</Trans>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onClick={() => page.edit(model.id)}>
             <Pencil />
             <Trans>Edit</Trans>
@@ -81,6 +100,11 @@ const OrgModelView = ({ page, model }: { page: ResourcePageState; model: OrgMode
       <DetailDivider />
       <DetailField label={<Trans>Visibility</Trans>}>
         <p className="text-base leading-snug text-foreground">{i18n._(orgModelVisibilityLabels[model.visibility])}</p>
+        {isDefault && model.visibility === 'members' && (
+          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <Trans>Signed-out visitors get a different default model.</Trans>
+          </p>
+        )}
       </DetailField>
       <DetailDivider />
       {model.prices && (
@@ -159,5 +183,21 @@ const OrgModelEditor = ({ page, model }: { page: ResourcePageState; model: OrgMo
 }
 
 /** An org model's panel: the view, or the form that edits it. */
-export const OrgModelPanel = ({ page, model }: { page: ResourcePageState; model: OrgModel }) =>
-  page.isEditing ? <OrgModelEditor page={page} model={model} /> : <OrgModelView page={page} model={model} />
+export const OrgModelPanel = ({
+  page,
+  model,
+  isDefault,
+  isPicked,
+  onSetDefault,
+}: {
+  page: ResourcePageState
+  model: OrgModel
+  isDefault: boolean
+  isPicked: boolean
+  onSetDefault: () => void
+}) =>
+  page.isEditing ? (
+    <OrgModelEditor page={page} model={model} />
+  ) : (
+    <OrgModelView page={page} model={model} isDefault={isDefault} isPicked={isPicked} onSetDefault={onSetDefault} />
+  )

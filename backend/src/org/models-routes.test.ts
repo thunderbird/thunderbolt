@@ -8,6 +8,8 @@ import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { createFakeOrgModelProvider } from '@/test-utils/fake-org-model-provider'
 import { grantTestAdmin } from '@/test-utils/identity'
+import { seedOrgModels } from '@/org/seed-models'
+import { defaultModels } from '@shared/defaults/models'
 import type { OrgProviderConnection } from '@shared/org-connections'
 import type { OrgModel, OrgModelPricesResponse } from '@shared/org-models'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -92,6 +94,36 @@ describe('/v1/admin/org-models', () => {
       expect(response.status).toBe(403)
       expect(await response.json()).toEqual({ code: 'ADMIN_REQUIRED' })
     }
+  })
+
+  describe('default model', () => {
+    const listed = async () => (await call('GET', 'org-models')).json()
+
+    it('names no default and no fallback with an empty lineup', async () => {
+      await makeAdmin()
+      expect(await listed()).toEqual({ items: [], pickedModelId: null, defaultModelId: null, fallbackModelId: null })
+    })
+
+    it('names the first served model as the default and the next as its fallback', async () => {
+      await makeAdmin()
+      await seedOrgModels(harness.db)
+      expect(await listed()).toMatchObject({
+        pickedModelId: null,
+        defaultModelId: defaultModels[0].id,
+        fallbackModelId: defaultModels[1].id,
+      })
+    })
+
+    it('names the pick as the default and the first other model as its fallback', async () => {
+      await makeAdmin()
+      await seedOrgModels(harness.db)
+      expect((await call('PATCH', 'policies', { default_model_id: defaultModels[1].id })).status).toBe(200)
+      expect(await listed()).toMatchObject({
+        pickedModelId: defaultModels[1].id,
+        defaultModelId: defaultModels[1].id,
+        fallbackModelId: defaultModels[0].id,
+      })
+    })
   })
 
   it('adds, lists, edits and removes a model, never answering with the key or the URL', async () => {

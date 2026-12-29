@@ -15,8 +15,8 @@ import { deriveEvalModelMatrix, evalModelSlugs, evalModels, getScenarios } from 
 describe('eval model matrix', () => {
   test('tracks every shipped default model with a stable slug and production engine', () => {
     expect(evalModels).toEqual([
-      { id: defaultModelOpus55.id, name: 'opus', engineName: 'pi' },
       { id: defaultModelDeepSeekV41Flash.id, name: 'flash', engineName: 'pi' },
+      { id: defaultModelOpus55.id, name: 'opus', engineName: 'pi' },
       { id: defaultModelGlm53.id, name: 'glm', engineName: 'pi' },
       { id: defaultModelKimiK31Pro.id, name: 'kimi', engineName: 'pi' },
     ])

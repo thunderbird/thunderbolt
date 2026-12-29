@@ -100,12 +100,13 @@ export const defaultModelKimiK31Pro: SharedModel = {
 
 /**
  * Every shipped default model. The backend seeds a missing slug from this list at boot, the CLI reads it
- * as its bundled lineup, and a change to it needs a `defaultModelsVersion` bump.
+ * as its bundled lineup, and a change to it needs a `defaultModelsVersion` bump. The backend sorts the
+ * seeded rows by their index here, so the first entry is the default when no admin pick applies.
  * The backend accepts `glm-5-2`, `deepseek-v4-flash` and `glm-5-3-flash` for older clients.
  */
 export const defaultModels: ReadonlyArray<SharedModel> = [
-  defaultModelOpus55,
   defaultModelDeepSeekV41Flash,
+  defaultModelOpus55,
   defaultModelGlm53,
   defaultModelKimiK31Pro,
 ] as const
@@ -138,4 +139,4 @@ export const defaultModelImageSupport: Readonly<Record<string, ImageSupport>> = 
  * The paired snapshot test in `models.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultModelsVersion = 12
+export const defaultModelsVersion = 13

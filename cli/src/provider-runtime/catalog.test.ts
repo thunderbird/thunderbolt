@@ -22,13 +22,15 @@ const createJsonFetch = (body: string, status = 200) => {
 }
 
 const firstModel = bundledManagedCatalog.data[0]!
+const defaultModel = bundledManagedCatalog.data.find(({ id }) => id === bundledManagedCatalog.defaultModelId)!
+const otherModel = bundledManagedCatalog.data.find(({ id }) => id !== bundledManagedCatalog.defaultModelId)!
 
 describe('fetchManagedCatalog', () => {
   it('fetches defaults.models over HTTPS in server display order', async () => {
     const reordered = {
       ...bundledManagedCatalog,
-      defaultModelId: bundledManagedCatalog.data[1]!.id,
-      data: [bundledManagedCatalog.data[1]!, bundledManagedCatalog.data[0]!, ...bundledManagedCatalog.data.slice(2)],
+      defaultModelId: otherModel.id,
+      data: [otherModel, defaultModel, ...bundledManagedCatalog.data.filter(({ id }) => id !== defaultModel.id && id !== otherModel.id)],
     }
     const { fetchFn, calls } = createJsonFetch(
       JSON.stringify({
@@ -110,6 +112,8 @@ describe('fetchManagedCatalog', () => {
   it.each([
     ['zero version', { ...bundledManagedCatalog, version: 0 }],
     ['fractional version', { ...bundledManagedCatalog, version: 1.5 }],
+    ['missing default id', { ...bundledManagedCatalog, defaultModelId: undefined }],
+    ['empty lineup without a default id', { version: bundledManagedCatalog.version, data: [], imageSupport: {} }],
     ['blank default id', { ...bundledManagedCatalog, defaultModelId: ' ' }],
     ['missing data array', { ...bundledManagedCatalog, data: null }],
     ['non-object row', { ...bundledManagedCatalog, data: [null] }],

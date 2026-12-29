@@ -50,6 +50,14 @@ describe('ModelsList', () => {
     expect(screen.queryByRole('button', { name: 'Add Model' })).toBeNull()
   })
 
+  it('renders the badge a caller gives for a row after its name', () => {
+    renderList({ models: [row], renderBadge: ({ id }) => id === 'model-1' && <span>Badge</span> })
+    expect(screen.getByText('Badge')).toBeTruthy()
+    cleanup()
+    renderList({ models: [row], renderBadge: () => null })
+    expect(screen.queryByText('Badge')).toBeNull()
+  })
+
   it('shows no description in the empty state for null', () => {
     renderList({ onAdd: noop })
     expect(screen.getByText('Get started by adding your first AI model.')).toBeTruthy()

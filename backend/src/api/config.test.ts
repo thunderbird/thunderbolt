@@ -5,12 +5,18 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
-import { orgModel, orgProviderConnection } from '@/db/schema'
+import { orgModel, orgPolicy, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { seedOrgModels } from '@/org/seed-models'
 import { createTestDb } from '@/test-utils/db'
 import { createTestSettings } from '@/test-utils/settings'
-import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
+import {
+  defaultModelId,
+  defaultModelImageSupport,
+  defaultModelOpus55,
+  defaultModels,
+  defaultModelsVersion,
+} from '@shared/defaults/models'
 import { noBrandingAssets, type BrandingAssets } from '@/branding/assets'
 import type { BrandingFile } from '@/branding/download'
 import type { Auth } from '@/auth/auth'
@@ -325,7 +331,7 @@ describe('Config Routes', () => {
 
     describe('models read from the org models', () => {
       let harness: TestAppHandle
-      const slug = defaultModels[1].model
+      const slug = defaultModels[1].model // not the default model (index 0)
       const bundle = {
         version: defaultModelsVersion,
         defaultModelId,
@@ -446,20 +452,55 @@ describe('Config Routes', () => {
         expect(member.data.at(-1)).toMatchObject({ id: 'admin-model', name: 'Mine', model: 'claude-upstream-id' })
       })
 
-      it('moves the default to the first model the caller can use when the coded one is not open to them', async () => {
-        const codedSlug = defaultModels.find(({ id }) => id === defaultModelId)!.model
-        const updatedAt = new Date('2030-01-01T00:00:00Z')
-        await edit({ visibility: 'members', updatedAt }, codedSlug)
-        const other = defaultModels.find(({ id }) => id !== defaultModelId)!.id
-        expect((await models()).defaultModelId).toBe(other)
+      const pick = (modelId: string) =>
+        harness.db
+          .insert(orgPolicy)
+          .values({ orgId: getCurrentOrganizationId(), key: 'default_model_id', value: modelId })
+      const opus = defaultModelOpus55
+      const firstOther = defaultModels.find(({ id }) => id !== opus.id)!
+
+      it('names the first model served as the default when no admin picked one', async () => {
+        expect((await models()).defaultModelId).toBe(defaultModelId)
         expect((await models(asMember())).defaultModelId).toBe(defaultModelId)
       })
 
-      it('falls back to the coded default when the caller can use nothing', async () => {
+      it('names the admin pick as the default without moving the version', async () => {
+        await pick(opus.id)
+        const payload = await models()
+        expect(payload.defaultModelId).toBe(opus.id)
+        expect(payload.version).toBe(defaultModelsVersion)
+        expect(payload.data).toEqual(defaultModels)
+      })
+
+      it('gives a members-only pick to a member and the first open model to a signed-out caller', async () => {
+        await pick(opus.id)
+        await edit({ visibility: 'members', updatedAt: new Date('2030-01-01T00:00:00Z') }, opus.model)
+        expect((await models(asMember())).defaultModelId).toBe(opus.id)
+        expect((await models()).defaultModelId).toBe(firstOther.id)
+      })
+
+      it('falls back to the first model served while the pick is off or removed, and returns when it is on', async () => {
+        await pick(opus.id)
+        await edit({ enabled: false, updatedAt: new Date('2030-01-01T00:00:00Z') }, opus.model)
+        expect((await models()).defaultModelId).toBe(firstOther.id)
+        await edit({ enabled: true, deletedAt: new Date() }, opus.model)
+        expect((await models()).defaultModelId).toBe(firstOther.id)
+        await edit({ deletedAt: null }, opus.model)
+        expect((await models()).defaultModelId).toBe(opus.id)
+      })
+
+      it('moves the default to the first model the caller can use when the first is not open to them', async () => {
+        await edit({ visibility: 'members', updatedAt: new Date('2030-01-01T00:00:00Z') }, defaultModels[0].model)
+        expect((await models()).defaultModelId).toBe(defaultModels[1].id)
+        expect((await models(asMember())).defaultModelId).toBe(defaultModelId)
+      })
+
+      it('names no default when the caller can use nothing', async () => {
+        await pick(opus.id)
         await harness.db.update(orgModel).set({ enabled: false, updatedAt: new Date('2030-01-01T00:00:00Z') })
         const payload = await models()
         expect(payload.data).toEqual([])
-        expect(payload.defaultModelId).toBe(defaultModelId)
+        expect(Object.hasOwn(payload, 'defaultModelId')).toBe(false)
       })
     })
   })

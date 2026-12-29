@@ -38,7 +38,7 @@ export const teamModel: OrgModel = {
   updatedAt: '2026-11-01T00:00:00.000Z',
 }
 
-/** A fake org models API over in-memory rows; `refuse` answers a request instead of handling it. */
+/** A fake org models API over in-memory rows, answering the default as the backend does: the pick if usable, else the first usable; `refuse` answers a request instead of handling it. */
 export const modelBackend = (
   refuse?: (request: FakeRequest) => FakeReply | Promise<FakeReply> | undefined,
   {
@@ -81,7 +81,10 @@ export const modelBackend = (
     }
     if (path === 'admin/org-models') {
       if (method === 'GET') {
-        return { body: { items: models } }
+        const usable = models.filter(({ enabled, connectionEnabled }) => enabled && connectionEnabled)
+        const defaultModelId = usable.find(({ id }) => id === policies.default_model_id)?.id ?? usable[0]?.id ?? null
+        const fallbackModelId = usable.find(({ id }) => id !== defaultModelId)?.id ?? null
+        return { body: { items: models, pickedModelId: policies.default_model_id, defaultModelId, fallbackModelId } }
       }
       const body = request.body as { models: { model: string; name: string; prices?: OrgModelPricesInput }[] }
       const created = body.models.map(({ prices, ...entry }, index) => ({

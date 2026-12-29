@@ -39,7 +39,8 @@ export type SharedModel = {
 /** The `/config` models payload: the lineup, its default, and its image-support declarations keyed by row id. */
 export type ConfigModels = {
   version: number
-  defaultModelId: string
+  /** The admin's pick when members can use it, else the first shipped model; absent when none ships. */
+  defaultModelId?: string
   data: SharedModel[]
   imageSupport: Record<string, ImageSupport>
 }

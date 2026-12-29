@@ -242,9 +242,9 @@ describe('edit tool – execution', () => {
     await expect(run(edit, { path: 'f.txt', edits: [] })).rejects.toThrow('edits must contain at least one replacement')
   })
 
-  it('reports a friendly error (with the FS error code) when the file does not exist', async () => {
+  it('points to write when the file does not exist', async () => {
     await expect(run(edit, { path: 'missing.txt', edits: [{ oldText: 'a', newText: 'b' }] })).rejects.toThrow(
-      /Could not edit file: missing\.txt\..*ENOENT/,
+      'Could not edit file: missing.txt does not exist. To create a file, use write.',
     )
   })
 

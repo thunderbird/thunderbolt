@@ -30,3 +30,17 @@ Deep dives, research requests, or comprehensive reports: break the question into
 Transcribe numbers, prices, limits and quotes exactly as the source states them. If a source did not load, say so instead of citing it as evidence.
 Cite the emitted [Source N] IDs exactly as [N]; never renumber a selected subset of sources.`
 }
+
+/**
+ * A short form of {@link buildWebToolsPrompt} for models whose context window cannot hold the full
+ * search precedence rules.
+ *
+ * @param availableToolNames - tools exposed for this request
+ */
+export const buildCompactWebToolsPrompt = (availableToolNames: readonly string[]): string => {
+  const hasFetch = availableToolNames.includes('fetch_content')
+  if (!availableToolNames.includes('search')) {
+    return `Web search is unavailable. Do not present remembered information as current or invent news, sources or citations; say so briefly when a request needs live information.${hasFetch ? ' `fetch_content` can still read a known public webpage URL.' : ''}`
+  }
+  return `Use \`search\`${hasFetch ? ' (then `fetch_content` if the snippets are not enough)' : ''} when the user asks you to look something up, or when the answer depends on facts that change: prices, office-holders, releases, weather, scores. Answer stable knowledge, math, code and work on text the user supplied without searching. Copy numbers exactly as the source states them.`
+}

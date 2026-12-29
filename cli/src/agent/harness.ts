@@ -12,6 +12,7 @@
  */
 
 import { createHarnessCompaction, estimatePromptOverhead } from '../../../shared/agent-core/compaction.ts'
+import { installReplyBudget } from '../../../shared/agent-core/reply-budget.ts'
 import { isReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import { AgentHarness, InMemorySessionRepo, toError } from '@earendil-works/pi-agent-core'
 import type { AgentTool, Session } from '@earendil-works/pi-agent-core'
@@ -69,6 +70,8 @@ export const createHarnessRuntime = async (
     const unsubscribeWebSearch = harness.on('before_provider_payload', ({ model: requestModel, payload }) => ({
       payload: configureNativeWebSearch(requestModel, payload),
     }))
+    // After web search, so the reply is sized to the payload that will be sent.
+    const unsubscribeReplyBudget = installReplyBudget(harness)
     return await createPiHarnessRuntime({
       harness,
       models,
@@ -76,7 +79,7 @@ export const createHarnessRuntime = async (
       compaction: createHarnessCompaction(harness, activeSession),
       overheadTokens: estimatePromptOverhead(systemPrompt, tools),
       cleanupHarness: async () => {
-        const errors = await collectCleanupErrors([unsubscribeWebSearch])
+        const errors = await collectCleanupErrors([unsubscribeWebSearch, unsubscribeReplyBudget])
         if (errors.length > 0) throw cleanupFailure('Harness cleanup failed.', errors)
       },
     })

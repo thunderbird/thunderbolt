@@ -60,12 +60,18 @@ const getManagedSkills = async (db: AnyDrizzleDatabase) => {
   return selectAgentManagedSkillRows(selectListedSkillRows(await getAllSkills(db), keepsThunderboltName))
 }
 
-/** Fetch a user skill by name, throwing when it is missing or built in. */
-const getEditableSkill = async (db: AnyDrizzleDatabase, name: string) => {
+/** Fetch a skill by name, throwing when it is missing. */
+const getManagedSkill = async (db: AnyDrizzleDatabase, name: string) => {
   const skill = (await getManagedSkills(db)).find((row) => row.name === name)
   if (!skill) {
     throw new Error(`Skill "${name}" was not found.`)
   }
+  return skill
+}
+
+/** Fetch a user skill by name, throwing when it is missing or built in. */
+const getEditableSkill = async (db: AnyDrizzleDatabase, name: string) => {
+  const skill = await getManagedSkill(db, name)
   assertEditable(skill.id, name)
   return skill
 }
@@ -183,7 +189,13 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         "Show one of the user's skills to them, opened beside the chat as Settings shows it, where they can read, edit or delete it themselves. Use it when the user asks to see, show or open a skill, instead of pasting its text into your reply.",
       inputSchema: z.object({ name: slugSchema }),
       execute: async ({ name }) => {
-        const skill = await getEditableSkill(db, name)
+        const skill = await getManagedSkill(db, name)
+        // Built-ins have no Settings page to open; the model usually wants their instructions.
+        if (isContractSkillId(skill.id)) {
+          throw new Error(
+            `Skill "${name}" is built in, so it cannot be opened here. To use its instructions, call the skill tool with this name.`,
+          )
+        }
         if (!show(skill)) {
           return 'The skill could not be shown, because this chat is not open. Nothing changed.'
         }

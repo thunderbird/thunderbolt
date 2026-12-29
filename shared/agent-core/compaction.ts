@@ -16,6 +16,7 @@ import {
   type BranchSummaryDetails,
   type Session,
 } from '@earendil-works/pi-agent-core'
+import { replyMarginTokens } from './reply-budget.ts'
 import { ContextWindowTooSmallError, NothingToCompactError } from './compaction-errors.ts'
 
 /** Persisted with an app message, whose position supplies the transcript boundary. */
@@ -119,30 +120,23 @@ export const estimatePromptOverhead = (
   return Math.ceil((systemPrompt.length + JSON.stringify(schemas).length) / 3)
 }
 
-/**
- * The margin Pi's `clampMaxTokensToContext` keeps free when it sizes a reply's
- * `max_tokens` (pi-ai's `CONTEXT_SAFETY_TOKENS`, which it does not export).
- */
-const piContextSafetyTokens = 4096
-
 /** Room for the summary itself: 20% of the window, capped by Pi's default reserve. */
 const summaryReserveTokens = (contextWindow: number): number =>
   Math.max(1, Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(contextWindow * 0.2)))
 
 /**
- * Compact at 80% of the window, or sooner when the window is small. Pi clamps a
- * reply to what is left after the prompt and its safety margin, so in a 16K
- * window an 80% context would leave the model a single output token.
+ * Compact at 80% of the window, or sooner when the window is small. A reply is
+ * sized to what is left after the prompt and the reply margin (see
+ * `reply-budget.ts`), so a context near the window would leave the model almost
+ * no output.
  */
 const compactionThreshold = (contextWindow: number): number =>
-  Math.min(contextWindow * 0.8, contextWindow - piContextSafetyTokens - summaryReserveTokens(contextWindow))
+  Math.min(contextWindow * 0.8, contextWindow - replyMarginTokens(contextWindow) - summaryReserveTokens(contextWindow))
 
 /**
- * The smallest context window to accept for a model that reports none of its own.
- * Below it, Pi's reply margin and the summary reserve pull the threshold down
- * until a coding agent's system prompt and tools nearly fill it on their own: an
- * 8K window compacts from about 2.5K tokens, so the summary and the retained
- * tail could not fit under the threshold once added to that overhead.
+ * The smallest context window the CLI accepts for a model that reports none of its own.
+ * It predates the scaled reply margin in `reply-budget.ts`, which lets an 8K window
+ * hold the CLI's prompt, tools, a summary and a recent tail, so it can now go lower.
  */
 export const minContextWindow = 16_384
 
@@ -157,7 +151,8 @@ const recentContextBudget = (contextWindow: number): number =>
 const minimumReplyTokens = 256
 
 /** The largest context that still leaves Pi {@link minimumReplyTokens} for the reply. */
-const replyLimit = (contextWindow: number): number => contextWindow - piContextSafetyTokens - minimumReplyTokens
+const replyLimit = (contextWindow: number): number =>
+  contextWindow - replyMarginTokens(contextWindow) - minimumReplyTokens
 
 /** Pi's structured summary typically runs 500–1,000 tokens. */
 const typicalSummaryTokens = 1_000
@@ -168,7 +163,7 @@ const typicalSummaryTokens = 1_000
  * bring the context under the threshold, so every request would pay for a summary
  * while Pi shrinks the replies until the model can no longer answer.
  */
-const leavesRoomForHistory = (contextWindow: number, overheadTokens: number): boolean =>
+export const leavesRoomForHistory = (contextWindow: number, overheadTokens: number): boolean =>
   compactionThreshold(contextWindow) - overheadTokens >= typicalSummaryTokens + recentContextBudget(contextWindow)
 
 /**
@@ -184,7 +179,7 @@ export const minimumContextWindowFor = (overheadTokens: number): number => {
     const middle = Math.floor((low + high) / 2)
     return leavesRoomForHistory(middle, overheadTokens) ? search(low, middle) : search(middle + 1, high)
   }
-  return Math.ceil(search(minContextWindow, 2 ** 30) / 1024) * 1024
+  return Math.ceil(search(1024, 2 ** 30) / 1024) * 1024
 }
 
 /** Fail when a summary is needed but the prompt and tools leave no room for one and the recent tail. */
@@ -254,8 +249,8 @@ type CompactionRetry = {
 
 /**
  * Where automatic compaction tries again after an attempt that left `tokens` in
- * context: `growth` further, but no further than Pi's reply budget allows, since it
- * sizes replies to what is left of the window after its safety margin.
+ * context: `growth` further, but no further than the reply budget allows, since replies
+ * are sized to what is left of the window after the margin in `reply-budget.ts`.
  */
 const compactionRetryAt = (
   tokens: number,

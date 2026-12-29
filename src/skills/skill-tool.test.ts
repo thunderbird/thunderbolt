@@ -76,6 +76,14 @@ describe('createSkillTool', () => {
     )
   })
 
+  it('points a model trying to create a skill to the skill management tools', async () => {
+    const skillTool = createSkillTool(selectEnabledSkillDefinitions(storedSkills))
+
+    await expect(skillTool.execute!({ name: 'haiku-mode' }, toolCallOptions)).rejects.toThrow(
+      'to create, edit or delete one, use the skill management tools',
+    )
+  })
+
   it('does not resolve a disabled skill', async () => {
     const skillTool = createSkillTool(selectEnabledSkillDefinitions(storedSkills))
 

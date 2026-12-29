@@ -46,6 +46,13 @@ export const deriveEvalModelMatrix = (
 
 export const evalModels = deriveEvalModelMatrix(defaultModels, evalModelSlugs)
 
+/**
+ * An opt-in model served on this machine, such as a small Ollama model, for evals that need a weaker model than any
+ * shipped one. It is never in the default matrix: an eval offers it only when named, and `configureEvalModels`
+ * creates its row from `EVAL_LOCAL_MODEL`.
+ */
+export const localEvalModel: EvalModel = { id: '019c0000-0000-7000-8000-00000000c001', name: 'local', engineName: 'pi' }
+
 /** Default criteria applied to all Chat mode scenarios */
 const chatCriteria: EvalCriteria = {
   mustProduceOutput: true,
@@ -446,7 +453,7 @@ export const getScenarios = (modelNames?: string[], modeNames?: string[], engine
 
 /** Get the model ID for a given model name */
 export const getModelId = (modelName: string): string => {
-  const model = evalModels.find((candidate) => candidate.name === modelName)
+  const model = [...evalModels, localEvalModel].find((candidate) => candidate.name === modelName)
   if (!model) {
     throw new Error(`Unknown model: ${modelName}`)
   }

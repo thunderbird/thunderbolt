@@ -488,3 +488,54 @@ describe('Thunderbolt section', () => {
     expect(prompt).toContain('provided\n\n# Context\n')
   })
 })
+
+describe('compactStablePrompt', () => {
+  const skills = [
+    { name: 'weather', description: 'Show a forecast. Use it for any weather question.', instruction: 'Steps' },
+    { name: 'long', description: `Use this skill ${'for many things '.repeat(20)}`, instruction: 'Steps' },
+  ]
+  const params: PromptParams = {
+    ...baseParams,
+    availableToolNames: ['search', 'fetch_content', 'save_memory', 'read_memory'],
+    skills,
+    mcpServersSummary: '- notion: notion_search',
+    projectSection: '# Project\nShip the launch.',
+  }
+
+  test('is a small fraction of the full stable prompt', () => {
+    const { stablePrompt, compactStablePrompt } = createPromptParts(params)
+    expect(compactStablePrompt.length).toBeLessThan(stablePrompt.length / 2)
+  })
+
+  test("keeps the citation rule, the user's context, the project and the tools", () => {
+    const { compactStablePrompt } = createPromptParts(params)
+    expect(compactStablePrompt).toStartWith("You are Thunderbolt's assistant, using the **Test Model** model.")
+    expect(compactStablePrompt).toContain('labelled [Source N] with [N]')
+    expect(compactStablePrompt).toContain('User name: Alice')
+    expect(compactStablePrompt).toContain('# Project\nShip the launch.')
+    expect(compactStablePrompt).toContain('Use `search` (then `fetch_content`')
+    expect(compactStablePrompt).toContain('call read_memory, then save_memory')
+    expect(compactStablePrompt).toContain('- notion: notion_search')
+    expect(compactStablePrompt).toContain('Reply in the language of the conversation, or English')
+    expect(compactStablePrompt).not.toContain('## Link Previews')
+  })
+
+  test('lists each skill by its first sentence, shortened to fit', () => {
+    const { compactStablePrompt } = createPromptParts(params)
+    expect(compactStablePrompt).toContain('- weather: Show a forecast.\n')
+    const longLine = compactStablePrompt.split('\n').find((line) => line.startsWith('- long: '))
+    expect(longLine).toEndWith('…')
+    expect(longLine!.length).toBeLessThanOrEqual('- long: '.length + 90)
+  })
+
+  test('says when web search and memory are unavailable', () => {
+    const { compactStablePrompt } = createPromptParts(baseParams)
+    expect(compactStablePrompt).toContain('Web search is unavailable.')
+    expect(compactStablePrompt).toContain('Saved memory is unavailable')
+  })
+
+  test('lists no skills for a model that cannot load them', () => {
+    const { compactStablePrompt } = createPromptParts({ ...params, supportsTools: false })
+    expect(compactStablePrompt).not.toContain('## Skills')
+  })
+})

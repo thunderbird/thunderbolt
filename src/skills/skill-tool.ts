@@ -60,14 +60,17 @@ export const createSkillTool = (
 ): Tool<{ name: string }, string> =>
   tool({
     description:
-      'Load full instructions for an enabled skill. Use the exact skill name from the system prompt skill list.',
+      'Load full instructions for an enabled skill. Use the exact skill name from the system prompt skill list. This only loads existing skills; creating, editing or deleting one takes the skill management tools.',
     inputSchema: z.object({
       name: z.string().describe('Skill name or slash-prefixed slug from the system prompt skill list'),
     }),
     execute: async ({ name }) => {
       const skill = resolveSkill(skills, name)
       if (!skill) {
-        throw new Error(`Skill "${name}" was not found or is disabled.`)
+        // Small models reach for this tool to create a skill, so the error names the right tools.
+        throw new Error(
+          `Skill "${name}" was not found or is disabled. This tool only loads existing skills; to create, edit or delete one, use the skill management tools.`,
+        )
       }
       // The row's own text decides, so the notification stays synchronous: an Office row's stub is never empty.
       if (skill.instruction.trim()) {

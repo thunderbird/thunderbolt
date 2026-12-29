@@ -13,6 +13,7 @@
  */
 
 import type { ThunderboltUIMessage } from '@/types'
+import { loadedToolNamesFromSearch, toolSearchToolName } from '@shared/tool-search-result'
 import { getToolName, isToolUIPart, tool, type Tool } from 'ai'
 import { z } from 'zod'
 
@@ -89,29 +90,35 @@ export const loadedToolNamesFromCalls = (
   ).loaded
 
 /**
- * Connection tools the chat history has loaded or used.
+ * Deferred tools the chat history has loaded or used.
  *
- * A tool counts when a finished `load_tools` call named it, or when a call to
- * it finished. The second rule keeps tools working in chats that used them
- * before `load_tools` existed. Names are re-resolved against the current
- * connections, so a tool from a connection removed since then drops out.
+ * A tool counts when a finished `load_tools` call named it, a finished
+ * `search_tools` call loaded it, or a call to it finished. The last rule keeps
+ * tools working in chats that used them before they were deferred. Names are
+ * re-resolved against the current deferred set, so a tool from a connection
+ * removed since then drops out.
  *
  * @param messages - the chat's UI messages
- * @param connectionToolNames - every registered connection tool name
+ * @param deferredToolNames - every registered tool that starts inactive: connection tools, plus every non-core tool
+ *   when the model searches for tools
  */
 export const loadedToolNamesFromHistory = (
   messages: readonly ThunderboltUIMessage[],
-  connectionToolNames: ReadonlySet<string>,
+  deferredToolNames: ReadonlySet<string>,
 ): string[] => {
-  const calls = messages.flatMap((message) =>
+  const finished = messages.flatMap((message) =>
     message.parts.flatMap((part) =>
       isToolUIPart(part) && part.state === 'output-available'
-        ? [{ toolName: getToolName(part), input: part.input }]
+        ? [{ toolName: getToolName(part), input: part.input, output: part.output }]
         : [],
     ),
   )
-  const used = calls.map((call) => call.toolName).filter((name) => connectionToolNames.has(name))
-  return [...new Set([...loadedToolNamesFromCalls(calls, connectionToolNames), ...used])]
+  const used = finished.map((call) => call.toolName).filter((name) => deferredToolNames.has(name))
+  const searched = finished
+    .filter((call) => call.toolName === toolSearchToolName)
+    .flatMap((call) => loadedToolNamesFromSearch((call.output as { details?: unknown } | null | undefined)?.details))
+    .filter((name) => deferredToolNames.has(name))
+  return [...new Set([...loadedToolNamesFromCalls(finished, deferredToolNames), ...searched, ...used])]
 }
 
 /**

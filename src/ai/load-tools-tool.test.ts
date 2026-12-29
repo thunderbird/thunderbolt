@@ -33,6 +33,22 @@ const loadMessage = (names: unknown, state = 'output-available'): ThunderboltUIM
     parts: [{ type: 'tool-load_tools', toolCallId: 'call', state, input: { names } }],
   }) as ThunderboltUIMessage
 
+/** An assistant message holding one `search_tools` part whose stored Pi result loaded `loaded`. */
+const searchMessage = (loaded: unknown, state = 'output-available'): ThunderboltUIMessage =>
+  ({
+    id: `a-search-${JSON.stringify(loaded)}-${state}`,
+    role: 'assistant',
+    parts: [
+      {
+        type: 'tool-search_tools',
+        toolCallId: 'call',
+        state,
+        input: { query: 'anything' },
+        output: { content: [{ type: 'text', text: 'Loaded these tools.' }], details: { loaded } },
+      },
+    ],
+  }) as ThunderboltUIMessage
+
 describe('resolveToolNames', () => {
   it('splits known and unknown names and drops duplicates', () => {
     expect(resolveToolNames(['notion_search', 'nope', 'notion_search', 'nope'], connectionToolNames)).toEqual({
@@ -83,6 +99,18 @@ describe('loadedToolNamesFromHistory', () => {
     ]
 
     expect(loadedToolNamesFromHistory(messages, connectionToolNames)).toEqual([])
+  })
+
+  it('counts tools a finished search_tools call loaded, if they are still deferred', () => {
+    const deferred = new Set(['bash', 'render_html', ...connectionToolNames])
+    const messages = [
+      searchMessage(['bash', 'gone_tool']),
+      searchMessage(['render_html'], 'output-error'),
+      searchMessage('bash'),
+      searchMessage(['notion_search']),
+    ]
+
+    expect(loadedToolNamesFromHistory(messages, deferred)).toEqual(['bash', 'notion_search'])
   })
 
   it('drops tools whose connection is gone', () => {

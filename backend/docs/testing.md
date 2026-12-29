@@ -177,7 +177,9 @@ Avoid bare `bun test` at the repo root. It can pick up suites with their own set
 
 ### In CI
 
-On pull requests, [`backend-tests`](../../.github/workflows/ci.yml) runs the suite once and repeats the changed test files five times. On `main`, five runners each run the full suite in a random order. Release version bumps skip CI. The test step has a ten-minute limit, so it ends before Bun's one-hour default for this job. Setting `--timeout 0` can hang async tests.
+On pull requests, [`backend-tests`](../../.github/workflows/ci.yml) runs the suite once and repeats the changed test files five times. On `main`, five runners each run the full suite in a random order. Release version bumps skip CI.
+
+Bun defaults to five seconds per test. CI passes `--timeout 3600000` so the ten-minute limit on each step takes effect first. Setting `--timeout 0` can hang async tests.
 
 The `backend-checks` job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` separately. Bun can delay or drop WebSocket events when the client and server share a busy process. Keep new WebSocket E2E tests in those files. CI allows up to five attempts and fails if all five fail.
 

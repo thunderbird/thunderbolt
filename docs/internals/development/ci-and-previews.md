@@ -81,7 +81,7 @@ license-check).
 
 ## Test jobs repeat runs to catch flakes
 
-| Suite        | CI command                                           | Default timeout per test |
+| Suite        | CI command                                           | CI timeout for each test |
 | ------------ | ---------------------------------------------------- | ------------------------ |
 | Frontend     | `bun run test:ci`                                    | 1 hour                   |
 | Docker       | `bun run test:docker`                                | 1 hour                   |

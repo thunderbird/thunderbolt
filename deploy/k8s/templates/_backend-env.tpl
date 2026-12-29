@@ -36,7 +36,7 @@ Usage:
 #
 # NOTE: the decoded postgres password must be URL-safe. URL-reserved
 # chars (`@:/?#`) silently break this DATABASE_URL (and the equivalent
-# URIs in templates/powersync.yaml).
+# URIs in templates/_powersync-env.tpl).
 - name: THUNDERBOLT_POSTGRES_PASSWORD
   valueFrom:
     secretKeyRef:

@@ -36,29 +36,7 @@ spec:
           ports:
             - containerPort: 8080
           env:
-            - name: POWERSYNC_CONFIG_PATH
-              value: /config/config.yaml
-            - name: PS_JWT_SECRET_B64
-              valueFrom:
-                secretKeyRef:
-                  name: thunderbolt-secrets
-                  key: powersync-jwt-secret-b64
-            - name: POWERSYNC_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: thunderbolt-secrets
-                  key: powersync-db-password
-            # Bare `POSTGRES_PASSWORD` would be auto-consumed by libpq tools
-            # (psql, pg_dump) running in this pod, so we namespace it.
-            - name: THUNDERBOLT_POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: thunderbolt-secrets
-                  key: postgres-password
-            - name: PS_PG_URI
-              value: "postgresql://powersync_role:$(POWERSYNC_DB_PASSWORD)@postgres:5432/{{ .Values.postgres.credentials.database }}"
-            - name: PS_STORAGE_URI
-              value: "postgresql://{{ .Values.postgres.credentials.user }}:$(THUNDERBOLT_POSTGRES_PASSWORD)@postgres:5432/powersync_storage"
+            {{- include "thunderbolt.powersyncEnv" . | nindent 12 }}
           volumeMounts:
             - name: config
               mountPath: /config
@@ -72,3 +50,42 @@ spec:
         - name: config
           configMap:
             name: powersync-config
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: powersync-compact
+  labels:
+    {{- include "thunderbolt.labels" . | nindent 4 }}
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      # A hung run must fail instead of holding the Forbid slot and skipping every later night.
+      activeDeadlineSeconds: 10800
+      backoffLimit: 2
+      template:
+        metadata:
+          # Not `app: powersync`: the powersync Service would route sync traffic here.
+          labels:
+            app: powersync-compact
+          {{- include "thunderbolt.podAnnotations" (dict "component" .Values.powersync "root" .) | nindent 10 }}
+        spec:
+          restartPolicy: OnFailure
+          {{- include "thunderbolt.imagePullSecrets" . | nindent 10 }}
+          {{- include "thunderbolt.nodeSelector" . | nindent 10 }}
+          containers:
+            - name: compact
+              image: "{{ .Values.powersync.image.repository }}:{{ .Values.powersync.image.tag }}"
+              args: ["compact"]
+              env:
+                {{- include "thunderbolt.powersyncEnv" . | nindent 16 }}
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+              {{- include "thunderbolt.resources" .Values.powersync.resources | nindent 14 }}
+          volumes:
+            - name: config
+              configMap:
+                name: powersync-config

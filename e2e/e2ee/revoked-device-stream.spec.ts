@@ -111,9 +111,13 @@ test.describe('revoked device sync stream', () => {
     try {
       await expect.poll(() => hasCompletedCheckpoint(revokedStream), { timeout: 60_000 }).toBe(true)
       await expect.poll(() => hasCompletedCheckpoint(ownerStream), { timeout: 60_000 }).toBe(true)
-      // Non-vacuity: before revocation the stream carries both account buckets.
+      // Non-vacuity: before revocation the stream carries every account bucket.
       const buckets = accountBuckets(revokedStream)
-      expect(buckets).toEqual([expect.stringContaining('#user_data|'), expect.stringContaining('#user_essentials|')])
+      expect(buckets).toEqual([
+        expect.stringContaining('#user_data|'),
+        expect.stringContaining('#user_essentials|'),
+        expect.stringContaining('#user_messages|'),
+      ])
 
       await revokeTrustedDevice(page, device.label)
       await waitForConsumedChallenge(userId, 'revoke')
@@ -122,7 +126,7 @@ test.describe('revoked device sync stream', () => {
       await expect.poll(() => removedBuckets(revokedStream), { timeout: 30_000 }).toEqual(buckets)
       await expect.poll(() => ownRowIsRevoked(revokedStream, device.deviceId), { timeout: 30_000 }).toBe(true)
 
-      // A later write to each account bucket reaches the owner's stream but not the revoked one.
+      // A later write to an account bucket reaches the owner's stream but not the revoked one.
       const threadId = crypto.randomUUID()
       const taskId = crypto.randomUUID()
       await sql`INSERT INTO powersync.chat_threads (id, user_id, title) VALUES (${threadId}, ${userId}, 'after revocation')`

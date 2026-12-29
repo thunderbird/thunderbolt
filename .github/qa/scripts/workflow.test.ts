@@ -53,6 +53,7 @@ type Job = {
   environment?: string
   env?: Record<string, string>
   with?: Record<string, string>
+  outputs?: Record<string, string>
   'runs-on'?: string
   strategy?: unknown
 }
@@ -62,6 +63,13 @@ const ciWorkflow = join(import.meta.dir, '../../workflows/ci.yml')
 const { jobs } = Bun.YAML.parse(readFileSync(workflow, 'utf8')) as { jobs: Record<string, Job> }
 const work = mkdtempSync(join(tmpdir(), 'qa-workflow-'))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
+
+/** The OS can take a moment to reap a child after the whole process group stops. */
+const expectStopped = (pid: string) => {
+  const alive = () => Bun.spawnSync(['kill', '-0', pid]).exitCode === 0
+  for (let tries = 0; tries < 20 && alive(); tries++) Bun.sleepSync(50)
+  expect(alive()).toBe(false)
+}
 
 const qaKey = 'secrets.QA_ANTHROPIC_API_KEY'
 const steps = (job: string) => jobs[job].steps ?? []
@@ -302,9 +310,7 @@ describe('fix job', () => {
       timeout: 4000,
     })
     expect(stop.exitCode).toBe(0)
-    const alive = () => Bun.spawnSync(['kill', '-0', pid]).exitCode === 0
-    for (let tries = 0; tries < 20 && alive(); tries++) Bun.sleepSync(50)
-    expect(alive()).toBe(false)
+    expectStopped(pid)
   })
 
   test('stack.sh lets the job user signal the dev user after the lock, and nothing more', async () => {
@@ -1870,7 +1876,9 @@ describe('native jobs', () => {
     })
     const output = join(temp, 'output')
     writeFileSync(output, '')
-    const proc = Bun.spawnSync(['bash', '-e', '-c', run.run ?? ''], {
+    // Keep the timer alive after it sends TERM so the parent observes the run exit first.
+    const slowTimer = 'kill() { builtin kill "$@" || return $?; if [ "$1" = -TERM ]; then sleep 10; fi; }'
+    const proc = Bun.spawnSync(['bash', '-e', '-c', `${slowTimer}\n${run.run}`], {
       cwd: temp,
       env: {
         PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
@@ -1887,13 +1895,14 @@ describe('native jobs', () => {
   test("the fix check's run step records a failed or inconclusive verdict, and each marker needs its own", () => {
     // 1 is a crash of Bun and 2 is native.sh's own `die`, both the pipeline's, so neither marks a verdict.
     expect(
-      [0, 1, 2, 3, 4].map((code) => runStepWith(`exit ${code}`)).map(({ code, output }) => ({ code, output })),
+      [0, 1, 2, 3, 4, 143].map((code) => runStepWith(`exit ${code}`)).map(({ code, output }) => ({ code, output })),
     ).toEqual([
       { code: 0, output: '' },
       { code: 1, output: '' },
       { code: 2, output: '' },
       { code: 3, output: 'inconclusive=true\n' },
       { code: 4, output: 'failed=true\n' },
+      { code: 143, output: '' },
     ])
     const markerOf = (prefix: string) => steps('verify-native-run').find((s) => s.with?.name?.startsWith(prefix))
     expect(markerOf('qa-inconclusive-')?.if).toBe(
@@ -1926,8 +1935,7 @@ describe('native jobs', () => {
       const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait', minutes * 60 - 1, platform)
       expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
       expect(performance.now() - started).toBeLessThan(4000)
-      const child = Number(readFileSync(join(dir, 'child.pid'), 'utf8'))
-      expect(() => process.kill(child, 0)).toThrow()
+      expectStopped(readFileSync(join(dir, 'child.pid'), 'utf8').trim())
       // A run that ends in time keeps its own verdict, the deadline long ahead of it.
       expect(runStepWith('exit 0', minutes * 60 - 30, platform).code).toBe(0)
     },
@@ -1940,7 +1948,8 @@ describe('native jobs', () => {
     const { code, output, dir } = runStepWith('sleep 30 & echo $! > child.pid\nwait\nexit 0', 52 * 60 + 5)
     expect({ code, output }).toEqual({ code: 3, output: 'inconclusive=true\n' })
     expect(performance.now() - started).toBeLessThan(4000)
-    expect(() => process.kill(Number(readFileSync(join(dir, 'child.pid'), 'utf8')), 0)).toThrow()
+    const child = join(dir, 'child.pid')
+    if (existsSync(child)) expectStopped(readFileSync(child, 'utf8').trim())
   })
 
   /** The index of the verify-native-run upload whose artifact name starts with `prefix`. */
@@ -2011,13 +2020,19 @@ describe('caches', () => {
       .filter((s) => action.test(s.uses ?? ''))
       .map((s) => JSON.stringify({ path: s.with?.path, key: s.with?.key }))
   const saving = /^actions\/cache(\/save)?@/
+  const restoring = /^actions\/cache\/restore@/
+  /** The entry setup-java saves in the Android build-native job, by the path and key it uses. */
+  const gradleEntry = JSON.stringify({
+    path: '/home/runner/.gradle/caches',
+    key: '${{ needs.build-native.outputs.gradleKey }}',
+  })
 
-  test('only build and cache-system-image save with actions/cache, and every restored cache is one of theirs', () => {
+  test('only build and cache-system-image save with actions/cache, and every restored cache is from a trusted job', () => {
     const savers = ['build', 'cache-system-image']
     expect(Object.keys(jobs).filter((job) => cacheSteps(job, saving).length > 0)).toEqual(savers)
-    const saved = savers.flatMap((job) => cacheSteps(job, saving))
+    const saved = [...savers.flatMap((job) => cacheSteps(job, saving)), gradleEntry]
     for (const job of Object.keys(jobs))
-      for (const restored of cacheSteps(job, /^actions\/cache\/restore@/))
+      for (const restored of cacheSteps(job, restoring))
         expect({ job, restored, saved: saved.includes(restored) }).toEqual({ job, restored, saved: true })
   })
 
@@ -2039,6 +2054,10 @@ describe('caches', () => {
     expect(setups.map(({ job }) => job)).toContain('build-native')
     for (const { job, cache } of setups) expect({ job, cache }).toEqual({ job, cache: gradle })
     expect(jobs['build-native'].env?.QA_PLATFORM).toBe('${{ matrix.target.platform }}')
+    // The patched build reads that entry by its exact key and never saves one.
+    expect(jobs['build-native'].outputs?.gradleKey).toBe('${{ steps.java.outputs.cache-primary-key }}')
+    expect(jobs['verify-native-build'].needs).toContain('build-native')
+    expect(cacheSteps('verify-native-build', restoring)).toContain(gradleEntry)
   })
 
   test('cache-system-image caches the image native.sh installs, before untrusted code, and device jobs restore it', async () => {

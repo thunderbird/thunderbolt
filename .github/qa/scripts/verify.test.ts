@@ -1615,10 +1615,10 @@ describe('replay of native flows', () => {
     const signIn = await readSignIn()
     const enterEmail = signIn.findIndex(
       (command) =>
-        z.object({ retry: z.unknown() }).safeParse(command).success && JSON.stringify(command).includes('"Email"'),
+        z.object({ retry: z.unknown() }).safeParse(command).success && JSON.stringify(command).includes('"Email.*"'),
     )
-    // Calibration must reach the same email screen through the real setup chooser before focusing the field.
-    expect(calibration.slice(0, -2)).toEqual(signIn.slice(0, enterEmail))
+    // Calibration follows sign-in up to the point where it refocuses Email.
+    expect(calibration.slice(0, -4)).toEqual(signIn.slice(0, enterEmail))
   })
 
   test("the driver guide's sign-in block is the harness's, and its landing waits fit each build", async () => {

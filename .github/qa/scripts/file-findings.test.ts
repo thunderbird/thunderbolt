@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { computeScorecard, fileFindings, type Filed, shouldBrake } from './file-findings'
+import { addComment, computeScorecard, fileFindings, type Filed, shouldBrake } from './file-findings'
 import { sanitize } from './sanitize'
 import { fingerprint, type RawFinding } from './findings'
 import { type CreateMessage, groupFindings, type Verified } from './verify'
@@ -40,6 +40,7 @@ type Handlers = {
 
 type Input = { title: string; stateId: string; labelIds: string[]; description: string; priority: number }
 type Vars = {
+  id?: string
   needle?: string
   body?: string
   headers?: Record<string, string>
@@ -525,6 +526,52 @@ describe('Linear failures', () => {
   const twoVisual = () =>
     writeVerified([visualVerified(), visualVerified({ element: 'button "Back"', screenshot: 'mcp/page-2.png' })])
   const graphqlError = (message: string, status = 400) => Response.json({ errors: [{ message }] }, { status })
+
+  test.each([true, false])(
+    'checks whether Linear saved the comment before retrying a 503 (saved = %p)',
+    async (saved) => {
+      let writes = 0
+      const api = fakeLinear({
+        fail: (op) => {
+          if (op === 'Comment' && ++writes === 1) return new Response(null, { status: 503 })
+          if (op === 'FindComment') {
+            const nodes = saved ? [{ id: api.ops[0].variables.id }] : []
+            return Response.json({ data: { comments: { nodes } } })
+          }
+        },
+      })
+      await addComment({ fetchFn: api.fetchFn, key: 'k' }, 'issue', 'body', [0])
+      expect(api.ops.map((o) => o.op)).toEqual(
+        saved ? ['Comment', 'FindComment'] : ['Comment', 'FindComment', 'Comment'],
+      )
+      const id = api.ops[0].variables.id
+      expect(id).toBeString()
+      expect(api.ops.every((o) => o.variables.id === id)).toBe(true)
+    },
+  )
+
+  test.each([true, false])('checks the last 503 without writing again (saved = %p)', async (saved) => {
+    const api = fakeLinear({
+      fail: (op) => {
+        if (op === 'Comment') return new Response(null, { status: 503 })
+        const nodes = saved ? [{ id: api.ops[0].variables.id }] : []
+        return Response.json({ data: { comments: { nodes } } })
+      },
+    })
+    const result = addComment({ fetchFn: api.fetchFn, key: 'k' }, 'issue', 'body', [])
+    if (saved) await result
+    else await expect(result).rejects.toThrow('HTTP 503')
+    expect(api.ops.map((o) => o.op)).toEqual(['Comment', 'FindComment'])
+  })
+
+  test('comment retries stop when Linear stays unavailable and skip other errors', async () => {
+    const down = fakeLinear({ fail: () => new Response(null, { status: 503 }) })
+    await expect(addComment({ fetchFn: down.fetchFn, key: 'k' }, 'issue', 'body', [0, 0])).rejects.toThrow('HTTP 503')
+    expect(down.ops.map((o) => o.op)).toEqual(['Comment', 'FindComment', 'FindComment'])
+    const denied = fakeLinear({ fail: () => new Response(null, { status: 403 }) })
+    await expect(addComment({ fetchFn: denied.fetchFn, key: 'k' }, 'issue', 'body', [0])).rejects.toThrow('HTTP 403')
+    expect(denied.ops).toHaveLength(1)
+  })
 
   test('a rejected upload files the ticket without it, logs why, and moves on to the next ticket', async () => {
     await twoVisual()

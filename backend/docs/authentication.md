@@ -136,7 +136,9 @@ app  → start_oauth_server (Rust) binds a loopback port
          → backend POSTs Better Auth /sign-in/sso, forwards its Set-Cookie headers,
            sets a nonce cookie, 302s the browser to the IdP
      → IdP authenticates, Better Auth 302s to /v1/api/auth/sso/desktop-callback?loopback_port=N
-         → backend reads the session cookie (already a signed bearer) and 302s to
+         → `isolateDesktopSsoSessionCookie` moves the minted session out of `better-auth.session_token`
+           into a short-lived `thunderbolt_desktop_sso_session` cookie scoped to `/desktop-callback`
+         → `/desktop-callback` reads and clears that handoff cookie and 302s to
            http://127.0.0.1:N/?token=…
      → Rust server emits `oauth-callback`; the app stores the token
 ```
@@ -144,7 +146,8 @@ app  → start_oauth_server (Rust) binds a loopback port
 Tauri cannot use the web chain: WKWebView drops cookies across the cross-origin redirects. Desktop follows RFC 8252 (system browser plus loopback listener), bridged by two endpoints in [`sso-desktop-callback.ts`](../src/auth/sso-desktop-callback.ts). Client half: [`sso-loopback.ts`](../../src/lib/sso-loopback.ts), reached from [`use-sso-sign-in-state.ts`](../../src/components/sso-sign-in/use-sso-sign-in-state.ts), which branches on `isTauri()`. A desktop build from before SSO connections sends no `provider_id` and gets the env provider.
 
 - **Port allowlist, hard-coded on both sides.** `allowedLoopbackPorts = {17421, 17422, 17423}` in `sso-desktop-callback.ts` must match `OAUTH_PORTS` in [`src-tauri/src/commands.rs`](../../src-tauri/src/commands.rs), and those ports are the redirect URIs registered in the Google and Microsoft OAuth consoles. A port off the list returns a 400 HTML error page, not a redirect.
-- **The nonce cookie is a CSRF control, checked for presence only.** `thunderbolt_desktop_sso_nonce` is `HttpOnly; SameSite=Lax; Path=/v1/api/auth/sso; Max-Age=600` (plus `Secure` when initiate arrived over HTTPS), set only by `desktop-initiate`, cleared by `desktop-callback`. The protection is in the attributes; validating the value server-side would need a session store for no gain.
+- **The nonce cookie is HMAC-bound to the callback parameters.** `thunderbolt_desktop_sso_nonce` is `HttpOnly; SameSite=Lax; Path=/v1/api/auth/sso; Max-Age=600` (plus `Secure` when initiate arrived over HTTPS), set only by `desktop-initiate`, verified against `callback_state`, and cleared by `desktop-callback`.
+- **The desktop session never touches the browser's `better-auth.session_token` cookie.** `isolateDesktopSsoSessionCookie` (called from [`elysia-plugin.ts`](../src/auth/elysia-plugin.ts) on `/v1/api/auth/sso/*` redirects targeting `/desktop-callback`) rewrites Better Auth's `Path=/` session cookie into `(__Secure-)?thunderbolt_desktop_sso_session` (`HttpOnly; SameSite=Lax; Path=/v1/api/auth/sso/desktop-callback; Max-Age=120`) and `/desktop-callback` reads only that cookie before clearing it. Without this isolation, signing in on desktop would overwrite an active web session (or leave the desktop's session in the browser jar for a later web visit), putting both clients on one session whose write-once `deviceId` (THU-873) can only bind to one device.
 - **Both routes are a no-op under `AUTH_MODE=consumer`.** `createSsoDesktopCallbackRoutes` returns an empty router, so `desktop-initiate` 404s rather than failing later with a confusing 502.
 - **`desktop-initiate` calls Better Auth over HTTP** at `settings.betterAuthUrl` rather than through the internal API, which keeps it working behind a reverse proxy and uncoupled from Better Auth internals, at one network hop.
 - `/v1/api/auth/sso` is in `appVersionExemptPrefixes` ([`app-version.ts`](../src/middleware/app-version.ts)): browser redirects carry no `X-App-Version`, and the gate is fail-closed.

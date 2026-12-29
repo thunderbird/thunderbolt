@@ -29,6 +29,8 @@ import { createSsoConnection, ensureEnvSsoConnection, envSsoConnectionId } from 
 import { grantTestAdmin } from '@/test-utils/identity'
 import { createScimConnection } from '@/identity/scim/connections'
 import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
+import { createSsoDesktopCallbackRoutes, desktopCallbackPath } from '@/auth/sso-desktop-callback'
+import { linkSessionToDevice } from '@/dal/sessions'
 import { createScimClient, keycloakUser, type ScimClient } from '@/test-utils/scim'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { approveLinkReview } from '@/identity/link-reviews'
@@ -1378,6 +1380,316 @@ describe('OIDC Integration', () => {
       const paths = Object.values(sso({ providersLimit: 0 }).endpoints).map((endpoint) => endpoint.path)
 
       expect(paths.filter((path) => path !== '/sign-in/sso' && !path.startsWith('/sso/'))).toEqual([])
+    })
+  })
+
+  // GH #1526: desktop OIDC sign-in runs in the system browser alongside the web client.
+  // Isolating the desktop session cookie keeps web and desktop on independent sessions so
+  // each can bind its own write-once `session.deviceId` (THU-873) regardless of login order.
+  describe('desktop and web OIDC session isolation (GH #1526)', () => {
+    const backendOrigin = 'http://localhost:8000'
+    const webCallbackUrl = 'http://localhost:1420/'
+    const desktopClientState = 'd'.repeat(43)
+    let signingKey: CryptoKey
+    let publicJwk: JWK
+
+    type StoredCookie = { value: string; path: string }
+
+    /** Minimal RFC 6265 path-aware browser cookie jar for exercising web + desktop in one browser. */
+    const createBrowserJar = () => {
+      const cookies = new Map<string, StoredCookie>()
+      const keyOf = (name: string, path: string) => `${path}\0${name}`
+
+      const apply = (response: Response) => {
+        for (const raw of response.headers.getSetCookie()) {
+          const [pair, ...attrs] = raw.split(';')
+          const eq = pair.indexOf('=')
+          if (eq === -1) {
+            continue
+          }
+          const name = pair.slice(0, eq).trim()
+          const value = pair.slice(eq + 1).trim()
+          const pathAttr = attrs.find((a) => a.trim().toLowerCase().startsWith('path='))
+          const path = pathAttr ? pathAttr.split('=').slice(1).join('=').trim() : '/'
+          const maxAgeAttr = attrs.find((a) => a.trim().toLowerCase().startsWith('max-age='))
+          const maxAge = maxAgeAttr ? Number(maxAgeAttr.split('=')[1]?.trim()) : undefined
+
+          if (maxAge !== undefined && maxAge <= 0) {
+            cookies.delete(keyOf(name, path))
+          } else {
+            cookies.set(keyOf(name, path), { value, path })
+          }
+        }
+      }
+
+      const headerFor = (pathname: string) => {
+        const matched: string[] = []
+        for (const [key, entry] of cookies) {
+          const name = key.slice(entry.path.length + 1)
+          const pathMatches = entry.path === '/' || pathname === entry.path || pathname.startsWith(`${entry.path}/`)
+          if (pathMatches) {
+            matched.push(`${name}=${entry.value}`)
+          }
+        }
+        return matched.join('; ')
+      }
+
+      const get = (name: string, path = '/') => cookies.get(keyOf(name, path))?.value
+
+      return { apply, headerFor, get }
+    }
+
+    beforeAll(async () => {
+      const keyPair = await generateKeyPair('RS256', { extractable: true })
+      signingKey = keyPair.privateKey
+      publicJwk = { ...(await exportJWK(keyPair.publicKey)), alg: 'RS256' }
+    })
+
+    beforeEach(async () => {
+      getSettingsSpy = spyOn(settingsModule, 'getSettings').mockReturnValue({
+        ...baseSettings,
+        betterAuthUrl: backendOrigin,
+        oidcIssuer: oidcIssuerUrl,
+      })
+      await seedEnvConnection()
+    })
+
+    const runWithDualClientApp = async (
+      email: string,
+      subject: string,
+      fn: (ctx: {
+        app: { handle: (request: Request) => Response | Promise<Response> }
+        auth: ReturnType<typeof createBetterAuthPlugin>['auth']
+        signInWeb: (jar: ReturnType<typeof createBrowserJar>) => Promise<void>
+        signInDesktop: (jar: ReturnType<typeof createBrowserJar>) => Promise<string>
+      }) => Promise<void>,
+    ) => {
+      const discovery = discoveryDocumentFor(oidcIssuerUrl)
+      const makeIdToken = () =>
+        new SignJWT({ email, name: 'Dual Client User', email_verified: true })
+          .setProtectedHeader({ alg: 'RS256' })
+          .setIssuer(oidcIssuerUrl)
+          .setAudience(baseSettings.oidcClientId)
+          .setSubject(subject)
+          .setIssuedAt()
+          .setExpirationTime('5m')
+          .sign(signingKey)
+
+      const idpFetch = (async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (url === `${oidcIssuerUrl}/.well-known/openid-configuration`) {
+          return Response.json(discovery)
+        }
+        if (url === discovery.token_endpoint) {
+          return Response.json({
+            access_token: 'idp-access-token',
+            token_type: 'Bearer',
+            id_token: await makeIdToken(),
+          })
+        }
+        if (url === discovery.jwks_uri) {
+          return Response.json({ keys: [publicJwk] })
+        }
+        throw new Error(`Unexpected OIDC request: ${url}`)
+      }) as typeof fetch
+
+      await withOidcFetch(async () => {
+        const { plugin, auth } = createBetterAuthPlugin(db)
+        const app = new Elysia({ prefix: '/v1' }).use(plugin)
+        const internalFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = input instanceof Request ? input : new Request(input.toString(), init)
+          return app.handle(request)
+        }) as typeof fetch
+        app.use(createSsoDesktopCallbackRoutes(settingsModule.getSettings(), internalFetch))
+
+        const signInWeb = async (jar: ReturnType<typeof createBrowserJar>) => {
+          const start = await app.handle(
+            new Request(`${backendOrigin}/v1/api/auth/sign-in/sso`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(jar.headerFor('/v1/api/auth/sign-in/sso')
+                  ? { Cookie: jar.headerFor('/v1/api/auth/sign-in/sso') }
+                  : {}),
+              },
+              body: JSON.stringify({ providerId: 'sso', callbackURL: webCallbackUrl }),
+            }),
+          )
+          expect(start.ok).toBe(true)
+          jar.apply(start)
+
+          const authorizeUrl = new URL(((await start.json()) as { url: string }).url)
+          const callbackPath = '/v1/api/auth/sso/callback/sso'
+          const callback = await app.handle(
+            new Request(
+              `${backendOrigin}${callbackPath}?code=idp-code&state=${authorizeUrl.searchParams.get('state')}`,
+              {
+                headers: { Cookie: jar.headerFor(callbackPath) },
+              },
+            ),
+          )
+          expect(callback.status).toBe(302)
+          expect(callback.headers.get('location')).toBe(webCallbackUrl)
+          jar.apply(callback)
+        }
+
+        const signInDesktop = async (jar: ReturnType<typeof createBrowserJar>) => {
+          const initiatePath = '/v1/api/auth/sso/desktop-initiate'
+          const initiate = await app.handle(
+            new Request(
+              `${backendOrigin}${initiatePath}?loopback_port=17421&client_state=${desktopClientState}&provider_id=sso`,
+              {
+                headers: jar.headerFor(initiatePath) ? { Cookie: jar.headerFor(initiatePath) } : {},
+              },
+            ),
+          )
+          expect(initiate.status).toBe(302)
+          jar.apply(initiate)
+
+          const authorizeUrl = new URL(initiate.headers.get('location')!)
+          const oidcCallbackPath = '/v1/api/auth/sso/callback/sso'
+          const oidcCallback = await app.handle(
+            new Request(
+              `${backendOrigin}${oidcCallbackPath}?code=idp-code&state=${authorizeUrl.searchParams.get('state')}`,
+              { headers: { Cookie: jar.headerFor(oidcCallbackPath) } },
+            ),
+          )
+          expect(oidcCallback.status).toBe(302)
+          // Must never set or overwrite the browser's Path=/ session cookie.
+          expect(oidcCallback.headers.getSetCookie().some((c) => c.includes('better-auth.session_token'))).toBe(false)
+          jar.apply(oidcCallback)
+
+          const desktopCallbackUrl = new URL(oidcCallback.headers.get('location')!)
+          expect(desktopCallbackUrl.pathname).toBe(desktopCallbackPath)
+
+          const desktopCallback = await app.handle(
+            new Request(desktopCallbackUrl, {
+              headers: { Cookie: jar.headerFor(desktopCallbackUrl.pathname) },
+            }),
+          )
+          expect(desktopCallback.status).toBe(302)
+          jar.apply(desktopCallback)
+
+          const loopbackUrl = new URL(desktopCallback.headers.get('location')!)
+          expect(loopbackUrl.origin).toBe('http://127.0.0.1:17421')
+          expect(loopbackUrl.searchParams.get('client_state')).toBe(desktopClientState)
+          const token = loopbackUrl.searchParams.get('token')
+          expect(token).toBeTruthy()
+          return token!
+        }
+
+        await fn({ app, auth, signInWeb, signInDesktop })
+      }, idpFetch)
+    }
+
+    it('preserves the web session and device binding when desktop signs in through the same browser', async () => {
+      const email = `web-then-desktop-${crypto.randomUUID()}@example.com`
+      const subject = crypto.randomUUID()
+
+      await runWithDualClientApp(email, subject, async ({ app, auth, signInWeb, signInDesktop }) => {
+        const jar = createBrowserJar()
+
+        // 1. Web signs in and binds its session to Device A.
+        await signInWeb(jar)
+        const webCookieBefore = jar.get('better-auth.session_token')
+        expect(webCookieBefore).toBeTruthy()
+
+        const webSessionBefore = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSessionBefore?.session.id).toBeTruthy()
+        expect(
+          await linkSessionToDevice(db, webSessionBefore!.session.id, 'device-web', webSessionBefore!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        // 2. Desktop signs in through the same system browser.
+        const desktopBearer = await signInDesktop(jar)
+        expect(jar.get('better-auth.session_token')).toBe(webCookieBefore)
+        expect(jar.get('thunderbolt_desktop_sso_session', desktopCallbackPath)).toBeUndefined()
+
+        // 3. Desktop binds its own independent session to Device B without conflict.
+        const desktopSession = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect(desktopSession?.session.id).toBeTruthy()
+        expect(desktopSession!.session.id).not.toBe(webSessionBefore!.session.id)
+        expect(
+          await linkSessionToDevice(db, desktopSession!.session.id, 'device-desktop', desktopSession!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        // 4. Both clients remain authenticated and bound to their respective devices.
+        const webSessionAfter = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSessionAfter?.session.id).toBe(webSessionBefore!.session.id)
+        expect((webSessionAfter?.session as { deviceId?: string | null }).deviceId).toBe('device-web')
+
+        const desktopSessionAfter = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect((desktopSessionAfter?.session as { deviceId?: string | null }).deviceId).toBe('device-desktop')
+
+        // 5. Signing out of web revokes only the web session; desktop stays signed in.
+        const signOut = await app.handle(
+          new Request(`${backendOrigin}/v1/api/auth/sign-out`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'http://localhost:1420',
+              Cookie: jar.headerFor('/v1/api/auth/sign-out'),
+            },
+            body: '{}',
+          }),
+        )
+        expect(signOut.ok).toBe(true)
+        expect(
+          await auth.api.getSession({
+            headers: new Headers({ Cookie: `better-auth.session_token=${webCookieBefore}` }),
+          }),
+        ).toBeNull()
+        expect(
+          (await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }) }))?.session
+            .id,
+        ).toBe(desktopSession!.session.id)
+      })
+    })
+
+    it('leaves no browser session cookie after desktop signs in first, so web mints its own session', async () => {
+      const email = `desktop-then-web-${crypto.randomUUID()}@example.com`
+      const subject = crypto.randomUUID()
+
+      await runWithDualClientApp(email, subject, async ({ auth, signInWeb, signInDesktop }) => {
+        const jar = createBrowserJar()
+
+        // 1. Desktop signs in first and binds its session to Device B.
+        const desktopBearer = await signInDesktop(jar)
+        expect(jar.get('better-auth.session_token')).toBeUndefined()
+        expect(jar.get('thunderbolt_desktop_sso_session', desktopCallbackPath)).toBeUndefined()
+
+        const desktopSession = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect(desktopSession?.session.id).toBeTruthy()
+        expect(
+          await linkSessionToDevice(db, desktopSession!.session.id, 'device-desktop', desktopSession!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        // 2. Opening web sees no pre-existing browser session (rather than riding desktop's bound session).
+        expect(
+          await auth.api.getSession({ headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }) }),
+        ).toBeNull()
+
+        // 3. Web completes its own OIDC sign-in and binds its session to Device A.
+        await signInWeb(jar)
+        const webSession = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSession?.session.id).toBeTruthy()
+        expect(webSession!.session.id).not.toBe(desktopSession!.session.id)
+        expect(await linkSessionToDevice(db, webSession!.session.id, 'device-web', webSession!.user.id)).toEqual({
+          status: 'bound',
+        })
+      })
     })
   })
 })

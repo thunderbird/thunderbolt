@@ -14,6 +14,7 @@ import { APIError } from 'better-auth'
 import { Elysia, type AnyElysia } from 'elysia'
 import { type Auth, createAuth } from './auth'
 import { authBasePath, getSessionPath, passkeyVerifyPaths } from './paths'
+import { isolateDesktopSsoSessionCookie } from './sso-desktop-callback'
 
 /**
  * Resolve a session while translating credential rejection into an unauthenticated result, and
@@ -217,13 +218,17 @@ export const createBetterAuthPlugin = (database: typeof DbType, ipRateLimit?: An
       if (await isRevokedDeviceSessionCheck(database, request)) {
         return status(403, { code: 'DEVICE_DISCONNECTED' })
       }
-      if (!pathname.includes('/passkey/')) {
-        return auth.handler(request)
+      if (pathname.includes('/passkey/')) {
+        return exposePasskeyChallenge(
+          pathname,
+          await auth.handler(stripStaleSessionCookie(restorePasskeyChallenge(pathname, request))),
+        )
       }
-      return exposePasskeyChallenge(
-        pathname,
-        await auth.handler(stripStaleSessionCookie(restorePasskeyChallenge(pathname, request))),
-      )
+      const response = await auth.handler(request)
+      if (pathname.startsWith(`${authBasePath}/sso/`)) {
+        return isolateDesktopSsoSessionCookie(request, response, settings.betterAuthUrl)
+      }
+      return response
     },
     { parse: 'none' },
   )

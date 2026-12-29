@@ -34,6 +34,9 @@ import { and, eq } from 'drizzle-orm'
 import { createSessionCookie } from '@/test-utils/session-cookie'
 import { auditEvent, identityConnection, membershipSource, orgDomain, ssoProvider } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
+import { createSsoDesktopCallbackRoutes, desktopCallbackPath } from '@/auth/sso-desktop-callback'
+import { linkSessionToDevice } from '@/dal/sessions'
 import { createSsoConnection, ensureEnvSsoConnection, updateSsoConnection } from '@/identity/sso-connections'
 
 const realFetch = (globalThis as Record<string, unknown>).__originalFetch as typeof fetch
@@ -802,6 +805,287 @@ describe('SAML Integration', () => {
 
       expect((await metadataFor('stored-idp')).status).toBe(403)
       expect((await metadataFor('sso')).status).toBe(200)
+    })
+  })
+
+  // GH #1526: desktop SAML sign-in runs in the system browser alongside the web client.
+  // Mounting through `createBetterAuthPlugin` + `createSsoDesktopCallbackRoutes` exercises
+  // the real ACS form POST + `isolateDesktopSsoSessionCookie` rewrite end-to-end.
+  describe('desktop and web SAML session isolation (GH #1526)', () => {
+    const backendOrigin = 'http://localhost:8000'
+    const webCallbackUrl = 'http://localhost:1420/'
+    const desktopClientState = 's'.repeat(43)
+    let idpCert: string
+    let idp: ReturnType<typeof samlify.IdentityProvider>
+
+    type StoredCookie = { value: string; path: string }
+
+    /** Minimal RFC 6265 path-aware browser cookie jar for exercising web + desktop in one browser. */
+    const createBrowserJar = () => {
+      const cookies = new Map<string, StoredCookie>()
+      const keyOf = (name: string, path: string) => `${path}\0${name}`
+
+      const apply = (response: Response) => {
+        for (const raw of response.headers.getSetCookie()) {
+          const [pair, ...attrs] = raw.split(';')
+          const eq = pair.indexOf('=')
+          if (eq === -1) {
+            continue
+          }
+          const name = pair.slice(0, eq).trim()
+          const value = pair.slice(eq + 1).trim()
+          const pathAttr = attrs.find((a) => a.trim().toLowerCase().startsWith('path='))
+          const path = pathAttr ? pathAttr.split('=').slice(1).join('=').trim() : '/'
+          const maxAgeAttr = attrs.find((a) => a.trim().toLowerCase().startsWith('max-age='))
+          const maxAge = maxAgeAttr ? Number(maxAgeAttr.split('=')[1]?.trim()) : undefined
+
+          if (maxAge !== undefined && maxAge <= 0) {
+            cookies.delete(keyOf(name, path))
+          } else {
+            cookies.set(keyOf(name, path), { value, path })
+          }
+        }
+      }
+
+      const headerFor = (pathname: string) => {
+        const matched: string[] = []
+        for (const [key, entry] of cookies) {
+          const name = key.slice(entry.path.length + 1)
+          const pathMatches = entry.path === '/' || pathname === entry.path || pathname.startsWith(`${entry.path}/`)
+          if (pathMatches) {
+            matched.push(`${name}=${entry.value}`)
+          }
+        }
+        return matched.join('; ')
+      }
+
+      const get = (name: string, path = '/') => cookies.get(keyOf(name, path))?.value
+
+      return { apply, headerFor, get }
+    }
+
+    beforeAll(() => {
+      const keys = getTestCerts()
+      idpCert = keys.certSingleLine
+      idp = samlify.IdentityProvider({
+        entityID: baseSettings.samlIdpIssuer,
+        signingCert: keys.cert,
+        privateKey: keys.privateKey,
+        singleSignOnService: [
+          { Binding: samlify.Constants.namespace.binding.redirect, Location: baseSettings.samlEntryPoint },
+        ],
+      })
+    })
+
+    beforeEach(async () => {
+      const samlSettings = { ...baseSettings, betterAuthUrl: backendOrigin, samlCert: idpCert }
+      getSettingsSpy = spyOn(settingsModule, 'getSettings').mockReturnValue(samlSettings)
+      await ensureEnvSsoConnection(db, samlSettings)
+    })
+
+    const buildSignedSamlResponse = async (idpRedirect: URL, email: string) => {
+      const authnRequest = inflateRawSync(
+        Buffer.from(idpRedirect.searchParams.get('SAMLRequest') ?? '', 'base64'),
+      ).toString()
+      const requestId = authnRequest.match(/ ID="([^"]+)"/)?.[1] ?? ''
+      const acsUrl = authnRequest.match(/AssertionConsumerServiceURL="([^"]+)"/)?.[1] ?? ''
+      const sp = samlify.ServiceProvider({
+        entityID: baseSettings.samlEntityId,
+        wantAssertionsSigned: false,
+        assertionConsumerService: [{ Binding: samlify.Constants.namespace.binding.post, Location: acsUrl }],
+      })
+      const { context: samlResponse } = await idp.createLoginResponse(
+        sp,
+        { extract: { request: { id: requestId } } },
+        'post',
+        { email },
+      )
+      return { acsUrl, relayState: idpRedirect.searchParams.get('RelayState') ?? '', samlResponse }
+    }
+
+    const createDualClientHarness = () => {
+      const { plugin, auth } = createBetterAuthPlugin(db)
+      const app = new Elysia({ prefix: '/v1' }).use(plugin)
+      const internalFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input.toString(), init)
+        return app.handle(request)
+      }) as typeof fetch
+      app.use(createSsoDesktopCallbackRoutes(settingsModule.getSettings(), internalFetch))
+
+      const postAcs = (
+        jar: ReturnType<typeof createBrowserJar>,
+        { acsUrl, relayState, samlResponse }: { acsUrl: string; relayState: string; samlResponse: string },
+      ) => {
+        const acsPath = new URL(acsUrl).pathname
+        const headers = new Headers({ 'Content-Type': 'application/x-www-form-urlencoded' })
+        const cookie = jar.headerFor(acsPath)
+        if (cookie) {
+          headers.set('Cookie', cookie)
+        }
+        const form = new URLSearchParams({ SAMLResponse: samlResponse, RelayState: relayState })
+        return app.handle(new Request(acsUrl, { method: 'POST', headers, body: form }))
+      }
+
+      const signInWeb = async (jar: ReturnType<typeof createBrowserJar>, email: string) => {
+        const startPath = '/v1/api/auth/sign-in/sso'
+        const start = await app.handle(
+          new Request(`${backendOrigin}${startPath}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(jar.headerFor(startPath) ? { Cookie: jar.headerFor(startPath) } : {}),
+            },
+            body: JSON.stringify({ providerId: 'sso', callbackURL: webCallbackUrl }),
+          }),
+        )
+        expect(start.ok).toBe(true)
+        jar.apply(start)
+
+        const idpRedirect = new URL(((await start.json()) as { url: string }).url)
+        const acs = await postAcs(jar, await buildSignedSamlResponse(idpRedirect, email))
+        expect(acs.status).toBe(302)
+        expect(acs.headers.get('location')).toBe(webCallbackUrl)
+        jar.apply(acs)
+      }
+
+      const signInDesktop = async (jar: ReturnType<typeof createBrowserJar>, email: string) => {
+        const initiatePath = '/v1/api/auth/sso/desktop-initiate'
+        const initiate = await app.handle(
+          new Request(
+            `${backendOrigin}${initiatePath}?loopback_port=17421&client_state=${desktopClientState}&provider_id=sso`,
+            { headers: jar.headerFor(initiatePath) ? { Cookie: jar.headerFor(initiatePath) } : {} },
+          ),
+        )
+        expect(initiate.status).toBe(302)
+        jar.apply(initiate)
+
+        const idpRedirect = new URL(initiate.headers.get('location')!)
+        const acs = await postAcs(jar, await buildSignedSamlResponse(idpRedirect, email))
+        expect(acs.status).toBe(302)
+        // Must never set or overwrite the browser's Path=/ session cookie.
+        expect(acs.headers.getSetCookie().some((c) => c.includes('better-auth.session_token'))).toBe(false)
+        jar.apply(acs)
+
+        const desktopCallbackUrl = new URL(acs.headers.get('location')!)
+        expect(desktopCallbackUrl.pathname).toBe(desktopCallbackPath)
+
+        const desktopCallback = await app.handle(
+          new Request(desktopCallbackUrl, {
+            headers: { Cookie: jar.headerFor(desktopCallbackUrl.pathname) },
+          }),
+        )
+        expect(desktopCallback.status).toBe(302)
+        jar.apply(desktopCallback)
+
+        const loopbackUrl = new URL(desktopCallback.headers.get('location')!)
+        expect(loopbackUrl.origin).toBe('http://127.0.0.1:17421')
+        expect(loopbackUrl.searchParams.get('client_state')).toBe(desktopClientState)
+        const token = loopbackUrl.searchParams.get('token')
+        expect(token).toBeTruthy()
+        return token!
+      }
+
+      return { app, auth, signInWeb, signInDesktop }
+    }
+
+    it('preserves the web session and device binding when desktop signs in through SAML in the same browser', async () => {
+      await withRealFetch(async () => {
+        const email = `saml-web-then-desktop-${crypto.randomUUID()}@example.com`
+        const { app, auth, signInWeb, signInDesktop } = createDualClientHarness()
+        const jar = createBrowserJar()
+
+        await signInWeb(jar, email)
+        const webCookieBefore = jar.get('better-auth.session_token')
+        expect(webCookieBefore).toBeTruthy()
+
+        const webSessionBefore = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSessionBefore?.session.id).toBeTruthy()
+        expect(
+          await linkSessionToDevice(db, webSessionBefore!.session.id, 'device-web', webSessionBefore!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        const desktopBearer = await signInDesktop(jar, email)
+        expect(jar.get('better-auth.session_token')).toBe(webCookieBefore)
+        expect(jar.get('thunderbolt_desktop_sso_session', desktopCallbackPath)).toBeUndefined()
+
+        const desktopSession = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect(desktopSession?.session.id).toBeTruthy()
+        expect(desktopSession!.session.id).not.toBe(webSessionBefore!.session.id)
+        expect(
+          await linkSessionToDevice(db, desktopSession!.session.id, 'device-desktop', desktopSession!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        const webSessionAfter = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSessionAfter?.session.id).toBe(webSessionBefore!.session.id)
+        expect((webSessionAfter?.session as { deviceId?: string | null }).deviceId).toBe('device-web')
+
+        const desktopSessionAfter = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect((desktopSessionAfter?.session as { deviceId?: string | null }).deviceId).toBe('device-desktop')
+
+        const signOut = await app.handle(
+          new Request(`${backendOrigin}/v1/api/auth/sign-out`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'http://localhost:1420',
+              Cookie: jar.headerFor('/v1/api/auth/sign-out'),
+            },
+            body: '{}',
+          }),
+        )
+        expect(signOut.ok).toBe(true)
+        expect(
+          await auth.api.getSession({
+            headers: new Headers({ Cookie: `better-auth.session_token=${webCookieBefore}` }),
+          }),
+        ).toBeNull()
+        expect(
+          (await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }) }))?.session
+            .id,
+        ).toBe(desktopSession!.session.id)
+      })
+    })
+
+    it('leaves no browser session cookie after desktop SAML sign-in first, so web mints its own session', async () => {
+      await withRealFetch(async () => {
+        const email = `saml-desktop-then-web-${crypto.randomUUID()}@example.com`
+        const { auth, signInWeb, signInDesktop } = createDualClientHarness()
+        const jar = createBrowserJar()
+
+        const desktopBearer = await signInDesktop(jar, email)
+        expect(jar.get('better-auth.session_token')).toBeUndefined()
+        expect(jar.get('thunderbolt_desktop_sso_session', desktopCallbackPath)).toBeUndefined()
+
+        const desktopSession = await auth.api.getSession({
+          headers: new Headers({ Authorization: `Bearer ${desktopBearer}` }),
+        })
+        expect(desktopSession?.session.id).toBeTruthy()
+        expect(
+          await linkSessionToDevice(db, desktopSession!.session.id, 'device-desktop', desktopSession!.user.id),
+        ).toEqual({ status: 'bound' })
+
+        expect(
+          await auth.api.getSession({ headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }) }),
+        ).toBeNull()
+
+        await signInWeb(jar, email)
+        const webSession = await auth.api.getSession({
+          headers: new Headers({ Cookie: jar.headerFor('/v1/api/auth/get-session') }),
+        })
+        expect(webSession?.session.id).toBeTruthy()
+        expect(webSession!.session.id).not.toBe(desktopSession!.session.id)
+        expect(await linkSessionToDevice(db, webSession!.session.id, 'device-web', webSession!.user.id)).toEqual({
+          status: 'bound',
+        })
+      })
     })
   })
 })

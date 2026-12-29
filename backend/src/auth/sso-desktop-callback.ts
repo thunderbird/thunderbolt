@@ -8,13 +8,115 @@ import { resolveAppName } from '@shared/branding'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { Elysia, t } from 'elysia'
 import { envSsoProviderId, ssoProviderIdPattern } from '@/identity/sso-connections'
+import { authBasePath } from './paths'
 
 const sessionCookieName = 'better-auth.session_token'
 const nonceCookieName = 'thunderbolt_desktop_sso_nonce'
+const desktopSessionCookieName = 'thunderbolt_desktop_sso_session'
+const desktopSessionCookieMaxAgeSeconds = 120
+const ssoPathPrefix = `${authBasePath}/sso`
+
+/** Route path for the desktop SSO callback, used for both routing and handoff cookie scoping. */
+export const desktopCallbackPath = `${ssoPathPrefix}/desktop-callback`
 
 /** Allowed loopback ports — must match OAUTH_PORTS in src-tauri/src/commands.rs */
 const allowedLoopbackPorts = new Set([17421, 17422, 17423])
 const clientStateSchema = t.Optional(t.String({ pattern: '^[A-Za-z0-9_-]{43,128}$' }))
+
+/** Whether the incoming request arrived over HTTPS (directly or behind a TLS-terminating proxy). */
+const isSecureRequest = (request: Request): boolean =>
+  request.url.startsWith('https') || request.headers.get('x-forwarded-proto') === 'https'
+
+/** Build a Set-Cookie header value that expires a cookie immediately. */
+const clearCookieHeader = (name: string, path: string, secure: boolean): string =>
+  `${name}=; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=0${secure ? '; Secure' : ''}`
+
+/** Parse a Set-Cookie header into its cookie name, raw value, and attribute list. */
+const parseSetCookiePair = (rawCookie: string): { name: string; value: string; attrs: string[] } => {
+  const [nameValue, ...attrs] = rawCookie.split(';')
+  const eqIndex = nameValue.indexOf('=')
+  if (eqIndex === -1) {
+    return { name: '', value: '', attrs }
+  }
+  return {
+    name: nameValue.slice(0, eqIndex).trim(),
+    value: nameValue.slice(eqIndex + 1).trim(),
+    attrs,
+  }
+}
+
+/** Whether a cookie name is Better Auth's session cookie (plain or `__Secure-` prefixed). */
+const isSessionCookieName = (name: string): boolean =>
+  name === sessionCookieName || name === `__Secure-${sessionCookieName}`
+
+/**
+ * Isolate a desktop SSO sign-in's session cookie from the system browser's web session.
+ *
+ * Better Auth's OIDC callback and SAML ACS always emit `(__Secure-)?better-auth.session_token`
+ * on `Path=/`. Leaving that cookie on the browser jar overwrites an active web session (or
+ * leaves the desktop's session behind for a later web login), forcing both clients onto one
+ * session whose write-once `deviceId` (THU-873) can only bind to one of them.
+ *
+ * When a Better Auth SSO callback redirects to `/v1/api/auth/sso/desktop-callback`, this
+ * rewrites the session `Set-Cookie` into a short-lived, `HttpOnly` handoff cookie scoped to
+ * `Path=/v1/api/auth/sso/desktop-callback` so the browser's `better-auth.session_token` is
+ * never created or modified. All other `Set-Cookie` headers (such as clearing OAuth state)
+ * pass through untouched.
+ */
+export const isolateDesktopSsoSessionCookie = (
+  request: Request,
+  response: Response,
+  betterAuthUrl: string,
+): Response => {
+  if (response.status < 300 || response.status >= 400) {
+    return response
+  }
+
+  const location = response.headers.get('location')
+  if (!location) {
+    return response
+  }
+
+  const expectedCallback = new URL(`${betterAuthUrl.replace(/\/+$/, '')}${desktopCallbackPath}`)
+  const target = URL.canParse(location, expectedCallback) ? new URL(location, expectedCallback) : null
+  if (!target || target.origin !== expectedCallback.origin || target.pathname !== expectedCallback.pathname) {
+    return response
+  }
+
+  const parsedCookies = response.headers.getSetCookie().map((raw) => ({ raw, ...parseSetCookiePair(raw) }))
+  if (!parsedCookies.some((cookie) => isSessionCookieName(cookie.name))) {
+    return response
+  }
+
+  const rewrittenCookies = parsedCookies.flatMap(({ raw, name, value, attrs }) => {
+    if (!isSessionCookieName(name)) {
+      return [raw]
+    }
+    if (!value) {
+      return []
+    }
+    const hasSecureAttr = attrs.some((attr) => attr.trim().toLowerCase() === 'secure')
+    const isSecure = name.startsWith('__Secure-') || hasSecureAttr || isSecureRequest(request)
+    const handoffName = isSecure ? `__Secure-${desktopSessionCookieName}` : desktopSessionCookieName
+    const secureSuffix = isSecure ? '; Secure' : ''
+    return [
+      `${handoffName}=${value}; HttpOnly; SameSite=Lax; Path=${desktopCallbackPath}; Max-Age=${desktopSessionCookieMaxAgeSeconds}${secureSuffix}`,
+    ]
+  })
+
+  const headers = new Headers(response.headers)
+  headers.delete('set-cookie')
+  headers.delete('set-auth-token')
+  for (const cookie of rewrittenCookies) {
+    headers.append('set-cookie', cookie)
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
 
 /** Sign the browser nonce, callback destination, and app attempt with the backend secret. */
 const callbackState = (secret: string, nonce: string, port: number, clientState?: string): string =>
@@ -60,8 +162,11 @@ const errorHtml = (message: string, appName: string) =>
  *    ensuring state cookies are set in the system browser context.
  *
  * 2. `/desktop-callback` — After SSO completes, Better Auth redirects here.
- *    Reads the session cookie (already a signed bearer token) and redirects
- *    to the Tauri loopback server with the token as a query parameter.
+ *    `isolateDesktopSsoSessionCookie` moves the newly minted session token out
+ *    of `better-auth.session_token` into a short-lived, path-scoped handoff
+ *    cookie (`thunderbolt_desktop_sso_session`), leaving the browser's web
+ *    session untouched. This endpoint reads and clears that handoff cookie and
+ *    redirects to the Tauri loopback server with the signed bearer token.
  *
  * Mounted under `/api/auth/sso/` so cookies share the same path as
  * Better Auth's SSO callback endpoints.
@@ -138,11 +243,10 @@ export const createSsoDesktopCallbackRoutes = (settings: Settings, fetchFn: type
           for (const cookie of ssoResponse.headers.getSetCookie()) {
             headers.append('set-cookie', cookie)
           }
-          const isSecure = request.url.startsWith('https') || request.headers.get('x-forwarded-proto') === 'https'
-          const secureSuffix = isSecure ? '; Secure' : ''
+          const secureSuffix = isSecureRequest(request) ? '; Secure' : ''
           headers.append(
             'set-cookie',
-            `${nonceCookieName}=${nonce}; HttpOnly; SameSite=Lax; Path=/v1/api/auth/sso; Max-Age=600${secureSuffix}`,
+            `${nonceCookieName}=${nonce}; HttpOnly; SameSite=Lax; Path=${ssoPathPrefix}; Max-Age=600${secureSuffix}`,
           )
 
           return new Response(null, { status: 302, headers })
@@ -156,7 +260,7 @@ export const createSsoDesktopCallbackRoutes = (settings: Settings, fetchFn: type
         },
       )
 
-      // Step 2: After SSO completes → read session cookie → redirect to loopback with token
+      // Step 2: After SSO completes → read isolated desktop handoff cookie → redirect to loopback with token
       .get(
         '/desktop-callback',
         ({ request, query }) => {
@@ -186,21 +290,30 @@ export const createSsoDesktopCallbackRoutes = (settings: Settings, fetchFn: type
             })
           }
 
-          // Consume the browser nonce cookie before redirecting.
+          const isSecure = isSecureRequest(request)
+          const hasSecureDesktopCookie =
+            parseCookieValue(cookieHeader, `__Secure-${desktopSessionCookieName}`) !== undefined
+
+          // Consume the browser nonce and desktop session handoff cookies before redirecting.
           const redirectToApp = (values: Record<string, string>) => {
             const params = new URLSearchParams(values)
             if (query.client_state) {
               params.set('client_state', query.client_state)
             }
-            return new Response(null, {
-              status: 302,
-              headers: [
-                ['location', `http://127.0.0.1:${port}/?${params}`],
-                ['set-cookie', `${nonceCookieName}=; HttpOnly; SameSite=Lax; Path=/v1/api/auth/sso; Max-Age=0`],
-                ['cache-control', 'no-store'],
-                ['referrer-policy', 'no-referrer'],
-              ],
-            })
+            const headers = new Headers([
+              ['location', `http://127.0.0.1:${port}/?${params}`],
+              ['cache-control', 'no-store'],
+              ['referrer-policy', 'no-referrer'],
+            ])
+            headers.append('set-cookie', clearCookieHeader(nonceCookieName, ssoPathPrefix, isSecure))
+            headers.append('set-cookie', clearCookieHeader(desktopSessionCookieName, desktopCallbackPath, isSecure))
+            if (isSecure || hasSecureDesktopCookie) {
+              headers.append(
+                'set-cookie',
+                clearCookieHeader(`__Secure-${desktopSessionCookieName}`, desktopCallbackPath, true),
+              )
+            }
+            return new Response(null, { status: 302, headers })
           }
 
           // A failed login arrives here too (see errorCallbackURL in desktop-initiate): hand the code to the app.
@@ -208,10 +321,12 @@ export const createSsoDesktopCallbackRoutes = (settings: Settings, fetchFn: type
             return redirectToApp({ error: query.error })
           }
 
-          // HTTPS sessions take precedence over any stale cookie from an earlier HTTP deployment.
+          // HTTPS handoff cookies take precedence over any stale cookie from an earlier HTTP deployment.
+          // Deliberately ignores `better-auth.session_token` so an active web session in the same
+          // browser can never leak into the desktop app (GH #1526).
           const encodedToken =
-            parseCookieValue(cookieHeader, `__Secure-${sessionCookieName}`) ??
-            parseCookieValue(cookieHeader, sessionCookieName)
+            parseCookieValue(cookieHeader, `__Secure-${desktopSessionCookieName}`) ??
+            parseCookieValue(cookieHeader, desktopSessionCookieName)
           if (!encodedToken) {
             return new Response(errorPage('Session not found. Please try signing in again from the app.'), {
               status: 401,

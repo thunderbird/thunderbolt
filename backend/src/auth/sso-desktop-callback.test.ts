@@ -6,7 +6,11 @@ import { describe, expect, it } from 'bun:test'
 import { createHmac } from 'crypto'
 import { Elysia } from 'elysia'
 import type { Settings } from '@/config/settings'
-import { createSsoDesktopCallbackRoutes } from './sso-desktop-callback'
+import {
+  createSsoDesktopCallbackRoutes,
+  desktopCallbackPath,
+  isolateDesktopSsoSessionCookie,
+} from './sso-desktop-callback'
 
 const ssoSettings = {
   authMode: 'oidc',
@@ -15,8 +19,11 @@ const ssoSettings = {
 } as Settings
 const clientState = 'a'.repeat(43)
 const nonceCookieName = 'thunderbolt_desktop_sso_nonce'
-const sessionCookie = 'better-auth.session_token=rawtoken.sig%3D%3D'
-const secureSessionCookie = '__Secure-better-auth.session_token=securetoken.sig%3D%3D'
+const desktopSessionCookieName = 'thunderbolt_desktop_sso_session'
+const sessionCookie = `${desktopSessionCookieName}=rawtoken.sig%3D%3D`
+const secureSessionCookie = `__Secure-${desktopSessionCookieName}=securetoken.sig%3D%3D`
+const webSessionCookie = 'better-auth.session_token=webtoken.sig%3D%3D'
+const secureWebSessionCookie = '__Secure-better-auth.session_token=securewebtoken.sig%3D%3D'
 const createApp = (settings = ssoSettings, fetchFn?: typeof fetch) =>
   new Elysia({ prefix: '/v1' }).use(createSsoDesktopCallbackRoutes(settings, fetchFn))
 
@@ -113,7 +120,17 @@ describe('SSO desktop routes', () => {
     expect(location.searchParams.get('token')).toBe('rawtoken.sig==')
     expect(location.searchParams.get('client_state')).toBe(clientState)
     expect(location.searchParams.has('callback_state')).toBe(false)
-    expect(response.headers.get('set-cookie')).toContain('Max-Age=0')
+    const clearedCookies = response.headers.getSetCookie()
+    expect(clearedCookies.some((c) => c.startsWith(`${nonceCookieName}=;`) && c.includes('Max-Age=0'))).toBe(true)
+    expect(
+      clearedCookies.some(
+        (c) =>
+          c.startsWith(`${desktopSessionCookieName}=;`) &&
+          c.includes(`Path=${desktopCallbackPath}`) &&
+          c.includes('Max-Age=0'),
+      ),
+    ).toBe(true)
+    expect(clearedCookies.some((c) => c.includes('better-auth.session_token'))).toBe(false)
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('referrer-policy')).toBe('no-referrer')
   })
@@ -133,14 +150,36 @@ describe('SSO desktop routes', () => {
   })
 
   it.each([`${sessionCookie}; ${secureSessionCookie}`, `${secureSessionCookie}; ${sessionCookie}`])(
-    'prefers the secure session cookie regardless of header order: %s',
+    'prefers the secure desktop handoff cookie regardless of header order: %s',
     async (session) => {
       const flow = await startFlow(17421, clientState, { origin: 'https://app.example.test' })
       const response = await complete(flow, { session })
       expect(response.status).toBe(302)
       expect(new URL(response.headers.get('location')!).searchParams.get('token')).toBe('securetoken.sig==')
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((c) => c.startsWith(`__Secure-${desktopSessionCookieName}=;`) && c.includes('; Secure')),
+      ).toBe(true)
     },
   )
+
+  it.each([webSessionCookie, secureWebSessionCookie])(
+    'ignores the browser web session cookie %s when no desktop handoff cookie is present',
+    async (browserCookie) => {
+      const response = await complete(await startFlow(), { session: browserCookie })
+      expect(response.status).toBe(401)
+      expect(await response.text()).toContain('Session not found')
+    },
+  )
+
+  it('hands back only the desktop handoff token and leaves the browser web session cookie untouched', async () => {
+    const flow = await startFlow()
+    const response = await complete(flow, { session: `${webSessionCookie}; ${sessionCookie}` })
+    expect(response.status).toBe(302)
+    expect(new URL(response.headers.get('location')!).searchParams.get('token')).toBe('rawtoken.sig==')
+    expect(response.headers.getSetCookie().some((c) => c.includes('better-auth.session_token'))).toBe(false)
+  })
 
   it.each(['0', '80', '9999', '-1', 'abc'])('rejects an invalid loopback port %s', async (port) => {
     const app = createApp()
@@ -273,5 +312,122 @@ describe('SSO desktop error page', () => {
       new Request('http://localhost/v1/api/auth/sso/desktop-initiate?loopback_port=1'),
     )
     expect(await res.text()).toContain('<title>Thunderbolt</title>')
+  })
+})
+
+describe('isolateDesktopSsoSessionCookie', () => {
+  const baseUrl = 'http://localhost:8000'
+  const desktopLocation = `${baseUrl}${desktopCallbackPath}?loopback_port=17421&callback_state=${'c'.repeat(43)}`
+  const makeRequest = (url = `${baseUrl}/v1/api/auth/sso/callback/sso`, headers: HeadersInit = {}) =>
+    new Request(url, { headers })
+  const makeRedirect = (location: string, setCookies: string[], extra: Record<string, string> = {}) => {
+    const headers = new Headers({ location, ...extra })
+    for (const cookie of setCookies) {
+      headers.append('set-cookie', cookie)
+    }
+    return new Response(null, { status: 302, headers })
+  }
+
+  it('moves better-auth.session_token to the path-scoped desktop handoff cookie and preserves other cookies', () => {
+    const response = makeRedirect(
+      desktopLocation,
+      [
+        'better-auth.state=; Max-Age=0; Path=/; HttpOnly',
+        'better-auth.session_token=desktop.sig%3D%3D; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax',
+      ],
+      { 'set-auth-token': 'desktop.sig==' },
+    )
+
+    const out = isolateDesktopSsoSessionCookie(makeRequest(), response, baseUrl)
+    const cookies = out.headers.getSetCookie()
+
+    expect(out.status).toBe(302)
+    expect(out.headers.get('location')).toBe(desktopLocation)
+    expect(out.headers.get('set-auth-token')).toBeNull()
+    expect(cookies).toContain('better-auth.state=; Max-Age=0; Path=/; HttpOnly')
+    expect(cookies.some((c) => c.includes('better-auth.session_token'))).toBe(false)
+    expect(cookies).toContain(
+      `${desktopSessionCookieName}=desktop.sig%3D%3D; HttpOnly; SameSite=Lax; Path=${desktopCallbackPath}; Max-Age=120`,
+    )
+  })
+
+  it.each<{ label: string; url: string; headers: HeadersInit; cookie: string }>([
+    {
+      label: '__Secure- session cookie',
+      url: 'https://app.example.test/v1/api/auth/sso/callback/sso',
+      headers: {},
+      cookie: '__Secure-better-auth.session_token=desktop.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax; Secure',
+    },
+    {
+      label: 'Secure attribute without prefix',
+      url: 'http://localhost:8000/v1/api/auth/sso/callback/sso',
+      headers: {},
+      cookie: 'better-auth.session_token=desktop.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax; Secure',
+    },
+    {
+      label: 'x-forwarded-proto https',
+      url: 'http://localhost:8000/v1/api/auth/sso/callback/sso',
+      headers: { 'x-forwarded-proto': 'https' },
+      cookie: 'better-auth.session_token=desktop.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax',
+    },
+  ])('emits a __Secure- handoff cookie for HTTPS ($label)', ({ url, headers, cookie }) => {
+    const origin = new URL(url).origin
+    const response = makeRedirect(`${origin}${desktopCallbackPath}?loopback_port=17421`, [cookie])
+
+    const out = isolateDesktopSsoSessionCookie(makeRequest(url, headers), response, origin)
+    expect(out.headers.getSetCookie()).toEqual([
+      `__Secure-${desktopSessionCookieName}=desktop.sig%3D%3D; HttpOnly; SameSite=Lax; Path=${desktopCallbackPath}; Max-Age=120; Secure`,
+    ])
+  })
+
+  it('matches relative desktop-callback locations and trailing slashes on betterAuthUrl', () => {
+    const response = makeRedirect(`${desktopCallbackPath}?loopback_port=17421`, [
+      'better-auth.session_token=desktop.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax',
+    ])
+
+    const out = isolateDesktopSsoSessionCookie(makeRequest(), response, `${baseUrl}/`)
+    expect(out.headers.getSetCookie()).toEqual([
+      `${desktopSessionCookieName}=desktop.sig%3D%3D; HttpOnly; SameSite=Lax; Path=${desktopCallbackPath}; Max-Age=120`,
+    ])
+  })
+
+  it('drops an empty session clearing cookie rather than clearing the browser web session', () => {
+    const response = makeRedirect(desktopLocation, [
+      'better-auth.session_token=; Max-Age=0; Path=/; HttpOnly',
+      'better-auth.state=; Max-Age=0; Path=/; HttpOnly',
+    ])
+
+    const out = isolateDesktopSsoSessionCookie(makeRequest(), response, baseUrl)
+    expect(out.headers.getSetCookie()).toEqual(['better-auth.state=; Max-Age=0; Path=/; HttpOnly'])
+  })
+
+  it.each<{ label: string; response: Response }>([
+    {
+      label: 'web SSO redirect',
+      response: makeRedirect('http://localhost:1420/', [
+        'better-auth.session_token=web.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax',
+      ]),
+    },
+    {
+      label: 'foreign origin targeting same path',
+      response: makeRedirect(`https://evil.example${desktopCallbackPath}?loopback_port=17421`, [
+        'better-auth.session_token=web.sig%3D%3D; Path=/; HttpOnly; SameSite=Lax',
+      ]),
+    },
+    {
+      label: 'non-redirect response',
+      response: new Response('{}', {
+        status: 200,
+        headers: { 'set-cookie': 'better-auth.session_token=web.sig%3D%3D; Path=/; HttpOnly' },
+      }),
+    },
+    {
+      label: 'desktop error redirect without a session cookie',
+      response: makeRedirect(`${desktopLocation}&error=ACCESS_BLOCKED`, [
+        'better-auth.state=; Max-Age=0; Path=/; HttpOnly',
+      ]),
+    },
+  ])('leaves $label untouched', ({ response }) => {
+    expect(isolateDesktopSsoSessionCookie(makeRequest(), response, baseUrl)).toBe(response)
   })
 })

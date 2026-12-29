@@ -189,8 +189,10 @@ export const encryptedColumnsMap: Readonly<Record<string, readonly string[]>> = 
   devices: ['name'],
   skills: ['name', 'label', 'description', 'instruction'],
   // `icon` (a single emoji chosen from a fixed set) and `pinned_order` stay
-  // plaintext — neither carries user-authored content.
-  projects: ['name', 'description', 'instructions'],
+  // plaintext: neither carries user-authored content. The default agent, model and
+  // effort columns are encrypted so a server cannot steer a new chat in the project
+  // to an agent or model of its choosing.
+  projects: ['name', 'description', 'instructions', 'default_agent_id', 'default_model_id', 'default_reasoning_effort'],
   // THU-870. `url` is the routing field for BOTH transports — iroh carries its
   // NodeId/ticket in it too (`src/acp/transports/index.ts`) — so encrypting it
   // is what stops a server choosing where an agent connects. `type`,

@@ -5,6 +5,7 @@
 import { useState, type CSSProperties } from 'react'
 import { useLingui } from '@lingui/react/macro'
 import type { useEffortSelectorState } from './use-effort-selector-state'
+import './effort-selector.css'
 
 export const EffortControls = ({
   choices,
@@ -12,7 +13,9 @@ export const EffortControls = ({
   busy,
   choose,
   error,
-}: Pick<ReturnType<typeof useEffortSelectorState>, 'choices' | 'value' | 'busy' | 'choose' | 'error'>) => {
+}: Pick<ReturnType<typeof useEffortSelectorState>, 'choices' | 'value' | 'busy' | 'error'> & {
+  choose: (value: string) => void
+}) => {
   const { t } = useLingui()
   const [preview, setPreview] = useState<string | null>(null)
   const current = choices.findIndex((choice) => choice.value === value)

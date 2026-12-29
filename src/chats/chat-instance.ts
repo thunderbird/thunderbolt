@@ -413,8 +413,13 @@ export const createAgentRoutingFetch = (
     // Refuse inactive agents before saving a prompt or opening a connection.
     await assertAgentActive(selectedAgent)
     requireRunnableModel(selectedAgent, selectedModel)
+    const { reasoningEffortOverride } = session
     const reasoningEffort = isBuiltInAgent(selectedAgent)
-      ? await (deps.getChatReasoningEffort ?? defaultGetChatReasoningEffort)(id, selectedModel)
+      ? await (deps.getChatReasoningEffort ?? defaultGetChatReasoningEffort)(
+          id,
+          selectedModel,
+          reasoningEffortOverride?.modelId === selectedModel.id ? reasoningEffortOverride.effort : undefined,
+        )
       : undefined
     const telemetry =
       operation === 'prompt' && isBuiltInAgent(selectedAgent) ? routingState.getTurnTelemetry?.() : undefined

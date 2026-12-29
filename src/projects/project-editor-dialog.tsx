@@ -38,15 +38,21 @@ export const ProjectEditorDialog = ({ project, onClose }: ProjectEditorDialogPro
               icon: project.icon,
               description: project.description ?? '',
               instructions: project.instructions ?? '',
+              agentId: project.defaultAgentId,
+              modelId: project.defaultModelId,
+              reasoningEffort: project.defaultReasoningEffort,
             }}
             onCancel={onClose}
             onSuccess={onClose}
-            onSubmit={async ({ name, icon, description, instructions }) => {
+            onSubmit={async ({ name, icon, description, instructions, agentId, modelId, reasoningEffort }) => {
               const values = {
                 name,
                 icon,
                 description: description.trim() || null,
                 instructions: instructions.trim() || null,
+                defaultAgentId: agentId,
+                defaultModelId: modelId,
+                defaultReasoningEffort: reasoningEffort,
               }
               await updateProject(db, project.id, values)
             }}

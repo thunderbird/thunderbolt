@@ -83,6 +83,10 @@ export const projectsTable = powersyncSchema.table(
     instructions: text('instructions'),
     icon: text('icon'),
     pinnedOrder: integer('pinned_order'),
+    /** Defaults for new chats in this project; null means use the global default. */
+    defaultAgentId: text('default_agent_id'),
+    defaultModelId: text('default_model_id'),
+    defaultReasoningEffort: text('default_reasoning_effort'),
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
     deletedAt: timestamp('deleted_at'),

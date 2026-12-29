@@ -69,6 +69,10 @@ export const projectsTable = sqliteTable(
     instructions: text('instructions'),
     icon: text('icon'),
     pinnedOrder: integer('pinned_order'),
+    /** Defaults for new chats in this project; null means use the global default. */
+    defaultAgentId: text('default_agent_id'),
+    defaultModelId: text('default_model_id'),
+    defaultReasoningEffort: text('default_reasoning_effort'),
     createdAt: text('created_at').default(sql`(datetime('now'))`),
     updatedAt: text('updated_at').default(sql`(datetime('now'))`),
     deletedAt: text('deleted_at'),

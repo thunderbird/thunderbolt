@@ -3,20 +3,31 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * Edit a project's emoji, name, description, and shared instructions.
+ * Edit a project's emoji, name, description, shared instructions, and the
+ * agent, model and effort new chats in it start with.
  * The host owns the panel header and close affordance (close behaves as Cancel).
  */
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useReducer } from 'react'
+import { useQuery } from '@powersync/tanstack-react-query'
+import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 
+import { EffortControls, useEffortChoices } from '@/components/chat/effort-selector'
+import { AgentSelector } from '@/components/ui/agent-selector'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
+import { ModelSelector } from '@/components/ui/model-selector'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { Textarea } from '@/components/ui/textarea'
+import { useDatabase } from '@/contexts'
+import { useAllAgents } from '@/dal'
+import { getAvailableModels } from '@/dal/models'
 import { maxProjectInstructionsLength, maxProjectNameLength } from '@/dal/projects'
+import { isBuiltInAgent } from '@/defaults/agents'
+import { isModelReady } from '@/settings/models/model-policy'
 import { EmojiPicker } from './emoji-picker'
 
 export type ProjectFormValues = {
@@ -24,6 +35,9 @@ export type ProjectFormValues = {
   name: string
   description: string
   instructions: string
+  agentId: string | null
+  modelId: string | null
+  reasoningEffort: string | null
 }
 
 type ProjectFormState = ProjectFormValues & { isPending: boolean; submitError: string | null }
@@ -31,6 +45,9 @@ type ProjectFormState = ProjectFormValues & { isPending: boolean; submitError: s
 type ProjectFormAction =
   | { type: 'FIELD_CHANGED'; field: 'name' | 'description' | 'instructions'; value: string }
   | { type: 'ICON_CHANGED'; icon: string | null }
+  | { type: 'AGENT_CHANGED'; agentId: string | null; builtIn: boolean }
+  | { type: 'MODEL_CHANGED'; modelId: string }
+  | { type: 'EFFORT_CHANGED'; effort: string }
   | { type: 'SUBMIT_STARTED' }
   | { type: 'SUBMIT_FAILED'; message: string }
 
@@ -42,6 +59,21 @@ const projectFormReducer = (state: ProjectFormState, action: ProjectFormAction):
       return { ...state, [action.field]: action.value, submitError: null }
     case 'ICON_CHANGED':
       return { ...state, icon: action.icon, submitError: null }
+    case 'AGENT_CHANGED':
+      // Model and effort only apply to the built-in agent; keeping them for another would store a default that is ignored.
+      return {
+        ...state,
+        agentId: action.agentId,
+        ...(action.builtIn ? {} : { modelId: null, reasoningEffort: null }),
+        submitError: null,
+      }
+    case 'MODEL_CHANGED':
+      if (action.modelId === state.modelId) {
+        return state
+      }
+      return { ...state, modelId: action.modelId, reasoningEffort: null, submitError: null }
+    case 'EFFORT_CHANGED':
+      return { ...state, reasoningEffort: action.effort, submitError: null }
     case 'SUBMIT_STARTED':
       return { ...state, isPending: true, submitError: null }
     case 'SUBMIT_FAILED':
@@ -60,11 +92,23 @@ type ProjectFormProps = {
 
 export const ProjectForm = ({ initialValues, onCancel, onSubmit, onSuccess }: ProjectFormProps) => {
   const { t } = useLingui()
-  const [{ icon, name, description, instructions, isPending, submitError }, dispatch] = useReducer(projectFormReducer, {
-    ...initialValues,
-    isPending: false,
-    submitError: null,
+  const db = useDatabase()
+  const [
+    { icon, name, description, instructions, agentId, modelId, reasoningEffort, isPending, submitError },
+    dispatch,
+  ] = useReducer(projectFormReducer, { ...initialValues, isPending: false, submitError: null })
+
+  // Same list the chat header offers. An agent or model that no longer exists shows as unset.
+  const agents = useAllAgents().filter((agent) => agent.enabled === 1)
+  const { data: availableModels = [] } = useQuery({
+    queryKey: ['models', 'available'],
+    query: toCompilableQuery(getAvailableModels(db)),
   })
+  const models = availableModels.filter((model) => isModelReady(model))
+  const selectedAgent = agents.find((agent) => agent.id === agentId) ?? null
+  const selectedModel = models.find((model) => model.id === modelId) ?? null
+  const builtIn = !!selectedAgent && isBuiltInAgent(selectedAgent)
+  const { choices: effortChoices } = useEffortChoices(selectedModel, builtIn)
 
   const submission = useAsyncAttempt()
   const canSave = name.trim().length > 0 && !isPending
@@ -79,7 +123,7 @@ export const ProjectForm = ({ initialValues, onCancel, onSubmit, onSuccess }: Pr
     }
     dispatch({ type: 'SUBMIT_STARTED' })
     try {
-      await onSubmit({ icon, name, description, instructions })
+      await onSubmit({ icon, name, description, instructions, agentId, modelId, reasoningEffort })
       if (attempt.isCurrent()) {
         onSuccess?.()
       }
@@ -141,6 +185,42 @@ export const ProjectForm = ({ initialValues, onCancel, onSubmit, onSuccess }: Pr
           onChange={(event) => dispatch({ type: 'FIELD_CHANGED', field: 'instructions', value: event.target.value })}
           className="min-h-48 resize-none md:min-h-48"
         />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-[length:var(--font-size-sm)] font-medium">
+          <Trans>Defaults for new chats</Trans>
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <AgentSelector
+            selectedAgent={selectedAgent}
+            agents={agents}
+            onSelect={(agent) => dispatch({ type: 'AGENT_CHANGED', agentId: agent.id, builtIn: isBuiltInAgent(agent) })}
+            noDefault={{
+              label: t`No default`,
+              onSelect: () => dispatch({ type: 'AGENT_CHANGED', agentId: null, builtIn: false }),
+            }}
+            align="start"
+          />
+          {builtIn && (
+            <ModelSelector
+              models={models}
+              selectedModel={selectedModel}
+              chatThread={null}
+              onModelChange={(id) => dispatch({ type: 'MODEL_CHANGED', modelId: id })}
+              align="start"
+            />
+          )}
+        </div>
+        {effortChoices.length > 0 && (
+          <EffortControls
+            choices={effortChoices}
+            value={reasoningEffort ?? undefined}
+            choose={(effort) => dispatch({ type: 'EFFORT_CHANGED', effort })}
+            busy={false}
+            error={null}
+          />
+        )}
       </div>
 
       <FormFooter>

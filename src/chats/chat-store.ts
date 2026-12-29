@@ -20,6 +20,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { resolveSessionAgent, type AgentPreference } from './resolve-session-agent'
 import { resolveSessionModel } from './resolve-session-model'
 import type { CompactionStatus } from '@shared/agent-core'
+import type { ReasoningEffort } from '@shared/reasoning-effort'
 import type { AgentAdapterContext } from '@/types/acp'
 
 /** Outstanding ACP permission request awaiting user response. The promise
@@ -128,9 +129,13 @@ export type ChatSession = {
   stopping: boolean
   selectedAgent: Agent
   /** The user picked `selectedAgent`, or a model (which only the built-in uses),
-   *  in this chat, so a late-arriving discovered default must not replace it.
+   *  in this chat, or the project's default agent applied, so a late-arriving
+   *  discovered default must not replace it.
    *  False when the agent came from the fallback chain. */
   agentChosenByUser: boolean
+  /** The project's default effort for the project's default model, set only on a new chat
+   *  started from the project; applies only while that model is in use. */
+  reasoningEffortOverride?: { modelId: string; effort: ReasoningEffort }
   selectedModel: Model
   /**
    * Owning project for this chat, or null for a loose chat. Resolved at

@@ -8,16 +8,19 @@ A project's instructions are always on for every chat inside it. Guidance you wa
 
 ## Create a project
 
-Open **⋮ → New project** beside **Projects** in the sidebar, or long-press the **Projects** heading on mobile. Choose a name and an optional emoji. Description and shared instructions can be added later through the project’s **Edit** action.
+Open **⋮ → New project** beside **Projects** in the sidebar, or long-press the **Projects** heading on mobile. Choose a name and an optional emoji. Description, shared instructions and the defaults for new chats can be added later through the project’s **Edit** action.
 
-| Field        | Required | Limit             | What it does                                      |
-| ------------ | -------- | ----------------- | ------------------------------------------------- |
-| Icon         | No       | Any emoji         | Marks the project in the sidebar and chat headers |
-| Name         | Yes      | 100 characters    | How the project is labelled everywhere            |
-| Description  | No       | Any length        | A note for you. It is not sent to the model       |
-| Instructions | No       | 20,000 characters | Applied to every chat in the project              |
+| Field        | Required | Limit             | What it does                                                       |
+| ------------ | -------- | ----------------- | ------------------------------------------------------------------ |
+| Icon         | No       | Any emoji         | Marks the project in the sidebar and chat headers                  |
+| Name         | Yes      | 100 characters    | How the project is labelled everywhere                             |
+| Description  | No       | Any length        | A note for you. It is not sent to the model                        |
+| Instructions | No       | 20,000 characters | Applied to every chat in the project                               |
+| Agent        | No       | Any enabled agent | The agent new chats in the project start with                      |
+| Model        | No       | Any ready model   | The model new chats start with (Thunderbolt agent only)            |
+| Effort       | No       | Per the model     | The reasoning effort new chats start with (Thunderbolt agent only) |
 
-Instructions are plain prose, for example: `Reply in British English. Prefer bullet points over prose.` Edits take effect on the next message, including in chats already open.
+Instructions are plain prose, for example: `Reply in British English. Prefer bullet points over prose.` Edits take effect on the next message, including in chats already open. The agent, model and effort are defaults for new chats only: chats that already exist keep their own, and you can still change them in any chat. A project's default effort applies to a new chat until you reload; picking an effort in the chat saves it for that model on your account instead. If the default agent or model is later removed or disabled, new chats fall back to your usual choice.
 
 ## What a chat gets from its project
 
@@ -27,7 +30,7 @@ Every message in a chat carries the project's name and instructions, alongside t
 
 **Move** in a chat's action menu both files a chat and removes it from a project, and on desktop you can drag a chat onto a project row instead. A chat belongs to at most one project.
 
-Expand a project folder to see its chats. **⋯ → New chat** creates a chat inside that project. Projects, their chats, and Recents show five entries initially; **Show more** adds five at a time. The sidebar uses one scroll area. Chats and projects rise with recent conversation activity.
+Expand a project folder to see its chats. **⋯ → New chat**, or the new-chat button that appears when you hover the project row, creates a chat inside that project. Projects, their chats, and Recents show five entries initially; **Show more** adds five at a time. The sidebar uses one scroll area. Chats and projects rise with recent conversation activity.
 
 ## Artifacts
 
@@ -59,7 +62,7 @@ Projects sync across devices with the rest of your data, if sync is enabled for 
 
 ## Limits
 
-Projects are personal to an account, and there is no team or shared project. A project does not carry a model or tool choice either: the model is chosen per chat and tools come from your settings.
+Projects are personal to an account, and there is no team or shared project. A project carries default agent, model and effort for new chats, but not a tool choice: tools come from your settings.
 
 - **No per-project knowledge base.** See [Files and documents](#files-and-documents) above.
 - **Keyword search only.** See above.

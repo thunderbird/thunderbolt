@@ -51,13 +51,13 @@ it('serializes repeated model writes and waits for the latest preference from an
   })
   const firstWrite = queueReasoningEffortWrite(getDb(), model.id, saveFirst)
   const secondWrite = queueReasoningEffortWrite(getDb(), model.id, saveSecond)
-  const readEffort = getChatReasoningEffort('other-chat', model, capabilities)
+  const readEffort = getChatReasoningEffort('other-chat', model, undefined, capabilities)
   const completed = { value: false }
   void readEffort.then(() => {
     completed.value = true
   })
   try {
-    expect(await getChatReasoningEffort('another-chat', other, capabilities)).toBe('medium')
+    expect(await getChatReasoningEffort('another-chat', other, undefined, capabilities)).toBe('medium')
     expect(saveFirst).toHaveBeenCalledTimes(1)
     expect(saveSecond).not.toHaveBeenCalled()
     expect(completed.value).toBe(false)
@@ -69,7 +69,7 @@ it('serializes repeated model writes and waits for the latest preference from an
     second.resolve()
     await secondWrite
     expect(await readEffort).toBe('low')
-    expect(await getChatReasoningEffort('first-chat', model, capabilities)).toBe('low')
+    expect(await getChatReasoningEffort('first-chat', model, undefined, capabilities)).toBe('low')
   } finally {
     first.resolve()
     second.resolve()
@@ -96,7 +96,7 @@ it('serializes SQLite transactions even when the user switches models before a s
   await started.promise
   const saveSecond = mock(() => updateModel(db, second.id, { reasoningEffort: 'low' }))
   const secondWrite = queueReasoningEffortWrite(db, second.id, saveSecond)
-  const secondRead = getChatReasoningEffort('switched-chat', second, capabilities)
+  const secondRead = getChatReasoningEffort('switched-chat', second, undefined, capabilities)
   try {
     await Promise.resolve()
     await Promise.resolve()
@@ -104,7 +104,7 @@ it('serializes SQLite transactions even when the user switches models before a s
     finish.resolve()
     await Promise.all([firstWrite, secondWrite])
     expect(await secondRead).toBe('low')
-    expect(await getChatReasoningEffort('first-chat', first, capabilities)).toBe('high')
+    expect(await getChatReasoningEffort('first-chat', first, undefined, capabilities)).toBe('high')
   } finally {
     finish.resolve()
     await Promise.allSettled([firstWrite, secondWrite, secondRead])
@@ -117,7 +117,7 @@ it('rejects a send waiting on a failed preference write without poisoning the ne
   const capabilities = async () => ({ efforts: ['low', 'high'] as const })
   const first = Promise.withResolvers<void>()
   const write = queueReasoningEffortWrite(getDb(), model.id, () => first.promise)
-  const read = getChatReasoningEffort('waiting-chat', model, capabilities)
+  const read = getChatReasoningEffort('waiting-chat', model, undefined, capabilities)
   const failed = Promise.allSettled([write, read])
   const next = queueReasoningEffortWrite(getDb(), model.id, () =>
     updateModel(getDb(), model.id, { reasoningEffort: 'low' }),
@@ -129,7 +129,7 @@ it('rejects a send waiting on a failed preference write without poisoning the ne
     { status: 'rejected', reason: error },
   ])
   await next
-  expect(await getChatReasoningEffort('retry-chat', model, capabilities)).toBe('low')
+  expect(await getChatReasoningEffort('retry-chat', model, undefined, capabilities)).toBe('low')
 })
 
 it('isolates queued preferences when the account database changes', async () => {
@@ -142,19 +142,19 @@ it('isolates queued preferences when the account database changes', async () => 
     await save.promise
     await updateModel(original.db, model.id, { reasoningEffort: 'high' })
   })
-  const originalRead = getChatReasoningEffort('old-account-chat', model, capabilities)
+  const originalRead = getChatReasoningEffort('old-account-chat', model, undefined, capabilities)
   await setupTestDatabase()
   const other = getCurrentDatabase()!
   await createModel(other.db, model)
   try {
-    expect(await getChatReasoningEffort('new-account-chat', model, capabilities)).toBe('medium')
+    expect(await getChatReasoningEffort('new-account-chat', model, undefined, capabilities)).toBe('medium')
     await queueReasoningEffortWrite(getDb(), model.id, () =>
       updateModel(other.db, model.id, { reasoningEffort: 'low' }),
     )
     save.resolve()
     await write
     expect(await originalRead).toBe('high')
-    expect(await getChatReasoningEffort('new-account-chat', model, capabilities)).toBe('low')
+    expect(await getChatReasoningEffort('new-account-chat', model, undefined, capabilities)).toBe('low')
   } finally {
     save.resolve()
     await Promise.allSettled([write, originalRead])
@@ -298,19 +298,19 @@ it.each([
   await updateModel(getDb(), model.id, { reasoningEffort: null })
   const capabilities = async () => ({ efforts: ['none', 'low', 'medium', 'high', 'max'] as const })
   expect((await getModelProfile(getDb(), model.id))?.providerOptions?.reasoningEffort).toBe(effort)
-  expect(await getChatReasoningEffort('profile-chat', model, capabilities)).toBeUndefined()
+  expect(await getChatReasoningEffort('profile-chat', model, undefined, capabilities)).toBeUndefined()
   await updateSettings(getDb(), { [reasoningEffortSettingKey('profile-chat', model.id)]: 'high' })
-  expect(await getChatReasoningEffort('profile-chat', model, capabilities)).toBe('high')
+  expect(await getChatReasoningEffort('profile-chat', model, undefined, capabilities)).toBe('high')
   await updateModel(getDb(), model.id, { reasoningEffort: 'none' })
-  expect(await getChatReasoningEffort('profile-chat', model, capabilities)).toBe('none')
-  expect(await getChatReasoningEffort('other-profile-chat', model, capabilities)).toBe('none')
+  expect(await getChatReasoningEffort('profile-chat', model, undefined, capabilities)).toBe('none')
+  expect(await getChatReasoningEffort('other-profile-chat', model, undefined, capabilities)).toBe('none')
 })
 
 it('preserves live profile options, including configured levels outside the current catalog, and excludes deleted profiles', async () => {
   const model = createMockModel({ id: 'profile-effort' })
   await createModel(getDb(), model)
   const capabilities = async () => ({ efforts: ['none', 'low', 'medium', 'high'] as const })
-  const read = () => getChatReasoningEffort('profile-chat', model, capabilities)
+  const read = () => getChatReasoningEffort('profile-chat', model, undefined, capabilities)
   expect(await read()).toBe('medium')
   await upsertModelProfile(getDb(), { modelId: model.id, providerOptions: { reasoning: { effort: 'low' } } })
   expect(await read()).toBeUndefined()
@@ -329,9 +329,9 @@ it.each([{ enabled: false }, { enabled: true }, { max_tokens: 1024 }, { max_toke
     await createModel(getDb(), model)
     await upsertModelProfile(getDb(), { modelId: model.id, providerOptions: { reasoning } })
     const capabilities = async () => ({ efforts: ['low', 'high'] as const })
-    expect(await getChatReasoningEffort('profile-chat', model, capabilities)).toBeUndefined()
+    expect(await getChatReasoningEffort('profile-chat', model, undefined, capabilities)).toBeUndefined()
     await updateModel(getDb(), model.id, { reasoningEffort: 'high' })
-    expect(await getChatReasoningEffort('profile-chat', model, capabilities)).toBe('high')
+    expect(await getChatReasoningEffort('profile-chat', model, undefined, capabilities)).toBe('high')
   },
 )
 
@@ -351,7 +351,9 @@ it('surfaces local capability lookup errors instead of silently changing effort'
   const load = async () => {
     throw new Error('Local catalog import failed')
   }
-  await expect(getChatReasoningEffort('local-chat', model, load)).rejects.toThrow('Local catalog import failed')
+  await expect(getChatReasoningEffort('local-chat', model, undefined, load)).rejects.toThrow(
+    'Local catalog import failed',
+  )
 })
 
 it.each(['openrouter', 'tinfoil'])(
@@ -360,7 +362,7 @@ it.each(['openrouter', 'tinfoil'])(
     const model = createMockModel({ id: `${provider}-outage`, provider, model: 'test/outage' })
     await createModel(getDb(), model)
     const lookup = createReasoningCapabilitiesLoader()
-    const readEffort = (threadId: string) => getChatReasoningEffort(threadId, model, lookup)
+    const readEffort = (threadId: string) => getChatReasoningEffort(threadId, model, undefined, lookup)
     const fetch = spyOn(globalThis, 'fetch').mockImplementation(
       Object.assign(
         async () => {
@@ -477,4 +479,30 @@ it('offers Opus 5.5 the same efforts under its slug and its upstream id', async 
   const bySlug = await load(createMockModel({ ...opus, model: 'opus-5-5' }))
   expect(bySlug.efforts).not.toEqual([])
   expect(await load(createMockModel({ ...opus, model: 'claude-opus-5-5' }))).toEqual(bySlug)
+})
+
+it('lets an override win over the saved model preference, including during a catalog outage', async () => {
+  const model = createMockModel({ id: 'override-effort', provider: 'tinfoil', model: 'glm-5-3' })
+  await createModel(getDb(), model)
+  await updateModel(getDb(), model.id, { reasoningEffort: 'low' })
+  const capabilities = async () => ({ efforts: ['low', 'medium', 'high'] as const })
+  const outage = async () => {
+    throw new Error('catalog down')
+  }
+  expect(await getChatReasoningEffort('chat', model, undefined, capabilities)).toBe('low')
+  expect(await getChatReasoningEffort('chat', model, 'high', capabilities)).toBe('high')
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect(await getChatReasoningEffort('chat', model, 'high', outage)).toBe('high')
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+it('ignores an override the model does not support and keeps the saved preference', async () => {
+  const model = createMockModel({ id: 'unsupported-override-effort' })
+  await createModel(getDb(), model)
+  await updateModel(getDb(), model.id, { reasoningEffort: 'low' })
+  const capabilities = async () => ({ efforts: ['low', 'medium'] as const })
+  expect(await getChatReasoningEffort('chat', model, 'high', capabilities)).toBe('low')
 })

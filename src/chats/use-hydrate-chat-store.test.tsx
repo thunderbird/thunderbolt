@@ -8,7 +8,7 @@ import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { moveChatToProject } from '@/projects/use-move-chat-to-project'
-import { setChatThreadProject } from '@/dal/projects'
+import { createProject, setChatThreadProject, updateProject } from '@/dal/projects'
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
@@ -21,10 +21,11 @@ import {
   projectsTable,
 } from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
+import type { Agent } from '@/types/acp'
 import { v7 as uuidv7 } from 'uuid'
 import { createChatThread, getChatThread as getThread } from '@/dal/chat-threads'
 import { createAgent } from '@/dal/agents'
-import { updateSettings } from '@/dal/settings'
+import { getAllSettings, updateSettings } from '@/dal/settings'
 import { getModel, updateModel } from '@/dal/models'
 import { saveProviderConnection } from '@/dal/provider-connections'
 import * as modelPrewarm from '@/ai/prewarm-tinfoil-model'
@@ -889,6 +890,201 @@ describe('useHydrateChatStore', () => {
       })
 
       expect(getCurrentSession()?.projectId).toBeNull()
+    })
+
+    describe('project defaults', () => {
+      const hydrateInProject = async (projectId: string) => {
+        const { result } = renderHook(() => useHydrateChatStore({ id: uuidv7(), isNew: true, projectId }), {
+          wrapper: TestWrapper,
+        })
+        await act(async () => {
+          await result.current.hydrateChatStore()
+        })
+        return getCurrentSession()!
+      }
+
+      const projectWith = async (defaults: Parameters<typeof updateProject>[2]) => {
+        const project = await createProject(getDb(), { name: 'Defaults' })
+        await updateProject(getDb(), project.id, defaults)
+        return project.id
+      }
+
+      it('opens a new chat on the project agent, model and effort without touching global settings', async () => {
+        const modelId = await createTestModel()
+        const projectId = await projectWith({
+          defaultAgentId: builtInAgent.id,
+          defaultModelId: modelId,
+          defaultReasoningEffort: 'high',
+        })
+        const settingsBefore = await getAllSettings(getDb())
+        const modelBefore = await getModel(getDb(), modelId)
+
+        const session = await hydrateInProject(projectId)
+
+        expect(session.selectedAgent.id).toBe(builtInAgent.id)
+        expect(session.selectedModel.id).toBe(modelId)
+        expect(session.agentChosenByUser).toBe(true)
+        expect(session.reasoningEffortOverride).toEqual({ modelId, effort: 'high' })
+        expect(await getAllSettings(getDb())).toEqual(settingsBefore)
+        expect(await getModel(getDb(), modelId)).toEqual(modelBefore)
+      })
+
+      it('prefers the project agent over the last-used agent', async () => {
+        await createAgent(getDb(), {
+          id: 'project-agent',
+          name: 'Project Agent',
+          type: 'remote-acp',
+          transport: 'websocket',
+          url: 'wss://example.test/ws',
+          userId: 'u1',
+        })
+        await updateSettings(getDb(), { selected_agent: builtInAgent.id })
+        const projectId = await projectWith({ defaultAgentId: 'project-agent' })
+
+        const session = await hydrateInProject(projectId)
+
+        expect(session.selectedAgent.id).toBe('project-agent')
+        expect(session.reasoningEffortOverride).toBeUndefined()
+      })
+
+      it('keeps a project agent through a later default-agent discovery', async () => {
+        const projectAgent: Agent = {
+          ...builtInAgent,
+          id: 'project-agent',
+          type: 'remote-acp',
+          transport: 'websocket',
+          url: 'wss://example.test/ws',
+          isSystem: 0,
+        }
+        await createAgent(getDb(), {
+          id: projectAgent.id,
+          name: 'Project Agent',
+          type: 'remote-acp',
+          transport: 'websocket',
+          url: 'wss://example.test/ws',
+          userId: 'u1',
+        })
+        const hostedDefault: Agent = { ...projectAgent, id: 'hosted-agent', isSystem: 1 }
+        const session = await hydrateInProject(await projectWith({ defaultAgentId: projectAgent.id }))
+        expect(session.agentChosenByUser).toBe(true)
+
+        useChatStore
+          .getState()
+          .applyDiscoveredDefaultAgent(hostedDefault, [builtInAgent, projectAgent, hostedDefault], {})
+
+        expect(getCurrentSession()?.selectedAgent.id).toBe(projectAgent.id)
+      })
+
+      it('ignores a stored model and effort when the project agent is external', async () => {
+        const modelId = await createTestModel()
+        await createAgent(getDb(), {
+          id: 'external-agent',
+          name: 'External',
+          type: 'remote-acp',
+          transport: 'websocket',
+          url: 'wss://example.test/ws',
+          userId: 'u1',
+        })
+        const projectId = await projectWith({
+          defaultAgentId: 'external-agent',
+          defaultModelId: modelId,
+          defaultReasoningEffort: 'high',
+        })
+
+        const session = await hydrateInProject(projectId)
+
+        expect(session.selectedAgent.id).toBe('external-agent')
+        expect(session.selectedModel.id).not.toBe(modelId)
+        expect(session.reasoningEffortOverride).toBeUndefined()
+      })
+
+      it('falls back to the global choice when the project agent is disabled or missing', async () => {
+        await createAgent(getDb(), {
+          id: 'disabled-agent',
+          name: 'Disabled',
+          type: 'remote-acp',
+          transport: 'websocket',
+          url: 'wss://example.test/ws',
+          userId: 'u1',
+          enabled: 0,
+        })
+        const disabled = await hydrateInProject(await projectWith({ defaultAgentId: 'disabled-agent' }))
+        expect(disabled.selectedAgent.id).toBe(builtInAgent.id)
+        expect(disabled.agentChosenByUser).toBe(false)
+
+        resetStore()
+        const missing = await hydrateInProject(await projectWith({ defaultAgentId: 'gone' }))
+        expect(missing.selectedAgent.id).toBe(builtInAgent.id)
+      })
+
+      it('uses the project model with no override when the saved effort is null or invalid', async () => {
+        const modelId = await createTestModel()
+        const unset = await hydrateInProject(
+          await projectWith({ defaultAgentId: builtInAgent.id, defaultModelId: modelId, defaultReasoningEffort: null }),
+        )
+        expect(unset.selectedModel.id).toBe(modelId)
+        expect(unset.reasoningEffortOverride).toBeUndefined()
+
+        resetStore()
+        const invalid = await hydrateInProject(
+          await projectWith({
+            defaultAgentId: builtInAgent.id,
+            defaultModelId: modelId,
+            defaultReasoningEffort: 'bogus' as never,
+          }),
+        )
+        expect(invalid.selectedModel.id).toBe(modelId)
+        expect(invalid.reasoningEffortOverride).toBeUndefined()
+      })
+
+      it('falls back to the global model, with no override, when the project model is disabled or deleted', async () => {
+        const globalId = await createSystemModel()
+        await updateSettings(getDb(), { selected_model: globalId })
+        const disabledId = await createTestModel()
+        await updateModel(getDb(), disabledId, { enabled: 0 })
+        const disabled = await hydrateInProject(
+          await projectWith({
+            defaultAgentId: builtInAgent.id,
+            defaultModelId: disabledId,
+            defaultReasoningEffort: 'high',
+          }),
+        )
+        expect(disabled.selectedModel.id).toBe(globalId)
+        expect(disabled.reasoningEffortOverride).toBeUndefined()
+
+        resetStore()
+        const deleted = await hydrateInProject(
+          await projectWith({
+            defaultAgentId: builtInAgent.id,
+            defaultModelId: 'gone',
+            defaultReasoningEffort: 'high',
+          }),
+        )
+        expect(deleted.selectedModel.id).toBe(globalId)
+        expect(deleted.reasoningEffortOverride).toBeUndefined()
+      })
+
+      it('ignores the project defaults for a chat that already exists', async () => {
+        const systemModelId = await createSystemModel()
+        const otherModelId = await createTestModel()
+        const threadId = await createTestThread(systemModelId, 'Existing')
+        const projectId = await projectWith({
+          defaultAgentId: builtInAgent.id,
+          defaultModelId: otherModelId,
+          defaultReasoningEffort: 'high',
+        })
+        await setChatThreadProject(getDb(), threadId, projectId)
+
+        const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
+          wrapper: TestWrapper,
+        })
+        await act(async () => {
+          await result.current.hydrateChatStore()
+        })
+
+        expect(getCurrentSession()?.selectedModel.id).not.toBe(otherModelId)
+        expect(getCurrentSession()?.reasoningEffortOverride).toBeUndefined()
+      })
     })
 
     it('ignores the URL project for a chat that already exists', async () => {

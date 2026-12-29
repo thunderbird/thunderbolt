@@ -5,7 +5,7 @@
 import { useHttpClient } from '@/contexts'
 import { fetchLockoutPending } from '@/api/encryption'
 import { useE2eeReady } from '@/hooks/use-e2ee-ready'
-import { finishDeviceLockout } from '@/services/encryption'
+import { finishDeviceLockout, isPinnedOrgEscrowKeyUsable } from '@/services/encryption'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
@@ -68,4 +68,19 @@ export const useFinishLockout = () => {
     // assuming success emptied it — a partial failure must stay visible.
     onSettled: () => queryClient.invalidateQueries({ queryKey: lockoutPendingKey }),
   })
+}
+
+/**
+ * Whether this build's org escrow key makes finishing a lockout impossible.
+ * Every lockout rotation seals an escrow envelope, so an unusable pin fails it
+ * every time; the devices page withholds "Finish securing" rather than offer a
+ * retry that cannot work. A property of the build, so read once and kept.
+ */
+export const useIsLockoutBlockedByEscrowKey = (): boolean => {
+  const { data } = useQuery({
+    queryKey: ['org-escrow-key-usable'],
+    queryFn: isPinnedOrgEscrowKeyUsable,
+    staleTime: Infinity,
+  })
+  return data === false
 }

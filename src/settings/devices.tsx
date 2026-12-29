@@ -24,7 +24,8 @@ import { useApproveDevice } from '@/hooks/use-approve-device'
 import { useDeviceKeyTrust } from '@/hooks/use-e2ee-ready'
 import { useDenyDevice } from '@/hooks/use-deny-device'
 import { useRefreshKeys, useRevokeDevice } from '@/hooks/use-revoke-device'
-import { useFinishLockout, useLockoutPending } from '@/hooks/use-lockout-pending'
+import { useFinishLockout, useIsLockoutBlockedByEscrowKey, useLockoutPending } from '@/hooks/use-lockout-pending'
+import { FinishLockoutNotice } from './finish-lockout-notice'
 import { describeRevokeFailure } from '@/services/revoke-failure'
 import { useRemoveDevice } from '@/hooks/use-remove-device'
 import { useSetDeviceNodeId } from '@/hooks/use-set-device-node-id'
@@ -145,6 +146,8 @@ type TrustedDeviceRowProps = {
   /** Revoked, but the AK rotation that locks it out never landed (THU-887). */
   isAwaitingLockout: boolean
   isFinishingLockout: boolean
+  /** The build's org escrow key is unusable, so finishing the lockout cannot succeed. */
+  isLockoutBlockedByEscrowKey: boolean
   onRevoke: () => void
   onRemove: () => void
   onFinishLockout: () => void
@@ -163,6 +166,7 @@ const TrustedDeviceRow = ({
   isRemovingThisDevice,
   isAwaitingLockout,
   isFinishingLockout,
+  isLockoutBlockedByEscrowKey,
   onRevoke,
   onRemove,
   onFinishLockout,
@@ -247,35 +251,13 @@ const TrustedDeviceRow = ({
         </div>
       </div>
 
-      {/*
-        Revoked, but the rotation that makes its account key worthless never
-        landed (THU-887). The "Revoked" badge above is, on its own, the lie this
-        ticket is about — so say what is still true and offer the one action that
-        fixes it. Every device on the account sees this, because the server
-        derives it rather than the client that failed remembering it.
-      */}
       {isAwaitingLockout && (
-        <div className="mt-3 flex flex-col gap-2 border-t pt-3">
-          <p className="text-[length:var(--font-size-sm)] text-destructive" role="alert">
-            <Trans>
-              This device lost access, but your account key was not replaced — so it can still read data it already has,
-              and anything written since. Finish securing your account to lock it out.
-            </Trans>
-          </p>
-          <div className="grid grid-cols-1 md:flex md:justify-end">
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={t`Finish securing after revoking ${deviceName}`}
-              onClick={onFinishLockout}
-              disabled={isFinishingLockout}
-              isLoading={isFinishingLockout}
-              loadingLabel={t`Securing…`}
-            >
-              <Trans>Finish securing</Trans>
-            </Button>
-          </div>
-        </div>
+        <FinishLockoutNotice
+          deviceName={deviceName}
+          isFinishing={isFinishingLockout}
+          isBlockedByEscrowKey={isLockoutBlockedByEscrowKey}
+          onFinish={onFinishLockout}
+        />
       )}
 
       {!isRevoked && supportsPairing && (
@@ -343,6 +325,7 @@ export default function DevicesSettingsPage() {
 
   const awaitingLockout = useLockoutPending()
   const finishLockoutMutation = useFinishLockout()
+  const isLockoutBlockedByEscrowKey = useIsLockoutBlockedByEscrowKey()
   const { unverified } = useDeviceKeyTrust()
 
   const visibleDevices = devices.filter((d) => {
@@ -518,6 +501,7 @@ export default function DevicesSettingsPage() {
                   isRemovingThisDevice={isMutatingDevice(removeMutation, device.id)}
                   isAwaitingLockout={awaitingLockout.deviceIds.has(device.id)}
                   isFinishingLockout={finishLockoutMutation.isPending}
+                  isLockoutBlockedByEscrowKey={isLockoutBlockedByEscrowKey}
                   onRevoke={() => setConfirmationTarget({ action: 'revoke', deviceId: device.id })}
                   onRemove={() => setConfirmationTarget({ action: 'remove', deviceId: device.id })}
                   onFinishLockout={() => finishLockoutMutation.mutate()}

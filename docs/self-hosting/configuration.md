@@ -309,13 +309,13 @@ Rows synced in plain text before the upgrade stay in plain text on your server; 
 
 ### Organizational key escrow
 
-Off by default. When on, every encryption setup, key rotation and v1 to v2 upgrade must include an escrow envelope that wraps the account key to your organization's public key, so an operator can recover an account offline. The server never holds escrow key material and cannot change the key an account is wrapped to: the app wraps only to the public key built into it.
+Off by default. When on, every encryption setup, key rotation and v1 to v2 upgrade must include an escrow envelope that wraps the account key to your organization's public key, so an operator can recover an account offline. The server never holds escrow key material and cannot change the key an account is wrapped to: the app wraps only to the public key built into it. The escrow key is hybrid, P-256 plus ML-KEM-768, like the keys that protect every other copy of the account key, so recovering an account from an escrow envelope needs both broken.
 
 | Variable             | Default | What it does                                                                 |
 | -------------------- | ------- | ---------------------------------------------------------------------------- |
 | `ORG_ESCROW_ENABLED` | `false` | Requires and stores an escrow envelope on every setup, rotation and upgrade. |
 
-**Order matters.** Build `VITE_ORG_ESCROW_PUBLIC_KEY` into the app (see [Frontend build settings](#frontend-build-settings)) before turning this on, or every setup, rotation and upgrade fails with a `400`. Generate the key pair with `scripts/org-escrow-keygen.ts` and keep the private half away from the app server. Recover offline with `scripts/org-escrow-decrypt.ts`, which reads the private key and database URL from `ORG_ESCROW_PRIVATE_KEY` and `DATABASE_URL`, or from `--private-key-file` and `--db-url-file`, never from command-line arguments, which `ps` shows to every process on the machine. Escrow is a proof of concept: classical P-256 only, and accounts set up before it was enabled are not backfilled.
+**Order matters.** Build `VITE_ORG_ESCROW_PUBLIC_KEY` into the app (see [Frontend build settings](#frontend-build-settings)) before turning this on, or every setup, rotation and upgrade fails with a `400`. Upgrade the backend before shipping an app built with the hybrid key: earlier backends limit the escrow envelope to 500 characters, so the hybrid envelope (1,620 characters) fails every setup, rotation and upgrade with a `422` there, even with escrow off. Generate the key pair with `scripts/org-escrow-keygen.ts` and keep the private half away from the app server. Recover offline with `scripts/org-escrow-decrypt.ts`, which reads the private key and database URL from `ORG_ESCROW_PRIVATE_KEY` and `DATABASE_URL`, or from `--private-key-file` and `--db-url-file`, never from command-line arguments, which `ps` shows to every process on the machine. Escrow is a proof of concept: accounts set up before it was enabled are not backfilled.
 
 ## Agents
 
@@ -657,7 +657,7 @@ The web app is a static bundle, so these are fixed when its image is built, not 
 | ---------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VITE_THUNDERBOLT_CLOUD_URL` | `/v1`   | Where the app calls the API. A relative path works when a reverse proxy fronts both.                                                                      |
 | `VITE_AUTH_MODE`             | `sso`   | `sso` for OIDC or SAML, anything else for email sign-in codes.                                                                                            |
-| `VITE_ORG_ESCROW_PUBLIC_KEY` | empty   | Base64 P-256 public key the app wraps account keys to, for [organizational key escrow](#organizational-key-escrow). Build it in before turning escrow on. |
+| `VITE_ORG_ESCROW_PUBLIC_KEY` | empty   | Base64 hybrid public key from `scripts/org-escrow-keygen.ts` that the app wraps account keys to, for [organizational key escrow](#organizational-key-escrow). Build it in before turning escrow on. |
 
 Several further settings are read when the app is built but are not offered as build arguments, so you can only set them by building the image yourself. Anonymous sessions need `VITE_AUTH_ENABLE_ANONYMOUS=true` **and** `VITE_BYPASS_WAITLIST=true` alongside `AUTH_ALLOW_ANONYMOUS`; with only the first two a visitor still meets the sign-in wall. `VITE_APP_VERSION` is what makes a client send `X-App-Version`, so the version gate depends on it. `VITE_IROH_RELAY_URL` points the command-line bridge at a relay of your own instead of the public ones. `VITE_CAPTCHA_PROVIDER=altcha` makes the app solve an [ALTCHA](#altcha) challenge before anonymous sign-in; set it exactly when the API runs with `CAPTCHA_PROVIDER=altcha`.
 

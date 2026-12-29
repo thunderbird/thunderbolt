@@ -18,7 +18,12 @@ import {
   isMintableKeyId,
   isWireKeyId,
   kdfIterations,
+  isOrgEnvelopeShape,
   legacyKeyId,
+  orgEnvelopeAAD,
+  orgEnvelopeBase64Length,
+  orgEnvelopeLength,
+  orgEnvelopeVersion,
   payloadSeparator,
 } from './e2ee-types'
 
@@ -173,5 +178,36 @@ describe('encodeChallengePayload', () => {
     expect(Array.from(encodeChallengePayload('n', 'approve', 'd'))).not.toEqual(
       Array.from(encodeChallengePayload('n', 'revoke', 'd')),
     )
+  })
+})
+
+describe('org escrow envelope shape', () => {
+  const envelopeOf = (length: number, version = orgEnvelopeVersion): string => {
+    const bytes = new Uint8Array(length)
+    bytes[0] = version
+    return Buffer.from(bytes).toString('base64')
+  }
+
+  test('the 0x02 layout is 1214 bytes, 1620 base64 characters', () => {
+    expect(orgEnvelopeLength).toBe(1214)
+    expect(orgEnvelopeBase64Length).toBe(1620)
+  })
+
+  test('accepts exactly the 0x02 layout', () => {
+    expect(isOrgEnvelopeShape(envelopeOf(orgEnvelopeLength))).toBe(true)
+  })
+
+  test('rejects a wrong version, length or encoding', () => {
+    expect(isOrgEnvelopeShape(envelopeOf(orgEnvelopeLength, 0x01))).toBe(false)
+    expect(isOrgEnvelopeShape(envelopeOf(orgEnvelopeLength - 1))).toBe(false)
+    expect(isOrgEnvelopeShape(envelopeOf(orgEnvelopeLength + 1))).toBe(false)
+    expect(isOrgEnvelopeShape(envelopeOf(106, 0x01))).toBe(false)
+    expect(isOrgEnvelopeShape('!'.repeat(orgEnvelopeBase64Length))).toBe(false)
+    expect(isOrgEnvelopeShape('')).toBe(false)
+  })
+
+  test('the AAD is the version byte followed by the UTF-8 user id', () => {
+    expect(Array.from(orgEnvelopeAAD('ab'))).toEqual([0x02, 0x61, 0x62])
+    expect(Array.from(orgEnvelopeAAD('é'))).toEqual([0x02, 0xc3, 0xa9])
   })
 })

@@ -5,20 +5,27 @@
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 import {
   dekWrapAAD,
+  aesGcmIvLength,
+  aesGcmTagLength,
+  mlkemCiphertextLength,
+  rawAkLength,
+  orgEnvelopeAAD,
   orgEnvelopeVersion,
-  orgEscrowHkdfInfo,
+  orgEscrowKeyVersion,
+  orgEscrowPublicKeyLength,
+  orgEscrowSealHkdfInfo,
   p256RawPublicKeyLength,
   type KeyId,
 } from '@shared/e2ee-types'
-import { DecryptionError, EncryptionError } from './errors'
+import { DecryptionError, EncryptionError, OrgEscrowKeyError } from './errors'
 
 const ecdhAlgorithm = 'ECDH'
 const ecdhCurve = 'P-256'
-const ephemeralPubKeyLength = 65 // P-256 uncompressed: 0x04 || x (32) || y (32)
+const ephemeralPubKeyLength = p256RawPublicKeyLength // P-256 uncompressed: 0x04 || x (32) || y (32)
 export const aesGcmAlgorithm = 'AES-GCM'
 const aesKwAlgorithm = 'AES-KW'
 const aesKeyLength = 256
-export const ivLength = 12
+export const ivLength = aesGcmIvLength
 const hkdfHash = 'SHA-256'
 
 // Hybrid envelope constants — byte layout is a wire contract, never change.
@@ -43,11 +50,9 @@ const envelopeVersion = 0x01
 const unversionedAkEnvelopeVersion = 0x02
 const akEnvelopeVersion = 0x03
 const keyVersionLength = 4
-const mlkemCiphertextLength = 1088
 const aesKwWrappedKeyLength = 40 // AES-KW(256-bit key) = 32 + 8
 const minEnvelopeLength = 1 + ephemeralPubKeyLength + mlkemCiphertextLength + aesKwWrappedKeyLength
-const rawAkLength = 32
-const gcmTagLength = 16
+const gcmTagLength = aesGcmTagLength
 // AK(32) + at least one pointer character + the GCM tag.
 const minAkEnvelopeLength =
   1 + ephemeralPubKeyLength + mlkemCiphertextLength + ivLength + rawAkLength + 1 + gcmTagLength
@@ -58,7 +63,7 @@ const hybridSealHkdfInfo = new TextEncoder().encode('thunderbolt-hybrid-ak-seal-
 
 const mlkemAtRestHkdfInfo = new TextEncoder().encode('thunderbolt-mlkem-at-rest-v1')
 
-const orgEscrowHkdfInfoBytes = new TextEncoder().encode(orgEscrowHkdfInfo)
+const orgEscrowSealHkdfInfoBytes = new TextEncoder().encode(orgEscrowSealHkdfInfo)
 
 // =============================================================================
 // ECDH key pair (for wrapping/unwrapping AK via ECIES)
@@ -356,17 +361,21 @@ const deriveHybridWrappingKey = async (
   )
 }
 
-/** The v2 counterpart: an AES-GCM key for the AK envelope's AEAD seal. */
+/**
+ * The v2 counterpart: an AES-GCM key for an AEAD seal. `info` names the
+ * envelope family (device AK envelope or org escrow), so the two never share a key.
+ */
 const deriveHybridSealKey = async (
   ssEcdh: ArrayBuffer,
   ssMlkem: Uint8Array,
   ephPubRaw: Uint8Array,
   mlkemCiphertext: Uint8Array,
+  info: Uint8Array,
   usage: 'encrypt' | 'decrypt',
 ): Promise<CryptoKey> => {
   const { hkdfKey, salt } = await hybridHkdfInputs(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext)
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: hkdfHash, salt: salt as BufferSource, info: hybridSealHkdfInfo },
+    { name: 'HKDF', hash: hkdfHash, salt: salt as BufferSource, info: info as BufferSource },
     hkdfKey,
     { name: aesGcmAlgorithm, length: aesKeyLength },
     false,
@@ -392,19 +401,38 @@ const beginHybridSeal = async (
   return { ephPubRaw, mlkemCiphertext, ssEcdh, ssMlkem }
 }
 
-/** Seal an opaque payload into a 0x02 or 0x03 AK envelope for one recipient. The version byte is the AAD. */
-const sealAkPayload = async (
-  version: number,
-  payload: Uint8Array,
-  ecdhPublicKey: CryptoKey,
-  mlkemPublicKey: Uint8Array,
-): Promise<string> => {
+type HybridSealParams = {
+  version: number
+  payload: Uint8Array
+  /** HKDF info naming the envelope family. */
+  info: Uint8Array
+  /** AES-GCM additional data; must start with the version byte. */
+  aad: Uint8Array
+  ecdhPublicKey: CryptoKey
+  mlkemPublicKey: Uint8Array
+}
+
+/**
+ * Seal a payload for one hybrid recipient:
+ * `[version][ephPub 65B][mlkemCiphertext 1088B][iv 12B][AES-GCM(payload)]`.
+ */
+const sealHybrid = async ({
+  version,
+  payload,
+  info,
+  aad,
+  ecdhPublicKey,
+  mlkemPublicKey,
+}: HybridSealParams): Promise<string> => {
+  if (aad[0] !== version) {
+    throw new EncryptionError('Hybrid seal AAD must start with the envelope version byte')
+  }
   const { ephPubRaw, mlkemCiphertext, ssEcdh, ssMlkem } = await beginHybridSeal(ecdhPublicKey, mlkemPublicKey)
-  const sealKey = await deriveHybridSealKey(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext, 'encrypt')
+  const sealKey = await deriveHybridSealKey(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext, info, 'encrypt')
   const iv = crypto.getRandomValues(new Uint8Array(ivLength))
   const sealed = new Uint8Array(
     await crypto.subtle.encrypt(
-      { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: new Uint8Array([version]) as BufferSource },
+      { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: aad as BufferSource },
       sealKey,
       payload as BufferSource,
     ),
@@ -418,6 +446,22 @@ const sealAkPayload = async (
   envelope.set(sealed, 1 + ephPubRaw.length + mlkemCiphertext.length + iv.length)
   return uint8ArrayToBase64(envelope)
 }
+
+/** Seal an opaque payload into a 0x02 or 0x03 AK envelope for one recipient. The version byte is the AAD. */
+const sealAkPayload = (
+  version: number,
+  payload: Uint8Array,
+  ecdhPublicKey: CryptoKey,
+  mlkemPublicKey: Uint8Array,
+): Promise<string> =>
+  sealHybrid({
+    version,
+    payload,
+    info: hybridSealHkdfInfo,
+    aad: new Uint8Array([version]),
+    ecdhPublicKey,
+    mlkemPublicKey,
+  })
 
 /**
  * Open a 0x02 or 0x03 AK envelope back to its version byte and payload bytes.
@@ -461,7 +505,7 @@ const openAkPayload = async (
     256,
   )
   const ssMlkem = ml_kem768.decapsulate(mlkemCiphertext, mlkemSecretKey)
-  const sealKey = await deriveHybridSealKey(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext, 'decrypt')
+  const sealKey = await deriveHybridSealKey(ssEcdh, ssMlkem, ephPubRaw, mlkemCiphertext, hybridSealHkdfInfo, 'decrypt')
   const payload = new Uint8Array(
     await crypto.subtle.decrypt(
       { name: aesGcmAlgorithm, iv: iv as BufferSource, additionalData: new Uint8Array([version]) as BufferSource },
@@ -742,70 +786,94 @@ export const unwrapLegacyCK = async (
 }
 
 // =============================================================================
-// Org escrow (THU-804 POC): Wrap AK to the operator escrow public key
+// Org escrow: wrap the AK to the operator's hybrid escrow key
 //
-// Deliberately ECDH-only — no ML-KEM hybrid for this one recipient (a disclosed
-// downgrade; the operator key is a plain P-256 keypair generated offline). The
-// frontend only ever wraps: there is no unwrap function here, because the org
-// envelope is decrypted exclusively by the offline operator tool
-// (scripts/org-escrow-decrypt.ts) holding the private key.
+// Same protection as every other AK copy: ECDH P-256 + ML-KEM-768, so the
+// escrow copy no longer falls to a P-256 break alone. The frontend only ever
+// wraps: there is no unwrap here, because the org envelope is opened
+// exclusively by the offline operator tool (scripts/org-escrow-decrypt.ts),
+// which holds both private keys.
 // =============================================================================
 
+/** The operator's hybrid escrow public key, as pinned in this build. */
+export type OrgPublicKey = { ecdhPublicKey: CryptoKey; mlkemPublicKey: Uint8Array }
+
 /**
- * Import the operator org-escrow public key (base64 raw uncompressed P-256
- * point, 65 bytes) for ECDH wrapping. ECDH-only by design — decryption happens
- * only in the offline operator tool, never in the frontend.
+ * Import the operator's escrow pin: base64 `[0x02][P-256 raw 65B][ML-KEM-768 public 1184B]`,
+ * as printed by `bun scripts/org-escrow-keygen.ts`.
+ *
+ * Refuses the old P-256-only pin (a bare 65-byte point) by name. A build still
+ * carrying it would otherwise keep minting envelopes that a P-256 break opens,
+ * so it fails every escrowing flow loudly until the operator rebuilds.
  */
-export const importOrgPublicKey = async (base64: string): Promise<CryptoKey> => {
-  const raw = base64ToUint8Array(base64)
-  if (raw.length !== p256RawPublicKeyLength) {
-    throw new EncryptionError(`Invalid org public key: ${raw.length} bytes, expected ${p256RawPublicKeyLength}`)
+export const importOrgPublicKey = async (base64: string): Promise<OrgPublicKey> => {
+  const raw = decodeOrgPin(base64)
+  if (raw.length === p256RawPublicKeyLength) {
+    throw new OrgEscrowKeyError(
+      'Org escrow key is P-256 only, which is no longer accepted. Generate a hybrid key with ' +
+        '`bun scripts/org-escrow-keygen.ts` and rebuild with the new VITE_ORG_ESCROW_PUBLIC_KEY.',
+    )
+  }
+  if (raw.length !== orgEscrowPublicKeyLength || raw[0] !== orgEscrowKeyVersion) {
+    throw new OrgEscrowKeyError(
+      `Invalid org escrow key: ${raw.length} bytes with version ${hexByte(raw[0] ?? 0)}, ` +
+        `expected ${orgEscrowPublicKeyLength} bytes with version ${hexByte(orgEscrowKeyVersion)}`,
+    )
+  }
+  const ecdhRaw = raw.slice(1, 1 + p256RawPublicKeyLength)
+  const mlkemPublicKey = raw.slice(1 + p256RawPublicKeyLength)
+  if (!isUsableMlKemPublicKey(mlkemPublicKey)) {
+    throw new OrgEscrowKeyError('Invalid org escrow key: the ML-KEM-768 half is not a valid public key')
   }
   try {
-    return await crypto.subtle.importKey('raw', raw, { name: ecdhAlgorithm, namedCurve: ecdhCurve }, false, [])
+    const ecdhPublicKey = await crypto.subtle.importKey(
+      'raw',
+      ecdhRaw,
+      { name: ecdhAlgorithm, namedCurve: ecdhCurve },
+      false,
+      [],
+    )
+    return { ecdhPublicKey, mlkemPublicKey }
   } catch (err) {
-    throw new EncryptionError('Failed to import org public key', { cause: err })
+    throw new OrgEscrowKeyError('Invalid org escrow key: the P-256 half is not a valid point', { cause: err })
+  }
+}
+
+/** Format a byte as `0x..` for error messages. */
+const hexByte = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`
+
+/** Decode the base64 escrow pin; throws `EncryptionError` when it is not base64. */
+const decodeOrgPin = (base64: string): Uint8Array => {
+  try {
+    return base64ToUint8Array(base64)
+  } catch (err) {
+    throw new OrgEscrowKeyError('Invalid org escrow key: not base64', { cause: err })
   }
 }
 
 /**
- * Wrap the AK to the operator escrow public key (THU-804).
- * Envelope, base64 end to end: `[orgEnvelopeVersion 1B][ephPubRaw 65B][AES-KW-wrapped AK 40B]`.
- * Derivation: ephemeral ECDH P-256 deriveBits (256) → HKDF-SHA256 with
- * `info = orgEscrowHkdfInfo`, `salt = ephPubRaw` → AES-KW-256 → wrap the raw AK.
+ * Wrap the AK to the operator's hybrid escrow key.
+ * Envelope, base64 end to end:
+ * `[0x02][ephPub 65B][mlkemCiphertext 1088B][iv 12B][AES-GCM(rawAK) 48B]`.
  *
- * Same construction as the hybrid `wrapAK` minus ML-KEM — deliberately ECDH-only
- * for this one recipient. The inverse lives only in the offline operator tool.
+ * Reuses the device envelopes' hybrid seal under its own HKDF label
+ * (`orgEscrowSealHkdfInfo`). The AAD binds `userId`, so the operator tool
+ * refuses a row the server moved onto another account. `ak` must be extractable.
  */
-export const wrapAKForOrg = async (ak: CryptoKey, orgPublicKey: CryptoKey): Promise<string> => {
+export const wrapAKForOrg = async (ak: CryptoKey, orgPublicKey: OrgPublicKey, userId: string): Promise<string> => {
+  const rawAK = new Uint8Array(await crypto.subtle.exportKey('raw', ak))
   try {
-    const ephemeral = await crypto.subtle.generateKey({ name: ecdhAlgorithm, namedCurve: ecdhCurve }, false, [
-      'deriveBits',
-    ])
-    const ephPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey))
-    const ssEcdh = await crypto.subtle.deriveBits(
-      { name: ecdhAlgorithm, public: orgPublicKey },
-      ephemeral.privateKey,
-      256,
-    )
-
-    const hkdfKey = await crypto.subtle.importKey('raw', ssEcdh, 'HKDF', false, ['deriveKey'])
-    const wrappingKey = await crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: hkdfHash, salt: ephPubRaw as BufferSource, info: orgEscrowHkdfInfoBytes },
-      hkdfKey,
-      { name: aesKwAlgorithm, length: aesKeyLength },
-      false,
-      ['wrapKey'],
-    )
-    const wrappedAKBytes = new Uint8Array(await crypto.subtle.wrapKey('raw', ak, wrappingKey, aesKwAlgorithm))
-
-    const envelope = new Uint8Array(1 + ephPubRaw.length + wrappedAKBytes.length)
-    envelope[0] = orgEnvelopeVersion
-    envelope.set(ephPubRaw, 1)
-    envelope.set(wrappedAKBytes, 1 + ephPubRaw.length)
-    return uint8ArrayToBase64(envelope)
+    return await sealHybrid({
+      version: orgEnvelopeVersion,
+      payload: rawAK,
+      info: orgEscrowSealHkdfInfoBytes,
+      aad: orgEnvelopeAAD(userId),
+      ...orgPublicKey,
+    })
   } catch (err) {
     throw new EncryptionError('Failed to wrap account key for org escrow', { cause: err })
+  } finally {
+    rawAK.fill(0)
   }
 }
 

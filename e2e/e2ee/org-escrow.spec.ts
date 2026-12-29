@@ -13,41 +13,11 @@
  * plaintext of a synced encrypted row.
  */
 
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { expect, test } from './fixtures'
 import { getTaskIds, waitForNewEncryptedTasks, waitForOrgEnvelope, waitForUserId } from './db'
 import { completeFirstDeviceSetup, createE2eeEmail, createTask, enableTasks, loginViaConsumerOtp } from './helpers'
-import { testOrgEscrowPrivateKey } from './org-escrow-key'
-
-const execFileAsync = promisify(execFile)
-
-const postgresPort = process.env.E2E_POSTGRES_PORT ?? '5434'
-const databaseUrl = `postgresql://postgres:postgres@${process.env.E2E_SERVICES_HOST ?? 'localhost'}:${postgresPort}/postgres`
-
-/**
- * Run the offline operator decrypt tool and return its stdout (the plaintext).
- * The private key and DB URL go through the environment — the tool takes no
- * secrets on argv, where `ps` would expose them.
- */
-const runEscrowDecrypt = async (params: { userId: string; table: string; column: string; rowId: string }) => {
-  const { stdout } = await execFileAsync(
-    'bun',
-    [
-      'scripts/org-escrow-decrypt.ts',
-      '--user-id',
-      params.userId,
-      '--table',
-      params.table,
-      '--column',
-      params.column,
-      '--row-id',
-      params.rowId,
-    ],
-    { env: { ...process.env, DATABASE_URL: databaseUrl, ORG_ESCROW_PRIVATE_KEY: testOrgEscrowPrivateKey } },
-  )
-  return stdout.trim()
-}
+import { runEscrowDecrypt } from './org-escrow-decrypt'
+import { isOrgEnvelopeShape } from '../../shared/e2ee-types'
 
 test.describe.serial('PowerSync E2EE org escrow', () => {
   test('first-device setup escrows the AK and the offline tool recovers row plaintext', async ({ page }) => {
@@ -60,8 +30,10 @@ test.describe.serial('PowerSync E2EE org escrow', () => {
 
     // Setup must have persisted the org envelope. That it is wrapped to the
     // OPERATOR key is proven below by the decrypt tool, not by a stored label.
+    // It must be the hybrid 0x02 layout: a P-256-only 0x01 row would fall to a
+    // P-256 break alone.
     const orgEnvelope = await waitForOrgEnvelope(userId)
-    expect(orgEnvelope.wrappedAk.length).toBeGreaterThan(0)
+    expect(isOrgEnvelopeShape(orgEnvelope.wrappedAk)).toBe(true)
 
     await enableTasks(page)
     const taskIdsBeforeCreate = await getTaskIds(userId)

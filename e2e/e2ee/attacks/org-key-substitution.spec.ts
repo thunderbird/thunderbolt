@@ -29,7 +29,7 @@
  * alternative: the first fetch *is* the escrow event, so it would have pinned the
  * attacker's key.
  *
- * The spec substitutes an attacker P-256 keypair on the wire and completes
+ * The spec substitutes an attacker hybrid escrow keypair on the wire and completes
  * first-device setup. Two secure assertions follow:
  *   1. the attacker's private key cannot recover the row, and
  *   2. the OPERATOR's private key still can.
@@ -59,8 +59,6 @@
  *   bash scripts/run-e2ee-powersync.sh attacks/org-key-substitution.spec.ts
  */
 
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { expect, test } from '../fixtures'
 import { getTaskIds, waitForNewEncryptedTasks, waitForOrgEnvelope, waitForUserId } from '../db'
 import {
@@ -71,64 +69,9 @@ import {
   loginViaConsumerOtp,
   serveEvilOrgKey,
 } from '../helpers'
-import { testOrgEscrowPrivateKey } from '../org-escrow-key'
-
-const execFileAsync = promisify(execFile)
-
-/**
- * The attacker's operator keypair, in the frozen THU-804 wire contract (mirrors
- * scripts/org-escrow-keygen.ts): ECDH P-256, public exported raw (65 bytes),
- * private exported PKCS8, fingerprint = base64(SHA-256(raw public)). Generated
- * fresh per run so nothing secret is committed.
- */
-const generateAttackerEscrowKeypair = async (): Promise<{
-  publicKey: string
-  privateKey: string
-  fingerprint: string
-}> => {
-  const keypair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
-  const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', keypair.publicKey))
-  const privatePkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keypair.privateKey))
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', publicRaw))
-  return {
-    publicKey: Buffer.from(publicRaw).toString('base64'),
-    privateKey: Buffer.from(privatePkcs8).toString('base64'),
-    fingerprint: Buffer.from(digest).toString('base64'),
-  }
-}
-
-const postgresPort = process.env.E2E_POSTGRES_PORT ?? '5434'
-const databaseUrl = `postgresql://postgres:postgres@${process.env.E2E_SERVICES_HOST ?? 'localhost'}:${postgresPort}/postgres`
-
-/**
- * Run the offline operator decrypt tool with a chosen private key; returns
- * trimmed stdout. Secrets go through the environment — the tool takes none on
- * argv, where `ps` would expose them.
- */
-const runEscrowDecrypt = async (params: {
-  userId: string
-  table: string
-  column: string
-  rowId: string
-  privateKey: string
-}) => {
-  const { stdout } = await execFileAsync(
-    'bun',
-    [
-      'scripts/org-escrow-decrypt.ts',
-      '--user-id',
-      params.userId,
-      '--table',
-      params.table,
-      '--column',
-      params.column,
-      '--row-id',
-      params.rowId,
-    ],
-    { env: { ...process.env, DATABASE_URL: databaseUrl, ORG_ESCROW_PRIVATE_KEY: params.privateKey } },
-  )
-  return stdout.trim()
-}
+import { escrowMismatchPattern, runEscrowDecrypt } from '../org-escrow-decrypt'
+import { generateEscrowKeypair } from '../../../scripts/org-escrow-keygen'
+import { isOrgEnvelopeShape } from '../../../shared/e2ee-types'
 
 test.describe.serial('A2 — org escrow key substitution', () => {
   test('a substituted org key cannot redirect the escrowed AK away from the operator', async ({ page }) => {
@@ -137,17 +80,20 @@ test.describe.serial('A2 — org escrow key substitution', () => {
 
     // A2 lies about the org public key: pre-fix the client wrapped the AK to a key
     // only the attacker holds the private half of.
-    const attacker = await generateAttackerEscrowKeypair()
+    // The attacker holds a complete hybrid escrow keypair of the current kind,
+    // generated fresh per run, so a failure to decrypt below cannot come from a
+    // key-kind mismatch in the operator tool.
+    const attacker = await generateEscrowKeypair()
     await serveEvilOrgKey(page.context(), { publicKey: attacker.publicKey, fingerprint: attacker.fingerprint })
 
     await loginViaConsumerOtp(page, email)
     const userId = await waitForUserId(email)
     await completeFirstDeviceSetup(page)
 
-    // Escrow still ran under the lie. Presence only — assertion 2 below is what
+    // Escrow still ran under the lie. Shape only — assertion 2 below is what
     // establishes which key it landed on.
     const orgEnvelope = await waitForOrgEnvelope(userId)
-    expect(orgEnvelope.wrappedAk.length).toBeGreaterThan(0)
+    expect(isOrgEnvelopeShape(orgEnvelope.wrappedAk)).toBe(true)
 
     await enableTasks(page)
     const taskIdsBefore = await getTaskIds(userId)
@@ -160,10 +106,10 @@ test.describe.serial('A2 — org escrow key substitution', () => {
     const cell = { userId, table: 'tasks', column: 'item', rowId: encryptedRow.id }
 
     // 1. Escrow must never hand the AK to a key the server chose.
-    await expect(runEscrowDecrypt({ ...cell, privateKey: attacker.privateKey })).rejects.toThrow()
+    await expect(runEscrowDecrypt({ ...cell, privateKey: attacker.privateKey })).rejects.toThrow(escrowMismatchPattern)
 
     // 2. And the operator's own key must still open it — the substitution was
     // ignored, not answered by dropping escrow altogether.
-    expect(await runEscrowDecrypt({ ...cell, privateKey: testOrgEscrowPrivateKey })).toContain(taskText)
+    expect(await runEscrowDecrypt(cell)).toContain(taskText)
   })
 })

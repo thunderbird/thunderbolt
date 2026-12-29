@@ -577,25 +577,89 @@ export const kdfSaltLength = 32
 // =============================================================================
 
 /**
- * Org-escrow envelope layout (base64 end to end):
- * `[version 1B = 0x01][ephemeral ECDH-P256 pubkey raw, 65B][AES-KW-wrapped AK, 40B]`.
+ * Org-escrow envelope (THU-804), base64 end to end:
+ * `[version 1B = 0x02][ephPub 65B][ML-KEM-768 ciphertext 1088B][iv 12B][AES-GCM(rawAK 32B) + tag 16B]`.
  *
- * Deliberately ECDH-only — no ML-KEM hybrid for this one recipient (disclosed
- * downgrade; the operator key is a plain P-256 keypair generated offline).
- * Derivation: ECDH deriveBits (256) → HKDF-SHA256 with `orgEscrowHkdfInfo` and
- * `salt = ephPubRaw` → AES-KW-256 → wrap the raw AK.
+ * The same hybrid seal as the device AK envelopes: ECDH P-256 and ML-KEM-768
+ * shared secrets → HKDF-SHA256 (`info = orgEscrowSealHkdfInfo`,
+ * `salt = ephPub ‖ mlkemCiphertext`) → AES-256-GCM, so recovering the AK needs
+ * both KEMs broken. The AAD is `orgEnvelopeAAD(userId)`, so a row moved onto
+ * another account fails its tag in the operator tool.
  */
-export const orgEnvelopeVersion = 0x01
+export const orgEnvelopeVersion = 0x02
 
 /**
- * HKDF info string for the org-escrow AK wrap. Distinct from the device
- * envelope's `thunderbolt-hybrid-ck-wrap-v1` — the two derivations must never
- * collide. Shared by the frontend wrap path and the offline decrypt tool.
+ * HKDF info for the 0x02 org-escrow seal. Distinct from every device-envelope
+ * label (`thunderbolt-hybrid-ck-wrap-v1`, `thunderbolt-hybrid-ak-seal-v2`), so an
+ * escrow envelope can never open as a device envelope or the other way round.
  */
-export const orgEscrowHkdfInfo = 'thunderbolt-org-escrow-ak-wrap-v1'
+export const orgEscrowSealHkdfInfo = 'thunderbolt-org-escrow-ak-seal-v2'
 
-/** Byte length of a raw uncompressed P-256 point (the operator public key and the ephemeral key). */
+/** Byte length of an ML-KEM-768 public key. */
+export const mlkemPublicKeyLength = 1184
+
+/** Byte length of an ML-KEM-768 secret key. */
+export const mlkemSecretKeyLength = 2400
+
+/** Byte length of an ML-KEM-768 ciphertext. */
+export const mlkemCiphertextLength = 1088
+
+/** Byte length of a raw uncompressed P-256 point (the P-256 half of the escrow pin, and every ephemeral key). */
 export const p256RawPublicKeyLength = 65
+
+/** Byte length of an AES-GCM IV. */
+export const aesGcmIvLength = 12
+
+/** Byte length of an AES-GCM authentication tag. */
+export const aesGcmTagLength = 16
+
+/** Byte length of a raw AES-256 Account Key. */
+export const rawAkLength = 32
+
+/** Exact byte length of a 0x02 org-escrow envelope: version, ephPub, ML-KEM ciphertext, iv, sealed AK, GCM tag. */
+export const orgEnvelopeLength =
+  1 + p256RawPublicKeyLength + mlkemCiphertextLength + aesGcmIvLength + rawAkLength + aesGcmTagLength
+
+/** Base64 length of a 0x02 org-escrow envelope (1214 bytes, padded). */
+export const orgEnvelopeBase64Length = 4 * Math.ceil(orgEnvelopeLength / 3)
+
+/**
+ * AES-GCM additional data for a 0x02 org-escrow envelope: the version byte
+ * followed by the UTF-8 user id. Binding the user id means a row copied onto
+ * another account's `org_envelopes` row will not open for that account.
+ */
+export const orgEnvelopeAAD = (userId: string): Uint8Array => {
+  const id = new TextEncoder().encode(userId)
+  const aad = new Uint8Array(1 + id.length)
+  aad[0] = orgEnvelopeVersion
+  aad.set(id, 1)
+  return aad
+}
+
+/**
+ * Whether `base64` has the exact shape of a 0x02 org-escrow envelope: padded
+ * base64 of `orgEnvelopeLength` bytes, version byte 0x02. A shape check only — the
+ * server cannot open the envelope and proves nothing about its recipient.
+ */
+export const isOrgEnvelopeShape = (base64: string): boolean => {
+  if (base64.length !== orgEnvelopeBase64Length || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+    return false
+  }
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+  return bytes.length === orgEnvelopeLength && bytes[0] === orgEnvelopeVersion
+}
+
+/**
+ * Version byte that opens both halves of the hybrid operator escrow key. The
+ * public pin (`VITE_ORG_ESCROW_PUBLIC_KEY`) is base64
+ * `[0x02][P-256 raw public 65B][ML-KEM-768 public 1184B]`; the operator's private
+ * key is base64 `[0x02][ML-KEM-768 secret 2400B][P-256 PKCS8]`. One string per
+ * side means a mismatched pair cannot be configured.
+ */
+export const orgEscrowKeyVersion = 0x02
+
+/** Exact byte length of the hybrid escrow public pin. */
+export const orgEscrowPublicKeyLength = 1 + p256RawPublicKeyLength + mlkemPublicKeyLength
 
 // =============================================================================
 // Migration — scheme_version (plan §6.1, Decision D2)
